@@ -148,7 +148,8 @@ impl Engine {
 pub(crate) fn formatter_error(failure: FormatError) -> EngineError {
     match failure {
         FormatError::Citation(error) => EngineError::citation(error),
-        FormatError::Busy | FormatError::TimedOut | FormatError::ResourceLimit => error(ErrorCode::ResourceLimit),
+        FormatError::Busy | FormatError::ResourceLimit => error(ErrorCode::ResourceLimit),
+        FormatError::TimedOut => error(ErrorCode::TimedOut),
         FormatError::Cancelled => error(ErrorCode::Cancelled),
         FormatError::InvalidRequest => error(ErrorCode::BadInput),
         FormatError::UnsupportedStyle => EngineError::because(ErrorCode::BadInput, ErrorReason::UnknownStyle),

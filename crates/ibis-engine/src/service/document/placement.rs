@@ -216,7 +216,7 @@ pub fn plan_word_placement(at: &WordPlacement, insert: WordInsertion) -> Option<
     let mut steps = Vec::new();
     match insert {
         WordInsertion::Citation { code, footnote } => {
-            if !footnote && at.preceding.chars().next_back().is_some_and(needs_space) {
+            if !footnote && !raised(&code) && at.preceding.chars().next_back().is_some_and(needs_space) {
                 steps.push(WordStep::InsertText { text: " ".into() });
             }
             steps.push(WordStep::InsertField { code, footnote });
@@ -255,6 +255,12 @@ pub fn plan_word_placement(at: &WordPlacement, insert: WordInsertion) -> Option<
         }
     }
     Some(steps)
+}
+
+/// Whether the citation in `code` prints as raised numbers, which stand right
+/// after their word.
+fn raised(code: &str) -> bool {
+    code.contains(r#""formattedCitation":"{\\super"#)
 }
 
 /// How Word's text shows a note's reference mark.
@@ -320,6 +326,18 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn a_raised_number_stands_right_after_its_word() {
+        let steps = |formatted: &str| {
+            let json = serde_json::json!({ "properties": { "formattedCitation": formatted } });
+            let code = format!(" ADDIN ZOTERO_ITEM CSL_CITATION {json} ");
+            let insert = WordInsertion::Citation { code, footnote: false };
+            plan_word_placement(&at("Marsh maps were redrawn."), insert).map(|steps| steps.len())
+        };
+        assert_eq!(steps(r"{\super{}1}"), Some(1));
+        assert_eq!(steps("[1]"), Some(2));
     }
 
     #[test]

@@ -292,7 +292,7 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
     [OUTPUTS.macSystemWords]: macSystemWords,
     [OUTPUTS.macInfo]: macLocalizations(read(OUTPUTS.macInfo), macSystemWords),
     [OUTPUTS.macSettings]: nativeSettings(settingsSchema, settingsPages.macos, macWords, false, contractTypes, onboarding("macos"), help("macos"), statusMenu("macos")),
-    [OUTPUTS.windowsContract]: csharpBindings(pickerSchema, adjacent, actionIds),
+    [OUTPUTS.windowsContract]: csharpBindings(pickerSchema, adjacent, actionIds, publicDeadlines),
     [OUTPUTS.windowsSettings]: nativeSettings(settingsSchema, settingsPages.windows, windowsWords, true, contractTypes, onboarding("windows"), help("windows"), statusMenu("windows")),
     ...nativeLayout(JSON.parse(made("layout.json")), JSON.parse(made("design.json"))),
   };

@@ -40,6 +40,7 @@ struct IntakeReviewSheet: View {
                     ForEach(row.details.indices, id: \.self) { index in
                         let detail = row.details[index]
                         LabeledContent(detail.label, value: detail.value)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }
@@ -66,11 +67,15 @@ struct IntakeReviewSheet: View {
                             store.changeLibrary(.lookUpIntake(picks: picks(review), revision: review.revision))
                         }
                     }
-                    Form {
-                        ForEach(review.rows.indices, id: \.self) { i in
-                            Section { candidate(review.rows[i], i) }
-                        }
-                    }.formStyle(.grouped).frame(minHeight: 260, idealHeight: 440)
+                    // A form draws every row at once, and a file can hold thousands.
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
+                            ForEach(review.rows.indices, id: \.self) { i in
+                                if i > 0 { Divider() }
+                                candidate(review.rows[i], i)
+                            }
+                        }.padding(DesignTokens.gapGroup)
+                    }.frame(minHeight: 260, idealHeight: 440)
                 } else {
                     TextField(words.referenceInput, text: $store.referenceInput, axis: .vertical)
                         .lineLimit(3...8).focused($inputFocused)

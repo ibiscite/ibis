@@ -7,14 +7,15 @@
 //! see. The Trash is left out: showing deleted references is its purpose.
 use super::*;
 use proptest::{prelude::*, test_runner::RngSeed};
-use std::{collections::BTreeSet, sync::LazyLock};
+use std::sync::LazyLock;
 
-/// Few keys, titles and DOIs, so files written by hand repeat them, share them
-/// and move them from one entry to another.
+/// Few keys, titles, years and DOIs, so files written by hand repeat them, share
+/// them, move them from one entry to another and correct one of them.
 #[derive(Clone, Debug)]
 struct Entry {
     key: u8,
     name: u8,
+    year: u16,
     doi: Option<u8>,
 }
 
@@ -31,7 +32,12 @@ static MESS: LazyLock<Vec<String>> = LazyLock::new(|| {
 });
 
 fn entry() -> impl Strategy<Value = Entry> {
-    (0..5u8, 0..6u8, proptest::option::of(0..3u8)).prop_map(|(key, name, doi)| Entry { key, name, doi })
+    (0..5u8, 0..6u8, 2024..2027u16, proptest::option::of(0..3u8)).prop_map(|(key, name, year, doi)| Entry {
+        key,
+        name,
+        year,
+        doi,
+    })
 }
 
 /// One thing a person does. The number picks a reference.
@@ -77,8 +83,9 @@ fn title(number: u8) -> String {
     format!("Invented {}", NAMES[usize::from(number)])
 }
 
-/// The titles someone is shown, or nothing where they are told the file is gone.
-type Shown = Option<BTreeSet<String>>;
+/// The title and year of every reference someone is shown, in no order, or
+/// nothing where they are told the file is gone. Two alike count as two.
+type Shown = Option<Vec<String>>;
 
 struct People {
     home: Home,
@@ -105,6 +112,7 @@ impl People {
             let entry = Entry {
                 key: number,
                 name: number,
+                year: 2026,
                 doi: None,
             };
             write_bib(file, &[entry], &[], false);
@@ -237,15 +245,15 @@ impl People {
             let library = hit.pointer("/item/object/data/id/library").and_then(Value::as_str);
             library.is_some_and(|id| id.starts_with("lib_"))
         });
-        let title = "/item/object/data/csl/title";
-        (
-            Some(titles(hits, title)),
-            Some(titles(&in_file.cloned().collect(), title)),
-        )
+        let at = (
+            "/item/object/data/csl/title",
+            "/item/object/data/csl/issued/date-parts/0/0",
+        );
+        (Some(works(hits, at)), Some(works(&in_file.cloned().collect(), at)))
     }
 
     fn window(&mut self) -> Shown {
-        let rows = titles(&Value::Array(self.rows(false)), "/title");
+        let rows = works(&Value::Array(self.rows(false)), ("/title", "/year"));
         (!rows.is_empty() || !self.problem).then_some(rows)
     }
 
@@ -255,9 +263,10 @@ impl People {
             .picker
             .call("picker/act", json!({"intent":"type","query":"invented"}));
         let sections = typed["screen"]["sections"].as_array().unwrap().iter();
-        let rows: BTreeSet<_> = sections
-            .flat_map(|section| titles(&section["rows"], "/title"))
+        let mut rows: Vec<_> = sections
+            .flat_map(|section| works(&section["rows"], ("/title", "/year")))
             .collect();
+        rows.sort();
         let actions = typed["screen"]["actions"].as_array().unwrap();
         let gone = actions
             .iter()
@@ -268,7 +277,7 @@ impl People {
     fn launcher(&mut self) -> Shown {
         let search = system_action(json!({"action":"search","query":"invented"}));
         let found = self.picker.reply(shell_action(ActionId::SystemAction), search);
-        (!missing(&found)).then(|| titles(&found["result"]["references"], "/title"))
+        (!missing(&found)).then(|| works(&found["result"]["references"], ("/title", "/year")))
     }
 
     fn agent(&mut self) -> Shown {
@@ -279,7 +288,7 @@ impl People {
                 "io.modelcontextprotocol/clientCapabilities":{}}}});
         writeln!(self.agent.0.stdin.as_mut().unwrap(), "{ask}").unwrap();
         let reply = self.replies.recv_timeout(READINESS_TIMEOUT).unwrap();
-        (!missing(&reply)).then(|| titles(&reply["result"]["structuredContent"]["hits"], "/title"))
+        (!missing(&reply)).then(|| works(&reply["result"]["structuredContent"]["hits"], ("/title", "/year")))
     }
 }
 
@@ -294,10 +303,21 @@ fn missing(reply: &Value) -> bool {
     true
 }
 
-fn titles(rows: &Value, title: &str) -> BTreeSet<String> {
+/// Title and year of each row, which are at these places in it.
+fn works(rows: &Value, (title, year): (&str, &str)) -> Vec<String> {
     let rows = rows.as_array().into_iter().flatten();
-    rows.map(|row| words(row.pointer(title).and_then(Value::as_str).unwrap_or("?")))
-        .collect()
+    let mut works: Vec<_> = rows
+        .map(|row| {
+            let title = words(row.pointer(title).and_then(Value::as_str).unwrap_or("?"));
+            // People read "circa 1890" or "in press" where programs get a number or nothing.
+            let year = row.pointer(year).unwrap_or(&Value::Null).to_string();
+            let year = year.split(|c: char| !c.is_ascii_digit()).find(|part| !part.is_empty());
+            let year = year.unwrap_or("no year");
+            format!("{title} ({year})")
+        })
+        .collect();
+    works.sort();
+    works
 }
 
 /// A title as it reads. Programs get CSL's markup in it, and people don't. AI
@@ -314,10 +334,10 @@ fn words(title: &str) -> String {
 fn write_bib(file: &Path, entries: &[Entry], mess: &[prop::sample::Index], broken: bool) {
     let mut text: String = entries
         .iter()
-        .map(|Entry { key, name, doi }| {
+        .map(|Entry { key, name, year, doi }| {
             let title = title(*name);
             let doi = doi.map_or_else(String::new, |doi| format!(",doi={{10.1234/invented{doi}}}"));
-            format!("@book{{file{key},title={{{title}}},author={{Vale, Ada}},year={{2026}}{doi}}}\n")
+            format!("@book{{file{key},title={{{title}}},author={{Vale, Ada}},year={{{year}}}{doi}}}\n")
         })
         .chain(mess.iter().map(|index| index.get(&MESS).clone()))
         .collect();
@@ -333,14 +353,26 @@ fn draft(original: Option<Value>, number: u8) -> Value {
         "values":[{"id":"title","value":title(number)},{"id":"issued","value":"2026"}]})
 }
 
-/// Ask again until the answer is `expected`, for as long as a person would
-/// wait before calling it wrong.
-fn settled(expected: &Shown, mut ask: impl FnMut() -> Shown) -> Shown {
+/// Who shows something else than a fresh command, for longer than a person
+/// would wait. The command is asked again too: Ibis may still be reading the
+/// file when it first answers.
+fn disagreement(people: &mut People) -> Option<String> {
     let started = std::time::Instant::now();
     loop {
-        let answer = ask();
-        if answer == *expected || started.elapsed() > PATIENCE {
-            return answer;
+        let (fresh, in_file) = people.fresh();
+        // References that are only in Ibis stay private from AI apps, so
+        // without the file they have nothing to show and say why.
+        let in_file = in_file.filter(|_| people.files[people.chosen].is_file());
+        let (who, shown, expected) = [
+            ("the Library window", people.window(), &fresh),
+            ("the picker", people.picker(), &fresh),
+            ("the launcher", people.launcher(), &fresh),
+            ("an AI app", people.agent(), &in_file),
+        ]
+        .into_iter()
+        .find(|(_, shown, expected)| shown != *expected)?;
+        if started.elapsed() > PATIENCE {
+            return Some(format!("{who} shows {shown:?} instead of {expected:?}"));
         }
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -355,15 +387,8 @@ proptest! {
         let mut people = People::new();
         for (index, step) in steps.iter().enumerate() {
             people.take(step);
-            let (fresh, in_file) = people.fresh();
-            let done = &steps[..=index];
-            prop_assert_eq!(&settled(&fresh, || people.window()), &fresh, "the Library window after {:?}", done);
-            prop_assert_eq!(&settled(&fresh, || people.picker()), &fresh, "the picker after {:?}", done);
-            prop_assert_eq!(&settled(&fresh, || people.launcher()), &fresh, "the launcher after {:?}", done);
-            // References that are only in Ibis stay private from AI apps, so
-            // without the file they have nothing to show and say why.
-            let in_file = in_file.filter(|_| people.files[people.chosen].is_file());
-            prop_assert_eq!(&settled(&in_file, || people.agent()), &in_file, "an AI app after {:?}", done);
+            let wrong = disagreement(&mut people);
+            prop_assert!(wrong.is_none(), "{} after {:?}", wrong.unwrap(), &steps[..=index]);
         }
     }
 }

@@ -109,7 +109,7 @@ func controls(_ roots: [AXUIElement], _ roles: Set<String>, _ name: String = "")
 
 /// Ibis's own windows but the picker, and any menu open over them.
 func pages(_ app: AXUIElement) -> [AXUIElement] {
-    elements(app, kAXWindowsAttribute).filter { string($0, kAXTitleAttribute) != "Ibis, citation picker" }
+    elements(app, kAXWindowsAttribute).filter { string($0, kAXTitleAttribute) != pickerTitle }
         + elements(app, kAXChildrenAttribute).filter { string($0, kAXRoleAttribute) == kAXMenuRole }
 }
 
@@ -121,8 +121,9 @@ func press(_ element: AXUIElement) -> Bool {
     return result == .success || result == .cannotComplete
 }
 
+let pickerTitle = "Ibis, citation picker"
 let menuButtons: Set<String> = [kAXMenuButtonRole, kAXPopUpButtonRole]
-let keyCodes: [String: CGKeyCode] = ["a": 0, "g": 5, "y": 16, "return": 36, "delete": 51, "escape": 53, "down": 125]
+let keyCodes: [String: CGKeyCode] = ["a": 0, "g": 5, "y": 16, "w": 13, "return": 36, "delete": 51, "escape": 53, "down": 125]
 
 func post(_ code: CGKeyCode, _ flags: CGEventFlags, unicode: [UniChar] = [], to target: pid_t? = nil) {
     let source = CGEventSource(stateID: .hidSystemState)
@@ -185,6 +186,7 @@ case "front":
     out(["pid": Int(app?.processIdentifier ?? 0), "bundle": app?.bundleIdentifier ?? ""])
 case "focus":
     // Where typed keys go now: the system-wide focused element and its owner.
+    _ = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID)  // Without it the system names no focus here.
     guard let focused = attribute(system, kAXFocusedUIElementAttribute) else { out(["pid": 0]); break }
     let element = focused as! AXUIElement
     out(["pid": Int(pid(of: element)), "role": string(element, kAXRoleAttribute),
@@ -230,8 +232,29 @@ case "control":
     default: fail("usage")
     }
     let value = attribute(found[nth], kAXValueAttribute)
-    out(["found": true, "done": done, "focused": attribute(found[nth], kAXFocusedAttribute) as? Bool ?? false,
+    out(["found": true, "done": done, "enabled": attribute(found[nth], kAXEnabledAttribute) as? Bool ?? true, "focused": attribute(found[nth], kAXFocusedAttribute) as? Bool ?? false,
          "value": value as? String ?? (value as? NSNumber)?.stringValue ?? ""])
+case "file-dialog":
+    // file-dialog PID [press]: the system's file dialog, known by its own identifiers, and its default button.
+    guard arguments.count == 2 || arguments.count == 3, let target = pid_t(arguments[1]) else { fail("usage") }
+    let app = AXUIElementCreateApplication(target)
+    let windows = elements(app, kAXWindowsAttribute)
+    let dialogs = (windows + controls(windows, [kAXSheetRole])).filter { string($0, kAXIdentifierAttribute) == "open-panel" }
+    let button = controls(dialogs, [kAXButtonRole]).first { string($0, kAXIdentifierAttribute) == "OKButton" }
+    out(["found": !dialogs.isEmpty, "done": arguments.count == 3 && button.map(press) == true])
+case "picker-press":
+    // picker-press PID NAME: press that button in the picker.
+    guard arguments.count == 3, let target = pid_t(arguments[1]) else { fail("usage") }
+    let picker = elements(AXUIElementCreateApplication(target), kAXWindowsAttribute).filter {
+        string($0, kAXTitleAttribute) == pickerTitle
+    }
+    out(["done": controls(picker, [kAXButtonRole], arguments[2]).first.map(press) ?? false])
+case "raise":
+    // raise PID: bring Ibis's own window forward, not the picker.
+    guard arguments.count == 2, let target = pid_t(arguments[1]), let app = NSRunningApplication(processIdentifier: target),
+          let page = pages(AXUIElementCreateApplication(target)).first else { fail("usage") }
+    let raised = AXUIElementPerformAction(page, kAXRaiseAction as CFString) == .success
+    out(["done": app.activate() && raised])
 case "menu":
     // menu PID BUTTON ENTRY...: an entry with a menu of its own opens it for the next one.
     guard arguments.count >= 4, let target = pid_t(arguments[1]) else { fail("usage") }
@@ -277,6 +300,28 @@ case "document":
     guard arguments.count == 3, let target = pid_t(arguments[1]) else { fail("usage") }
     guard let area = textArea(AXUIElementCreateApplication(target), arguments[2]) else { out(["available": false]); break }
     out(["available": true, "text": string(area, kAXValueAttribute), "selection": range(area) as Any])
+case "click":
+    // click PID PATH: in that document's window, as a person does before writing. An app opened by a script can be
+    // in front without having the keyboard, and then no app can tell where a paste would go.
+    guard arguments.count == 3, let target = pid_t(arguments[1]) else { fail("usage") }
+    let app = AXUIElementCreateApplication(target)
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == target, let area = textArea(app, arguments[2]),
+          let window = attribute(area, kAXWindowAttribute).map({ $0 as! AXUIElement }),
+          let position = attribute(window, kAXPositionAttribute), let extent = attribute(window, kAXSizeAttribute)
+    else { out(["done": false]); break }
+    var origin = CGPoint.zero, size = CGSize.zero
+    AXValueGetValue(position as! AXValue, .cgPoint, &origin)
+    AXValueGetValue(extent as! AXValue, .cgSize, &size)
+    let point = CGPoint(x: origin.x + size.width / 2, y: origin.y + size.height / 2)
+    var hit: AXUIElement?
+    guard AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &hit) == .success,
+          let hit, pid(of: hit) == target else { out(["done": false]); break }
+    for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+        CGEvent(mouseEventSource: CGEventSource(stateID: .hidSystemState), mouseType: type, mouseCursorPosition: point,
+                mouseButton: .left)?.post(tap: .cghidEventTap)
+        usleep(20_000)
+    }
+    out(["done": true])
 case "select":
     // select PID PATH START LENGTH
     guard arguments.count == 5, let target = pid_t(arguments[1]), let start = Int(arguments[3]),
@@ -317,7 +362,7 @@ case "picker-search":
           app.bundleURL?.resolvingSymlinksInPath().path == URL(fileURLWithPath: arguments[2]).resolvingSymlinksInPath().path
     else { out(["found": false]); break }
     let windows = elements(AXUIElementCreateApplication(target), kAXWindowsAttribute)
-        .filter { string($0, kAXTitleAttribute) == "Ibis, citation picker" }
+        .filter { string($0, kAXTitleAttribute) == pickerTitle }
     guard windows.count == 1 else { out(["found": false]); break }
     var stack = windows
     var fields: [AXUIElement] = []

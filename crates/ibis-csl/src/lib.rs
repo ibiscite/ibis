@@ -110,6 +110,7 @@ struct Limits {
     pub output_bytes: usize,
     /// Maximum outstanding requests, including the running request.
     pub queue: usize,
+    /// The longest a job may stand still: each citation a document has written starts it anew.
     pub timeout: Duration,
 }
 impl Default for Limits {

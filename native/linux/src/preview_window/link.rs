@@ -315,7 +315,7 @@ pub(super) async fn present(reader: Rc<Reader>, window: &adw::ApplicationWindow,
                 return resume;
             }
             Ok(Reply::Empty {}) if cancel => return false,
-            Ok(Reply::Failure { error, .. }) => word(&error),
+            Ok(Reply::Failure { message, .. }) => message,
             Err(error)
                 if error
                     .get_ref()

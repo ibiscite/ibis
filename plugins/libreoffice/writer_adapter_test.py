@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Run with a Python that imports UNO.
+from contextlib import contextmanager
 from copy import deepcopy
 import faulthandler
 import json
@@ -78,11 +79,21 @@ class Paper:
         self.fields = [["ZOTERO_ITEM CSL_CITATION " + json.dumps(CITATION).replace("invented\"", f"invented{n}\"", 1)
                         + f" RNDinvented{n}", "", False] for n in range(2)]
         self.steps = []
+        self.locked = False
+
+    @contextmanager
+    def still(self):
+        self.locked = True
+        try:
+            yield
+        finally:
+            self.locked = False
 
     def state(self):
         return json.dumps([self.prefs, self.fields])
 
     def change(self):
+        assert self.locked, "the window holds still while the text changes"
         if self.left == 0:
             raise Stopped
         if self.left is not None:
@@ -179,6 +190,7 @@ class StoppedEditTest(unittest.TestCase):
             paper = deepcopy(cited)
             before = paper.state()
             failed = stop(paper, at)
+            self.assertFalse(paper.locked)
             if not failed:
                 self.assertTrue(all(noted for _, _, noted in paper.fields))
                 paper.undo()

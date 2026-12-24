@@ -140,6 +140,7 @@ fn word_https_checks_requests_before_calling_the_engine() {
     let host = format!("localhost:{port}");
     let origin = format!("https://{host}");
     let good = r#"{"method":"fields","params":{"app":"word","style":"apa","fields":[]}}"#;
+    let long = " ".repeat(protocol::MAX_REQUEST_BYTES) + good;
     // A method that writes files stays out of the pane's reach.
     let outside = r#"{"method":"pack","params":{"items":[]}}"#;
     let lookup = r#"{"method":"lookup","params":{"identifier":"10.5555/invented"}}"#;
@@ -220,7 +221,7 @@ fn word_https_checks_requests_before_calling_the_engine() {
             Some(&origin),
             "application/json",
             "",
-            protocol::MAX_REQUEST_BYTES + 1,
+            super::MAX_DOCUMENT_BYTES + 1,
             "413 Content Too Large",
             "size",
         ),
@@ -231,6 +232,16 @@ fn word_https_checks_requests_before_calling_the_engine() {
             "application/json",
             good,
             good.len(),
+            "200 OK",
+            "refreshed",
+        ),
+        (
+            "POST",
+            &host,
+            Some(&origin),
+            "application/json",
+            &long,
+            long.len(),
             "200 OK",
             "refreshed",
         ),

@@ -269,21 +269,20 @@ function page(value) {
   return value?.trim() ? { term: "page", value: value.trim() } : null;
 }
 
-/** The CSL style ID the document's Zotero preferences name, or null for a document without one. */
-export async function documentStyle(doc) {
-  const { prefs } = await doc.read();
+/** The CSL style ID a document's preferences name, or null for a document without one. */
+export function documentStyle({ prefs }) {
   const id = /<style\s[^>]*\bid="([^"]+)"/.exec(prefs ?? "")?.[1];
   return id ? id.replace(/^https?:\/\/www\.zotero\.org\/styles\//, "") : null;
 }
 
 /**
  * The document's preferences, its citations, as `citations` lists them, and its first
- * bibliography field's id, or null when it has none.
+ * bibliography field with its id, or null when it has none.
  */
 export async function survey(doc) {
   const { prefs, fields, others, caret } = await doc.read({ selection: true });
   const bibliography = fields.find(isBibliography);
-  return { caret, prefs, empty: !fields.length, citations: listCitations(fields), bibliography: bibliography?.id ?? null, others: others ?? {} };
+  return { caret, prefs, empty: !fields.length, citations: listCitations(fields), bibliography: bibliography?.id ?? null, list: bibliography ?? null, others: others ?? {} };
 }
 
 /** Whether a document without a field had citations until Writer saved it. */
@@ -311,14 +310,19 @@ export function workKey({ reference, uri, csl }) {
   if (doi) return `doi:${doi}`;
   if (uri) return uri;
   const title = typeof csl?.title === "string" ? csl.title.trim().toLowerCase() : "";
-  return title ? `${title}\u0000${csl.issued?.["date-parts"]?.[0]?.[0] ?? ""}` : null;
+  if (title) return `${title}\u0000${csl.issued?.["date-parts"]?.[0]?.[0] ?? ""}`;
+  // A letter or a dataset can have no title; its whole record tells it apart.
+  return csl ? JSON.stringify(csl) : null;
 }
 
 function listCitations(fields) {
   return fields.filter(({ code }) => code.trimStart().replace(/^ADDIN /, "").startsWith("ZOTERO_ITEM CSL_CITATION "))
     .map((field) => {
       const data = citationData(field);
-      const items = (Array.isArray(data?.citationItems) ? data.citationItems : []).map((item) => ({
+      const cited = Array.isArray(data?.citationItems) ? data.citationItems : [];
+      const damaged = !cited.length;
+      // What it cited is lost: one empty place, to be swapped for the right reference.
+      const items = (damaged ? [null] : cited).map((item) => ({
         title: typeof item?.itemData?.title === "string" ? item.itemData.title : undefined,
         reference: typeof item?.id === "string" && /^urn:ibis:[a-f0-9]{64}$/.test(item.id)
           ? item.id.replace("urn:ibis:", "id:") : undefined,
@@ -328,7 +332,7 @@ function listCitations(fields) {
         label: typeof item?.label === "string" ? item.label.trim().replaceAll(" ", "-") : "page",
         missing: !item?.itemData || typeof item.itemData !== "object" || Array.isArray(item.itemData),
       }));
-      return { ...field, items };
+      return { ...field, items, damaged };
     });
 }
 
@@ -344,14 +348,14 @@ export function citedRecords(listed) {
   const works = new Map();
   for (const item of listed.flatMap((citation) => citation.items)) {
     const { csl } = item;
-    if (!csl?.title) continue;
+    if (!csl) continue;
     const key = workKey(item);
     if (!works.has(key)) works.set(key, { csl, year: csl.issued?.["date-parts"]?.[0]?.[0] ?? "" });
   }
   const used = new Set();
   return [...works.values()].map(({ csl, year }) => {
     const author = csl.author?.[0];
-    const name = String(author?.family ?? author?.literal ?? csl.title)
+    const name = String(author?.family ?? author?.literal ?? csl.title ?? "")
       .replace(/[ØøÆæŒœßŁłĐđÞþ]/g, (letter) => LETTERS[letter]).normalize("NFKD")
       .replace(/[^A-Za-z0-9]/g, "").toLowerCase().slice(0, 24) || "work";
     let key = typeof csl["citation-key"] === "string" && csl["citation-key"] ? csl["citation-key"] : `${name}${year}`;
@@ -375,19 +379,24 @@ function request(app, snapshot, style, set = {}) {
   return {
     app,
     prefs: snapshot.prefs,
-    ...(style ? { style } : {}),
+    ...style,
     fields: snapshot.fields.map(({ id, code, text, note }) => ({
       id, code, text, note, ...(/^e\d+\./.test(id) ? { endnote: true } : {}), ...(set[id] ? { set: set[id] } : {}),
     })),
   };
 }
 
+const clipped = (text = "") => text.length > 80 ? `${text.slice(0, 79)}…` : text;
+
 async function ask(ibis, params) {
   const result = await ibis(params);
   // The reason is one of Ibis's fixed codes; the rest can quote the document.
   if (result.outcome !== "refreshed") {
     const reason = String(result.reason ?? "unknown").replace(/[^a-z-]/g, "");
-    throw new WordActionError("actionFieldsRefused", { reason });
+    // Which citation stopped it: the engine says its field, the document shows its text.
+    const id = result.detail?.field ?? result.detail;
+    const field = params.fields.find((field) => field.id === id);
+    throw new WordActionError("actionFieldsRefused", field ? { reason, field: id, citation: clipped(field.text) } : { reason });
   }
   return result;
 }
@@ -408,7 +417,9 @@ async function store(doc, snapshot, answer, beginWrite) {
   checkUnchanged(await doc.read(), snapshot);
   const result = await whole(doc, snapshot, () => doc.apply(snapshot, answer, beginWrite));
   if (answer.unresolved) result.unresolved = answer.unresolved;
+  if (listKept(snapshot, answer)) result.listKept = true;
   if (answer.outdated) result.outdated = true;
+  if (answer.unprinted?.length) result.unprinted = true;
   return result;
 }
 
@@ -423,6 +434,11 @@ async function whole(doc, before, change, begun = false) {
     const now = await doc.read().catch(() => null);
     throw now && unchanged(now, before) && now.notes === before.notes ? error : new WordActionError(doc.halfway, {}, { cause: error });
   }
+}
+
+/** Whether the bibliography stayed as the person changed it, without the works cited since. */
+function listKept({ fields }, { kept = [] }) {
+  return kept.some(({ id, reason }) => reason === "edited" && fields.some((field) => field.id === id && isBibliography(field)));
 }
 
 // The answer in the names the fields have once its steps are carried out: a
@@ -481,7 +497,7 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
   const target = inserting ? await doc.captureInsertion?.(command === "bibliography") : undefined;
   let snapshot = await doc.read();
   let set = {};
-  const style = values.defaultStyle && snapshot.prefs ? undefined : values.style;
+  const style = values.style ? { style: values.style, ...(values.defaultStyle ? { default_style: true } : {}) } : {};
   if (values.original && !snapshot.fields.some((field) =>
     field.id === values.original.id && field.code === values.original.code && field.text === values.original.text
   )) {
@@ -496,8 +512,9 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
     // Word can prepare a field at the caret in memory, so
     // Word sees just one change including the result and any renumbering.
     if (command === "insert" && doc.insertCitation) {
-      return doc.insertCitation(target, snapshot, notes, (ordered, id) =>
+      const result = await doc.insertCitation(target, snapshot, notes, (ordered, id) =>
         ask(ibis, request(app, ordered, style, { [id]: citation })), beginWrite);
+      return listKept(snapshot, result) ? { ...result, listKept: true } : result;
     }
     // A new bibliography goes under a heading of its own, as the style names its list.
     const heading = command === "bibliography" ? first.bibliography_heading : null;
@@ -533,7 +550,7 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
     const field = snapshot.fields.find(isBibliography);
     if (!field) throw new WordActionError("actionNeedField");
     const answer = await ask(ibis, request(app, snapshot, style, { [field.id]: { "edit-bibliography": {} } }));
-    return { snapshot, field: field.id, entries: answer.entries ?? [] };
+    return { snapshot, field: field.id, entries: answer.entries ?? [], listKept: listKept(snapshot, answer) };
   }
   if (command === "edit") {
     if (!snapshot.fields.some(({ id, code }) => id === values.field && code.includes("ZOTERO_ITEM CSL_CITATION "))) {
@@ -548,10 +565,7 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
     checkUnchanged(snapshot, values.snapshot);
     set = { [values.field]: { "edit-bibliography": { [values.uri]: values.text } } };
   } else if (command === "language") {
-    // Zotero keeps the citation language in the document's preferences.
-    const prefs = snapshot.prefs ?? (await ask(ibis, request(app, snapshot, style))).prefs;
-    const answer = await ask(ibis, request(app, { ...snapshot, prefs: withLocale(prefs, values.locale) }));
-    return store(doc, snapshot, answer);
+    return store(doc, snapshot, await ask(ibis, request(app, snapshot, { ...style, locale: values.locale ?? "" })));
   } else if (command === "document-options") {
     const prefs = snapshot.prefs ?? (await ask(ibis, request(app, snapshot, style))).prefs;
     const answer = await ask(ibis, request(app, { ...snapshot, prefs: withDocumentOptions(prefs, values) }));
@@ -583,7 +597,9 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
   const places = await doc.places(answer.notes, answer.move_fields, snapshot);
   answer = await update(snapshot, { places });
   if (!answer.steps?.length) return store(doc, snapshot, answer);
-  await whole(doc, snapshot, () => doc.convert(answer.steps, snapshot));
+  // What Ibis leaves as the person wrote it moves with its look.
+  const kept = new Set(answer.kept?.map(({ id }) => id));
+  await whole(doc, snapshot, () => doc.convert(answer.steps, snapshot, kept));
   return whole(doc, snapshot, async () => {
     const moved = await doc.read();
     return store(doc, moved, follow(answer, snapshot, moved));
@@ -595,21 +611,9 @@ export async function unlink(doc) {
   return doc.unlink(await doc.read());
 }
 
-const LOCALE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/;
-
-/** The document's citation language, or null for the style's own. */
-export async function documentLanguage(doc) {
-  const { prefs } = await doc.read();
+/** A document's citation language, or null for the style's own. */
+export function documentLanguage({ prefs }) {
   return prefs?.match(/<style\b[^>]*\slocale="([^"]*)"/)?.[1] || null;
-}
-
-/** The preferences with `locale` as the citation language; null leaves it to the style. */
-export function withLocale(prefs, locale) {
-  if (locale && !LOCALE.test(locale)) throw new WordActionError("actionChooseLanguage");
-  return prefs.replace(/<style\b[^>]*>/, (element) => {
-    const bare = element.replace(/\slocale="[^"]*"/, "");
-    return locale ? bare.replace(/^<style\b/, `<style locale="${locale}"`) : bare;
-  });
 }
 
 const DOCUMENT_OPTIONS = {
@@ -625,9 +629,8 @@ function prefAttribute(element, name) {
   return element.match(new RegExp(`\\s${name}\\s*=\\s*(["'])(.*?)\\1`))?.[2];
 }
 
-/** The document's rendering options. Absent preferences are off. */
-export async function documentOptions(doc) {
-  const { prefs } = await doc.read();
+/** A document's rendering options. Absent preferences are off. */
+export function documentOptions({ prefs }) {
   const body = prefs?.match(PREFS_ELEMENT)?.[2] ?? "";
   const values = new Map([...body.matchAll(PREF_ELEMENTS)].map(([element]) => [
     prefAttribute(element, "name"), prefAttribute(element, "value"),
@@ -667,8 +670,8 @@ export async function findClues(doc, lookup) {
 export async function citeClues(doc, scan, selected, ibis, newStyle) {
   const app = doc.app ?? "word";
   const snapshot = await doc.read();
-  const style = snapshot.prefs ? undefined : newStyle;
-  const { notes } = await ask(ibis, request(app, { prefs: snapshot.prefs, fields: [] }, style));
+  const style = newStyle ? { style: newStyle, default_style: true } : {};
+  const { notes } = await ask(ibis, request(app, snapshot, style));
   return doc.replaceClues(scan, selected, notes, (ordered) => {
     if (!unchanged(snapshot, { prefs: ordered.prefs, fields: ordered.original })) {
       throw new WordActionError("actionCluesChanged");

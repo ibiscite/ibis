@@ -205,6 +205,16 @@ impl LocalLibrary {
         Ok(Some(db))
     }
 
+    /// Its id, without making one.
+    pub(crate) fn own_id(base: &Path) -> Result<Option<LibraryId>> {
+        let Some(db) = Self::existing(base)? else {
+            return Ok(None);
+        };
+        let id = db.query_row("SELECT id FROM library", [], |r| r.get::<_, String>(0));
+        let id = id.optional().map_err(unavailable)?;
+        id.map(|id| LibraryId::new(&id).map_err(unavailable)).transpose()
+    }
+
     pub(crate) fn open_in(base: &Path) -> Result<Self> {
         let mut library = Self::connect(base)?;
         library.refresh()?;

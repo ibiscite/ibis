@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Qualify the installed Mac picker with invented TextEdit and Terminal input."""
 import argparse
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 import json
 import math
@@ -194,7 +194,9 @@ class MacOS:
         return self.picker_title in self.helper("picker", self.app.pid)["onscreen"]
 
     def picture(self, path):
-        """Ibis's front window alone, never the desktop behind it."""
+        """Ibis's front window alone, never the desktop behind it, nor a file dialog with the person's own folders."""
+        if self.helper("file-dialog", self.app.pid)["found"]:
+            raise RuntimeError("a file dialog is open")
         subprocess.run(["screencapture", "-o", "-x", "-l", str(self.helper("picker", self.app.pid)["window"]), str(path)],
                        check=True, capture_output=True, timeout=20)
 
@@ -226,6 +228,10 @@ class MacOS:
         self.editor = textedit()["pid"]
         self.document_path = document
         wait_for(lambda: self.document().get("text") == JOURNEY_DOCUMENT, "TextEdit shows the invented document")
+        def writing():
+            return (self.helper("focus").get("pid") == self.editor
+                    or self.helper("click", self.editor, document)["done"] and time.sleep(.5))
+        wait_for(writing, "the document has the keyboard")
 
     def document(self):
         return self.helper("document", self.editor, self.document_path)
@@ -301,12 +307,20 @@ class LibraryPage:
 
     def __init__(self, native, folder):
         self.native, self.folder, self.picture = native, folder, native.picture
+        self.selected = 0  # How many references are chosen names the toolbar's menu.
+        self.open()
+
+    def open(self):
         # The Mac has no default key for this window, so open it as a person would: from the picker's commands.
-        command = say("home-open")
-        native.helper("type", ">" + command)
-        wait_for(lambda: command in native.ibis_strings(), "the picker offers the Ibis window")
-        native.helper("key", "return")
+        self.command(say("home-open"))
         wait_for(lambda: self.control("AXMenuButton,AXPopUpButton", say("verify-add"))["found"], "the Library opens")
+
+    def command(self, words):
+        if words == say("picker-choose-library-menu"):
+            words = say("picker-switch-library")  # What the Mac calls it once a library is chosen.
+        self.native.helper("type", ">" + words)
+        wait_for(lambda: words in self.native.ibis_strings(), f"the picker offers {words}")
+        self.native.helper("key", "return")
 
     def control(self, roles, name, nth=0, *action):
         return self.native.helper("control", self.native.app.pid, roles, name, nth, *action)
@@ -348,14 +362,33 @@ class LibraryPage:
         wait_for(lambda: not self.control("AXSheet", "")["found"], "the form closes after saving")
 
     def pick(self, file):
-        wait_for(lambda: self.control("AXSheet", "")["found"], "the file dialog opens")
-        self.keys("key", "g", "cmd", "shift")  # Go to Folder also takes a file's path.
-        time.sleep(1)
-        self.type(str(file))
-        time.sleep(1)
-        self.keys("key", "return")
-        time.sleep(1)
-        self.keys("key", "return")
+        self.go_to(file)
+
+    def choose_library(self, file):
+        self.go_to(file)
+
+    def go_to(self, file):
+        dialog = lambda *press: self.native.helper("file-dialog", self.native.app.pid, *press)
+        wait_for(lambda: dialog()["found"], "the file dialog opens")
+
+        def name():
+            self.keys("key", "g", "cmd", "shift")  # Go to Folder also takes a file's path.
+            time.sleep(1)
+            self.keys("key", "a", "cmd")
+            self.type(str(file))
+            time.sleep(1)
+            self.keys("key", "return")
+            time.sleep(1)
+
+        def closed():  # The dialog can miss the path, or a press while it still finds the file.
+            if not dialog()["found"]:
+                return True
+            if not dialog("press")["done"]:
+                name()
+            time.sleep(1)
+            return False
+        name()
+        wait_for(closed, "the file dialog closes")
 
     def reviewed(self, title):
         wait_for(lambda: self.control("AXCheckBox", title).get("value") == "1", f"the review offers {title}")
@@ -432,6 +465,70 @@ class LibraryPage:
         wait_for(lambda: shows(self.native.helper("strings", self.native.app.pid, self.native.picker_title)["strings"], title),
                  f"the picker finds {title}")
 
+    def to_library(self):
+        self.picker()
+        self.open()
+
+    def library_again(self):
+        if self.native.picker_onscreen():
+            self.native.key("Escape")
+            wait_for(lambda: not self.native.picker_onscreen(), "Escape hides the picker")
+        wait_for(lambda: self.native.helper("raise", self.native.app.pid)["done"], "the Library comes forward")
+
+    def leave_library(self):
+        pass  # The steps after it read the clipboard.
+
+    def offered(self, *names):
+        return self.native.picker_onscreen() and any(name in self.native.ibis_strings() for name in names)
+
+    def take(self, name):
+        # A button of the picker, or of the question it asks in a window of its own.
+        wait_for(lambda: self.native.helper("picker-press", self.native.app.pid, name)["done"]
+                 or self.control("AXButton", name, 0, "press").get("done"), f"{name} is available")
+
+    def tool(self, name):
+        # The library's own commands are in the popover of the toolbar's info button.
+        if not self.control("AXButton", name)["found"]:
+            self.press(say("home-my-library"))
+        self.press(name)
+
+    def page_text(self, title):
+        self.choose(title)
+        self.act(say("home-open-reference"))
+        self.menu(say("picker-commands"), say("preview-page-text"))
+
+    def can_highlight(self):
+        save = self.control("AXButton", say("preview-highlight"))
+        return save["enabled"] if save["found"] else None
+
+    def select_text(self):
+        wait_for(lambda: self.control("AXTextArea", say("preview-page-text"), 0, "focus").get("focused"),
+                 "the page's text takes the keyboard")
+        self.keys("key", "a", "cmd")
+
+    def leave_reader(self):
+        self.press(say("settings-cancel"))
+        wait_for(lambda: self.can_highlight() is None, "Page Text closes")
+        self.keys("key", "w", "cmd")
+
+    def library_file(self):
+        return next(Path(self.native.app.profile).rglob("library.sqlite"))
+
+    @contextmanager
+    def engine_held(self):
+        engine = os.path.realpath(self.native.app.bundle / "Contents/MacOS/ibis")
+        listed = subprocess.run(["ps", "-axww", "-o", "pid=,args="], capture_output=True, text=True, check=True, timeout=10).stdout
+        engines = [int(pid) for pid, command in (line.split(None, 1) for line in listed.splitlines())
+                   if os.path.realpath(command.split(" --")[0].split(" daemon")[0].split(" __")[0]) == engine]
+        assert engines, "no engine to hold"
+        for pid in engines:
+            os.kill(pid, signal.SIGSTOP)
+        try:
+            yield
+        finally:
+            for pid in engines:
+                os.kill(pid, signal.SIGCONT)
+
     def picker(self):
         # Left open while the person worked in the Library, it is no longer the one with the keyboard.
         if self.native.picker_onscreen() and not self.native.ibis_focused():
@@ -449,6 +546,9 @@ class LibraryPage:
         assert self.native.ibis_focused(), "the picker lost the keyboard"
         self.native.helper("type", text)
 
+    def rub_out(self):
+        self.native.key("delete")
+
     def press_down(self):
         self.native.key("down")
 
@@ -464,6 +564,10 @@ class LibraryPage:
 
     def chosen(self, citation):
         wait_for(lambda: shows([text.translate(ISOLATES) for text in self.shown()], citation), f"the preview shows {citation}")
+
+    def told(self, message):
+        wait_for(lambda: shows([text.translate(ISOLATES) for text in self.shown()], message.translate(ISOLATES)),
+                 f"the picker says {message}")
 
     def cited(self, seconds=15):
         return until(lambda: (text := self.native.clipboard()) != CLIPBOARD_SENTINEL and text, seconds=seconds)

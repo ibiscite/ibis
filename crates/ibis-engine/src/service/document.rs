@@ -1371,7 +1371,7 @@ mod missing;
 pub(crate) use fields::bibliography_heading;
 pub use fields::{
     Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest,
-    FieldsResult, KeptField, KeptReason,
+    FieldsResult, KeptField, KeptReason, ReviewRequest,
 };
 pub use format::{FormatIssue, FormatRefusal, FormatReport, FormatRequest, FormatResult, Issue as FormatIssueKind};
 pub use missing::{MissingHelp, missing_work};

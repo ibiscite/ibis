@@ -3,7 +3,6 @@
 export default {
   "actionAutomationCode": "Word couldn’t finish this action (error {code}).",
   "actionAutomationFailed": "Word couldn’t finish this action.",
-  "actionChooseLanguage": "Choose a language from the list.",
   "actionCitationChanged": "The selected citation changed. Read the citations again.",
   "actionCluesChanged": "The document changed. Find Placeholders again.",
   "actionCluesNotFormatted": "Ibis didn’t format every selected placeholder.",
@@ -18,6 +17,8 @@ export default {
   "actionNeedField": "Use --field to choose a citation listed by read.",
   "actionNeedKey": "Specify the reference with --key.",
   "actionPlaceholderChanged": "The document changed after placing the new field. Run it again.",
+  "actionProtected": "This document is protected or read-only. Allow editing in Word, then try again.",
+  "actionSelection": "Ibis can’t add this here. Click in the main text, then try again.",
   "actionStylePlacement": "Choose a style that keeps citations in the same place, in the text or in notes.",
   "actionUnknownCommand": "Unknown command: {command}",
   "actionUnknownField": "No such field: {id}",
@@ -49,5 +50,5 @@ export default {
   "step-locator": "Edit Citation",
   "step-refresh": "Refresh Citations",
   "unfinished": "LibreOffice didn’t finish the change. Check the document, then try again.",
-  "word-plain": "The citations in the Word file are plain text, because Ibis couldn’t keep them live. Save the document again before you close it."
+  "word-plain": "The citations in the Word file are plain text, because Ibis couldn’t keep them live. Save the document again before you close it. If that doesn’t help, save it as .odt, which keeps them live."
 };

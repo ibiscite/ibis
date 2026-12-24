@@ -3,6 +3,7 @@
 use super::{EngineError, ErrorCode, FieldsApp, Map, Value, error, random_id};
 use ibis_csl::DocumentOptions;
 use quick_xml::events::Event;
+use serde::{Deserialize, Serialize};
 
 const STYLE_PREFIX: &str = "http://www.zotero.org/styles/";
 pub(super) const SCHEMA: &str = "https://github.com/citation-style-language/schema/raw/master/csl-citation.json";
@@ -16,14 +17,102 @@ pub(super) enum Read {
     Bibliography { json: Value, suffix: String },
 }
 
+/// The style and language a document's citations are written in, which each
+/// one carries. An app's Undo brings its text and codes back, but not the
+/// document's preferences, so the citations know better than those do.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Written {
+    /// The document it was written in: a citation pasted from another counts
+    /// only where there is nothing else to go by.
+    session: String,
+    pub(super) style: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) locale: Option<String>,
+}
+
+const WRITTEN: &str = "ibisStyle";
+
+impl Written {
+    /// What every citation says; nothing when they differ or one doesn't say.
+    fn shared<'a>(codes: impl Iterator<Item = &'a str>) -> Option<Self> {
+        let mut shared = None;
+        for code in codes {
+            let Some(Read::Citation { json, .. }) = Read::parse(code) else {
+                continue;
+            };
+            // A field just put in says nothing yet.
+            if !json.contains_key("citationItems") {
+                continue;
+            }
+            let own = Self::deserialize(json.get(WRITTEN)?).ok()?;
+            if shared.get_or_insert_with(|| own.clone()) != &own {
+                return None;
+            }
+        }
+        shared
+    }
+
+    pub(super) fn mark(&self, json: &mut Map<String, Value>) -> Result<(), EngineError> {
+        let value = serde_json::to_value(self).map_err(|_| error(ErrorCode::Internal))?;
+        json.insert(WRITTEN.into(), value);
+        Ok(())
+    }
+
+    /// How Ibis notes in the preferences what it wrote there. Where the note
+    /// and the style differ, another program chose the style since.
+    fn note(style: &str, locale: Option<&str>) -> String {
+        format!("{style} {}", locale.unwrap_or_default())
+    }
+}
+
+/// What a request changes in the stored preferences; an empty language
+/// leaves it to the style.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Change<'a> {
+    pub(super) style: Option<&'a str>,
+    pub(super) locale: Option<&'a str>,
+}
+
+/// The preferences the document's citations are written in: those stored,
+/// unless an Undo brought back citations from before Ibis last changed them,
+/// or the document lost them.
+pub(super) fn settled<'a>(
+    app: FieldsApp,
+    stored: Option<&str>,
+    codes: impl Iterator<Item = &'a str>,
+) -> Option<String> {
+    let stored = stored.filter(|xml| !xml.is_empty());
+    let Some(written) = Written::shared(codes) else {
+        return stored.map(str::to_owned);
+    };
+    let change = Change {
+        style: Some(&written.style),
+        locale: Some(written.locale.as_deref().unwrap_or_default()),
+    };
+    let Some(xml) = stored else {
+        let new = Prefs::fresh(&written.style, app, &written.session);
+        return Prefs::read(&new, app, Some(change)).map(|prefs| prefs.xml);
+    };
+    let ours = Prefs::read(xml, app, None).is_some_and(|prefs| {
+        prefs.written.session == written.session
+            && prefs.written != written
+            && prefs.note == Some(Written::note(&prefs.written.style, prefs.written.locale.as_deref()))
+    });
+    if !ours {
+        return Some(xml.to_owned());
+    }
+    Prefs::read(xml, app, Some(change)).map(|prefs| prefs.xml)
+}
+
 /// The document's preferences as stored and the values needed for rendering.
 pub(super) struct Prefs {
     pub(super) xml: String,
-    pub(super) style: String,
-    pub(super) locale: Option<String>,
+    pub(super) written: Written,
+    /// The style and language Ibis last wrote here.
+    note: Option<String>,
     pub(super) options: DocumentOptions,
     pub(super) delay_updates: bool,
-    /// The request takes the document out of a note style, or it had no style.
+    /// The request takes the document out of a note style.
     pub(super) left_notes: bool,
     /// Writer kept these citations itself. A Word file that still says so was
     /// saved from Writer without turning them into Word's fields.
@@ -136,42 +225,44 @@ pub(super) fn rewrap(app: FieldsApp, code: &str) -> Option<String> {
 const NOTE_FOOTNOTES: &str = r#"<pref name="noteType" value="1"/>"#;
 
 impl Prefs {
-    pub(super) fn new(style: &str, app: FieldsApp) -> Self {
+    /// The preferences of a document that had none.
+    pub(super) fn fresh(style: &str, app: FieldsApp, session: &str) -> String {
+        let note = Written::note(style, None);
         let notes = ibis_csl::Formatter::style_writes_notes(style).unwrap_or(false);
         let field_type = app.field_type();
-        let xml = format!(
+        format!(
             concat!(
                 r#"<data data-version="3" zotero-version="10.0"><session id="{session}"/>"#,
                 r#"<style id="{prefix}{style}" hasBibliography="1" bibliographyStyleHasBeenSet="0"/>"#,
                 r#"<prefs><pref name="fieldType" value="{field_type}"/>{note}"#,
                 r#"<pref name="includeURL" value="false"/>"#,
-                r#"<pref name="automaticJournalAbbreviations" value="false"/></prefs></data>"#
+                r#"<pref name="automaticJournalAbbreviations" value="false"/>"#,
+                r#"<pref name="{written}" value="{noted}"/></prefs></data>"#
             ),
-            session = random_id(8),
+            session = quick_xml::escape::escape(session),
             prefix = STYLE_PREFIX,
             style = quick_xml::escape::escape(style),
             field_type = field_type,
             note = if notes { NOTE_FOOTNOTES } else { "" },
-        );
-        Self {
-            xml,
-            style: style.into(),
-            locale: None,
-            options: DocumentOptions::default(),
-            delay_updates: false,
-            left_notes: true,
-            from_writer: false,
-        }
+            written = WRITTEN,
+            noted = quick_xml::escape::escape(&note),
+        )
     }
 
-    /// Patch only the host and style settings. Keep unknown elements and
+    /// Patch only the host settings, and the style and language Ibis is about
+    /// to write in when there is a `change`. Keep unknown elements and
     /// formatting intact, including when no change is necessary.
-    pub(super) fn read(xml: &str, app: FieldsApp, requested: Option<&str>) -> Option<Self> {
+    pub(super) fn read(xml: &str, app: FieldsApp, change: Option<Change<'_>>) -> Option<Self> {
+        let requested = change.and_then(|change| change.style);
         let mut reader = quick_xml::Reader::from_str(xml);
         let mut result = Self {
             xml: xml.to_owned(),
-            style: String::new(),
-            locale: None,
+            written: Written {
+                session: String::new(),
+                style: String::new(),
+                locale: None,
+            },
+            note: None,
             options: DocumentOptions::default(),
             delay_updates: false,
             left_notes: false,
@@ -183,6 +274,7 @@ impl Prefs {
         let mut in_prefs = false;
         let mut field_type = None;
         let mut note = None;
+        let mut noted = None;
         let mut changes = Vec::new();
         loop {
             let start = reader.buffer_position() as usize;
@@ -206,8 +298,9 @@ impl Prefs {
                             }
                         }
                         (0, _) => return None,
+                        (1, "session") => result.written.session = get("id").unwrap_or_default().into(),
                         (1, "style") => {
-                            if !result.style.is_empty() {
+                            if !result.written.style.is_empty() {
                                 return None;
                             }
                             let id = get("id")?;
@@ -215,16 +308,24 @@ impl Prefs {
                             if old.is_empty() {
                                 return None;
                             }
-                            result.locale = get("locale").filter(|s| !s.is_empty()).map(String::from);
-                            result.style = old.into();
-                            if let Some(style) = requested.filter(|s| *s != old) {
+                            let locale = get("locale").filter(|s| !s.is_empty());
+                            let wanted = change.and_then(|change| change.locale);
+                            let wanted = wanted.map_or(locale, |locale| Some(locale).filter(|s| !s.is_empty()));
+                            result.written.locale = wanted.map(String::from);
+                            result.written.style = old.into();
+                            let style = requested.unwrap_or(old);
+                            if style != old || wanted != locale {
                                 tag.clear_attributes();
                                 let id = format!("{STYLE_PREFIX}{style}");
                                 for (key, value) in &attrs {
-                                    tag.push_attribute((
-                                        key.as_str(),
-                                        if key == "id" { id.as_str() } else { value.as_str() },
-                                    ));
+                                    match key.as_str() {
+                                        "id" => tag.push_attribute(("id", id.as_str())),
+                                        "locale" => {}
+                                        key => tag.push_attribute((key, value.as_str())),
+                                    }
+                                }
+                                if let Some(locale) = wanted {
+                                    tag.push_attribute(("locale", locale));
                                 }
                                 let text = tag.as_ref();
                                 changes.push((start..end, format!("<{text}{}>", if opens { "" } else { "/" })));
@@ -242,14 +343,14 @@ impl Prefs {
                             let value = get("value")?;
                             let enabled = matches!(value, "true" | "1");
                             match name {
-                                "fieldType" | "noteType" => {
+                                "fieldType" | "noteType" | WRITTEN => {
                                     if opens && !reader.read_to_end(tag.name()).ok()?.is_empty() {
                                         return None;
                                     }
-                                    let slot = if name == "fieldType" {
-                                        &mut field_type
-                                    } else {
-                                        &mut note
+                                    let slot = match name {
+                                        "fieldType" => &mut field_type,
+                                        "noteType" => &mut note,
+                                        _ => &mut noted,
                                     };
                                     if slot
                                         .replace((start..reader.buffer_position() as usize, value.to_owned()))
@@ -285,7 +386,7 @@ impl Prefs {
             }
         }
         let end = data_end?;
-        if depth != 0 || result.style.is_empty() {
+        if depth != 0 || result.written.style.is_empty() {
             return None;
         }
         result.from_writer = field_type
@@ -301,13 +402,13 @@ impl Prefs {
                 insert.push_str(&field);
             }
         }
-        if let Some(style) = requested.filter(|s| *s != result.style) {
+        if let Some(style) = requested.filter(|s| *s != result.written.style) {
             // Only the document can say so for a style Ibis does not carry.
-            result.left_notes = ibis_csl::Formatter::style_writes_notes(&result.style).unwrap_or_else(|_| {
+            result.left_notes = ibis_csl::Formatter::style_writes_notes(&result.written.style).unwrap_or_else(|_| {
                 note.as_ref()
                     .is_some_and(|(_, kind)| matches!(kind.as_str(), "1" | "2"))
             });
-            result.style = style.into();
+            result.written.style = style.into();
             let notes = ibis_csl::Formatter::style_writes_notes(style).unwrap_or(false);
             if let Some((span, kind)) = note {
                 if !notes {
@@ -318,6 +419,21 @@ impl Prefs {
             } else if notes {
                 insert.push_str(NOTE_FOOTNOTES);
             }
+        }
+        let signed = Written::note(&result.written.style, result.written.locale.as_deref());
+        if change.is_some() && noted.as_ref().is_none_or(|(_, old)| *old != signed) {
+            let pref = format!(
+                r#"<pref name="{WRITTEN}" value="{}"/>"#,
+                quick_xml::escape::escape(&signed)
+            );
+            if let Some((span, _)) = noted.take() {
+                changes.push((span, pref));
+            } else {
+                insert.push_str(&pref);
+            }
+            result.note = Some(signed);
+        } else {
+            result.note = noted.map(|(_, old)| old);
         }
         if !insert.is_empty() {
             changes.push(match prefs {

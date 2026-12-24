@@ -24,7 +24,7 @@ internal sealed record WinPreviewHit(WinPreviewPlace Place, WinPreviewRect[] Rec
 internal sealed record WinPreviewFind(WinPreviewHit[] Hits, uint SearchedPages, bool Done);
 internal sealed record WinPreviewRects(uint Page, WinPreviewRect[] Rects);
 internal sealed record WinPreviewSelection(ulong Id, string Text, WinPreviewRects[] RectsByPage, string Pages);
-internal sealed class PreviewFailure(PreviewWireReplyFailure failure) : IOException(failure.Error)
+internal sealed class PreviewFailure(PreviewWireReplyFailure failure) : IOException(failure.Message)
 {
     internal PreviewWireReplyFailure Failure { get; } = failure;
 }

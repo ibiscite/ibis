@@ -34,7 +34,7 @@ fn invalid_or_duplicate_names_leave_all_definitions_unchanged() {
 }
 
 #[test]
-fn another_process_refuses_immediately_with_recovery_and_retry_preserves_its_changes() {
+fn another_process_that_keeps_the_lock_is_not_waited_for_and_retry_preserves_its_changes() {
     use std::io::{BufRead, Read};
     use std::process::{Child, Command, Stdio};
     use std::time::Duration;
@@ -64,7 +64,7 @@ fn another_process_refuses_immediately_with_recovery_and_retry_preserves_its_cha
         Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "writings_settings::another_process_refuses_immediately_with_recovery_and_retry_preserves_its_changes",
+                "writings_settings::another_process_that_keeps_the_lock_is_not_waited_for_and_retry_preserves_its_changes",
                 "--nocapture",
             ])
             .env(CHILD, path.with_extension("json.lock"))
@@ -98,7 +98,7 @@ fn another_process_refuses_immediately_with_recovery_and_retry_preserves_its_cha
             )
             .unwrap();
     });
-    // The child still holds the lock: a blocking cross-process lock cannot pass.
+    // The child still holds the lock: waiting for it without an end cannot pass.
     let error = result.recv_timeout(Duration::from_secs(5)).unwrap().unwrap_err();
     save.join().unwrap();
     assert!(matches!(error, settings::SettingsError::Busy));

@@ -156,7 +156,7 @@ public sealed partial class PickerWindow
         {
             if (!CurrentPeek(request) || token.IsCancellationRequested)
                 return;
-            peekError = SettingsDeclaration.Text(error.Failure.Error);
+            peekError = error.Failure.Message;
             peekRecovery = error.Failure.Recovery;
             peekRetry = error.Failure.Retry;
             ShowPeek(row, peekDetails);

@@ -405,7 +405,10 @@ pub enum PreviewReply {
     Cancelled {},
     Empty {},
     Failure {
-        error: String,
+        /// What went wrong, in the person's language.
+        message: String,
+        /// The reference has no PDF at all.
+        no_pdf: bool,
         title: String,
         recovery: Option<PreviewRecovery>,
         retry: bool,

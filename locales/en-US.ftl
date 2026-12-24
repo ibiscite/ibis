@@ -59,6 +59,10 @@ reason-missing-key = This reference has no citation key.
     .cli = Give it one in your library (in Zotero, its Citation Key field or Better BibTeX), or use --style.
     .agent = Use a style, or ask the person to give it one.
     .app = Choose a citation style.
+reason-reference-gone = This reference is no longer in your library.
+    .cli = Add it again to cite it or to highlight in it.
+    .agent = Add it again to cite it or to highlight in it.
+    .app = Add it again to cite it or to highlight in it.
 reason-missing-file = The library file was moved, renamed or removed.
     .cli = Choose its current location with --file.
     .agent = Ask the user to locate the library file, then start a new session.
@@ -100,6 +104,7 @@ reason-online-offline = Ibis couldn’t reach the internet. Check your connectio
 reason-online-limited = The online service asked Ibis to slow down. Wait a minute, then try again.
 reason-online-not-found = Ibis couldn’t find a reference for that lookup.
 reason-online-input = Enter a public URL, supported identifier or legal citation, title, search phrase, or one BibTeX, RIS, or CSL-JSON reference.
+reason-online-path = This looks like the path of a file, and Ibis never sends one online. If it is a title, write it without slashes or backslashes.
 reason-online-pdf = Ibis couldn’t read this local PDF. Check that it is downloaded and can be opened.
 reason-online-zotero = Zotero couldn’t save the reference. Open Zotero and try again.
 reason-ai-adding-disabled = Adding references is off for this AI app in Ibis Settings.
@@ -166,7 +171,7 @@ reason-quote-needs-pdf = Choose a PDF attachment to quote from.
 reason-quote-multiple-pages = These words appear on more than one PDF page. Choose a PDF page or give more of the quotation.
 reason-page-images-unavailable = Page images are unavailable here. Ibis draws PDF pages only on a Mac with the Ibis app installed.
 reason-destination-exists = Something is already there with that name. Choose another name or place; Ibis never replaces it.
-reason-destination-changed = Someone changed this file after Ibis wrote it, so Ibis left it alone. Move it or choose another name.
+reason-destination-changed = Someone changed this file, or an earlier Ibis wrote it, so Ibis left it alone. Move it or choose another name.
 reason-destination-unwritable = Ibis couldn’t write there. Choose a folder that exists and that you can write to, with room left on its disk.
 reason-document-citations = Ibis couldn’t read and resolve all the citation keys. Run ibis check on the manuscript for details.
 reason-no-document-citations = Ibis found no citation markers with keys. Add a citation such as [@key, p. 12] in Markdown or Quarto, or list the keys to share.
@@ -194,6 +199,7 @@ reason-store-ambiguous = Several keys match this account. Remove them and add on
 reason-store-failed = The password store couldn’t complete the request. Check the account before trying again.
 reason-zotero-web-unfinished = The zotero.org sync is incomplete. Ibis will resume it on the next sync.
 reason-settings-invalid = Ibis couldn’t read its settings file. Open Settings to see what’s wrong or reset them. Your library is unchanged.
+reason-settings-unavailable = Ibis couldn’t read or save its settings just now. Nothing was changed. Try again.
 reason-source-failed = The source adapter didn’t read the library: it couldn’t, it stopped, it took too long, or it answered in a way Ibis doesn’t accept.
     .cli = Try again; ibis sources check shows what the adapter answers.
     .agent = Ask the person to run ibis sources check for this source.
@@ -602,8 +608,8 @@ settings-project-none = No Project
 settings-online-actions-help = Only selected services receive an identifier, link, or search phrase when you ask.
 settings-online-actions-words = privacy internet network PubMed Crossref OpenAlex Wayback retraction lookup check links archive
 settings-online-services = Online services
-settings-online-services-line = Nothing is sent to a service until you switch it on.
-settings-online-services-help = Nothing is sent to a service until you switch it on. With Online actions on, a link to software or media is looked up where it lives: PyPI, npm, CRAN, GitHub, Zenodo, YouTube, Vimeo, Spotify or Apple Podcasts.
+settings-online-services-line = Ibis sends data only to the services that are on.
+settings-online-services-help = Ibis sends data only to the services that are on, and only when you look up, check or add a reference. With Online actions on, a link to software or media is looked up where it lives: PyPI, npm, CRAN, GitHub, Zenodo, YouTube, Vimeo, Spotify or Apple Podcasts.
 settings-online-services-words = privacy internet network services Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback archive Unpaywall ORCID email open access software PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify podcast
 settings-online-service-crossref = Crossref and DataCite
 settings-online-service-crossref-line = Sends a DOI or a title and year to doi.org, Crossref and DataCite to look up, check, or check for retractions.
@@ -1655,12 +1661,14 @@ picker-word-refused =
         [no-document] Not inserted. No document is open in Word.
         [changed] Not inserted. The document changed while Ibis was working. Try again.
         [selection] Not inserted. Ibis can’t add a citation here. Click in the main text and try again.
+        [protected] Not inserted. This document is protected or read-only. Allow editing in Word and try again.
         [zotero] Not inserted. Zotero manages the citations in this document. To switch to Ibis, make a copy of the document and choose Refresh Citations there. Your citation is still in the picker.
         [unreadable] Not inserted. Ibis couldn’t read the citations already in this document.
         [reference] Not inserted. Ibis couldn’t find a reference in your library.
         [citation] Not inserted. The document’s citation style can’t format this citation.
         [locator] Not inserted. The document’s citation style can’t show the page or section you entered.
         [style] Not inserted. Ibis can’t use this document’s citation style. Choose another style for the document.
+        [too-large] Not inserted. { word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
 # $count: citations elsewhere in the document whose text changed while Ibis worked.
@@ -1711,6 +1719,7 @@ verify-page = Page is outside the reference’s range
 verify-number = No unique reference has this number
 verify-online-unavailable = Couldn’t check this online
 verify-limit = Not checked: this request’s online limit was reached
+verify-path = Not checked online: the title looks like the path of a file
 verify-retracted = Retracted
 verify-concern = Has an expression of concern
 verify-references = References listed by OpenAlex
@@ -1740,10 +1749,10 @@ settings-kept-bib-not-ours = Not written: this .bib wasn’t made by Ibis. Choos
 settings-kept-bib-open-zotero = Waiting for Zotero: Better BibTeX wrote this file, so open Zotero to update it.
 settings-kept-bib-unwritable = Not written: Ibis can’t write to this folder.
 settings-kept-bib-failed = Not written. Ibis tries again while you use the picker.
-settings-kept-bib-changed = Not written: this file was changed outside Ibis.
+settings-kept-bib-changed = Not written: this file was changed outside Ibis, or an earlier Ibis wrote it.
 settings-kept-bib-review = What Replace File changes
 settings-kept-bib-replace = Replace File
-settings-kept-bib-replace-line = Ibis writes its own version again. The changed file stays next to it under another name.
+settings-kept-bib-replace-line = Ibis writes its own version again. The file as it is now stays next to it under another name.
 settings-kept-bib-stop = Stop Keeping
 settings-kept-bib-stop-line = The file stays where it is; Ibis stops rewriting it.
 import-preflight-title = Check Import File
@@ -1905,6 +1914,7 @@ home-local-check = Checked offline. Turn on Online actions to check links and DO
 home-incomplete-check = Part of the document couldn’t be checked.
 home-check-marker = Unreadable citation marker
 home-check-missing = { $key } isn’t in your library
+home-check-hint = { $finding }. { $hint }
 home-check-near = Did you mean { $keys }?
 home-check-candidate = Perhaps { $work }.
 home-fix-add = Add to { $file }
@@ -2035,10 +2045,14 @@ review-not-checked = { $count ->
     [one] One work wasn’t checked online. Run the check again later.
    *[other] { $count } works weren’t checked online. Run the check again later.
 }
+review-held-back = { $count ->
+    [one] One title wasn’t sent: it looks like the path of a file.
+   *[other] { $count } titles weren’t sent: they look like paths of files.
+}
 home-check-link-dead = Broken link: { $url }
 home-check-link-unavailable = Couldn’t check this link: { $url }
 home-check-link-refused = This link isn’t allowed by the online link rules
-home-exported = Saved the cited references.
+home-exported = Saved the references.
 home-export-partial = Saved the references Ibis could export. Some citations need attention.
 home-export-empty = There are no resolved references to export.
 home-finished =
@@ -2798,6 +2812,7 @@ picker-native-resumed-other-app = Your draft is open in a different app.
 picker-chosen-references = Chosen references
 picker-chosen-count = { $count } chosen
 picker-keyboard-help = Keyboard Shortcuts
+picker-native-main-menu = Main Menu
 picker-key-move = Move Highlight
 picker-key-run-action = Run Action
 picker-key-next-control = Next Control
@@ -3144,7 +3159,7 @@ libreoffice-addon-no-ibis = Ibis isn’t installed, or this add-on can’t find 
 libreoffice-addon-no-picker = Ibis couldn’t open its picker. Open Ibis, then press its shortcut.
 libreoffice-addon-failed = Ibis couldn’t finish. Nothing was changed.
 libreoffice-addon-selection = Put the cursor in the main text or a footnote, then try again.
-libreoffice-addon-word-plain = The citations in the Word file are plain text, because Ibis couldn’t keep them live. Save the document again before you close it.
+libreoffice-addon-word-plain = The citations in the Word file are plain text, because Ibis couldn’t keep them live. Save the document again before you close it. If that doesn’t help, save it as .odt, which keeps them live.
 libreoffice-addon-format-plain = This file format can’t hold live citations, so the file has them as plain text. To keep them live, also save the document as .odt or .docx.
 libreoffice-addon-on-clipboard = The citation is on the clipboard, so you can paste it instead.
 
@@ -3368,6 +3383,7 @@ obsidian-paragraph-too-long = Ibis: this paragraph is too long to read at once.
 obsidian-paragraph-unreadable = Ibis couldn’t read this paragraph’s citations.
 obsidian-not-in-libraries = Ibis: { $key } isn’t in your libraries.
 obsidian-not-in-libraries-to-edit = Ibis: { $key } isn’t in your libraries, so this citation can’t be edited here.
+obsidian-shared-key = Ibis: several of your references use { $key }, so this citation can’t be edited here.
 obsidian-put-cursor = Ibis: put the cursor in a citation such as [@key, p. 4] to edit it.
 obsidian-no-note-at = Ibis: no note at { $path }.
 obsidian-search-placeholder = Search by author, title, year or key; add a page such as p 12
@@ -3515,6 +3531,7 @@ obsidian-in-use = in use
 obsidian-style-set = Ibis: this note now cites in { $style }.
 obsidian-copy-note = Copy note with formatted citations
 obsidian-note-copied = Ibis: note copied with its citations and references in { $style }.
+obsidian-left-out = Ibis: this citation format can’t show the page or the words around the citation, so they were left out.
 obsidian-references-heading = References
 obsidian-read-on-computer = Open this note once on a computer with Ibis, and its references show here too.
 # Ibis runs, but neither its app nor this plugin names a library to read.
@@ -3598,6 +3615,7 @@ word-pane-no-citations = No citations yet.
 word-pane-citations-lost = If this document had citations, LibreOffice saved them as plain text. Open the original in Writer and choose Ibis › Save a Copy for Word.
 word-pane-empty-citation = Empty citation
 word-pane-manual = Edited by hand
+word-pane-list-edited = The bibliography was edited by hand, so Ibis no longer updates it. Restore replaces those edits and adds new works.
 word-pane-missing = Reference details missing
 word-pane-locked = Locked in Zotero
 word-pane-keep = Keep
@@ -3658,11 +3676,12 @@ word-pane-action-engine-invalid-reply = Ibis returned an invalid answer.
 word-pane-action-engine-failed = Ibis failed: { $reason }
 word-pane-action-fields-refused = Ibis refused: { $reason }
 word-pane-action-document-changed = The document changed while Ibis worked. Run it again.
+word-pane-action-selection = Ibis can’t add this here. Click in the main text, then try again.
+word-pane-action-protected = This document is protected or read-only. Allow editing in Word, then try again.
 word-pane-action-halfway = Word stopped partway through the change. Choose Undo until the document is as it was, then try again.
 word-pane-action-citation-changed = The selected citation changed. Read the citations again.
 word-pane-action-placeholder-changed = The document changed after placing the new field. Run it again.
 word-pane-action-style-placement = Choose a style that keeps citations in the same place, in the text or in notes.
-word-pane-action-choose-language = Choose a language from the list.
 word-pane-action-clues-changed = The document changed. Find Placeholders again.
 word-pane-action-field-missing = Word didn’t keep the new field.
 word-pane-action-clues-not-formatted = Ibis didn’t format every selected placeholder.
@@ -3679,10 +3698,14 @@ word-pane-refusal-unknown-style = Ibis doesn’t recognize this citation style.
 word-pane-refusal-unreadable-prefs = Ibis couldn’t read the citation preferences in this document.
 word-pane-refusal-unreadable-field = Ibis couldn’t read a citation. Check for a missing reference and try Swap.
 word-pane-refusal-same-id = Ibis couldn’t tell two citations apart. Refresh the list and try again.
+# $message is one of the refusals here, $citation the text of the citation it is about.
+word-pane-refusal-named = { $message } Citation: { $citation }
 word-pane-refusal-reference = Ibis couldn’t find a reference in your library.
 word-pane-refusal-citation = This citation style can’t format one of the references as requested.
 word-pane-refusal-locator-not-printed = This citation style can’t show the page or section you entered.
 word-pane-refusal-style-cannot-write = This citation style can’t format the document’s citations.
+word-pane-refusal-stalled = Ibis stopped, because writing the citations got no further for 30 seconds. Check the document, then try again.
+word-pane-refusal-too-large = This document has more citations than Ibis can write at once.
 # After a work's authors in the results, when the document cites it more than once.
 word-pane-cited-times =
     { $count ->
@@ -3709,6 +3732,7 @@ word-pane-updates-made =
 word-pane-no-updates = No updates needed.
 # Citations whose text the writer edited by hand, which a refresh left alone.
 word-pane-kept-edited = { $count } kept as edited.
+word-pane-unprinted = This style doesn’t print the pages you entered. Ibis keeps them for a style that does.
 # Citations another reference manager ($app, such as Mendeley or EndNote) put in the document. Ibis does not change them.
 word-pane-other-citations =
     { $count ->
@@ -3941,6 +3965,7 @@ record-length = Shorten this text and remove any null characters.
 intake-review = Review References
 intake-folder = Choose Folder…
 intake-changed = A file or your Library changed. Ibis read it again. Review the updated list before saving.
+intake-two-works = Two different works can’t complete the same reference. Save one of them as a new reference.
 intake-no-title = This reference doesn’t have a title.
 intake-folder-empty = Ibis couldn’t find any readable references or PDFs in this folder.
 intake-unreadable = Ibis couldn’t read this entry. Check its format and punctuation.
@@ -3948,11 +3973,25 @@ intake-limit = Ibis couldn’t read everything. Try fewer files or smaller files
 intake-repeat = In this list twice, with different details
 intake-key = Another reference already uses its citation key, so this one gets a new key
 intake-summary = New: { $new }. Already in your Library: { $held }. Couldn’t read: { $unread }.
+intake-no-pdf = PDFs Ibis couldn’t open: { $count }.
 intake-conflict = In your Library with different details
 intake-existing = Already in your Library
 intake-fill = Add Missing Details and Files
 intake-both = Save as a New Reference
 intake-new = New reference
+intake-rest = { $count ->
+    [one] { $count } more reference
+   *[other] { $count } more references
+ }
+intake-rest-reason = { $saves ->
+    [0] None of these is saved.
+   *[other] Saves { $saves } of them.
+ }{ $left ->
+    [0] {""}
+   *[other] { " " }Leaves out { $left } that are already in your Library or need your decision. Import the file again to see those first
+ }
+intake-trashed = In the Trash
+intake-restore = Take Out of the Trash
 intake-saved = References saved: { $count }
 intake-attach = Attach PDF…
 intake-prefer = Open First

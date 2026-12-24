@@ -191,7 +191,7 @@ fn publish_library(
         path: path.to_path_buf(),
         resolved: path.to_path_buf(),
     };
-    store.replace_library(&target, before.as_bytes(), after.as_bytes(), check)?;
+    store.replace_library(&target, before.as_bytes(), after.as_bytes(), None, check)?;
     Ok(())
 }
 

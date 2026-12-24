@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak, mpsc};
 use std::thread::{self, JoinHandle};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 #[cfg(test)]
 const TEST_GATE_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
@@ -49,6 +49,7 @@ impl CancellationToken {
 pub struct FormatTask {
     cancellation: CancellationToken,
     receiver: Option<mpsc::Receiver<Result<Formatted, FormatError>>>,
+    progress: Arc<Progress>,
 }
 impl FormatTask {
     pub fn cancellation(&self) -> CancellationToken {
@@ -60,8 +61,23 @@ impl FormatTask {
             Formatted::Document(_) => Err(FormatError::Runtime),
         }
     }
-    pub fn wait_document(self) -> Result<crate::DocumentAnswer, FormatError> {
-        match self.formatted()? {
+    /// `moved` hears how much of the document is written, out of how much.
+    pub fn wait_document(mut self, mut moved: impl FnMut(u32, u32)) -> Result<crate::DocumentAnswer, FormatError> {
+        let receiver = self.receiver.take().ok_or(FormatError::Runtime)?;
+        let mut told = (0, 0);
+        let answer = loop {
+            let answer = receiver.recv_timeout(TELL);
+            let now = self.progress.now();
+            if now != told {
+                told = now;
+                moved(now.0, now.1);
+            }
+            match answer {
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                answer => break answer.map_err(|_| FormatError::Runtime)??,
+            }
+        };
+        match answer {
             Formatted::Document(answer) => Ok(answer),
             Formatted::Citation(_) => Err(FormatError::Runtime),
         }
@@ -74,6 +90,29 @@ impl FormatTask {
             .map_err(|_| FormatError::Runtime)?
     }
 }
+/// How often a caller hears how far its document is.
+const TELL: Duration = Duration::from_millis(200);
+
+/// How far a job is, and since when. A long document may take as long as it
+/// needs; only one that stands still is stopped.
+pub(crate) struct Progress(Mutex<(Instant, u32, u32)>);
+impl Default for Progress {
+    fn default() -> Self {
+        Self(Mutex::new((Instant::now(), 0, 0)))
+    }
+}
+impl Progress {
+    fn state(&self) -> std::sync::MutexGuard<'_, (Instant, u32, u32)> {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+    pub(crate) fn moved(&self, done: u32, total: u32) {
+        *self.state() = (Instant::now(), done, total);
+    }
+    fn now(&self) -> (u32, u32) {
+        let (_, done, total) = *self.state();
+        (done, total)
+    }
+}
 impl Drop for FormatTask {
     fn drop(&mut self) {
         self.cancellation.cancel();
@@ -83,7 +122,7 @@ impl Drop for FormatTask {
 pub(crate) struct Job {
     prepared: Prepared,
     cancellation: CancellationToken,
-    deadline: Instant,
+    progress: Arc<Progress>,
     reply: mpsc::Sender<Result<Formatted, FormatError>>,
 }
 #[derive(Default)]
@@ -152,7 +191,10 @@ impl Service {
         &self.limits
     }
     pub(crate) fn submit(&self, prepared: Prepared) -> Result<FormatTask, FormatError> {
-        self.submit_with_clock(prepared, Instant::now)
+        let mut state = self.shared.state.lock().map_err(|_| FormatError::Runtime)?;
+        let task = self.enqueue(&mut state, prepared)?;
+        state.foreground_seen = true;
+        Ok(task)
     }
     pub(crate) fn warm(&self, prepared: Prepared) -> Result<Option<FormatTask>, FormatError> {
         let mut state = self.shared.state.lock().map_err(|_| FormatError::Runtime)?;
@@ -161,15 +203,9 @@ impl Service {
         if state.foreground_seen {
             return Ok(None);
         }
-        self.enqueue(&mut state, prepared, Instant::now()).map(Some)
+        self.enqueue(&mut state, prepared).map(Some)
     }
-    fn submit_with_clock(&self, prepared: Prepared, now: impl FnOnce() -> Instant) -> Result<FormatTask, FormatError> {
-        let mut state = self.shared.state.lock().map_err(|_| FormatError::Runtime)?;
-        let task = self.enqueue(&mut state, prepared, now())?;
-        state.foreground_seen = true;
-        Ok(task)
-    }
-    fn enqueue(&self, state: &mut State, prepared: Prepared, now: Instant) -> Result<FormatTask, FormatError> {
+    fn enqueue(&self, state: &mut State, prepared: Prepared) -> Result<FormatTask, FormatError> {
         if self.shared.stopping.load(Ordering::Acquire) {
             return Err(FormatError::Runtime);
         }
@@ -181,10 +217,11 @@ impl Service {
             shared: Arc::downgrade(&self.shared),
         };
         let (reply, receiver) = mpsc::channel();
+        let progress = Arc::<Progress>::default();
         state.queue.push_back(Job {
             prepared,
             cancellation: cancellation.clone(),
-            deadline: now + self.limits.timeout,
+            progress: progress.clone(),
             reply,
         });
         state.outstanding += 1;
@@ -192,6 +229,7 @@ impl Service {
         Ok(FormatTask {
             cancellation,
             receiver: Some(receiver),
+            progress,
         })
     }
 }
@@ -218,13 +256,15 @@ impl Drop for Service {
 pub(crate) struct Control {
     pub cancel: Arc<AtomicBool>,
     pub stopping: Arc<AtomicBool>,
-    pub deadline: Instant,
+    pub progress: Arc<Progress>,
+    /// The longest a job may stand still.
+    pub patience: Duration,
 }
 impl Control {
     pub fn error(&self) -> Option<FormatError> {
         if self.cancel.load(Ordering::Acquire) || self.stopping.load(Ordering::Acquire) {
             Some(FormatError::Cancelled)
-        } else if Instant::now() >= self.deadline {
+        } else if self.progress.state().0.elapsed() >= self.patience {
             Some(FormatError::TimedOut)
         } else {
             None
@@ -256,8 +296,11 @@ fn worker(shared: &Shared, limits: &Limits) {
         let control = Control {
             cancel: job.cancellation.cancelled.clone(),
             stopping: shared.stopping.clone(),
-            deadline: job.deadline,
+            progress: job.progress.clone(),
+            patience: limits.timeout,
         };
+        // Waiting behind another document is not standing still.
+        control.progress.moved(0, 0);
         let result = match control.error() {
             Some(error) => Err(error),
             None if job.prepared.empty => Ok(crate::output::refused_formatted(
@@ -364,8 +407,8 @@ mod tests {
         std::thread::scope(|scope| {
             let (send, answers) = mpsc::channel();
             let other = send.clone();
-            scope.spawn(move || send.send(active.wait_document()).unwrap());
-            scope.spawn(move || other.send(queued.wait_document()).unwrap());
+            scope.spawn(move || send.send(active.wait_document(|_, _| ())).unwrap());
+            scope.spawn(move || other.send(queued.wait_document(|_, _| ())).unwrap());
             active_cancel.cancel();
             queued_cancel.cancel();
             let first = answers.recv_timeout(std::time::Duration::from_secs(1));
@@ -375,7 +418,7 @@ mod tests {
             assert_eq!(second.unwrap(), Err(FormatError::Cancelled));
         });
         assert!(matches!(
-            service.submit(document()).unwrap().wait_document().unwrap(),
+            service.submit(document()).unwrap().wait_document(|_, _| ()).unwrap(),
             crate::DocumentAnswer::Formatted(_)
         ));
     }

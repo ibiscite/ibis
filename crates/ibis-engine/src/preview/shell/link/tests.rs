@@ -1337,6 +1337,33 @@ fn restored_zotero_projection_reveals_the_verified_provider() {
     assert!(view.act(Act::new(1, Action::Cite), &mut f.context()).is_err());
 }
 
+/// A PDF new in Zotero is marked in the Reader before the picker or the
+/// Library has read that Zotero.
+#[test]
+fn highlights_made_before_ibis_took_up_the_reference_stay_with_it() {
+    let f = Fixture::new("");
+    let title = Arc::new(Mutex::new("Invented Tides"));
+    let mut first = zotero_view(&f, title.clone());
+    f.begin(&mut first);
+    let external = f.confirm(&mut first);
+    let mut highlight = Act::new(1, Action::Highlight);
+    highlight.selection = Some(9);
+    first.act(highlight, &mut f.context()).unwrap();
+    let quotes = |view: &mut View| {
+        let list = view.highlights(None, &f.context()).unwrap();
+        list.highlights.len()
+    };
+    assert_eq!(quotes(&mut first), 1);
+    zotero("Invented Tides", &f.engine);
+    f.engine.accept_source(&f.settings).unwrap();
+    let mut view = zotero_view(&f, title);
+    let Reply::Linked { reference, .. } = f.prepare(&mut view, &f.context(), true) else {
+        panic!()
+    };
+    assert_ne!(reference, external);
+    assert_eq!(quotes(&mut view), 1);
+}
+
 #[test]
 fn explicit_key_never_searches_or_installs_into_the_visible_picker() {
     let f = Fixture::new("@book{shared,title={Picker Book}}\n@book{only,title={Picker Only}}");
@@ -1392,12 +1419,17 @@ fn a_listed_pdf_ibis_cannot_show_says_why_and_offers_what_can_be_opened() {
         };
         rx.recv_timeout(OPEN_TIME).unwrap();
         let Reply::Failure {
-            title, error, recovery, ..
+            title,
+            message,
+            no_pdf,
+            recovery,
+            ..
         } = shell.finish(job, &mut f.context()).unwrap()
         else {
             panic!()
         };
-        (title, error, recovery.map(|button| (button.label, button.uri)))
+        assert_eq!(no_pdf, message == word("preview-error-no-pdf", &[]));
+        (title, message, recovery.map(|button| (button.label, button.uri)))
     };
     for (key, title, error, offered) in [
         ("gone", "Gone", "missing", Some(("Open Library File", library_uri))),
@@ -1415,12 +1447,16 @@ fn a_listed_pdf_ibis_cannot_show_says_why_and_offers_what_can_be_opened() {
     ] {
         let said = fails(serde_json::json!({"kind":"key","key":key}), Some(&library));
         let offered = offered.map(|(label, uri)| (label.to_owned(), uri));
-        assert_eq!(said, (title.into(), format!("preview-error-{error}"), offered), "{key}");
+        assert_eq!(
+            said,
+            (title.into(), word(&format!("preview-error-{error}"), &[]), offered),
+            "{key}"
+        );
     }
     // A DOI finds the reference for the failure as it does for the PDF.
     let torn = Some((another.to_owned(), file("torn.pdf")));
     let doi = fails(serde_json::json!({"kind":"key","key":"10.5555/both"}), None);
-    assert_eq!(doi, ("Both".into(), "preview-error-damaged".into(), torn));
+    assert_eq!(doi, ("Both".into(), word("preview-error-damaged", &[]), torn));
     // Of several PDFs, the one the person chose.
     let item = ItemSelector::Key("both".into());
     let target = PreviewTarget::Item {
@@ -1432,7 +1468,7 @@ fn a_listed_pdf_ibis_cannot_show_says_why_and_offers_what_can_be_opened() {
     let page = Some((another.to_owned(), file("page.pdf")));
     assert_eq!(
         fails(chosen, None),
-        ("Both".into(), "preview-error-damaged".into(), page)
+        ("Both".into(), word("preview-error-damaged", &[]), page)
     );
 }
 
@@ -1760,6 +1796,40 @@ fn a_window_with_its_own_library_cites_what_the_file_says_now() {
     assert_eq!(title(&left_open), "Right Title");
 }
 
+/// A reference added after the picker read its library opens from a read of its own.
+#[test]
+fn a_window_goes_over_to_the_pickers_library_once_that_has_the_reference() {
+    let f = Fixture::new("");
+    let bib = f.root.path().join("other.bib");
+    let write = |title: &str| {
+        let entry = format!("@book{{tides,title={{{title}}},author={{Vale, Ada}},year={{2020}},file={{loose.pdf}}}}");
+        fs::write(&bib, entry).unwrap();
+    };
+    write("Wrong Title");
+    let own = f.engine.isolated().unwrap();
+    let library = own.open_file_id(&bib, &Cancellation::default()).unwrap();
+    let target = PreviewTarget::Item {
+        item: ItemSelector::Key("tides".into()),
+        attachment: None,
+    };
+    let (source, revision, _) = own.preview_snapshot(target, &Cancellation::default()).unwrap();
+    assert_eq!(source.reference.as_ref().unwrap().library, library);
+    let mut view = f.view();
+    view.links = Default::default();
+    let mut info = (**view.info.as_ref().unwrap()).clone();
+    (info.source, info.revision) = (source, revision);
+    view.info = Some(Arc::new(info));
+    (view.explicit, view.until_picked) = (Some(own), true);
+    copied(view.act(Act::new(1, Action::Cite), &mut f.context()).unwrap());
+    assert!(view.explicit.is_some());
+    // The picker has read its library again. This window's own read has no way to.
+    write("Right Title");
+    f.engine.open_file_id(&bib, &Cancellation::default()).unwrap();
+    fs::remove_file(&bib).unwrap();
+    copied(view.act(Act::new(1, Action::Cite), &mut f.context()).unwrap());
+    assert_eq!(view.info.as_ref().unwrap().source.title.as_deref(), Some("Right Title"));
+}
+
 /// Nobody could find a highlight on a reference that is gone.
 #[test]
 fn a_window_left_open_takes_no_highlight_once_its_reference_is_deleted() {
@@ -1792,7 +1862,10 @@ fn a_window_left_open_takes_no_highlight_once_its_reference_is_deleted() {
     // As "Delete Permanently" does in the Library window. Its highlights go with it.
     local.db.execute("DELETE FROM objects", []).unwrap();
     view.selection.as_mut().unwrap().text = "Another passage".into();
-    assert!(highlight(&mut view).is_err());
-    assert!(view.act(Act::new(1, Action::Cite), &mut f.context()).is_err());
+    // Both say that the reference is gone.
+    let gone = Some(ErrorReason::ReferenceGone);
+    assert_eq!(highlight(&mut view).unwrap_err().reason, gone);
+    let cited = view.act(Act::new(1, Action::Cite), &mut f.context());
+    assert_eq!(cited.map(drop).unwrap_err().reason, gone);
     assert_eq!(saved(), 0);
 }

@@ -7,6 +7,7 @@ mod integrate;
 pub(crate) mod legal;
 pub(crate) mod lookup_input;
 mod medical;
+mod place;
 mod providers;
 mod review;
 mod software;
@@ -42,6 +43,7 @@ pub(crate) use legal::identity as legal_identity;
 pub(crate) use lookup_input::accepts_text;
 pub(crate) use lookup_input::{local_pdf_reference, pdf_draft, pdf_identifier};
 pub(crate) use lookup_wayback::archive;
+pub(crate) use place::may_leave;
 use providers::person;
 pub(crate) use providers::search_works;
 pub use review::{
@@ -312,6 +314,11 @@ type Answer<T> = Result<DispatchResult<T>, EngineError>;
 
 pub(crate) fn input() -> EngineError {
     EngineError::because(ErrorCode::BadInput, ErrorReason::OnlineInput)
+}
+
+/// The text looks like a path, so nothing was sent.
+pub(crate) fn path() -> EngineError {
+    EngineError::because(ErrorCode::BadInput, ErrorReason::OnlinePath)
 }
 
 fn service() -> EngineError {

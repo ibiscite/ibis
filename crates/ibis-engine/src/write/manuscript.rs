@@ -97,12 +97,10 @@ pub(crate) fn undo(
     let target = target(path)?;
     let _lock = store.lock()?;
     let current = bib::read(path)?;
-    let backup = store.latest_backup(&target, &current)?.ok_or(WriteProblem::Changed)?;
-    let before = bib::read(&backup)?;
-    if bib::token(&backup, &before, &current) != *token {
-        return Err(WriteProblem::Changed.into());
-    }
-    bib::replace(store, &target, &current, &before, cancel).map(|_| ())
+    let (backup, before, ()) = store.replaced_by(&target, |backup, before| {
+        (bib::token(backup, before, &current) == *token).then_some(())
+    })?;
+    bib::put_back(store, &target, &current, &backup, &before, cancel)
 }
 
 #[cfg(test)]

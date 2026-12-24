@@ -158,7 +158,7 @@ public sealed partial class PreviewWindow
                         if (state.Query == search.Text) Draw(state);
                         error.Text = failure switch
                         {
-                            PreviewFailure preview => Word(preview.Failure.Error),
+                            PreviewFailure preview => preview.Failure.Message,
                             PickerRequestException refusal => refusal.Error.Text,
                             _ => Word("requestFailed"),
                         };

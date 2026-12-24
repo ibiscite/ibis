@@ -47,7 +47,6 @@ pub struct Settings {
     file: Option<(adw::ActionRow, String)>,
     editor: Option<Rc<EditorRow>>,
     unpaywall_email: Option<Rc<UnpaywallEmailRow>>,
-    settings_act: Rc<dyn Fn(SettingsAct)>,
     updates: Rc<updates::Updates>,
     /// The dim state words beside rows that open a page of their own.
     states: Vec<(RowId, gtk::Label)>,
@@ -63,7 +62,6 @@ pub enum SettingsAct {
     OpenFile,
     Reset,
     ClearHistory,
-    Undo(u64),
     SetEditorEndpoint(bool),
     SetUnpaywallEmail(Option<String>),
     Read,
@@ -583,7 +581,6 @@ impl Settings {
             file,
             editor,
             unpaywall_email,
-            settings_act,
             updates,
             states,
             portal,
@@ -651,6 +648,10 @@ impl Settings {
         self.window.is_visible()
     }
 
+    pub fn toasts(&self) -> &adw::ToastOverlay {
+        &self.toast
+    }
+
     pub fn copy_diagnostics(&self, text: &str) {
         self.window.clipboard().set_text(text);
         self.toast
@@ -674,17 +675,6 @@ impl Settings {
     }
 
     pub fn saved(&self, state: &SettingsResult) {
-        if let Some(undo) = &state.reset_undo {
-            let toast = adw::Toast::builder()
-                .title(undo.text.as_str())
-                .button_label(undo.label.as_str())
-                .timeout(undo.seconds)
-                .build();
-            let token = undo.token;
-            let settings_act = Rc::clone(&self.settings_act);
-            toast.connect_button_clicked(move |_| settings_act(SettingsAct::Undo(token)));
-            self.toast.add_toast(toast);
-        }
         for preference in &self.preferences {
             preference.confirm(&state.preferences.value(preference.key));
             if let Some(key) = preference.depends_on
@@ -1418,7 +1408,10 @@ impl PreferenceRow {
                 style: ChoiceStyle::Segmented,
                 ..
             } => {
-                let group = adw::ToggleGroup::builder().valign(gtk::Align::Center).build();
+                let group = adw::ToggleGroup::builder()
+                    .valign(gtk::Align::Center)
+                    .can_shrink(false)
+                    .build();
                 for option in options {
                     group.add(
                         adw::Toggle::builder()
@@ -1594,6 +1587,20 @@ pub enum FileChoice {
     Unavailable,
 }
 
+/// The files a dialog offers. GNOME shows the filter's name.
+pub fn files_named(extensions: &[impl AsRef<str>]) -> gtk::FileFilter {
+    let filter = gtk::FileFilter::new();
+    for extension in extensions {
+        filter.add_suffix(extension.as_ref());
+    }
+    let names: Vec<_> = extensions
+        .iter()
+        .map(|extension| format!("*.{}", extension.as_ref()))
+        .collect();
+    filter.set_name(Some(&names.join(", ")));
+    filter
+}
+
 pub fn choose_file(
     parent: &impl IsA<gtk::Window>,
     extensions: &[String],
@@ -1606,11 +1613,7 @@ pub fn choose_file(
         .build();
     dialog.set_initial_folder(folder);
     if !extensions.is_empty() {
-        let filter = gtk::FileFilter::new();
-        filter.set_name(Some(&word("app-tray-library")));
-        for extension in extensions {
-            filter.add_suffix(extension);
-        }
+        let filter = files_named(extensions);
         let filters = gio::ListStore::new::<gtk::FileFilter>();
         filters.append(&filter);
         dialog.set_filters(Some(&filters));

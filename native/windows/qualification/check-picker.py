@@ -272,7 +272,8 @@ def open_picker(executable, environment, module, driver, *arguments):
             raise
         helper = Path(__file__).with_suffix(".ps1")
         with subprocess.Popen([str(windows_powershell()), "-NoProfile", "-NonInteractive", "-File", str(helper)],
-                              env=environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              env=dict(environment, PSModuleAnalysisCachePath="nul"),
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                               encoding="utf-8", creationflags=subprocess.CREATE_NO_WINDOW) as automation:
             try:
                 yield process, automation

@@ -132,7 +132,7 @@ impl Engine {
         let snapshot = state.index.snapshot();
         let parent = snapshot
             .resolve_record(item)
-            .ok_or_else(|| error(ErrorCode::NotFound))?;
+            .ok_or(EngineError::because(ErrorCode::NotFound, ErrorReason::ReferenceGone))?;
         let record = parent.object.as_record().ok_or_else(|| error(ErrorCode::NotFound))?;
         let kept = |attachments| PreviewSource {
             path: open.path.clone(),

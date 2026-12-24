@@ -190,6 +190,9 @@ fn writer(home: &Home, prefs: &str, fields: &Value) -> (Value, Value) {
     let mut written = json!([]);
     loop {
         let asked = read_response_frame(&mut output).unwrap().unwrap();
+        if asked.get("moved").is_some() {
+            continue;
+        }
         let result = match asked["action"].as_str() {
             Some("read") => json!({"properties": properties, "fields": fields}),
             Some("write") => {
@@ -198,12 +201,26 @@ fn writer(home: &Home, prefs: &str, fields: &Value) -> (Value, Value) {
             }
             Some(other) => panic!("unexpected {other}"),
             None => {
+                // Ibis waits for no answer now, or the test fails here instead of hanging.
+                drop(input);
                 child.wait().unwrap();
                 return (asked, written);
             }
         };
         write_frame(&mut input, &json!({ "result": result })).unwrap();
     }
+}
+
+#[test]
+fn a_manuscript_is_checked_against_the_library_chosen_in_the_app() {
+    let home = Home::new();
+    let library = home.library("refs.bib");
+    home.choose(PROFILE, &library);
+    home.populate(Some(&library));
+    let draft = library.with_file_name("draft.md");
+    std::fs::write(&draft, "See [@lee2024].\n").unwrap();
+    let (status, out, err) = home.run(&["check", draft.to_str().unwrap()]);
+    assert_eq!(status, 0, "{out}{err}");
 }
 
 #[test]

@@ -173,6 +173,96 @@ pub fn read_given(text: &str) -> Option<Locator> {
         .map(|split| split.locator)
 }
 
+/// Read the place a document's citation gives, where it is known to stand, and
+/// what follows it: `pp. 12, 14, and 20` is pages 12 and 14, then `, and 20`.
+/// There, a label makes a place of printed values a search leaves alone, such
+/// as `sec. 2.1`, `p. S12` or `12f.`, and any bare number is a page.
+pub fn read_leading(text: &str) -> Option<(Locator, &str)> {
+    let text = text.trim_start();
+    let (term, kind, rest) = match find_label(text) {
+        Some((label, rest)) => (label.term, label.value, rest.trim_start()),
+        None if text.starts_with(char::is_numeric) => (LocatorTerm::Page, Value::Numbers, text),
+        None => return None,
+    };
+    let labelled = rest.len() < text.len();
+    let printed = |value: &str| match kind {
+        Value::Text => false,
+        Value::Time => is_value(value, kind),
+        _ => value.split([',', '&']).all(|item| {
+            is_range(item.trim(), kind)
+                || labelled && item.split(['-', '–', '—']).count() <= 2 && item.split(['-', '–', '—']).all(is_printed)
+        }),
+    };
+    let ends = rest
+        .char_indices()
+        .filter(|(at, c)| *at <= MAX_LOCATOR_LEN && (c.is_whitespace() || *c == ','))
+        .map(|(at, _)| at)
+        .chain((rest.len() <= MAX_LOCATOR_LEN).then_some(rest.len()));
+    let (end, value) = ends
+        .take(24)
+        .filter_map(|end| {
+            // Pandoc and LaTeX write a range's dash as two or three hyphens.
+            let value = rest[..end].trim_end().replace("---", "-").replace("--", "-");
+            (printed(&value) && !(ends_in_word(&value) && !rest[end..].trim().is_empty())).then_some((end, value))
+        })
+        .last()?;
+    Some((Locator { term, value }, &rest[end..]))
+}
+
+/// Read what a citation marks as its place: any value after a label, or a
+/// page with a number in it.
+pub fn read_marked(text: &str) -> Option<Locator> {
+    let text = text.trim();
+    let labelled = || {
+        let (label, rest) = find_label(text)?;
+        let value = rest.trim();
+        value.chars().any(char::is_alphanumeric).then(|| Locator {
+            term: label.term,
+            value: value.to_owned(),
+        })
+    };
+    let page = || {
+        text.chars().any(char::is_numeric).then(|| Locator {
+            term: LocatorTerm::Page,
+            value: text.to_owned(),
+        })
+    };
+    read_given(text)
+        .or_else(|| {
+            read_leading(text)
+                .filter(|(_, rest)| rest.is_empty())
+                .map(|(locator, _)| locator)
+        })
+        .or_else(labelled)
+        .or_else(page)
+}
+
+/// Whether a list ends in letters that more words would make a word: the
+/// `I` of `5, I disagree`, or the `a` of `3, a map`.
+fn ends_in_word(value: &str) -> bool {
+    let Some((before, last)) = value.rsplit_once([',', '&']) else {
+        return false;
+    };
+    let last = last.trim();
+    last.chars().all(char::is_alphabetic) && (last.chars().count() == 1 || before.contains(char::is_numeric))
+}
+
+/// A printed value with a number in it: `2.1`, `S12`, `e123`, `12f.`, but not
+/// a word such as `2nd`.
+fn is_printed(text: &str) -> bool {
+    let text = text.trim();
+    let end = text.trim_end_matches(['.', ')']);
+    let after = end
+        .trim_start_matches(|c: char| !c.is_numeric())
+        .rsplit(char::is_numeric)
+        .next();
+    text.contains(char::is_numeric)
+        && after.is_some_and(|word| word.chars().count() <= 1 || word == "ff")
+        && text
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '.' | ':' | '/' | '(' | ')'))
+}
+
 /// Read one playback time in minutes and seconds, or hours, minutes and seconds.
 pub fn read_time(text: &str) -> Option<Locator> {
     let text = text.trim();
@@ -605,6 +695,22 @@ fn to_roman(mut value: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_list_of_pages_stops_where_the_sentence_goes_on() {
+        for (text, value, rest) in [
+            ("p. 5, I disagree", "5", ", I disagree"),
+            ("p. 5, mix well", "5", ", mix well"),
+            ("fig. 3, a map", "3", ", a map"),
+            ("pp. xi, I disagree", "xi", ", I disagree"),
+            ("pp. 5, 7 and more", "5, 7", " and more"),
+            ("pp. xi, xii and more", "xi, xii", " and more"),
+            ("pp. 5, xii", "5, xii", ""),
+        ] {
+            let (locator, left) = read_leading(text).unwrap();
+            assert_eq!((locator.value.as_str(), left), (value, rest), "{text}");
+        }
+    }
 
     #[test]
     fn playback_time_has_two_digit_seconds_and_minutes_after_hours() {

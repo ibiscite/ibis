@@ -2,6 +2,7 @@
 // Exercise the shipped Apps Script against the Docs v1 wire shape. A batch
 // mutates a private copy and enters history only if every request succeeds.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
@@ -23,6 +24,8 @@ export class FakeDoc {
       } },
       Utilities: {
         Charset: { UTF_8: "utf8" },
+        DigestAlgorithm: { SHA_256: "sha256" },
+        computeDigest: (algorithm, text, charset) => [...createHash(algorithm).update(text, charset).digest()],
         base64EncodeWebSafe: s => Buffer.from(s).toString("base64url"),
         base64DecodeWebSafe: s => Buffer.from(s, "base64url"),
         newBlob: bytes => ({ getDataAsString: () => bytes.toString() }),
@@ -47,7 +50,8 @@ export class FakeDoc {
       const elements = (line + "\n").split("").map(ch => {
         const at = pos++;
         return { startIndex: at, endIndex: pos, ...(marks[at] ?
-          { footnoteReference: { footnoteId: marks[at] } } : { textRun: { content: ch } }) };
+          { footnoteReference: { footnoteId: marks[at] } } : ch === "\ufffc" ?
+            { inlineObjectElement: {} } : { textRun: { content: ch } }) };
       });
       return { startIndex, endIndex: pos, paragraph: { elements } };
     });

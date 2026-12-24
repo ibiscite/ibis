@@ -245,7 +245,7 @@ fn attempt(engine: &Engine, file: &Path, revision: &str, before: Option<Changed>
         error: None,
         changed: None,
     };
-    let theirs = std::fs::read(file).ok().filter(|bytes| owner(bytes) == Owner::Changed);
+    let theirs = read(file).ok().filter(|bytes| owner(bytes) == Owner::Changed);
     if let Some(theirs) = theirs {
         match compare(engine, file, &theirs, revision, &request, before) {
             Ok(changed) => {
@@ -265,6 +265,16 @@ fn attempt(engine: &Engine, file: &Path, revision: &str, before: Option<Changed>
         Err(error) => outcome.error = Some(error),
     }
     outcome
+}
+
+/// The kept file itself. What a link in its place leads to is not Ibis's to
+/// replace, and the write would only swap the link for a file.
+fn read(file: &Path) -> std::io::Result<Vec<u8>> {
+    if std::fs::symlink_metadata(file)?.is_file() {
+        std::fs::read(file)
+    } else {
+        Err(std::io::ErrorKind::InvalidInput.into())
+    }
 }
 
 fn changed_since() -> EngineError {
@@ -306,7 +316,7 @@ pub(crate) fn replace(file: &Path, confirm: &Fingerprint) -> Result<PathBuf, Eng
         .and_then(|outcome| outcome.changed)
         .filter(|changed| changed.changes.confirm == *confirm)
         .ok_or_else(changed_since)?;
-    let theirs = std::fs::read(file).map_err(|_| unwritable())?;
+    let theirs = read(file).map_err(|_| unwritable())?;
     if Fingerprint::of_bytes(&theirs) != changed.theirs {
         lock().done = None;
         return Err(changed_since());
@@ -489,6 +499,31 @@ mod tests {
         assert_eq!(copy, theirs);
         let done = outcome(&file).unwrap();
         assert_eq!((done.references, done.error), (2, None));
+    }
+
+    /// Someone moved the file and left a link. Its look offers no Replace, which
+    /// would swap the link and leave the file they use as it was.
+    #[cfg(unix)]
+    #[test]
+    fn a_kept_file_that_became_a_link_is_left_alone() {
+        let folder = crate::test_support::scratch().unwrap();
+        let library = folder.path().join("library.bib");
+        std::fs::write(&library, "@book{delta, title = {Invented Delta}}\n").unwrap();
+        let engine = Engine::new().unwrap();
+        engine.open_file(&library, &Cancellation::default()).unwrap();
+        let (file, moved) = (folder.path().join("kept.bib"), folder.path().join("moved.bib"));
+        write(&engine, &file);
+        let theirs = std::fs::read_to_string(&file)
+            .unwrap()
+            .replace("Delta", "Corrected Delta");
+        std::fs::remove_file(&file).unwrap();
+        std::fs::write(&moved, &theirs).unwrap();
+        std::os::unix::fs::symlink(&moved, &file).unwrap();
+        let seen = write(&engine, &file);
+        assert_eq!(seen.error.unwrap().reason, Some(ErrorReason::DestinationExists));
+        assert!(seen.changed.is_none());
+        assert!(std::fs::symlink_metadata(&file).unwrap().is_symlink());
+        assert_eq!(std::fs::read_to_string(&moved).unwrap(), theirs);
     }
 
     #[test]

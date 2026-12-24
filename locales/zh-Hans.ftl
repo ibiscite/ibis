@@ -20,6 +20,8 @@ reason-ambiguous-key = 有多条参考文献使用此引用键。
     .app = 请在文献库中为每条参考文献设置唯一的键。
 reason-missing-key = 此参考文献没有引用键。
     .app = 请选择一种引用样式。
+reason-reference-gone = 此参考文献已不在你的文献库中。
+    .app = 如需引用或添加高亮，请重新添加。
 reason-missing-file = 文献库文件已被移动、重命名或删除。
     .app = 请找到文献库文件。
 reason-file-read-timeout = 文献库文件未能及时读取完毕。
@@ -44,6 +46,7 @@ reason-online-offline = Ibis 无法连接到互联网。请检查网络连接，
 reason-online-limited = 在线服务要求 Ibis 放慢请求速度。请等待一分钟后重试。
 reason-online-not-found = Ibis 找不到与该查询对应的参考文献。
 reason-online-input = 请输入公开网址、受支持的标识符或法律引注、标题、搜索短语，或者一条 BibTeX、RIS 或 CSL-JSON 参考文献。
+reason-online-path = 这看起来像文件路径，而 Ibis 绝不会将路径发送到网上。如果这是标题，请去掉其中的斜杠或反斜杠。
 reason-online-pdf = Ibis 无法读取此本地 PDF。请确认它已下载且可以打开。
 reason-online-zotero = Zotero 无法保存该参考文献。请打开 Zotero 后重试。
 reason-ai-adding-disabled = 在 Ibis 设置中，此 AI 应用的“添加参考文献”已关闭。
@@ -83,7 +86,7 @@ reason-quote-needs-pdf = 请选择要引用的 PDF 附件。
 reason-quote-multiple-pages = 这些文字出现在多个 PDF 页面上。请选择一个 PDF 页面，或提供更长的引文。
 reason-page-images-unavailable = 此处无法显示页面图像。只有在安装了 Ibis 应用的 Mac 上，Ibis 才能绘制 PDF 页面。
 reason-destination-exists = 该位置已有同名项目。请选择其他名称或位置；Ibis 绝不会替换它。
-reason-destination-changed = Ibis 写入此文件后，有人更改了它，因此 Ibis 未作改动。请移动该文件或选择其他名称。
+reason-destination-changed = 有人更改了此文件，或它由较早版本的 Ibis 写入，因此 Ibis 未作改动。请移动该文件或选择其他名称。
 reason-destination-unwritable = Ibis 无法写入该位置。请选择一个已存在、你可以写入且磁盘仍有空间的文件夹。
 reason-document-citations = Ibis 无法读取并解析所有引用键。请对稿件运行 ibis check 查看详情。
 reason-no-document-citations = Ibis 没有找到带键的引用标记。请在 Markdown 或 Quarto 中添加引用，例如 [@key, p. 12]，或列出要共享的键。
@@ -405,12 +408,14 @@ picker-word-refused =
         [no-document] 未插入。Word 中没有打开的文稿。
         [changed] 未插入。Ibis 处理期间文稿发生了更改。请重试。
         [selection] 未插入。Ibis 无法在此处添加引用。请点按正文，然后重试。
+        [protected] 未插入。此文稿受保护或为只读。请在 Word 中允许编辑，然后重试。
         [zotero] 未插入。此文稿中的引用由 Zotero 管理。要切换到 Ibis，请制作文稿副本，并在副本中选择“刷新引用”。你的引用仍在选取器中。
         [unreadable] 未插入。Ibis 无法读取此文稿中已有的引用。
         [reference] 未插入。Ibis 在你的文献库中找不到某条参考文献。
         [citation] 未插入。文稿的引用样式无法格式化此引用。
         [locator] 未插入。文稿的引用样式无法显示你输入的页码或章节。
         [style] 未插入。Ibis 无法使用此文稿的引用样式。请为文稿选择其他样式。
+        [too-large] 未插入。{ word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
 picker-word-inserted-changed =
@@ -650,6 +655,7 @@ picker-native-access-why = { $app } 需要辅助功能权限，才能在你来�
 picker-native-access-turn-on = 在列表中打开 { $app }
 picker-native-access-drag = 列表中没有？请将此图标拖入。
 picker-native-move-earlier = 前移
+picker-native-main-menu = 主菜单
 picker-native-move-later = 后移
 picker-native-read-locator = { $term } { $value }
 picker-native-read-prefix = 前面是“{ $text }”
@@ -845,7 +851,7 @@ settings-project-none = 无项目
 settings-online-actions-help = 只有你选中的服务才会在你请求查询时收到标识符、链接或搜索词。
 settings-online-actions-words = 隐私 互联网 网络 撤稿 查询 检查 链接 存档 privacy internet network PubMed Crossref OpenAlex Wayback retraction lookup check links archive
 settings-online-services = 在线服务
-settings-online-services-line = 在你打开某项服务之前，不会向其发送任何内容。
+settings-online-services-line = Ibis 只向已打开的服务发送数据。
 settings-online-services-words = 隐私 互联网 网络 服务 存档 电子邮件 开放获取 privacy internet network services Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback archive Unpaywall ORCID email open access PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify 软件 播客
 settings-online-service-crossref = Crossref 和 DataCite
 settings-online-service-crossref-line = 将 DOI 或标题和年份发送到 doi.org、Crossref 和 DataCite，用于查询、核实或检查撤稿。
@@ -1417,6 +1423,7 @@ word-pane-no-citations = 尚无引用。
 word-pane-citations-lost = 如果此文稿原本包含引用，LibreOffice 已将其保存为纯文本。请在 Writer 中打开原文稿，然后选择“Ibis”›“为 Word 保存副本”。
 word-pane-empty-citation = 空引用
 word-pane-manual = 已手动编辑
+word-pane-list-edited = 参考文献表经过手动编辑，Ibis 不再更新它。“恢复”会替换这些编辑并加入新文献。
 word-pane-missing = 缺少参考文献详细信息
 word-pane-locked = 已在 Zotero 中锁定
 word-pane-keep = 保留
@@ -1465,11 +1472,12 @@ word-pane-action-engine-invalid-reply = Ibis 返回了无效的响应。
 word-pane-action-engine-failed = Ibis 操作失败：{ $reason }
 word-pane-action-fields-refused = Ibis 拒绝了请求：{ $reason }
 word-pane-action-document-changed = Ibis 处理期间文档发生了更改。请重试。
+word-pane-action-selection = Ibis 无法在此处添加。请点按正文，然后重试。
+word-pane-action-protected = 此文稿受保护或为只读。请在 Word 中允许编辑，然后重试。
 word-pane-action-halfway = Word 在更改过程中停止。请反复选择“撤销”，直到文档恢复原样，然后重试。
 word-pane-action-citation-changed = 选定的引用已更改。请重新读取引用。
 word-pane-action-placeholder-changed = 插入新域后文档发生了更改。请重试。
 word-pane-action-style-placement = 请选择保留引用原有位置的样式，使其仍位于正文或注释中。
-word-pane-action-choose-language = 请从列表中选择一种语言。
 word-pane-action-clues-changed = 文档已更改。请重新查找占位符。
 word-pane-action-field-missing = Word 未保留新域。
 word-pane-action-clues-not-formatted = Ibis 未能为所有选定的占位符设置格式。
@@ -1478,10 +1486,13 @@ word-pane-refusal-unknown-style = Ibis 无法识别此引用样式。
 word-pane-refusal-unreadable-prefs = Ibis 无法读取此文稿中的引用偏好设置。
 word-pane-refusal-unreadable-field = Ibis 无法读取某条引用。请检查是否缺少参考文献，并尝试“替换”。
 word-pane-refusal-same-id = Ibis 无法区分两条引用。请刷新列表后重试。
+word-pane-refusal-named = { $message }引用：{ $citation }
 word-pane-refusal-reference = Ibis 在你的文献库中找不到某条参考文献。
 word-pane-refusal-citation = 此引用样式无法按要求格式化其中一条参考文献。
 word-pane-refusal-locator-not-printed = 此引用样式无法显示你输入的页码或章节。
 word-pane-refusal-style-cannot-write = 此引用样式无法格式化文稿中的引用。
+word-pane-refusal-stalled = 写入引用连续 30 秒没有进展，Ibis 已停止。请检查文稿后重试。
+word-pane-refusal-too-large = 此文稿中的引用数量超过了 Ibis 一次可写入的上限。
 word-pane-clues-ready = { $total } 个中有 { $count } 个已就绪
 word-pane-clues-cited = { $count ->
    *[other] 已引用 { $count } 个占位符。
@@ -1491,6 +1502,7 @@ word-pane-updates-made = { $count ->
 }
 word-pane-no-updates = 无需更新。
 word-pane-kept-edited = { $count } 处保留了手动编辑。
+word-pane-unprinted = 此样式不显示你输入的页码。Ibis 会保留它们，供能显示页码的样式使用。
 word-pane-copied = { $count ->
    *[other] 已将 { $count } 部作品拷贝为 { $format }。
 }
@@ -1516,6 +1528,7 @@ obsidian-paragraph-too-long = Ibis：此段落太长，无法一次读取。
 obsidian-paragraph-unreadable = Ibis 无法读取此段落的引用。
 obsidian-not-in-libraries = Ibis：{ $key } 不在你的文献库中。
 obsidian-not-in-libraries-to-edit = Ibis：{ $key } 不在你的文献库中，因此无法在此编辑此引用。
+obsidian-shared-key = Ibis：你的多条参考文献使用 { $key }，因此无法在此编辑此引用。
 obsidian-put-cursor = Ibis：请将光标放在 [@key, p. 4] 这样的引用中以进行编辑。
 obsidian-no-note-at = Ibis：{ $path } 处没有笔记。
 obsidian-search-placeholder = 按作者、标题、年份或键搜索；可添加页码，例如 p 12
@@ -1632,6 +1645,7 @@ obsidian-in-use = 正在使用
 obsidian-style-set = Ibis：此笔记现在使用 { $style } 样式引用。
 obsidian-copy-note = 复制笔记及格式化后的引文
 obsidian-note-copied = Ibis：已复制笔记，其中的引文和参考文献均采用 { $style } 样式。
+obsidian-left-out = Ibis：此引文格式无法显示页码或引文前后的文字，因此已将其省略。
 obsidian-references-heading = 参考文献
 obsidian-read-on-computer = 在安装了 Ibis 的电脑上打开一次此笔记，此处也会显示参考文献。
 obsidian-no-library-chosen = Ibis：尚未选择文献库。请在 Ibis 应用中选择，或在此插件的设置中指定文献库文件或启用 Zotero。
@@ -1796,7 +1810,7 @@ home-applied = 已应用更改。
 home-check-link-dead = 链接失效：{ $url }
 home-check-link-unavailable = 无法检查此链接：{ $url }
 home-check-link-refused = 在线链接规则不允许此链接
-home-exported = 已保存所引用的参考文献。
+home-exported = 已保存参考文献。
 home-export-partial = 已保存 Ibis 能导出的参考文献。有些引用需要注意。
 home-export-empty = 没有已解析的参考文献可导出。
 home-finished = 已保存静态副本，包含 { $citations ->
@@ -2282,6 +2296,9 @@ review-offline = 仅在本地检查。打开“在线操作”和 Crossref，即
 review-not-checked = { $count ->
    *[other] 有 { $count } 部作品未在线检查。请稍后再次运行检查。
 }
+review-held-back = { $count ->
+   *[other] 有 { $count } 个标题看起来像文件路径，因此未发送。
+}
 source-warning-zotero-newer-than-tested = Zotero 的版本比此版本 Ibis 测试过的更新。结果看起来正确，但请在方便时更新 Ibis。
 source-warning-cloud-synced-directory = 文献库位于云同步文件夹中，因此更改可能会延迟。
 source-warning-citation-keys-unavailable = 无法读取 Better BibTeX 键，因此 Zotero 中没有“Citation Key”字段的条目没有键。
@@ -2482,7 +2499,7 @@ libreoffice-addon-no-ibis = Ibis 尚未安装，或此扩展找不到它。请�
 libreoffice-addon-no-picker = 无法打开 Ibis 选取器。请打开 Ibis，然后按下快捷键。
 libreoffice-addon-failed = Ibis 未能完成操作。未做任何更改。
 libreoffice-addon-selection = 请将光标放在正文或脚注中，然后重试。
-libreoffice-addon-word-plain = Ibis 未能让引用保持可更新状态，因此 Word 文件中的引用是纯文本。请在关闭文稿前重新保存。
+libreoffice-addon-word-plain = Ibis 未能让引用保持可更新状态，因此 Word 文件中的引用是纯文本。请在关闭文稿前重新保存。如果仍然不行，请将文稿存为 .odt，它能让引用保持可更新。
 libreoffice-addon-format-plain = 此文件格式无法保存可更新的引用，因此文件中的引用是纯文本。要让引用保持可更新，请将文稿另存一份 .odt 或 .docx。
 libreoffice-addon-on-clipboard = 引用已拷贝到剪贴板，你可以改为粘贴引用。
 
@@ -2510,6 +2527,7 @@ home-upload-changed = 账号或分享包已更改。请在上传前重新检查�
 home-upload-limit = 此分享包超出了服务限制。请缩小分享包后重新检查。
 home-zenodo-token-help = 创建仅具有 deposit:write 权限的 Zenodo 令牌
 home-uploaded-zenodo = 已在 Zenodo 创建包含 { $files } 个文件的草稿，仅你可见。请打开草稿并添加作者，准备就绪后在 Zenodo 上点按“发布”。
+home-check-hint = { $finding }。{ $hint }
 home-check-near = 你指的是 { $keys } 吗？
 home-check-candidate = 可能是 { $work }。
 home-fix-add = 添加到 { $file }
@@ -2591,6 +2609,7 @@ picker-native-reference-bibtex-detail = { $count ->
 reason-upload-sign-in = 服务拒绝了登录令牌。请按 Ibis 指定的权限范围创建新令牌并重新添加。
 reason-attachment-outside-library = 此附件位于文献库和 Zotero 文件夹之外。如要读取或打包，请在 Ibis 的“设置”›“文献库”中打开“读取文献库文件夹外的附件”。你仍可自行打开该文件。
 reason-settings-invalid = Ibis 无法读取设置文件。请打开“设置”查看问题或还原设置。文献库未更改。
+reason-settings-unavailable = Ibis 暂时无法读取或保存设置。未做任何更改。请重试。
 shortcuts-hyprland = 将此行粘贴到 Hyprland 的 Lua 设置中，即可按 Super+I 打开 Ibis。
     { $binding }
 shortcuts-hyprland-copy = 拷贝 Hyprland 快捷键
@@ -2599,6 +2618,7 @@ updates-available-body = 打开“设置”进行安装。
 verify-not-checked = 未检查
 verify-author = 第一作者不同
 verify-limit = 未检查：已达到本次请求的在线查询上限
+verify-path = 未在线检查：标题看起来像文件路径
 verify-retracted = 已撤稿
 verify-concern = 已发布关注声明
 word-pane-go-to-bibliography = 前往参考文献表
@@ -2632,7 +2652,7 @@ home-library-checked = { $changes ->
 }
 
 settings-library-details-description = 每个文献库的内容，以及如何修复 Ibis 无法读取的文献库。
-settings-online-services-help = 启用服务前不会向其发送任何内容。打开“在线操作”后，Ibis 会在软件或媒体链接的来源网站查询：PyPI、npm、CRAN、GitHub、Zenodo、YouTube、Vimeo、Spotify 或 Apple Podcasts。
+settings-online-services-help = Ibis 只向已打开的服务发送数据，而且只在你查找、核对或添加参考文献时发送。打开“在线操作”后，Ibis 会在软件或媒体链接的来源网站查询：PyPI、npm、CRAN、GitHub、Zenodo、YouTube、Vimeo、Spotify 或 Apple Podcasts。
 settings-permissions-access = 访问权限
 settings-word-refresh-blocked = 需要更新 Word 加载项 · macOS 不允许 Ibis 访问 Word 文件夹。点按“显示文件”打开两个文件夹，将新的 ibis-word.xml 拖到旧文件上，选择“替换”，然后重新启动 Word。
 settings-word-show-files = 显示文件
@@ -2733,10 +2753,10 @@ settings-kept-bib-not-ours = 未写入：此 .bib 文件并非由 Ibis 创建。
 settings-kept-bib-open-zotero = 正在等待 Zotero：此文件由 Better BibTeX 写入，请打开 Zotero 进行更新。
 settings-kept-bib-unwritable = 未写入：Ibis 无法写入此文件夹。
 settings-kept-bib-failed = 未写入。使用选择器时，Ibis 会重试。
-settings-kept-bib-changed = 未写入：此文件在 Ibis 之外被更改。
+settings-kept-bib-changed = 未写入：此文件在 Ibis 之外被更改，或由较早版本的 Ibis 写入。
 settings-kept-bib-review = “替换文件”会更改的内容
 settings-kept-bib-replace = 替换文件
-settings-kept-bib-replace-line = Ibis 会重新写入自己的版本。更改过的文件会以其他名称保留在旁边。
+settings-kept-bib-replace-line = Ibis 会重新写入自己的版本。当前文件会以其他名称保留在旁边。
 settings-kept-bib-stop = 停止维护
 settings-kept-bib-stop-line = 文件保留在原位，Ibis 将停止重写。
 settings-obsidian-help = 打开仓库开关以安装并启用 Ibis 插件，然后在 Obsidian 中重新打开仓库。关闭开关会移除插件并保留设置。Ibis 只检查 Obsidian 列出的仓库。
@@ -3524,6 +3544,7 @@ record-length = 请缩短文本并删除空字符。
 intake-review = 检查参考文献
 intake-folder = 选择文件夹…
 intake-changed = 文件或文献库已更改，Ibis 已重新读取。请在保存前检查更新后的列表。
+intake-two-works = 两篇不同的作品不能补全同一条参考文献。请将其中一篇另存为新的参考文献。
 intake-no-title = 此参考文献没有标题。
 intake-folder-empty = Ibis 在此文件夹中找不到可读取的参考文献或 PDF。
 intake-unreadable = Ibis 无法读取此条目。请检查格式和标点。
@@ -3531,11 +3552,24 @@ intake-limit = Ibis 无法读取全部内容。请减少文件数量或使用较
 intake-repeat = 在此列表中出现两次，详情不同
 intake-key = 另一参考文献已使用此引用键，因此将为其分配新键
 intake-summary = 新：{ $new }。文献库中已有：{ $held }。无法读取：{ $unread }。
+intake-no-pdf = Ibis 无法打开的 PDF：{ $count }。
 intake-conflict = 文献库中已有此条目，但详情不同
 intake-existing = 文献库中已有此条目
 intake-fill = 添加缺失的详情和文件
 intake-both = 另存为新参考文献
 intake-new = 新参考文献
+intake-rest = { $count ->
+   *[other] 另外 { $count } 条参考文献
+ }
+intake-rest-reason = { $saves ->
+    [0] 这些都不会保存。
+   *[other] 将保存其中 { $saves } 条。
+ }{ $left ->
+    [0] {""}
+   *[other] 不包括 { $left } 条已在文献库中或需要你决定的条目。再次导入此文件可先查看这些条目
+ }
+intake-trashed = 在废纸篓中
+intake-restore = 移出废纸篓
 intake-saved = 已保存的参考文献数：{ $count }
 intake-attach = 附加 PDF…
 intake-prefer = 优先打开

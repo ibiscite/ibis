@@ -397,18 +397,16 @@ impl Content {
                 "settings-export"
             }))
             .build();
-        let filter = gtk::FileFilter::new();
         if kept {
-            filter.add_suffix("bib");
             dialog.set_initial_name(Some("Library.bib"));
-        } else if preflight {
-            for suffix in ["bib", "bibtex", "biblatex", "ris", "xml"] {
-                filter.add_suffix(suffix);
-            }
-        } else {
-            filter.add_suffix(if style { "csl" } else { "json" });
         }
-        dialog.set_default_filter(Some(&filter));
+        let suffixes: &[&str] = match (kept, preflight, style) {
+            (true, ..) => &["bib"],
+            (_, true, _) => &["bib", "bibtex", "biblatex", "ris", "xml"],
+            (.., true) => &["csl"],
+            _ => &["json"],
+        };
+        dialog.set_default_filter(Some(&super::files_named(suffixes)));
         let content = Rc::downgrade(self);
         let selected = move |response: Result<gio::File, glib::Error>| {
             let Some(content) = content.upgrade() else { return };

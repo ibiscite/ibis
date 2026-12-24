@@ -209,6 +209,8 @@ impl Backup {
 
 impl LocalLibrary {
     pub fn backup<W: Write + Seek>(&self, output: W) -> Result<W> {
+        // One moment of the library, whatever another window saves meanwhile.
+        let moment = self.db.unchecked_transaction().map_err(unavailable)?;
         let backup = Backup {
             version: 3,
             library: self.id.clone(),
@@ -219,6 +221,7 @@ impl LocalLibrary {
             borrowed: read_borrowed(&self.db)?,
             links: read_links(&self.db)?,
         };
+        drop(moment);
         let mut zip = ZipWriter::new(output);
         let history = serde_json::to_vec(&backup).map_err(unavailable)?;
         put(&mut zip, "history.json", &history, MAX_HISTORY)?;

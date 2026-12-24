@@ -820,6 +820,8 @@ pub enum WordRefusal {
     Changed,
     /// The cursor is not in the main text.
     Selection,
+    /// The document is read-only or protected against editing.
+    Protected,
     /// The document's citations are Zotero's.
     Zotero,
     /// A citation or the preferences in the document could not be read.
@@ -832,6 +834,8 @@ pub enum WordRefusal {
     Locator,
     /// The document's style is unknown or cannot write its citations.
     Style,
+    /// The document cites more than Ibis can write at once.
+    TooLarge,
     /// Word or Ibis stopped for a reason that has no name.
     Failed,
 }
@@ -1296,6 +1300,8 @@ pub struct PickerEntry {
     pub edit_target: PickerEditTarget,
     /// The locator as the row shows it, such as "p. 417".
     pub note: Option<String>,
+    /// The kind its locator field starts at: the saved one, else what suits the reference.
+    pub locator_kind: LocatorTerm,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]

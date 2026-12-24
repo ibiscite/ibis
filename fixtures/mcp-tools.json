@@ -682,6 +682,14 @@
               "type": "string"
             },
             {
+              "const": "online-path",
+              "type": "string"
+            },
+            {
+              "const": "reference-gone",
+              "type": "string"
+            },
+            {
               "const": "upload-sign-in",
               "type": "string"
             },
@@ -835,6 +843,10 @@
             },
             {
               "const": "settings-invalid",
+              "type": "string"
+            },
+            {
+              "const": "settings-unavailable",
               "type": "string"
             }
           ]
@@ -2626,6 +2638,14 @@
               "type": "string"
             },
             {
+              "const": "online-path",
+              "type": "string"
+            },
+            {
+              "const": "reference-gone",
+              "type": "string"
+            },
+            {
               "const": "upload-sign-in",
               "type": "string"
             },
@@ -2779,6 +2799,10 @@
             },
             {
               "const": "settings-invalid",
+              "type": "string"
+            },
+            {
+              "const": "settings-unavailable",
               "type": "string"
             }
           ]
@@ -3435,6 +3459,10 @@
             },
             {
               "const": "author-mismatch",
+              "type": "string"
+            },
+            {
+              "const": "looks-like-path",
               "type": "string"
             },
             {
@@ -5842,6 +5870,11 @@
             "diff": {
               "type": "string"
             },
+            "held_back": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
             "issues": {
               "items": {
                 "$ref": "#/$defs/IdentifierIssue"
@@ -5862,7 +5895,8 @@
             "issues",
             "diff",
             "online",
-            "not_checked"
+            "not_checked",
+            "held_back"
           ],
           "title": "Suggestions"
         },
@@ -6179,6 +6213,11 @@
             "diff": {
               "type": "string"
             },
+            "held_back": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
             "issues": {
               "items": {
                 "$ref": "#/$defs/IdentifierIssue"
@@ -6199,7 +6238,8 @@
             "issues",
             "diff",
             "online",
-            "not_checked"
+            "not_checked",
+            "held_back"
           ],
           "title": "Suggestions"
         },

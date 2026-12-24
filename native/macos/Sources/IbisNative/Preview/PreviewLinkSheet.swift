@@ -86,7 +86,7 @@ final class PreviewLinkState: ObservableObject, Identifiable {
                     if sent != revision { continue }
                     pending.removeAll()
                     if let failure = error as? PreviewFailure {
-                        self.error = SettingsDeclaration.text(failure.error)
+                        self.error = failure.message
                     } else {
                         self.error = pickerError(error)
                     }

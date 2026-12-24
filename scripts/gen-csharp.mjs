@@ -19,7 +19,7 @@ function unique(scope, wires) {
   return members;
 }
 
-export function csharpBindings(schemas, adjacent, actionIds) {
+export function csharpBindings(schemas, adjacent, actionIds, publicDeadlines = {}) {
   const { methods, types } = contractShapes(schemas);
   const shapes = new Map(types.map(({ name, shape }) => [name, shape]));
   const names = new Set(shapes.keys());
@@ -27,7 +27,7 @@ export function csharpBindings(schemas, adjacent, actionIds) {
     if (names.has(member)) throw new Error(`C# type name collision: ${member}`);
     names.add(member);
   }
-  for (const name of ["ActionId", "EngineMethods", "EngineContractJson"]) declare(name);
+  for (const name of ["ActionId", "EngineMethods", "PublicDeadlines", "EngineContractJson"]) declare(name);
 
   function type(shape) {
     switch (shape.kind) {
@@ -208,6 +208,12 @@ export function csharpBindings(schemas, adjacent, actionIds) {
       `        new(${action ? `ActionIdConverter.Wire(ActionId.${pascal(action)})` : quoted(method)}, ${turn === "read"}, ${deadlineMs}, EngineContractJson.Default.${params}, EngineContractJson.Default.${result});`),
     "",
     `    internal static IReadOnlyList<string> Names { get; } = [${calls.map(({ method }) => quoted(method)).join(", ")}];`,
+    "}",
+    "",
+    "/// <summary>How long a shell waits for a command that is no picker method, in milliseconds.</summary>",
+    "internal static class PublicDeadlines",
+    "{",
+    ...Object.entries(publicDeadlines).map(([name, ms]) => `    internal const int ${pascal(name)} = ${ms};`),
     "}",
     "",
     "internal static class EngineRequests",

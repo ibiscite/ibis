@@ -53,9 +53,12 @@ export function showPickerActions(screen, insert, add) {
   add.disabled = !screen.can_add;
 }
 
-export async function reviewCitations(listed, rpc) {
-  if (!listed.length) return [];
-  return rpc("field-review", listed.map(({ id, code, text }) => ({ id, code, text })));
+/** What the citations need, and the preferences they are written in: Undo does not bring the stored ones back. */
+export async function reviewCitations(app, { prefs, citations, list }, rpc) {
+  if (!citations.length && !list) return { prefs, fields: [] };
+  const sent = [...citations, ...(list ? [list] : [])].map(({ id, code, text }) => ({ id, code, text }));
+  const { fields, ...settings } = await rpc("field-review", { app, prefs, fields: sent });
+  return { ...settings, fields, list: list ? fields.pop() : null };
 }
 
 // WebKit needs the write in the click itself. Supply its contents later,
@@ -108,9 +111,13 @@ export function cardLead(now = () => performance.now()) {
     renew() {
       chose = false;
     },
-    /** The card that a press now is for, if any. It leads once. */
+    /**
+     * The card that a press now is for, or null for the reference chosen below it. A card leads once.
+     * Undefined when it came up as the person pressed: they could have meant either, so neither goes in.
+     */
     take() {
-      const taken = leads && now() - since >= glance ? card : null;
+      if (leads && now() - since < glance) return undefined;
+      const taken = leads ? card : null;
       this.end();
       return taken;
     },

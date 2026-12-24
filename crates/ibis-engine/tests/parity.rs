@@ -1,6 +1,6 @@
-//! Every system offers the same things. What one system lacks is written down
-//! in `fixtures/parity-gaps.txt`, one line per gap, and this test keeps that
-//! list exact: a new gap fails it, and so does a closed gap still listed. The
+//! Every system offers the same things. A picker command that one app has no
+//! code for is written down in `fixtures/parity-gaps.txt`, one line per gap, and
+//! this test keeps that list exact: a new gap fails it, and so does a closed gap still listed. The
 //! list may only shrink against the ledger at the PR base.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -9,7 +9,7 @@ use ibis_core::contract::Language;
 use ibis_core::contract::picker::PickerActionId;
 use ibis_core::destination::System;
 use ibis_engine::keys;
-use ibis_engine::settings::declaration::{self, Platform};
+use ibis_engine::settings::declaration::Platform;
 use std::collections::{BTreeMap, BTreeSet};
 
 const SYSTEMS: [(System, Platform, &str); 3] = [
@@ -41,37 +41,24 @@ fn not_applicable(system: &str, surface: &str, item: &str) -> bool {
     system == "gnome" && surface == "picker" && item.starts_with("word-")
 }
 
-fn gaps() -> BTreeSet<String> {
+/// The picker commands each app has no code for. The menu bar and tray menu need no
+/// check: an app that leaves out one of their places does not build.
+fn gaps([mac, windows, gnome]: [&str; 3]) -> BTreeSet<String> {
+    let missing = [
+        (System::Macos, missing_mac_runners(mac)),
+        (System::Windows, missing_windows_runners(windows)),
+        (System::Linux, missing_gnome_runners(gnome)),
+    ];
     let mut gaps = BTreeSet::new();
-    let mut note = |system: &str, surface: &str, item: String| {
-        if !not_applicable(system, surface, &item) {
-            gaps.insert(format!("{system} {surface} {item}"));
-        }
-    };
-    // Picker commands: any command one system offers, the others should too.
-    for command in keys::COMMANDS {
-        if !SYSTEMS.iter().any(|(system, ..)| keys::available(command, *system)) {
-            continue;
-        }
-        for (system, _, label) in SYSTEMS {
-            if !keys::available(command, system) {
-                note(label, "picker", name(command));
+    for (system, _, label) in SYSTEMS {
+        let (_, unrun) = missing.iter().find(|(of, _)| *of == system).unwrap();
+        for command in keys::COMMANDS {
+            let item = name(command);
+            if (!keys::available(command, system) || unrun.contains(&command))
+                && !not_applicable(label, "picker", &item)
+            {
+                gaps.insert(format!("{label} picker {item}"));
             }
-        }
-    }
-    // The menu bar or tray menu.
-    let menus: Vec<_> = SYSTEMS
-        .iter()
-        .map(|(_, platform, label)| (*label, declaration::status_menu(*platform)))
-        .collect();
-    let every: BTreeSet<String> = menus
-        .iter()
-        .flat_map(|(_, items)| items.iter().map(|item| name(item.command)))
-        .collect();
-    for (label, items) in &menus {
-        let here: BTreeSet<String> = items.iter().map(|item| name(item.command)).collect();
-        for command in every.difference(&here) {
-            note(label, "menu", command.clone());
         }
     }
     gaps
@@ -112,7 +99,7 @@ fn every_gap_between_systems_is_written_down_and_the_list_only_shrinks() {
     let listed = ledger(&std::fs::read_to_string(path).unwrap());
     let base = std::env::var_os("IBIS_PARITY_BASE_LEDGER")
         .map(|path| ledger(&std::fs::read_to_string(path).expect("CI must provide the PR base parity ledger")));
-    let errors = ledger_errors(&gaps(), &listed, base.as_ref());
+    let errors = ledger_errors(&gaps(PICKERS), &listed, base.as_ref());
     assert!(errors.is_empty(), "{path}:\n{}", errors.join("\n"));
 }
 
@@ -189,6 +176,7 @@ fn shell_sources() -> Vec<std::path::PathBuf> {
     files.retain(|path| {
         let name = path.file_name().unwrap().to_string_lossy();
         let generated_or_test = name.contains(".test.")
+            || name.contains(".browser.")
             || name.ends_with(".Tests.cs")
             || path.components().any(|part| part.as_os_str() == "vendor");
         !(generated_or_test
@@ -220,6 +208,8 @@ fn named_non_copy(path: &str, before: &str, text: &str) -> bool {
         "native/linux/src/main.rs" => &["Ibis Nightly"],
         "native/linux/src/settings/login.rs" => &["Desktop Entry"],
         "plugins/word/mac.mjs" => &["Microsoft Word"],
+        // The app's name before a title the catalogue gives.
+        "plugins/libreoffice/extension/python/ibis.py" => &["Ibis: {title}…"],
         // Fixed archive paths from service/share.rs, as in the Mac's HomeStore.
         "native/windows/IbisPicker/IbisWindow.References.cs" => &["Reading list.html", "Reading list.txt"],
         // A protocol invariant in the copy-only path, never a UI label.
@@ -650,6 +640,7 @@ fn the_apps_write_no_english_of_their_own_and_the_list_only_shrinks() {
 const WINDOWS_PICKER: &str = include_str!("../../../native/windows/IbisPicker/PickerWindow.Commands.cs");
 const GNOME_PICKER: &str = include_str!("../../../native/linux/src/main.rs");
 const MAC_PICKER: &str = include_str!("../../../native/macos/Sources/IbisNative/Picker/PickerCommands.swift");
+const PICKERS: [&str; 3] = [MAC_PICKER, WINDOWS_PICKER, GNOME_PICKER];
 
 fn shell_method<'a>(source: &'a str, signature: &str) -> &'a str {
     source
@@ -666,12 +657,6 @@ fn missing_runners(system: System, mut runs: impl FnMut(PickerActionId) -> bool)
         .into_iter()
         .filter(|&command| keys::available(command, system) && !runs(command))
         .collect()
-}
-
-#[test]
-fn windows_runs_every_available_picker_command() {
-    let missing = missing_windows_runners(WINDOWS_PICKER);
-    assert!(missing.is_empty(), "Windows needs picker runners for {missing:?}");
 }
 
 fn missing_windows_runners(source: &str) -> Vec<PickerActionId> {
@@ -717,6 +702,12 @@ fn an_available_command_needs_a_handler_in_the_dispatcher() {
     assert_eq!(missing_windows_runners(&missing), [PickerActionId::ResetPosition]);
     let unbound = WINDOWS_PICKER.replace("SubmitAct(intent,", "");
     assert!(missing_windows_runners(&unbound).contains(&PickerActionId::KeepOpen));
+    let lost = gaps([MAC_PICKER, &missing, GNOME_PICKER]);
+    let known = gaps(PICKERS);
+    assert_eq!(
+        lost.difference(&known).collect::<Vec<_>>(),
+        ["windows picker reset-position"]
+    );
 }
 
 fn gnome_runners(method: &str) -> BTreeSet<String> {
@@ -732,34 +723,31 @@ fn gnome_runners(method: &str) -> BTreeSet<String> {
         .collect()
 }
 
-#[test]
-fn gnome_runs_every_available_picker_command() {
-    let commands = shell_method(GNOME_PICKER, "fn run_command(");
-    let effects = shell_method(GNOME_PICKER, "fn run_effect_command(");
+fn missing_gnome_runners(source: &str) -> Vec<PickerActionId> {
+    let commands = shell_method(source, "fn run_command(");
+    let effects = shell_method(source, "fn run_effect_command(");
     let mut runners = gnome_runners(commands);
     runners.extend(gnome_runners(effects));
     // The Actions shortcut is installed on the application and opens the palette.
     let app_keys = include_str!("../../../native/linux/src/keys.rs");
     if app_keys.contains(r#"(PickerActionId::Actions, "app.actions")"#)
-        && GNOME_PICKER.contains("window.picker.toggle_commands(false)")
+        && source.contains("window.picker.toggle_commands(false)")
     {
         runners.insert("Actions".into());
     }
-    let missing = missing_runners(System::Linux, |command| {
+    missing_runners(System::Linux, |command| {
         if ibis_engine::test_support::engine_runs(command) {
-            return commands.contains("Input::Command(command)") && GNOME_PICKER.contains("action.intent.as_deref()");
+            return commands.contains("Input::Command(command)") && source.contains("action.intent.as_deref()");
         }
         if ibis_engine::test_support::engine_delivers(command) {
             return commands.contains("action.deliver") && commands.contains("self.submit(None, variant)");
         }
         runners.contains(&format!("{command:?}"))
-    });
-    assert!(missing.is_empty(), "GNOME needs picker runners for {missing:?}");
+    })
 }
 
-#[test]
-fn mac_runs_every_available_picker_command() {
-    let run = shell_method(MAC_PICKER, "func run(_ command:");
+fn missing_mac_runners(source: &str) -> Vec<PickerActionId> {
+    let run = shell_method(source, "func run(_ command:");
     let cases = regex::Regex::new(r"(?m)^\s*case (\.[a-z][A-Za-z]+(?:,\s*\.[a-z][A-Za-z]+)*):\s*").unwrap();
     let runners: BTreeSet<_> = cases
         .captures_iter(run)
@@ -767,7 +755,7 @@ fn mac_runs_every_available_picker_command() {
         .flat_map(|case| case.get(1).unwrap().as_str().split(','))
         .map(|variant| variant.trim().trim_start_matches('.').to_owned())
         .collect();
-    let missing = missing_runners(System::Macos, |command| {
+    missing_runners(System::Macos, |command| {
         if ibis_engine::test_support::engine_runs(command) {
             return run.contains("action(command)?.intent") && run.contains("send(intent)");
         }
@@ -780,6 +768,5 @@ fn mac_runs_every_available_picker_command() {
         let variant = format!("{command:?}");
         let native = variant[..1].to_ascii_lowercase() + &variant[1..];
         runners.contains(&native)
-    });
-    assert!(missing.is_empty(), "Mac needs picker runners for {missing:?}");
+    })
 }

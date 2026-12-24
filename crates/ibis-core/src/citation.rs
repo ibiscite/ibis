@@ -44,6 +44,17 @@ pub fn check<'a>(
     request: &CitationRequest,
     form_support: impl Fn(&CitationItem) -> ItemSupport,
 ) -> Result<Vec<ItemCheck<'a>>, CitationError> {
+    check_item_limit(request.items.len())?;
+    check_document(now, shown, request, form_support)
+}
+
+/// [`check`] for all of a document's citations, which can be many more.
+pub fn check_document<'a>(
+    now: &'a Snapshot,
+    shown: Option<&Snapshot>,
+    request: &CitationRequest,
+    form_support: impl Fn(&CitationItem) -> ItemSupport,
+) -> Result<Vec<ItemCheck<'a>>, CitationError> {
     validate_request(request)?;
     Ok(request
         .items
@@ -167,7 +178,6 @@ fn validate_request(request: &CitationRequest) -> Result<(), CitationError> {
     if request.items.is_empty() {
         return Err(CitationError::EmptySelection);
     }
-    check_item_limit(request.items.len())?;
     for locale in [request.input_language.as_deref(), request.output_locale.as_deref()]
         .into_iter()
         .flatten()

@@ -227,12 +227,8 @@ pub fn editor(
         .title(word("citation-details-locator-type"))
         .model(&gtk::StringList::new(&locator_names))
         .build();
-    let term = entry
-        .details
-        .locator
-        .as_ref()
-        .map_or(ibis_core::contract::LocatorTerm::Page, |locator| locator.term);
-    kind.set_selected(locators.iter().position(|option| option.term == term).unwrap_or(0) as u32);
+    let kinds = locators.iter().position(|option| option.term == entry.locator_kind);
+    kind.set_selected(kinds.unwrap_or(0) as u32);
     rows.append(&kind);
     let name = locator_names.get(kind.selected() as usize).copied().unwrap_or("");
     let locator = adw::EntryRow::builder().title(name).build();

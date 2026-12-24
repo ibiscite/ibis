@@ -169,7 +169,8 @@ fn control() -> Control {
     Control {
         cancel: Arc::new(AtomicBool::new(false)),
         stopping: Arc::new(AtomicBool::new(false)),
-        deadline: Instant::now() + FIXTURE_TIME,
+        progress: Arc::default(),
+        patience: FIXTURE_TIME,
     }
 }
 

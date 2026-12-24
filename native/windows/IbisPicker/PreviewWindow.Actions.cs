@@ -924,7 +924,7 @@ public sealed partial class PreviewWindow
             }
         }
         catch (OperationCanceledException) { }
-        catch (PreviewFailure error) { ShowProblem(Word(error.Failure.Error), recovery: error.Failure.Recovery); }
+        catch (PreviewFailure error) { ShowProblem(error.Failure.Message, recovery: error.Failure.Recovery); }
         catch (PickerRequestException error) { ShowProblem(error.Error.Text); }
         catch (Exception error) when (PickerWindow.IsEngineError(error) || error is COMException or UnauthorizedAccessException)
         {
@@ -934,7 +934,7 @@ public sealed partial class PreviewWindow
 
     private async Task ReviewPassage(WinPreviewDoc opened, ulong id, PreviewWireEffectReview? review)
     {
-        var note = new TextBox { Header = Word("preview-note"), AcceptsReturn = true, MaxHeight = 100,
+        var note = new TextBox { Header = Word("preview-note"), AcceptsReturn = true, IsSpellCheckEnabled = true, MaxHeight = 100,
             TextWrapping = TextWrapping.Wrap };
         var body = new StackPanel { Spacing = DesignTokens.GapRelated };
         var dialog = new ContentDialog { Title = Word("preview-highlight"), Content = body,

@@ -3,7 +3,8 @@
 Citations in Word are kept in Zotero's own format:
 - each citation is a field holding its CSL citation data;
 - the bibliography is a field of its own;
-- the style is stored in the document's `ZOTERO_PREF_` properties.
+- the style is stored in the document's `ZOTERO_PREF_` properties, and with the language in
+  each citation, since Word's Undo brings back citations but not properties.
 
 Ibis can read citations made with Zotero. To let Ibis manage them, choose
 **Refresh Citations** in the pane and confirm. Declining leaves the document alone.
@@ -198,7 +199,10 @@ does, so choose the style first. Quote and Find in PDF work as in Word.
 ### Checks and fixtures
 
 `cargo test --locked -p ibis --test all -- --exact plugins::word` exercises the
-Word object model stand-in and pane session against Cargo's build. `prepare.py --file refs.bib
+Word object model stand-in and pane session against Cargo's build.
+`taskpane.browser.mjs` works the real pane in Chromium over the same stand-in:
+set `PLAYWRIGHT` to the folder of `playwright-core` and run the ignored test
+`plugins::word_pane`. `prepare.py --file refs.bib
 --key vale2024 --page 7 fixture.json` writes a citation, bibliography and
 preferences in the Zotero-field fixture format. Use invented references
 when making fixtures. The script also accepts `--zotero` for an invented

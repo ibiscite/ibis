@@ -15,7 +15,10 @@ pub(crate) mod read;
 mod render;
 pub mod scannable;
 
+/// What one selection may cite.
 pub const MAX_CITATION_ITEMS: usize = 1_000;
+/// What one document may cite.
+pub const MAX_DOCUMENT_ITEMS: usize = 20_000;
 pub const MAX_CITATION_BYTES: usize = 1024 * 1024;
 pub const MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 

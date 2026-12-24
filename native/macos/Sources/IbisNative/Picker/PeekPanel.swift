@@ -128,7 +128,7 @@ final class PeekPanel: NSPanel, NSWindowDelegate {
         let area = display.map(visibleFrame) ?? picker
         let scale = PickerScale(textSize)
         let visibleReader = engineReader.flatMap { reader in
-            reader.isReady || (reader.error != nil && reader.error != "preview-error-no-pdf") ? reader : nil
+            reader.isReady || (reader.error != nil && reader.openFailure?.noPdf != true) ? reader : nil
         }
         let width = min(scale.popoverWidth + (visibleReader != nil ? 8 * scale.columnGap : 0), area.width)
         // Metadata grows with content. Compact Preview has a fixed height within the display.

@@ -193,6 +193,17 @@
   // through the processor's normal serialization, including sorting/collapse.
   const unverified = Object.freeze({});
   let observation = null;
+  // While a document is written, what each of its citations with a locator prints.
+  let owners = null;
+  // Called after each citation and entry of a document.
+  let step = null;
+  const processCitationCluster = CSL.Engine.prototype.processCitationCluster;
+  CSL.Engine.prototype.processCitationCluster = function (...args) {
+    const result = processCitationCluster.apply(this, args);
+    step?.();
+    return result;
+  };
+  const observed = (engine, format, area, indices, own) => ({ engine, format, area, own, seen: new Map(), roots: new WeakMap(), parts: [], indices, occurrences: new Map() });
   // An affix alone does not make a cite printed.
   const visible = (text) => text.replace(/[;.,]?\uE000[\uE010-\uE019]+\uE001[;.,]?/g, "").trim().length > 0;
   // Change the name conjunction only while citeproc renders a narrative
@@ -212,6 +223,7 @@
   };
   CSL.getCite = function (...args) {
     const capture = observation;
+    if (!this.tmp.just_looking && this.tmp.area === "bibliography") step?.();
     if (!capture || capture.engine !== this || this.tmp.just_looking || this.tmp.area !== capture.area) return renderCite(this, args);
     const parent = this.output.current.value();
     const children = Array.isArray(parent) ? parent : parent?.blobs;
@@ -263,7 +275,7 @@
   // An author-only style can have no parenthetical material without a
   // locator. Accept citeproc's empty result only for that narrative tail.
   const getCitationCluster = CSL.getCitationCluster;
-  CSL.getCitationCluster = function (list, citation) {
+  const writeCluster = function (list, citation) {
     if (!(list.length === 1 && list[0][1]?.["narrative-tail"])) return getCitationCluster.call(this, list, citation);
     const extensions = this.opt.development_extensions;
     const previous = extensions.throw_on_empty;
@@ -273,10 +285,23 @@
       return result === "[NO_PRINTED_FORM]" ? "" : result;
     } finally { extensions.throw_on_empty = previous; }
   };
+  CSL.getCitationCluster = function (list, citation) {
+    if (!owners?.has(citation?.citationID)) return writeCluster.call(this, list, citation);
+    const indices = new Map();
+    citation.citationItems.forEach((cite, index) => indices.set(String(cite.id), [...indices.get(String(cite.id)) ?? [], index]));
+    const capture = observed(this, "html", "citation", indices, true);
+    observation = capture;
+    try {
+      const result = writeCluster.call(this, list, citation);
+      // A later citation can change this one's names or year; the last text stands.
+      owners.set(citation.citationID, ownedText(this, capture, citation.citationItems.length));
+      return result;
+    } finally { observation = null; }
+  };
   const serialize = CSL.Output.Queue.prototype.string;
   CSL.Output.Queue.prototype.string = function (state, blobs, parent) {
     const capture = observation;
-    const owner = capture?.format === "text" && blobs.length === 1 ? capture.roots.get(blobs[0]) : undefined;
+    const owner = capture?.own && blobs.length === 1 ? capture.roots.get(blobs[0]) : undefined;
     const result = serialize.call(this, state, blobs, parent);
     if (owner !== undefined) {
       const parts = typeof result === "string" ? [result] : result;
@@ -351,11 +376,13 @@
   const leafText = (engine, part) => part.parts.map((leaf) => typeof leaf === "string" ? leaf : engine.output.renderBlobs([
     { ...leaf, strings: { ...leaf.strings }, decorations: [...leaf.decorations], checkNext: null, checkLast: null },
   ])).join("");
-  // Every digit, or with none every letter, moved by one; 9 becomes 8 so a
-  // range keeps its order. Numbering, labels and ranges keep their shape.
-  const shiftedLocator = (value) => /[0-9]/.test(value)
-    ? value.replace(/[0-9]/g, (digit) => String(digit === "9" ? 8 : Number(digit) + 1))
-    : value.replace(/[A-Za-z]/g, (letter) => /[yzYZ]/.test(letter) ? String.fromCharCode(letter.charCodeAt(0) - 1) : String.fromCharCode(letter.charCodeAt(0) + 1));
+  // Every digit, or with none every letter, moved up by one to five, or down
+  // where that would leave the row. Numbering and labels keep their shape.
+  const shiftedLocator = (value, by = 1) => {
+    const move = (pattern, last) => value.replace(pattern, (sign) =>
+      String.fromCharCode(sign.charCodeAt(0) + (sign.toLowerCase().charCodeAt(0) + by > last.charCodeAt(0) ? -by : by)));
+    return /[0-9]/.test(value) ? move(/[0-9]/g, "9") : move(/[A-Za-z]/g, "z");
+  };
   // The text each cite owns, without the cluster's shared punctuation.
   const ownedText = (engine, capture, count) => {
     const texts = Array(count).fill("");
@@ -385,7 +412,6 @@
   const document = (request, source) => {
     if (!items.open(request)) return JSON.stringify({ status: "refused" });
     engines.clear();
-    const engine = newEngine(request, source);
     try {
       const citations = [];
       const add = (citationItems, noteIndex, unsorted) => {
@@ -399,8 +425,37 @@
         if (!(cites.length === 1 && cites[0].narrative)) return { cites, parts: [add(cites, note, unsorted)] };
         return { cites, parts: narrativeParts(cites[0]).map((part) => add([part], note, unsorted)) };
       });
-      const results = engine.rebuildProcessorState(citations, "html", []);
-      if (engine.tmp.citation_errors.length) throw unverified;
+      const located = citations.filter(({ citationItems }) => citationItems.some((cite) => cite.locator !== undefined));
+      const total = citations.length * (located.length ? 2 : 1) + request.items.length;
+      let done = 0;
+      step = () => globalThis.__ibisMoved?.(done = Math.min(done + 1, total), total);
+      const write = (list) => {
+        const engine = newEngine(request, source);
+        const texts = owners = new Map(located.map(({ citationID }) => [citationID, null]));
+        try {
+          const results = engine.rebuildProcessorState(list, "html", []);
+          if (engine.tmp.citation_errors.length) throw unverified;
+          return { engine, results, texts };
+        } finally { owners = null; }
+      };
+      // A citation number, year, affix or another cite's page cannot prove
+      // that a locator printed. Write the same document with other locators of
+      // the same shape, comparing only the text each cite owns, as on the
+      // selection path below. "Ibid." alone stands for the same page as before
+      // and must not stay, so each cite moves by another step than those
+      // citeproc compares it with: the one before it, and the first of the
+      // citation before.
+      const shifted = located.length && write(citations.map((citation, at) => ({
+        ...citation, properties: { ...citation.properties },
+        citationItems: citation.citationItems.map(({ locator, label, ...bare }, index) => {
+          if (locator === undefined) return bare;
+          const by = index ? 3 + index % 3 : 1 + at % 2;
+          const other = shiftedLocator(locator, by);
+          // A sign without a next one is repeated instead.
+          return { ...bare, label, locator: other === locator ? locator.repeat(by + 1) : other };
+        }),
+      }))).texts;
+      const { engine, results, texts } = write(citations);
       const written = new Map(results.map(([id, , text]) => [id, text]));
       const out = groups.map(({ cites, parts }) => {
         const owned = new Set(cites.flatMap((cite) => [cite.prefix, cite.suffix]).filter(Boolean));
@@ -411,43 +466,12 @@
         }));
         return writeAffixes(engine, "html", html, (request.affixes ?? []).filter((affix) => owned.has(affix.placeholder)));
       });
-      // A citation number, year, affix or another cite's page cannot prove
-      // that a locator printed. Preview each cite at this same document
-      // position with a different locator of the same shape, comparing only
-      // the processor text that cite owns, as on the selection path below.
       const unprinted_locators = [];
-      engine.setOutputFormat("text");
-      for (const [groupIndex, { parts }] of groups.entries()) {
+      if (located.length) for (const [groupIndex, { parts }] of groups.entries()) {
         for (const part of parts) {
-          const list = citations[part].citationItems;
-          if (!list.some((cite) => cite.locator !== undefined)) continue;
-          const indices = new Map();
-          list.forEach((cite, index) => {
-            if (!indices.has(cite.id)) indices.set(cite.id, []);
-            indices.get(cite.id).push(index);
-          });
-          const position = (cite) => [cite.citationID, cite.properties.noteIndex];
-          const before = citations.slice(0, part).map(position);
-          const after = citations.slice(part + 1).map(position);
-          const owned = (list) => {
-            const capture = { engine, format: "text", area: "citation", seen: new Map(), roots: new WeakMap(), parts: [], indices, occurrences: new Map() };
-            observation = capture;
-            try {
-              engine.previewCitationCluster({ citationItems: list.map((cite) => ({ ...cite })), properties: citations[part].properties }, before, after, "text");
-              if (engine.tmp.citation_errors.length) throw unverified;
-              return ownedText(engine, capture, list.length);
-            } finally {
-              observation = null;
-            }
-          };
-          const original = owned(list);
-          list.forEach((cite, index) => {
-            if (cite.locator === undefined) return;
-            const { locator, label, ...bare } = cite;
-            const other = shiftedLocator(locator);
-            const changed = other === locator ? bare : { ...cite, locator: other };
-            const altered = owned(list.map((cite, at) => at === index ? changed : cite));
-            if (original[index] === altered[index]) unprinted_locators.push(request.clusters[groupIndex].items[index]);
+          const { citationID, citationItems } = citations[part];
+          citationItems.forEach((cite, index) => {
+            if (cite.locator !== undefined && texts.get(citationID)?.[index] === shifted.get(citationID)?.[index]) unprinted_locators.push(request.clusters[groupIndex].items[index]);
           });
         }
       }
@@ -475,6 +499,7 @@
       return JSON.stringify({ status: "refused" });
     } finally {
       observation = null;
+      step = null;
       items.close();
     }
   };
@@ -549,7 +574,7 @@
       engine.updateItems(request.items.map((item) => item.id));
       for (const format of includeRtf ? ["text", "html", "rtf"] : ["text", "html"]) {
         engine.setOutputFormat(format);
-        const capture = { engine, format, area: request.bibliography ? "bibliography" : "citation", seen: new Map(), roots: new WeakMap(), parts: [], indices, occurrences: new Map() };
+        const capture = observed(engine, format, request.bibliography ? "bibliography" : "citation", indices, format === "text");
         observation = capture;
         let output;
         if (request.bibliography) {
@@ -614,7 +639,7 @@
           const other = shiftedLocator(locator);
           const without = other === locator ? bare : { ...cite, locator: other };
           let same;
-          const capture = { engine, format: "text", area: "citation", seen: new Map(), roots: new WeakMap(), parts: [], indices, occurrences: new Map() };
+          const capture = observed(engine, "text", "citation", indices, true);
           observation = capture;
           try {
             cluster(engine, request.cites.map((other, at) => at === index ? without : other));

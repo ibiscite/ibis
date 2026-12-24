@@ -1724,7 +1724,9 @@ fn edit_file(home: &Home, path: &Path, edit: impl FnOnce(&str) -> Result<String,
     let text = before.as_deref().unwrap_or_default();
     let written = edit(text)?;
     let unwritten = |error: std::io::Error| because("the file could not be written", Some(path), &error);
-    let staged = ibis_os::atomic_file::AtomicFile::new(path, written.as_bytes()).map_err(unwritten)?;
+    let staged = ibis_os::atomic_file::AtomicFile::new(path, written.as_bytes())
+        .and_then(ibis_os::atomic_file::AtomicFile::stored)
+        .map_err(unwritten)?;
     let backup = if before.is_some() {
         let unsaved = |error: std::io::Error| {
             format!(

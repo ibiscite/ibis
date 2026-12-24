@@ -103,7 +103,8 @@ fn read_frame_with_limit(reader: &mut impl BufRead, limit: usize) -> Result<Opti
 pub fn parse_json(bytes: &[u8]) -> Result<Value, FrameError> {
     parse_json_with_limit(bytes, MAX_REQUEST_BYTES)
 }
-fn parse_json_with_limit(bytes: &[u8], limit: usize) -> Result<Value, FrameError> {
+/// [`parse_json`] for a request that may be larger, such as a whole document's citations.
+pub fn parse_json_with_limit(bytes: &[u8], limit: usize) -> Result<Value, FrameError> {
     if bytes.len() > limit {
         return Err(FrameError::TooLarge);
     }

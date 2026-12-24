@@ -60,6 +60,7 @@ const obsidian = {
     registerEvent() {}
     async loadData() { return this.data; }
   },
+  Component: class { load() {} unload() {} },
   ItemView: class {},
   MarkdownRenderChild: class {},
   EditorSuggest: class {
@@ -1222,6 +1223,16 @@ test("a key is changed only where Ibis reads a citation", { skip: !process.env.I
   assert.equal(editor.getValue(), [...kept, ...cites].join("\n"));
 });
 
+test("a changed key keeps an escaped one, and gets braces when it needs them", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
+  const { plugin } = await modal({ file: references });
+  const before = "See [literal \\@{old2020} or @{old2020}] and @old2020, then @old2020.";
+  const editor = editorWith(before);
+  await IbisPlugin.changeKey(plugin, editor, "old2020", "o'brien2020");
+  assert.equal(editor.getValue(), "See [literal \\@{old2020} or @{o'brien2020}] and @{o'brien2020}, then @{o'brien2020}.");
+  notices.at(-1).buttons[0].click();
+  assert.equal(editor.getValue(), before);
+});
+
 test("a key is not changed in a note edited while Ibis reads it", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
   const { plugin } = await modal({ file: references });
   const editor = editorWith("See @taylr2026.");
@@ -1314,4 +1325,184 @@ for (const [from, named] of [["the Ibis app's library", false], ["the plugin's o
   await added.buttons[0].click();
   assert.deepEqual(await readFile(library), before);
   assert.equal(notices.at(-1), "Removed \u2068@lin2025\u2069 again.");
+});
+
+const needsIbis = { skip: !process.env.IBIS && "IBIS is not set" };
+/** What each citation of `text` shows as in APA; null for one shown as written. */
+async function shownIn(plugin, text) {
+  const found = await IbisPlugin.written(plugin, text);
+  return found.citations.map((one) => one.runs && one.runs.map((run) => run.text).join(""));
+}
+/** Opens the citation at `ch` of a one-line note, changes its references, and updates it. */
+async function edited(plugin, line, ch, change) {
+  const editor = editorWith(line, { line: 0, ch });
+  const open = Modal.prototype.open;
+  let opened = null;
+  Modal.prototype.open = function () { opened = this; };
+  await IbisPlugin.editCitation(plugin, editor);
+  Modal.prototype.open = open;
+  assert.ok(opened, `${line} does not open: ${notices.at(-1)}`);
+  change(opened.picks);
+  await opened.choose();
+  return editor.value;
+}
+
+test("words after a page never run into its number, as Pandoc prints them", needsIbis, async () => {
+  const { plugin } = await modal({ file: references });
+  const shown = {};
+  for (const text of ["[@dale2025, pp. 12, 14, and 20]", "[@dale2025, 1045]", "[@dale2025, 3:16]", "[@dale2025, p. 3, 2nd paragraph]", "[@dale2025, p. 12, emphasis added]"]) {
+    // Whether the list is one locator (pp.) or a page and words after it (p.) is the reader's choice.
+    [shown[text]] = (await shownIn(plugin, text)).map((one) => one.replace("pp. ", "p. "));
+  }
+  assert.deepEqual(shown, {
+    "[@dale2025, pp. 12, 14, and 20]": "(Dale, 2025, p. 12, 14, and 20)",
+    "[@dale2025, 1045]": "(Dale, 2025, p. 1045)",
+    "[@dale2025, 3:16]": "(Dale, 2025, 3:16)",
+    "[@dale2025, p. 3, 2nd paragraph]": "(Dale, 2025, p. 3, 2nd paragraph)",
+    "[@dale2025, p. 12, emphasis added]": "(Dale, 2025, p. 12, emphasis added)",
+  });
+});
+
+test("every place Ibis writes in a note, Ibis reads back", needsIbis, async () => {
+  const { plugin } = await modal({ file: references });
+  const lost = [];
+  for (const [term, value] of [["page", "e123"], ["page", "S12"], ["page", "12f."], ["section", "2.1"], ["chapter", "3 and 4"], ["figure", "S1"], ["page", "12"]]) {
+    const [found] = await plugin.api.v1.search("dale2025");
+    const text = await plugin.api.v1.cite({ ...found, locator: { term, value }, suffix: "emphasis added" });
+    const { citations } = await IbisPlugin.written(plugin, `See ${text}.`);
+    const locator = citations[0]?.cited.cites[0].locator;
+    if (locator?.term !== term || locator.value !== value) lost.push(`${text}: ${citations.length} citations, ${JSON.stringify(locator)}`);
+  }
+  assert.deepEqual(lost, []);
+});
+
+test("a page range in LaTeX is read back as its pages", needsIbis, async () => {
+  const { plugin } = await modal({ file: references });
+  const pages = async (text) => {
+    const answer = await plugin.engine.call("check", { text, kind: "latex", cited: true });
+    return answer.cited[0].cites[0].locator?.value ?? null;
+  };
+  assert.equal(await pages("\\autocite[12]{dale2025}"), "12");
+  assert.equal(await pages("\\autocite[12--14]{dale2025}"), "12-14");
+});
+
+test("an unmatched bracket in the prose leaves the paragraph's citations alone", needsIbis, async () => {
+  const { plugin } = await modal({ file: references });
+  assert.deepEqual(await shownIn(plugin, "On the interval [0, 1) the map holds [@dale2025, p. 3], and @taylor2026 agrees."), ["(Dale, 2025, p. 3)", "Taylor and Dale (2026)"]);
+});
+
+test("a page changed leaves the words around it as they were typed", needsIbis, async () => {
+  const { plugin } = await modal({ file: references });
+  const page9 = ([pick]) => { pick.locator = { term: "page", value: "9" }; };
+  assert.equal(await edited(plugin, "As [see *infra* @dale2025, p. 3].", 20, page9), "As [see *infra* @dale2025, p. 9].");
+});
+
+test("words in square brackets after a citation stay part of it", needsIbis, async () => {
+  const { plugin } = await modal({ file: references });
+  const [found] = await plugin.api.v1.search("dale2025");
+  const text = await plugin.api.v1.cite({ ...found, locator: { term: "page", value: "3" }, suffix: "emphasis [mine]" });
+  assert.equal(await edited(plugin, `As ${text}.`, 8, ([pick]) => { pick.locator = { term: "page", value: "9" }; }), `As ${text.replace("p. 3", "p. 9")}.`);
+});
+
+test("a copied note keeps its footnotes, and the citations in them", needsIbis, async () => {
+  const { plugin } = await modal({ file: references });
+  const copied = async (csl, text) => (await plugin.api.v1.finished(`---\ncsl: ${csl}\n---\n${text}`)).split("\n\n## References")[0];
+  // The brackets of `^[...]` are the footnote's, not the citation's alone.
+  assert.match(await copied("apa", "A claim.^[See @dale2025, p. 3]"), /^A claim\.\^\[.*Dale.*\]\s*$/);
+});
+
+test("a citation in the note's own footnote is copied there, not as a footnote in a footnote", needsIbis, async () => {
+  const { plugin } = await modal({ file: references });
+  const done = await plugin.api.v1.finished("---\ncsl: chicago-notes-bibliography\n---\nA claim.[^1]\n\n[^1]: See [@dale2025, p. 3] for details.");
+  assert.match(done, /^\[\^1\]: See .*Dale.* for details\.$/m);
+});
+
+test("a key two libraries hold is never called missing", needsIbis, async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), "ibis-obsidian-"));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const copy = join(folder, "project.bib");
+  await copyFile(references, copy);
+  const { plugin } = await modal({ file: `${references}\n${copy}` });
+  const { citations } = await IbisPlugin.written(plugin, "See [@dale2025, p. 3].");
+  notices.length = 0;
+  await IbisPlugin.editCitation(plugin, editorWith("See [@dale2025, p. 3].", { line: 0, ch: 8 }));
+  // Editing may refuse, in words a person can act on.
+  assert.deepEqual([citations[0].missing, notices.includes("Invalid parameters")], [[], false]);
+});
+
+test("Enter after @ writes a key as the picker does", needsIbis, async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), "ibis-obsidian-"));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const file = join(folder, "keys.bib");
+  await writeFile(file, "@book{o'brien2020, title = {Invented harbours}, author = {O'Brien, Dee}, year = {2020}}\n");
+  const { plugin } = await modal({ file });
+  assert.equal(await plugin.api.v1.cite("o'brien2020"), "[@{o'brien2020}]");
+  const [suggest] = plugin.suggests;
+  let value = "As @harb";
+  const editor = { getLine: () => value, setCursor() {}, replaceRange(text, from, to) { value = value.slice(0, from.ch) + text + value.slice(to.ch); } };
+  suggest.context = { ...suggest.onTrigger({ line: 0, ch: 8 }, editor), editor };
+  suggest.selectSuggestion((await suggest.getSuggestions(suggest.context))[0]);
+  const { citations } = await IbisPlugin.written(plugin, `${value} says.`);
+  assert.deepEqual([value, citations[0].cited.cites[0].key], ["As @{o'brien2020}", "o'brien2020"]);
+});
+
+test("a copied note lists the chapters its live list names", needsIbis, async () => {
+  const { plugin } = await modal({ file: references });
+  const notes = { "Book.md": "# Sources\n\n```ibis-bibliography\nfrom: [[Chapter 1]]\n```\n", "Chapter 1.md": "See [@dale2025]." };
+  const files = Object.fromEntries(Object.keys(notes).map((path) => [path, Object.assign(new obsidian.TFile(), { path })]));
+  plugin.app.vault.getAbstractFileByPath = (path) => files[path] || null;
+  plugin.app.vault.cachedRead = async (file) => notes[file.path];
+  plugin.app.metadataCache.getFirstLinkpathDest = (link) => files[`${link}.md`] || null;
+  // The list as the note shows it, from the same two notes.
+  const { text } = await IbisPlugin.blockText(plugin, IbisPlugin.blockOptions("from: [[Chapter 1]]"), "Book.md");
+  assert.equal((await IbisPlugin.written(plugin, text)).entries.length, 1);
+  assert.match(await plugin.api.v1.finished(notes["Book.md"], "Book.md"), /Dale, M\. \(2025\)/);
+});
+
+test("a page the chosen format cannot hold is not dropped without a word", needsIbis, async (t) => {
+  const config = await mkdtemp(join(tmpdir(), "ibis-obsidian-"));
+  const before = process.env.IBIS_CONFIG_DIR;
+  process.env.IBIS_CONFIG_DIR = config;
+  t.after(async () => {
+    if (before === undefined) delete process.env.IBIS_CONFIG_DIR;
+    else process.env.IBIS_CONFIG_DIR = before;
+    await rm(config, { recursive: true, force: true });
+  });
+  const profile = join(config, process.platform === "darwin" ? "com.ibiscite.ibis.native" : "com.ibiscite.ibis.nightly");
+  await mkdir(profile);
+  await writeFile(join(profile, "settings.json"), JSON.stringify({
+    schema_version: 2,
+    app_outputs: [["macos", "md.obsidian"], ["windows", "obsidian.exe"], ["linux", "obsidian"]].map(([system, id]) => ({ app: { system, id }, output: "wiki-link" })),
+  }));
+  const { plugin } = await modal({ file: references });
+  notices.length = 0;
+  const line = await edited(plugin, "As [@dale2025, p. 3].", 8, ([pick]) => { pick.locator = { term: "page", value: "9" }; });
+  assert.ok(line.includes("9") || notices.length, `${line} lost its page, and nothing said so`);
+});
+
+test("a copied note names the style it is really in", needsIbis, async () => {
+  const { plugin } = await modal({ file: references });
+  const style = async (csl) => (await plugin.api.v1.finished(`---\ncsl: ${csl}\n---\nAs [@dale2025].`)).split("\n")[0];
+  assert.equal(await style("my-journal.csl"), "As (Dale, 2025).", "a style Ibis lacks is written in the chosen one, APA");
+  const said = [];
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text) => said.push(text) } });
+  notices.length = 0;
+  try {
+    const command = plugin.commands.find((one) => one.id === "copy-note-formatted");
+    await command.editorCallback(null, { file: { path: "Draft.md" }, editor: editorWith("---\ncsl: my-journal.csl\n---\nAs [@dale2025].") });
+  } finally {
+    if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+    else delete navigator.clipboard;
+  }
+  assert.match(said[0], /^As \(Dale, 2025\)\./);
+  assert.doesNotMatch(notices[0], /my-journal/);
+});
+
+test("a link to a note named @key is a link, with or without other words", needsIbis, async () => {
+  const { plugin } = await modal({ file: references });
+  const text = "See [[@dale2025]] and [[@dale2025|Dale]].";
+  const { citations } = await IbisPlugin.written(plugin, text);
+  assert.deepEqual(citations.flatMap((one) => one.missing), []);
+  assert.doesNotMatch(await plugin.api.v1.finished(text), /\[\(Dale, 2025\)\]/);
 });

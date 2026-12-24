@@ -757,9 +757,14 @@ impl<'a> Connection<'a> {
         for job in self.preview.ready() {
             let reply = self
                 .preview_turn(true, |shell, mut cx| shell.finish(job, &mut cx))
-                .unwrap_or_else(|_| PreviewReply::Failure {
+                .unwrap_or_else(|error| PreviewReply::Failure {
                     title: String::new(),
-                    error: "picker-native-request-failed".into(),
+                    message: crate::catalogue::message_in(
+                        self.language,
+                        &error.recovery_info().message,
+                        crate::catalogue::Audience::App,
+                    ),
+                    no_pdf: false,
                     retry: false,
                     recovery: None,
                 });
@@ -2212,10 +2217,7 @@ impl<'a> Connection<'a> {
             .filter(|_| editor.is_none() && !loading)
             .and_then(|run| history.app_runs.open(run, self.target.as_ref()));
         let resume = if loading {
-            opening.resume.as_ref().map(|resume| PickerResume {
-                query: resume.query.clone(),
-                ..PickerResume::default()
-            })
+            opening.resume.as_ref().map(PickerResume::while_loading)
         } else {
             opening.resume.take()
         };

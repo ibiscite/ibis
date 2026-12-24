@@ -418,6 +418,53 @@ internal static class EngineMethods
     internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/go-to", "preview/select", "preview/act", "preview/link", "preview/place", "preview/highlights", "preview/close", "preview/cancel", "preview/keys", "preview/words", "picker/change-format", "picker/forms", "picker/deliver", "write/lookup", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/record", "home/browse", "home/overview", "home/start", "home/cancel"];
 }
 
+/// <summary>How long a shell waits for a command that is no picker method, in milliseconds.</summary>
+internal static class PublicDeadlines
+{
+    internal const int Add = 20000;
+    internal const int ArchiveLink = 20000;
+    internal const int Attachments = 10000;
+    internal const int Authorities = 10000;
+    internal const int Bib = 20000;
+    internal const int Call = 20000;
+    internal const int Check = 10000;
+    internal const int CheckIdentifiers = 10000;
+    internal const int Cite = 10000;
+    internal const int Clues = 10000;
+    internal const int DeadLinkCheck = 10000;
+    internal const int Entry = 10000;
+    internal const int ExportBib = 20000;
+    internal const int Fields = 900000;
+    internal const int Find = 10000;
+    internal const int Format = 10000;
+    internal const int Highlights = 10000;
+    internal const int ImportPreview = 10000;
+    internal const int Index = 20000;
+    internal const int IndexStatus = 10000;
+    internal const int Libraries = 40000;
+    internal const int Lookup = 10000;
+    internal const int OpenAccess = 10000;
+    internal const int Outputs = 10000;
+    internal const int Pack = 20000;
+    internal const int PageImage = 20000;
+    internal const int Placement = 10000;
+    internal const int Project = 20000;
+    internal const int Quote = 10000;
+    internal const int Read = 10000;
+    internal const int Records = 10000;
+    internal const int ReferenceSet = 20000;
+    internal const int RetractionCheck = 10000;
+    internal const int Schema = 10000;
+    internal const int Search = 10000;
+    internal const int Show = 10000;
+    internal const int Styles = 10000;
+    internal const int SuggestNames = 10000;
+    internal const int Trials = 10000;
+    internal const int Undo = 20000;
+    internal const int Verify = 60000;
+    internal const int ZoteroLink = 10000;
+}
+
 internal static class EngineRequests
 {
     internal static Task<PickerHelloResult> PickerHelloAsync(this PickerEngine client, PickerHelloRequest request, CancellationToken cancellation) =>
@@ -1741,7 +1788,7 @@ internal sealed class ErrorCodeConverter : JsonConverter<ErrorCode>
 }
 
 [JsonConverter(typeof(ErrorReasonConverter))]
-public enum ErrorReason { OnlineActionsOff, OnlineService, OnlineNotFound, OnlineInput, OnlinePdf, OnlineZotero, OnlineBib, AiAddingDisabled, AdditionDuplicate, AdditionChanged, ZoteroAddAuthorization, PdfIndexing, ImportFormat, StoreLocked, StoreUnavailable, StoreDenied, StoreAmbiguous, StoreFailed, StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, HighlightChanged, FilePermission, LinkRefused, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, OnlineServiceOff, UnpaywallEmailMissing, OnlineOffline, OnlineLimited, UploadSignIn, NoLibraryChosen, ZoteroSharingOff, ZoteroUpdateNeeded, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, ZoteroReferenceNeeded, ZoteroPdfMissing, ZoteroPdfChoiceNeeded, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, NoPdfText, AttachmentOutsideLibrary, NoSuchPages, QuoteNotFound, QuoteNeedsPdf, QuoteMultiplePages, PageImagesUnavailable, DestinationExists, DestinationChanged, DestinationUnwritable, DocumentCitations, NoDocumentCitations, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed, ZoteroWebKeyNeeded, ZoteroWebKeyRefused, ZoteroWebUnfinished, SettingsInvalid }
+public enum ErrorReason { OnlineActionsOff, OnlineService, OnlineNotFound, OnlineInput, OnlinePdf, OnlineZotero, OnlineBib, AiAddingDisabled, AdditionDuplicate, AdditionChanged, ZoteroAddAuthorization, PdfIndexing, ImportFormat, StoreLocked, StoreUnavailable, StoreDenied, StoreAmbiguous, StoreFailed, StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, HighlightChanged, FilePermission, LinkRefused, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, OnlineServiceOff, UnpaywallEmailMissing, OnlineOffline, OnlineLimited, OnlinePath, ReferenceGone, UploadSignIn, NoLibraryChosen, ZoteroSharingOff, ZoteroUpdateNeeded, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, ZoteroReferenceNeeded, ZoteroPdfMissing, ZoteroPdfChoiceNeeded, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, NoPdfText, AttachmentOutsideLibrary, NoSuchPages, QuoteNotFound, QuoteNeedsPdf, QuoteMultiplePages, PageImagesUnavailable, DestinationExists, DestinationChanged, DestinationUnwritable, DocumentCitations, NoDocumentCitations, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed, ZoteroWebKeyNeeded, ZoteroWebKeyRefused, ZoteroWebUnfinished, SettingsInvalid, SettingsUnavailable }
 
 internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 {
@@ -1788,6 +1835,8 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         "unpaywall-email-missing" => ErrorReason.UnpaywallEmailMissing,
         "online-offline" => ErrorReason.OnlineOffline,
         "online-limited" => ErrorReason.OnlineLimited,
+        "online-path" => ErrorReason.OnlinePath,
+        "reference-gone" => ErrorReason.ReferenceGone,
         "upload-sign-in" => ErrorReason.UploadSignIn,
         "no-library-chosen" => ErrorReason.NoLibraryChosen,
         "zotero-sharing-off" => ErrorReason.ZoteroSharingOff,
@@ -1827,6 +1876,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         "zotero-web-key-refused" => ErrorReason.ZoteroWebKeyRefused,
         "zotero-web-unfinished" => ErrorReason.ZoteroWebUnfinished,
         "settings-invalid" => ErrorReason.SettingsInvalid,
+        "settings-unavailable" => ErrorReason.SettingsUnavailable,
         _ => null,
     };
 
@@ -1873,6 +1923,8 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         ErrorReason.UnpaywallEmailMissing => "unpaywall-email-missing",
         ErrorReason.OnlineOffline => "online-offline",
         ErrorReason.OnlineLimited => "online-limited",
+        ErrorReason.OnlinePath => "online-path",
+        ErrorReason.ReferenceGone => "reference-gone",
         ErrorReason.UploadSignIn => "upload-sign-in",
         ErrorReason.NoLibraryChosen => "no-library-chosen",
         ErrorReason.ZoteroSharingOff => "zotero-sharing-off",
@@ -1912,6 +1964,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         ErrorReason.ZoteroWebKeyRefused => "zotero-web-key-refused",
         ErrorReason.ZoteroWebUnfinished => "zotero-web-unfinished",
         ErrorReason.SettingsInvalid => "settings-invalid",
+        ErrorReason.SettingsUnavailable => "settings-unavailable",
         _ => throw new JsonException($"Unknown ErrorReason {value}"),
     };
 
@@ -2445,6 +2498,7 @@ public sealed partial record HomeLibraryRow(
     [property: JsonPropertyName("revision"), JsonRequired] string Revision,
     [property: JsonPropertyName("sources"), JsonRequired] string[] Sources,
     [property: JsonPropertyName("title"), JsonRequired] string Title,
+    [property: JsonPropertyName("told_apart"), JsonRequired] string ToldApart,
     [property: JsonPropertyName("venue"), JsonRequired] string Venue,
     [property: JsonPropertyName("year"), JsonRequired] string Year);
 
@@ -2681,7 +2735,8 @@ public sealed partial record HomeResultRecordProblems(
     [property: JsonPropertyName("form"), JsonRequired] RecordForm Form) : HomeResult;
 public sealed partial record HomeResultLibraryChanged(
     [property: JsonPropertyName("message"), JsonRequired] string Message,
-    [property: JsonPropertyName("item")] ItemRef? Item = null) : HomeResult;
+    [property: JsonPropertyName("item")] ItemRef? Item = null,
+    [property: JsonPropertyName("undo")] HomeLibraryUndo? Undo = null) : HomeResult;
 
 public sealed partial record HomeReview(
     [property: JsonPropertyName("evidence"), JsonRequired] ReviewEvidence[] Evidence,
@@ -4047,6 +4102,7 @@ public sealed partial record PickerEntry(
     [property: JsonPropertyName("added"), JsonRequired] bool Added,
     [property: JsonPropertyName("details"), JsonRequired] PickerDetails Details,
     [property: JsonPropertyName("edit_target"), JsonRequired] PickerEditTarget EditTarget,
+    [property: JsonPropertyName("locator_kind"), JsonRequired] LocatorTerm LocatorKind,
     [property: JsonPropertyName("row"), JsonRequired] PickerRow Row,
     [property: JsonPropertyName("note")] string? Note = null);
 
@@ -5699,7 +5755,8 @@ public sealed partial record PreviewWireReplyStarted(
 public sealed partial record PreviewWireReplyCancelled : PreviewWireReply;
 public sealed partial record PreviewWireReplyEmpty : PreviewWireReply;
 public sealed partial record PreviewWireReplyFailure(
-    [property: JsonPropertyName("error"), JsonRequired] string Error,
+    [property: JsonPropertyName("message"), JsonRequired] string Message,
+    [property: JsonPropertyName("no_pdf"), JsonRequired] bool NoPdf,
     [property: JsonPropertyName("retry"), JsonRequired] bool Retry,
     [property: JsonPropertyName("title"), JsonRequired] string Title,
     [property: JsonPropertyName("recovery")] PreviewWireRecovery? Recovery = null) : PreviewWireReply;
@@ -7865,7 +7922,7 @@ public sealed partial record WordInsertionRefused(
 public sealed partial record WordInsertionUnconfirmed : WordInsertion;
 
 [JsonConverter(typeof(WordRefusalConverter))]
-public enum WordRefusal { NoDocument, Automation, NotInFront, Changed, Selection, Zotero, Unreadable, Reference, Citation, Locator, Style, Failed }
+public enum WordRefusal { NoDocument, Automation, NotInFront, Changed, Selection, Protected, Zotero, Unreadable, Reference, Citation, Locator, Style, TooLarge, Failed }
 
 internal sealed class WordRefusalConverter : JsonConverter<WordRefusal>
 {
@@ -7876,12 +7933,14 @@ internal sealed class WordRefusalConverter : JsonConverter<WordRefusal>
         "not-in-front" => WordRefusal.NotInFront,
         "changed" => WordRefusal.Changed,
         "selection" => WordRefusal.Selection,
+        "protected" => WordRefusal.Protected,
         "zotero" => WordRefusal.Zotero,
         "unreadable" => WordRefusal.Unreadable,
         "reference" => WordRefusal.Reference,
         "citation" => WordRefusal.Citation,
         "locator" => WordRefusal.Locator,
         "style" => WordRefusal.Style,
+        "too-large" => WordRefusal.TooLarge,
         "failed" => WordRefusal.Failed,
         _ => null,
     };
@@ -7893,12 +7952,14 @@ internal sealed class WordRefusalConverter : JsonConverter<WordRefusal>
         WordRefusal.NotInFront => "not-in-front",
         WordRefusal.Changed => "changed",
         WordRefusal.Selection => "selection",
+        WordRefusal.Protected => "protected",
         WordRefusal.Zotero => "zotero",
         WordRefusal.Unreadable => "unreadable",
         WordRefusal.Reference => "reference",
         WordRefusal.Citation => "citation",
         WordRefusal.Locator => "locator",
         WordRefusal.Style => "style",
+        WordRefusal.TooLarge => "too-large",
         WordRefusal.Failed => "failed",
         _ => throw new JsonException($"Unknown WordRefusal {value}"),
     };

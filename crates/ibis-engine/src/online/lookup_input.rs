@@ -1,7 +1,7 @@
 //! Classify a single reference before deciding what, if anything, goes online.
 use super::{
     LookupRequest, http, input, legal, lookup_arxiv, lookup_crossref, lookup_open_library, lookup_openalex,
-    lookup_pubmed, lookup_websites, lookup_wikidata, normalize_record, software,
+    lookup_pubmed, lookup_websites, lookup_wikidata, normalize_record, path, place, software,
 };
 use crate::service::reading::Said;
 use crate::{Cancellation, Engine};
@@ -19,35 +19,13 @@ pub(crate) fn accepts_text(text: &str) -> bool {
     let text = text.trim_start_matches('\u{feff}').trim();
     text.len() <= MAX_INPUT
         && (pasted_format(text).is_some()
-            || !names_a_place(text)
+            || !place::is(text)
                 && (software::parse(text).is_some()
                     || lookup_wikidata::parse(text).is_some()
                     || parse_lookup(text).is_some()
                     || web_address(text).is_some()
                     || search_text(text)
                     || crate::service::verification::is_reference(text)))
-}
-
-/// Whether text is a path on some computer, as a file manager or a terminal
-/// copies it. It says where someone keeps things, often with their name, so
-/// it never goes online, whichever system Ibis runs on.
-fn names_a_place(text: &str) -> bool {
-    let text = text.trim_start_matches(['"', '\'', '“', '‘', '<']);
-    let drive = matches!(text.as_bytes(), [letter, b':', b'/' | b'\\', ..] if letter.is_ascii_alphabetic());
-    let file = text.get(..5).is_some_and(|start| start.eq_ignore_ascii_case("file:"));
-    drive || file || text.starts_with(['/', '\\', '~']) || text.starts_with("./") || text.starts_with("../")
-}
-
-/// A path among other words, or one inside the folder someone works in.
-fn mentions_a_place(text: &str) -> bool {
-    const FILES: [&str; 14] = [
-        "bib", "csljson", "doc", "docx", "enw", "epub", "html", "json", "md", "nbib", "odt", "pdf", "ris", "tex",
-    ];
-    let name = text.trim_end_matches(['"', '\'', '”', '’', '>']);
-    let kind = name.rsplit_once('.').map(|(_, kind)| kind.to_ascii_lowercase());
-    text.split_whitespace()
-        .any(|word| names_a_place(word) && word.matches(['/', '\\']).count() > 1)
-        || kind.is_some_and(|kind| kind == "cff" || name.contains(['/', '\\']) && FILES.contains(&kind.as_str()))
 }
 
 // A supplied page keeps its exact path and fragment. Bare identifiers without
@@ -82,8 +60,6 @@ fn search_text(text: &str) -> bool {
         && text.chars().any(char::is_alphabetic)
         && !text.contains("://")
         && !text.starts_with(['>', ':'])
-        && !names_a_place(text)
-        && !mentions_a_place(text)
         && !text.starts_with("www.")
         && !text.chars().any(|c| c.is_control() && !c.is_whitespace())
         && !["doi:", "isbn:", "pmid:", "arxiv:", "wikidata:"].iter().any(|prefix| {
@@ -119,8 +95,8 @@ pub(crate) fn named(
     if let Some(format) = pasted_format(text) {
         return pasted(format, text).map(|record| Some((record, None)));
     }
-    if names_a_place(text) {
-        return Err(input());
+    if place::is(text) {
+        return Err(path());
     }
     if let Some(found) = catalogue(engine, text, cancel) {
         cancel.check()?;
@@ -166,6 +142,7 @@ pub(crate) fn record(
     if let Some(found) = crate::service::verification::pasted_reference(engine, text, cancel) {
         return found.map(|record| (record, None));
     }
+    place::may_leave(text)?;
     if !search_text(text) || legal::is_bare(text) {
         return Err(input());
     }
@@ -462,13 +439,14 @@ fn a_path_is_never_sent_whichever_system_it_is_from() {
         "CITATION.cff",
         "my thesis/secret plan.pdf",
         r"thesis\refs.bib",
+        r"thesis\Ada\private.txt",
+        "Vale, A. (2020). C:/Users/ada/secret plan. Invented Press.",
         r"open C:\Users\ada\secret now",
         "open /home/ada/secret now",
         "open file:///home/ada/secret now",
         "secret plan\n/home/ada/secret plan",
     ] {
-        assert_eq!(ask(path), input(), "{path}");
-        assert!(!accepts_text(path), "{path}");
+        assert_eq!(ask(path), super::path(), "{path}");
     }
     for asked in [
         "Invented lanterns",

@@ -605,6 +605,17 @@ impl Browse {
             let (title, author, year) = summary(record);
             let origins = links.get(&record.id.key).cloned().unwrap_or_default();
             let has_pdf = pdfs.contains(&record.id);
+            let key = record.citation_key().ok().flatten().unwrap_or_default().to_owned();
+            let venue = field(record, "container-title").to_owned();
+            let pdf = if has_pdf { "PDF" } else { "" };
+            let mut told_apart = vec![
+                capped(&author, 240),
+                year.clone(),
+                capped(&venue, 240),
+                key.clone(),
+                pdf.into(),
+            ];
+            told_apart.retain(|part| !part.is_empty());
             Ok::<_, EngineError>(HomeLibraryRow {
                 can_open: !query.trash
                     && (has_pdf || crate::picker::session::palette::Links::can_open(record, zotero.as_ref())),
@@ -632,8 +643,9 @@ impl Browse {
                 } else {
                     vec![]
                 },
-                key: record.citation_key().ok().flatten().unwrap_or_default().to_owned(),
-                venue: field(record, "container-title").to_owned(),
+                told_apart: told_apart.join(" · "),
+                key,
+                venue,
                 sources: origins,
                 has_pdf,
                 pdf_actions: if full && !query.trash && !revisions.key_only(&record.id) {
@@ -709,14 +721,7 @@ impl Browse {
             sources,
             selection,
             total: count,
-            undo: undo(&read, &revisions)?.map(|(change, batch)| HomeLibraryUndo {
-                // "Attach PDF…" opened a window; taking it back does not.
-                label: words.with(
-                    "home-local-undo",
-                    &[("action", words.get(&batch.action).trim_end_matches('…'))],
-                ),
-                change,
-            }),
+            undo: undo(&read, &revisions)?.map(|(change, batch)| batch.offer(change, words)),
             selected,
             collections,
             saved_searches,

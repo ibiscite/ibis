@@ -380,7 +380,10 @@ fn prepare_with(
             .position(|item| std::ptr::eq(item, pick))
             .map_or(request.items.len(), |index| cluster_size[index])
     };
-    let checked = citation::check(snapshot, None, request, |pick| ItemSupport {
+    if clusters.is_none() {
+        citation::check_item_limit(request.items.len()).map_err(FormatError::Citation)?;
+    }
+    let checked = citation::check_document(snapshot, None, request, |pick| ItemSupport {
         details: false,
         locator: true,
         form: !refuses_form(

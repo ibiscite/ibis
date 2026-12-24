@@ -3,7 +3,7 @@
   "name": "ibis",
   "display_name": "Ibis",
   "description": "Cite from your own reference library: search Zotero, BibTeX or CSL-JSON and format citations from real records or add missing references.",
-  "long_description": "Ibis searches the libraries you chose in the Ibis app and formats citations from the records they hold. It never changes a library, never shows notes or annotations, and opens no network connection. Choose your Zotero library or a reference file in Ibis first.",
+  "long_description": "Ibis searches the libraries you chose in the Ibis app and formats citations from the records they hold. It never changes your Zotero library. A reference it suggests waits for you in Ibis. Your highlights and comments stay private until you allow this app to read them. Online lookups run only while Online actions is on in Ibis. Choose your Zotero library or a reference file in Ibis first.",
   "author": { "name": "Ibis contributors", "url": "https://github.com/ibiscite" },
   "homepage": "https://ibiscite.org",
   "documentation": "https://github.com/ibiscite/ibis/blob/main/docs/cli.md#ai-agents-mcp",

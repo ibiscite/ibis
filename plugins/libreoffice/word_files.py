@@ -282,7 +282,18 @@ def main():
                     told.append([document.hasControllersLocked(), document.RecordChanges])
                 document.unlockControllers()
                 told.append([document.hasControllersLocked(), document.RecordChanges])
-                step("waits", [told, all(reading)])
+                # `ibis_build` is only in the add-on that Ibis built.
+                sys.path.append(str(next((folder / "profile").rglob("ibis_build.py")).parent))
+                from ibis_session import run as session
+                writer, asked = Writer(document), []
+
+                def looks(read=writer.read):
+                    asked.append(document.hasControllersLocked())
+                    return read()
+
+                writer.read = looks
+                _, failed = session(writer, "refresh", title="Refresh")
+                step("waits", [told, all(reading), bool(asked) and all(asked), failed, document.hasControllersLocked()])
                 document.close(True)
 
             # What Ibis itself changes in a Word file goes back into it.

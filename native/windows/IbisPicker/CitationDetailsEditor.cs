@@ -29,7 +29,7 @@ internal sealed class CitationDetailsEditor
         Content.Children.Add(title);
 
         locatorKind.ItemsSource = locators;
-        locatorKind.SelectedItem = locators.FirstOrDefault(option => option.Term == (details.Locator?.Term ?? LocatorTerm.Page));
+        locatorKind.SelectedItem = locators.FirstOrDefault(option => option.Term == entry.LocatorKind);
         AutomationProperties.SetName(locatorKind, SettingsDeclaration.Text("locatorType"));
         locatorValue.Text = details.Locator?.Value ?? "";
         SetLocatorName();

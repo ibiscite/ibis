@@ -12,6 +12,9 @@ use super::lexer::{Block, Part, RawEntry, parse_entry, parse_string, split_block
 
 const MAX_DAMAGED_LINES: usize = 32;
 
+/// Fields whose values are the keys of other entries.
+pub(super) const LINKS: [&str; 5] = ["crossref", "xref", "xdata", "entryset", "related"];
+
 /// Where a key was found. An `@xdata` entry only supplies fields, so its key
 /// cannot be cited even though it is written in the file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -305,10 +308,7 @@ pub(crate) fn entry_text(text: &str, key: &str) -> Result<String, EntryProblem> 
                     macros.push((name.clone(), *index));
                 }
             }
-            if matches!(
-                field.name.as_str(),
-                "crossref" | "xdata" | "xref" | "entryset" | "related"
-            ) {
+            if LINKS.contains(&field.name.as_str()) {
                 let value = literal(&field.parts).ok_or(EntryProblem::Dependency)?;
                 for parent in keys_in(&value) {
                     // Each parent is followed once, so a cycle ends here.

@@ -295,7 +295,7 @@ test("a passage just highlighted in Zotero is what Return cites until the person
   }
 });
 
-test("Return never cites a card that came up as it was pressed", () => {
+test("a card that came up as Return was pressed goes in only with the next press, and nothing in its place", () => {
   let time = 1000;
   const card = { item: { key: "vale" }, page: "p. 42", excerpt: "An invented passage" };
   const state = { query: "", citation: [], suggestion: null };
@@ -304,7 +304,9 @@ test("Return never cites a card that came up as it was pressed", () => {
   time += 5000;
   assert.equal(lead.show({ ...state, suggestion: card }), true);
   time += 100;
-  assert.equal(lead.take(), null);
+  assert.equal(lead.take(), undefined);
+  time += 400;
+  assert.equal(lead.take(), card);
 
   // The engine may hold a newer card than the one on screen.
   const cites = (key, value) => citesCard({ citation: [

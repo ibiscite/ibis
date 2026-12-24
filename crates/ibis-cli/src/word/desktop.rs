@@ -307,6 +307,9 @@ mod mac {
         match code {
             Some(-600) => Problem::NoDocument,
             Some(-128) => Problem::Changed,
+            // The scripts' own numbers, below.
+            Some(9001) => Problem::Selection,
+            Some(9002) => Problem::Protected,
             Some(-1712) => kind.timeout(),
             Some(-1743) => Problem::Automation,
             code => Problem::Word(code),
@@ -428,8 +431,8 @@ on run argv
     set d to active document
     if name of d is not docName or (id of active window as text) is not expectedWindow then error number -128
     my checkBoundDocument(d, expectedPath)
-    if read only of d or protection type of d is not no document protection then error number -128
-    if story type of selection is not main text story then error number -128
+    if read only of d or protection type of d is not no document protection then error number 9002
+    if story type of selection is not main text story then error number 9001
     set selectionStart to selection start of selection
     set selectionEnd to selection end of selection
     set here to paragraph 1 of (create range d start selectionEnd end selectionEnd)
@@ -486,8 +489,8 @@ on run argv
     set d to active document
     if name of d is not docName or (id of active window as text) is not expectedWindow then error number -128
     my checkBoundDocument(d, expectedPath)
-    if read only of d or protection type of d is not no document protection then error number -128
-    if story type of selection is not main text story then error number -128
+    if read only of d or protection type of d is not no document protection then error number 9002
+    if story type of selection is not main text story then error number 9001
     if (selection start of selection as text) is not expectedStart or (selection end of selection as text) is not expectedEnd then error number -128
     set selection start of selection to selection end of selection
     repeat with i from 6 to (count of argv) by 3
@@ -561,7 +564,7 @@ on editableDocument(argv)
     set d to active document
     if name of d is not docName or (id of active window as text) is not expectedWindow then error number -128
     my checkBoundDocument(d, expectedPath)
-    if read only of d or protection type of d is not no document protection then error number -128
+    if read only of d or protection type of d is not no document protection then error number 9002
     return d
   end tell
 end editableDocument
@@ -655,7 +658,7 @@ on moveToNote(d, n, gapText, said)
     set placed to my insertField(d, code, "1")
     set AppleScript's text item delimiters to "."
     set j to (text 2 thru -1 of (text item 1 of placed)) as integer
-    set content of result range of field 1 of text object of footnote j of d to shown
+    my showAs(result range of field 1 of text object of footnote j of d, result range of field n of d, shown)
     delete field n of d
     if gapText is not "" then
       set gap to create range d start (p - (length of gapText)) end p
@@ -663,6 +666,16 @@ on moveToNote(d, n, gapText, said)
     end if
   end tell
 end moveToNote
+
+-- A citation the person edited keeps its look where it moves.
+on showAs(target, source, shown)
+  tell application "Microsoft Word"
+    try
+      set formatted text of target to formatted text of source
+    end try
+    if my shownText(content of target) is not shown then set content of target to shown
+  end tell
+end showAs
 
 on checkUnchanged(nowText, said)
   considering case, diacriticals, hyphens, punctuation and white space
@@ -685,7 +698,7 @@ on moveToText(d, kind, j, said, citations)
       select (create range d start p end p)
       if gapText is not "" then type text selection text gapText
       set placed to my insertField(d, code, "0")
-      set content of result range of field ((text 2 thru -1 of placed) as integer) of d to shown
+      my showAs(result range of field ((text 2 thru -1 of placed) as integer) of d, result range of field n of text object of my noteOf(d, kind, j), shown)
       set holder to my noteOf(d, kind, j)
     end repeat
     set p to start of content of note reference of holder
@@ -763,6 +776,10 @@ on writeField{index}(d, args)
     set base to start of content of r
     set italic of font object of r to false
     set bold of font object of r to false
+    set small caps of font object of r to false
+    set underline of font object of r to underline none
+    set superscript of font object of r to false
+    set subscript of font object of r to false
     if leftIndent is not "" then
       set paragraph format left indent of paragraph format of r to (leftIndent as integer)
       set first line indent of paragraph format of r to (firstLineIndent as integer)
@@ -1233,6 +1250,9 @@ mod windows {
             }
             if reply["selection"] == true {
                 return Err(Problem::Selection);
+            }
+            if reply["protected"] == true {
+                return Err(Problem::Protected);
             }
             if let Some(error) = reply.get("error") {
                 // Word is not running: MK_E_UNAVAILABLE.
