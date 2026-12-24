@@ -69,10 +69,56 @@ impl Proposals {
     }
 }
 
+/// A reference an AI app added, where it was put.
+pub(crate) struct Added {
+    pub proposal: String,
+    /// Which app added it, and whether it could be checked.
+    pub detail: String,
+    pub verified: bool,
+    pub library: LibraryId,
+    /// Its citation key in a file, or its item key in Zotero.
+    pub key: String,
+}
+
+impl Proposals {
+    /// The additions nobody has kept or removed yet, newest first. Reads the
+    /// journal only: a list never settles or writes anything.
+    pub(crate) fn to_review(&self, language: Language) -> Vec<Added> {
+        let entries = self.list().unwrap_or_default();
+        let waiting = entries
+            .into_iter()
+            .rev()
+            .filter(|entry| entry.status == Status::Applied && entry.source.is_some());
+        waiting
+            .filter_map(|entry| {
+                let verified = verified(&entry);
+                let detail = format!("{} · {}", entry.source.as_ref()?.name, reason(&entry, language));
+                let key = match entry.receipt? {
+                    Receipt::Bibtex { key, .. } | Receipt::Zotero { key, .. } => key,
+                };
+                Some(Added {
+                    proposal: entry.id,
+                    detail,
+                    verified,
+                    library: entry.target.library().clone(),
+                    key,
+                })
+            })
+            .collect()
+    }
+}
+
 const PAGE: usize = 100;
 
 fn verified(proposal: &Proposal) -> bool {
     proposal.status == Status::Applied && proposal.source.is_some() && proposal.unverified.is_none()
+}
+
+fn reason(proposal: &Proposal, language: Language) -> String {
+    proposal.unverified.map_or_else(
+        || crate::catalogue::text_in(language, "ai-add-verified", None, &[]).unwrap_or_default(),
+        |reason| reason.message(language),
+    )
 }
 
 fn evidence(proposal: &Proposal) -> String {
@@ -136,9 +182,7 @@ fn review_page(
             if verified(proposal) {
                 ids.push(proposal.id.clone());
             }
-            let reason = proposal
-                .unverified
-                .map_or_else(|| word("ai-add-verified", &[]), |reason| reason.message(language));
+            let reason = reason(proposal, language);
             let detail = [
                 source.name.as_str(),
                 &proposal.target.place(),
@@ -169,9 +213,7 @@ fn review_page(
     let count = applied_count + pending.clone().count();
     let confirmation = pending.next().and_then(|proposal| {
         let source = proposal.source.as_ref()?;
-        let reason = proposal
-            .unverified
-            .map_or_else(|| word("ai-add-verified", &[]), |reason| reason.message(language));
+        let reason = reason(proposal, language);
         let title = [clean_label(proposal.title()), evidence(proposal)]
             .into_iter()
             .filter(|text| !text.is_empty())

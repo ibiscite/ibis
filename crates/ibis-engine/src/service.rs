@@ -775,7 +775,8 @@ impl Engine {
         let state = self.state().ok()?;
         let info = state.libraries.get(id)?;
         let sources = self.shared.sources.recover_lock();
-        Some(library_name(info, sources.file_path(id).as_deref()))
+        let name = library_name(info, sources.file_path(id).as_deref());
+        Some(crate::picker::library_display_name(info.kind, &name))
     }
 
     pub fn libraries(&self) -> Result<LibrariesResult, EngineError> {

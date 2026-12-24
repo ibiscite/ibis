@@ -325,9 +325,7 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
         &model,
         json!({"sections":[
             {"section":"library","title":"Library"},
-            {"section":"this-document","title":"This Document"},
-            {"section":"cited","title":"Cited"},
-            {"section":"added-by-ai","title":"Added by AI"}
+            {"section":"this-document","title":"This Document"}
         ]}),
     );
     snapshot(&model["words"], json!({"open_upload":"Open on service"}));
@@ -348,19 +346,29 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
         ["home-check-library", "home-tidy-file", "home-rename-files"]
     );
     s.case::<HomeStart>();
-    let history = job(s, file, json!({"action":"cited"}));
-    let opening = job(s, file, json!({"action":"cited-since-opening"}));
-    assert_eq!(history["groups"], opening["groups"]);
-    let group = &history["groups"][0];
-    assert_eq!(group["app"], "com.apple.textedit");
-    assert!(group["title"].as_str().unwrap().contains("Invented Draft.md"));
-    assert_eq!(group["references"][0]["title"], "Invented Lantern");
+    let cited = |s: &mut Session<'_>, list: &str| {
+        s.run(
+            ShellMethod::HomeBrowse,
+            json!({"language":language,"query":{"offset":0,"query":"","list":{"list":list}}}),
+        )
+    };
+    for list in ["cited", "cited-since-opening"] {
+        let view = cited(s, list);
+        assert_eq!(view["rows"][0]["title"], "Invented Lantern");
+        let place = view["lists"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|list| list["app"] == "com.apple.textedit")
+            .unwrap();
+        assert!(place["title"].as_str().unwrap().contains("Invented Draft.md"));
+    }
     s.run(
         ShellMethod::SettingsChange,
         json!({"operation":"set","key":"recent_citations","value":false}),
     );
-    for action in ["cited", "cited-since-opening"] {
-        assert_eq!(job(s, file, json!({"action":action}))["groups"], json!([]));
+    for list in ["cited", "cited-since-opening"] {
+        assert_eq!(cited(s, list)["rows"], json!([]));
     }
     job(s, file, json!({"action":"check-library"}));
     assert_eq!(
@@ -377,7 +385,9 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
 }
 
 fn document(s: &mut Session<'_>, root: &Path) {
-    use ibis_core::contract::home::{HomeChange, HomeChangeResult, HomeOffer, HomeResult, HomeTarget, HomeWork};
+    use ibis_core::contract::home::{
+        HomeChange, HomeChangeResult, HomeLibraryChange, HomeOffer, HomeResult, HomeTarget, HomeWork,
+    };
     use serde_json::json;
     use std::fs;
 
@@ -409,7 +419,14 @@ fn document(s: &mut Session<'_>, root: &Path) {
     assert!(report.batch.is_none());
 
     // A follow-up job can run while the document report remains visible.
-    assert!(matches!(run(HomeWork::Cited {}), HomeResult::Cited { .. }));
+    let intake = HomeLibraryChange::ReadIntake {
+        paths: vec![],
+        text: "@book{tide, title={Invented Tide}}".into(),
+    };
+    assert!(matches!(
+        run(HomeWork::LibraryChange { change: intake }),
+        HomeResult::Intake { .. }
+    ));
 
     let bib = s.case::<shell_methods::Bib>();
     let newer = HomeOffer {

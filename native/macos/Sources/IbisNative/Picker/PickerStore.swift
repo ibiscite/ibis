@@ -485,7 +485,7 @@ final class PickerStore: ObservableObject {
             else if notice.command == .settings { panel?.openSettings?() }
             else if let command = notice.command,
                     [.lookupOnline, .enableOnlineLookup, .retractionCheck, .findFreeCopy, .deadLinkCheck, .archiveLink, .saveArchiveLink,
-                     .addLookupBibtex, .addLookupZotero, .undoLookup].contains(command) {
+                     .addLookupBibtex, .addLookupZotero, .undoLookup, .saveCitationKeys].contains(command) {
                 send(.online(command: command))
             }
         }
@@ -2108,7 +2108,8 @@ private extension PickerIntent {
     var isAddition: Bool {
         switch self {
         case .lookupPdf, .lookupText, .lookupBibtex, .confirmLookup, .cancelLookupPreview, .dismissOnlineResult,
-             .online(.enableOnlineLookup), .online(.addLookupBibtex), .online(.addLookupZotero), .online(.undoLookup):
+             .online(.enableOnlineLookup), .online(.addLookupBibtex), .online(.addLookupZotero), .online(.undoLookup),
+             .online(.saveCitationKeys):
             true
         default: false
         }

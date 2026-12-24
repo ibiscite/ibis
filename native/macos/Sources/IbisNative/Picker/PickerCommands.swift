@@ -313,6 +313,7 @@ extension PickerStore {
         case .allowAutomation: Self.openPrivacy("Privacy_Automation")
         case .allowFileAccess: Self.openPrivacy("Privacy_FilesAndFolders")
         case .deliverAgain: deliver()
+        case .saveCitationKeys: send(.online(command: .saveCitationKeys))
         case nil: break
         }
     }

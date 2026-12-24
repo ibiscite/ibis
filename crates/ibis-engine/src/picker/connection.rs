@@ -1573,24 +1573,21 @@ impl<'a> Connection<'a> {
             ShellMethod::HomeRecord => {
                 answer::<shell_methods::HomeRecord>(params, |request| Ok(crate::home::record_form(request)))
             }
-            ShellMethod::HomeBrowse => {
-                answer::<shell_methods::HomeBrowse>(params, |request| self.home.browse.read(request))
-            }
+            ShellMethod::HomeBrowse => answer::<shell_methods::HomeBrowse>(params, |request| {
+                let beside = crate::home::Beside {
+                    settings: &self.settings,
+                    opening: self.history().opening_groups(&self.settings),
+                };
+                self.home.browse.read(request, beside)
+            }),
             ShellMethod::HomeOverview => {
                 answer::<shell_methods::HomeOverview>(params, |request| self.home_overview(request))
             }
             ShellMethod::HomeStart => answer::<shell_methods::HomeStart>(params, |request| {
-                let opening = matches!(request.work, ibis_core::contract::home::HomeWork::CitedSinceOpening {})
-                    .then(|| self.history().opening_groups(&self.settings));
                 let changes = self.changes.as_ref().ok_or(ErrorCode::BadInput)?;
                 self.home.checked_documents = self.history().checked_documents.clone();
-                self.home.start(
-                    request,
-                    self.services.engine,
-                    self.settings.clone(),
-                    opening,
-                    changes.clone(),
-                )
+                self.home
+                    .start(request, self.services.engine, self.settings.clone(), changes.clone())
             }),
             ShellMethod::HomeCancel => {
                 answer::<shell_methods::HomeCancel>(params, |request| self.home.cancel(request.id))

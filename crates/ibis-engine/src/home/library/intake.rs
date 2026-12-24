@@ -378,10 +378,7 @@ impl Work {
             // Named, so nobody wonders where their references went.
             save: library.and_then(|id| self.engine.picker_library_name(&id)).map_or_else(
                 || self.words.get("home-local-save"),
-                |name| {
-                    let name = crate::picker::library_display_name(LibraryKind::File, &name);
-                    self.words.with("intake-save-to", &[("library", &name)])
-                },
+                |name| self.words.with("intake-save-to", &[("library", &name)]),
             ),
         };
         // Until here an earlier review stays valid, so a cancelled read loses nothing.
