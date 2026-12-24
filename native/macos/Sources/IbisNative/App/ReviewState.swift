@@ -305,6 +305,17 @@ enum ReviewState: String, CaseIterable {
     /// A small invented `.bib` with a journal spelled two ways, unprotected capitals and loose keys.
     /// Review uses only invented replies. It never requests vault access.
     private func showIntegrationsForReview() {
+        if self == .welcomeWriting {
+            let invented: [(IntegrationPane, PickerWord, PickerWord, IntegrationAction)] = [
+                (.word, .settingsWordNeeded, .settingsWordSetUp, .setUpWord),
+                (.libreOffice, .settingsLibreofficeNeeded, .settingsLibreofficeAdd, .addToLibreOffice),
+            ]
+            for (pane, status, label, action) in invented {
+                let button = IntegrationButton(action: action, before: nil, label: PickerWords.text(label), open: nil, progress: nil)
+                pane.showForReview(IntegrationResult(button: button, copies: nil, problem: nil,
+                                                     status: PickerWords.text(status), vaults: [], wordServer: nil))
+            }
+        }
         guard self == .settingsObsidian else { return }
         let folder = "/Users/mira/Documents/"
         let update = IntegrationButton(action: .updateVault(path: folder + "Lecture Notes"), before: nil,

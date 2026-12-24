@@ -523,6 +523,10 @@ struct SettingsRowView: View {
                 resettable(activate: canToggle ? { isOn.wrappedValue.toggle() } : nil) {
                     Toggle(isOn: isOn) { label }
                         .toggleStyle(.switch)
+                        // The row's menu takes the switch's own press away from accessibility tools.
+                        .accessibilityAction {
+                            if canToggle, !locked, model.dependencyMet(for: row) { isOn.wrappedValue.toggle() }
+                        }
                         .disabled(!canToggle)
                 }
                 if row.binding == .native(key: .loginItem) { LoginItemNotice(item: loginItem) }

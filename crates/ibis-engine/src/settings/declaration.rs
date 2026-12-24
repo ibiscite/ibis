@@ -2363,7 +2363,7 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         add(id)?;
     }
     if matches!(platform, Platform::MacOS) {
-        // Static review captures use invented vaults and never contact the engine.
+        // Static review captures use invented replies and never contact the engine.
         for id in [
             "settings-obsidian-vault-off",
             "settings-obsidian-vault-on",
@@ -2375,6 +2375,8 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
             "settings-word-needed",
             "settings-word-set-up",
             "settings-word-remove",
+            "settings-libreoffice-needed",
+            "settings-libreoffice-add",
         ] {
             add(id)?;
         }

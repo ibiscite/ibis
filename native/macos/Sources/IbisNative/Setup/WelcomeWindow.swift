@@ -202,6 +202,7 @@ private struct WelcomeView: View {
 
     /// What a grouped form keeps free around its cards, so they can line up with the buttons and the other side.
     private static let formMargin: CGFloat = 20
+    private static let mark = CGFloat(LayoutTokens.welcomeMark)
 
     private var form: some View {
         Form { controls }
@@ -212,10 +213,12 @@ private struct WelcomeView: View {
 
     private var beside: some View {
         VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
-            hero.frame(height: CGFloat(LayoutTokens.welcomeMark), alignment: .bottom).accessibilityHidden(true)
-            Text(text(practised ? declaration.tryDoneTitle : current.title)).font(.title).bold().accessibilityAddTraits(.isHeader)
-            Text(text(practised ? declaration.tryDone : current.line))
-                .foregroundStyle(supportingInk)
+            hero.frame(width: Self.mark, height: Self.mark).accessibilityHidden(true)
+            ZStack(alignment: .topLeading) {
+                heading(done: practised)
+                // The first citation changes these words, and the steps below keep their place.
+                if setup.step == .practice { heading(done: !practised).hidden() }
+            }
             switch setup.step {
             case .library: using
             case .practice: trySteps
@@ -229,6 +232,13 @@ private struct WelcomeView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    private func heading(done: Bool) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
+            Text(text(done ? declaration.tryDoneTitle : current.title)).font(.title).bold().accessibilityAddTraits(.isHeader)
+            Text(text(done ? declaration.tryDone : current.line)).foregroundStyle(supportingInk)
+        }
+    }
+
     @ViewBuilder private var controls: some View {
         switch setup.step {
         case .library: choices
@@ -240,7 +250,8 @@ private struct WelcomeView: View {
 
     @ViewBuilder private var hero: some View {
         switch setup.step {
-        case .library: MacBrandMark()
+        // The image keeps a tenth free on every side; the bird itself fills the frame.
+        case .library: MacBrandMark(size: Self.mark / 0.8)
         case .practice: symbol("text.append")
         case .writing: symbol("doc.text")
         case .settings: symbol("slider.horizontal.3")
@@ -251,7 +262,6 @@ private struct WelcomeView: View {
         Image(systemName: name)
             .resizable().scaledToFit()
             .foregroundStyle(.tint)
-            .frame(width: DesignTokens.control, height: DesignTokens.control)
     }
 
     private var navigation: some View {
@@ -451,6 +461,7 @@ private struct WelcomeView: View {
                     : text(declared.turnsOn, off.formatted(.list(type: .and, width: .narrow))))
             }
             .toggleStyle(.switch)
+            .accessibilityLabel(text(declared.title))
             .disabled(model.busy)
         }
         Section { ForEach(declared.rows, id: \.id) { row in settingsRow(row) } }

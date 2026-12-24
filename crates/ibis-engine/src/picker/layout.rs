@@ -50,7 +50,7 @@ layout! {
     WELCOME_HEIGHT = 520 => All,
     WELCOME_SIDE_PERCENT = 38 => All,
     WELCOME_SIDE_HEIGHT = 296 => Windows,
-    WELCOME_MARK = 56 => All,
+    WELCOME_MARK = 44 => All,
     SHEET_HEIGHT = 440 => Mac,
 }
 

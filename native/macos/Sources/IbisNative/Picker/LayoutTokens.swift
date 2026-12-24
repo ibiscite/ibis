@@ -19,7 +19,7 @@ enum LayoutTokens {
     static let welcomeWidth = 760
     static let welcomeHeight = 520
     static let welcomeSidePercent = 38
-    static let welcomeMark = 56
+    static let welcomeMark = 44
     static let sheetHeight = 440
 
     static func pickerFrame(_ size: PickerSize) -> CGSize {

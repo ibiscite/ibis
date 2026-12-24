@@ -78,18 +78,15 @@ impl Welcome {
                     &settings.controls,
                 ),
             };
-            let line = dim(&text(words, step.line));
-            let title = gtk::Label::builder()
-                .label(text(words, step.title))
-                .wrap(true)
-                .xalign(0.0)
-                .css_classes(["title-1"])
-                .accessible_role(gtk::AccessibleRole::Heading)
-                .build();
-            if step.id == OnboardingStepId::Practice {
-                practice.heading.replace(Some((title.clone(), line.clone())));
-            }
-            pages.append(&page(&stacked, &hero, &title, &line, beside, controls));
+            let heading = heading(&text(words, step.title), &text(words, step.line));
+            let heading: gtk::Widget = if step.id == OnboardingStepId::Practice {
+                practice.heading.add_child(&heading);
+                practice.heading.set_visible_child(&heading);
+                practice.heading.clone().upcast()
+            } else {
+                heading.upcast()
+            };
+            pages.append(&page(&stacked, &hero, &heading, beside, controls));
         }
 
         let progress = adw::WindowTitle::new("", "");
@@ -475,9 +472,10 @@ impl Libraries {
 struct Practice {
     beside: gtk::Box,
     controls: gtk::Box,
-    /// The step's title and line, and what they say once the citation lands.
-    heading: RefCell<Option<(gtk::Label, gtk::Label)>>,
-    done: (String, String),
+    /// The step's title and line, and what they say once the citation lands. A stack
+    /// is as tall as the taller of them, so the steps below keep their place.
+    heading: gtk::Stack,
+    done: gtk::Box,
     index: usize,
     landed: Rc<Cell<bool>>,
     steps: Vec<Tick>,
@@ -520,11 +518,16 @@ impl Practice {
         let group = adw::PreferencesGroup::builder().visible(false).build();
         group.add(&more);
         controls.append(&group);
+        let done = heading(&text(words, onboarding.try_done_title), &text(words, onboarding.try_done));
+        let heading = gtk::Stack::builder()
+            .transition_type(gtk::StackTransitionType::Crossfade)
+            .build();
+        heading.add_child(&done);
         Self {
             beside,
             controls,
-            heading: RefCell::default(),
-            done: (text(words, onboarding.try_done_title), text(words, onboarding.try_done)),
+            heading,
+            done,
             index: onboarding
                 .steps
                 .iter()
@@ -548,10 +551,7 @@ impl Practice {
     fn landed(&self, citation: &str) {
         self.landed.set(true);
         self.steps.iter().for_each(Tick::done);
-        if let Some((title, line)) = self.heading.borrow().as_ref() {
-            title.set_label(&self.done.0);
-            line.set_label(&self.done.1);
-        }
+        self.heading.set_visible_child(&self.done);
         self.sentence.show(Some(citation));
         self.more.set_visible(true);
         self.sentence.announce();
@@ -1028,19 +1028,15 @@ fn keycap(keys: &str) -> gtk::Label {
 fn page(
     stacked: &adw::Breakpoint,
     hero: &gtk::Widget,
-    title: &gtk::Label,
-    line: &gtk::Label,
+    heading: &gtk::Widget,
     beside: &gtk::Box,
     controls: &gtk::Box,
 ) -> gtk::Widget {
     let left = column();
     left.set_valign(gtk::Align::Start);
     hero.set_halign(gtk::Align::Start);
-    hero.set_valign(gtk::Align::End);
-    hero.set_height_request(WELCOME_MARK as i32);
     left.append(hero);
-    left.append(title);
-    left.append(line);
+    left.append(heading);
     beside.set_margin_top(design::GAP_RELATED);
     left.append(beside);
     // The clamp counts in text sizes, so the words keep their line length.
@@ -1077,6 +1073,21 @@ fn page(
         .upcast()
 }
 
+fn heading(title: &str, line: &str) -> gtk::Box {
+    let title = gtk::Label::builder()
+        .label(title)
+        .wrap(true)
+        .xalign(0.0)
+        .css_classes(["title-1"])
+        .accessible_role(gtk::AccessibleRole::Heading)
+        .build();
+    let heading = column();
+    heading.set_valign(gtk::Align::Start);
+    heading.append(&title);
+    heading.append(&dim(line));
+    heading
+}
+
 fn dim(text: &str) -> gtk::Label {
     gtk::Label::builder()
         .label(text)
@@ -1089,7 +1100,7 @@ fn dim(text: &str) -> gtk::Label {
 
 fn symbol(name: &str) -> gtk::Widget {
     let image = symbol_small(name);
-    image.set_pixel_size(40);
+    image.set_pixel_size(WELCOME_MARK as i32);
     image.add_css_class("accent");
     image.upcast()
 }
