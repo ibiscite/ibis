@@ -1758,10 +1758,15 @@ impl<'a> Connection<'a> {
         if !self.session.has_unsent_editor_citation() {
             return;
         }
+        let library = self.citing.clone();
         let waiting = self
-            .drafts
-            .load(self.citing.as_ref())
-            .map(|(draft, _)| PickerDraft { waiting: None, ..draft });
+            .waiting_citation(library.as_ref(), false)
+            .map(|resume| resume.citation);
+        let waiting = waiting.or_else(|| {
+            let deliveries = crate::delivered::Deliveries::beside(&self.settings);
+            Some(self.drafts.unsent(library.as_ref(), &deliveries)?.0)
+        });
+        let waiting = waiting.map(|draft| PickerDraft { waiting: None, ..draft });
         self.session.keep_editor_citation(waiting);
         self.keep();
     }
@@ -1891,6 +1896,8 @@ impl<'a> Connection<'a> {
         let switched = self.citing != library;
         if switched {
             self.switch_citation(library.clone());
+        } else if editor.is_some() && !continuing_editor {
+            self.put_citation_away(library.clone());
         }
         let waiting = if editor.is_none() {
             self.waiting_citation(library.as_ref(), fresh)
@@ -3319,14 +3326,19 @@ impl<'a> Connection<'a> {
     /// pages and order, and `library` starts with its own and an empty search.
     fn switch_citation(&mut self, library: Option<settings::LibrarySetting>) {
         let before = std::mem::replace(&mut self.citing, library);
+        self.put_citation_away(before);
+        self.session.forget_search();
+    }
+
+    /// The citation of `library` waits there, also while an editor asks for one of its own.
+    fn put_citation_away(&mut self, library: Option<settings::LibrarySetting>) {
         // One whose library is still being read waits in that opening.
         let citation = match self.loading.as_mut().and_then(|loading| loading.opening.as_mut()) {
             Some(opening) => opening.resume.take(),
             None if self.session.keeps_draft() => self.session.take_resume(true),
             None => None,
         };
-        self.citation_waits(before, citation);
-        self.session.forget_search();
+        self.citation_waits(library, citation);
     }
 
     fn citation_waits(&mut self, library: Option<settings::LibrarySetting>, citation: Option<PickerResume>) {

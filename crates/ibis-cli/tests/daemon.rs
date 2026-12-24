@@ -2629,6 +2629,87 @@ fn desktop_editor_delivery_obeys_claims_disconnects_and_revocation() {
 }
 
 #[test]
+fn the_citation_that_waited_for_an_editor_stays_in_its_library() {
+    let home = Home::new();
+    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    editor_settings(&home, port);
+    let lanterns = home.library();
+    std::fs::write(&lanterns, format!("{LANTERN}{BRIDGE}")).unwrap();
+    let rivers = home.0.path().join("rivers.bib");
+    std::fs::write(
+        &rivers,
+        "@book{delta,title={River Delta},author={Fen, Bo},year={2026}}\n",
+    )
+    .unwrap();
+    let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
+    let mut wait = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    let mut picker = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    wait.call("changes/subscribe", json!({"desktop":true}));
+    let cited = |state: &Value| -> Vec<Value> {
+        let entries = state["citation"].as_array().unwrap().iter();
+        let added = entries.filter(|entry| entry["added"] == true);
+        added
+            .map(|entry| json!([entry["row"]["title"], entry["details"]]))
+            .collect()
+    };
+    let add = |picker: &mut PrivateEngine, query: &str| {
+        picker.call("picker/act", json!({"intent":"type","query":query}));
+        cited(&picker.call("picker/act", json!({"intent":"add"})))
+    };
+    let press = |picker: &mut PrivateEngine, app: &str| {
+        picker.call("picker/act", json!({"intent":"dismiss"}));
+        let request = json!({"language":"en-US","resume":true,"summoned":true,"app":app});
+        cited(&picker.call("library/open", request)["state"])
+    };
+    let choose = |picker: &mut PrivateEngine, file: &Path| {
+        picker.call("settings/change", json!({"operation":"choose-file","file":file}));
+        let request = json!({"language":"en-US","resume":true,"summoned":false,"reload":true});
+        cited(&picker.call("library/open", request)["state"])
+    };
+    let nothing = Vec::<Value>::new();
+
+    // One citation waits when an editor asks for another, and the shortcut is pressed elsewhere.
+    picker.call("library/open", json!({"language":"en-US","resume":true}));
+    let waited = add(&mut picker, "lantern p. 31");
+    let socket = editor_http(port, "format=pandoc", "");
+    let mut request = desktop_event(&mut wait, "editor");
+    while request["request"].is_null() {
+        request = desktop_event(&mut wait, "editor");
+    }
+    picker.call("library/open", json!({"language":"en-US","editor":request["request"]}));
+    let collected = add(&mut picker, "bridge p. 52");
+    assert_eq!((waited.len(), collected.len()), (1, 1));
+    assert_eq!(press(&mut picker, "invented-one.exe"), collected);
+    assert!(http_reply(socket).ends_with("\r\n\r\n"));
+
+    // Another library shows neither of them, and Undo comes back to both.
+    assert_eq!(choose(&mut picker, &rivers), nothing);
+    picker.call("picker/act", json!({"intent":"undo"}));
+    assert_eq!(press(&mut picker, "invented-two.exe"), collected);
+    assert_eq!(choose(&mut picker, &rivers), nothing);
+    let river = add(&mut picker, "delta");
+    assert_eq!(river.len(), 1);
+    assert_eq!(choose(&mut picker, &lanterns), collected);
+
+    // So does an engine that starts anew. Undo takes the last library choice back first.
+    assert_eq!(choose(&mut picker, &rivers), river);
+    picker.call("picker/act", json!({"intent":"undo"}));
+    assert_eq!(press(&mut picker, "invented-three.exe"), collected);
+    picker.close();
+    let mut picker = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    assert_eq!(press(&mut picker, "invented-four.exe"), collected);
+    let undone = picker.call("picker/act", json!({"intent":"undo"}));
+    assert_eq!(cited(&undone), waited);
+    assert_eq!(choose(&mut picker, &rivers), river);
+    wait.close();
+    picker.close();
+}
+
+#[test]
 fn what_was_collected_for_an_editor_comes_along_to_another_app() {
     let home = Home::new();
     let port = std::net::TcpListener::bind(("127.0.0.1", 0))

@@ -569,8 +569,17 @@ public sealed partial class PickerWindow
             finally
             {
                 origin.Complete(request, problem);
+                if (request is SettingsChangeRequestChooseZotero or SettingsChangeRequestUseMyLibrary or SettingsChangeRequestRestoreNightly)
+                    ShowLibraryUndo(origin, problem);
             }
         });
+    }
+
+    /// <summary>A library switched in Settings can be taken back there, as in the picker.</summary>
+    private void ShowLibraryUndo(SettingsRows origin, string? problem)
+    {
+        if (problem is null && ReferenceEquals(settingsWindow?.Rows, origin) && savedSettings?.ResetUndo is { } undo)
+            origin.ShowUndo(undo);
     }
 
     /// <summary>Registers the new opening shortcut beside the old one, then keeps whichever the engine saved.</summary>
@@ -714,6 +723,7 @@ public sealed partial class PickerWindow
         Enqueue(async client =>
         {
             string? problem = null;
+            bool changed = false;
             try
             {
                 // Let the button invocation return before the shell starts its modal loop.
@@ -727,6 +737,7 @@ public sealed partial class PickerWindow
                     if (origin is null && !formatOpen)
                         Search.Text = "";
                     problem = await ApplySettingsChange(client, request, showPicker: origin is null);
+                    changed = true;
                 }
             }
             catch (Exception error) when (error is COMException or UnauthorizedAccessException)
@@ -740,7 +751,11 @@ public sealed partial class PickerWindow
                 {
                     UpdateSettingsRows();
                     if (origin is not null)
+                    {
                         origin.FinishLibraryChoice(problem);
+                        if (changed)
+                            ShowLibraryUndo(origin, problem);
+                    }
                     else if (AppWindow.IsVisible)
                     {
                         if (problem is not null)

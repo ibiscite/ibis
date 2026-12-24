@@ -100,7 +100,7 @@ pub struct PickerSession {
     opened_for_editor: bool,
     /// The editor got this citation, or may have. It is never offered again.
     editor_has_it: bool,
-    /// The citation that was waiting when an editor asked, until the next opening.
+    /// The citation that was waiting when an editor asked, for as long as Undo brings it back.
     waiting: Option<PickerDraft>,
     practice: bool,
     presentation: PickerPresentation,
@@ -378,14 +378,15 @@ impl PickerSession {
             );
         }
         let mut undo = None;
-        if let Some(waiting) = resume.citation.waiting.take() {
-            self.restore_citation(engine, *waiting);
-            if !self.added.is_empty() {
-                self.save_selection_undo(Some(self.held.clone()));
-                undo = self.undo.take();
-            }
+        let waiting = resume.citation.waiting.take();
+        if let Some(waiting) = &waiting {
+            self.restore_citation(engine, (**waiting).clone());
+            undo = self
+                .has_citation()
+                .then(|| self.selection_undo(Some(self.held.clone())));
         }
         self.restore_citation(engine, resume.citation);
+        self.waiting = waiting.filter(|_| undo.is_some()).map(|waiting| *waiting);
         self.undo = undo;
     }
 
@@ -1348,6 +1349,7 @@ impl PickerSession {
                 if self.undone_library.is_none()
                     && let Some(undo) = self.undo.take()
                 {
+                    self.waiting = None;
                     self.redo = self.apply_edit(undo);
                 }
             }
@@ -1745,13 +1747,18 @@ impl PickerSession {
 
     fn save_selection_undo(&mut self, restore_format: Option<Option<String>>) {
         self.notices.clear_undo();
+        self.waiting = None;
         self.redo = None;
-        self.undo = Some(PickerUndo::Selection {
+        self.undo = Some(self.selection_undo(restore_format));
+    }
+
+    fn selection_undo(&self, restore_format: Option<Option<String>>) -> PickerUndo {
+        PickerUndo::Selection {
             added: self.added.clone(),
             missing: self.missing.clone(),
             keep_order: self.keep_order,
             restore_format,
-        });
+        }
     }
 
     fn apply_edit(&mut self, edit: PickerUndo) -> Option<PickerUndo> {
@@ -2015,6 +2022,7 @@ impl PickerSession {
     }
 
     fn remove_added(&mut self, index: usize) {
+        self.waiting = None;
         self.redo = None;
         self.undo = Some(self.take_added(index));
     }

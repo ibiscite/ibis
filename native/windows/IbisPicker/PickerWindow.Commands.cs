@@ -688,6 +688,7 @@ public sealed partial class PickerWindow
         {
             System.Action choose = source.Id switch
             {
+                SettingsLibrarySourceId.MyLibrary => () => QueueLibraryChoice(() => new SettingsChangeRequestUseMyLibrary()),
                 SettingsLibrarySourceId.PreviousZotero => () => QueueLibraryChoice(() => new SettingsChangeRequestRestoreNightly()),
                 SettingsLibrarySourceId.Zotero => () => QueueLibraryChoice(() => new SettingsChangeRequestChooseZotero()),
                 SettingsLibrarySourceId.ZoteroWeb => () => ShowLibraryDetail(new SettingsDetailTargetZoteroWeb()),
