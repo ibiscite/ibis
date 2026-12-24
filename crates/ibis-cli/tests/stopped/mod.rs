@@ -232,6 +232,10 @@ fn change(home: &Home, mut command: Command, change: &Value) -> Answer {
             )?;
         }
     })();
+    // Only an engine that has ended has a whole log of its changes.
+    let PrivateEngine { mut child, input, .. } = window;
+    drop(input);
+    child.wait().unwrap();
     answer.unwrap_or(Answer::Gone)
 }
 
