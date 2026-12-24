@@ -6,7 +6,13 @@ use ibis_core::search::normalize;
 use std::num::NonZeroU32;
 
 impl PickerSession {
-    pub(super) fn run_palette(&mut self, engine: &Engine, item: Option<&ItemRef>) -> Result<PickerState, EngineError> {
+    pub(super) fn run_palette(
+        &mut self,
+        engine: &Engine,
+        item: Option<&ItemRef>,
+        press: super::enter::Press,
+    ) -> Result<PickerState, EngineError> {
+        use crate::picker::commands::Run;
         use PickerActionId as Action;
         use PickerIntent as Intent;
 
@@ -21,6 +27,11 @@ impl PickerSession {
         self.close_palette(engine)?;
         if self.reference_target().map(|row| &row.id) != selected.as_ref() {
             return Ok(self.state(engine));
+        }
+        if let Run::Deliver(variant) = crate::picker::commands::command(action).run {
+            // The reference was on screen before Commands covered it, and is still the one.
+            let press = press.with_command(variant, self.highlight.clone());
+            return self.enter(engine, press, None, None, false);
         }
 
         let dismiss = action == Action::DismissNotice && self.online.notice(self.language, &[]).is_some();

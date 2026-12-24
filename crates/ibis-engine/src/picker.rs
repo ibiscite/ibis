@@ -409,6 +409,8 @@ pub(crate) struct PickerSearchResult {
     pub status: Vec<PickerStatus>,
     pub segments: Vec<PickerSegment>,
     pub hint: Option<String>,
+    /// What found these rows: the search without the prefix and locator read around it.
+    pub words: String,
 }
 
 /// Facts captured when opening a library. The session keeps them for later replies.
@@ -1157,6 +1159,7 @@ pub(crate) fn search(
         segments.push(finished);
     }
     let mut hint = None;
+    let mut words = query.to_owned();
     let (sections, total, health) = if query.trim().is_empty() {
         let (snapshot, libraries) = engine.health()?;
         let (cited, added): (Vec<_>, Vec<_>) = recents::resolve_with_added(&snapshot, recent, 12)
@@ -1181,6 +1184,9 @@ pub(crate) fn search(
         (sections, None, health::SourceHealth::of(&libraries))
     } else {
         let (result, total) = search_one(query, sort)?;
+        if let Some(read) = &result.shorthand {
+            words.clone_from(&read.search);
+        }
         hint = result.hint.clone().or_else(|| {
             let issue = result.ignored.first()?;
             Some(format!(
@@ -1244,6 +1250,7 @@ pub(crate) fn search(
         count_label: total.and_then(|count| catalogue::count_in(language, "picker-result-count", count)),
         status,
         segments,
+        words,
     })
 }
 
