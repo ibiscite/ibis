@@ -112,8 +112,11 @@ jobs:
         if: matrix.part == 'rust'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends pandoc zsh fish strace \
-            libreoffice-writer-nogui libreoffice-uiconfig-writer libreoffice-script-provider-python
+          # A package server that stops answering costs three minutes, not the job: fetching again goes on where it stopped.
+          packages="pandoc zsh fish strace libreoffice-writer-nogui libreoffice-uiconfig-writer \
+            libreoffice-script-provider-python"
+          for _ in 1 2 3; do sudo timeout 3m apt-get install -y --no-install-recommends --download-only $packages && break; done
+          sudo apt-get install -y --no-install-recommends $packages
           python3 scripts/pdfium.py linux-x64 --output "$RUNNER_TEMP/pdfium"
           echo "IBIS_PDFIUM=$RUNNER_TEMP/pdfium/libpdfium.so" >> "$GITHUB_ENV"
       - run: scripts/dev.sh check ${{ matrix.part }}
@@ -234,8 +237,11 @@ jobs:
       - name: Install GTK and X11 test dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libglib2.0-bin dbus-daemon \
-            xvfb xauth openbox xdotool xclip x11-utils at-spi2-core python3-pyatspi poppler-utils
+          # A package server that stops answering costs three minutes, not the job: fetching again goes on where it stopped.
+          packages="libgtk-4-dev libadwaita-1-dev libglib2.0-bin dbus-daemon xvfb xauth openbox xdotool \
+            xclip x11-utils at-spi2-core python3-pyatspi poppler-utils"
+          for _ in 1 2 3; do sudo timeout 3m apt-get install -y --download-only $packages && break; done
+          sudo apt-get install -y $packages
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: linux

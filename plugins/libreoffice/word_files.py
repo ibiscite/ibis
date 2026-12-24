@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ElementTree
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from writer import office, property_value
+from com.sun.star.text.ControlCharacter import PARAGRAPH_BREAK  # noqa: E402 (writer loads UNO)
 from ibis_writer import CITATION, Writer, everything, fields_from_word, iterate, read_prefs, set_code
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -224,6 +225,33 @@ def main():
                 document.close(True)
                 document = load(folder / f"{name}{suffix}")
                 step(f"{name} {suffix}", holds(document))
+            document.close(True)
+
+            # A bibliography over several pages, which Writer lays out in a part for each page.
+            document = load(folder / f"{name}.odt")
+            listed = document.getTextSections().getByIndex(0).getAnchor()
+            cursor = listed.getText().createTextCursorByRange(listed.getStart())
+            cursor.goRight(1, False)
+            document.getUndoManager().enterUndoContext("Listed")  # Writer keeps a hundred steps.
+            for index in range(100):
+                listed.getText().insertString(cursor, f"nvented entry {index}.", False)
+                listed.getText().insertControlCharacter(cursor, PARAGRAPH_BREAK, False)
+            document.getUndoManager().leaveUndoContext()
+            long = folder / f"{name} long.docx"
+            told = [document.getCurrentController().PageCount, holds(document)]
+            save_as(document, long)
+            told.append(holds(document))
+            document.store()
+            step(f"{name} long", [*told, holds(document)])
+            step(f"{name} long file", word_fields(long))
+            if name.startswith("ibis-"):  # Ibis asks before it changes what Zotero wrote.
+                told = [holds(document)]
+                document.getCurrentController().PageCount  # Laid out again.
+                command(document, "refresh")
+                told += [holds(document), document.getCurrentController().PageCount]
+                document.getUndoManager().undo()
+                step(f"{name} long refreshed", [*told, holds(document)])
+                document.store()
             document.close(True)
 
             # What Ibis itself changes in a Word file goes back into it.

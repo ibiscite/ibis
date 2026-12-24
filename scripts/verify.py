@@ -45,7 +45,7 @@ AREAS = {
     "Word through the daemon": ("(binary_id(=ibis::daemon) & test(/word/))", (
         *DAEMON, "crates/ibis-cli/src/word", "crates/ibis-cli/tests/daemon.rs", "crates/ibis-engine/src/picker/",
         "crates/ibis-engine/src/grants", DOCUMENTS)),
-    "plugins::libreoffice": ("test(=plugins::libreoffice)", (
+    "plugins::libreoffice": ("(test(=plugins::libreoffice) | test(/^plugins::citations_stay_live/))", (
         "plugins/libreoffice/", "crates/ibis-cli/src/libreoffice.rs", "crates/ibis-engine/src/libreoffice.rs", DOCUMENTS)),
     "plugins::google_docs": ("test(=plugins::google_docs)", (
         "plugins/google-docs/", "plugins/word/client.mjs", "plugins/word/session.mjs",

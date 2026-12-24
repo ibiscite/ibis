@@ -81,6 +81,18 @@ test("citations stay live between Word files and Writer", { skip, timeout: 600_0
     assert.equal(step(".doc").marks.length, 0);
     assert.equal(step(".doc").text, step("still open").text);
 
+    // A bibliography over several pages; Writer crashed when its section went after its text.
+    const [pages, listed, ...stored] = step("long");
+    assert.ok(pages > 1);
+    for (const held of stored) assert.deepEqual(held, { ...listed, modified: false }, `${name}: saving changed a long bibliography`);
+    const entries = (fields) => fields.find(({ code }) => code.includes("ZOTERO_BIBL")).text;
+    assert.equal(entries(step("long file").fields), entries(listed.marks));
+    if (name.startsWith("ibis-")) {
+      const [longer, shorter, left, undone] = step("long refreshed");
+      assert.ok(left < pages && shorter.marks.length === longer.marks.length);
+      assert.deepEqual([undone.marks, undone.text], [longer.marks, longer.text], `${name}: Undo of a refresh`);
+    }
+
     const byCode = (a, b) => (a.code < b.code ? -1 : 1);
     assert.equal(step("refreshed").marks.length, wrote.length);
     assert.equal(step("refreshed").undo.length <= 1, true);
