@@ -631,9 +631,6 @@ impl PickerSession {
                 // Whatever was saved, the citation is read again with the keys it has now.
                 self.forget_preview();
                 self.search(engine)?;
-                if saved.is_err() {
-                    self.keyless.clone_from(&keys);
-                }
                 saved?;
                 let keys = named_keys(&keys);
                 (

@@ -494,7 +494,7 @@ final class HomeStore: ObservableObject {
         panel.allowedContentTypes = [.pdf]
         panel.beginSheetModal(for: window.attachedSheet ?? window) { [weak self] result in
             guard result == .OK, let url = panel.url else { return }
-            self?.changeLibrary(.attachPdf(item: row.item, path: url.path, title: row.title))
+            self?.changeLibrary(.attachPdf(author: row.author, item: row.item, path: url.path, title: row.title, year: row.year))
         }
     }
 

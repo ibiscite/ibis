@@ -483,9 +483,10 @@ final class PickerStore: ObservableObject {
             // failed one again), or the Settings that turn one on.
             if notice.command == .startOver { startOver() }
             else if notice.command == .settings { panel?.openSettings?() }
+            else if notice.command == .saveCitationKeys { saveCitationKeys() }
             else if let command = notice.command,
                     [.lookupOnline, .enableOnlineLookup, .retractionCheck, .findFreeCopy, .deadLinkCheck, .archiveLink, .saveArchiveLink,
-                     .addLookupBibtex, .addLookupZotero, .undoLookup, .saveCitationKeys].contains(command) {
+                     .addLookupBibtex, .addLookupZotero, .undoLookup].contains(command) {
                 send(.online(command: command))
             }
         }
@@ -2109,7 +2110,7 @@ private extension PickerIntent {
         switch self {
         case .lookupPdf, .lookupText, .lookupBibtex, .confirmLookup, .cancelLookupPreview, .dismissOnlineResult,
              .online(.enableOnlineLookup), .online(.addLookupBibtex), .online(.addLookupZotero), .online(.undoLookup),
-             .online(.saveCitationKeys):
+             .saveCitationKeys:
             true
         default: false
         }

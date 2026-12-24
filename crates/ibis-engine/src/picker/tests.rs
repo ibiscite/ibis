@@ -5162,9 +5162,10 @@ fn zotero_is_asked_for_permission_by_the_button_that_needs_it() {
     let (server, _dir, engine) = keyless_zotero(invented_lanterns());
     crate::write::allow_in_zotero(false);
     let mut picker = session(&engine, "pandoc");
-    act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
-    let press = json!({"intent":"online","command":"save-citation-keys"});
-    let notice = act(&mut picker, &engine, press.clone()).screen.notice.unwrap();
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let state = act(&mut picker, &engine, answer(&state));
+    let again = answer(&state);
+    let notice = state.screen.notice.unwrap();
     assert!(
         notice.text.starts_with("Choose Always Allow in Zotero") && notice.text.contains("Save in Zotero"),
         "{}",
@@ -5174,7 +5175,7 @@ fn zotero_is_asked_for_permission_by_the_button_that_needs_it() {
     assert!(server.added.lock().unwrap().as_ref().unwrap()["citationKey"].is_null());
     assert!(crate::write::allow_in_zotero(true), "Zotero was asked");
 
-    let state = act(&mut picker, &engine, press);
+    let state = act(&mut picker, &engine, again);
     assert_eq!(state.screen.preview.unwrap().text, "[@vale2024invented]");
 }
 

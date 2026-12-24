@@ -33,7 +33,7 @@ extension PickerStore {
         case .referenceList: settled && !isChangingFormat && !choosingForHome
         case .addReference: settled && !inPalette
         case .chooseLibrary, .locateLibrary: !choosingLibrary
-        case .copyOnlineResult: settled
+        case .copyOnlineResult, .saveCitationKeys: settled
         default: true
         }
     }
@@ -297,6 +297,11 @@ extension PickerStore {
         restoreSearchFocus()
     }
 
+    /// The action carries the keys that were offered, so nothing else is saved.
+    func saveCitationKeys() {
+        if let intent = action(.saveCitationKeys)?.intent { send(intent) }
+    }
+
     func runFix(_ fix: PickerFix?, target: CitationTarget? = nil) {
         switch fix {
         case .chooseLibrary: panel?.chooseLibrary()
@@ -313,7 +318,7 @@ extension PickerStore {
         case .allowAutomation: Self.openPrivacy("Privacy_Automation")
         case .allowFileAccess: Self.openPrivacy("Privacy_FilesAndFolders")
         case .deliverAgain: deliver()
-        case .saveCitationKeys: send(.online(command: .saveCitationKeys))
+        case .saveCitationKeys: saveCitationKeys()
         case nil: break
         }
     }

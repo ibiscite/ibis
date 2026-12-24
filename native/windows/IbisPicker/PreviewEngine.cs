@@ -138,9 +138,9 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
                 checked((uint)entry.Level), Place(entry.Place))).ToArray(), result.Value.Inferred) : throw InvalidReply();
 
     /// Where to draw what was marked in Zotero. Ibis only shows it.
-    internal async Task<PreviewWireSelectionPage[]> Highlights(ulong doc, CancellationToken token) =>
+    internal async Task<PreviewWireHighlight[]> Highlights(ulong doc, CancellationToken token) =>
         await PreviewHighlightsAsync(new(doc), token) is PreviewWireReplyHighlights { Value: not null } result
-            ? [.. result.Value.Highlights.SelectMany(mark => mark.Places)] : throw InvalidReply();
+            ? result.Value.Highlights : throw InvalidReply();
 
     internal async Task<PdfRenderPageText> Text(ulong doc, uint page, CancellationToken token) =>
         await PreviewTextAsync(new(doc, page), token) is PreviewWireReplyText { Value: not null } result
