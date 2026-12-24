@@ -8,9 +8,19 @@ pub(super) struct Shown {
     /// What the delivery button said it does, where there was one.
     plan: Option<Plan>,
     editable: bool,
+    pages: Pages,
     /// What the reference list row said it does.
     list: Option<Plan>,
     offer: Option<Offer>,
+}
+
+/// The pages Ibis proposed on a screen, which nobody typed.
+#[derive(Clone, Default)]
+struct Pages {
+    /// In the citation, or beside a row.
+    shown: Vec<(ItemRef, Locator)>,
+    /// On a suggestion, which can offer another page than the citation has.
+    suggested: Vec<(ItemRef, Locator)>,
 }
 
 /// What Return does on a screen.
@@ -52,6 +62,7 @@ pub(super) struct Press {
     editable: Option<bool>,
     list: Option<Plan>,
     offer: Option<Offer>,
+    pages: Pages,
 }
 
 impl Press {
@@ -80,6 +91,10 @@ impl PickerSession {
             self.shown.pop_front();
         }
         self.shown.push_back(Shown {
+            pages: Pages {
+                shown: self.proposed_pages(&state.citation),
+                suggested: self.suggested_pages(),
+            },
             revision: state.revision,
             query: state.query.clone(),
             highlight: state.highlight.clone(),
@@ -97,6 +112,21 @@ impl PickerSession {
                 .map(|list| (list.plan.action, list.plan.reason)),
             offer: Offer::of(state),
         });
+    }
+
+    /// A suggestion joins the screen that is up, without a new revision.
+    pub(super) fn note_suggestion(&mut self) {
+        let pages = self.suggested_pages();
+        if let Some(screen) = self.shown.back_mut().filter(|screen| screen.revision == self.revision) {
+            screen.pages.suggested = pages;
+        }
+    }
+
+    fn suggested_pages(&self) -> Vec<(ItemRef, Locator)> {
+        let entries = self.suggestion_card.iter().flat_map(|card| &card.entries);
+        entries
+            .filter_map(|(row, details)| Some((row.id.clone(), details.locator.clone()?)))
+            .collect()
     }
 
     /// The picker closed. Its screens say nothing about the next opening, where
@@ -128,6 +158,20 @@ impl PickerSession {
             return None;
         }
         let screen = shown.and_then(|revision| self.shown.iter().rfind(|screen| screen.revision == revision));
+        // A pane has no button of its own to hold to: only what it cites must have been on screen.
+        if self.word_pane() {
+            return Some(Press {
+                id,
+                variant,
+                copy,
+                seen,
+                plan: None,
+                editable: None,
+                list: None,
+                offer: None,
+                pages: screen.map(|screen| screen.pages.clone()).unwrap_or_default(),
+            });
+        }
         let lost = screen.is_none() && shown.is_some_and(|revision| revision > self.closed_at);
         let copies = lost.then_some((DeliveryAction::Copy, None));
         Some(Press {
@@ -146,6 +190,7 @@ impl PickerSession {
             offer: screen
                 .filter(|screen| screen.query == self.query)
                 .and_then(|screen| screen.offer.clone()),
+            pages: screen.map(|screen| screen.pages.clone()).unwrap_or_default(),
         })
     }
 
@@ -210,12 +255,14 @@ impl PickerSession {
         }
         let clicked_is_current = clicked.is_none() || clicked == state.highlight;
         state.deliver = if let Some(page) = page {
+            press.pages.shown.push((page.item.clone(), page.locator.clone()));
             state
                 .citation
                 .iter()
                 .any(|entry| entry.row.id == page.item && entry.details.locator.as_ref() == Some(&page.locator))
-                .then(|| self.grant(&state, press))
-                .flatten()
+                .then_some(())
+                .filter(|()| self.pages_seen(&state, &press))
+                .and_then(|()| self.grant(&state, press))
         } else {
             // A chosen row was on screen, but a new reply can have replaced the rows since.
             press.seen = clicked.or(press.seen);
@@ -225,9 +272,28 @@ impl PickerSession {
     }
 
     pub(super) fn delivery(&self, state: &PickerState, press: Press) -> Option<PickerDelivery> {
-        (state.citation_decided || (press.seen.is_some() && press.seen == state.highlight))
+        (self.pages_seen(state, &press)
+            && (state.citation_decided || (press.seen.is_some() && press.seen == state.highlight)))
             .then(|| self.grant(state, press))
             .flatten()
+    }
+
+    /// Whether the screen of this press showed each page Ibis proposes, and none that is
+    /// gone. A changed page is shown first, and the next press decides. A typed page is
+    /// the person's own.
+    fn pages_seen(&self, state: &PickerState, press: &Press) -> bool {
+        state.citation.iter().all(|entry| {
+            let item = &entry.row.id;
+            let Pages { shown, suggested } = &press.pages;
+            match (self.proposed_in(entry), &entry.details.locator) {
+                (Some(page), _) => shown
+                    .iter()
+                    .chain(suggested)
+                    .any(|seen| seen.0 == *item && seen.1 == *page),
+                (None, None) => shown.iter().all(|(seen, _)| seen != item),
+                (None, Some(_)) => true,
+            }
+        })
     }
 
     fn grant(&self, state: &PickerState, press: Press) -> Option<PickerDelivery> {
@@ -289,5 +355,168 @@ impl PickerSession {
         self.keep_order = false;
         self.prepared_reference_list = Some(list.epoch);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::picker::tests::{act, library, session, two_books};
+    use serde_json::json;
+
+    fn propose(picker: &mut PickerSession, item: &ItemRef, page: Option<&str>) {
+        let pages = &mut picker.found.as_mut().unwrap().pages;
+        pages.remove(item);
+        if let Some(page) = page {
+            let page = Locator {
+                term: ibis_core::contract::LocatorTerm::Page,
+                value: page.into(),
+            };
+            pages.insert(item.clone(), page);
+        }
+    }
+
+    fn page(state: &PickerState) -> Option<&str> {
+        Some(state.citation[0].details.locator.as_ref()?.value.as_str())
+    }
+
+    /// A press on `shown`, as the desktop apps send it, or as the panes do.
+    fn press(shown: &PickerState, pane: bool, click: bool) -> serde_json::Value {
+        let row = &shown.highlight;
+        let mut press = json!({"intent":"enter","shown":shown.revision,"run_action":!pane && !click});
+        if pane {
+            press["seen"] = json!(row);
+        }
+        if click {
+            press["clicked"] = json!(row);
+        }
+        press
+    }
+
+    #[test]
+    fn a_proposed_page_is_delivered_only_as_it_was_on_screen() {
+        let (_dir, engine) = two_books();
+        for (pane, click, add) in [
+            (false, false, false),
+            (false, true, false),
+            (false, false, true),
+            (true, false, false),
+            (true, true, false),
+            (true, false, true),
+        ] {
+            let case = format!("pane {pane}, click {click}, add {add}");
+            let mut picker = session(&engine, "apa");
+            picker.presentation.word_pane = pane;
+            let typed = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+            let item = typed.highlight.clone().unwrap();
+
+            propose(&mut picker, &item, Some("37"));
+            let mut shown = picker.state(&engine);
+            assert_eq!(page(&shown), Some("37"), "{case}");
+            propose(&mut picker, &item, Some("42"));
+            if add {
+                // Added before the changed page was drawn: the press still names the old screen.
+                act(&mut picker, &engine, json!({"intent":"add"}));
+                shown.highlight = None;
+            }
+            let changed = act(&mut picker, &engine, press(&shown, pane, click));
+            assert!(changed.deliver.is_none(), "{case}: 42 was never on screen");
+            assert_eq!(page(&changed), Some("42"), "{case}");
+            assert!(
+                act(&mut picker, &engine, press(&shown, pane, click)).deliver.is_none(),
+                "{case}: a second press on the old screen"
+            );
+            let sent = act(&mut picker, &engine, press(&changed, pane, click && !add));
+            assert!(sent.deliver.is_some(), "{case}");
+            assert_eq!(page(&sent), Some("42"), "{case}");
+
+            if !add {
+                // Its highlight is gone: the citation without a page is shown first too.
+                propose(&mut picker, &item, None);
+                let gone = act(&mut picker, &engine, press(&sent, pane, click));
+                assert!(gone.deliver.is_none() && page(&gone).is_none(), "{case}");
+                let sent = act(&mut picker, &engine, press(&gone, pane, click));
+                assert!(sent.deliver.is_some(), "{case}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_press_that_names_no_screen_never_delivers_a_proposed_page() {
+        let (_dir, engine) = two_books();
+        let mut picker = session(&engine, "apa");
+        let typed = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+        let item = typed.highlight.unwrap();
+        let blind = json!({"intent":"enter","seen":item,"run_action":true});
+        assert!(act(&mut picker, &engine, blind.clone()).deliver.is_some());
+        propose(&mut picker, &item, Some("37"));
+        assert!(act(&mut picker, &engine, blind).deliver.is_none());
+    }
+
+    #[test]
+    fn a_typed_page_wins_and_needs_no_screen() {
+        let (_dir, engine) = two_books();
+        let mut picker = session(&engine, "apa");
+        let empty = picker.state(&engine);
+        let typed = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns, p. 40"}));
+        let item = typed.highlight.clone().unwrap();
+        propose(&mut picker, &item, Some("37"));
+        let sent = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"enter","shown":empty.revision,"run_action":true}),
+        );
+        assert_eq!(page(&sent), Some("40"));
+        assert!(sent.deliver.is_some());
+    }
+
+    #[test]
+    fn an_added_page_is_the_persons_once_they_change_it() {
+        let (_dir, engine) = two_books();
+        let mut picker = session(&engine, "apa");
+        let typed = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+        let item = typed.highlight.clone().unwrap();
+        propose(&mut picker, &item, Some("37"));
+        let shown = picker.state(&engine);
+        let added = act(&mut picker, &engine, json!({"intent":"add"}));
+        assert_eq!(page(&added), Some("37"));
+        // The page was beside the row, so a Return typed right behind Add still counts.
+        assert!(act(&mut picker, &engine, press(&shown, false, false)).deliver.is_some());
+
+        let removed = act(&mut picker, &engine, json!({"intent":"remove","item":item}));
+        assert!(removed.citation.is_empty());
+        let back = act(&mut picker, &engine, json!({"intent":"undo"}));
+        assert_eq!(page(&back), Some("37"), "Undo keeps an added page");
+
+        let target = serde_json::to_value(&back.citation[0].edit_target).unwrap();
+        let details = json!({"locator":{"term":"page","value":"51"}});
+        let edited = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"details","target":target,"details":details}),
+        );
+        assert_eq!(page(&edited), Some("51"));
+        assert!(act(&mut picker, &engine, press(&shown, false, false)).deliver.is_some());
+    }
+
+    #[test]
+    fn a_row_moved_to_brings_the_page_that_was_beside_it() {
+        let (_dir, engine) = library(vec![
+            json!({"id":"vale", "title":"Imaginary lanterns", "type":"book"}),
+            json!({"id":"fen", "title":"Imaginary bridges", "type":"book"}),
+        ]);
+        let mut picker = session(&engine, "apa");
+        let typed = act(&mut picker, &engine, json!({"intent":"type","query":"imaginary"}));
+        let rows: Vec<_> = picker.rows().map(|row| row.id.clone()).collect();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(typed.highlight.as_ref(), Some(&rows[0]));
+        propose(&mut picker, &rows[0], Some("12"));
+        propose(&mut picker, &rows[1], Some("37"));
+        let shown = picker.state(&engine);
+        assert_eq!(page(&shown), Some("12"));
+        act(&mut picker, &engine, json!({"intent":"move","step":1}));
+        let sent = act(&mut picker, &engine, press(&shown, false, false));
+        assert_eq!((page(&sent), sent.highlight.as_ref()), (Some("37"), Some(&rows[1])));
+        assert!(sent.deliver.is_some());
     }
 }

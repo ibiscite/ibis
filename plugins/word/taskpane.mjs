@@ -1046,14 +1046,15 @@ export function mountPane(page, office, word, host, platform) {
   async function insertCitation(before, clicked = null) {
     if (chosenDetails()) await addHighlighted();
     const seen = clicked ?? library.seen();
-    const state = await library.act({ intent: "enter", seen, clicked, page: null, run_action: false });
+    const shown = library.state()?.revision;
+    const state = await library.act({ intent: "enter", seen, shown, clicked, page: null, run_action: false });
     // A guess the person has not seen stays up to choose from.
     if (!state.deliver || !state.screen.preview) return;
-    const { preview: shown, delivery_plan: plan } = state.screen;
+    const { preview, delivery_plan: plan } = state.screen;
     let result;
     await cite.deliver({
-      ticket: shown.ticket,
-      content_hash: shown.content_hash,
+      ticket: preview.ticket,
+      content_hash: preview.content_hash,
       intent: { action: "return", shown: plan.action, shown_reason: plan.reason ?? null, refusal: null },
       delivery: crypto.randomUUID().replaceAll("-", ""),
     }, async ({ word, text }, beginWrite) => {
