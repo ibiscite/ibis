@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// What every connection of one engine process shares.
 pub struct Services<'a> {
@@ -78,7 +78,7 @@ impl Checks {
 
 /// A check reads a whole Zotero library again at most this often: any
 /// change to a closed Zotero's file costs a full read.
-const FULL_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(120);
+const FULL_CHECK_EVERY: Duration = Duration::from_secs(120);
 
 /// The effective choice captured from one settings read. File and Web
 /// choices do not depend on the local Zotero profile or Better BibTeX.
