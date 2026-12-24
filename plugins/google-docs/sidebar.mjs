@@ -156,6 +156,9 @@ async function listDocument(result) {
   if (currentStyle && ![...styles.options].some(o => o.value === currentStyle)) styles.add(new Option(currentStyle, currentStyle));
   styles.value = currentStyle || styles.value || words.defaultStyle;
   get("edit-bibliography").hidden = !bibliography;
+  const edited = settings.list?.issues.length ? element("button", words.restore) : null;
+  if (edited) edited.onclick = () => perform(() => command("restore", { field: bibliography, original: surveyed.list }));
+  get("list-edited").replaceChildren(...(edited ? [element("small", words.listEdited), edited] : []));
   const rows = get("citations");
   rows.replaceChildren();
   if (!listed.length) rows.append(element("small", words.nothingCited));
@@ -188,6 +191,7 @@ async function listDocument(result) {
   if (!result) return;
   if (result.outdated) return tell(words.libraryKept);
   if (result.unresolved) return tell(words.embeddedKept);
+  if (result.listKept) return tell(words.listEdited);
   if (result.kept.length) {
     const kept = new Set(result.kept.map(f => f.id));
     const seen = await doc.read();
@@ -250,6 +254,7 @@ get("insert").onclick = () => perform(insert);
 get("add").onclick = () => perform(add);
 get("edit-bibliography").onclick = () => perform(async () => {
   const review = await write("review-bibliography");
+  if (review.listKept) return tell(words.listEdited);
   if (!review.entries.length) return tell(words.noUpdates);
   const editor = get("entry-editor");
   bibliographyEditor(editor, review, words, values => perform(async () => {

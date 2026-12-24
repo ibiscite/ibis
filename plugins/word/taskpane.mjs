@@ -699,9 +699,11 @@ export function mountPane(page, office, word, host, platform) {
     };
   }
 
-  function report({ written, kept, changed, unresolved, outdated }) {
+  function report({ written, kept, listKept, changed, unresolved, outdated }) {
     const parts = [words.writeResult(written)];
-    if (kept.length) parts.push(words.kept(kept.length));
+    const citationsKept = kept.length - Number(Boolean(listKept));
+    if (citationsKept) parts.push(words.kept(citationsKept));
+    if (listKept) parts.push(words.listEdited);
     if (changed.length) parts.push(words.changed);
     // A citation that appears in the document needs no banner.
     if (outdated) parts.push(words.libraryKept);
@@ -1371,6 +1373,14 @@ export function mountPane(page, office, word, host, platform) {
     get("other-citations").hidden = !otherNotes.length;
     get("other-citations").replaceChildren(...otherNotes.map((line) => statusNote(line)));
     get("citation-count").textContent = listed.length ? new Intl.NumberFormat(paneLanguage).format(listed.length) : "";
+    const cautionList = get("list-edited");
+    cautionList.hidden = !settings.list?.issues.length;
+    if (!cautionList.hidden) {
+      const restore = button("subtle", words.restore, () => void perform(restore,
+        () => write("restore", { field: surveyed.list.id, original: surveyed.list }), () => bibliographyButton));
+      restore.setAttribute("size", "small");
+      cautionList.replaceChildren(statusNote(words.listEdited), restore);
+    }
     // Long documents read best under their own headings.
     const { headings, under } = listed.length ? await withWord((doc) => doc.sections()) : { headings: [] };
     showCited(listed);
@@ -1544,6 +1554,8 @@ export function mountPane(page, office, word, host, platform) {
 
   get("edit-bibliography").addEventListener("click", () => void perform(moreActions, async () => {
     const review = await writeDocument("review-bibliography");
+    // Words changed in the text would be lost with the first entry changed here.
+    if (review.listKept) return tell(words.listEdited, "warning");
     if (!review.entries.length) return tell(words.noUpdates);
     const editor = get("entry-editor");
     bibliographyEditor(editor, review, words, values => void allowBulk().then(allowed =>

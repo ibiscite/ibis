@@ -31167,7 +31167,7 @@
               },
               {
                 "const": "restore",
-                "description": "Restore the formatted text using the references carried by the citation.",
+                "description": "Restore the formatted text using the references carried by the citation,\nor the bibliography over what was changed in it by hand. Entries worded\nthrough `EditBibliography` stay.",
                 "type": "string"
               }
             ]

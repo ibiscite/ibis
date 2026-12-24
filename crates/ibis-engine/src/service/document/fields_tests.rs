@@ -1064,6 +1064,27 @@ fn a_refresh_keeps_a_bibliography_edited_in_the_document() {
     let refreshed = answer(&engine, &request);
     assert!(refreshed.edits.iter().all(|edit| edit.id != "bib"));
     assert_eq!(refreshed.kept[0].reason, KeptReason::Edited);
+
+    // Its entries can be looked at, and an edit of one leaves the rest as it is.
+    let mut set = |change| {
+        request.fields[1].set = Some(change);
+        (request.fields[1].review(), answer(&engine, &request))
+    };
+    let (review, looked) = set(FieldSet::EditBibliography(BTreeMap::new()));
+    assert_eq!(
+        (review.issues, review.actions),
+        (vec!["manual"], vec![FieldSet::Restore])
+    );
+    assert!(looked.edits.is_empty() && looked.entries.len() == 1);
+    let one = BTreeMap::from([(looked.entries[0].0.clone(), Some("Another wording".to_owned()))]);
+    let (_, changed) = set(FieldSet::EditBibliography(one));
+    assert!(changed.edits.iter().all(|edit| edit.id != "bib"));
+    // Only Restore writes over it.
+    let (_, restored) = set(FieldSet::Restore);
+    assert!(restored.kept.is_empty());
+    apply(&mut request, &restored);
+    assert!(!request.fields[1].text.contains("My correction"));
+    assert!(request.fields[1].review().issues.is_empty());
 }
 
 #[test]

@@ -1419,6 +1419,7 @@ word-pane-no-citations = 尚无引用。
 word-pane-citations-lost = 如果此文稿原本包含引用，LibreOffice 已将其保存为纯文本。请在 Writer 中打开原文稿，然后选择“Ibis”›“为 Word 保存副本”。
 word-pane-empty-citation = 空引用
 word-pane-manual = 已手动编辑
+word-pane-list-edited = 参考文献表经过手动编辑，Ibis 不再更新它。“恢复”会替换这些编辑并加入新文献。
 word-pane-missing = 缺少参考文献详细信息
 word-pane-locked = 已在 Zotero 中锁定
 word-pane-keep = 保留

@@ -2473,6 +2473,7 @@ word-pane-no-citations = 引用はまだありません。
 word-pane-citations-lost = この書類に引用が含まれていた場合、LibreOfficeはそれらを通常のテキストとして保存しました。元の書類をWriterで開き、「Ibis」›「Word用にコピーを保存」を選択してください。
 word-pane-empty-citation = 空の引用
 word-pane-manual = 手動で編集済み
+word-pane-list-edited = 文献リストが手動で編集されたため、Ibis は更新を止めています。「復元」を選ぶと、その編集が置き換えられ、新しい文献が追加されます。
 word-pane-missing = 文献情報が不足
 word-pane-locked = Zoteroでロック中
 word-pane-keep = 保持

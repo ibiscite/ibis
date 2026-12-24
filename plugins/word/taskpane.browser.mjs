@@ -138,3 +138,27 @@ test("a quotation refused in a Zotero document names Zotero", { skip }, async ()
   assert.deepEqual(await texts(page), ["(Fen, 2023)"]);
   assert.match(await status(page), /Zotero manages these citations/);
 });
+
+test("the pane says when the bibliography stopped following the document, and restores it", { skip }, async () => {
+  const page = await pane();
+  await cite(page, "vale lanterns");
+  await page.locator("#tab-document").click();
+  await idle(page);
+  await page.locator("#bibliography").click();
+  await idle(page);
+  await page.evaluate(() => {
+    const list = word.main.at(-1);
+    list.result.insertText(list.result.text.replace("Imaginary Press", "Imaginary Press, Oslo"), "Replace");
+    word.caret = 0;
+  });
+  await page.locator("#tab-cite").click();
+  await cite(page, "fen clouds");
+  assert.match(await status(page), /^warning: .*bibliography was edited by hand/);
+  await page.locator("#tab-document").click();
+  await idle(page);
+  await page.locator("#list-edited fluent-button").click();
+  await idle(page);
+  const [, , list] = await texts(page);
+  assert.match(list, /Fen[^]*Vale/);
+  assert.equal(await page.locator("#list-edited").isVisible(), false);
+});

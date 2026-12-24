@@ -3603,6 +3603,7 @@ word-pane-no-citations = No citations yet.
 word-pane-citations-lost = If this document had citations, LibreOffice saved them as plain text. Open the original in Writer and choose Ibis › Save a Copy for Word.
 word-pane-empty-citation = Empty citation
 word-pane-manual = Edited by hand
+word-pane-list-edited = The bibliography was edited by hand, so Ibis no longer updates it. Restore replaces those edits and adds new works.
 word-pane-missing = Reference details missing
 word-pane-locked = Locked in Zotero
 word-pane-keep = Keep

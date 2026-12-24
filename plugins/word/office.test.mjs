@@ -1389,3 +1389,29 @@ test("a title with a subscript lowers only its own characters in the bibliograph
   const lowered = word.main.at(-1).result.runs.filter(({ font }) => font.subscript).map(({ text }) => text);
   assert.deepEqual(lowered, ["2"]);
 });
+
+test("a bibliography corrected by hand can be brought back under Ibis", async () => {
+  const word = new Word();
+  await apa(word, "insert", { key: "vale2024" });
+  await apa(word, "bibliography", {});
+  const list = word.main.at(-1);
+  list.result.insertText(list.result.text.replace("Imaginary Press", "Imaginary Press, Oslo"), "Replace");
+  word.caret = 0;
+  const inserted = await apa(word, "insert", { key: "fen2023" });
+  assert.equal(inserted.listKept, true, "the pane says that the list lacks the new work");
+  assert.match(list.result.text, /Oslo/);
+  assert.doesNotMatch(list.result.text, /Fen/, "the person's wording is kept");
+  const doc = document(word.context);
+  const review = await run("review-bibliography", {}, doc, ibis);
+  assert.equal(review.entries.length, 2);
+  assert.equal(review.listKept, true);
+  // One entry changed here must not take the others' words away.
+  const [[uri]] = review.entries;
+  await run("edit-bibliography", { ...review, uri, text: "Another wording" }, doc, ibis);
+  assert.match(list.result.text, /Oslo/);
+  const { list: field } = await survey(doc);
+  await run("restore", { field: field.id, original: field }, doc, ibis);
+  assert.match(list.result.text, /Fen/);
+  assert.doesNotMatch(list.result.text, /Oslo/);
+  assert.equal((await run("refresh", {}, doc, ibis)).listKept, undefined);
+});

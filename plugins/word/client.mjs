@@ -277,12 +277,12 @@ export function documentStyle({ prefs }) {
 
 /**
  * The document's preferences, its citations, as `citations` lists them, and its first
- * bibliography field's id, or null when it has none.
+ * bibliography field with its id, or null when it has none.
  */
 export async function survey(doc) {
   const { prefs, fields, others, caret } = await doc.read({ selection: true });
   const bibliography = fields.find(isBibliography);
-  return { caret, prefs, empty: !fields.length, citations: listCitations(fields), bibliography: bibliography?.id ?? null, others: others ?? {} };
+  return { caret, prefs, empty: !fields.length, citations: listCitations(fields), bibliography: bibliography?.id ?? null, list: bibliography ?? null, others: others ?? {} };
 }
 
 /** Whether a document without a field had citations until Writer saved it. */
@@ -407,6 +407,7 @@ async function store(doc, snapshot, answer, beginWrite) {
   checkUnchanged(await doc.read(), snapshot);
   const result = await whole(doc, snapshot, () => doc.apply(snapshot, answer, beginWrite));
   if (answer.unresolved) result.unresolved = answer.unresolved;
+  if (listKept(snapshot, answer)) result.listKept = true;
   if (answer.outdated) result.outdated = true;
   return result;
 }
@@ -422,6 +423,11 @@ async function whole(doc, before, change, begun = false) {
     const now = await doc.read().catch(() => null);
     throw now && unchanged(now, before) && now.notes === before.notes ? error : new WordActionError(doc.halfway, {}, { cause: error });
   }
+}
+
+/** Whether the bibliography stayed as the person changed it, without the works cited since. */
+function listKept({ fields }, { kept = [] }) {
+  return kept.some(({ id, reason }) => reason === "edited" && fields.some((field) => field.id === id && isBibliography(field)));
 }
 
 // The answer in the names the fields have once its steps are carried out: a
@@ -495,8 +501,9 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
     // Word can prepare a field at the caret in memory, so
     // Word sees just one change including the result and any renumbering.
     if (command === "insert" && doc.insertCitation) {
-      return doc.insertCitation(target, snapshot, notes, (ordered, id) =>
+      const result = await doc.insertCitation(target, snapshot, notes, (ordered, id) =>
         ask(ibis, request(app, ordered, style, { [id]: citation })), beginWrite);
+      return listKept(snapshot, result) ? { ...result, listKept: true } : result;
     }
     // A new bibliography goes under a heading of its own, as the style names its list.
     const heading = command === "bibliography" ? first.bibliography_heading : null;
@@ -532,7 +539,7 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
     const field = snapshot.fields.find(isBibliography);
     if (!field) throw new WordActionError("actionNeedField");
     const answer = await ask(ibis, request(app, snapshot, style, { [field.id]: { "edit-bibliography": {} } }));
-    return { snapshot, field: field.id, entries: answer.entries ?? [] };
+    return { snapshot, field: field.id, entries: answer.entries ?? [], listKept: listKept(snapshot, answer) };
   }
   if (command === "edit") {
     if (!snapshot.fields.some(({ id, code }) => id === values.field && code.includes("ZOTERO_ITEM CSL_CITATION "))) {

@@ -1500,6 +1500,7 @@ word-pane-no-citations = لا استشهادات بعد.
 word-pane-citations-lost = إذا كان هذا المستند يتضمن استشهادات، فقد حفظها LibreOffice نصًا عاديًا. افتح المستند الأصلي في Writer واختر Ibis ‏› احفظ نسخة لـ Word.
 word-pane-empty-citation = استشهاد فارغ
 word-pane-manual = معدّل يدويًا
+word-pane-list-edited = حُرّرت قائمة المراجع يدويًا، لذا لم يعد Ibis يحدّثها. يستبدل «استعد» تلك التعديلات ويضيف الأعمال الجديدة.
 word-pane-missing = تفاصيل المرجع مفقودة
 word-pane-locked = مقفل في Zotero
 word-pane-keep = احتفظ

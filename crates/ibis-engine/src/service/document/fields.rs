@@ -145,7 +145,9 @@ pub enum FieldSet {
     },
     /// Lock the existing result without rewriting its runs.
     Keep,
-    /// Restore the formatted text using the references carried by the citation.
+    /// Restore the formatted text using the references carried by the citation,
+    /// or the bibliography over what was changed in it by hand. Entries worded
+    /// through `EditBibliography` stay.
     Restore,
 }
 
@@ -196,6 +198,24 @@ fn kept_reason(properties: &Value, text: &str) -> Option<KeptReason> {
     }
 }
 
+/// Why Ibis leaves the bibliography as it is.
+fn bibliography_kept(json: &Value, text: &str) -> Option<KeptReason> {
+    // Never guess how to rewrite another editor's custom entries.
+    if ["uncited", "omitted", "custom"].iter().any(|key| {
+        json.get(key)
+            .is_some_and(|value| !value.as_array().is_some_and(Vec::is_empty))
+    }) {
+        Some(KeptReason::CustomBibliography)
+    } else if json
+        .get("ibisText")
+        .is_some_and(|previous| previous != &bibliography_digest(text))
+    {
+        Some(KeptReason::Edited)
+    } else {
+        None
+    }
+}
+
 impl Field {
     fn sets_locator(&self) -> bool {
         matches!(
@@ -209,9 +229,19 @@ impl Field {
             issues: Vec::new(),
             actions: Vec::new(),
         };
-        let Some(Read::Citation { json, .. }) = Read::parse(&self.code) else {
-            review.issues.push("missing");
-            return review;
+        let json = match Read::parse(&self.code) {
+            Some(Read::Citation { json, .. }) => json,
+            Some(Read::Bibliography { json, .. }) => {
+                if bibliography_kept(&json, &self.text) == Some(KeptReason::Edited) {
+                    review.issues.push("manual");
+                    review.actions.push(FieldSet::Restore);
+                }
+                return review;
+            }
+            None => {
+                review.issues.push("missing");
+                return review;
+            }
         };
         let missing = json.get("citationItems").and_then(Value::as_array).is_none_or(|items| {
             items.is_empty()
@@ -553,6 +583,9 @@ fn refresh(
             }
             continue;
         }
+        if matches!((set, &*read), (FieldSet::Restore, Read::Bibliography { .. })) {
+            continue;
+        }
         let Read::Citation { json, .. } = read else {
             return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
         };
@@ -879,22 +912,18 @@ fn refresh(
                 }
             }
             Read::Bibliography { mut json, suffix } => {
-                // Never guess how to rewrite another editor's custom entries.
-                let protected = if ["uncited", "omitted", "custom"].iter().any(|key| {
-                    json.get(key)
-                        .is_some_and(|value| !value.as_array().is_some_and(Vec::is_empty))
-                }) {
-                    Some(KeptReason::CustomBibliography)
-                } else if json
-                    .get("ibisText")
-                    .is_some_and(|previous| previous != &bibliography_digest(&field.text))
-                {
-                    Some(KeptReason::Edited)
-                } else {
-                    None
+                let changes = match &field.set {
+                    Some(FieldSet::EditBibliography(changes)) => Some(changes),
+                    _ => None,
                 };
+                let looks = changes.is_some_and(BTreeMap::is_empty);
+                let protected = bibliography_kept(&json, &field.text)
+                    .filter(|reason| *reason != KeptReason::Edited || field.set != Some(FieldSet::Restore));
                 if let Some(reason) = protected {
                     kept.push(keep(reason));
+                }
+                // Its entries can be looked at while the list itself is kept.
+                if protected.is_some_and(|reason| reason != KeptReason::Edited || !looks) {
                     if convert {
                         edits.push(FieldEdit {
                             id: field.id.clone(),
@@ -924,10 +953,6 @@ fn refresh(
                 }
                 let mut paragraphs = Vec::new();
                 let mut hanging_indent = false;
-                let changes = match &field.set {
-                    Some(FieldSet::EditBibliography(changes)) => Some(changes),
-                    _ => None,
-                };
                 let mut applied = 0;
                 if let Some(formatted) = &formatted {
                     hanging_indent = formatted.hanging_indent;
@@ -953,7 +978,7 @@ fn refresh(
                                     overrides.remove(uri);
                                 }
                             }
-                            if changes.is_some_and(BTreeMap::is_empty) {
+                            if looks {
                                 let original = entry.content.iter().map(|run| run.text.as_str()).collect();
                                 entries.push((uri.clone(), original, overrides.get(uri).cloned()));
                             }
@@ -969,7 +994,7 @@ fn refresh(
                         paragraphs.push(runs);
                     }
                 }
-                if changes.is_some_and(BTreeMap::is_empty) {
+                if looks {
                     continue;
                 }
                 if changes.is_some_and(|changes| applied != changes.len() || paragraphs.is_empty()) {
