@@ -130,6 +130,22 @@ function Paragraph-Snapshot($paragraph) {
   @{ text = [string]$paragraph.Range.Text; style = [string]$paragraph.Style.NameLocal; outline_level = [int]$paragraph.OutlineLevel }
 }
 
+# The text before a place, for the space a citation needs there. After a raised
+# citation it ends in a note's mark, so the next number stays apart from it:
+# 1 and 2 would read as 12.
+function Read-Before($doc, $start, $end) {
+  $text = Read-Kept $doc $start $end
+  $fields = $doc.Range($start, $end).Fields
+  if ($fields.Count) {
+    $last = $fields.Item($fields.Count)
+    if ((Field-Range $last).End -eq $end -and $last.Result.End -gt $last.Result.Start -and
+        ([string]$last.Code.Text).Contains('ZOTERO_ITEM') -and $last.Result.Characters.Last.Font.Superscript) {
+      $text += [string][char]2
+    }
+  }
+  $text
+}
+
 function Selection-Snapshot($doc, $range, $outline) {
   if ($range.StoryType -ne 1) { throw 'Place the selection in the main text.' }
   $kind = if ($range.Start -eq $range.End) { 'caret' } else { 'range' }
@@ -147,7 +163,7 @@ function Selection-Snapshot($doc, $range, $outline) {
     previous = Paragraph-Snapshot ($paragraph.Previous(1))
     next = Paragraph-Snapshot ($paragraph.Next(1))
     outline = $headings
-    preceding = Read-Kept $doc $paragraph.Range.Start $range.Start
+    preceding = Read-Before $doc $paragraph.Range.Start $range.Start
   }
 }
 

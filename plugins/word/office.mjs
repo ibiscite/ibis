@@ -482,6 +482,28 @@ function locateCaret(found, range) {
   };
 }
 
+// How Word's text shows a note's reference mark.
+const NOTE_MARK = "\u0002";
+
+/**
+ * The text of the paragraph before the cursor, without what the person deleted
+ * under Track Changes. After a raised citation it ends in a note's mark, so
+ * the engine keeps the next number apart: 1 and 2 would read as 12.
+ */
+async function textBefore(context, preceding, range) {
+  if (!preceding.text) return "";
+  const kept = preceding.getReviewedText("Current");
+  const last = preceding.fields.items.filter(isZotero).at(-1)?.result;
+  const between = last?.getRange("End").expandTo(range);
+  between?.load("text");
+  last?.font.load("superscript");
+  await context.sync();
+  // Only a deletion makes it shorter; a mark at the end is there either way.
+  const deleted = kept.value.length < preceding.text.length && !preceding.text.endsWith(NOTE_MARK);
+  const text = deleted ? kept.value : preceding.text;
+  return last?.font.superscript && !between.text ? text + NOTE_MARK : text;
+}
+
 async function captureInsertion(context, bibliography, original, found) {
   const doc = context.document;
   const window = original?.window ?? doc.activeWindow;
@@ -505,6 +527,7 @@ async function captureInsertion(context, bibliography, original, found) {
   previous?.load("isNullObject,text,styleBuiltIn");
   next?.load("isNullObject,text,styleBuiltIn");
   preceding.load("text");
+  preceding.fields.load("items/code");
   paragraphs?.load("items/text,items/styleBuiltIn");
   const stillSelected = selection.compareLocationWith(doc.getSelection());
   const stillEditable = loadEditable(context, window);
@@ -512,13 +535,14 @@ async function captureInsertion(context, bibliography, original, found) {
   await context.sync();
   if (!stillEditable()) throw notEditable(window);
   if (stillSelected.value !== "Equal") throw new WordActionError("actionDocumentChanged");
+  const before = bibliography ? preceding.text : await textBefore(context, preceding, range);
   const facts = {
     selection: collapsed.value === "Equal" ? "caret" : "range",
     paragraph: paragraphFacts(paragraph),
     previous: previous && !previous.isNullObject ? paragraphFacts(previous) : null,
     next: next && !next.isNullObject ? paragraphFacts(next) : null,
     outline: paragraphs ? paragraphs.items.map(paragraphFacts).filter((entry) => entry.outline_level) : [],
-    preceding: preceding.text,
+    preceding: before,
   };
   if (original && JSON.stringify(facts) !== JSON.stringify(original.facts)) throw new WordActionError("actionDocumentChanged");
   return { window, selection, range, paragraph, facts, bibliography, caret: caret?.() };

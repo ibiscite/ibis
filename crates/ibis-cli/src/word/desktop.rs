@@ -520,6 +520,7 @@ on run argv
     set hereStart to start of content of text object of here
     set hereEnd to end of content of text object of here
     set beforeCaret to my shownText(content of (create range d start hereStart end selectionEnd))
+    if my endsRaised(create range d start hereStart end selectionEnd, selectionEnd) then set beforeCaret to beforeCaret & (ASCII character 2)
     set out to "S" & unitSep & selectionStart & unitSep & selectionEnd & unitSep & beforeCaret & recordSep
     set out to out & "C" & unitSep & my paragraphData(here, unitSep) & recordSep
     if hereStart > 0 then
@@ -540,6 +541,23 @@ on run argv
     return out
   end tell
 end run
+
+-- Whether a raised citation ends there. The text then ends in a note's mark, so
+-- the next number stays apart from it: 1 and 2 would read as 12.
+on endsRaised(r, caret)
+  try
+    tell application "Microsoft Word"
+      set n to count of fields of r
+      if n is 0 then return false
+      set f to field n of r
+      if content of field code of f does not contain "ZOTERO_ITEM" then return false
+      set resultEnd to end of content of result range of f
+      if resultEnd + 1 is not caret then return false
+      return (superscript of font object of (result range of f)) is true
+    end tell
+  end try
+  return false
+end endsRaised
 
 on paragraphData(p, sep)
   tell application "Microsoft Word"

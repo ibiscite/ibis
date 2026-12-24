@@ -86,7 +86,22 @@ class Result {
     // Each paragraph's [left, first line] indent. A paragraph break copies
     // the format of the paragraph it splits, as in Word.
     this.indents = [[0, 0]];
-    this.font = { load() {}, set: (font) => { for (const run of this.runs) Object.assign(run.font, font); } };
+    const runs = () => this.runs;
+    this.font = {
+      load() {},
+      // Null where the runs differ, as in Word.
+      get superscript() { return [...new Set(runs().map(({ font }) => Boolean(font.superscript)))].reduce((one, two) => one === two ? one : null); },
+      set: (font) => { for (const run of runs()) Object.assign(run.font, font); },
+    };
+  }
+  // The end of the field, and what stands between it and a caret after it.
+  getRange(where) {
+    assert.equal(where, "End");
+    const { story } = this.owner;
+    return { expandTo: ({ owner: { caret } }) => ({
+      load() {},
+      text: shown(story.slice(story.indexOf(this.owner) + 1, Math.ceil(caret))),
+    }) };
   }
   get text() {
     return this.runs.map((run) => run.text).join("").replaceAll("\n", "\r");
@@ -187,9 +202,10 @@ function placed(story, item) {
 
 // The main text is one paragraph: what comes before a place is the text of
 // every item before it, and a space at the end of typed text is the space before the place.
+const shown = (items) => items.map((item) => item.result?.text ?? item.text ?? "\u0002").join("");
 function upTo(story, index) {
   const previous = story[index - 1];
-  const text = story.slice(0, index).map((item) => item.result?.text ?? item.text ?? "\u0002").join("");
+  const text = shown(story.slice(0, index));
   const first = (where, piece) => {
     assert.equal(where, "End");
     story.splice(previous ? story.indexOf(previous) + 1 : 0, 0, piece);
@@ -198,6 +214,8 @@ function upTo(story, index) {
   return {
     load() {},
     text,
+    fields: { load() {}, items: story.slice(0, index).filter((item) => item instanceof Field) },
+    getReviewedText: () => ({ value: shown(story.slice(0, index).filter((item) => !item.deleted)) }),
     font: here(story.word.font).font,
     search(pattern) {
       assert.equal(pattern, " ");
@@ -1493,6 +1511,30 @@ function takeOnFormatting(t) {
     return part;
   });
 }
+
+test("raised numbers side by side stay apart, and one stands right after its word", async () => {
+  const word = new Word();
+  const cite = async (key) => {
+    word.caret = word.main.length;
+    await run("insert", { style: "nature", key }, document(word.context), ibis);
+  };
+  word.type("in 2020");
+  await cite("vale2024");
+  await cite("fen2023");
+  assert.deepEqual(word.texts(), ["in 2020", "1", " ", "2"]);
+  word.type(" and 2");
+  await cite("vale2024");
+  assert.deepEqual(word.texts().slice(4), [" and 2", "1"]);
+});
+
+test("text deleted under Track Changes does not count before a new citation", async () => {
+  const word = new Word();
+  word.type("Seen (");
+  word.type("often").deleted = true;
+  word.caret = word.main.length;
+  await apa(word, "insert", { key: "vale2024" });
+  assert.deepEqual(word.texts(), ["Seen (", "often", "(Vale, 2024)"]);
+});
 
 test("a restyle from a superscript style to APA leaves no raised text", async (t) => {
   takeOnFormatting(t);
