@@ -330,7 +330,7 @@ impl LocalLibrary {
                 && !borrowed.contains_key(&record.id.key)
                 && !projections.contains(&index)
                 && !review.set_aside(&record.id)
-                && let Some(title) = Base::of(record).title().filter(|title| !title.trim().is_empty())
+                && let Some(title) = merge::title(&record.csl).filter(|title| !title.trim().is_empty())
             {
                 own.entry(title).or_default().push(index);
             }

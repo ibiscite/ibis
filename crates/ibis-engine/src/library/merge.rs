@@ -1002,6 +1002,10 @@ pub(crate) struct Base {
     added_at: Option<String>,
 }
 
+pub(crate) fn title(csl: &ibis_core::contract::Csl) -> Option<String> {
+    csl.get("title")?.as_str().map(str::to_lowercase)
+}
+
 impl Base {
     pub(crate) fn doi(&self) -> Option<String> {
         ibis_core::identifier::csl_doi(&self.csl)
@@ -1031,7 +1035,7 @@ impl Base {
     }
 
     pub(crate) fn title(&self) -> Option<String> {
-        self.csl.get("title")?.as_str().map(str::to_lowercase)
+        title(&self.csl)
     }
 
     pub(crate) fn into_csl(self) -> ibis_core::contract::Csl {
