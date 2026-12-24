@@ -2655,14 +2655,12 @@ libreoffice-addon-step-insert = 引用を追加
 libreoffice-addon-step-bibliography = 文献リストを追加
 libreoffice-addon-step-refresh = 引用を更新
 libreoffice-addon-step-locator = 引用を編集
-libreoffice-addon-not-writer = Ibisの引用はWriterのドキュメントに挿入できます。引用はクリップボードにあります。
 libreoffice-addon-no-ibis = Ibisが未インストールか、拡張機能がIbisを見つけられません。ibiscite.orgからIbisをインストールしてやり直してください。
 libreoffice-addon-no-picker = Ibisピッカーを開けませんでした。Ibisを開いてショートカットを押してください。
 libreoffice-addon-failed = Ibisが処理を完了できませんでした。変更はありません。
 libreoffice-addon-selection = 本文または脚注にカーソルを置いてやり直してください。
 libreoffice-addon-word-plain = Ibisが引用を更新可能なまま保存できなかったため、Wordファイル内の引用は通常のテキストになっています。書類を閉じる前に、もう一度保存してください。
 libreoffice-addon-format-plain = このファイル形式は更新可能な引用を保存できないため、ファイル内の引用は通常のテキストになっています。更新可能なまま残すには、書類を.odtまたは.docxでも保存してください。
-libreoffice-addon-on-clipboard = 引用はクリップボードにあるので、代わりに貼り付けることができます。
 
 home-check-library = ライブラリをチェック
 home-pack-numbered = 番号付き

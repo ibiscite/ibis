@@ -264,7 +264,6 @@ const WORDS: &[&str] = &[
     "step-bibliography",
     "step-refresh",
     "step-locator",
-    "not-writer",
     "no-ibis",
     "no-picker",
     "failed",
@@ -284,7 +283,6 @@ const WORDS: &[&str] = &[
     "unfinished",
     "open-first",
     "automation",
-    "on-clipboard",
     "save-for-word",
     "word-plain",
     "format-plain",
@@ -403,7 +401,7 @@ fn extension() -> Vec<u8> {
 fn version() -> String {
     let version = ibis_core::VERSION;
     let release = version.find(['-', '+']).map_or(version, |end| &version[..end]);
-    format!("{release}.7")
+    format!("{release}.8")
 }
 
 /// LibreOffice's `soffice` here, if it is installed where its installers put it.

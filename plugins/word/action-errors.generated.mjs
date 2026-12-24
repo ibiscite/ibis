@@ -32,8 +32,6 @@ export default {
   "no-citation": "The citation from the Ibis picker didn’t arrive in time. Choose it again.",
   "no-ibis": "Ibis isn’t installed, or this add-on can’t find it. Install Ibis from ibiscite.org, then try again.",
   "no-picker": "Ibis couldn’t open its picker. Open Ibis, then press its shortcut.",
-  "not-writer": "Ibis citations go into Writer documents. The citation is on the clipboard.",
-  "on-clipboard": "The citation is on the clipboard, so you can paste it instead.",
   "open": "Writer couldn’t open the document.",
   "open-first": "Open a Writer document first.",
   "paragraph": "No body paragraph at the requested position.",

@@ -3139,14 +3139,12 @@ libreoffice-addon-step-insert = Add Citation
 libreoffice-addon-step-bibliography = Add Bibliography
 libreoffice-addon-step-refresh = Refresh Citations
 libreoffice-addon-step-locator = Edit Citation
-libreoffice-addon-not-writer = Ibis citations go into Writer documents. The citation is on the clipboard.
 libreoffice-addon-no-ibis = Ibis isn’t installed, or this add-on can’t find it. Install Ibis from ibiscite.org, then try again.
 libreoffice-addon-no-picker = Ibis couldn’t open its picker. Open Ibis, then press its shortcut.
 libreoffice-addon-failed = Ibis couldn’t finish. Nothing was changed.
 libreoffice-addon-selection = Put the cursor in the main text or a footnote, then try again.
 libreoffice-addon-word-plain = The citations in the Word file are plain text, because Ibis couldn’t keep them live. Save the document again before you close it.
 libreoffice-addon-format-plain = This file format can’t hold live citations, so the file has them as plain text. To keep them live, also save the document as .odt or .docx.
-libreoffice-addon-on-clipboard = The citation is on the clipboard, so you can paste it instead.
 
 settings-libreoffice-line = Live citations in Writer, from the picker and an Ibis menu.
 settings-libreoffice-help = Add to LibreOffice opens the Ibis add-on in LibreOffice, which asks before installing it. Then restart LibreOffice. In Writer, the picker inserts citations you can update later, and the Ibis menu adds a bibliography and refreshes every citation. To share a document with someone who uses Word, choose Save a Copy for Word in that menu. Citations are stored as Zotero stores them.

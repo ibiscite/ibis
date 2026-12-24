@@ -2722,14 +2722,12 @@ libreoffice-addon-step-insert = Añadir cita
 libreoffice-addon-step-bibliography = Añadir bibliografía
 libreoffice-addon-step-refresh = Actualizar citas
 libreoffice-addon-step-locator = Editar cita
-libreoffice-addon-not-writer = Las citas de Ibis se insertan en documentos de Writer. La cita está en el portapapeles.
 libreoffice-addon-no-ibis = Ibis no está instalado o la extensión no lo encuentra. Instala Ibis desde ibiscite.org y vuelve a intentarlo.
 libreoffice-addon-no-picker = Ibis no pudo abrir el selector. Abre Ibis y pulsa su atajo de teclado.
 libreoffice-addon-failed = Ibis no pudo terminar. No se hizo ningún cambio.
 libreoffice-addon-selection = Coloca el cursor en el texto principal o en una nota al pie y vuelve a intentarlo.
 libreoffice-addon-word-plain = Las citas del archivo de Word son texto sin formato, porque Ibis no pudo mantenerlas activas. Vuelve a guardar el documento antes de cerrarlo.
 libreoffice-addon-format-plain = Este formato de archivo no admite citas activas, así que en el archivo son texto sin formato. Para mantenerlas activas, guarda también el documento como .odt o .docx.
-libreoffice-addon-on-clipboard = La cita está en el portapapeles. Puedes pegarla en su lugar.
 
 home-check-library = Comprobar biblioteca
 home-pack-numbered = Numerado

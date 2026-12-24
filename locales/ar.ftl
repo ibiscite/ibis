@@ -2732,14 +2732,12 @@ libreoffice-addon-step-insert = أضف استشهادًا
 libreoffice-addon-step-bibliography = أضف قائمة المراجع
 libreoffice-addon-step-refresh = حدّث الاستشهادات
 libreoffice-addon-step-locator = عدّل الاستشهاد
-libreoffice-addon-not-writer = تُدرج استشهادات Ibis في مستندات Writer. الاستشهاد في الحافظة.
 libreoffice-addon-no-ibis = لم يُثبّت Ibis أو تعذّر على الإضافة العثور عليه. ثبّت Ibis من ibiscite.org ثم حاول مجددًا.
 libreoffice-addon-no-picker = تعذّر على Ibis فتح المنتقي. افتح Ibis ثم اضغط اختصاره.
 libreoffice-addon-failed = تعذّر على Ibis إكمال العملية. لم يتغيّر شيء.
 libreoffice-addon-selection = ضع المؤشر في المتن أو في حاشية سفلية ثم حاول مجددًا.
 libreoffice-addon-word-plain = الاستشهادات في ملف Word نص عادي لأن Ibis لم يتمكن من إبقائها قابلة للتحديث. احفظ المستند مجددًا قبل إغلاقه.
 libreoffice-addon-format-plain = لا يدعم تنسيق الملف هذا الاستشهادات القابلة للتحديث، لذا فهي نص عادي في الملف. لإبقائها قابلة للتحديث، احفظ المستند أيضًا بتنسيق ‎.odt أو ‎.docx.
-libreoffice-addon-on-clipboard = الاستشهاد في الحافظة، لذا يمكنك لصقه بدلًا من ذلك.
 
 home-check-library = افحص المكتبة
 home-pack-numbered = مرقّم

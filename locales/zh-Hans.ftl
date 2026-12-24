@@ -2477,14 +2477,12 @@ libreoffice-addon-step-insert = 添加引用
 libreoffice-addon-step-bibliography = 添加参考文献表
 libreoffice-addon-step-refresh = 刷新引用
 libreoffice-addon-step-locator = 编辑引用
-libreoffice-addon-not-writer = Ibis 引用只能插入 Writer 文档。引用已拷贝到剪贴板。
 libreoffice-addon-no-ibis = Ibis 尚未安装，或此扩展找不到它。请从 ibiscite.org 安装 Ibis 后重试。
 libreoffice-addon-no-picker = 无法打开 Ibis 选取器。请打开 Ibis，然后按下快捷键。
 libreoffice-addon-failed = Ibis 未能完成操作。未做任何更改。
 libreoffice-addon-selection = 请将光标放在正文或脚注中，然后重试。
 libreoffice-addon-word-plain = Ibis 未能让引用保持可更新状态，因此 Word 文件中的引用是纯文本。请在关闭文稿前重新保存。
 libreoffice-addon-format-plain = 此文件格式无法保存可更新的引用，因此文件中的引用是纯文本。要让引用保持可更新，请将文稿另存一份 .odt 或 .docx。
-libreoffice-addon-on-clipboard = 引用已拷贝到剪贴板，你可以改为粘贴引用。
 
 home-check-library = 检查文献库
 home-pack-numbered = 编号

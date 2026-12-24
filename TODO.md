@@ -17,9 +17,8 @@ development and [Later](docs/later.md) for deferred work.
 
 ## Shared behaviour
 
-- [ ] Bring translation IDs back into sync with English, including
-  `libreoffice-addon-on-clipboard`, review stale records, and regenerate the
-  bindings. See [language review](docs/later.md#1-languages).
+- [ ] Bring translation IDs back into sync with English, review stale records,
+  and regenerate the bindings. See [language review](docs/later.md#1-languages).
 - [ ] Generate Windows decoding for tagged replies. Cover unordered fields,
   nested finding fixes and unknown variants, then remove the JSON rewriting
   in `PickerEngine.cs`.
