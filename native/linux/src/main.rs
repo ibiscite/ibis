@@ -1114,8 +1114,7 @@ impl PickerApplication {
     fn home_hooks(self: &Rc<Self>, app: &adw::Application) -> ibis_window::Hooks {
         let (state, application) = (Rc::downgrade(self), app.downgrade());
         let (opener, picker_app) = (state.clone(), application.clone());
-        let lookup = state.clone();
-        let library = state.clone();
+        let (library, lookup) = (state.clone(), state.clone());
         let (preview_owner, preview_app) = (state.clone(), application.clone());
         ibis_window::Hooks {
             preview_reference: Box::new(move |item, file| {
@@ -5235,7 +5234,7 @@ impl Picker {
             return;
         }
         self.row_menu_open.set(true);
-        name_row_menu_items(popover.upcast_ref());
+        name_menu_items(popover.upcast_ref());
     }
 
     /// The one executor for what a reply asks: run a command, copy what a row command
@@ -6460,7 +6459,7 @@ impl Picker {
 
 /// On popup GTK relates each item to a presentation-only label. AT-SPI
 /// cannot read that target, and the relation takes precedence over Label.
-fn name_row_menu_items(widget: &gtk::Widget) {
+fn name_menu_items(widget: &gtk::Widget) {
     let mut children = std::iter::successors(widget.first_child(), |child| child.next_sibling());
     if widget.accessible_role() == gtk::AccessibleRole::MenuItem {
         if let Some(label) = children.find_map(|child| child.downcast::<gtk::Label>().ok()) {
@@ -6469,7 +6468,7 @@ fn name_row_menu_items(widget: &gtk::Widget) {
         }
     } else {
         for child in children {
-            name_row_menu_items(&child);
+            name_menu_items(&child);
         }
     }
 }
