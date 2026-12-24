@@ -2753,6 +2753,21 @@ home-attention-unread = تعذّرت قراءة { $entry }: { $reason }
 home-attention-shared-key = يستخدم أكثر من مرجع المفتاح { $key }
 home-show-references = اعرض المراجع
 home-show-references-help = اعرضها في المكتبة، حيث يمكنك تغيير مفتاح أو دمجها.
+home-attention-leave = اتركه كما هو
+home-attention-leave-help = أخفِ هذا السطر. يمكنك إظهاره مجددًا.
+home-attention-leave-done = تُرك كما هو
+home-attention-show = أظهر مجددًا
+home-attention-show-help = أظهر الأسطر التي تركتها.
+home-attention-show-done = ظهر مجددًا
+home-attention-not-saved = تعذّر على Ibis حفظ هذا الاختيار.
+home-attention-left = { $count ->
+    [zero] لا أسطر متروكة
+    [one] سطر واحد متروك كما هو
+    [two] سطران متروكان كما هما
+    [few] { $count } أسطر متروكة كما هي
+    [many] { $count } سطرًا متروكًا كما هو
+   *[other] { $count } سطر متروك كما هو
+}
 home-review-additions = راجع الإضافات
 home-review-additions-help = اعرض المراجع التي تطلب تطبيقات الذكاء الاصطناعي إضافتها.
 home-open-file = افتح الملف

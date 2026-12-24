@@ -19,6 +19,8 @@ impl Words {
             Add { .. } => ("home-review-changes", "home-fix-add"),
             Rename(_) => ("home-fix-rename", "home-fix-rename-help"),
             SearchLibrary { .. } => ("home-show-references", "home-show-references-help"),
+            Leave { .. } => ("home-attention-leave", "home-attention-leave-help"),
+            ShowAgain { .. } => ("home-attention-show", "home-attention-show-help"),
             ReviewAdditions => ("home-review-additions", "home-review-additions-help"),
             CheckLibrary => ("home-check-library", "home-check-library-help"),
             TidyFile { .. } => ("home-tidy-file", "home-review-help"),

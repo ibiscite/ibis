@@ -775,6 +775,44 @@ fn the_overview_shows_the_first_problems_and_counts_the_rest() {
 }
 
 #[test]
+fn a_line_left_as_it_is_stays_hidden_until_it_is_asked_for_or_its_problem_changes() {
+    let mut fixture = Fixture::new();
+    let broken = |why: &str| format!("@book{{broken, title={{Invented Bridge}}, {why}}}\n");
+    let lantern = "@book{lantern, title={Invented Lantern}}\n".repeat(2);
+    fs::write(&fixture.library, broken("year") + &lantern).unwrap();
+    let choose = |fixture: &mut Fixture, action: &HomeAction| {
+        let job = fixture.run(HomeWork::Offered { offer: offer(action) });
+        let Some(HomeResult::LibraryChanged { message, .. }) = job.result else {
+            panic!("{}", job.status)
+        };
+        message
+    };
+    let both = fixture.overview().attention;
+    let leave = both[0].leave.as_ref().unwrap();
+    assert_eq!(choose(&mut fixture, leave), "Left as it is");
+    let overview = fixture.overview();
+    let left = ("1 line left as it is".to_owned(), None, Some("Show Again"));
+    assert_eq!(lines(&overview)[1..], std::slice::from_ref(&left));
+    assert_eq!(overview.attention[0].text, both[1].text);
+    assert!(overview.attention[1].leave.is_none());
+
+    let show = overview.attention[1].action.as_ref().unwrap();
+    assert_eq!(choose(&mut fixture, show), "Shown again");
+    let again = fixture.overview().attention;
+    assert_eq!(
+        again.iter().map(|line| &line.text).collect::<Vec<_>>(),
+        both.iter().map(|line| &line.text).collect::<Vec<_>>()
+    );
+
+    choose(&mut fixture, again[0].leave.as_ref().unwrap());
+    // A line above it moves it down; another fault makes it another problem.
+    fs::write(&fixture.library, format!("% Invented\n{}{lantern}", broken("year"))).unwrap();
+    assert_eq!(lines(&fixture.overview())[1..], [left]);
+    fs::write(&fixture.library, broken("month") + &lantern).unwrap();
+    assert_eq!(lines(&fixture.overview()).len(), 2);
+}
+
+#[test]
 fn an_addition_an_ai_app_asks_for_has_a_line_until_it_is_decided() {
     use ibis_core::contract::system_actions::AiAdditionDecision;
     let mut fixture = Fixture::new();

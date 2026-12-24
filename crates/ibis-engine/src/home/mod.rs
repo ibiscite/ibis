@@ -606,7 +606,10 @@ impl Work {
         let explicit = request.library_file.is_some();
         let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
         if !matches!(work, ChooseDocument { .. } | StartReferences { .. })
-            && !matches!(target, Some(Target::Archive { .. }))
+            && !matches!(
+                target,
+                Some(Target::Archive { .. } | Target::Leave { .. } | Target::ShowAgain { .. })
+            )
         {
             self.phase("home-loading-library")?;
             let explicit = explicit || matches!(target, Some(Target::ZoteroCollection { .. }));
@@ -632,6 +635,8 @@ impl Work {
                 }) => self.collection(path, library, confirm),
                 Some(Target::Rename(rename)) => self.rename_key(rename),
                 Some(Target::Archive { url }) => self.archive(url),
+                Some(Target::Leave { lines }) => self.leave(lines, true),
+                Some(Target::ShowAgain { lines }) => self.leave(lines, false),
                 _ => Err(self.words.get("home-report-changed")),
             },
             CheckDocument { path } => self.check(path, true),

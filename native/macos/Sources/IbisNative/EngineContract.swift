@@ -2116,6 +2116,7 @@ enum HomeExportFormat: String, Codable, Hashable, Sendable {
 struct HomeFinding: Codable, Hashable, Sendable {
     let action: HomeAction?
     let kind: HomeFindingKind
+    let leave: HomeAction?
     let location: String?
     let place: Place?
     let text: String
@@ -2133,6 +2134,7 @@ enum HomeFindingKind: String, Codable, Hashable, Sendable {
     case entry = "entry"
     case key = "key"
     case addition = "addition"
+    case left = "left"
 }
 
 struct HomeHandoff: Codable, Hashable, Sendable {

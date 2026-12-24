@@ -285,6 +285,7 @@ impl Work {
             action: link
                 .filter(|url| crate::actions::home::web_link(url))
                 .map(|url| self.action(Target::OpenLink { url })),
+            leave: None,
         }
     }
 }

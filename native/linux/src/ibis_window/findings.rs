@@ -64,7 +64,7 @@ impl Home {
         let group = adw::PreferencesGroup::builder().title(&words.needs_attention).build();
         for finding in findings {
             let row = finding_row(finding);
-            if let Some(action) = &finding.action {
+            for action in finding.action.iter().chain(&finding.leave) {
                 row.add_suffix(&self.home_action(action, None));
             }
             group.add(&row);

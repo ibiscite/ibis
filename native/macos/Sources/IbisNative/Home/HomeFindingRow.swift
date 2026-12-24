@@ -13,12 +13,17 @@ struct HomeFindingRow: View {
 
     var body: some View {
         LabeledContent {
-            if let action = finding.action, review == nil {
-                if primary {
-                    HomeActionButton(store: store, action: action, finding: index)
-                        .buttonStyle(.borderedProminent)
-                } else {
-                    HomeActionButton(store: store, action: action, finding: index)
+            HStack {
+                if let action = finding.action, review == nil {
+                    if primary {
+                        HomeActionButton(store: store, action: action, finding: index)
+                            .buttonStyle(.borderedProminent)
+                    } else {
+                        HomeActionButton(store: store, action: action, finding: index)
+                    }
+                }
+                if let leave = finding.leave {
+                    HomeActionButton(store: store, action: leave)
                 }
             }
         } label: {

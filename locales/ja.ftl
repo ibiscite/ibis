@@ -2671,6 +2671,16 @@ home-attention-unread = { $entry }を読み取れません：{ $reason }
 home-attention-shared-key = 引用キー{ $key }が複数の文献で使われています
 home-show-references = 文献を表示
 home-show-references-help = ライブラリで表示します。引用キーの変更や文献の統合ができます。
+home-attention-leave = このままにする
+home-attention-leave-help = この行を隠します。あとで再表示できます。
+home-attention-leave-done = このままにしました
+home-attention-show = 再表示
+home-attention-show-help = このままにした行を表示します。
+home-attention-show-done = 再表示しました
+home-attention-not-saved = Ibisはこの選択を保存できませんでした。
+home-attention-left = { $count ->
+   *[other] { $count }件をこのままにしています
+}
 home-review-additions = 追加を確認
 home-review-additions-help = AIアプリが追加を求めている文献を表示します。
 home-open-file = ファイルを開く

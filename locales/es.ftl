@@ -2740,6 +2740,18 @@ home-attention-unread = No se puede leer { $entry }: { $reason }
 home-attention-shared-key = Más de una referencia usa la clave { $key }
 home-show-references = Mostrar referencias
 home-show-references-help = Míralas en la biblioteca, donde puedes cambiar una clave o fusionarlas.
+home-attention-leave = Dejar así
+home-attention-leave-help = Oculta esta línea. Puedes volver a mostrarla.
+home-attention-leave-done = Se deja como está
+home-attention-show = Mostrar de nuevo
+home-attention-show-help = Muestra las líneas que dejaste.
+home-attention-show-done = Se muestra de nuevo
+home-attention-not-saved = Ibis no pudo guardar esta elección.
+home-attention-left = { $count ->
+    [one] 1 línea dejada como está
+    [many] { $count } líneas dejadas como están
+   *[other] { $count } líneas dejadas como están
+}
 home-review-additions = Revisar referencias
 home-review-additions-help = Mira las referencias que las apps de IA piden añadir.
 home-open-file = Abrir archivo

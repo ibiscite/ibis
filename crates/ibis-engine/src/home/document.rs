@@ -538,6 +538,7 @@ impl Work {
             action: Some(self.action(Target::OpenDocument {
                 path: document.path.clone(),
             })),
+            leave: None,
         }
     }
 

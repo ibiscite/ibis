@@ -1,17 +1,66 @@
 //! What needs the person now, each line with one way on. Worked out each time
-//! the overview is read, so a line goes when its problem does.
+//! the overview is read, so a line goes when its problem does, or when the
+//! person leaves it as it is.
 
 use super::{Target, Work};
 use crate::service::LibraryInfo;
 use crate::service::preflight::{ImportRejection, ImportRejectionReason};
 use crate::settings::Settings;
-use ibis_core::contract::home::{HomeFinding, HomeFindingKind, HomeLibraryOverview};
+use ibis_core::contract::Fingerprint;
+use ibis_core::contract::home::{HomeFinding, HomeFindingKind, HomeLibraryOverview, HomeResult};
 use ibis_sources::{SourceWarning, WarningCause, WarningCode};
 
 /// Lines before the rest become a count. Each one mended lets the next in.
 const LINES: usize = 20;
 
-pub(super) type Line = (HomeFinding, Option<Target>);
+/// The lines the person left, beside the settings.
+const LEFT: &str = "attention-left.json";
+
+pub(super) struct Line {
+    pub finding: HomeFinding,
+    pub target: Option<Target>,
+    /// Set by `leave_as_is` for a line that can stay unmended. It names the
+    /// problem in no language, so the line stays left in any.
+    problem: Option<Fingerprint>,
+}
+
+impl Line {
+    fn new(kind: HomeFindingKind, text: String) -> Self {
+        Self {
+            finding: HomeFinding {
+                kind,
+                text,
+                place: None,
+                location: None,
+                action: None,
+                leave: None,
+            },
+            target: None,
+            problem: None,
+        }
+    }
+
+    fn at(mut self, location: Option<String>) -> Self {
+        self.finding.location = location;
+        self
+    }
+
+    fn offers(mut self, target: Target) -> Self {
+        self.target = Some(target);
+        self
+    }
+
+    /// The person may leave the problem `parts` tell from every other.
+    fn may_stay(mut self, parts: &[&str]) -> Self {
+        self.problem = Some(Fingerprint::of_bytes(parts.join("\0").as_bytes()));
+        self
+    }
+
+    pub(super) fn leave(&self) -> Option<Target> {
+        let lines = vec![self.problem.clone()?];
+        Some(Target::Leave { lines })
+    }
+}
 
 impl Work {
     pub(super) fn attention(
@@ -24,19 +73,18 @@ impl Work {
         let waiting = crate::write::waiting_additions(&self.settings, saved);
         if waiting > 0 {
             let text = self.words.counted("home-attention-additions", &[("count", waiting)]);
-            lines.push(line(
-                HomeFindingKind::Addition,
-                text,
-                None,
-                Some(Target::ReviewAdditions),
-            ));
+            lines.push(Line::new(HomeFindingKind::Addition, text).offers(Target::ReviewAdditions));
         }
         for (key, titles) in shared {
             let text = self.words.with("home-attention-shared-key", &[("key", &key)]);
             // Side by side, one can get another key or join the other.
             let query = format!("key:\"{key}\"");
-            let show = Some(Target::SearchLibrary { query });
-            lines.push(line(HomeFindingKind::Key, text, Some(titles.join(" · ")), show));
+            lines.push(
+                Line::new(HomeFindingKind::Key, text)
+                    .at(Some(titles.join(" · ")))
+                    .offers(Target::SearchLibrary { query })
+                    .may_stay(&["shared-key", &key, &titles.join("\0")]),
+            );
         }
         if let Some(path) = overview.path.as_ref().filter(|_| overview.problem.is_none()) {
             let libraries = self.engine.libraries().map(|health| health.libraries);
@@ -44,28 +92,70 @@ impl Work {
                 lines.extend(self.left_out(&info, path));
             }
         }
-        let more = lines.len().saturating_sub(LINES);
+        self.shown(lines)
+    }
+
+    /// The first lines the person has not left, and what becomes of the rest.
+    fn shown(&self, lines: Vec<Line>) -> Vec<Line> {
+        let left = self.left();
+        let (left, mut shown): (Vec<_>, Vec<_>) = lines
+            .into_iter()
+            .partition(|line| line.problem.as_ref().is_some_and(|problem| left.contains(problem)));
+        let more = shown.len().saturating_sub(LINES);
         if more > 0 {
-            lines.truncate(LINES);
+            shown.truncate(LINES);
             let text = self.words.counted("home-attention-more", &[("count", more)]);
-            lines.push(line(HomeFindingKind::Entry, text, None, None));
+            shown.push(Line::new(HomeFindingKind::Entry, text));
         }
-        lines
+        if !left.is_empty() {
+            let text = self.words.counted("home-attention-left", &[("count", left.len())]);
+            let lines = left.into_iter().filter_map(|line| line.problem).collect();
+            shown.push(Line::new(HomeFindingKind::Left, text).offers(Target::ShowAgain { lines }));
+        }
+        shown
+    }
+
+    fn left(&self) -> Vec<Fingerprint> {
+        std::fs::read(self.settings.with_file_name(LEFT))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    /// Stop showing `lines`, or show them again.
+    pub(super) fn leave(&self, lines: Vec<Fingerprint>, stay: bool) -> Result<HomeResult, String> {
+        let mut left = self.left();
+        left.retain(|line| !lines.contains(line));
+        if stay {
+            left.extend(lines);
+        }
+        serde_json::to_vec_pretty(&left)
+            .map_err(std::io::Error::from)
+            .and_then(|bytes| ibis_os::atomic_file::AtomicFile::new(&self.settings.with_file_name(LEFT), &bytes))
+            .and_then(ibis_os::atomic_file::AtomicFile::replace)
+            .map_err(|_| self.words.get("home-attention-not-saved"))?;
+        Ok(HomeResult::LibraryChanged {
+            message: self.words.get(if stay {
+                "home-attention-leave-done"
+            } else {
+                "home-attention-show-done"
+            }),
+            item: None,
+        })
     }
 
     /// The entries of a file that no search finds and no citation names, in
     /// the order they stand there.
     fn left_out(&self, info: &LibraryInfo, path: &str) -> Vec<Line> {
-        let mut found: Vec<(Option<usize>, HomeFindingKind, String, Option<String>)> = Vec::new();
+        let mut found: Vec<(Option<usize>, Line)> = Vec::new();
         for (key, places) in &info.duplicate_keys {
             let lines: Vec<usize> = places.iter().filter_map(|place| place.line).collect();
             let shown: Vec<String> = lines.iter().map(|line| self.line_number(*line)).collect();
-            found.push((
-                lines.first().copied(),
-                HomeFindingKind::Key,
-                self.words.with("home-attention-key", &[("key", key)]),
-                (!shown.is_empty()).then(|| shown.join(" · ")),
-            ));
+            let text = self.words.with("home-attention-key", &[("key", key)]);
+            let line = Line::new(HomeFindingKind::Key, text)
+                .at((!shown.is_empty()).then(|| shown.join(" · ")))
+                .may_stay(&["repeated-key", path, key, &places.len().to_string()]);
+            found.push((lines.first().copied(), line));
         }
         // The warnings are capped, so what has a key comes from the full list.
         let unnamed = info.warnings.iter().filter(|warning| {
@@ -75,35 +165,23 @@ impl Work {
         });
         let named = info.damaged_keys.iter().map(|(key, warning)| (Some(key), warning));
         for (key, warning) in named.chain(unnamed.map(|warning| (None, warning))) {
-            found.push((
-                warning.line,
-                HomeFindingKind::Entry,
-                self.unread(key, warning),
-                warning.line.map(|line| self.line_number(line)),
-            ));
+            let entry = unread(key, warning);
+            let (name, reason) = (entry.label(self.words.0), entry.explanation(self.words.0));
+            let text = self
+                .words
+                .with("home-attention-unread", &[("entry", &name), ("reason", &reason)]);
+            // Without a name, only its line tells it from the others.
+            let at = warning.line.map(|line| line.to_string()).unwrap_or_default();
+            let which = entry.entry.as_deref().unwrap_or(&at);
+            let why = format!("{:?} {:?}", warning.cause, warning.field);
+            let line = Line::new(HomeFindingKind::Entry, text)
+                .at(warning.line.map(|line| self.line_number(line)))
+                .may_stay(&["unread", path, which, &why]);
+            found.push((warning.line, line));
         }
-        found.sort_by_key(|(at, ..)| at.unwrap_or(usize::MAX));
-        found
-            .into_iter()
-            .map(|(_, kind, text, location)| {
-                let open = Target::OpenFile { path: path.to_owned() };
-                line(kind, text, location, Some(open))
-            })
-            .collect()
-    }
-
-    fn unread(&self, key: Option<&String>, warning: &SourceWarning) -> String {
-        let entry = ImportRejection {
-            entry: key.or(warning.entry.as_ref()).cloned(),
-            line: None,
-            reason: ImportRejectionReason::Invalid {
-                cause: warning.cause.unwrap_or(WarningCause::Unreadable),
-            },
-            field: warning.field.clone(),
-        };
-        let (name, reason) = (entry.label(self.words.0), entry.explanation(self.words.0));
-        self.words
-            .with("home-attention-unread", &[("entry", &name), ("reason", &reason)])
+        found.sort_by_key(|(at, _)| at.unwrap_or(usize::MAX));
+        let open = |(_, line): (_, Line)| line.offers(Target::OpenFile { path: path.to_owned() });
+        found.into_iter().map(open).collect()
     }
 
     fn line_number(&self, line: usize) -> String {
@@ -111,13 +189,13 @@ impl Work {
     }
 }
 
-fn line(kind: HomeFindingKind, text: String, location: Option<String>, target: Option<Target>) -> Line {
-    let finding = HomeFinding {
-        kind,
-        text,
-        place: None,
-        location,
-        action: None,
-    };
-    (finding, target)
+fn unread(key: Option<&String>, warning: &SourceWarning) -> ImportRejection {
+    ImportRejection {
+        entry: key.or(warning.entry.as_ref()).cloned(),
+        line: None,
+        reason: ImportRejectionReason::Invalid {
+            cause: warning.cause.unwrap_or(WarningCause::Unreadable),
+        },
+        field: warning.field.clone(),
+    }
 }

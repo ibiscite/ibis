@@ -2279,11 +2279,12 @@ public sealed partial record HomeFinding(
     [property: JsonPropertyName("kind"), JsonRequired] HomeFindingKind Kind,
     [property: JsonPropertyName("text"), JsonRequired] string Text,
     [property: JsonPropertyName("action")] HomeAction? Action = null,
+    [property: JsonPropertyName("leave")] HomeAction? Leave = null,
     [property: JsonPropertyName("location")] string? Location = null,
     [property: JsonPropertyName("place")] Place? Place = null);
 
 [JsonConverter(typeof(HomeFindingKindConverter))]
-public enum HomeFindingKind { Citation, Document, Quote, Link, Retraction, Identifier, Name, FreeCopy, Entry, Key, Addition }
+public enum HomeFindingKind { Citation, Document, Quote, Link, Retraction, Identifier, Name, FreeCopy, Entry, Key, Addition, Left }
 
 internal sealed class HomeFindingKindConverter : JsonConverter<HomeFindingKind>
 {
@@ -2300,6 +2301,7 @@ internal sealed class HomeFindingKindConverter : JsonConverter<HomeFindingKind>
         "entry" => HomeFindingKind.Entry,
         "key" => HomeFindingKind.Key,
         "addition" => HomeFindingKind.Addition,
+        "left" => HomeFindingKind.Left,
         _ => null,
     };
 
@@ -2316,6 +2318,7 @@ internal sealed class HomeFindingKindConverter : JsonConverter<HomeFindingKind>
         HomeFindingKind.Entry => "entry",
         HomeFindingKind.Key => "key",
         HomeFindingKind.Addition => "addition",
+        HomeFindingKind.Left => "left",
         _ => throw new JsonException($"Unknown HomeFindingKind {value}"),
     };
 

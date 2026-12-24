@@ -3682,6 +3682,17 @@ home-attention-unread = { $entry } can’t be read: { $reason }
 home-attention-shared-key = More than one reference uses the key { $key }
 home-show-references = Show References
 home-show-references-help = See them in the Library, where you can change a key or merge them.
+home-attention-leave = Leave It
+home-attention-leave-help = Hide this line. You can show it again.
+home-attention-leave-done = Left as it is
+home-attention-show = Show Again
+home-attention-show-help = Show the lines you left.
+home-attention-show-done = Shown again
+home-attention-not-saved = Ibis couldn’t save this choice.
+home-attention-left = { $count ->
+    [one] 1 line left as it is
+   *[other] { $count } lines left as they are
+}
 home-review-additions = Review Additions
 home-review-additions-help = See the references AI apps ask to add.
 home-open-file = Open File

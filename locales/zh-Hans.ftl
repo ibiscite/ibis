@@ -2493,6 +2493,16 @@ home-attention-unread = 无法读取 { $entry }：{ $reason }
 home-attention-shared-key = 多条参考文献使用了引用键 { $key }
 home-show-references = 显示参考文献
 home-show-references-help = 在文献库中查看，可以更改引用键或合并参考文献。
+home-attention-leave = 保持原样
+home-attention-leave-help = 隐藏此行。之后可以重新显示。
+home-attention-leave-done = 已保持原样
+home-attention-show = 重新显示
+home-attention-show-help = 显示你保持原样的内容。
+home-attention-show-done = 已重新显示
+home-attention-not-saved = Ibis 无法保存此选择。
+home-attention-left = { $count ->
+   *[other] { $count } 项保持原样
+}
 home-review-additions = 审阅添加内容
 home-review-additions-help = 查看 AI 应用请求添加的参考文献。
 home-open-file = 打开文件

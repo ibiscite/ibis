@@ -54,6 +54,7 @@ public sealed partial class IbisWindow
                 if (run.ClearsReport) ClearFindings();
                 var result = await JobAsync(client, new HomeWorkOffered(run.Offer));
                 if (result is HomeResultOpen page) await OpenLinkAsync(page.Uri);
+                else if (result is HomeResultLibraryChanged changed) await LibraryChangedAsync(client, changed);
                 else DrawReport(result);
                 break;
             case HomeTargetChange { Recheck: { } document } change:

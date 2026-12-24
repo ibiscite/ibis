@@ -35,6 +35,13 @@ pub(crate) enum Target {
     SearchLibrary {
         query: String,
     },
+    /// Lines of what needs attention that the person leaves as they are.
+    Leave {
+        lines: Vec<Fingerprint>,
+    },
+    ShowAgain {
+        lines: Vec<Fingerprint>,
+    },
     CheckLibrary,
     /// Without `confirm`, only show what the collection would hold.
     ZoteroCollection {
@@ -91,7 +98,11 @@ impl Target {
             Self::SearchLibrary { query } => HomeTarget::SearchLibrary { query: query.clone() },
             Self::ReviewAdditions => HomeTarget::ReviewAdditions {},
             Self::CheckLibrary => HomeTarget::CheckLibrary {},
-            Self::ZoteroCollection { .. } | Self::Archive { .. } | Self::Rename(_) => HomeTarget::Run {
+            Self::ZoteroCollection { .. }
+            | Self::Archive { .. }
+            | Self::Rename(_)
+            | Self::Leave { .. }
+            | Self::ShowAgain { .. } => HomeTarget::Run {
                 offer,
                 clears_report: self.ends_report(),
             },
@@ -187,8 +198,12 @@ impl Memory {
     ) -> Result<(Vec<HomeAction>, Vec<HomeFinding>), EngineError> {
         let targets: Vec<Target> = tools
             .iter()
-            .chain(lines.iter().filter_map(|(_, target)| target.as_ref()))
             .cloned()
+            .chain(
+                lines
+                    .iter()
+                    .flat_map(|line| line.target.clone().into_iter().chain(line.leave())),
+            )
             .collect();
         let revision = match &self.overview {
             Some(last) if last.targets == targets => last.revision,
@@ -201,9 +216,10 @@ impl Memory {
         let tools = actions.by_ref().take(tools.len()).collect();
         let attention = lines
             .into_iter()
-            .map(|(finding, target)| HomeFinding {
-                action: target.and_then(|_| actions.next()),
-                ..finding
+            .map(|line| HomeFinding {
+                action: line.target.as_ref().and_then(|_| actions.next()),
+                leave: line.leave().and_then(|_| actions.next()),
+                ..line.finding
             })
             .collect();
         drop(actions);

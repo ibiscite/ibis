@@ -848,6 +848,9 @@ pub struct HomeFinding {
     pub location: Option<String>,
     /// Absent for informational findings. Never infer navigation from text.
     pub action: Option<HomeAction>,
+    /// Stops showing this, for one the person may leave as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leave: Option<HomeAction>,
 }
 
 /// Only eligible commands are projected, in display order.
@@ -989,6 +992,8 @@ pub enum HomeFindingKind {
     Key,
     /// References that wait for a yes or no.
     Addition,
+    /// What the person left as it is, with a way to see it again.
+    Left,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]

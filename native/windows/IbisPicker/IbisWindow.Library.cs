@@ -56,10 +56,11 @@ public sealed partial class IbisWindow
         foreach (var finding in findings)
         {
             rows.Children.Add(ReviewText(finding.Location is { } place ? $"{finding.Text}\n{place}" : finding.Text));
-            if (finding.Action is not { } action) continue;
-            var button = new Button { Content = action.Label };
-            BindAction(button, action);
-            rows.Children.Add(button);
+            var actions = new[] { finding.Action, finding.Leave }.OfType<HomeAction>().ToArray();
+            if (actions.Length == 0) continue;
+            var controls = new PickerFooter();
+            DrawActions(controls, actions);
+            rows.Children.Add(controls);
         }
     }
 
