@@ -420,6 +420,8 @@ async function store(doc, snapshot, answer, beginWrite) {
   if (listKept(snapshot, answer)) result.listKept = true;
   if (answer.outdated) result.outdated = true;
   if (answer.unprinted?.length) result.unprinted = true;
+  const damaged = snapshot.fields.find(({ id }) => id === answer.damaged?.[0]);
+  if (damaged) result.damaged = clipped(damaged.text);
   return result;
 }
 

@@ -34,6 +34,7 @@ use ibis_core::contract::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
 use std::hash::{BuildHasher, Hasher};
 use works::Works;
@@ -224,6 +225,18 @@ impl Field {
         )
     }
 
+    fn damaged(&self) -> bool {
+        self.code.contains(CITATION) && self.review().issues.contains(&"missing")
+    }
+
+    /// Whether what is asked of this field gives it a reference again.
+    fn repaired(&self) -> bool {
+        matches!(
+            self.set,
+            Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_) | FieldSet::Revise { item: Some(_), .. })
+        ) && self.damaged()
+    }
+
     fn review(&self) -> FieldReview {
         let mut review = FieldReview {
             issues: Vec::new(),
@@ -325,6 +338,10 @@ pub struct FieldsAnswer {
     /// field keeps it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unprinted: Vec<String>,
+    /// Damaged citations left alone while another one was cited anew. The rest
+    /// of the document waits too: the last one's repair settles it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub damaged: Vec<String>,
     /// The current library could not be read, so the document's own details were used.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub outdated: bool,
@@ -410,6 +427,21 @@ pub enum FieldsRefusal {
     TooLarge,
 }
 
+impl FieldsRequest {
+    /// The other damaged citations of a document whose damaged citation is
+    /// being repaired. They would refuse the repair, and each the other's.
+    fn damaged_beside_a_repair(&self) -> Vec<String> {
+        if !self.fields.iter().any(Field::repaired) {
+            return Vec::new();
+        }
+        let others = self
+            .fields
+            .iter()
+            .filter(|field| field.set.is_none() && field.damaged());
+        others.map(|field| field.id.clone()).collect()
+    }
+}
+
 impl Engine {
     /// The Word server also needs a searchable snapshot for its key checks.
     pub fn open_document_library(&self) -> Result<(), EngineError> {
@@ -440,8 +472,16 @@ impl Engine {
         if request.fields.len() > MAX_FIELDS {
             return Ok(FieldsResult::Refused(FieldsRefusal::TooLarge));
         }
-        match refresh(self, request, cancel, moved)? {
-            Ok(answer) => Ok(FieldsResult::Refreshed(answer)),
+        let damaged = request.damaged_beside_a_repair();
+        let mut request = Cow::Borrowed(request);
+        if !damaged.is_empty() {
+            request.to_mut().fields.retain(|field| !damaged.contains(&field.id));
+        }
+        match refresh(self, &request, !damaged.is_empty(), cancel, moved)? {
+            Ok(mut answer) => {
+                answer.damaged = damaged;
+                Ok(FieldsResult::Refreshed(answer))
+            }
             Err(refusal) => Ok(FieldsResult::Refused(refusal)),
         }
     }
@@ -464,9 +504,12 @@ impl Engine {
     }
 }
 
+/// Only the fields with an operation change while `waits`, as they do when the
+/// document delays its updates.
 fn refresh(
     engine: &Engine,
     request: &FieldsRequest,
+    waits: bool,
     cancel: &Cancellation,
     moved: &mut dyn FnMut(u32, u32),
 ) -> Result<Result<FieldsAnswer, FieldsRefusal>, EngineError> {
@@ -831,7 +874,7 @@ fn refresh(
 
     // During an insertion or revision, leave the other fields untouched.
     // An explicit refresh has no set operations and settles the whole document.
-    let delayed = prefs.delay_updates && count != 0;
+    let delayed = (waits || prefs.delay_updates) && count != 0;
     let mut edits = Vec::new();
     let mut kept = Vec::new();
     let mut entries = Vec::new();
@@ -1055,6 +1098,7 @@ fn refresh(
         kept,
         unresolved,
         unprinted,
+        damaged: Vec::new(),
         outdated: false,
         entries,
     }))
