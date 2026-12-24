@@ -529,16 +529,26 @@ impl Browse {
             } else {
                 order.sort_unstable_by_key(|&i| &record(i).id);
             }
+            // The picker's order: by family name, accents aside, and references without one last.
+            let named = |text: &str| {
+                let key = ibis_core::search::normalize(text);
+                (key.is_empty(), key)
+            };
+            let title = |i: usize| named(&ibis_core::model::strip_markup(field(record(i), "title")));
             match sort {
                 // One import gives many references the same date.
-                HomeLibrarySort::DateAdded => order.sort_by_cached_key(|&i| {
-                    (
-                        std::cmp::Reverse(&record(i).added_at),
-                        field(record(i), "title").to_lowercase(),
+                HomeLibrarySort::DateAdded => {
+                    order.sort_by_cached_key(|&i| (std::cmp::Reverse(&record(i).added_at), title(i)))
+                }
+                HomeLibrarySort::Title => order.sort_by_cached_key(|&i| title(i)),
+                HomeLibrarySort::Author => order.sort_by_cached_key(|&i| {
+                    let authors = RecordSummary::of(|key| record(i).csl.get(key)).authors;
+                    named(
+                        &authors
+                            .first()
+                            .map_or_else(String::new, |first| format!("{} {}", first.short, first.name)),
                     )
                 }),
-                HomeLibrarySort::Title => order.sort_by_cached_key(|&i| field(record(i), "title").to_lowercase()),
-                HomeLibrarySort::Author => order.sort_by_cached_key(|&i| summary(record(i)).1.to_lowercase()),
                 HomeLibrarySort::Year => order.sort_by_cached_key(|&i| {
                     std::cmp::Reverse(ibis_core::summary::issued_year(record(i).csl.get("issued")))
                 }),
