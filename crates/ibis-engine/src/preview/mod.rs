@@ -5,7 +5,7 @@ mod cache;
 pub mod contract;
 mod jobs;
 mod links;
-pub(crate) mod passages;
+pub(crate) mod marks;
 pub(crate) mod shell;
 
 use crate::{Cancellation, Engine, TextAvailability, request::ItemSelector};

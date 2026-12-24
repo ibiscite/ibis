@@ -6,6 +6,7 @@
 //! they are only reported.
 
 use super::{HomeResult, LibraryView, Target, Work, document::report};
+use crate::chosen::Chosen;
 use crate::method::methods::{CheckIdentifiers, OpenAccess, SuggestNames};
 use crate::online::{CheckOnlineRequest, CheckScope, OpenAccessStatus, SuggestedChange, Suggestions};
 use crate::settings::{LibrarySetting, Settings};
@@ -137,7 +138,9 @@ impl Work {
             return Vec::new();
         }
         let mut tools = vec![Target::CheckLibrary];
-        if let Some(path) = overview.bibliography.as_ref().map(PathBuf::from) {
+        // A change is written to the real file, so a link to it stays a link.
+        let real = |path: &String| Chosen::file(Path::new(path)).ok().map(PathBuf::from);
+        if let Some(path) = overview.bibliography.as_ref().and_then(real) {
             tools.push(Target::TidyFile { path: path.clone() });
             tools.push(Target::RenameFiles { path: path.clone() });
             if self.engine.online_actions_enabled() {
@@ -230,9 +233,9 @@ impl Work {
         let mut result = report(message, findings, None);
         if let HomeResult::Report { report } = &mut result {
             report.note = (!notes.is_empty()).then(|| notes.join(" "));
-            if let Some(bib) = bib.filter(|_| !fixes.is_empty()) {
+            if let Some(bib) = bib.filter(|_| !fixes.is_empty()).and_then(|bib| Chosen::file(bib).ok()) {
                 report.fixes = Some(self.offer(Target::Correct {
-                    path: bib.to_owned(),
+                    path: bib.into(),
                     set: fixes,
                 }));
             }
