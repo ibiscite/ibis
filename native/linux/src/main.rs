@@ -4043,9 +4043,13 @@ impl Picker {
                         | Input::ClearHistory
                         | Input::UndoReset(_)
                         | Input::PauseAi(_)
+                        | Input::Edit(PickerIntent::Type { .. })
                 )
             });
-            picker.search.set_text("");
+            // What was typed since the choice is a search in the new library.
+            if !picker.search_queued() {
+                picker.search.set_text("");
+            }
             picker.settings_saved(&saved);
         }
         let _ = picker.search.activate_action("app.library-changed", Some(&completing.to_variant()));

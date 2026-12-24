@@ -15,13 +15,14 @@ from time import monotonic, sleep
 
 ROOT = Path(__file__).resolve().parents[1]
 LIBRARY = ("library-switch", "library-add", "library-edit", "library-typed", "library-import", "reader-text", "library-collection", "library-trash",
-           "library-found", "library-many", "library-large", "matches", "library-left", "library-undo", "picker-drop")
+           "library-found", "library-many", "library-large", "matches", "library-left", "library-undo", "picker-typed",
+           "picker-drop")
 STEPS = ("welcome", "shortcut", "search", "cite", "undo", "home", *LIBRARY, "settings", "quit")
 # The rows of the testers' table that steps are about. A step proves only part of its row, unless the row is in WHOLE.
 ROWS = {"welcome": "G1", "shortcut": "B1", "search": "B1", "cite": "B1", "undo": "B8", "library-switch": "G1", "library-add": "E1",
         "library-edit": "E1", "library-typed": "E1", "library-found": "E1", "library-import": "E2", "library-collection": "E4",
         "library-trash": "E5", "library-many": "E5", "library-large": "E1", "matches": "B1", "library-left": "E6",
-        "library-undo": "E6", "picker-drop": "E6", "settings": "G2"}
+        "library-undo": "E6", "picker-typed": "B1", "picker-drop": "E6", "settings": "G2"}
 WHOLE = {"E2", "E4", "E5"}
 
 # The words every app reads, so wording changes cannot strand a check.
@@ -397,6 +398,18 @@ def library(app, step):
         left_library(app, look, switch_to)
     with step("library-undo", alone=True) as look:
         refused_undo(app, look, switch_to)
+    with step("picker-typed", alone=True) as look:
+        # What is typed before the chosen library has opened is a search in that library.
+        shelf = app.folder / "Invented slow shelf.bib"
+        shelf.write_text("@book{slow, title = {Invented pebble ledger}, year = {2025}}\n", encoding="utf-8")
+        app.picker()
+        app.command(say("picker-choose-library-menu"))
+        app.take(say("choice-library-file"))
+        with app.engine_held():
+            app.choose_library(shelf)
+            app.typed("pebble")
+        look(app.picture)
+        until(lambda: app.listed("Invented pebble ledger"), "what was typed while the library opened")
     if hasattr(app, "drop"):
         with step("picker-drop", alone=True) as look:
             dropped(app, look, switch_to)
