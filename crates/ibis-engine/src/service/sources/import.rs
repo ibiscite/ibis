@@ -453,6 +453,15 @@ impl LocalLibrary {
             )
             .map_err(unavailable)?;
         }
+        // The Reader can mark a PDF before Ibis has a reference for its entry.
+        if !fresh.is_empty() {
+            tx.execute(
+                "UPDATE highlights SET library=?1, item=source_links.item FROM source_links
+                 WHERE source=library AND external=highlights.item",
+                [self.id.as_str()],
+            )
+            .map_err(unavailable)?;
+        }
         let refs: HashMap<_, _> = linked
             .into_iter()
             .map(|(i, external)| (objects[i].id().clone(), external))
