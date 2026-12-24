@@ -883,7 +883,7 @@ mod picker {
     }
 
     impl Picker<'_> {
-        fn call(&mut self, method: ShellMethod, params: Value) -> Value {
+        pub fn call(&mut self, method: ShellMethod, params: Value) -> Value {
             match self.inner.answer(
                 method,
                 &params,
@@ -1237,6 +1237,44 @@ fn the_library_window_never_waits_for_a_read() {
         assert_eq!(lamp, ["Invented lamp"]);
         choose(LibrarySetting::Zotero(ZoteroLibrary::User.into()));
         assert_eq!(window.window(false).3, titles);
+    });
+}
+
+/// The save makes the read that is going on out of date, so Ibis reads again.
+#[test]
+fn a_reference_added_in_zotero_is_shown_also_when_something_is_saved_meanwhile() {
+    let mut shared = picker::Shared::new();
+    shared.connect(|picker| assert!(picker.open(false).0));
+    shared.restart();
+    *shared.server.added.lock().unwrap() = Some(harbour());
+    shared.server.pause.store(true, Ordering::SeqCst);
+    shared.connect(|window| {
+        window.call(ibis_engine::ShellMethod::ChangesSubscribe, json!({}));
+        window.window(false);
+        let start = Instant::now();
+        while !shared.server.paused.load(Ordering::SeqCst) {
+            assert!(start.elapsed() < Duration::from_secs(10) && window.window(true).0);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let browse = json!({"language": "en-US", "query": {"query": "atlas", "trash": false, "offset": 0}});
+        let row = window.call(ibis_engine::ShellMethod::HomeBrowse, browse)["rows"][0].clone();
+        let change = json!({"action": "trash", "items": [{"item": row["item"], "revision": row["revision"]}]});
+        let work = json!({"action": "library-change", "change": change});
+        window.call(
+            ibis_engine::ShellMethod::HomeStart,
+            json!({"language": "en-US", "work": work}),
+        );
+        let start = Instant::now();
+        while window.window(true).3.contains(&"Invented atlas".to_owned()) {
+            assert!(start.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // The look after the save takes it up.
+        assert!(window.window(true).0);
+        shared.server.pause.store(false, Ordering::SeqCst);
+        let (changed, problem, titles) = window.settled_window();
+        assert!(changed && problem.is_none());
+        assert_eq!(titles, ["Invented harbour charts"]);
     });
 }
 
