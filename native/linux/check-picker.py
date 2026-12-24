@@ -1173,6 +1173,10 @@ def first_run(binary, look):
                     app.wait(timeout=5)
 
 
+# The editor opens with its caret inside this.
+SENTENCE = ("An invented claim ", ".")
+
+
 def editor():
     import gi
     gi.require_version("Gtk", "4.0")
@@ -1181,13 +1185,15 @@ def editor():
     app = Gtk.Application()
     def open_window(app):
         window = Gtk.ApplicationWindow(application=app, title="Invented editor", default_width=520)
-        entry = Gtk.Entry(placeholder_text="Invented writing field")
+        before, after = SENTENCE
+        entry = Gtk.Entry(text=before + after)
         # GTK 4.14 (Ubuntu 24.04) leaves an entry's text out of AT-SPI, so the editor reports it.
         written = Path(os.environ["IBIS_CHECK_EDITOR_TEXT"])
         entry.connect("changed", lambda entry: written.write_text(entry.get_text()))
         window.set_child(entry)
         window.present()
-        entry.grab_focus()
+        entry.grab_focus_without_selecting()
+        entry.set_position(len(before))
     app.connect("activate", open_window)
     return app.run([])
 
@@ -1206,6 +1212,7 @@ def x11_paste(binary):
         editor_text = lambda: written.read_text() if written.exists() else ""
         library = ROOT / "fixtures/formatted/citation-review.bib"
         expected = "(Taylor, 2026)"
+        cited = expected.join(SENTENCE)
         # Open Settings against a disposable engine profile to opt in.
         with (
             subprocess.Popen([sys.executable, __file__, "--editor"], env=environment) as writer,
@@ -1265,10 +1272,14 @@ def x11_paste(binary):
                          "missing paste after correcting the query")
                     look()
                 with ATTEMPT.step("cite") as look:
-                    key("Return")
-                    wait(lambda: named(desktop, "Invented editor", pyatspi.ROLE_FRAME), "the editor disappeared")
-                    wait(lambda: editor_text() == expected,
-                         "XTest did not paste into the previous window")
+                    # Held long enough to repeat, which must not cite again.
+                    output("xdotool", "keydown", "Return")
+                    try:
+                        wait(editor_text, "XTest did not paste into the previous window")
+                        time.sleep(1.5)
+                    finally:
+                        output("xdotool", "keyup", "Return")
+                    assert editor_text() == cited, f"One held Return left {editor_text()!r}"
                     assert clipboard() == expected.encode()
                     assert not frame.getState().contains(pyatspi.STATE_SHOWING)
                     look()
@@ -1286,7 +1297,7 @@ def x11_paste(binary):
                      "automatic paste was missing before Alt+Enter")
                 key("alt+Return")
                 wait(lambda: clipboard() == expected.encode(), "Alt+Enter did not copy the citation")
-                assert editor_text() == expected, "Alt+Enter also pasted into the editor"
+                assert editor_text() == cited, "Alt+Enter also pasted into the editor"
                 print("Alt+Enter copied while the writing field stayed as it was.")
                 # A copy puts the picker away, as on the Mac.
                 wait(lambda: not frame.getState().contains(pyatspi.STATE_SHOWING), "Alt+Enter's copy left the picker open")
@@ -1322,7 +1333,7 @@ def x11_paste(binary):
                      "the engine did not replace Paste with Copy References")
                 key("Return")
                 wait(lambda: clipboard().startswith(b"@book{Example2026,"), "Return did not copy the BibTeX export")
-                assert editor_text() == expected, "the share preset pasted into the editor"
+                assert editor_text() == cited, "the share preset pasted into the editor"
                 print("Share references followed citation formats. Return copied BibTeX with automatic paste enabled.")
             finally:
                 if daemon := daemon_pid(environment["XDG_RUNTIME_DIR"]):
@@ -1443,7 +1454,7 @@ def wayland_check(binary, desktop_name, shortcut, paste):
                          and named(frame, "Paste into the previous app", pyatspi.ROLE_PUSH_BUTTON),
                          "Ibis did not offer to paste into the captured Wayland window", seconds=30)
                     driver.key("Return")
-                    wait(lambda: written.exists() and written.read_bytes() == expected,
+                    wait(lambda: written.exists() and written.read_text() == expected.decode().join(SENTENCE),
                          "Return did not paste into the invented editor")
                     print("Return pasted the citation into the previous Wayland window.")
             finally:
