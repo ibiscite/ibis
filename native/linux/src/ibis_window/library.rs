@@ -483,7 +483,6 @@ impl Home {
             && query.selected.as_ref() == Some(&row.item)
         {
             let back = button(&words.back, false);
-            back.set_halign(gtk::Align::Start);
             self.on_click(&back, |home| {
                 home.library.detail.set(false);
                 home.render();
@@ -493,7 +492,34 @@ impl Home {
                     list.grab_focus();
                 }
             });
-            self.page.append(&back);
+            // What a person does with a reference stays in sight above a long abstract.
+            let tools = adw::WrapBox::builder()
+                .child_spacing(design::GAP_RELATED)
+                .line_spacing(design::GAP_RELATED)
+                .build();
+            tools.append(&back);
+            if !query.trash {
+                let edit = button(&words.edit, false);
+                let editing = row.item.clone();
+                self.on_click(&edit, move |home| home.edit_library(Some(editing.clone())));
+                tools.append(&edit);
+                let cite = button(&words.cite, false);
+                let item = row.item.clone();
+                self.on_click(&cite, move |home| {
+                    home.run(HomeWork::CopyCitation {
+                        items: vec![item.clone()],
+                        app: None,
+                    })
+                });
+                tools.append(&cite);
+                let open = button(&words.open, false);
+                let item = row.item.clone();
+                self.on_click(&open, move |home| {
+                    home.run(HomeWork::OpenReference { item: item.clone() })
+                });
+                tools.append(&open);
+            }
+            self.page.append(&tools);
             let details = adw::PreferencesGroup::new();
             for property in &row.details {
                 let line = adw::ActionRow::builder()
@@ -552,32 +578,6 @@ impl Home {
                 details.add(&line);
             }
             self.page.append(&details);
-            let tools = adw::WrapBox::builder()
-                .child_spacing(design::GAP_RELATED)
-                .line_spacing(design::GAP_RELATED)
-                .build();
-            if !query.trash {
-                let edit = button(&words.edit, false);
-                let editing = row.item.clone();
-                self.on_click(&edit, move |home| home.edit_library(Some(editing.clone())));
-                tools.append(&edit);
-                let cite = button(&words.cite, false);
-                let item = row.item.clone();
-                self.on_click(&cite, move |home| {
-                    home.run(HomeWork::CopyCitation {
-                        items: vec![item.clone()],
-                        app: None,
-                    })
-                });
-                tools.append(&cite);
-                let open = button(&words.open, false);
-                let item = row.item.clone();
-                self.on_click(&open, move |home| {
-                    home.run(HomeWork::OpenReference { item: item.clone() })
-                });
-                tools.append(&open);
-            }
-            self.page.append(&tools);
             return;
         }
 
