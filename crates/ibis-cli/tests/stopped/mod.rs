@@ -1,0 +1,386 @@
+//! A save that stops halfway loses nothing, and what Ibis says about it is true.
+//!
+//! Each test names one way to save. The helper runs it again and again and stops
+//! it one step later each time: at its first change to the disk, its second and
+//! so on. Once the process is killed there, as in a crash. Once the disk is
+//! full. Once the drive stops answering, as when a network folder goes away.
+//! Whatever the step, the save is wholly there or not there at all, Ibis says
+//! "saved" only if it is, and doing it again works.
+//!
+//! To cover another way to save, add a test with its own `Save`.
+use super::*;
+use std::fmt::Debug;
+
+/// One way to save, as a person or a script does it.
+struct Save<T> {
+    /// Everything before the save. It says what the save needs to know.
+    arrange: fn(&Home) -> String,
+    /// The save itself, started with the command it is given.
+    save: fn(&Home, &str, Command) -> Answer,
+    /// What is kept, read by a process that was not there.
+    look: fn(&Home) -> T,
+}
+
+#[derive(Debug, PartialEq)]
+enum Answer {
+    Saved,
+    /// Ibis said that it did not save, and why.
+    Refused(String),
+    /// Ibis was gone before it answered.
+    Gone,
+}
+
+/// What stops the save, and the calls it comes at. A program also writes to its
+/// own threads and to the screen, so only a crash comes at a plain `write`. A
+/// full disk then shows when the file is flushed.
+const STOPS: [(&str, &str); 3] = [
+    (
+        "signal=KILL",
+        "write,pwrite64,/^(rename|link|unlink|mkdir),fsync,fdatasync,ftruncate",
+    ),
+    ("error=ENOSPC", CHANGES),
+    ("error=EIO", CHANGES),
+];
+const CHANGES: &str = "pwrite64,/^(rename|link|unlink|mkdir),fsync,fdatasync,ftruncate";
+
+/// `ibis` that does the work itself. Otherwise it would ask a daemon to, which
+/// lives on after it.
+fn alone(home: &Home) -> Command {
+    apart(home, Path::new(IBIS))
+}
+
+fn apart(home: &Home, program: &Path) -> Command {
+    let mut command = home.program(program);
+    command.env_remove("XDG_RUNTIME_DIR");
+    command
+}
+
+/// `ibis` run so that `stop` happens at change number `step` of any of its threads.
+fn stopping(home: &Home, (stop, calls): (&str, &str), step: usize) -> Command {
+    let mut command = apart(home, Path::new("strace"));
+    command
+        .args(["-f", "-qq", "-o"])
+        .arg(home.0.path().join("strace.log"))
+        .arg(format!("-etrace=write,{CHANGES}"))
+        .arg(format!("-einject={calls}:{stop}:when={step}"))
+        .arg(IBIS);
+    command
+}
+
+impl<T: Debug + PartialEq + Send + Sync> Save<T> {
+    fn holds(&self) {
+        if !ibis_engine::test_support::has_program("strace") {
+            return;
+        }
+        let home = Home::new();
+        let given = (self.arrange)(&home);
+        let before = (self.look)(&home);
+        assert_eq!((self.save)(&home, &given, alone(&home)), Answer::Saved);
+        let after = (self.look)(&home);
+        assert_ne!(before, after, "the save changes nothing");
+        for stop in STOPS {
+            let next = std::sync::atomic::AtomicUsize::new(1);
+            let last = std::sync::atomic::AtomicUsize::new(usize::MAX);
+            let relaxed = std::sync::atomic::Ordering::Relaxed;
+            std::thread::scope(|scope| {
+                for _ in 0..4 {
+                    scope.spawn(|| {
+                        loop {
+                            let step = next.fetch_add(1, relaxed);
+                            if step > last.load(relaxed) {
+                                break;
+                            }
+                            if !self.stopped_at(stop, step, &before, &after) {
+                                last.fetch_min(step, relaxed);
+                            }
+                        }
+                    });
+                }
+            });
+            assert!(last.load(relaxed) > 3, "{stop:?} came too seldom to test the save");
+        }
+    }
+
+    /// Whether the save got as far as `step`.
+    fn stopped_at(&self, stop: (&str, &str), step: usize, before: &T, after: &T) -> bool {
+        let home = Home::new();
+        let given = (self.arrange)(&home);
+        let answer = (self.save)(&home, &given, stopping(&home, stop, step));
+        let log = std::fs::read_to_string(home.0.path().join("strace.log")).unwrap();
+        let hit = log
+            .lines()
+            .find(|line| line.contains("(INJECTED)") || line.contains("killed by SIGKILL"));
+        let Some(hit) = hit else {
+            assert_eq!(answer, Answer::Saved);
+            return false;
+        };
+        let place = format!("{stop:?} at change {step}, `{hit}`: {answer:?}\n{log}");
+        let kept = (self.look)(&home);
+        assert!(
+            kept == *before || kept == *after,
+            "half a save is left\n{kept:?}\n{place}"
+        );
+        match answer {
+            Answer::Saved => assert_eq!(kept, *after, "Ibis said it saved\n{place}"),
+            Answer::Refused(_) => assert_eq!(kept, *before, "Ibis said it did not save\n{place}"),
+            Answer::Gone => {}
+        }
+        if kept == *before {
+            let again = (self.save)(&home, &given, alone(&home));
+            assert_eq!(again, Answer::Saved, "saving again\n{place}");
+            assert_eq!((self.look)(&home), *after, "saving again\n{place}");
+        }
+        true
+    }
+}
+
+fn run(mut command: Command) -> Answer {
+    let output = command.output().unwrap();
+    match output.status.code() {
+        Some(0) => Answer::Saved,
+        Some(_) => {
+            let said = [output.stdout, output.stderr].concat();
+            Answer::Refused(String::from_utf8_lossy(&said).into_owned())
+        }
+        None => Answer::Gone,
+    }
+}
+
+const BIB: &str = include_str!("../../../../fixtures/matrix/bibtex.bib");
+
+fn bib(home: &Home) -> PathBuf {
+    home.0.path().join("refs.bib")
+}
+
+fn sort(home: &Home, mut command: Command) -> Command {
+    command.args(["bib", "fix", "--sort", "--yes"]).arg(bib(home));
+    command
+}
+
+#[test]
+fn a_change_to_a_bib_file() {
+    Save {
+        arrange: |home| {
+            std::fs::write(bib(home), BIB).unwrap();
+            String::new()
+        },
+        save: |home, _, command| run(sort(home, command)),
+        look: |home| std::fs::read_to_string(bib(home)).unwrap(),
+    }
+    .holds();
+}
+
+#[test]
+fn an_undo_in_a_bib_file() {
+    Save {
+        arrange: |home| {
+            std::fs::write(bib(home), BIB).unwrap();
+            let done = sort(home, alone(home)).output().unwrap();
+            let said = String::from_utf8(done.stdout).unwrap();
+            said.split_whitespace().last().unwrap().to_owned()
+        },
+        save: |home, token, mut command| {
+            command.args(["bib", "undo"]).arg(bib(home)).arg(token);
+            run(command)
+        },
+        look: |home| std::fs::read_to_string(bib(home)).unwrap(),
+    }
+    .holds();
+}
+
+/// A change in the Library window, by an engine of its own. When Ibis shows what it
+/// read first, everything it ticked is saved.
+fn change(home: &Home, mut command: Command, change: &Value) -> Answer {
+    command.env("XDG_RUNTIME_DIR", home.0.path());
+    let mut window = PrivateEngine::spawn(command.arg("__picker_stdio"));
+    let answer = (|| {
+        let mut ask = |id: u8, method: &str, params: Value| {
+            let ask = json!({"jsonrpc":"2.0","id":id,"method":method,"params":params});
+            write_frame(&mut window.input, &ask).ok()
+        };
+        let start = |change: &Value| json!({"language":"en-US","work":{"action":"library-change","change":change}});
+        ask(1, "changes/subscribe", json!({}))?;
+        ask(2, "home/start", start(change))?;
+        let mut reviewed = false;
+        loop {
+            let frame = read_response_frame(&mut window.output).ok()??;
+            if frame["error"].is_object() {
+                return Some(Answer::Refused(frame.to_string()));
+            }
+            let job = [&frame["result"], &frame["params"]["event"]["job"]];
+            let Some(done) = job.into_iter().find(|job| job["running"] == false) else {
+                continue;
+            };
+            let result = &done["result"];
+            if result["outcome"] == "library-changed" {
+                return Some(Answer::Saved);
+            }
+            // A second look means that the save was refused.
+            let rows = result["review"]["rows"]
+                .as_array()
+                .filter(|_| !std::mem::replace(&mut reviewed, true));
+            let Some(rows) = rows else {
+                return Some(Answer::Refused(done.to_string()));
+            };
+            let ticked = (0..rows.len()).filter(|&row| rows[row]["state"] == "selected");
+            let picks = ticked.map(|index| json!({"index":index})).collect::<Vec<_>>();
+            let revision = &result["review"]["revision"];
+            ask(
+                3,
+                "home/start",
+                start(&json!({"action":"save-intake","revision":revision,"picks":picks})),
+            )?;
+        }
+    })();
+    // Only an engine that has ended has a whole log of its changes.
+    let PrivateEngine { mut child, input, .. } = window;
+    drop(input);
+    child.wait().unwrap();
+    answer.unwrap_or(Answer::Gone)
+}
+
+/// The Library's titles, then the Trash's.
+fn library(home: &Home) -> [Vec<Value>; 2] {
+    let mut window = PrivateEngine::start(home);
+    [false, true].map(|trash| {
+        let query = json!({"query":"","trash":trash,"offset":0});
+        let view = window.call("home/browse", json!({"language":"en-US","query":query}));
+        let rows = view["rows"].as_array().unwrap().iter();
+        rows.map(|row| row["title"].clone()).collect()
+    })
+}
+
+fn draft(title: &str) -> Value {
+    json!({"action":"save","draft":{"original":null,"item_type":"book",
+        "people":[{"origin":null,"role":"author","name":{"kind":"person","family":"Vale","given":"Ada"}}],
+        "values":[{"id":"title","value":title},{"id":"issued","value":"2026"}]}})
+}
+
+/// The first reference in or out of the Trash, as a change names it.
+fn first(home: &Home, trash: bool) -> Value {
+    let query = json!({"query":"","trash":trash,"offset":0});
+    let view = PrivateEngine::start(home).call("home/browse", json!({"language":"en-US","query":query}));
+    let row = &view["rows"][0];
+    json!([{"item":row["item"],"revision":row["revision"]}])
+}
+
+fn save(home: &Home, titles: &[&str]) {
+    for title in titles {
+        assert_eq!(change(home, alone(home), &draft(title)), Answer::Saved);
+    }
+}
+
+fn make(home: &Home, given: &str, command: Command) -> Answer {
+    change(home, command, &serde_json::from_str(given).unwrap())
+}
+
+#[test]
+fn a_new_reference_in_the_library() {
+    Save {
+        arrange: |home| {
+            save(home, &["Invented Anchor"]);
+            draft("Invented Beacon").to_string()
+        },
+        save: make,
+        look: library,
+    }
+    .holds();
+}
+
+#[test]
+fn a_reference_deleted_for_good() {
+    Save {
+        arrange: |home| {
+            save(home, &["Invented Anchor", "Invented Beacon"]);
+            let trash = json!({"action":"trash","items":first(home, false)});
+            assert_eq!(change(home, alone(home), &trash), Answer::Saved);
+            json!({"action":"delete-permanently","items":first(home, true),"confirmed":true}).to_string()
+        },
+        save: make,
+        look: library,
+    }
+    .holds();
+}
+
+#[test]
+fn an_undo_in_the_library() {
+    Save {
+        arrange: |home| {
+            save(home, &["Invented Anchor", "Invented Beacon"]);
+            let trash = json!({"action":"trash","items":first(home, false)});
+            assert_eq!(change(home, alone(home), &trash), Answer::Saved);
+            json!({"action":"undo"}).to_string()
+        },
+        save: make,
+        look: library,
+    }
+    .holds();
+}
+
+#[test]
+fn a_file_imported_into_the_library() {
+    Save {
+        arrange: |home| {
+            std::fs::write(bib(home), BIB).unwrap();
+            json!({"action":"read-intake","paths":[bib(home)],"text":""}).to_string()
+        },
+        save: make,
+        look: library,
+    }
+    .holds();
+}
+
+fn set_appearance(home: &Home, value: &str) {
+    let mut set = alone(home);
+    set.args(["settings", "set", "appearance", value]);
+    assert_eq!(run(set), Answer::Saved);
+}
+
+const BACKUP: Save<String> = Save {
+    arrange: |home| {
+        set_appearance(home, "dark");
+        let backup = home.0.path().join("backup.json");
+        let mut export = alone(home);
+        export.args(["settings", "export"]).arg(&backup);
+        assert_eq!(run(export), Answer::Saved);
+        set_appearance(home, "light");
+        backup.to_str().unwrap().to_owned()
+    },
+    save: |_, backup, mut command| {
+        command.args(["settings", "import", backup]);
+        run(command)
+    },
+    look: |home| {
+        let kept = alone(home).args(["settings", "get", "appearance"]).output();
+        String::from_utf8(kept.unwrap().stdout).unwrap()
+    },
+};
+
+#[test]
+fn a_backup_put_back() {
+    BACKUP.holds();
+}
+
+/// The command asks the daemon, and the daemon stops before it answers.
+#[test]
+fn a_backup_put_back_by_a_daemon_that_stops() {
+    if !ibis_engine::test_support::has_program("strace") {
+        return;
+    }
+    let by_daemon = Save {
+        save: |home, backup, mut command| {
+            command.env("XDG_RUNTIME_DIR", home.0.path());
+            (BACKUP.save)(home, backup, command)
+        },
+        ..BACKUP
+    };
+    let [before, after] = ["light", "dark"].map(|value| {
+        let home = Home::new();
+        set_appearance(&home, value);
+        (BACKUP.look)(&home)
+    });
+    // It flushes the kept copy, its folder, the settings and their folder.
+    for step in 1..=4 {
+        assert!(by_daemon.stopped_at(("signal=KILL", "fsync"), step, &before, &after));
+    }
+}

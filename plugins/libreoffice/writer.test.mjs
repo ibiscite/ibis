@@ -49,10 +49,18 @@ for (const [style, notes] of [["apa", false], ["chicago-notes-bibliography", tru
     await writeFile(bib, library);
     // Empty lines between paragraphs are not counted by --at.
     await writeFile(draft, "Lanterns on blue shelves.\n\nClouds over paper hills.\n\nOne more lantern.\n\n");
-    execFileSync(office.soffice, [
+    const save = (source, format) => execFileSync(office.soffice, [
       `-env:UserInstallation=${pathToFileURL(join(folder, "profile")).href}`,
-      "--headless", "--convert-to", "odt:writer8", "--outdir", folder, draft,
+      "--headless", "--convert-to", format, "--outdir", folder, source,
     ], { windowsHide: true });
+    save(draft, "odt:writer8");
+    // Changes the document as a person would between two commands.
+    const flat = join(folder, "invented draft.fodt");
+    const byHand = async (change) => {
+      save(document, "fodt");
+      await writeFile(flat, change(await readFile(flat, "utf8")));
+      save(flat, "odt:writer8");
+    };
 
     const env = { ...process.env, IBIS: ibis, IBIS_CONFIG_DIR: config };
     const args = (command, ...options) => [runner, command, "--document", document, ...options, "--", "--file", bib];
@@ -125,6 +133,22 @@ for (const [style, notes] of [["apa", false], ["chicago-notes-bibliography", tru
       const [vale, fen] = writer("read").fields;
       assert.equal(vale.text, first.text);
       assert.match(fen.text, /^\(Fen/);
+
+      // Neighbours stay apart both ways, and prose in a note keeps its citation.
+      writer("refresh", "--style", "chicago-notes-bibliography");
+      await byHand((xml) => {
+        assert.match(xml.replace(/<(?!text:note )[^>]*>/g, ""), /shelves\.<text:note /);
+        let count = 0;
+        return xml.replaceAll(/<text:reference-mark-start [^>]*>/g, (mark) => ++count === 3 ? `See ${mark}` : mark);
+      });
+      writer("refresh", "--style", "apa");
+      const mixed = writer("read").fields;
+      assert.deepEqual(mixed.map((field) => field.note), [0, 0, 1, 0, 0]);
+      save(document, "fodt");
+      const plain = (await readFile(flat, "utf8")).replace(/<[^>]*>/g, "");
+      assert.ok(plain.includes(`shelves. ${vale.text} ${fen.text}`));
+      assert.ok(plain.includes(`See ${mixed[2].text}`));
+      assert.deepEqual(writer("refresh"), clean);
     }
   });
 }

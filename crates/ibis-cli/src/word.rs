@@ -1064,16 +1064,8 @@ fn pane_call(libraries: &Libraries<'_>, call: &Value) -> Result<Value, Refusal> 
             json!(fields.iter().map(ibis_engine::Field::review).collect::<Vec<_>>())
         }
         Some("placement") => {
-            #[derive(serde::Deserialize)]
-            #[serde(deny_unknown_fields)]
-            struct Placement {
-                at: ibis_engine::WordPlacement,
-                insert: ibis_engine::WordInsertion,
-            }
-            let request: Placement =
-                serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;
-            serde_json::to_value(ibis_engine::plan_word_placement(&request.at, request.insert))
-                .map_err(|_| refuse(BAD, "reply"))?
+            let request = serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;
+            serde_json::to_value(ibis_engine::plan_placement(request)).map_err(|_| refuse(BAD, "reply"))?
         }
         // What the pane reads: never a method that writes files or settings.
         Some(name) if ibis_engine::Method::parse(name).is_ok_and(ibis_engine::Method::word_pane) => {
