@@ -775,7 +775,6 @@ final class HomeStore: ObservableObject {
         reviewing = nil
         switch receipt.undo {
         case let .manuscript(change):
-            self.receipt = nil
             run(.undoRename(path: change.path, token: change.token), in: .thisDocument)
         case let .bibliography(change, document):
             let destination = section
@@ -784,13 +783,14 @@ final class HomeStore: ObservableObject {
                 var recheck: String?
                 do {
                     switch try await engine.requestBibRun(change) {
+                    // Refused or unanswered, Undo stays for another try.
                     case .undone:
+                        self.receipt = nil
                         recheck = document
                         if document == nil, let file = libraryFile { useLibrary(file) }
                     case let .refused(message): messages[destination] = message
                     default: break
                     }
-                    self.receipt = nil
                 } catch { messages[destination] = problem(error) }
                 endBib(in: destination, recheck: recheck)
             }
@@ -1027,6 +1027,7 @@ final class HomeStore: ObservableObject {
                 return
             default: break
             }
+            if case .undoRename = work { receipt = nil }
             if let append = report.projectAppend { didAppendProject?(append) }
             if let undo = report.undo {
                 receipt = ChangeReceipt(text: undo.text, undo: .manuscript(undo))

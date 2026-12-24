@@ -691,7 +691,11 @@ def journey_main(args):
                 wait_for(lambda: not native.picker_onscreen(), "bundled toggle can hide the picker")
             app.require_single_instance()
         assert terminal_unchanged(), "Bundled toggle sent keystrokes to the terminal"
-        assert native.clipboard() == JOURNEY_CITATION, "Bundled toggle changed the copied citation"
+        clipboard = native.clipboard()
+        report["clipboard_after_toggle"] = ("citation" if clipboard == JOURNEY_CITATION else
+                                            "sentinel" if clipboard == CLIPBOARD_SENTINEL else
+                                            "empty" if not clipboard else "other")
+        assert clipboard == JOURNEY_CITATION, "Bundled toggle changed the copied citation"
         passed("bundled toggle opens, hides and reopens the picker in the same native app process")
         attempt.next()
         library_steps(LibraryPage(native, folder), attempt.step)

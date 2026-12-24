@@ -137,10 +137,16 @@ func post(_ code: CGKeyCode, _ flags: CGEventFlags, unicode: [UniChar] = [], to 
 /// Ibis under test, or the TextEdit and Terminal windows this try opened.
 func requireOurs() {
     guard let ibis = ProcessInfo.processInfo.environment["IBIS_TRY_PID"].flatMap(Int32.init) else { return }
-    let front = NSWorkspace.shared.frontmostApplication
-    let focus = attribute(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute).map { pid(of: $0 as! AXUIElement) }
-    guard front?.processIdentifier == ibis || focus == ibis
-        || ["com.apple.TextEdit", "com.apple.Terminal"].contains(front?.bundleIdentifier) else { fail("another-app-in-front") }
+    // The system names the focus only to a process that has spoken to the window server.
+    _ = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID)
+    for _ in 0..<25 {
+        let front = NSWorkspace.shared.frontmostApplication
+        let focus = attribute(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute).map { pid(of: $0 as! AXUIElement) }
+        if front?.processIdentifier == ibis || focus == ibis
+            || ["com.apple.TextEdit", "com.apple.Terminal"].contains(front?.bundleIdentifier) { return }
+        usleep(20_000)
+    }
+    fail("another-app-in-front")
 }
 
 let arguments = Array(CommandLine.arguments.dropFirst())
