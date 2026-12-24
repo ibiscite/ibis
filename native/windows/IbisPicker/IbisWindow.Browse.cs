@@ -261,7 +261,10 @@ public sealed partial class IbisWindow
         if (view.CanAdd)
         {
             add.Items.Add(MenuItem(w.Add, () => EditLibraryAsync(null)));
-            add.Items.Add(MenuItem(w.ImportFiles, () => ImportLibraryAsync(w)));
+            add.Items.Add(MenuItem(model!.Words.StartReferences, StartReferencesAsync));
+            add.Items.Add(MenuItem(model!.Words.PasteToAdd, () => { AddReference(); return Task.CompletedTask; }));
+            add.Items.Add(MenuItem(w.ImportFiles, () => ImportLibraryAsync(w, false)));
+            add.Items.Add(MenuItem(model!.Words.ChooseFolder, () => ImportLibraryAsync(w, true)));
         }
         add.Items.Add(MenuItem(w.NewCollection, () => NameLibraryAsync(w, false)));
     }
@@ -413,6 +416,8 @@ public sealed partial class IbisWindow
             detail.Children.Add(actions);
             if (!libraryQuery.Trash)
             {
+                foreach (var action in row.PdfActions)
+                    AddLibraryButton(detail, action.Label, () => PdfActionAsync(action));
                 var edit = AddLibraryButton(actions, words.Edit, () => EditLibraryAsync(row.Item));
                 AutomationProperties.SetAutomationId(edit, "LibraryEdit");
                 edit.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
@@ -452,19 +457,40 @@ public sealed partial class IbisWindow
                 : new HomeLibraryChangeCreateCollection(name.Text));
     }
 
-    private async Task ImportLibraryAsync(HomeLibraryWords words)
+    private Task StartReferencesAsync() => RunAsync(async client =>
     {
-        if (model is not { } loaded || busy)
-            return;
+        if (model is not { } loaded) return;
         try
         {
-            if (LibraryFilePicker.PickMany(this, loaded.LibraryImportExtensions, words.ImportFiles) is { Length: > 0 } paths)
-                await ChangeLibraryAsync(new HomeLibraryChangeImportFiles(paths));
+            var bib = loaded.Exports.Single(option => option.Format == HomeExportFormat.Bibtex);
+            var path = LibraryFilePicker.SaveNew(this, bib.File.Extension, loaded.Words.StartReferences, bib.File.Basename, bib.Label);
+            if (path is null || await JobAsync(client, new HomeWorkStartReferences(path)) is not HomeResultLibrary library)
+                return;
+            await client.SettingsChangeAsync(new SettingsChangeRequestChooseFile(library.Path), closing.Token);
+            await ReadOverviewAsync(client);
+        }
+        catch (COMException) { ShowProblem(SettingsDeclaration.Text("requestFailed")); }
+    });
+
+    private string[] PickIntakeFiles(HomeLibraryWords words, bool folder)
+    {
+        try
+        {
+            if (folder)
+                return LibraryFilePicker.PickFolder(this, model!.Words.ChooseFolder) is { } path ? [path] : [];
+            return LibraryFilePicker.PickMany(this, model!.LibraryImportExtensions, words.ImportFiles);
         }
         catch (COMException)
         {
             ShowProblem(SettingsDeclaration.Text("requestFailed"));
+            return [];
         }
+    }
+
+    private async Task ImportLibraryAsync(HomeLibraryWords words, bool folder)
+    {
+        if (!busy && PickIntakeFiles(words, folder) is { Length: > 0 } paths)
+            await RunAsync(client => IntakeReviewAsync(client, paths, ""));
     }
 
     private Task ChangeLibraryAsync(HomeLibraryChange change) => RunAsync(client => ApplyLibraryChangeAsync(client, change));

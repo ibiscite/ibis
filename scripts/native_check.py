@@ -5,13 +5,28 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
 from time import monotonic, sleep
 
 ROOT = Path(__file__).resolve().parents[1]
-STEPS = ("welcome", "shortcut", "search", "cite", "undo", "home", "settings", "quit")
+LIBRARY = ("library-add", "library-edit", "library-import", "library-collection", "library-trash", "library-found")
+STEPS = ("welcome", "shortcut", "search", "cite", "undo", "home", *LIBRARY, "settings", "quit")
+
+# The words every app reads, so wording changes cannot strand a check.
+_FTL = (ROOT / "locales/en-US.ftl").read_text(encoding="utf-8")
+# Terms such as `-commands-name` are spelled out where messages use them.
+_TERMS = dict(re.findall(r"^(-[a-z][a-z0-9-]*) = (.+)$", _FTL, re.M))
+_CATALOGUE = {
+    key: re.sub(r"\{ (-[a-z0-9-]+) \}", lambda match: _TERMS[match[1]], value)
+    for key, value in re.findall(r"^([a-z][a-z0-9-]*) = (.+)$", _FTL, re.M)
+}
+
+
+def say(message, **args):
+    return re.sub(r"\{ \$(\w+) \}", lambda match: args[match[1]], _CATALOGUE[message])
 
 
 class Unavailable(Exception):
@@ -85,6 +100,78 @@ def passed(report):
     return (report.get("result") == "pass" and
             [(s.get("id"), s.get("result")) for s in report.get("steps", [])] ==
             [(name, "pass") for name in STEPS])
+
+
+def library(app, step):
+    """What a tester does in the Library, the same on every system.
+
+    `app` is that system's hands. Each verb waits, uses the real control and fails if it cannot:
+    menu(button, *entries), filter(shown, *entries) and act(*entries), a command on the chosen reference;
+    press(button), typing(field), type(text), fill(field, text, nth) and save(button), or Return, until the form closes;
+    pick(file), reviewed(title), row(title, *details), gone(title), choose(title), edit(title), back() to the list,
+    undo(), said(message) and found(words, title) in the picker.
+    """
+    title, edited, collection = "Invented lamp survey", "Invented lantern census", "Invented shelf"
+    imported = ("Invented tide tables", "Invented orchard ledger")
+    add, collections = say("verify-add"), say("home-local-collections")
+    titles, family, given = say("home-local-title"), say("record-family"), say("record-given")
+
+    def changed(action):
+        app.said(f"{say(action)} · {say('home-local-changed', count='1')}")
+
+    with step("library-add"):
+        app.menu(add, say("home-add-reference"))
+        app.typing(titles)  # Nothing is clicked first: the keyboard must already be there.
+        app.type(title)
+        app.press(say("record-add-person"))
+        app.fill(family, "Vale")
+        app.fill(given, "Avery")
+        app.fill(say("record-date"), "2031")
+        app.save(say("picker-online-confirm-save"))
+        app.row(title, "Vale", "2031")
+    with step("library-edit"):
+        app.edit(title)
+        app.typing(titles)
+        app.fill(titles, edited)
+        app.press(say("record-add-person"))
+        app.fill(family, "Hart", 1)
+        app.fill(given, "Mina", 1)
+        app.save(say("record-save"))
+        app.back()
+        app.row(edited, "Vale", "Hart", "2031")
+        app.gone(title)
+    with step("library-import"):
+        file = app.folder / "Invented import.bib"
+        file.write_text("".join(f"@book{{invented{n}, title = {{{name}}}, author = {{Okoro, Sam}}, year = {{2030}}}}\n"
+                                for n, name in enumerate(imported)), encoding="utf-8")
+        app.menu(add, say("home-local-import"))
+        app.pick(file)
+        for name in imported:
+            app.reviewed(name)
+        app.save(say("home-local-save"))
+        for name in imported:
+            app.row(name, "Okoro", "2030")
+    with step("library-collection"):
+        app.menu(add, say("home-local-new-collection"))
+        app.fill(say("home-local-name"), collection)
+        app.save()
+        changed("home-local-new-collection")
+        app.choose(edited)
+        app.act(say("home-local-add-to-collection"), collection)
+        changed("home-local-add-to-collection")
+        app.filter(say("home-local-filter"), collections, collection)
+        app.gone(imported[0])
+        app.row(edited)
+        app.filter(collection, collections, say("home-local-all"))
+        app.row(imported[0])
+    with step("library-trash"):
+        app.choose(edited)
+        app.act(say("home-local-move-to-trash"))
+        app.gone(edited)
+        app.undo()
+        app.row(edited)
+    with step("library-found"):
+        app.found("lantern census", edited)
 
 
 def run(system, backend, artifacts, journey, *, output=None, build=None):

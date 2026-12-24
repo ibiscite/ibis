@@ -181,9 +181,11 @@ struct RecordFields: View {
 
     private func show(_ next: RecordForm) {
         error = nil
+        let opening = form == nil
         form = next
         people = next.people.map { Creator($0) }
         values = Dictionary(uniqueKeysWithValues: next.fields.map { ($0.id, $0.value) })
         focus = people.first { $0.problem != nil }?.id.uuidString ?? next.fields.first { $0.problem != nil }?.id
+            ?? (opening ? next.fields.first(where: \.visible)?.id : nil)
     }
 }

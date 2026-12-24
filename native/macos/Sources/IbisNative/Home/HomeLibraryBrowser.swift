@@ -119,6 +119,11 @@ struct HomeLibraryBrowser: View {
                 Menu {
                     Button(words.add) { editor = .reference(nil) }
                         .disabled(!library.canAdd)
+                    if let home = store.model?.words {
+                        Button(home.startReferences, action: store.startReferences)
+                        Button(home.pasteToAdd) { store.openAddReference() }
+                            .disabled(!library.canAdd)
+                    }
                     Button(words.importFiles, action: store.chooseLibraryFiles)
                         .disabled(!library.canAdd)
                     Divider()
@@ -299,6 +304,9 @@ struct HomeLibraryBrowser: View {
                                 Button(words.open) { store.openReference(row.item) }
                             }
                             Button(words.edit) { editor = .reference(row.item) }
+                            ForEach(row.pdfActions.indices, id: \.self) { index in
+                                Button(row.pdfActions[index].label) { store.pdfAction(row.pdfActions[index]) }
+                            }
                         }
                         actions(library)
                     }

@@ -63,10 +63,9 @@ func textArea(_ app: AXUIElement, _ path: String) -> AXUIElement? {
     return nil
 }
 
-/// Every window title and visible string of one app, bounded; used only on
+/// Every window title and visible string under these elements, bounded; used only on
 /// Ibis's own windows, whose content is the journey's invented library.
-func strings(_ app: AXUIElement) -> [String: Any] {
-    let windows = elements(app, kAXWindowsAttribute)
+func strings(_ windows: [AXUIElement]) -> [String: Any] {
     let titles = windows.map { string($0, kAXTitleAttribute) }
     var found: [String] = []
     var stack = Array(windows.reversed())
@@ -84,7 +83,43 @@ func strings(_ app: AXUIElement) -> [String: Any] {
     return ["windows": titles, "strings": found, "complete": seen < 4000]
 }
 
-let keyCodes: [String: CGKeyCode] = ["a": 0, "y": 16, "return": 36, "escape": 53]
+/// What VoiceOver can call a control: its own words, or those of the label beside it.
+func names(_ element: AXUIElement) -> [String] {
+    let own = [kAXDescriptionAttribute, kAXTitleAttribute, kAXPlaceholderValueAttribute].map { string(element, $0) }
+    guard let beside = attribute(element, kAXTitleUIElementAttribute) else { return own }
+    let label = beside as! AXUIElement
+    return own + [string(label, kAXValueAttribute), string(label, kAXTitleAttribute)]
+}
+
+/// Everything under these elements that has one of the roles and the name, in reading order.
+func controls(_ roots: [AXUIElement], _ roles: Set<String>, _ name: String = "") -> [AXUIElement] {
+    var stack = Array(roots.reversed())
+    var found: [AXUIElement] = []
+    var seen = 0
+    while let item = stack.popLast(), seen < 4000 {
+        seen += 1
+        if roles.contains(string(item, kAXRoleAttribute)), name.isEmpty || names(item).contains(name) { found.append(item) }
+        stack.append(contentsOf: elements(item, kAXChildrenAttribute).reversed())
+    }
+    return found
+}
+
+/// Ibis's own windows but the picker, and any menu open over them.
+func pages(_ app: AXUIElement) -> [AXUIElement] {
+    elements(app, kAXWindowsAttribute).filter { string($0, kAXTitleAttribute) != "Ibis, citation picker" }
+        + elements(app, kAXChildrenAttribute).filter { string($0, kAXRoleAttribute) == kAXMenuRole }
+}
+
+func press(_ element: AXUIElement) -> Bool {
+    guard attribute(element, kAXEnabledAttribute) as? Bool != false else { return false }
+    // An open menu holds its answer until it closes, so do not wait for it.
+    AXUIElementSetMessagingTimeout(element, 1)
+    let result = AXUIElementPerformAction(element, kAXPressAction as CFString)
+    return result == .success || result == .cannotComplete
+}
+
+let menuButtons: Set<String> = [kAXMenuButtonRole, kAXPopUpButtonRole]
+let keyCodes: [String: CGKeyCode] = ["a": 0, "g": 5, "y": 16, "return": 36, "escape": 53]
 
 func post(_ code: CGKeyCode, _ flags: CGEventFlags, unicode: [UniChar] = [], to target: pid_t? = nil) {
     let source = CGEventSource(stateID: .hidSystemState)
@@ -130,8 +165,61 @@ case "picker":
     let value = focused.map { string($0, kAXValueAttribute) } ?? ""
     out(["onscreen": onscreen, "role": role, "label": name, "value": value, "system_pid": Int(systemFocus)])
 case "strings":
+    // strings PID [WINDOW-TITLE]
+    guard arguments.count == 2 || arguments.count == 3, let target = pid_t(arguments[1]) else { fail("usage") }
+    let app = AXUIElementCreateApplication(target)
+    out(strings(elements(app, kAXWindowsAttribute).filter {
+        arguments.count == 2 || string($0, kAXTitleAttribute) == arguments[2]
+    }))
+case "control":
+    // control PID ROLE,ROLE NAME NTH [press|focus]
+    guard arguments.count == 5 || arguments.count == 6, let target = pid_t(arguments[1]), let nth = Int(arguments[4])
+    else { fail("usage") }
+    let roles = Set(arguments[2].split(separator: ",").map(String.init))
+    let found = controls(pages(AXUIElementCreateApplication(target)), roles, arguments[3])
+    guard found.indices.contains(nth) else { out(["found": false]); break }
+    var done = true
+    switch arguments.dropFirst(5).first {
+    case "press"?: done = press(found[nth])
+    case "focus"?:
+        done = AXUIElementSetAttributeValue(found[nth], kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success
+    case nil: break
+    default: fail("usage")
+    }
+    let value = attribute(found[nth], kAXValueAttribute)
+    out(["found": true, "done": done, "focused": attribute(found[nth], kAXFocusedAttribute) as? Bool ?? false,
+         "value": value as? String ?? (value as? NSNumber)?.stringValue ?? ""])
+case "menu":
+    // menu PID BUTTON ENTRY...: an entry with a menu of its own opens it for the next one.
+    guard arguments.count >= 4, let target = pid_t(arguments[1]) else { fail("usage") }
+    let app = AXUIElementCreateApplication(target)
+    guard let button = controls(pages(app), menuButtons, arguments[2]).first, press(button) else {
+        out(["done": false])
+        break
+    }
+    var opened: AXUIElement?
+    for entry in arguments.dropFirst(3) {
+        var item: AXUIElement?
+        for _ in 0..<40 where item == nil {
+            usleep(100_000)
+            item = controls(opened.map { [$0] } ?? [button] + pages(app), [kAXMenuItemRole], entry).first
+        }
+        guard let item, press(item) else { fail("no-menu-item") }
+        opened = item
+    }
+    out(["done": true])
+case "rows":
     guard arguments.count == 2, let target = pid_t(arguments[1]) else { fail("usage") }
-    out(strings(AXUIElementCreateApplication(target)))
+    out(["rows": controls(pages(AXUIElementCreateApplication(target)), [kAXRowRole]).map { strings([$0])["strings"] as Any }])
+case "select-row":
+    // select-row PID TITLE: select only the list row that shows this title.
+    guard arguments.count == 3, let target = pid_t(arguments[1]) else { fail("usage") }
+    let row = controls(pages(AXUIElementCreateApplication(target)), [kAXRowRole]).first {
+        (strings([$0])["strings"] as? [String] ?? []).contains(arguments[2])
+    }
+    guard let row, let parent = attribute(row, kAXParentAttribute) else { out(["done": false]); break }
+    out(["done": AXUIElementSetAttributeValue(parent as! AXUIElement, kAXSelectedRowsAttribute as CFString,
+                                              [row] as CFArray) == .success])
 case "document":
     // document PID PATH
     guard arguments.count == 3, let target = pid_t(arguments[1]) else { fail("usage") }

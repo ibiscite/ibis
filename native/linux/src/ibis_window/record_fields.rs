@@ -273,6 +273,7 @@ impl Home {
         kind.set_visible(!form.types.is_empty());
         types.set_visible(!form.types.is_empty() || form.problem.is_some());
         let mut focus = None;
+        let mut opened: Option<gtk::Widget> = None;
         issue(&types, &kind, &form.problem, &mut focus);
         let group_people = group(&page, &w.people);
         let people = Rc::new(People {
@@ -330,6 +331,9 @@ impl Home {
                     input.set_visible(field.visible);
                     details.add(&input);
                     issue(&details, &input, &field.problem, &mut focus);
+                    if field.visible && opened.is_none() {
+                        opened = Some(input.clone().upcast());
+                    }
                     inputs.push(Box::new(move || input.text().into()));
                 }
             }
@@ -387,9 +391,13 @@ impl Home {
             }
         ));
         view.set_content(Some(&page));
+        // Without this the keyboard starts on Cancel, and a typed space closes the form.
+        let first = focus.or(if dialog.child().is_none() {
+            opened
+        } else {
+            Some(kind.upcast())
+        });
         dialog.set_child(Some(&view));
-        if let Some(first) = focus {
-            first.grab_focus();
-        }
+        AdwDialogExt::set_focus(dialog, first.as_ref());
     }
 }

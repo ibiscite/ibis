@@ -583,7 +583,7 @@ impl Engine {
         parent: &SnapshotObject,
     ) -> Result<Vec<SourceAttachment>, EngineError> {
         let id = parent.object.id();
-        let found = match owner {
+        let mut found = match owner {
             Owner::Zotero(reading, port, source) => reading
                 .attachments(&mut ibis_sources::zotero_source::LocalZotero::on_port(*port), source)
                 .map_err(sources::zotero_error)?,
@@ -607,6 +607,14 @@ impl Engine {
                 .take(ibis_sources::reading::MAX_ATTACHMENTS)
                 .collect(),
         };
+        if matches!(owner, Owner::Snapshot | Owner::File(_))
+            && found.len() > 1
+            && let Some(settings) = &self.online_settings
+            && let Some(db) = crate::library::store::LocalLibrary::existing(&crate::settings::library_root(settings)?)?
+            && let Some(preferred) = crate::library::store::LocalLibrary::preferred_pdf(&db, id)?
+        {
+            found.sort_by_key(|file| file.key != preferred);
+        }
         Ok(found)
     }
 

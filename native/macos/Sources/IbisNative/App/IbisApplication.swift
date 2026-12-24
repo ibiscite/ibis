@@ -801,9 +801,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 self?.panel.chooseReferencesForHome()
             }, useLibrary: { [weak self] file in
                 self?.useLibrary(.file(file), fromSettings: true)
-            }, dropPDF: { [weak self] in _ = self?.panel.beginLookup(.lookupPdf(path: $0)) }, lookup: { [weak self] text in
-                _ = self?.lookUpReference(text)
-            })
+            }, dropPDF: { [weak self] in _ = self?.panel.beginLookup(.lookupPdf(path: $0)) })
             home.syncPending = syncPending
             home.reviewSync = { [weak self] in self?.showSyncReview() }
             home.didAppendProject = { [weak self] in self?.statusMenu.projectAppend = $0 }

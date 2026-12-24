@@ -62,7 +62,7 @@ pub use csl_json::{RequestRecords, request_records};
 pub use file::{
     FileLoads, MAX_LIBRARY_BYTES, SourceError, SourceRevision, SourceSnapshot, SourceWatch, attachment_file,
     attachment_files, attachment_parents, file_kind, inspect_import, inspect_io, library_file_extensions, library_id,
-    load_file, load_file_snapshot, load_text, names_a_library, openable_file, original_entry, reload_file,
+    load_file, load_file_snapshot, load_text, names_a_library, openable_file, original_entry, plain_disk, reload_file,
     reload_file_snapshot,
 };
 

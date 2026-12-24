@@ -1,9 +1,9 @@
 """Drive the GTK picker and read its accessible state and clipboard."""
 import argparse
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
-import re
 import signal
 import socket
 import struct
@@ -17,23 +17,13 @@ from gi.repository import GLib
 
 
 ROOT = Path(__file__).resolve().parents[2]
-# The picker's words, from the catalogue it reads, so wording changes cannot strand the check.
-_FTL = (ROOT / "locales/en-US.ftl").read_text()
-# Terms such as `-commands-name` are spelled out where messages use them.
-TERMS = dict(re.findall(r"^(-[a-z][a-z0-9-]*) = (.+)$", _FTL, re.M))
-CATALOGUE = {
-    key: re.sub(r"\{ (-[a-z0-9-]+) \}", lambda match: TERMS[match[1]], value)
-    for key, value in re.findall(r"^([a-z][a-z0-9-]*) = (.+)$", _FTL, re.M)
-}
+sys.path.insert(0, str(ROOT / "scripts"))
+from native_check import library, say
 
 
 def plain(name):
     # Interface text isolates names in U+2068 and U+2069.
     return name.replace("\u2068", "").replace("\u2069", "")
-
-
-def say(message, **args):
-    return re.sub(r"\{ \$(\w+) \}", lambda match: args[match[1]], CATALOGUE[message])
 
 
 def output(*command, **kwargs):
@@ -174,7 +164,9 @@ def isolated_environment(profile, backend="x11"):
     if backend == "x11":
         runtime = Path(profile) / "run"
         runtime.mkdir(mode=0o700)
-        environment.update(XDG_RUNTIME_DIR=str(runtime), PATH="/usr/bin:/bin")
+        # The desktop's own file dialog would read the person's folders and save its size in their settings.
+        environment.update(XDG_RUNTIME_DIR=str(runtime), PATH="/usr/bin:/bin",
+                           GDK_DEBUG="no-portals", GSETTINGS_BACKEND="memory")
     return environment
 
 
@@ -188,13 +180,19 @@ def picker_window(app):
     return wait(visible, f"Ibis (pid {app.pid}) did not show its window within 30 seconds", seconds=30).splitlines()[0]
 
 
-def exercise(binary, fixture, drive, close_key, restart=False, text_scale=None):
+def exercise(binary, fixture, drive, close_key, restart=False, text_scale=None, chosen=False):
+    """Drive one app process. `chosen` picks the library in the settings: Ibis then searches its own references
+    too, while a library named at launch is searched alone."""
     with tempfile.TemporaryDirectory(prefix="ibis-gtk-check-") as profile:
         environment = isolated_environment(profile)
         if text_scale:
             environment["GDK_DPI_SCALE"] = str(text_scale)
         fixture = ROOT / "fixtures" / fixture
-        with subprocess.Popen([binary, fixture], env=environment) as app:
+        if chosen:
+            settings = Path(environment["IBIS_CONFIG_DIR"]) / "com.ibiscite.ibis.nightly/settings.json"
+            settings.parent.mkdir(parents=True)
+            settings.write_text(json.dumps({"schema_version": 2, "library": {"bibtex": str(fixture)}}))
+        with subprocess.Popen([binary] if chosen else [binary, fixture], env=environment) as app:
             try:
                 window = picker_window(app)
                 output("xdotool", "windowactivate", "--sync", window)
@@ -597,6 +595,10 @@ def tab_to(node, label, window=None):
     if found:
         subprocess.run(["xdotool", "windowfocus", "--sync", found[0]], check=False,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+    tab_until(node, label)
+
+
+def tab_until(node, label):
     for _ in range(60):
         if node.getState().contains(pyatspi.STATE_FOCUSED):
             return
@@ -889,6 +891,146 @@ def resume_draft(binary):
             if daemon := daemon_pid(environment["XDG_RUNTIME_DIR"]):
                 os.kill(daemon, signal.SIGTERM)
     print("A new picker resumed the saved draft with its locator. Start Over cleared it.")
+
+
+class LibraryPage:
+    """The Ibis window's hands for the Library steps every system shares: native_check.library."""
+
+    def __init__(self, folder, app, reopen):
+        self.folder, self.app, self.reopen = Path(folder), app, reopen
+        self.desktop = pyatspi.Registry.getDesktop(0)
+        key("ctrl+shift+l")
+        self.window = wait(self.page, "Ctrl+Shift+L did not open the Library")
+        self.xid = output("xdotool", "getactivewindow")
+
+    def page(self):
+        # The picker has the same title. Only this window has the Add menu.
+        return next((frame for frame in walk(self.desktop) if frame.getRole() == pyatspi.ROLE_FRAME
+                     and named(frame, say("verify-add"))), None)
+
+    def shown(self, name, *roles):
+        """Controls on screen by name, in reading order. The form, review and menus are inside the window."""
+        return [node for node in walk(self.window) if plain(node.name) == name
+                and node.getState().contains(pyatspi.STATE_SHOWING) and (not roles or node.getRole() in roles)]
+
+    def rows(self):
+        """The references listed, each named by its title and a line of details."""
+        return {plain(node.name): node for node in walk(self.window) if node.getRole() == pyatspi.ROLE_LIST_ITEM
+                and "\n" in node.name and node.getState().contains(pyatspi.STATE_SHOWING)}
+
+    def click_row(self, title, times=1):
+        # GTK gives a list row no accessible click, so use the pointer. The screen is this check's own.
+        row = next(row for name, row in self.rows().items() if name.startswith(f"{title}\n"))
+        box = row.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+        output("xdotool", "mousemove", "--window", self.xid, str(box.x + box.width // 2), str(box.y + box.height // 2),
+               "click", "--repeat", str(times), "--delay", "80", "1")
+        return row
+
+    def press(self, name):
+        click(self.window, name)
+
+    def menu(self, button, *entries):
+        for name in (button, *entries):
+            click(self.window, name)
+
+    def filter(self, shown, *entries):
+        self.menu(shown, *entries)
+
+    def act(self, *entries):
+        # The chosen references have their own More menu, below the list's.
+        more = wait(lambda: len(found := self.shown(say("picker-more"), pyatspi.ROLE_TOGGLE_BUTTON)) == 2 and found[1],
+                    "nothing was chosen")
+        assert more.queryAction().doAction(0)
+        for name in entries:
+            click(self.window, name)
+
+    def save(self, button=None):
+        if button:
+            self.press(button)
+        else:
+            key("Return")
+        wait(lambda: not any(node.getRole() in (pyatspi.ROLE_DIALOG, pyatspi.ROLE_ALERT) and
+                             node.getState().contains(pyatspi.STATE_SHOWING) for node in walk(self.window)),
+             "the form did not close after saving")
+
+    def field(self, name, nth=0):
+        return self.shown(name, pyatspi.ROLE_TEXT, pyatspi.ROLE_ENTRY)[nth]
+
+    def typing(self, name):
+        wait(lambda: self.field(name).getState().contains(pyatspi.STATE_FOCUSED), f"the keyboard did not start in {name}")
+
+    def type(self, text):
+        type_text(text)
+
+    def fill(self, name, text, nth=0):
+        field = wait(lambda: self.field(name, nth), f"{name} was missing")
+        tab_until(field, name)
+        key("ctrl+a")
+        type_text(text)
+        wait(lambda: field.queryText().getText(0, -1) == text, f"{name} did not take the typed text")
+
+    def pick(self, file):
+        dialog = wait(lambda: output("xdotool", "search", "--onlyvisible", "--name", f"^{say('home-local-import')}$"),
+                      "the file dialog did not open")
+        output("xdotool", "windowactivate", "--sync", dialog)
+
+        def location():
+            # A slash opens the dialog's location field, but only once the dialog takes the keyboard.
+            type_text("/")
+            time.sleep(0.3)
+            return next((node for frame in walk(self.desktop) if frame.name == say("home-local-import")
+                         for node in walk(frame) if node.getRole() in (pyatspi.ROLE_TEXT, pyatspi.ROLE_ENTRY)
+                         and node.getState().contains(pyatspi.STATE_FOCUSED)), None)
+
+        field = wait(location, "the file dialog did not take a path")
+        key("ctrl+a")
+        type_text(str(file))
+        wait(lambda: field.queryText().getText(0, -1) == str(file), "the file dialog did not take the whole path")
+        key("Return")
+
+    def reviewed(self, title):
+        wait(lambda: any(node.getState().contains(pyatspi.STATE_CHECKED)
+                         for node in self.shown(title, pyatspi.ROLE_CHECK_BOX)), f"the review did not offer {title}")
+
+    def row(self, title, *details):
+        wait(lambda: any(row.startswith(f"{title}\n") and all(word in row for word in details) for row in self.rows()),
+             f"the list did not show {title} {' '.join(details)}")
+
+    def gone(self, title):
+        wait(lambda: (rows := self.rows()) and not any(row.startswith(f"{title}\n") for row in rows),
+             f"the list still showed {title}")
+
+    def choose(self, title):
+        row = self.click_row(title)
+        wait(lambda: row.getState().contains(pyatspi.STATE_SELECTED), f"{title} was not selected")
+
+    def edit(self, title):
+        self.click_row(title, times=2)
+        self.press(say("home-local-edit"))
+
+    def back(self):
+        self.press(say("home-local-back"))
+
+    def undo(self):
+        self.press(say("picker-undo"))
+
+    def said(self, message):
+        wait(lambda: self.shown(message), f"the Library did not say {message}")
+
+    def found(self, words, title):
+        frame = self.reopen()
+        type_text(words)
+        wait(lambda: selected(frame, title), f"the picker did not find {title}")
+
+
+def library_page(_frame, _citation, reopen, app):
+    @contextmanager
+    def step(name):
+        yield
+        print(f"PASS {name}", flush=True)
+
+    with tempfile.TemporaryDirectory() as folder:
+        library(LibraryPage(folder, app, reopen), step)
 
 
 def first_run(binary):
@@ -1318,6 +1460,7 @@ if __name__ == "__main__":
                 "app.quit",
             )
             exercise(build, "matrix/bibtex.bib", bibliography_delivery, "app.quit")
+            exercise(build, "website/sample.bib", library_page, "app.quit", chosen=True)
             review = json.loads((ROOT / "fixtures/review-scenarios.json").read_text())
             scenario = next(scenario for scenario in review["scenarios"] if scenario["id"] == "format-popover")
             exercise(build, ROOT / review["fixture"],

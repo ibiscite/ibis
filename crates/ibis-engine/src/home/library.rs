@@ -598,6 +598,11 @@ impl Browse {
                 venue: field(record, "container-title").to_owned(),
                 sources: origins,
                 has_pdf,
+                pdf_actions: if full && !query.trash && !revisions.key_only(&record.id) {
+                    intake::actions(&read, words, record, objects, &revisions)?
+                } else {
+                    vec![]
+                },
                 collections: membership.get(&record.id).cloned().unwrap_or_default(),
             })
         };
@@ -757,59 +762,4 @@ use changes::*;
 #[cfg(test)]
 mod tests;
 
-fn import_files(
-    local: &mut LocalLibrary,
-    paths: Vec<String>,
-    cancel: &crate::Cancellation,
-) -> Result<Option<ItemRef>, EngineError> {
-    use ibis_sources::{inspect_import, library_file_extensions, library_id, pdf::PdfReader};
-    if paths.is_empty() || paths.len() > 32 {
-        return Err(ErrorCode::BadInput.into());
-    }
-    let mut selected = None;
-    for path in &paths {
-        cancel.check()?;
-        let path = Path::new(path);
-        if !path.is_absolute() {
-            return Err(ErrorCode::BadInput.into());
-        }
-        // Every name Import Files offers, so a chosen text file is read. A dropped one was
-        // sorted by `DropFiles`.
-        let named = |name: &str| path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case(name));
-        if named("pdf") {
-            let title = path
-                .file_stem()
-                .and_then(|stem| stem.to_str())
-                .ok_or(ErrorCode::BadInput)?;
-            let stop = cancel.clone();
-            let pdf = PdfReader::attachment_bytes(path, Arc::new(move || stop.is_cancelled())).map_err(unavailable)?;
-            let mut fields = Csl::new();
-            fields.insert("type".into(), json!(fields::DEFAULT_TYPE));
-            fields.insert("title".into(), json!(text(title, 4096)?));
-            selected = Some(local.add(fields, None, Some(&pdf))?.item);
-        } else if library_file_extensions().any(named) {
-            let mut source = inspect_import(path, &|| cancel.is_cancelled()).map_err(unavailable)?;
-            source.library = library_id(&path.canonicalize().map_err(unavailable)?);
-            source.snapshot = Snapshot::new(
-                source
-                    .snapshot
-                    .objects()
-                    .iter()
-                    .filter_map(|row| {
-                        let mut record = row.object.as_record()?.clone();
-                        record.id.library = source.library.clone();
-                        Some(LibraryObject::Record(record))
-                    })
-                    .collect(),
-            )
-            .map_err(unavailable)?;
-            if source.snapshot.objects().is_empty() {
-                return Err(ErrorCode::BadInput.into());
-            }
-            local.import(&source, cancel)?;
-        } else {
-            return Err(ErrorCode::BadInput.into());
-        }
-    }
-    Ok(selected)
-}
+pub(super) mod intake;

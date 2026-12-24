@@ -60,6 +60,7 @@ fn details() -> PdfDetails {
         doi: Some("10.5555/invented.atlas".into()),
         page_doi: Some("10.5555/never.written".into()),
         arxiv: None,
+        page_arxiv: None,
     }
 }
 

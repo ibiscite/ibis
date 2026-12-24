@@ -4,7 +4,7 @@
 #   scripts/dev.sh build
 #   scripts/dev.sh run [LIBRARY]
 #   scripts/dev.sh shots [OUT_DIR] [STATE_ID...]
-#   scripts/dev.sh try      build, open the picker, search and cite, on every system
+#   scripts/dev.sh try      build, open the picker, search, cite and use the Library, on every system
 #   scripts/dev.sh verify [BASE] [--quick] [--dry-run]   check only what changed; --quick is what a push runs
 #   scripts/dev.sh check [rust|tests [NEXTEST_ARGS...]|scripts|native|release]
 #     Default: Rust format, Clippy and tests. Release compares Zotero Quick Copy.
