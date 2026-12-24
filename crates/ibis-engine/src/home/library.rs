@@ -5,7 +5,7 @@
 //! `.bib`, the fixes come back ready for Review Changes; for other libraries
 //! they are only reported.
 
-use super::{HomeResult, LibraryView, Work, document::report};
+use super::{HomeResult, LibraryView, Target, Work, document::report};
 use crate::method::methods::{CheckIdentifiers, OpenAccess, SuggestNames};
 use crate::online::{CheckOnlineRequest, CheckScope, OpenAccessStatus, SuggestedChange, Suggestions};
 use crate::settings::{LibrarySetting, Settings};
@@ -13,7 +13,7 @@ use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, LibraryObject};
 use ibis_core::search::SnapshotIndex;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// When Check Library last finished, per library, beside the settings.
 const CHECKS: &str = "library-checks.json";
@@ -62,25 +62,22 @@ impl Work {
         saved: &Settings,
         explicit: bool,
     ) -> HomeLibraryOverview {
-        let (name, kind, path, bib) = match source {
-            None => (self.words.get("local-library"), String::new(), None, false),
+        let (name, kind, path) = match source {
+            None => (self.words.get("local-library"), String::new(), None),
             Some(LibrarySetting::Bibtex(path)) => (
                 crate::picker::library_display_name(ibis_core::contract::LibraryKind::File, &path.to_string_lossy()),
                 self.words.get("home-library-kind-file"),
                 Some(path.to_string_lossy().into_owned()),
-                path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")),
             ),
             Some(LibrarySetting::Zotero(_)) => (
                 self.words.get("picker-native-zotero"),
                 self.words.get("home-library-kind-zotero"),
                 None,
-                false,
             ),
             Some(LibrarySetting::ZoteroWeb(_)) => (
                 self.words.get("picker-native-zotero-web"),
                 self.words.get("home-library-kind-zotero"),
                 None,
-                false,
             ),
         };
         let profile = saved.device.zotero_profile.as_deref();
@@ -92,6 +89,12 @@ impl Work {
             &self.cancel,
         );
         let problem = read.unwrap_or_else(Some).map(|error| self.words.error(error));
+        let bibliography = path.clone().filter(|path| {
+            let path = Path::new(path);
+            problem.is_none()
+                && path.is_absolute()
+                && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib"))
+        });
         let references = if problem.is_none() {
             self.engine.snapshot().ok().map(|snapshot| {
                 let count = crate::health::counts(&snapshot).values().sum();
@@ -116,27 +119,32 @@ impl Work {
                     .counted("home-library-checked-days", &[("count", days as usize)]),
             },
         };
-        let mut actions = Vec::new();
-        if problem.is_none() {
-            let action = |target| self.words.action(self.revision, target);
-            actions.push(action(HomeTarget::CheckLibrary {}));
-            if let Some(path) = path.as_ref().filter(|path| bib && Path::new(path).is_absolute()) {
-                actions.push(action(HomeTarget::TidyFile { path: path.clone() }));
-                actions.push(action(HomeTarget::RenameFiles { path: path.clone() }));
-                if self.engine.online_actions_enabled() {
-                    actions.push(action(HomeTarget::FreePdfs { path: path.clone() }));
-                }
-            }
-        }
         HomeLibraryOverview {
             name,
             kind,
             path,
+            bibliography,
             references,
             checked,
             problem,
-            actions,
+            actions: Vec::new(),
         }
+    }
+
+    /// What can be done with the library the overview could read.
+    pub(super) fn library_tools(&self, overview: &HomeLibraryOverview) -> Vec<Target> {
+        if overview.problem.is_some() {
+            return Vec::new();
+        }
+        let mut tools = vec![Target::CheckLibrary];
+        if let Some(path) = overview.bibliography.as_ref().map(PathBuf::from) {
+            tools.push(Target::TidyFile { path: path.clone() });
+            tools.push(Target::RenameFiles { path: path.clone() });
+            if self.engine.online_actions_enabled() {
+                tools.push(Target::FreePdfs { path });
+            }
+        }
+        tools
     }
 
     pub(super) fn check_library(&self, bib: Option<&Path>) -> Result<HomeResult, String> {
@@ -223,8 +231,10 @@ impl Work {
         if let HomeResult::Report { report } = &mut result {
             report.note = (!notes.is_empty()).then(|| notes.join(" "));
             if let Some(bib) = bib.filter(|_| !fixes.is_empty()) {
-                report.fixes_file = Some(bib.display().to_string());
-                report.fixes = fixes;
+                report.fixes = Some(self.offer(Target::Correct {
+                    path: bib.to_owned(),
+                    set: fixes,
+                }));
             }
         }
         Ok(result)
@@ -280,7 +290,7 @@ impl Work {
             location: None,
             action: link
                 .filter(|url| crate::actions::home::web_link(url))
-                .map(|url| self.words.action(self.revision, HomeTarget::OpenLink { url })),
+                .map(|url| self.action(Target::OpenLink { url })),
         }
     }
 }
@@ -343,8 +353,9 @@ impl Browse {
         let version = self.watch.current(&crate::settings::library_root(settings)?)?;
         let read = library.db.unchecked_transaction().map_err(unavailable)?;
         if self.cache.as_ref().is_none_or(|c| c.version != version) {
-            let objects = read_objects(&read, &library.id)?;
+            let mut objects = read_objects(&read, &library.id)?;
             let review = merge::review_objects(&read, &library.id, &objects)?;
+            review.follow(&mut objects);
             self.cache = Some(Cache {
                 version,
                 objects,
@@ -448,16 +459,19 @@ impl Browse {
             .source
             .as_ref()
             .and_then(|id| sources.iter().find(|s| &s.id == id).and_then(|s| s.problem.clone()));
-        let matches = |record: &Record| {
-            let live = if query.trash {
+        let live = |record: &Record| {
+            if query.trash {
                 review.trashed.contains(&record.id)
             } else {
                 review.resolve(&record.id) == Some(&record.id)
-            };
-            live && query
-                .source
-                .as_ref()
-                .is_none_or(|source| links.get(&record.id.key).is_some_and(|ids| ids.contains(source)))
+            }
+        };
+        let matches = |record: &Record| {
+            live(record)
+                && query
+                    .source
+                    .as_ref()
+                    .is_none_or(|source| links.get(&record.id.key).is_some_and(|ids| ids.contains(source)))
                 && query.collection.as_ref().is_none_or(|collection| {
                     membership
                         .get(&record.id)
@@ -472,7 +486,7 @@ impl Browse {
         key.selected = None;
         let records: Vec<_> = objects.iter().filter_map(LibraryObject::as_record).collect();
         let record = |i: usize| records[i];
-        for r in &records {
+        for r in records.iter().filter(|r| live(r)) {
             if let Some(year) = ibis_core::summary::issued_year(r.csl.get("issued")) {
                 years.insert(year.to_string());
             }
@@ -748,7 +762,7 @@ fn import_files(
     paths: Vec<String>,
     cancel: &crate::Cancellation,
 ) -> Result<Option<ItemRef>, EngineError> {
-    use ibis_sources::{inspect_import, library_id, names_a_library, pdf::PdfReader};
+    use ibis_sources::{inspect_import, library_file_extensions, library_id, pdf::PdfReader};
     if paths.is_empty() || paths.len() > 32 {
         return Err(ErrorCode::BadInput.into());
     }
@@ -759,7 +773,10 @@ fn import_files(
         if !path.is_absolute() {
             return Err(ErrorCode::BadInput.into());
         }
-        if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("pdf")) {
+        // Every name Import Files offers, so a chosen text file is read. A dropped one was
+        // sorted by `DropFiles`.
+        let named = |name: &str| path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case(name));
+        if named("pdf") {
             let title = path
                 .file_stem()
                 .and_then(|stem| stem.to_str())
@@ -770,7 +787,7 @@ fn import_files(
             fields.insert("type".into(), json!(fields::DEFAULT_TYPE));
             fields.insert("title".into(), json!(text(title, 4096)?));
             selected = Some(local.add(fields, None, Some(&pdf))?.item);
-        } else if names_a_library(path) {
+        } else if library_file_extensions().any(named) {
             let mut source = inspect_import(path, &|| cancel.is_cancelled()).map_err(unavailable)?;
             source.library = library_id(&path.canonicalize().map_err(unavailable)?);
             source.snapshot = Snapshot::new(

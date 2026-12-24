@@ -136,7 +136,7 @@ pub(super) enum Operation {
     Prepare { restore_only: bool },
     Search(Box<Dialog>, String),
     Save(Option<String>, links::Choice),
-    Cite(Box<CitationRequest>, Option<String>, Binding, Option<u32>),
+    Cite(Box<CitationRequest>, Option<String>, Binding, Made),
 }
 
 impl Task {
@@ -184,14 +184,14 @@ impl Task {
                 dialog.search(engine, query, cancel)?;
                 return Ok(PreviewResult::Link(dialog));
             }
-            Operation::Cite(request, quote, binding, start) => {
+            Operation::Cite(request, quote, binding, made) => {
                 let reply = copy_citation(engine, &request, quote, cancel)?;
                 let _guard = delivery(engine, &request.items[0].item, &binding.provider)?;
                 check_snapshot(&doc.source)?;
                 if links::prior(&self.settings, &doc)?.as_ref() != Some(&binding.saved) {
                     return Err(links::changed());
                 }
-                return Ok(PreviewResult::Cited(Box::new(reply), start));
+                return Ok(PreviewResult::Cited(Box::new(reply), made));
             }
             Operation::Save(expected, choice) => {
                 let _guard = match &choice {

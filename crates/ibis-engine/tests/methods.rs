@@ -39,7 +39,7 @@ fn action_contracts_and_access_are_bound_to_their_handlers() {
                 assert_eq!(method.action(), Some(id));
                 if let Some(access) = spec.agent {
                     assert_eq!(
-                        access == AgentAccess::Attachments,
+                        matches!(access, AgentAccess::Attachments | AgentAccess::Highlights),
                         method.reads_attachment_text(),
                         "{method:?}"
                     );

@@ -888,8 +888,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -2827,8 +2826,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -3478,6 +3476,13 @@
                 "format": "uint32",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "title": {
+                "description": "The title without formatting marks, for a list that shows plain text.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "typo": {
                 "description": "Some term matched only with one typo.",
@@ -4616,8 +4621,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -5252,6 +5256,13 @@
           },
           "source_health": {
             "$ref": "#/$defs/SourceHealth"
+          },
+          "title": {
+            "description": "The title without formatting marks, for a card that shows plain text.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -5813,8 +5824,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -7961,8 +7971,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -12413,8 +12422,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -13767,8 +13775,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -14900,15 +14907,6 @@
               },
               "path": {
                 "type": "string"
-              },
-              "revision": {
-                "description": "The Home report proposing this addition, for shell requests.",
-                "format": "uint64",
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
               }
             },
             "required": [
@@ -16829,8 +16827,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -18215,8 +18212,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -20904,8 +20900,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -22038,8 +22033,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -23132,8 +23126,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -24188,8 +24181,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -25511,8 +25503,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -26680,8 +26671,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -27690,8 +27680,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -28842,8 +28831,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -30072,8 +30060,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -31258,6 +31245,10 @@
                   "$ref": "#/$defs/KeptField"
                 },
                 "type": "array"
+              },
+              "lost": {
+                "description": "The preferences say this Word document came from Writer, and none of\nits citations did: they were saved as plain text.",
+                "type": "boolean"
               },
               "move_fields": {
                 "description": "On refresh, move only these citations to the placement named by\n`notes`, then read the new field order before applying any edits.",
@@ -33759,6 +33750,13 @@
               },
               "source_health": {
                 "$ref": "#/$defs/SourceHealth"
+              },
+              "title": {
+                "description": "The title without formatting marks, for a card that shows plain text.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -35743,6 +35741,10 @@
                   "$ref": "#/$defs/KeptField"
                 },
                 "type": "array"
+              },
+              "lost": {
+                "description": "The preferences say this Word document came from Writer, and none of\nits citations did: they were saved as plain text.",
+                "type": "boolean"
               },
               "move_fields": {
                 "description": "On refresh, move only these citations to the placement named by\n`notes`, then read the new field order before applying any edits.",
@@ -37909,8 +37911,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -39751,6 +39752,13 @@
                 "format": "uint32",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "title": {
+                "description": "The title without formatting marks, for a list that shows plain text.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "typo": {
                 "description": "Some term matched only with one typo.",

@@ -1,7 +1,5 @@
 # Windows picker development build
 
-New to the Windows lane? Start with [docs/windows.md](../../docs/windows.md).
-
 In a fresh development profile, choose the bundled `sample.bib` in Welcome.
 Type `vale` in the WinUI 3 picker and
 use Down and Up to move between the two matches. The preview follows the
@@ -51,6 +49,7 @@ Version** includes the build commit when available. Press Escape to close Settin
 ## Build and open
 
 Use Windows x64 with the .NET 8 SDK, Rust and Visual Studio C++ build tools.
+Run the repository's shell scripts with Git Bash, not the WSL `bash`.
 Choose **Quit Ibis** from the tray before rebuilding or opening this copy.
 A second launch in the same Windows account summons the running picker.
 
@@ -85,26 +84,7 @@ bundled CLI relays the picker session to the warm engine, or runs one of its
 own when none can be reached, so search, preview, checked delivery and
 acknowledgement share one turn sequence. The relay holds the engine's delivery
 fence until the paste has finished. Each showing captures the app then in
-front and can resume a recently dismissed draft. An installed MSIX package
-is future work.
-
-## Compare the two transports
-
-The console probe compares search, keyboard movement and preview text through
-the daemon and the private standard-stream engine. It checks that both
-refuse a superseded preview and can copy again after a refused write.
-The private-stream probe also checks that a library warning takes priority
-over the copy explanation and that the match stays copyable.
-A Unix host exercises the daemon turns through its local socket.
-
-```powershell
-$env:IBIS_CONFIG_DIR = Join-Path ([IO.Path]::GetTempPath()) ("ibis-picker-" + [guid]::NewGuid())
-dotnet run --project native/windows/Probe -- target/debug/ibis.exe fixtures/website/sample.bib
-Remove-Item Env:IBIS_CONFIG_DIR
-```
-
-The probe checks the client and engine. Window activation, focus, keyboard
-input and assistive technology need a Windows desktop.
+front and can resume a recently dismissed draft.
 
 ## Check the engine contract
 

@@ -23,11 +23,10 @@ development and [Later](docs/later.md) for deferred work.
 - [ ] Generate Windows decoding for tagged replies. Cover unordered fields,
   nested finding fixes and unknown variants, then remove the JSON rewriting
   in `PickerEngine.cs`.
-- [ ] Let the engine declare the Ibis window's finding actions, navigation and
-  tool eligibility. Preserve inline review and one batch review per file.
-  Check citation order, Apply and Undo on all three systems, and make Open
-  Document on GNOME open the document itself.
-- [ ] Build the document tools on that declaration. Use the same eligibility,
+- [ ] Check the finding actions in the real apps: citation order, Apply and
+  Undo on all three systems, and Open Document on GNOME with a word processor
+  from Flathub, which must be able to save the document.
+- [ ] Build the document tools on the finding actions' offers. Use the same eligibility,
   style choices and eight export formats on all three systems. Check Finish
   and Open Reference, including reports with no findings.
 - [ ] Use the same share-pack choices for a draft, a document and a selection.
@@ -86,8 +85,8 @@ development and [Later](docs/later.md) for deferred work.
   restarting Ibis, and how many Undo steps bibliography insertion takes.
   Check the heading and hanging indent via the pane, picker and CLI. Try
   Update Citations and Restyle from the picker.
-- [ ] Run the Swift tests. Check Tab adding and clearing the search, Escape
-  clearing the search and then the basket, and Obsidian readiness in Welcome and Editors.
+- [ ] Check Tab adding and clearing the search, Escape clearing the search and
+  then the basket, and Obsidian readiness in Welcome and Editors.
 
 ### Windows
 

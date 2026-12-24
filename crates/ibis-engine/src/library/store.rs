@@ -47,13 +47,15 @@ pub(super) enum Kept {
     History,
     /// A person's own work: every row goes in the backup and comes back.
     Rows,
+    /// Where references came from. The backup keeps it without Zotero's data.
+    Sources,
     /// Belongs to this computer, to a connection or to one undo.
     Here,
 }
 
 /// Every table in the library. Nothing else creates one, so a new table has to
 /// say here whether a backup keeps it.
-pub(super) const TABLES: [(&str, Kept, &str); 14] = [
+pub(super) const TABLES: [(&str, Kept, &str); 12] = [
     (
         "library",
         Kept::History,
@@ -83,7 +85,7 @@ pub(super) const TABLES: [(&str, Kept, &str); 14] = [
     ),
     (
         "source_links",
-        Kept::Here,
+        Kept::Sources,
         "source TEXT NOT NULL, external TEXT NOT NULL, item TEXT NOT NULL REFERENCES objects(id),
          base TEXT NOT NULL, projection TEXT, PRIMARY KEY(source, external), UNIQUE(source, item)",
     ),
@@ -91,25 +93,14 @@ pub(super) const TABLES: [(&str, Kept, &str); 14] = [
     // One a person made or claimed has no row, so no source can take it away.
     (
         "source_items",
-        Kept::Here,
+        Kept::Sources,
         "item TEXT PRIMARY KEY NOT NULL REFERENCES objects(id) ON DELETE CASCADE, gone INTEGER NOT NULL",
     ),
+    // The one source whose references show beside the person's own.
     (
-        "zotero_writers",
+        "connected",
         Kept::Here,
-        "target TEXT PRIMARY KEY, data TEXT NOT NULL",
-    ),
-    (
-        "zotero_scopes",
-        Kept::Here,
-        "source TEXT PRIMARY KEY, target TEXT NOT NULL",
-    ),
-    (
-        "zotero_jobs",
-        Kept::Here,
-        "operation TEXT PRIMARY KEY, target TEXT NOT NULL, item TEXT NOT NULL,
-         intent TEXT NOT NULL, state TEXT NOT NULL, external TEXT, version INTEGER,
-         UNIQUE(target,item), UNIQUE(target,external)",
+        "singleton INTEGER PRIMARY KEY CHECK(singleton=1), source TEXT NOT NULL",
     ),
     (
         "zotero_collections",
@@ -278,25 +269,13 @@ impl LocalLibrary {
     /// input. A key is a suggestion only when the caller explicitly supplies it.
     pub fn add(&mut self, fields: Csl, key: Option<&str>, pdf: Option<&[u8]>) -> Result<Saved> {
         let hash = pdf.map(|bytes| install_pdf(&self.root, bytes)).transpose()?;
-        self.save(None, fields, key, hash, None)
-    }
-
-    /// Save offline and enqueue the chosen one-time copy in the same commit.
-    pub fn add_for_zotero(
-        &mut self,
-        fields: Csl,
-        key: Option<&str>,
-        pdf: Option<&[u8]>,
-        target: ibis_core::zotero::WebLibrary,
-    ) -> Result<Saved> {
-        let hash = pdf.map(|bytes| install_pdf(&self.root, bytes)).transpose()?;
-        self.save(None, fields, key, hash, Some(target))
+        self.save(None, fields, key, hash)
     }
 
     /// The full fingerprint protects against stale edits by a second writer.
     /// Omitting the key retains the previously assigned one.
     pub fn edit(&mut self, item: &ItemRef, expected: &Fingerprint, fields: Csl, key: Option<&str>) -> Result<Saved> {
-        self.save(Some((item, expected)), fields, key, None, None)
+        self.save(Some((item, expected)), fields, key, None)
     }
 
     fn save(
@@ -305,7 +284,6 @@ impl LocalLibrary {
         fields: Csl,
         key: Option<&str>,
         pdf: Option<Fingerprint>,
-        target: Option<ibis_core::zotero::WebLibrary>,
     ) -> Result<Saved> {
         let tx = self
             .db
@@ -314,10 +292,6 @@ impl LocalLibrary {
         let mut objects = read_objects(&tx, &self.id)?;
         let item = save_in(&tx, &self.id, &mut objects, edit, fields, key, pdf)?;
         let snapshot = merge::snapshot(&tx, objects)?;
-        if let Some(target) = target {
-            let row = snapshot.get(&item).ok_or(ErrorCode::BadInput)?;
-            crate::write::handoff::enqueue(&tx, &item, &row.fingerprints.full, target).map_err(EngineError::from)?;
-        }
         tx.commit().map_err(unavailable)?;
         Ok(Saved {
             item,

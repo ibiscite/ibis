@@ -36,7 +36,7 @@ fn file_to_search_to_citation_uses_one_private_source_owner() {
         .unwrap();
     assert_eq!(hits.hits.len(), 1);
     let result = engine
-        .cite_keys(
+        .cite_keys_checked(
             &KeyCitationRequest {
                 keys: vec!["demo".into()],
                 output: OutputSpec::Key {
@@ -50,7 +50,8 @@ fn file_to_search_to_citation_uses_one_private_source_owner() {
             },
             &cancel,
         )
-        .unwrap();
+        .unwrap()
+        .value;
     assert_eq!(result.copy_content(1).unwrap().text, "[@demo]");
     assert_eq!(engine.libraries().unwrap().libraries.len(), 1);
 }
@@ -216,7 +217,7 @@ fn a_repeated_key_is_named_and_selects_nothing_until_it_is_fixed() {
         })
     };
     let cite = |key: &str| {
-        engine.cite_keys(
+        engine.cite_keys_checked(
             &KeyCitationRequest {
                 keys: vec![key.into()],
                 output: OutputSpec::Key {
@@ -271,7 +272,7 @@ fn a_repeated_key_is_named_and_selects_nothing_until_it_is_fixed() {
         .unwrap();
     assert!(engine.libraries().unwrap().libraries[0].warnings.is_empty());
     assert!(show("twin").is_ok());
-    assert_eq!(cite("twin").unwrap().copy_content(1).unwrap().text, "[@twin]");
+    assert_eq!(cite("twin").unwrap().value.copy_content(1).unwrap().text, "[@twin]");
 }
 
 #[test]
@@ -437,10 +438,12 @@ fn imported_file_survives_refresh_key_change_move_detach_and_reimport() {
         ))
         .unwrap();
         let rows: Vec<_> = state.screen.sections.iter().flat_map(|s| &s.rows).collect();
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].title, title);
-        assert_eq!(rows[0].citation_key.as_deref(), Some(key));
-        rows[0].id.clone()
+        assert_eq!(rows.len(), usize::from(path.is_some()));
+        rows.first().map(|row| {
+            assert_eq!(row.title, title);
+            assert_eq!(row.citation_key.as_deref(), Some(key));
+            row.id.clone()
+        })
     };
     write("reef", "Invented");
     let first = open(Some(&path), "Invented Tides", "reef");
@@ -449,6 +452,6 @@ fn imported_file_survives_refresh_key_change_move_detach_and_reimport() {
     std::fs::rename(&path, &moved).unwrap();
     assert_eq!(open(Some(&path), "Revised Tides", "waves"), first);
     assert_eq!(open(Some(&moved), "Revised Tides", "waves"), first);
-    assert_eq!(open(None, "Revised Tides", "waves"), first);
+    assert_eq!(open(None, "Revised Tides", "waves"), None);
     assert_eq!(open(Some(&moved), "Revised Tides", "waves"), first);
 }

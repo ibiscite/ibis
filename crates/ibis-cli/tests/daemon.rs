@@ -10,6 +10,7 @@ mod shell_replies;
 use ibis::daemon::{Connection, Endpoint};
 use ibis_engine::actions::{ActionId, Route};
 use ibis_engine::protocol::{read_response_frame, write_frame};
+use ibis_engine::test_support::choose_delivery;
 use ibis_engine::{Cancellation, Engine, Method};
 use readiness::{READINESS_TIMEOUT, wait_for};
 use serde_json::{Value, json};
@@ -2286,16 +2287,16 @@ fn shell_replies_are_captured_for_the_shells() {
         transcripts.push(("app-updates.recovered", recovered));
         updater.close();
     }
-    // A sorting preview: one change set for the Review Changes view, nothing written.
-    let sorting = shell_turn(engine, "bib/run", json!({"action":"fix","path":library,"sort":true}));
-    assert_eq!(reply(&sorting)["result"]["outcome"], "preview");
-    assert!(
-        reply(&sorting)["result"]["changes"]["diff"]
-            .as_str()
-            .unwrap()
-            .starts_with("--- a/invented.bib")
-    );
-    transcripts.push(("bib-run", sorting));
+    // A preview of what the overview offers: one change set for the Review Changes view, nothing written.
+    let entries = std::fs::read_to_string(&library).unwrap();
+    std::fs::write(&library, entries.replace("Invented Lantern", "Invented DNA Lantern")).unwrap();
+    let (tidying, offer) = tidy(engine, &library);
+    assert_eq!(tidying["changes"]["entries"].as_array().unwrap().len(), 1, "{tidying}");
+    transcripts.push((
+        "bib-run",
+        shell_turn(engine, "bib/run", json!({"action":"offered","offer":offer})),
+    ));
+    std::fs::write(&library, entries).unwrap();
     let formats = shell_turn(engine, "settings/catalogue", json!({"catalogue":"styles"}));
     assert!(
         reply(&formats)["result"]["options"]
@@ -2675,7 +2676,7 @@ fn shell_replies_are_captured_for_the_shells() {
     assert!(
         actions
             .iter()
-            .any(|action| action["target"] == json!({"command":"tidy-file","path":library})),
+            .any(|action| action["label_id"] == "home-tidy-file" && action["target"]["command"] == "change"),
         "{result}"
     );
     window.extend(overview);
@@ -3455,17 +3456,17 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
         )
         .unwrap();
         let app = AppId { system, id: id.into() };
-        Grants::beside(&settings)
-            .set_choice(
-                &app,
-                if system == System::Linux {
-                    AppPaste::CopyOnly
-                } else {
-                    AppPaste::Paste
-                },
-                Some(identity.clone()),
-            )
-            .unwrap();
+        choose_delivery(
+            &Grants::beside(&settings),
+            &app,
+            if system == System::Linux {
+                AppPaste::CopyOnly
+            } else {
+                AppPaste::Paste
+            },
+            Some(&identity),
+        )
+        .unwrap();
         let paste_lock = profile.join("apps.json.delivery.lock");
         std::fs::remove_file(&paste_lock).unwrap();
         let _daemon = relay.then(|| Process(home.command().arg("daemon").spawn().unwrap()));
@@ -3888,18 +3889,28 @@ fn welcome_and_picker_agree_on_the_default_library() {
     shell.close();
 }
 
+/// The overview's offer to tidy this library, and its preview.
+fn tidy(engine: &mut PrivateEngine, library: &Path) -> (Value, Value) {
+    let overview = engine.call("home/overview", json!({"language":"en-US", "library_file":library}));
+    let actions = overview["actions"].as_array().unwrap();
+    let action = actions.iter().find(|action| action["label_id"] == "home-tidy-file");
+    let offer = action.unwrap()["target"]["offer"].clone();
+    let preview = engine.call("bib/run", json!({"action":"offered","offer":offer}));
+    (preview, offer)
+}
+
 #[test]
 fn lost_bib_reply_recovers_only_the_owners_exact_undo_after_restart() {
     let home = Home::new();
     let path = home.library();
+    std::fs::write(&path, LANTERN.replace("Invented Lantern", "Invented DNA Lantern")).unwrap();
     let before = std::fs::read(&path).unwrap();
     let mut writer = PrivateEngine::start(&home);
     let snapshot = writer.call("changes/subscribe", json!({}));
-    let mut params = json!({"action":"replace","path":path,"find":"Lantern","replace":"Beacon","fields":["title"]});
-    let preview = writer.call("bib/run", params.clone());
+    let (preview, _) = tidy(&mut writer, &path);
     let operation = &preview["changes"]["confirm"];
     assert!(operation.is_string(), "{preview}");
-    params["apply"] = operation.clone();
+    let params = &preview["apply"];
     write_frame(
         &mut writer.input,
         &json!({"jsonrpc":"2.0", "id":writer.next, "method":"bib/run", "params":params}),
@@ -4976,20 +4987,14 @@ fn picker_capture_policy_reads_current_settings_and_the_bound_app_grant() {
     };
 
     assert_eq!(policy(&editor, None), json!({"enabled":true,"preference":null}));
-    grants.set_choice(&editor, AppPaste::CopyOnly, None).unwrap();
+    choose_delivery(&grants, &editor, AppPaste::CopyOnly, None).unwrap();
     assert_eq!(policy(&editor, None), json!({"enabled":true,"preference":"copy-only"}));
     // Linux paste permission is desktop-wide: no single program is approved.
     if ibis_engine::SYSTEM == System::Linux {
-        assert!(
-            grants
-                .set_choice(&unlisted, AppPaste::Paste, Some(identity.clone()))
-                .is_err()
-        );
+        assert!(choose_delivery(&grants, &unlisted, AppPaste::Paste, Some(&identity)).is_err());
         save(false);
     } else {
-        grants
-            .set_choice(&unlisted, AppPaste::Paste, Some(identity.clone()))
-            .unwrap();
+        choose_delivery(&grants, &unlisted, AppPaste::Paste, Some(&identity)).unwrap();
         assert_eq!(
             policy(&unlisted, Some(&identity)),
             json!({"enabled":true,"preference":"paste"})
@@ -5058,7 +5063,7 @@ fn picker_capture_and_delivery_use_the_native_destination() {
         } else {
             choice
         };
-        grants.set_choice(&app, choice, Some(identity.clone())).unwrap();
+        choose_delivery(&grants, &app, choice, Some(&identity)).unwrap();
         let policy = engine.call("picker/capture-policy", json!({"app":id,"identity":identity}));
         // Linux leaves paste off until the person turns it on.
         assert_eq!(policy, json!({"enabled":system != System::Linux,"preference":choice}));
@@ -5616,7 +5621,7 @@ fn first_run_paste_holds_app_policy_until_the_native_acknowledgement() {
     let (started, running) = std::sync::mpsc::channel();
     let writer = std::thread::spawn(move || {
         started.send(()).unwrap();
-        grants.set_choice(&app, AppPaste::CopyOnly, None).unwrap();
+        choose_delivery(&grants, &app, AppPaste::CopyOnly, None).unwrap();
     });
     running
         .recv_timeout(READINESS_TIMEOUT)
@@ -5782,6 +5787,95 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
     );
     assert!(std::fs::read_to_string(&destination).unwrap().is_empty());
     assert_eq!(std::fs::read_to_string(&library).unwrap(), LANTERN);
+    shell.close();
+}
+
+/// Each shell draws the settings page the engine describes and sends back the
+/// change its switch carries, so this is what a person does in all three.
+#[test]
+fn an_app_that_reads_files_reads_highlights_only_after_its_own_switch() {
+    let home = Home::new();
+    let library = home.library();
+    let cursor = home.0.path().join(".cursor");
+    std::fs::create_dir(&cursor).unwrap();
+    std::fs::write(cursor.join("mcp.json"), json!({
+        "mcpServers":{"ibis":{"command":IBIS,"args":["mcp","--app-libraries","--settings-client","cursor"],"type":"stdio"}}
+    }).to_string()).unwrap();
+    let mut shell = PrivateEngine::start(&home);
+    shell.call("settings/change", json!({"operation":"choose-file","file":library}));
+    let ask = |method: &str, mut params: Value| {
+        params["_meta"] = json!({
+            "io.modelcontextprotocol/protocolVersion":ibis::mcp::PROTOCOL_VERSION,
+            "io.modelcontextprotocol/clientCapabilities":{}
+        });
+        let mut process = home
+            .command()
+            .args(["mcp", "--app-libraries", "--settings-client", "cursor"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let request = json!({"jsonrpc":"2.0","id":1,"method":method,"params":params});
+        writeln!(process.stdin.take().unwrap(), "{request}").unwrap();
+        let output = process.wait_with_output().unwrap();
+        assert!(output.status.success());
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()["result"].clone()
+    };
+    let tool = |name: &str| ask("tools/call", json!({"name":name,"arguments":{"ref":"lantern"}}));
+    let listed = || {
+        ask("tools/list", json!({}))
+            .to_string()
+            .contains(r#""name":"highlights""#)
+    };
+    let page = |shell: &mut PrivateEngine| {
+        let page = shell.call("settings/detail", json!({"target":{"kind":"assistant","id":"cursor"}}));
+        let rows: Vec<Value> = page["groups"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{page}"))
+            .iter()
+            .flat_map(|group| group["rows"].as_array().unwrap().clone())
+            .collect();
+        rows
+    };
+    // Send the change a row's own control holds, as every shell does.
+    let press = |shell: &mut PrivateEngine, action: &Value| {
+        assert_eq!(action["kind"], "change", "{action}");
+        shell.call("settings/change", action["request"].clone());
+    };
+    let toggle = |rows: &[Value]| {
+        let row = rows.iter().find(|row| row["id"] == "highlights").unwrap();
+        row["controls"][0].clone()
+    };
+
+    let rows = page(&mut shell);
+    let files = rows.iter().find(|row| row["label"] == "Read files").unwrap();
+    let remember = files["controls"][0]["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|option| option["id"] == "remember")
+        .unwrap();
+    press(&mut shell, &remember["action"]);
+    assert_eq!(tool("attachments")["isError"], false);
+    let rows = page(&mut shell);
+    assert_eq!(toggle(&rows)["on"], false);
+    assert!(!listed());
+    let refused = tool("highlights");
+    assert_eq!(
+        refused["structuredContent"]["error"]["code"], "invalid-highlights",
+        "{refused}"
+    );
+
+    press(&mut shell, &toggle(&rows)["action"]);
+    let rows = page(&mut shell);
+    assert_eq!(toggle(&rows)["on"], true);
+    assert!(listed());
+    let read = tool("highlights");
+    assert_eq!(read["structuredContent"]["total"], 0, "{read}");
+
+    press(&mut shell, &toggle(&rows)["action"]);
+    assert!(!listed() && tool("highlights")["isError"] == true);
+    assert_eq!(tool("attachments")["isError"], false);
     shell.close();
 }
 

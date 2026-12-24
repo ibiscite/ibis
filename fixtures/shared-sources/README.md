@@ -18,6 +18,12 @@ with an `example.org` URL.
 | CSV | [library.csv](library.csv), with the shared IDs assigned by row order because the Ibis CSV template has no ID column |
 | CSL JSON | [references.json](references.json), using the reference-set layout |
 
+[messy.bib](messy.bib) is the same library after a year of co-authors: repeated
+keys, two entries with one DOI, half-written entries, a preprint and its article,
+odd names, hand edits and missing PDFs. Add a new kind of mess there, with
+"Clockwork" in the title and "messy" in the key. `scripts/dev.sh library COUNT`
+repeats it, with new words, in every large library it writes.
+
 The SQLite file uses the existing [closed-reader schema](../../crates/ibis-sources/fixtures/zotero/closed/schema.sql).
 To reproduce it in a fresh test directory, execute the `CREATE TABLE` portion
 of that schema (everything before the first `INSERT`), then

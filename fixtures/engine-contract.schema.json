@@ -2011,8 +2011,7 @@
     "NoRecoveryReason": {
       "type": "string",
       "enum": [
-        "cancelled",
-        "in-progress"
+        "cancelled"
       ]
     },
     "Note": {

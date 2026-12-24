@@ -1059,6 +1059,13 @@ fn assistant_list(result: SettingsAiResult, grants_only: bool) -> Page {
                         .value([app.name.as_str(), library.name.as_str()].join(" · ")),
                 );
             }
+            if app.highlights_enabled {
+                rows.push(row(
+                    "highlights",
+                    &crate::catalogue::say(None, "ai-apps-highlights", &[]),
+                    app.highlights_grant,
+                ));
+            }
         } else {
             let button = if app.preview.is_some() {
                 "ai-apps-connect"
@@ -1099,6 +1106,22 @@ fn assistant_list(result: SettingsAiResult, grants_only: bool) -> Page {
                         })
                     }),
                 ),
+        );
+        rows.push(
+            Row::new(
+                "manual-highlights",
+                crate::catalogue::say(None, "ai-apps-highlights-manual", &[]),
+            )
+            .help(crate::catalogue::say(None, "ai-apps-highlights-line", &[]))
+            .toggle(
+                result.manual_highlights,
+                (!result.paused).then(|| {
+                    change(Change::SetAiHighlights {
+                        app: crate::settings::agent_access::MANUAL.into(),
+                        enabled: !result.manual_highlights,
+                    })
+                }),
+            ),
         );
         rows.push(
             Row::new("refresh", crate::catalogue::say(None, "ai-apps-description", &[]))
@@ -1319,6 +1342,21 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
             app.libraries
                 .iter()
                 .map(|library| attachment_row(&result, library, Some(id), app.managed)),
+        );
+        rows.push(
+            Row::new("highlights", crate::catalogue::say(None, "ai-apps-highlights", &[]))
+                .help(crate::catalogue::say(None, "ai-apps-highlights-line", &[]))
+                .grant(app.highlights_grant)
+                .key(&format!("ai_grants.{id}.highlights"))
+                .toggle(
+                    app.highlights_enabled,
+                    (app.managed && !result.paused).then(|| {
+                        change(Change::SetAiHighlights {
+                            app: id.to_owned(),
+                            enabled: !app.highlights_enabled,
+                        })
+                    }),
+                ),
         );
         page.groups.push(Group { title: None, rows });
     }

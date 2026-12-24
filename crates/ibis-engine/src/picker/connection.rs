@@ -67,17 +67,6 @@ impl Checks {
         }
     }
 
-    /// A read-only Library view uses the same publication as a picker.
-    pub fn open_zotero(
-        &self,
-        engine: &mut Engine,
-        libraries: &[crate::request::ZoteroLibrary],
-        profile: Option<&str>,
-        cancel: &Cancellation,
-    ) -> Result<(), EngineError> {
-        self.zotero.open(engine, libraries, profile, false, cancel).map(|_| ())
-    }
-
     /// Warm the host from disk without waiting on Zotero at startup.
     pub fn preload_zotero(&self, engine: Engine, settings: PathBuf) {
         let cache = self.zotero.clone();
@@ -822,6 +811,7 @@ impl<'a> Connection<'a> {
 
     /// Wait for the library check the last opening started, so the next
     /// search or opening can take up what it found.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn finish_check(&mut self) {
         if let Some((_, check)) = self.check.take() {
             let _ = check.join();
@@ -1122,15 +1112,16 @@ impl<'a> Connection<'a> {
                 Ok(receipt)
             }),
             ShellMethod::Bib => answer::<shell_methods::Bib>(params, |request| {
-                let engine = self.home.addition_engine(&request)?;
-                let result = engine
+                let change = self.home.change(request)?;
+                let result = change
+                    .engine
                     .as_ref()
                     .unwrap_or(&self.engine)
-                    .bib(&request, &Cancellation::default())?;
-                if let Some(outcome) = result.outcome(&request) {
+                    .bib(&change.request, &Cancellation::default())?;
+                if let Some(outcome) = result.outcome(&change.request) {
                     self.record_write(outcome)?;
                 }
-                Ok(result)
+                Ok(change.reply(crate::home::Words(crate::catalogue::language()), result))
             }),
             ShellMethod::ProjectUndo => answer::<shell_methods::ProjectUndo>(params, |request| {
                 let store = crate::write::Proposals::beside(&self.settings);
@@ -2633,6 +2624,7 @@ impl<'a> Connection<'a> {
             }
         }
         result.manual_adding = settings::agent_access::adding_enabled(saved, settings::agent_access::MANUAL);
+        result.manual_highlights = settings::agent_access::highlights_enabled(saved, None);
         for app in &mut result.apps {
             let id = if app.managed {
                 app.id.as_str()
@@ -2643,7 +2635,10 @@ impl<'a> Connection<'a> {
             app.activity = activity(&self.settings, &app.id);
             app.search_enabled = app.connected && settings::agent_access::search_enabled(saved, id);
             app.outputs_enabled = app.connected && settings::agent_access::outputs_enabled(saved, id);
+            let highlights = app.managed.then_some(app.id.as_str());
+            app.highlights_enabled = app.connected && settings::agent_access::highlights_enabled(saved, highlights);
             if let Some(grants) = saved.device.ai_grants.get(&app.id) {
+                app.highlights_grant = grants.highlights.filter(|_| app.highlights_enabled);
                 app.search_grant = grants.search.filter(|_| app.search_enabled);
                 app.outputs_grant = grants.outputs.filter(|_| app.outputs_enabled);
             }
@@ -3067,7 +3062,7 @@ mod tests {
                 };
                 let (source, _, _) = cx.engine.preview_snapshot(target, &Cancellation::default()).unwrap();
                 assert_eq!(source.reference, Some(item));
-                assert_eq!(source.path, pdf);
+                assert_eq!(source.path.canonicalize().unwrap(), pdf.canonicalize().unwrap());
                 Ok(PreviewReply::Empty {})
             })
             .unwrap();

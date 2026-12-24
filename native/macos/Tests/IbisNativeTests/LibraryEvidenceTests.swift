@@ -34,7 +34,8 @@ final class LibraryEvidenceTests: XCTestCase {
         let target = CitationTarget(item: item, occurrence: nil)
         picker.changeDetails(target, to: picker.details(for: target).with(locator: Locator(term: .page, value: "2")),
                              keepSearch: true)
-        try await eventually { picker.settled && picker.details(for: target).locator?.value == "2" }
+        // The page added the reference, so the search target no longer names it.
+        try await eventually { picker.settled && picker.details(for: item).locator?.value == "2" }
         picker.togglePeek()
         try await eventually { picker.settled && picker.renderedPeek != nil }
 

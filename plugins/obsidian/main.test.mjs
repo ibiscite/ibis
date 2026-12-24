@@ -62,7 +62,15 @@ const obsidian = {
   },
   ItemView: class {},
   MarkdownRenderChild: class {},
-  EditorSuggest: class { constructor(app) { this.app = app; } },
+  EditorSuggest: class {
+    constructor(app) {
+      this.app = app;
+      this.keys = new Map();
+      this.scope = { register: (modifiers, key, action) => this.keys.set([...modifiers, key].join("+"), action) };
+      this.suggestions = { useSelectedItem: (event) => this.selectSuggestion(this.highlighted, event) };
+    }
+    setInstructions(instructions) { this.instructions = instructions; }
+  },
   TFile: class {},
   setIcon(element, icon) { element.icon = icon; },
   normalizePath: (path) => path.replace(/\/+/g, "/").replace(/^\/|\/$/g, "") || "/",
@@ -244,6 +252,19 @@ test("searching and choosing inserts the citation in Obsidian's format", { skip:
   assert.deepEqual(rendered, ["Synthetic signals", "\u2068Taylor\u2069 and \u2068Dale\u2069, 2026", "Imaginary Press", "taylor2026"]);
   await opened.onChooseSuggestion(found[0]);
   assert.equal(editor.value, "See [@taylor2026].");
+});
+
+test("a title's formatting marks never show, in the list, a card or a reference note", { skip: !process.env.IBIS && "IBIS is not set" }, async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), "ibis-obsidian-"));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const file = join(folder, "marks.bib");
+  await writeFile(file, "@article{vale2024, title = {An {iPhone} in the \\emph{Lantern} archive with H\\textsubscript{2}O}, author = {Vale, Ada}, year = {2024}}\n");
+  const { plugin, opened } = await modal({ file });
+  const title = "An iPhone in the Lantern archive with H2O";
+  assert.equal((await opened.getSuggestions("lantern archive"))[0].title, title);
+  const { rows: [{ record }] } = await IbisPlugin.cited(plugin, "See [@vale2024].");
+  assert.equal(record.csl.title, title);
+  assert.equal(IbisPlugin.fields("vale2024", record.csl).title, title);
 });
 
 test("citations use the desktop app format or the Flatpak's writing", { skip: !process.env.IBIS && "IBIS is not set" }, async (t) => {
@@ -690,7 +711,7 @@ test("typing @ suggests references and writes the key", { skip: !process.env.IBI
   assert.equal(suggest.onTrigger({ line: 2, ch: 4 }, note("Text", "```", "x @d")), null);
   assert.equal(suggest.onTrigger({ line: 1, ch: 11 }, note("---", "author: @me", "---")), null);
   assert.ok(suggest.onTrigger({ line: 4, ch: 4 }, note("---", "a: 1", "---", "", "x @d")));
-  const context = suggest.onTrigger({ line: 0, ch: 11 }, line("See [-@synt"));
+  const context = { ...suggest.onTrigger({ line: 0, ch: 11 }, line("See [-@synt")), editor: line("See [-@synt") };
   assert.deepEqual([context.start.ch, context.query], [6, "synt"]);
   const [found] = await suggest.getSuggestions(context);
   assert.equal(found.key, "taylor2026");
@@ -703,13 +724,54 @@ test("typing @ suggests references and writes the key", { skip: !process.env.IBI
   assert.ok(suggest.onTrigger({ line: 0, ch: 18 }, line(`${value}x`)));
   assert.deepEqual(Object.keys(plugin.picks), ["taylor2026"]);
   assert.equal(plugin.app.local["ibis-picks"].taylor2026.count, 1);
-  const lately = await suggest.getSuggestions(suggest.onTrigger({ line: 0, ch: 1 }, line("@")));
+  const lately = await suggest.getSuggestions({ ...suggest.onTrigger({ line: 0, ch: 1 }, line("@")), editor: line("@") });
   assert.deepEqual(lately.map((item) => item.key), ["taylor2026"]);
   // A key no library holds any more is left out; the later of two cited once comes first.
   plugin.picks.taylor2026.last -= 1000;
   await IbisPlugin.remember(plugin, [{ key: "gone2020" }, { key: "dale2025" }]);
-  const again = await suggest.getSuggestions(suggest.onTrigger({ line: 0, ch: 1 }, line("@")));
+  const again = await suggest.getSuggestions({ ...suggest.onTrigger({ line: 0, ch: 1 }, line("@")), editor: line("@") });
   assert.deepEqual(again.map((item) => item.key), ["dale2025", "taylor2026"]);
+  // A citation does not offer the works it already holds.
+  const second = line("[@dale2025, p. 4; @]");
+  const others = await suggest.getSuggestions({ ...suggest.onTrigger({ line: 0, ch: 19 }, second), editor: second });
+  assert.deepEqual(others.map((item) => item.key), ["taylor2026"]);
+});
+
+test("Shift+Enter adds a reference and asks for the next", async () => {
+  const { KeySuggest } = IbisPlugin;
+  // `|` is the cursor, before the press and after it.
+  const press = (keys, text, { trigger = "@", key = "vale2024", ...event } = {}) => {
+    const plugin = { app: {}, picks: {}, settings: { suggest: true, trigger } };
+    const suggest = new KeySuggest(plugin);
+    let value = text.replace("|", ""), cursor = { line: 0, ch: text.indexOf("|") };
+    const editor = {
+      getLine: () => value,
+      replaceRange(added, from, to) { value = value.slice(0, from.ch) + added + value.slice(to.ch); },
+      setCursor(at) { cursor = at; },
+    };
+    suggest.context = { ...suggest.onTrigger(cursor, editor), editor };
+    suggest.highlighted = { key };
+    const pressed = { key: "Enter", shiftKey: keys === "Shift+Enter", ...event };
+    if (keys === "Enter") suggest.selectSuggestion(suggest.highlighted, pressed);
+    else suggest.keys.get(keys)(pressed);
+    return { text: `${value.slice(0, cursor.ch)}|${value.slice(cursor.ch)}`, asks: !!suggest.onTrigger(cursor, editor) };
+  };
+  for (const [keys, before, after] of [
+    ["Enter", "As @va| says", "As @vale2024| says"],
+    ["Enter", "As [@va|]", "As [@vale2024|]"],
+    ["Shift+Enter", "As @va|.", "As [@vale2024; @|]."],
+    ["Shift+Enter", "As [@fen2023; @va|].", "As [@fen2023; @vale2024; @|]."],
+    ["Shift+Enter", "As [@va|, p. 4].", "As [@vale2024, p. 4; @|]."],
+    ["Shift+Enter", "- [ ] @va|", "- [ ] [@vale2024; @|]"],
+  ]) {
+    const result = press(keys, before);
+    assert.equal(result.text, after, `${keys} in ${before}`);
+    // Only Shift+Enter opens the list again.
+    assert.equal(result.asks, keys === "Shift+Enter", `${keys} in ${before}`);
+  }
+  assert.deepEqual(press("Shift+Enter", "As @@va|", { trigger: "@@" }), { text: "As [@vale2024; @@|]", asks: true });
+  // An input method's own Enter writes nothing.
+  assert.equal(press("Shift+Enter", "As @va|", { isComposing: true }).text, "As @va|");
 });
 
 test("the key under the pointer is the one written after @", () => {
