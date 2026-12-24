@@ -154,27 +154,54 @@ fn proposal_status_is_scoped_to_the_configured_app_and_grants_stay_local() {
 }
 
 #[test]
-fn project_append_cannot_probe_keys_after_search_is_revoked() {
+fn no_tool_tells_which_references_exist_after_search_is_turned_off() {
     let home = Home::new();
+    let (_, libraries, _) = home.run(&["libraries", "--file", "refs.bib", "--json"]);
+    let libraries: Value = serde_json::from_str(&libraries).unwrap();
     let settings = home.home.config_dir().join(ibis_engine::settings::PROFILE);
     std::fs::create_dir_all(&settings).unwrap();
-    std::fs::write(settings.join("settings.json"), r#"{"ai_search_denied":["codex"]}"#).unwrap();
-    let append = |id, key| {
-        json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{
-            "name":"project_append","arguments":{"project":"Invented","ref":key}
-        }})
-    };
-    let replies = home.mcp(
-        &["mcp", "--file", "refs.bib", "--settings-client", "codex"],
-        &[list(1), append(2, "lee2024"), append(3, "absent")],
-    );
-    assert!(!names(&replies[1]).iter().any(|name| name == "project_append"));
-    for reply in &replies[2..] {
-        assert_eq!(
-            reply["result"]["structuredContent"]["error"]["code"],
-            "invalid-search-disabled"
-        );
+    let saved = json!({
+        "schema_version":2, "ai_search_denied":["codex"], "online_actions":true,
+        "attachment_text":[libraries["data"]["libraries"][0]["id"]],
+        "ai_grants":{"codex":{"highlights":{"by":"settings","time":1}}},
+    });
+    std::fs::write(settings.join("settings.json"), saved.to_string()).unwrap();
+    let codex = ["mcp", "--file", "refs.bib", "--settings-client", "codex"];
+    let listed = names(&home.mcp(&codex, &[list(1)])[1]);
+    // What is left works on what the app sends itself.
+    assert_eq!(listed.iter().find(|name| *name == "search"), None);
+    assert!(listed.iter().any(|name| name == "lookup"), "{listed:?}");
+    let call = |id, name, arguments: &Value| json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":name,"arguments":arguments}});
+    for (name, arguments) in [
+        ("add_reference", json!({"fields":{"type":"book","title":"KEY"}})),
+        ("project_append", json!({"project":"Invented","ref":"KEY"})),
+        ("read", json!({"attachment":"KEY"})),
+        ("propose_insert", json!({"refs":["KEY"]})),
+        ("propose_export", json!({"refs":["KEY"]})),
+        ("attachments", json!({"ref":"KEY"})),
+        ("highlights", json!({"ref":"KEY"})),
+        ("index_pdfs", json!({"ref":"KEY"})),
+    ] {
+        assert!(!listed.iter().any(|listed| listed == name), "{name}");
+        for key in ["lee2024", "absent"] {
+            let arguments = serde_json::from_str(&arguments.to_string().replace("KEY", key)).unwrap();
+            let replies = home.mcp(&codex, &[call(1, name, &arguments)]);
+            assert_eq!(
+                replies[1]["result"]["structuredContent"]["error"]["code"], "invalid-search-disabled",
+                "{name} {key}: {}",
+                replies[1]
+            );
+        }
     }
+    let checked = home.mcp(
+        &codex,
+        &[call(1, "check_identifiers", &json!({"target":{"scope":"library"}}))],
+    );
+    assert_eq!(
+        checked[1]["result"]["structuredContent"]["error"]["code"], "invalid-search-disabled",
+        "{}",
+        checked[1]
+    );
 }
 
 #[test]

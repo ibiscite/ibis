@@ -170,7 +170,7 @@ fn change(
         _ => Edit::Refresh,
     };
     let libraries = Libraries::new(engine, matches, defaults);
-    let mut fields = |request: &ibis_engine::FieldsRequest| libraries.fields(request);
+    let mut fields = |request: &ibis_engine::FieldsRequest| libraries.fields(request).map_err(|_| Problem::Engine);
     document::run_in(
         writer,
         FieldsApp::Libreoffice,

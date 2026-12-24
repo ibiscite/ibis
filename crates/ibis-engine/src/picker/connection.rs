@@ -1469,6 +1469,7 @@ impl<'a> Connection<'a> {
                         related: None,
                         identifier,
                         pdf: None,
+                        cff: None,
                         style: None,
                     },
                     &Cancellation::default(),

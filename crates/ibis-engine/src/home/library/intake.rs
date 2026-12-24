@@ -670,6 +670,7 @@ impl Read<'_> {
         let request = online::LookupRequest {
             identifier: input.into(),
             pdf: None,
+            cff: None,
             style: None,
             related: None,
         };

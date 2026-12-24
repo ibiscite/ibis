@@ -8790,9 +8790,16 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "cff": {
+            "description": "Read this local `CITATION.cff` file. Nothing is looked up online.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "identifier": {
             "default": "",
-            "description": "Identifier, software package (`pypi:NAME`, `cran:NAME`, `npm:NAME`, `github:OWNER/REPO`, a Zenodo record\nor a `CITATION.cff` path), Wikidata QID, public URL, legal citation, pasted reference, title or search text.\nUse either this or a PDF.",
+            "description": "Identifier, software package (`pypi:NAME`, `cran:NAME`, `npm:NAME`, `github:OWNER/REPO` or a Zenodo\nrecord), Wikidata QID, public URL, legal citation, pasted reference, title or search text.\nNever a file: a file goes in a field of its own, which AI apps do not have.",
             "type": "string"
           },
           "pdf": {

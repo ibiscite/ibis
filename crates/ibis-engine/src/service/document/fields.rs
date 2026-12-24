@@ -26,8 +26,8 @@ use crate::request::ItemSelector;
 use codec::*;
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::{
-    CitationError, CitationForm, CitationItem, DisplayRun, EngineError, ErrorCode, LibraryId, LibraryObject, Locator,
-    LocatorTerm, Script, TextRun,
+    CitationError, CitationForm, CitationItem, DisplayRun, EngineError, ErrorCode, ItemRef, LibraryId, LibraryObject,
+    Locator, LocatorTerm, Script, TextRun,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -338,6 +338,18 @@ impl Engine {
             Err(refusal) => Ok(FieldsResult::Refused(refusal)),
         }
     }
+
+    /// Answer a refresh from a library that could not be read now. A saved copy
+    /// can be older than the document, so the document keeps its own details.
+    pub fn embedded_fields(&self, request: &FieldsRequest, cancel: &Cancellation) -> Result<FieldsResult, EngineError> {
+        let mut request = request.clone();
+        request.current_library = false;
+        let mut result = self.document_fields(&request, cancel)?;
+        if let FieldsResult::Refreshed(answer) = &mut result {
+            answer.outdated = true;
+        }
+        Ok(result)
+    }
 }
 
 fn refresh(
@@ -522,6 +534,12 @@ fn refresh(
                 return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
             };
             if let Some(state) = &current {
+                if state.outdated(state.document_record(&uri).map(|(record, _)| &record.id)) {
+                    return Ok(match engine.embedded_fields(request, cancel)? {
+                        FieldsResult::Refreshed(answer) => Ok(answer),
+                        FieldsResult::Refused(refusal) => Err(refusal),
+                    });
+                }
                 if let Some((record, linked)) = state.document_record(&uri)
                     && entry.get("uris").and_then(Value::as_array).is_none_or(|uris| {
                         uris.iter().all(|u| {
@@ -1050,6 +1068,25 @@ impl super::State {
         let source = format!("id:{}", uri.strip_prefix("urn:ibis:")?);
         let local = self.desktop_refs.get(&source)?;
         Some((snapshot.get(local)?.object.as_record()?, true))
+    }
+
+    /// Whether the library a cited reference comes from could not be read
+    /// again. A reference that isn't found, or whose source isn't known, may
+    /// come from any that failed.
+    fn outdated(&self, id: Option<&ItemRef>) -> bool {
+        let failed = |library: &LibraryId| {
+            self.libraries
+                .get(library)
+                .is_some_and(|info| info.refresh_error.is_some())
+        };
+        let known = |id: &&ItemRef| {
+            let kind = self.libraries.get(&id.library).map(|info| info.kind);
+            kind != Some(ibis_core::contract::LibraryKind::Snapshot)
+        };
+        match id.map(|id| self.counterpart(id)).filter(known) {
+            Some(source) => failed(&source.library),
+            None => self.libraries.keys().any(failed),
+        }
     }
 }
 
