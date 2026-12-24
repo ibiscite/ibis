@@ -158,6 +158,7 @@ impl AgentHome {
                 locks: Some(root.join("ibis-cache").join("agent-app-locks")),
                 codex_home: None,
                 copilot_home: None,
+                off_limits: false,
                 ibis: None,
             },
             _directory: directory,

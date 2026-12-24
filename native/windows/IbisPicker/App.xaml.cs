@@ -169,6 +169,12 @@ public partial class App : Application
             return;
         }
 #endif
+        if (NativeLanguage.Refusal() is { } refusal)
+        {
+            MessageBoxW(0, refusal, "Ibis", 0);
+            Environment.ExitCode = 1;
+            return;
+        }
         bool startup = args.Contains(WindowsLoginItem.StartupArgument, StringComparer.OrdinalIgnoreCase);
         int after = Array.FindIndex(args, argument => argument == AfterArgument);
         if (after >= 0 && after + 1 < args.Length && int.TryParse(args[after + 1], out int previous))
@@ -186,7 +192,8 @@ public partial class App : Application
         var launch = PickerLaunch.Parse(args);
         using var identity = WindowsIdentity.GetCurrent();
         string? profile = null;
-        if (WindowsLoginItem.TestProfile)
+        // A test build never hands its launch to the person's own running Ibis, nor takes theirs.
+        if (WindowsLoginItem.TestProfile || !NativeLanguage.MayTouchOwn)
         {
             profile = Environment.GetEnvironmentVariable("IBIS_CONFIG_DIR") ?? "";
             if (Environment.GetEnvironmentVariable("IBIS_TEST_ROOT") is { } root)
@@ -242,6 +249,10 @@ public partial class App : Application
     [System.Runtime.InteropServices.DllImport("user32.dll", ExactSpelling = true)]
     [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
     private static extern bool AllowSetForegroundWindow(uint process);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", ExactSpelling = true,
+        CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int MessageBoxW(nint owner, string text, string caption, uint type);
 
 #if DEBUG
     private bool checkPickerCommands;

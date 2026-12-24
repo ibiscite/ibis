@@ -1,3 +1,4 @@
+import CIbisNative
 import Combine
 import Foundation
 import OSLog
@@ -35,6 +36,12 @@ final class LoginItem: ObservableObject {
         guard (ProcessInfo.processInfo.environment["IBIS_TEST_PROFILE"] ?? "0") == "0" else {
             var status = SMAppService.Status.notRegistered
             self.init(readStatus: { status }, register: { status = .enabled }, unregister: { status = .notRegistered })
+            return
+        }
+        guard ibis_native_may_touch_own() else {
+            // A test build shares its bundle identifier with the person's own Ibis.
+            struct TestBuild: Error {}
+            self.init(readStatus: { .notRegistered }, register: { throw TestBuild() }, unregister: { throw TestBuild() })
             return
         }
         let service = SMAppService.mainApp

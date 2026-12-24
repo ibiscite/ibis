@@ -125,6 +125,15 @@ fn launcher() -> String {
         .unwrap_or_else(|| "ibis-gtk".to_owned())
 }
 
+/// Says why this build does not open, until the person closes it.
+fn show_refusal(refusal: &str) {
+    let ended = glib::MainLoop::new(None, false);
+    let close = ended.clone();
+    let dialog = gtk::AlertDialog::builder().message(refusal).build();
+    dialog.choose(None::<&gtk::Window>, gio::Cancellable::NONE, move |_| close.quit());
+    ended.run();
+}
+
 /// The person's languages, best first, as gettext reads them: `LANGUAGE`'s
 /// list, unless the locale is C, then the locale of `LC_ALL`, `LC_MESSAGES` or
 /// `LANG`. Not GLib's expanded list, whose bare `zh` after `zh_TW` would pick
@@ -188,6 +197,12 @@ fn main() -> ExitCode {
     // D-Bus starts Ibis as a service for GNOME's search (system_search.rs):
     // GApplication runs it without a window until something asks for one.
     let service = arguments.len() == 1 && arguments[0] == "--gapplication-service";
+    if let Some(refusal) = ibis_os::paths::refusal() {
+        if !service && gtk::init().is_ok() {
+            show_refusal(refusal);
+        }
+        return ExitCode::FAILURE;
+    }
     let walker = arguments.len() == 1 && arguments[0] == "--walker";
     let preview = arguments.first().is_some_and(|argument| argument == "--preview");
     let file = match arguments.as_slice() {
@@ -215,10 +230,16 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let app = application::Application::new(
-        application_id(),
-        gio::ApplicationFlags::HANDLES_OPEN | gio::ApplicationFlags::HANDLES_COMMAND_LINE,
-    );
+    let mut flags = gio::ApplicationFlags::HANDLES_OPEN | gio::ApplicationFlags::HANDLES_COMMAND_LINE;
+    // A test build of the Nightly has its application ID: it never hands a file
+    // to the person's own running Ibis, nor takes theirs. Checks have a bus of their own.
+    if !ibis_os::own::may_touch()
+        && !ibis_os::paths::test_profile()
+        && application_id() != "org.ibiscite.Ibis.Development"
+    {
+        flags |= gio::ApplicationFlags::NON_UNIQUE;
+    }
+    let app = application::Application::new(application_id(), flags);
     let picker = Rc::new(PickerApplication::default());
     app.connect_shutdown(|_| engine::shutdown());
     app.connect_startup(glib::clone!(

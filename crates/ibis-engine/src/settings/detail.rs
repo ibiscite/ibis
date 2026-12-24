@@ -428,6 +428,10 @@ fn install_page() -> Result<Page, EngineError> {
 }
 
 pub(super) fn install_cli(directory: Option<&str>) -> Result<(), EngineError> {
+    // `ibis` in their terminal stays the person's own.
+    if !ibis_os::paths::may_change_home() {
+        return Err(ErrorCode::SourceUnavailable.into());
+    }
     #[cfg(unix)]
     {
         use std::{

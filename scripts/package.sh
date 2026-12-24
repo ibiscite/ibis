@@ -7,6 +7,20 @@ shift
 python=${PYTHON:-python3}
 # Only the Windows signing command needs the Azure credentials.
 export -n AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET
+# Whoever builds a package says who it is for. Without a word it would hold a test
+# build, which refuses the person's own library.
+if [[ -n ${IBIS_BUNDLE_VERSION:-} && ! $IBIS_BUNDLE_VERSION =~ ^[0-9]{14}$ ]]; then
+  echo "IBIS_BUNDLE_VERSION must be a release's 14-digit stamp, not '$IBIS_BUNDLE_VERSION'." >&2; exit 2
+elif [[ ${IBIS_RELEASE_RUN:-} != 1 && -z ${IBIS_PACKAGER:-} && ${IBIS_TEST_PACKAGE:-} != 1 ]]; then
+  cat >&2 <<'WHO'
+Say who this package is for:
+  IBIS_TEST_PACKAGE=1   to try it out. It opens test profiles only, never your own library.
+  IBIS_PACKAGER=NAME    for people who get Ibis from you, such as pacman or Nix. It opens
+                        their library, and leaves updates to you.
+The release workflow sets IBIS_RELEASE_RUN=1 instead.
+WHO
+  exit 2
+fi
 channel=${IBIS_RELEASE_CHANNEL:-nightly}
 version=${IBIS_RELEASE_VERSION:-}
 if [[ -z $version ]]; then
@@ -46,6 +60,7 @@ case "$system" in
     esac
     bash scripts/native-macos.sh package "$target" "$notices"
     bin=target/$target/release
+    app=$bin/bundle/macos/Ibis.app
     cp "$bin/bundle/dmg/Ibis.dmg" "$dist/Ibis-$platform.dmg"
     export COPYFILE_DISABLE=1
     tar -czf "$dist/Ibis-$platform.app.tar.gz" -C "$bin/bundle/macos" Ibis.app
@@ -73,7 +88,8 @@ case "$system" in
     fi
     # Use the executable from the verified ZIP in the standalone CLI archive.
     bin=$work/installed
-    "$python" "$packager" verify "${verify_flags[@]}" "$zip" "$bin" "$IBIS_VERSION" ;;
+    "$python" "$packager" verify "${verify_flags[@]}" "$zip" "$bin" "$IBIS_VERSION"
+    app=$bin ;;
   linux)
     target=x86_64-unknown-linux-gnu platform=Linux renderer=linux-x64
     [[ $(uname -m) == x86_64 ]] || { echo 'The Linux package requires x86_64.' >&2; exit 2; }
@@ -90,12 +106,15 @@ case "$system" in
     # Reuse the verified inventory, including native notices and PDFium.
     dpkg-deb -x "$deb" "$work/linux"
     payload=$(dirname "$(find "$work/linux/usr/lib" -type f -name ibis-gtk -print -quit)")
+    app=$payload
     cp "$work/linux/usr/share/doc/"*/{LICENSE,NOTICE.md,THIRD-PARTY-NOTICES.txt} "$payload/"
     cp brand/exports/png/ibis-app-icon-512.png "$payload/ibis.png"
     "$python" -c 'import shutil,sys; shutil.make_archive(sys.argv[1], "zip", sys.argv[2])' "$dist/Ibis-Linux-x64" "$payload"
     "$python" scripts/installer.py "$bin/ibis-install" "$dist/Ibis-Linux-x64.zip" "$dist/Ibis-Linux-x64.run"
     chmod +x "$dist/Ibis-Linux-x64.run" ;;
 esac
+
+"$python" scripts/build_mode.py "$app" "$bin/$binary"
 
 # The app and standalone CLI each ship the renderer and its notices.
 cp "$bin/$binary" "$cli/"

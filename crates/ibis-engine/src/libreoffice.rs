@@ -58,8 +58,23 @@ pub fn status() -> Status {
     }
 }
 
+/// Writer has one Ibis extension for each person, whichever profile Ibis runs
+/// with. A test build changes it only in a Writer profile or a home of its own.
+fn may_change_writer() -> Result<(), (ErrorCode, &'static str)> {
+    if std::env::var_os("IBIS_LIBREOFFICE_PROFILE").is_some_and(|path| !path.is_empty())
+        || ibis_os::paths::may_change_home()
+    {
+        return Ok(());
+    }
+    Err((
+        ErrorCode::SourceUnavailable,
+        "This is a test build of Ibis, so it leaves your LibreOffice alone. Set IBIS_OWN_LIBRARY=1 to change it.",
+    ))
+}
+
 /// Hand the extension to LibreOffice. Only its own prompt installs it.
 pub fn setup() -> Result<(), (ErrorCode, String)> {
+    may_change_writer().map_err(|(code, message)| (code, message.to_owned()))?;
     let program = program().ok_or_else(|| (ErrorCode::NotFound, "LibreOffice is not installed here.".to_owned()))?;
     if lacks_python(&program) {
         return Err((
@@ -94,6 +109,7 @@ fn save_extension() -> Result<PathBuf, (ErrorCode, &'static str)> {
 /// Register the bundled add-on for the current user when LibreOffice supplies
 /// its extension manager. Call only after the person approves installation.
 pub fn register_if_available() -> Result<(), (ErrorCode, &'static str)> {
+    may_change_writer()?;
     let Some(mut command) = extension_manager() else {
         return Ok(());
     };
@@ -111,6 +127,7 @@ pub fn take_out() -> Result<(), (ErrorCode, &'static str)> {
     if installed().is_none() {
         return Ok(());
     }
+    may_change_writer()?;
     let error = (
         ErrorCode::SourceUnavailable,
         "Quit LibreOffice and try again, or remove Ibis in LibreOffice under Tools > Extensions.",
@@ -749,6 +766,12 @@ fn run(program: &Path, arguments: &[&str]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Asked without setting anything up: a broken guard must not reach this computer's Writer.
+    #[test]
+    fn a_test_build_leaves_writer_alone() {
+        assert!(may_change_writer().is_err());
+    }
 
     #[cfg(target_os = "linux")]
     #[test]
