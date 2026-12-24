@@ -1,10 +1,9 @@
 //! Everything that shows the library agrees, whatever was done to it.
 //!
-//! A random run of edits goes through the Library window and through the
+//! A random run of changes goes through the Library window and through the
 //! `.bib` file itself. After each one, a command started fresh says what the
 //! library holds. The Library window, the picker, the launcher's search and an
-//! AI app stay open all along and must say the same, each for the part it may
-//! see. The Trash is left out: showing deleted references is its purpose.
+//! AI app stay open all along and must say the same.
 use super::*;
 use proptest::{prelude::*, test_runner::RngSeed};
 use std::sync::LazyLock;
@@ -40,14 +39,10 @@ fn entry() -> impl Strategy<Value = Entry> {
     })
 }
 
-/// One thing a person does. The number picks a reference.
+/// One thing a person does. The number picks a title.
 #[derive(Clone, Debug)]
 enum Step {
     Add(u8),
-    Rename(u8, u8),
-    Trash(u8),
-    Restore(u8),
-    Delete(u8),
     Undo,
     /// Another program writes the `.bib` file, with some of `MESS`, and may
     /// leave the last entry half written.
@@ -59,13 +54,8 @@ enum Step {
 }
 
 fn step() -> impl Strategy<Value = Step> {
-    let number = 0..6u8;
     prop_oneof![
-        4 => number.clone().prop_map(Step::Add),
-        2 => (number.clone(), number.clone()).prop_map(|(item, name)| Step::Rename(item, name)),
-        3 => number.clone().prop_map(Step::Trash),
-        2 => number.clone().prop_map(Step::Restore),
-        2 => number.clone().prop_map(Step::Delete),
+        4 => (0..6u8).prop_map(Step::Add),
         2 => Just(Step::Undo),
         5 => (proptest::collection::vec(entry(), 0..5), proptest::collection::vec(any::<prop::sample::Index>(), 0..4), proptest::bool::weighted(0.2))
             .prop_map(|(entries, mess, broken)| Step::File(entries, mess, broken)),
@@ -144,8 +134,8 @@ impl People {
         }
     }
 
-    /// The window's rows, in or out of the Trash.
-    fn rows(&mut self, trash: bool) -> Vec<Value> {
+    /// The window's rows.
+    fn rows(&mut self) -> Vec<Value> {
         let mut overview = self.window.call("home/overview", json!({"language":"en-US"}));
         while let Some(wait) = overview["read_again_ms"].as_u64() {
             std::thread::sleep(std::time::Duration::from_millis(wait));
@@ -154,17 +144,11 @@ impl People {
                 .call("home/overview", json!({"language":"en-US", "again":true}));
         }
         self.problem = overview["problem"].is_string();
-        let query = json!({"query":"","trash":trash,"offset":0});
+        let query = json!({"query":"","offset":0});
         let view = self
             .window
             .call("home/browse", json!({"language":"en-US","query":query}));
         view["rows"].as_array().unwrap().clone()
-    }
-
-    fn row(&mut self, number: u8, trash: bool) -> Option<Value> {
-        let rows = self.rows(trash);
-        let found = rows.iter().find(|row| row["title"] == title(number));
-        found.map(|row| json!({"item":row["item"],"revision":row["revision"]}))
     }
 
     fn change(&mut self, change: Value) {
@@ -183,29 +167,9 @@ impl People {
 
     fn take(&mut self, step: &Step) {
         match step {
-            Step::Add(number) => self.change(json!({"action":"save","draft":draft(None, *number)})),
-            Step::Rename(number, name) => {
-                if let Some(row) = self.row(*number, false) {
-                    self.change(json!({"action":"save","draft":draft(Some(row), *name)}));
-                }
-            }
-            Step::Trash(number) => {
-                if let Some(row) = self.row(*number, false) {
-                    self.change(json!({"action":"trash","items":[row]}));
-                }
-            }
-            Step::Restore(number) => {
-                if let Some(row) = self.row(*number, true) {
-                    self.change(json!({"action":"restore","items":[row]}));
-                }
-            }
-            Step::Delete(number) => {
-                if let Some(row) = self.row(*number, true) {
-                    self.change(json!({"action":"delete-permanently","items":[row],"confirmed":true}));
-                }
-            }
+            Step::Add(number) => self.change(json!({"action":"save","draft":draft(*number)})),
             Step::Undo => {
-                let query = json!({"query":"","trash":false,"offset":0});
+                let query = json!({"query":"","offset":0});
                 let view = self
                     .window
                     .call("home/browse", json!({"language":"en-US","query":query}));
@@ -228,8 +192,8 @@ impl People {
         }
     }
 
-    /// What the library holds, and the part of it that is in the chosen file.
-    fn fresh(&self) -> (Shown, Shown) {
+    /// What the library holds.
+    fn fresh(&self) -> Shown {
         let output = self
             .home
             .command()
@@ -237,23 +201,15 @@ impl People {
             .output()
             .unwrap();
         let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
-        if missing(&reply) {
-            return (None, None);
-        }
-        let hits = &reply["data"]["hits"];
-        let in_file = hits.as_array().into_iter().flatten().filter(|hit| {
-            let library = hit.pointer("/item/object/data/id/library").and_then(Value::as_str);
-            library.is_some_and(|id| id.starts_with("lib_"))
-        });
         let at = (
             "/item/object/data/csl/title",
             "/item/object/data/csl/issued/date-parts/0/0",
         );
-        (Some(works(hits, at)), Some(works(&in_file.cloned().collect(), at)))
+        (!missing(&reply)).then(|| works(&reply["data"]["hits"], at))
     }
 
     fn window(&mut self) -> Shown {
-        let rows = works(&Value::Array(self.rows(false)), ("/title", "/year"));
+        let rows = works(&Value::Array(self.rows()), ("/title", "/year"));
         (!rows.is_empty() || !self.problem).then_some(rows)
     }
 
@@ -347,8 +303,8 @@ fn write_bib(file: &Path, entries: &[Entry], mess: &[prop::sample::Index], broke
     std::fs::write(file, text).unwrap();
 }
 
-fn draft(original: Option<Value>, number: u8) -> Value {
-    json!({"original":original,"item_type":"book",
+fn draft(number: u8) -> Value {
+    json!({"original":null,"item_type":"book",
         "people":[{"origin":null,"role":"author","name":{"kind":"person","family":"Vale","given":"Ada"}}],
         "values":[{"id":"title","value":title(number)},{"id":"issued","value":"2026"}]})
 }
@@ -359,20 +315,17 @@ fn draft(original: Option<Value>, number: u8) -> Value {
 fn disagreement(people: &mut People) -> Option<String> {
     let started = std::time::Instant::now();
     loop {
-        let (fresh, in_file) = people.fresh();
-        // References that are only in Ibis stay private from AI apps, so
-        // without the file they have nothing to show and say why.
-        let in_file = in_file.filter(|_| people.files[people.chosen].is_file());
-        let (who, shown, expected) = [
-            ("the Library window", people.window(), &fresh),
-            ("the picker", people.picker(), &fresh),
-            ("the launcher", people.launcher(), &fresh),
-            ("an AI app", people.agent(), &in_file),
+        let fresh = people.fresh();
+        let (who, shown) = [
+            ("the Library window", people.window()),
+            ("the picker", people.picker()),
+            ("the launcher", people.launcher()),
+            ("an AI app", people.agent()),
         ]
         .into_iter()
-        .find(|(_, shown, expected)| shown != *expected)?;
+        .find(|(_, shown)| *shown != fresh)?;
         if started.elapsed() > PATIENCE {
-            return Some(format!("{who} shows {shown:?} instead of {expected:?}"));
+            return Some(format!("{who} shows {shown:?} instead of {fresh:?}"));
         }
         std::thread::sleep(Duration::from_millis(50));
     }

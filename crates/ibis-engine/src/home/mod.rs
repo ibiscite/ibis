@@ -32,7 +32,7 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
     use HomeSection::*;
     HomeModel {
         sections: [
-            (Library, "home-my-library"),
+            (Library, "home-library"),
             (ThisDocument, "home-document"),
             (Cited, "home-cited"),
             (AddedByAi, "home-added-by-ai"),
@@ -108,7 +108,7 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             references_filename: words.get("home-references-filename"),
             cancel: words.get("home-cancel"),
             documents: words.get("home-documents"),
-            library: words.get("home-my-library"),
+            library: words.get("home-library"),
             needs_attention: words.get("home-needs-attention"),
             citations: words.get("home-citations"),
             bibliography: words.get("settings-project-bibliography"),
@@ -251,8 +251,7 @@ fn writes(work: &HomeWork) -> bool {
         | FinishDocument { .. }
         | ExportReferences { .. }
         | Upload { .. }
-        | Offered { .. }
-        | StartReferences { .. } => true,
+        | Offered { .. } => true,
         ChooseDocument { .. }
         | OpenDocument { .. }
         | CheckDocument { .. }
@@ -647,9 +646,7 @@ impl Work {
         let saved = loaded.cites().unwrap_or(&defaults);
         let work = request.work;
         let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
-        if !matches!(work, ChooseDocument { .. } | StartReferences { .. })
-            && !matches!(target, Some(Target::Archive { .. }))
-        {
+        if !matches!(work, ChooseDocument { .. }) && !matches!(target, Some(Target::Archive { .. })) {
             self.phase("home-loading-library")?;
             let profile = saved.device.zotero_profile.as_deref();
             self.engine
@@ -697,7 +694,6 @@ impl Work {
             } => self.export_references(items, format, destination, style, saved),
             Share { source, options } => self.share(source, options, saved),
             AcknowledgePack { .. } | Upload { .. } => Err(self.words.get("home-upload-changed")),
-            StartReferences { destination } => self.start_references(destination),
             CheckLibrary {} => {
                 let result = self.check_library(match &source {
                     Some(settings::LibrarySetting::Bibtex(path)) => Some(path.as_path()),

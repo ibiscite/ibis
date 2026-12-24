@@ -218,7 +218,10 @@ impl Engine {
                 }
                 // Someone added it to Zotero since the review.
                 Ok(AddOutcome::Existing(_)) => {}
-                Ok(AddOutcome::Preview(_)) => return Err(WriteProblem::Invalid.into()),
+                Ok(AddOutcome::Preview(_)) => {
+                    batch.stopped = Some(WriteProblem::Invalid.into());
+                    break;
+                }
                 Err(error) => {
                     batch.stopped = Some(error);
                     break;
@@ -299,4 +302,131 @@ pub(super) fn staged(directory: &Path, bytes: &[u8]) -> Result<tempfile::NamedTe
     file.write_all(bytes).map_err(|_| WriteProblem::NotWritten)?;
     file.as_file().sync_all().map_err(|_| WriteProblem::NotWritten)?;
     Ok(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::sync::Mutex;
+
+    /// Items by key: the title, the version, and whether it is in the bin.
+    type Items = Arc<Mutex<Vec<(String, String, u64, bool)>>>;
+
+    /// A Zotero that keeps what it is sent and refuses the title `refused`.
+    fn zotero(refused: &'static str) -> (Items, Destination) {
+        let items = Items::default();
+        let kept = items.clone();
+        let mut version = 3;
+        let route = zotero::tests::serve(move |line, sent| {
+            let mut items = kept.lock().unwrap();
+            let key = line.split("/items/").nth(1).map(|key| key[..8].to_owned());
+            let at = key.and_then(|key| items.iter().position(|item| item.0 == key));
+            if line.contains("itemTypeCreatorTypes") {
+                return (200, version, json!([{"creatorType":"author"}]));
+            }
+            if line.contains("items/new") {
+                return (200, version, json!({"itemType":"book","title":"","creators":[]}));
+            }
+            if line.starts_with("POST") {
+                let title = sent[0]["title"].as_str().unwrap();
+                if title == refused {
+                    return (412, version, Value::Null);
+                }
+                version += 1;
+                let key = sent[0]["key"].as_str().unwrap();
+                items.push((key.to_owned(), title.to_owned(), version, false));
+                return (200, version, json!({"successful":{"0":{"key":key}}}));
+            }
+            let Some(item) = at.map(|at| &mut items[at]) else {
+                return if line.contains("/items/") {
+                    (404, version, Value::Null)
+                } else if line.contains("format=versions") {
+                    (200, version, json!({}))
+                } else {
+                    (200, version, json!([]))
+                };
+            };
+            if line.contains("/children") {
+                return (200, version, json!([]));
+            }
+            if line.starts_with("PATCH") {
+                version += 1;
+                item.3 = true;
+                return (204, version, Value::Null);
+            }
+            (
+                200,
+                version,
+                json!({"key":item.0,"version":item.2,"data":{"deleted":item.3}}),
+            )
+        });
+        let destination = Destination::Zotero {
+            library: LibraryId::new("invented").unwrap(),
+            zotero: ibis_core::zotero::Library::User,
+            route,
+            name: "Zotero".into(),
+        };
+        (items, destination)
+    }
+
+    fn works(titles: &[&str]) -> Vec<NewWork> {
+        let fields = |title: &&str| json!({"type":"book","title":title,"author":[{"family":"Vale"}]});
+        titles
+            .iter()
+            .map(|title| NewWork {
+                fields: fields(title).as_object().unwrap().clone(),
+                key: None,
+                apart: false,
+                pdfs: vec![],
+            })
+            .collect()
+    }
+
+    fn there(items: &Items) -> Vec<String> {
+        let items = items.lock().unwrap();
+        items.iter().filter(|item| !item.3).map(|item| item.1.clone()).collect()
+    }
+
+    #[test]
+    fn zotero_keeps_what_it_took_before_a_refusal_and_undo_takes_back_only_that() {
+        let dir = crate::test_support::scratch().unwrap();
+        let settings = dir.path().join("settings.json");
+        let (items, destination) = zotero("Invented Bridge");
+        let engine = Engine::new().unwrap();
+        let cancel = Cancellation::default();
+        let titles = ["Invented Atlas", "Invented Lake", "Invented Bridge", "Invented Moor"];
+        let batch = engine
+            .add_works(&settings, &destination, |_| Ok(works(&titles)), &cancel)
+            .unwrap();
+        assert_eq!(batch.added, 2);
+        assert!(batch.stopped.is_some());
+        assert_eq!(there(&items), ["Invented Atlas", "Invented Lake"]);
+
+        // Someone corrects the first in Zotero: Undo leaves it and can be tried again.
+        items.lock().unwrap()[0].2 += 40;
+        let (_, left) = engine.undo_works(&settings, batch.undo, &cancel).unwrap_err();
+        assert_eq!(there(&items), ["Invented Atlas"]);
+        let BatchUndo::Each(left) = left else {
+            panic!("Zotero undoes each")
+        };
+        assert_eq!(left.len(), 1);
+    }
+
+    #[test]
+    fn a_whole_library_is_never_sent_to_zotero_one_by_one() {
+        let dir = crate::test_support::scratch().unwrap();
+        let settings = dir.path().join("settings.json");
+        let (items, destination) = zotero("");
+        let titles: Vec<String> = (0..=MAX_ZOTERO).map(|i| format!("Invented volume {i}")).collect();
+        let titles: Vec<&str> = titles.iter().map(String::as_str).collect();
+        let refused = Engine::new().unwrap().add_works(
+            &settings,
+            &destination,
+            |_| Ok(works(&titles)),
+            &Cancellation::default(),
+        );
+        assert!(refused.is_err());
+        assert_eq!(there(&items), [""; 0]);
+    }
 }

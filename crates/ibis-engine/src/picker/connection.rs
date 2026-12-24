@@ -1308,6 +1308,7 @@ impl<'a> Connection<'a> {
             | ShellMethod::PreviewAct
             | ShellMethod::PreviewLink
             | ShellMethod::PreviewPlace
+            | ShellMethod::PreviewHighlights
             | ShellMethod::PreviewClose
             | ShellMethod::PreviewCancel
             | ShellMethod::PreviewKeys
@@ -3716,7 +3717,7 @@ mod tests {
             undoes(&opening);
             undoes(&opened.state);
             let screen = opened.state.screen.empty.expect("an empty library says so");
-            assert_eq!(screen.primary.unwrap().id, PickerActionId::OpenSource);
+            assert_eq!(screen.primary.unwrap().id, PickerActionId::AddReference);
         }
         let undone = picker.act(PickerIntent::Undo);
         reopens(&undone);

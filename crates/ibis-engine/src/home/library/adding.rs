@@ -121,7 +121,7 @@ impl Work {
         let added = added.ok_or_else(|| self.words.error(stale()))?;
         match self.engine.undo_works(&self.settings, added.undo, &self.cancel) {
             Ok(()) => Ok(HomeResult::LibraryChanged {
-                message: self.words.get("home-local-undone"),
+                message: self.words.get("picker-online-undone"),
                 item: None,
                 undo: None,
             }),

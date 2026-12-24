@@ -5,8 +5,8 @@ use crate::request::ShareRequest;
 use crate::{outputs, recents, settings};
 use ibis_core::contract::home::*;
 use ibis_core::contract::{
-    CitationForm, CitationItem, CitationRequest, CitationResult, EngineError, ErrorCode, ErrorReason, ItemOutcome,
-    ItemRef, LibraryObject, OutputSpec, Snapshot,
+    CitationForm, CitationItem, CitationRequest, CitationResult, ErrorCode, ItemOutcome, ItemRef, LibraryObject,
+    OutputSpec, Snapshot,
 };
 use ibis_core::destination::AppId;
 use ibis_os::atomic_file::AtomicFile;
@@ -369,40 +369,13 @@ impl Work {
         ))
     }
 
-    pub(super) fn start_references(&self, destination: String) -> Result<HomeResult, String> {
-        if !is_bibtex(&destination) {
-            return Err(self.words.get("home-reference-library"));
-        }
-        self.write_new(&destination, b"")?;
-        Ok(HomeResult::Library {
-            path: destination,
-            message: self.words.get("home-library-created"),
-        })
-    }
-
     pub(super) fn write_new(&self, destination: &str, bytes: &[u8]) -> Result<(), String> {
         self.phase("home-saving")?;
         let path = crate::service::destination_path(absolute(destination, self.words)?)
             .map_err(|error| self.words.error(error))?;
-        let file_error = |error: std::io::Error| {
-            self.words.error(EngineError::because(
-                ErrorCode::BadInput,
-                if error.kind() == std::io::ErrorKind::AlreadyExists {
-                    ErrorReason::DestinationExists
-                } else {
-                    ErrorReason::DestinationUnwritable
-                },
-            ))
-        };
+        let file_error = |error| self.words.error(crate::write::not_created(error));
         let staged = AtomicFile::new(&path, bytes).map_err(file_error)?;
         self.cancel.check().map_err(|error| self.words.error(error))?;
         staged.create().map_err(file_error)
     }
-}
-
-fn is_bibtex(path: &str) -> bool {
-    std::path::Path::new(path)
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("bib"))
 }

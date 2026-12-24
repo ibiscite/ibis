@@ -853,6 +853,27 @@ impl Engine {
     }
 }
 
+/// Make an empty `.bib` where the person said, and never over something else.
+pub(crate) fn start_file(path: &Path) -> Result<std::path::PathBuf, EngineError> {
+    if !path.is_absolute() || !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")) {
+        return Err(ErrorCode::BadInput.into());
+    }
+    let path = crate::service::destination_path(path)?;
+    ibis_os::atomic_file::AtomicFile::new(&path, b"")
+        .and_then(ibis_os::atomic_file::AtomicFile::create)
+        .map_err(not_created)?;
+    Ok(path)
+}
+
+/// Why a new file could not be made.
+pub(crate) fn not_created(error: std::io::Error) -> EngineError {
+    let reason = match error.kind() {
+        std::io::ErrorKind::AlreadyExists => ErrorReason::DestinationExists,
+        _ => ErrorReason::DestinationUnwritable,
+    };
+    EngineError::because(ErrorCode::BadInput, reason)
+}
+
 /// Whether an addition is shown before it is made.
 pub(crate) enum Review {
     /// No inline preview. Agent requests use the journal's review instead.

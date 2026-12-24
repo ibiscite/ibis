@@ -62,7 +62,7 @@ impl Work {
         problem: Option<EngineError>,
     ) -> HomeLibraryOverview {
         let (name, kind, path) = match source {
-            None => (self.words.get("local-library"), String::new(), None),
+            None => (self.words.get("settings-welcome-library-none"), String::new(), None),
             Some(LibrarySetting::Bibtex(path)) => (
                 crate::picker::library_display_name(ibis_core::contract::LibraryKind::File, &path.to_string_lossy()),
                 self.words.get("home-library-kind-file"),

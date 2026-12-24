@@ -714,21 +714,6 @@ fn a_running_open_document_check_can_be_cancelled_without_losing_the_selection()
 }
 
 #[test]
-fn starts_an_empty_bibliography() {
-    let mut fixture = Fixture::new();
-    let destination = fixture.path("New References.bib");
-    let started = fixture.run(HomeWork::StartReferences {
-        destination: destination.clone(),
-    });
-    assert!(
-        matches!(started.result, Some(HomeResult::Library { .. })),
-        "{}",
-        started.status
-    );
-    assert!(fs::read_to_string(destination).unwrap().is_empty());
-}
-
-#[test]
 fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_review() {
     let mut fixture = Fixture::new();
     fs::write(

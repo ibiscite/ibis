@@ -226,6 +226,10 @@ pub(super) fn authorize() -> Result<(), WriteError> {
 }
 
 pub(crate) fn connect(settings: &Path, root: &str, route: &Route, library: Library) -> Result<Client, WriteError> {
+    #[cfg(test)]
+    if let Some(client) = tests::served(route) {
+        return Ok(client);
+    }
     if crate::settings::test_profile() || cfg!(test) {
         return Err(WriteProblem::ZoteroAuthorization.into());
     }
@@ -1364,12 +1368,40 @@ pub(super) mod tests {
         })
     }
 
+    /// A Zotero that answers `(status, version, body)` to whatever it is asked,
+    /// also through `connect`, until the test ends.
+    pub(in crate::write) fn serve(mut answer: impl FnMut(&str, &Value) -> (u16, u64, Value) + 'static) -> Route {
+        SCRIPT.set(Some(Box::new(move |request| {
+            let (status, version, body) = answer(&request.line, &request.json());
+            Ok(Response::builder()
+                .status(status)
+                .header(SERVER, "InventedServer")
+                .header(LAST_VERSION, version)
+                .body(Body::builder().data(body.to_string()))
+                .unwrap())
+        })));
+        SERVED.set(true);
+        Route::Local {
+            server: "InventedServer".into(),
+            profile: LibraryId::new("invented").unwrap(),
+        }
+    }
+
+    pub(super) fn served(route: &Route) -> Option<Client> {
+        SERVED.get().then(|| Client {
+            root: ROOT.into(),
+            route: route.clone(),
+            key: "a".repeat(32),
+        })
+    }
+
     const ROOT: &str = "http://127.0.0.1:23119/api/";
     type Reply = Result<Response<Body>, ureq::Error>;
     type Script = Box<dyn FnMut(&Request) -> Reply>;
     thread_local! {
         static SCRIPT: RefCell<Option<Script>>=const {RefCell::new(None)};
         static REMAINING: std::cell::Cell<usize>=const {std::cell::Cell::new(0)};
+        static SERVED: std::cell::Cell<bool>=const {std::cell::Cell::new(false)};
     }
 
     pub(super) fn respond(req: ureq::http::Request<ureq::SendBody>, _: ureq::middleware::MiddlewareNext) -> Reply {

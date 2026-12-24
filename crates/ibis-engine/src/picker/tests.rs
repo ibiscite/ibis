@@ -2272,7 +2272,8 @@ fn picker_screen_distinguishes_an_empty_library_from_first_run() {
     );
     let empty = state.screen.empty.unwrap();
     assert!(matches!(empty.kind, PickerEmptyKind::NewLibrary));
-    assert!(matches!(empty.primary.unwrap().id, PickerActionId::OpenIbisWindow));
+    assert!(matches!(empty.primary.unwrap().id, PickerActionId::ChooseLibrary));
+    assert!(matches!(state.screen.enter_action, Some(PickerEnterAction::Recovery)));
 
     let practice = act(
         &mut picker,
@@ -2564,7 +2565,8 @@ fn picker_open_names_the_library_and_offers_its_fix() {
         )
     };
     let local = open(None, None);
-    assert!(local.state.screen.search_prompt.is_some());
+    // With nothing chosen there is nothing to search.
+    assert!(local.state.screen.search_prompt.is_none());
     assert!(matches!(
         local.state.screen.empty.unwrap().kind,
         PickerEmptyKind::NewLibrary

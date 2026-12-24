@@ -219,9 +219,6 @@ pub enum HomeWork {
     Offered {
         offer: HomeOffer,
     },
-    StartReferences {
-        destination: String,
-    },
     /// Check every DOI and ISBN of the open library, ask ORCID for fuller
     /// names and Unpaywall for free copies, as far as each is switched on.
     CheckLibrary {},
@@ -349,10 +346,6 @@ pub enum HomeResult {
     /// The reference has a PDF on this computer: the Reader opens it.
     Read {
         item: ItemRef,
-    },
-    Library {
-        path: String,
-        message: String,
     },
     Intake {
         review: IntakeReview,

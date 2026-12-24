@@ -318,6 +318,29 @@ pub enum PreviewEffect {
     None {},
 }
 
+/// What was marked in an open PDF where its reference is kept, in reading
+/// order. Ibis shows it and never changes it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireHighlights")]
+pub struct PreviewHighlights {
+    pub highlights: Vec<PreviewHighlight>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireHighlight")]
+pub struct PreviewHighlight {
+    pub id: String,
+    /// The marked words. Empty for a note.
+    pub quote: String,
+    pub note: String,
+    /// The page as people read it, such as "p. 417". None when it isn't known.
+    pub page: Option<String>,
+    /// Where to draw it. Empty while Ibis doesn't know the place.
+    pub places: Vec<PreviewSelectionPage>,
+}
+
 #[derive(Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "PreviewWireLinkRow")]
@@ -401,6 +424,9 @@ pub enum PreviewReply {
     },
     Text {
         value: PageText,
+    },
+    Highlights {
+        value: PreviewHighlights,
     },
     Selection {
         value: PreviewSelection,

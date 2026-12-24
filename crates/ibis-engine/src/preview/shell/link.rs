@@ -1,7 +1,7 @@
 use super::*;
 use crate::service::reading::{Because, Said};
 use contract::{PreviewLinkCommand as Command, PreviewLinkDialog, PreviewLinkRequest, PreviewLinkRow};
-use ibis_core::contract::{Csl, LibraryKind, SnapshotObject, picker::PickerRow};
+use ibis_core::contract::{Csl, SnapshotObject, picker::PickerRow};
 
 const LIMIT: usize = 50;
 
@@ -43,12 +43,12 @@ impl Dialog {
         let candidate = |row: PickerRow, reason: Option<&str>| {
             let name = libraries
                 .iter()
-                .find(|l| l.kind != LibraryKind::Snapshot && l.id == row.id.library)
+                .find(|l| l.id == row.id.library)
                 .and_then(|l| {
                     let name = source.picker_library_name(&l.id)?;
                     Some(crate::picker::library_display_name(l.kind, &name))
                 })
-                .unwrap_or_else(|| word("preview-link-local", &[]));
+                .unwrap_or_default();
             Candidate {
                 choice: links::Choice::Existing {
                     item: row.id,

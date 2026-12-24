@@ -1689,11 +1689,12 @@ pub fn tray_library(
 pub struct Onboarding {
     pub title: &'static str,
     pub steps: Vec<OnboardingStep>,
-    /// Over the library in use, which starts as My Library.
+    /// Over the library in use.
     pub library_title: &'static str,
-    pub library_name: &'static str,
-    /// Under My Library while nothing else is chosen.
-    pub library_ready: &'static str,
+    /// In its place while nothing is chosen, and that a citation can be tried
+    /// first: nothing is ever chosen for the person.
+    pub library_none: &'static str,
+    pub library_later: &'static str,
     /// Over the found libraries and the ways to choose one, which the
     /// settings result carries in words.
     pub choices_title: &'static str,
@@ -1724,8 +1725,8 @@ pub struct Onboarding {
     pub cite: &'static str,
     /// The same, while no shortcut is set up.
     pub cite_unset: &'static str,
-    /// The way on from the last step while the library is empty.
-    pub first_paper: &'static str,
+    /// The way on from the last step while nothing is chosen, back to the first.
+    pub choose: &'static str,
     /// Where Ibis waits on this system.
     pub home: &'static str,
     /// The Demo window, opened from Welcome and the Help menu.
@@ -1870,12 +1871,12 @@ fn onboarding(platform: Platform) -> Onboarding {
                 "settings-welcome-settings-title",
                 "settings-welcome-settings-line",
                 "settings-welcome-finish",
-                Some("settings-welcome-library-button"),
+                None,
             ),
         ],
         library_title: "settings-welcome-library-title",
-        library_name: "home-my-library",
-        library_ready: "settings-welcome-library-ready",
+        library_none: "settings-welcome-library-none",
+        library_later: "settings-welcome-library-later",
         choices_title: "settings-welcome-choices-title",
         found_limit: 2,
         try_steps: vec![
@@ -1897,7 +1898,7 @@ fn onboarding(platform: Platform) -> Onboarding {
         shortcut: shortcut_row(platform),
         cite: "settings-welcome-cite",
         cite_unset: "settings-welcome-cite-unset",
-        first_paper: "settings-welcome-first-paper",
+        choose: "settings-welcome-choose",
         home: match platform {
             Platform::MacOS => "settings-welcome-home-mac",
             Platform::Windows => "settings-welcome-home-windows",
@@ -2387,8 +2388,8 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
     }
     for id in [
         onboarding.library_title,
-        onboarding.library_name,
-        onboarding.library_ready,
+        onboarding.library_none,
+        onboarding.library_later,
         onboarding.choices_title,
         onboarding.try_sentence,
         onboarding.try_done_title,
@@ -2404,7 +2405,7 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         onboarding.recommended.turns_on,
         onboarding.cite,
         onboarding.cite_unset,
-        onboarding.first_paper,
+        onboarding.choose,
         onboarding.home,
     ]
     .into_iter()

@@ -572,9 +572,7 @@ impl<'a> Backend<'a> {
 
     pub fn select(&self, selection: Selection, lifetime: Lifetime) -> Result<(), EngineError> {
         match self {
-            Self::Local(engine) => {
-                selection.open(engine, &Cancellation::default())
-            }
+            Self::Local(engine) => selection.open(engine, &Cancellation::default()),
             Self::Remote(remote) => locked(remote).setup(Intent::Select { selection, lifetime }, true),
         }
     }

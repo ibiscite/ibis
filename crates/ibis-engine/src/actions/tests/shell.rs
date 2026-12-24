@@ -46,7 +46,9 @@ fn preferences(s: &mut Session<'_>, root: &Path, file: &str) {
     assert_eq!(path["path"], json!(root.join("settings.json")));
     let search = s.request::<SettingsSearch>(json!({"query":"Reload Library"})).unwrap();
     assert_eq!(search["hits"][0], json!({"page":"libraries","row":"reload-library"}));
-    let links = s.run(ShellMethod::SettingsDetail, json!({"target":{"kind":"about-links"}}));
+    let links = s
+        .request::<SettingsDetail>(json!({"target":{"kind":"about-links"}}))
+        .unwrap();
     let rows = links["groups"][0]["rows"].as_array().unwrap();
     assert!(!rows.is_empty());
     for row in rows {
@@ -283,6 +285,7 @@ fn preview_cases(s: &mut Session<'_>) {
         s.request::<PreviewSelect>(json!({"doc":1,"from":point,"to":point,"mode":"text"})),
         s.request::<PreviewAct>(json!({"doc":1,"action":"print"})),
         s.request::<PreviewPlace>(page),
+        s.request::<PreviewHighlights>(json!({"doc":1})),
     ] {
         assert_eq!(reply.unwrap_err().code, ErrorCode::NotFound);
     }
@@ -321,7 +324,7 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
     snapshot(
         &model,
         json!({"sections":[
-            {"section":"library","title":"My Library"},
+            {"section":"library","title":"Library"},
             {"section":"this-document","title":"This Document"},
             {"section":"cited","title":"Cited"},
             {"section":"added-by-ai","title":"Added by AI"}

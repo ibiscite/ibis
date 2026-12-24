@@ -5,11 +5,12 @@ use crate::picker::connection::{LibrarySession, Selection as LibrarySelection};
 use super::contract::{
     PreviewActRequest as Act, PreviewAction as Action, PreviewAnchor, PreviewCatalogueWord, PreviewCommand,
     PreviewCommandNeeds, PreviewDocument as Opened, PreviewEffect as Effect, PreviewFindRequest as Find, PreviewGoTo,
-    PreviewGoToRequest as GoToRequest, PreviewHit, PreviewHits, PreviewOpenRequest as Open, PreviewOutline,
-    PreviewPageChoice, PreviewPageChoices, PreviewPageField, PreviewPageReply, PreviewPageRequest as PageRequest,
-    PreviewPlaceRequest as Place, PreviewPoint as Point, PreviewRecovery, PreviewReply as Reply,
-    PreviewSelectRequest as Select, PreviewSelection, PreviewSelectionMode as Mode, PreviewSelectionPage,
-    PreviewTargetRequest as Target, PreviewTile, PreviewTileRequest as TileRequest,
+    PreviewGoToRequest as GoToRequest, PreviewHighlight, PreviewHighlights, PreviewHit, PreviewHits,
+    PreviewOpenRequest as Open, PreviewOutline, PreviewPageChoice, PreviewPageChoices, PreviewPageField,
+    PreviewPageReply, PreviewPageRequest as PageRequest, PreviewPlaceRequest as Place, PreviewPoint as Point,
+    PreviewRecovery, PreviewReply as Reply, PreviewSelectRequest as Select, PreviewSelection,
+    PreviewSelectionMode as Mode, PreviewSelectionPage, PreviewTargetRequest as Target, PreviewTile,
+    PreviewTileRequest as TileRequest,
 };
 use super::*;
 use crate::picker::session::palette::Links;
@@ -42,6 +43,7 @@ enum ReplyTo {
     Text,
     Tile,
     Outline,
+    Highlights,
     Find {
         query: String,
         end: u32,
@@ -349,6 +351,11 @@ impl Shell {
                 (PreviewWork::Page(page), ReplyTo::Page)
             }
             ShellMethod::PreviewOutline => (PreviewWork::Contents, ReplyTo::Outline),
+            // Zotero can be slow to answer, so this never waits in line with typing.
+            ShellMethod::PreviewHighlights => {
+                let source = Box::new(info.source.clone());
+                return self.start(doc, PreviewWork::Highlights(source), ReplyTo::Highlights);
+            }
             ShellMethod::PreviewText => {
                 let PageRequest { page, .. } = decode(params)?;
                 (PreviewWork::Text(page), ReplyTo::Text)
@@ -946,6 +953,21 @@ impl Shell {
             (ReplyTo::Outline, PreviewResult::Contents { entries, inferred }) => Ok(Reply::Outline {
                 value: PreviewOutline { entries, inferred },
             }),
+            (ReplyTo::Highlights, PreviewResult::Highlights(found)) => {
+                let row = |mark: ibis_sources::zotero_local::ItemAnnotation| PreviewHighlight {
+                    id: mark.key,
+                    quote: mark.text,
+                    note: mark.comment,
+                    page: mark
+                        .page_label
+                        .map(|page| word("word-pane-printed-page", &[("page", &page)])),
+                    places: Vec::new(),
+                };
+                let highlights = found.into_iter().map(row).collect();
+                Ok(Reply::Highlights {
+                    value: PreviewHighlights { highlights },
+                })
+            }
             (ReplyTo::Find { query, end }, PreviewResult::Inspected(pages)) => {
                 let count = view.info.as_ref().ok_or(ErrorCode::NotFound)?.pages;
                 let mut hits = Vec::new();

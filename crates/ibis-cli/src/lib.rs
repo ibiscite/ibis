@@ -1433,8 +1433,7 @@ impl<'a> ServedLibraries<'a> {
             matches,
             name,
             defaults,
-            app: (defaults == Defaults::App && matches.get_flag("app-libraries"))
-                .then(|| app_libraries::Watch::new()),
+            app: (defaults == Defaults::App && matches.get_flag("app-libraries")).then(|| app_libraries::Watch::new()),
             retry_open: false,
         }
     }

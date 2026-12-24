@@ -142,6 +142,7 @@ impl PreviewSession {
                 || matches!(
                     work,
                     PreviewWork::Link(_)
+                        | PreviewWork::Highlights(_)
                         | PreviewWork::Print(_)
                         | PreviewWork::Labels(_)
                         | PreviewWork::Shown
@@ -181,7 +182,7 @@ impl PreviewSession {
             priority,
             // Across views, at most one worker may wait for a library.
             resource: match work {
-                PreviewWork::Link(_) => Some(Resource::Link),
+                PreviewWork::Link(_) | PreviewWork::Highlights(_) => Some(Resource::Link),
                 _ if opening => None,
                 _ => current
                     .document

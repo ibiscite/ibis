@@ -143,8 +143,7 @@ impl ScreenInput<'_> {
             (true, true) => w("picker-native-paste-reference-bibtex"),
             (true, false) => w("picker-native-copy-reference-bibtex"),
         };
-        let can_practice = (self.library.is_none()
-            || (self.library_empty && self.library.is_some_and(|l| l.kind == LibraryKind::Snapshot)))
+        let can_practice = self.library.is_none()
             && !editor
             && !self.practice
             && self.presentation.zotero_presence == Some(ZoteroPresence::Absent)
@@ -277,6 +276,7 @@ impl ScreenInput<'_> {
                 }),
             plan: plan.clone(),
         });
+        let adds = actions.iter().any(|action| action.id == AddReference && action.enabled);
         let empty = if (self.has_rows || reference_list.as_ref().is_some_and(|list| list.detail.is_some()))
             && (searchable || self.practice)
         {
@@ -315,9 +315,9 @@ impl ScreenInput<'_> {
                 ),
                 None => (
                     E::NewLibrary,
-                    w("local-library"),
-                    Some(w("local-start")),
-                    Some(OpenIbisWindow),
+                    w("settings-welcome-choices-title"),
+                    Some(w("picker-native-choose-hint")),
+                    Some(ChooseLibrary),
                     None,
                 ),
                 // With no matching rows, show the source that is still opening.
@@ -386,18 +386,12 @@ impl ScreenInput<'_> {
                     }),
                     Some(ClearSearch),
                 ),
-                Some(library) if self.library_empty && library.kind == LibraryKind::Snapshot => (
-                    E::NewLibrary,
-                    w("local-library"),
-                    Some(w("local-start")),
-                    Some(OpenIbisWindow),
-                    can_practice.then_some(Practice),
-                ),
                 Some(library) if self.library_empty => (
                     E::NewLibrary,
                     crate::catalogue::say(lang, "library-empty-title", &[("name", &display_name(library))]),
                     Some(w("setup-empty-line")),
-                    Some(OpenSource),
+                    // A file Ibis writes takes its first reference here.
+                    Some(if adds { AddReference } else { OpenSource }),
                     Some(ChooseLibrary),
                 ),
                 Some(_) => (E::NewLibrary, w("picker-native-search-hint"), None, None, None),
@@ -440,7 +434,7 @@ impl ScreenInput<'_> {
             matches!(
                 empty.kind,
                 PickerEmptyKind::PracticeOffer | PickerEmptyKind::Missing | PickerEmptyKind::Unreadable
-            ) || empty.primary.as_ref().is_some_and(|action| action.id == OpenIbisWindow)
+            ) || matches!(empty.kind, PickerEmptyKind::NewLibrary) && self.library.is_none()
         }) {
             Some(PickerEnterAction::Recovery)
         } else if (ready || self.practice) && (self.can_deliver || self.practice) {

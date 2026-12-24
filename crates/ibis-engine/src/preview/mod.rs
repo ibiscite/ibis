@@ -159,6 +159,8 @@ pub enum PreviewWork {
         profile: Option<String>,
     },
     Link(Box<shell::link::Task>),
+    /// What was marked in this PDF where its reference is kept.
+    Highlights(Box<PreviewSource>),
     Contents,
     ReadPage(u32),
     /// The printed page numbers of a PDF with this many pages.
@@ -189,6 +191,7 @@ pub enum PreviewResult {
         binding: shell::link::Binding,
     },
     Link(Box<shell::link::Dialog>),
+    Highlights(Vec<ibis_sources::zotero_local::ItemAnnotation>),
     /// The citation, and the page it began on.
     Cited(Box<contract::PreviewReply>, shell::Made),
     Page(PageInfo),
@@ -364,6 +367,9 @@ impl Document {
             })?;
             return Ok(result);
         }
+        if let PreviewWork::Highlights(source) = task {
+            return Ok(PreviewResult::Highlights(engine.marked(&source, cancel)?));
+        }
         if let PreviewWork::Labels(pages) = task {
             let labels = self.labels(engine, pages, &|| cancel.is_cancelled() || Instant::now() >= deadline);
             cancel.check()?;
@@ -375,6 +381,7 @@ impl Document {
         let stopped = || cancel.is_cancelled() || Instant::now() >= deadline;
         let request = match task {
             PreviewWork::Link(_)
+            | PreviewWork::Highlights(_)
             | PreviewWork::Labels(_)
             | PreviewWork::Open(_)
             | PreviewWork::OpenConfigured { .. }
