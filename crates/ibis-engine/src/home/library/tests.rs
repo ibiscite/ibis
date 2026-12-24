@@ -1081,7 +1081,13 @@ fn a_reference_comes_back_with_its_source_and_its_documents_never_lost_it() {
     })
     .unwrap();
     save(&w, draft(None, &[("title", "River")]));
-    let other = dir.path().join("other.bib");
+    // On a Mac and Linux the file's folder is a link, as cloud folders often are.
+    let shelf = dir.path().join("shelf");
+    #[cfg(windows)]
+    std::fs::create_dir(&shelf).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(tempfile::tempdir_in(dir.path()).unwrap().keep(), &shelf).unwrap();
+    let other = shelf.join("other.bib");
     // Another paper goes by the key, and the same work by another key.
     std::fs::write(
         &other,
@@ -1137,7 +1143,11 @@ fn a_reference_comes_back_with_its_source_and_its_documents_never_lost_it() {
     );
     assert_eq!(titles(""), "Lamp, River, Upstream");
     let none = choose(None, LibraryView::App);
-    assert_eq!((title(&none, &tide), titles("")), (None, "River".into()));
+    // Whoever holds it still can cite it, and nothing offers it.
+    assert_eq!(title(&none, &tide).as_deref(), Some("Local Tide"));
+    assert!(none.listed(&tide).is_none() && none.unique_key_owner("tide").is_none());
+    assert!(crate::recents::resolve(&none, std::slice::from_ref(&tide), false).is_empty());
+    assert_eq!(titles(""), "River");
     let back = choose(Some(&first), LibraryView::App);
     assert_eq!(back.unique_key_owner("tide"), Some(&tide));
     assert_eq!(
