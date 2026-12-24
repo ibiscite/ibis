@@ -91,9 +91,12 @@ trap 'exit 1' INT TERM
 # This main's own copy tests it. A hung test must not hold the lock for ever, and
 # macOS has no timeout command.
 git show "$commit:scripts/check-main.sh" > "$lock/check.sh" || exit 1
-nice -n 10 perl -e 'setpgrp; $SIG{ALRM} = sub { $SIG{TERM} = "IGNORE"; kill TERM => -$$; sleep 5; exit 124 };
+nice -n 10 perl -e 'setpgrp; $SIG{ALRM} = $SIG{TERM} = sub { $SIG{TERM} = "IGNORE"; kill TERM => -$$; sleep 5; exit 124 };
   alarm 5400; $p = fork // die; exec @ARGV unless $p; waitpid $p, 0; exit($? >> 8 || ($? ? 1 : 0))' \
-  bash "$lock/check.sh" "$commit" > "$lock/said" 2>&1 < /dev/null
+  bash "$lock/check.sh" "$commit" > "$lock/said" 2>&1 < /dev/null &
+test=$!
+trap 'kill "$test"; wait "$test"; exit 1' INT TERM
+wait "$test"
 result=$?
 say "$(tail -5 "$lock/said")"
 [ "$result" = 1 ] && osascript -e 'on run argv' -e 'display notification (item 1 of argv) with title "Ibis"' -e 'end run' \
