@@ -12,7 +12,6 @@ from zipfile import BadZipFile, ZipFile
 
 import uno
 import unohelper
-from com.sun.star.document import XDocumentEventListener
 from com.sun.star.lang import XServiceInfo
 from com.sun.star.task import XJob
 from ibis_build import FORMATS, WORDS
@@ -30,25 +29,13 @@ def shown(context, document):
     # Opening is no change of the person's to save or undo.
     modified = document.isModified()
     _, failed = run(Writer(document), "to-writer")
+    # Writer counts laying out the converted text as a change. Asked for the
+    # pages it does so now, not at some later moment.
+    document.getCurrentController().PageCount
     document.getUndoManager().clear()
     document.setModified(modified)
-    if not modified:
-        document.addDocumentEventListener(FirstLayout())
     if failed:
         message_box(context, document, WORDS["file-kept"])
-
-
-class FirstLayout(unohelper.Base, XDocumentEventListener):
-    """Writer lays the converted text out later, and counts that as a change."""
-
-    def documentEventOccured(self, event):
-        if event.EventName == "OnLayoutFinished":
-            event.Source.removeDocumentEventListener(self)
-            if not event.Source.getUndoManager().isUndoPossible():
-                event.Source.setModified(False)
-
-    def disposing(self, source):
-        pass
 
 
 def saving(context, document):

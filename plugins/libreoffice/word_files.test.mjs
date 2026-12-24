@@ -47,6 +47,10 @@ for (const name of ["apa", "notes", "ibis-apa", "ibis-notes"]) test(`citations s
   live(step("opened"), "opened");
   assert.ok(step("opened").marks.every(({ code }) => / RND\w+$/.test(code)));
   assert.deepEqual([step("opened").modified, step("opened").undo, step("opened").type], [false, [], ["ReferenceMark"]]);
+  // Ibis is done once Writer tells others of the view. A change after that shows on a slow computer.
+  const later = step("opening").slice(step("opening").indexOf("OnViewCreated"));
+  assert.ok(later.includes("OnLayoutFinished"));
+  assert.ok(!later.includes("OnModifyChanged"), `${name} counted as changed after it opened`);
   live(step("undone"), "after a deletion is undone");
 
   // The Word file has Word's fields with the codes Word gave, and the open document is as it was.
