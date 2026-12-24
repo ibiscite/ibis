@@ -451,6 +451,18 @@ fn a_key_rename_keeps_the_alias_and_replaces_the_other_windows_undo() {
 }
 
 #[test]
+fn every_kind_of_file_the_import_dialog_offers_is_imported() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = window(dir.path());
+    let file = dir.path().join("export.txt");
+    std::fs::write(&file, "TY  - BOOK\nTI  - An Invented Harbour\nER  - \n").unwrap();
+    w.change_library(ImportFiles {
+        paths: vec![file.to_string_lossy().into_owned()],
+    })
+    .unwrap();
+}
+
+#[test]
 fn select_all_crosses_page_boundaries_and_never_silently_truncates() {
     let dir = tempfile::tempdir().unwrap();
     let w = window(dir.path());
@@ -1143,7 +1155,11 @@ fn a_reference_comes_back_with_its_source_and_its_documents_never_lost_it() {
     );
     assert_eq!(titles(""), "Lamp, River, Upstream");
     let none = choose(None, LibraryView::App);
-    assert_eq!((title(&none, &tide), titles("")), (None, "River".into()));
+    // Whoever holds it still can cite it, and nothing offers it.
+    assert_eq!(title(&none, &tide).as_deref(), Some("Local Tide"));
+    assert!(none.listed(&tide).is_none() && none.unique_key_owner("tide").is_none());
+    assert!(crate::recents::resolve(&none, std::slice::from_ref(&tide), false).is_empty());
+    assert_eq!(titles(""), "River");
     let back = choose(Some(&first), LibraryView::App);
     assert_eq!(back.unique_key_owner("tide"), Some(&tide));
     assert_eq!(

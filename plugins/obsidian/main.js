@@ -1860,9 +1860,19 @@ function byline(csl, translate = word) {
   return [authors, year].filter(Boolean).join(", ");
 }
 
+/**
+ * A record as Ibis answers it, with its title as Ibis shows it: a title can
+ * hold formatting marks (`<i>`, a protected capital), and the plugin shows text.
+ */
+function plain(item, title) {
+  const data = item.object.data;
+  if (title) data.csl = { ...data.csl, title };
+  return data;
+}
+
 /** One search hit as the modal shows it, with what Ibis read off the query's ends. */
 function reference(hit, shorthand) {
-  const data = hit.item.object.data;
+  const data = plain(hit.item, hit.title);
   const csl = data.csl || {};
   return {
     id: data.id,
@@ -2705,6 +2715,16 @@ class KeySuggest extends EditorSuggest {
     this.asked = 0;
     this.ticket = {};
     this.limit = 12;
+    // Obsidian handles Enter alone.
+    this.scope?.register?.(["Shift"], "Enter", (event) => {
+      if (compositionKey(event)) return true;
+      this.suggestions?.useSelectedItem?.(event);
+      return false;
+    });
+    this.setInstructions?.([
+      { command: "↵", purpose: word("keyInsert") },
+      { command: "shift ↵", purpose: word("keyAdd") },
+    ]);
   }
 
   onTrigger(cursor, editor) {
@@ -2727,17 +2747,19 @@ class KeySuggest extends EditorSuggest {
     // Obsidian closes the list on any empty answer, even one for words since
     // replaced, so every answer is the newest search's.
     const asked = ++this.asked;
+    const open = openCitation(context.editor.getLine(context.start.line), context.start.ch, context.end.ch);
     // A replaced answer waits for its replacement's, which may itself wait for a newer one.
-    const answer = this.find(context.query, asked, context.editor).then((found) => (asked === this.asked ? found : this.newest));
+    const answer = this.find(context, asked, open).then((found) => (asked === this.asked ? found : this.newest));
     this.newest = answer;
     return answer;
   }
 
-  async find(query, asked, editor) {
+  async find({ query, editor }, asked, open) {
     if (this.ticket.id) this.plugin.engine.cancel(this.ticket.id);
     this.ticket = {};
     try {
-      if (!query) return (await offered(this.plugin, editor?.getValue?.() || "")).slice(0, this.limit);
+      // Before anything is typed, the works this citation already holds are not offered again.
+      if (!query) return (await offered(this.plugin, editor.getValue?.() || "")).filter((item) => !open?.keys.includes(item.key)).slice(0, this.limit);
       await new Promise((resolve) => window.setTimeout(resolve, PAUSE_MS));
       if (asked !== this.asked) return [];
       return (await search(this.plugin, query, this.ticket, this.limit)).filter((item) => item.key);
@@ -2755,16 +2777,43 @@ class KeySuggest extends EditorSuggest {
     el.createDiv({ cls: "ibis-row-side" }).createSpan({ cls: "ibis-key", text: item.key });
   }
 
+  /**
+   * Enter writes the key where the trigger was typed. Shift+Enter puts it in
+   * brackets with a trigger after it, which asks for the next reference.
+   */
   selectSuggestion(item, event) {
     const context = this.context;
     if (!context || !item.key || context.editor.cm?.composing || compositionKey(event)) return;
-    const text = `@${item.key}`;
-    context.editor.replaceRange(text, context.start, context.end);
-    const end = { line: context.start.line, ch: context.start.ch + text.length };
-    context.editor.setCursor(end);
-    this.chosen = { ...end, text: context.editor.getLine(end.line).slice(0, end.ch) };
+    const { editor, start } = context;
+    const adding = event?.key === "Enter" && event.shiftKey;
+    const end = { ...context.end };
+    let text = `@${item.key}`;
+    if (adding) {
+      const open = openCitation(editor.getLine(start.line), start.ch, end.ch);
+      // What the citation already holds after the cursor stays before the next one.
+      text = `${open ? "" : "["}${text}${open?.rest || ""}; ${this.plugin.settings.trigger === "@@" ? "@@" : "@"}`;
+      if (open?.closed) end.ch += open.rest.length + 1;
+    }
+    editor.replaceRange(adding ? `${text}]` : text, start, end);
+    const cursor = { line: start.line, ch: start.ch + text.length };
+    editor.setCursor(cursor);
+    this.chosen = adding ? null : { ...cursor, text: editor.getLine(cursor.line).slice(0, cursor.ch) };
     remember(this.plugin, [item]).catch(() => {});
   }
+}
+
+/**
+ * The square brackets around `from` on this line, or null outside any: the
+ * keys they hold, their text after `to`, and whether they close. A `[[` link
+ * is not one.
+ */
+function openCitation(line, from, to) {
+  const opening = /(?:^|[^[])\[([^[\]]*)$/u.exec(line.slice(0, from));
+  if (!opening) return null;
+  const closing = /^([^[\]]*)\]/u.exec(line.slice(to));
+  const rest = closing ? closing[1] : "";
+  const keys = [opening[1], rest].flatMap((text) => [...text.matchAll(/@/gu)].map(({ index }) => keyAt(text, index)?.key));
+  return { keys, rest, closed: !!closing };
 }
 
 /**
@@ -2901,7 +2950,8 @@ function changeKey(editor, from, to) {
 async function lookUp(plugin, key, whole = false) {
   try {
     const shown = await plugin.engine.call("show", { item: { by: "key", value: key } });
-    return whole ? shown : shown.object.data;
+    const data = plain(shown, shown.title);
+    return whole ? shown : data;
   } catch (error) {
     if (error.data?.code === "not-found") return null;
     throw error;
@@ -3984,7 +4034,7 @@ class NoteModal extends SuggestModal {
     if (asked !== this.asked) return [];
     try {
       const answer = await this.plugin.engine.call("search", { query, limit: 20 });
-      return asked === this.asked ? answer.hits.map((hit) => ({ ...reference(hit), csl: hit.item.object.data.csl || {} })) : [];
+      return asked === this.asked ? answer.hits.map((hit) => ({ ...reference(hit), csl: plain(hit.item, hit.title).csl || {} })) : [];
     } catch (error) {
       if (asked === this.asked) this.emptyStateText = error.message === NOT_INSTALLED ? NOT_INSTALLED : word("failed", { reason: error.message });
       return [];

@@ -2288,16 +2288,16 @@ fn shell_replies_are_captured_for_the_shells() {
         transcripts.push(("app-updates.recovered", recovered));
         updater.close();
     }
-    // A sorting preview: one change set for the Review Changes view, nothing written.
-    let sorting = shell_turn(engine, "bib/run", json!({"action":"fix","path":library,"sort":true}));
-    assert_eq!(reply(&sorting)["result"]["outcome"], "preview");
-    assert!(
-        reply(&sorting)["result"]["changes"]["diff"]
-            .as_str()
-            .unwrap()
-            .starts_with("--- a/invented.bib")
-    );
-    transcripts.push(("bib-run", sorting));
+    // A preview of what the overview offers: one change set for the Review Changes view, nothing written.
+    let entries = std::fs::read_to_string(&library).unwrap();
+    std::fs::write(&library, entries.replace("Invented Lantern", "Invented DNA Lantern")).unwrap();
+    let (tidying, offer) = tidy(engine, &library);
+    assert_eq!(tidying["changes"]["entries"].as_array().unwrap().len(), 1, "{tidying}");
+    transcripts.push((
+        "bib-run",
+        shell_turn(engine, "bib/run", json!({"action":"offered","offer":offer})),
+    ));
+    std::fs::write(&library, entries).unwrap();
     let formats = shell_turn(engine, "settings/catalogue", json!({"catalogue":"styles"}));
     assert!(
         reply(&formats)["result"]["options"]
@@ -2677,7 +2677,7 @@ fn shell_replies_are_captured_for_the_shells() {
     assert!(
         actions
             .iter()
-            .any(|action| action["target"] == json!({"command":"tidy-file","path":library})),
+            .any(|action| action["label_id"] == "home-tidy-file" && action["target"]["command"] == "change"),
         "{result}"
     );
     window.extend(overview);
@@ -3890,18 +3890,28 @@ fn welcome_and_picker_agree_on_the_default_library() {
     shell.close();
 }
 
+/// The overview's offer to tidy this library, and its preview.
+fn tidy(engine: &mut PrivateEngine, library: &Path) -> (Value, Value) {
+    let overview = engine.call("home/overview", json!({"language":"en-US", "library_file":library}));
+    let actions = overview["actions"].as_array().unwrap();
+    let action = actions.iter().find(|action| action["label_id"] == "home-tidy-file");
+    let offer = action.unwrap()["target"]["offer"].clone();
+    let preview = engine.call("bib/run", json!({"action":"offered","offer":offer}));
+    (preview, offer)
+}
+
 #[test]
 fn lost_bib_reply_recovers_only_the_owners_exact_undo_after_restart() {
     let home = Home::new();
     let path = home.library();
+    std::fs::write(&path, LANTERN.replace("Invented Lantern", "Invented DNA Lantern")).unwrap();
     let before = std::fs::read(&path).unwrap();
     let mut writer = PrivateEngine::start(&home);
     let snapshot = writer.call("changes/subscribe", json!({}));
-    let mut params = json!({"action":"replace","path":path,"find":"Lantern","replace":"Beacon","fields":["title"]});
-    let preview = writer.call("bib/run", params.clone());
+    let (preview, _) = tidy(&mut writer, &path);
     let operation = &preview["changes"]["confirm"];
     assert!(operation.is_string(), "{preview}");
-    params["apply"] = operation.clone();
+    let params = &preview["apply"];
     write_frame(
         &mut writer.input,
         &json!({"jsonrpc":"2.0", "id":writer.next, "method":"bib/run", "params":params}),

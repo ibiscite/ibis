@@ -467,9 +467,6 @@ public sealed partial class IbisWindow
         }
     }
 
-    private bool IsLibraryDrop(string path) =>
-        model?.LibraryImportExtensions.Contains(Path.GetExtension(path).TrimStart('.'), StringComparer.OrdinalIgnoreCase) == true;
-
     private Task ChangeLibraryAsync(HomeLibraryChange change) => RunAsync(client => ApplyLibraryChangeAsync(client, change));
 
     private async Task ApplyLibraryChangeAsync(PickerEngine client, HomeLibraryChange change)

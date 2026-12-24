@@ -74,7 +74,8 @@ survive a switch between them. Share previews the selected set before saving it
 or handing it to the system. The picker and each PDF Preview have their own
 windows.
 
-**Review Changes** is the one sheet for every add, edit or delete to a
+A single change is reviewed under its finding, with **Apply** and **Cancel**.
+**Review Changes** is the one sheet for every larger add, edit or delete to a
 library: a summary line, each entry with an added, removed or changed badge
 and its fields before and after, a **Show Diff** switch for the unified diff,
 and a button that names the change, such as **Apply 3 Changes**. After it
@@ -82,7 +83,7 @@ applies, the window offers Undo.
 
 A finding carries its own fix when there is one clear change, such as **Add
 to refs.bib** for a missing key the library clearly has. The button shows
-that one entry in Review Changes; after Apply or Undo the document is checked
+that one entry under the finding; after Apply or Undo the document is checked
 again. In a `.tex`, Markdown, Quarto, R Markdown or Typst manuscript, a likely
 typo or a key the library renamed offers **Use** the right key, with the line
 before and after under the finding; the window then offers Undo. A finding

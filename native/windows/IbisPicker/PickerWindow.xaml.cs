@@ -75,8 +75,8 @@ public sealed partial class PickerWindow : Window
         ConfigureFormats();
         ConfigureLook();
         // The search box and results handle their own drag events. File drops belong to the picker.
-        Layout.AddHandler(UIElement.DragOverEvent, new DragEventHandler(LibraryDragOver), handledEventsToo: true);
-        Layout.AddHandler(UIElement.DropEvent, new DragEventHandler(LibraryDropped), handledEventsToo: true);
+        Layout.AddHandler(UIElement.DragOverEvent, new DragEventHandler(FilesDragOver), handledEventsToo: true);
+        Layout.AddHandler(UIElement.DropEvent, new DragEventHandler(FilesDropped), handledEventsToo: true);
         Resize();
         Layout.Loaded += LayoutLoaded;
         // The recovery button can replace Search after the library finishes
