@@ -1188,6 +1188,24 @@ fn the_library_window_says_that_a_first_read_is_going_on() {
 }
 
 #[test]
+fn the_library_window_hears_of_references_another_opening_saved() {
+    let shared = picker::Shared::new();
+    shared.connect(|window| {
+        window.window(false);
+        window.settled_window();
+        *shared.server.added.lock().unwrap() = Some(harbour());
+        shared.connect(|picker| {
+            assert!(picker.open(false).0);
+            picker.inner.finish_check();
+        });
+        let (_, changed, problem, titles) = window.window(true);
+        assert!(problem.is_none() && titles.contains(&"Invented harbour charts".to_owned()), "{titles:?}");
+        assert!(changed);
+        assert!(!window.window(true).1);
+    });
+}
+
+#[test]
 fn the_library_window_never_waits_for_a_read() {
     use ibis_engine::settings::{LibrarySetting, SettingsError};
     let mut shared = picker::Shared::new();
