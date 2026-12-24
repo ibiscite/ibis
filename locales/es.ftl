@@ -1827,7 +1827,6 @@ ai-apps-cause-read-only = el archivo es de solo lectura
 ai-apps-cause-read-only-disk = el disco es de solo lectura
 ai-apps-cause-in-use = otro programa lo está usando
 ai-apps-cause-full = el disco está lleno
-ai-apps-cause-unsafe-disk = este disco no puede guardarlo de forma segura
 ai-apps-cause-system = error del sistema { $code }
 
 # Native macOS picker and menu bar.

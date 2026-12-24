@@ -1748,8 +1748,7 @@ def x11_check(build, paste, first_citation):
                 exercise(build, "website/sample.bib", enter_keys, "app.quit")
                 exercise(build, "website/sample.bib", details_and_headings, "app.quit")
                 exercise(build, "website/sample.bib", repeated_page, "app.quit")
-                if os.environ.get("IBIS_PDFIUM") or build.with_name("libpdfium.so").is_file():
-                    exercise(build, "native-macos/Tidal Notebook.bib", preview_attachment, "app.quit")
+                exercise(build, "native-macos/Tidal Notebook.bib", preview_attachment, "app.quit")
                 resume_draft(build)
             with tempfile.TemporaryDirectory() as folder:
                 library = Path(folder) / "menu.bib"
@@ -1806,6 +1805,8 @@ if __name__ == "__main__":
         parser.error("Run under xvfb-run and dbus-run-session.")
     ATTEMPT.begin()
     try:
+        if not (args.paste or os.environ.get("IBIS_PDFIUM") or build.with_name("libpdfium.so").is_file()):
+            raise FileNotFoundError("PDFium is missing, so Ibis can read no PDF. Run scripts/pdfium.py and set IBIS_PDFIUM.")
         x11_check(build, args.paste, args.first_citation)
     except (Exception, KeyboardInterrupt) as error:
         ATTEMPT.end(error)

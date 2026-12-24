@@ -64,7 +64,7 @@ pub(super) fn sources(
             .or_insert_with(|| (name.clone(), problem.map(str::to_owned)));
     }
     if let Some(LibrarySetting::Bibtex(file)) = active {
-        let id = ibis_sources::library_id(&file.canonicalize().unwrap_or_else(|_| file.clone()));
+        let id = ibis_sources::named_library_id(file);
         let name = crate::picker::library_display_name(ibis_core::contract::LibraryKind::File, &file.to_string_lossy());
         names.insert(
             id.as_str().to_owned(),
@@ -684,7 +684,7 @@ impl Work {
         // commit can fail, so a saved change is never reported as a problem.
         merge::snapshot(&tx, after)?;
         self.cancel.check()?;
-        tx.commit().map_err(unavailable)?;
+        crate::library::store::commit(tx)?;
         if let Some(mut pending) = reviewed {
             pending.take();
         }

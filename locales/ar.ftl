@@ -2266,7 +2266,6 @@ ai-apps-cause-read-only = الملف للقراءة فقط
 ai-apps-cause-read-only-disk = القرص للقراءة فقط
 ai-apps-cause-in-use = برنامج آخر يستخدمه
 ai-apps-cause-full = القرص ممتلئ
-ai-apps-cause-unsafe-disk = لا يستطيع هذا القرص حفظه بأمان
 ai-apps-cause-system = خطأ في النظام { $code }
 ai-apps-reveal-config = اكشف ملف التهيئة
 ai-apps-search-and-cite = البحث والاستشهاد

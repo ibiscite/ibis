@@ -30,18 +30,33 @@ enum Answer {
     Gone,
 }
 
-/// What stops the save, and the calls it comes at. A program also writes to its
-/// own threads and to the screen, so only a crash comes at a plain `write`. A
-/// full disk then shows when the file is flushed.
-const STOPS: [(&str, &str); 3] = [
-    (
-        "signal=KILL",
-        "write,pwrite64,/^(rename|link|unlink|mkdir),fsync,fdatasync,ftruncate",
-    ),
-    ("error=ENOSPC", CHANGES),
-    ("error=EIO", CHANGES),
+/// What stops the save.
+const CRASH: &str = "signal=KILL";
+const STOPS: [&str; 3] = [CRASH, "error=ENOSPC", "error=EIO"];
+/// Where it comes. The tracer counts each of these calls apart, so each needs its
+/// own turn: in one count, the third `mkdir` would hide every later `rename`.
+const CHANGES: [&str; 13] = [
+    "pwrite64",
+    "rename",
+    "renameat",
+    "renameat2",
+    "link",
+    "linkat",
+    "unlink",
+    "unlinkat",
+    "mkdir",
+    "mkdirat",
+    "fsync",
+    "fdatasync",
+    "ftruncate",
 ];
-const CHANGES: &str = "pwrite64,/^(rename|link|unlink|mkdir),fsync,fdatasync,ftruncate";
+
+/// The calls that `stop` can come at. A program also writes to its own threads
+/// and to the screen, so only a crash comes at a plain `write`. A full disk then
+/// shows when the file is flushed.
+fn calls(stop: &str) -> impl Iterator<Item = &'static str> {
+    CHANGES.into_iter().chain((stop == CRASH).then_some("write"))
+}
 
 /// `ibis` that does the work itself. Otherwise it would ask a daemon to, which
 /// lives on after it.
@@ -55,14 +70,15 @@ fn apart(home: &Home, program: &Path) -> Command {
     command
 }
 
-/// `ibis` run so that `stop` happens at change number `step` of any of its threads.
-fn stopping(home: &Home, (stop, calls): (&str, &str), step: usize) -> Command {
+/// `ibis` run so that `stop` happens at `call` number `step` of any of its threads.
+fn stopping(home: &Home, (stop, call): (&str, &str), step: usize) -> Command {
     let mut command = apart(home, Path::new("strace"));
     command
         .args(["-f", "-qq", "-o"])
         .arg(home.0.path().join("strace.log"))
-        .arg(format!("-etrace=write,{CHANGES}"))
-        .arg(format!("-einject={calls}:{stop}:when={step}"))
+        // Not every processor has all of them.
+        .arg(format!("-etrace=?write,?{}", CHANGES.join(",?")))
+        .arg(format!("-einject=?{call}:{stop}:when={step}"))
         .arg(IBIS);
     command
 }
@@ -79,26 +95,32 @@ impl<T: Debug + PartialEq + Send + Sync> Save<T> {
         let after = (self.look)(&home);
         assert_ne!(before, after, "the save changes nothing");
         for stop in STOPS {
-            let next = std::sync::atomic::AtomicUsize::new(1);
-            let last = std::sync::atomic::AtomicUsize::new(usize::MAX);
-            let relaxed = std::sync::atomic::Ordering::Relaxed;
-            std::thread::scope(|scope| {
-                for _ in 0..4 {
-                    scope.spawn(|| {
-                        loop {
-                            let step = next.fetch_add(1, relaxed);
-                            if step > last.load(relaxed) {
-                                break;
-                            }
-                            if !self.stopped_at(stop, step, &before, &after) {
-                                last.fetch_min(step, relaxed);
-                            }
-                        }
-                    });
-                }
-            });
-            assert!(last.load(relaxed) > 3, "{stop:?} came too seldom to test the save");
+            let stops: usize = calls(stop).map(|call| self.stops_at(stop, call, &before, &after)).sum();
+            assert!(stops > 3, "{stop:?} came too seldom to test the save");
         }
+    }
+
+    /// How many times the save makes `call`, stopped at each in turn.
+    fn stops_at(&self, stop: &str, call: &str, before: &T, after: &T) -> usize {
+        let next = std::sync::atomic::AtomicUsize::new(1);
+        let end = std::sync::atomic::AtomicUsize::new(usize::MAX);
+        let relaxed = std::sync::atomic::Ordering::Relaxed;
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    loop {
+                        let step = next.fetch_add(1, relaxed);
+                        if step >= end.load(relaxed) {
+                            break;
+                        }
+                        if !self.stopped_at((stop, call), step, before, after) {
+                            end.fetch_min(step, relaxed);
+                        }
+                    }
+                });
+            }
+        });
+        end.load(relaxed) - 1
     }
 
     /// Whether the save got as far as `step`.
@@ -383,6 +405,6 @@ fn a_backup_put_back_by_a_daemon_that_stops() {
     });
     // It flushes the kept copy, its folder, the settings and their folder.
     for step in 1..=4 {
-        assert!(by_daemon.stopped_at(("signal=KILL", "fsync"), step, &before, &after));
+        assert!(by_daemon.stopped_at((CRASH, "fsync"), step, &before, &after));
     }
 }

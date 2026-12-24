@@ -262,12 +262,8 @@ public sealed partial class IbisWindow
                         dialog.Title = SettingsDeclaration.Text("requestFailed");
                         continue;
                     }
-                    var data = new DataPackage();
-                    populate(data);
-                    if (sequence != ScreenSnip.GetClipboardSequenceNumber())
+                    if (sequence != ScreenSnip.GetClipboardSequenceNumber() || !Copying.Put(populate))
                         throw new IOException();
-                    Clipboard.SetContent(data);
-                    Clipboard.Flush();
                     ShareReceipt.Message = pack.Text is null ? words.FileCopied : words.ListCopied;
                 }
                 ShareReceipt.IsOpen = true;
