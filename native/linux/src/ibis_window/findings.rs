@@ -1,5 +1,21 @@
 use super::*;
-use ibis_core::contract::home::{HomeAction, HomeTarget, ReviewKind};
+use ibis_core::contract::home::{HomeAction, HomeFinding, HomeTarget, ReviewKind};
+
+fn finding_row(finding: &HomeFinding) -> adw::ActionRow {
+    let row = adw::ActionRow::builder()
+        .title(glib::markup_escape_text(&finding.text).as_str())
+        .title_selectable(true)
+        .build();
+    let mut detail = finding.location.clone().unwrap_or_default();
+    if let Some(line) = finding.action.as_ref().and_then(|action| action.line.as_ref()) {
+        if !detail.is_empty() {
+            detail.push('\n');
+        }
+        detail.push_str(&format!("\u{2212} {}\n+ {}", line.before, line.after));
+    }
+    row.set_subtitle(&glib::markup_escape_text(&detail));
+    row
+}
 
 impl Home {
     pub(super) fn home_action(self: &Rc<Self>, action: &HomeAction, finding: Option<usize>) -> gtk::Button {
@@ -31,8 +47,25 @@ impl Home {
                 gtk::UriLauncher::new(&url).launch(Some(&self.window), gio::Cancellable::NONE, self.launch_result());
             }
             HomeTarget::CheckDocument { path } => self.run(HomeWork::CheckDocument { path }),
+            HomeTarget::ReviewAdditions {} => self.select(HomeSection::AddedByAi),
             HomeTarget::CheckLibrary {} => self.run(HomeWork::CheckLibrary {}),
         }
+    }
+
+    /// What needs the person now, from the overview.
+    pub(super) fn attention(self: &Rc<Self>, words: &HomeWords, findings: &[HomeFinding]) {
+        if findings.is_empty() {
+            return;
+        }
+        let group = adw::PreferencesGroup::builder().title(&words.needs_attention).build();
+        for finding in findings {
+            let row = finding_row(finding);
+            if let Some(action) = &finding.action {
+                row.add_suffix(&self.home_action(action, None));
+            }
+            group.add(&row);
+        }
+        self.page.append(&group);
     }
 
     pub(super) fn report(
@@ -146,18 +179,7 @@ impl Home {
                 if active.is_some_and(|selected| selected != index) {
                     continue;
                 }
-                let row = adw::ActionRow::builder()
-                    .title(glib::markup_escape_text(&finding.text).as_str())
-                    .title_selectable(true)
-                    .build();
-                let mut detail = finding.location.clone().unwrap_or_default();
-                if let Some(line) = finding.action.as_ref().and_then(|action| action.line.as_ref()) {
-                    if !detail.is_empty() {
-                        detail.push('\n');
-                    }
-                    detail.push_str(&format!("\u{2212} {}\n+ {}", line.before, line.after));
-                }
-                row.set_subtitle(&glib::markup_escape_text(&detail));
+                let row = finding_row(finding);
                 if !output && let Some(review) = self.inline_review(model, Some(index)) {
                     group.add(&row);
                     review.set_margin_top(design::GAP_RELATED);

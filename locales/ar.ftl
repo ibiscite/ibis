@@ -2729,14 +2729,27 @@ home-library-references = { $count ->
     [many] { $count } مرجعًا
    *[other] { $count } مرجع
 }
-home-library-unread = { $count ->
-    [zero] كل المدخلات مقروءة
-    [one] تعذّرت قراءة مدخل واحد
-    [two] تعذّرت قراءة مدخلين
-    [few] تعذّرت قراءة { $count } مدخلات
-    [many] تعذّرت قراءة { $count } مدخلًا
-   *[other] تعذّرت قراءة { $count } مدخل
+home-attention-additions = { $count ->
+    [zero] لا مراجع من تطبيقات الذكاء الاصطناعي تنتظر قرارك
+    [one] مرجع واحد من تطبيق ذكاء اصطناعي ينتظر قرارك
+    [two] مرجعان من تطبيقات الذكاء الاصطناعي ينتظران قرارك
+    [few] { $count } مراجع من تطبيقات الذكاء الاصطناعي تنتظر قرارك
+    [many] { $count } مرجعًا من تطبيقات الذكاء الاصطناعي ينتظر قرارك
+   *[other] { $count } مرجع من تطبيقات الذكاء الاصطناعي ينتظر قرارك
 }
+home-attention-more = { $count ->
+    [zero] لا مدخلات أخرى تحتاج إلى انتباه
+    [one] مدخل آخر يحتاج إلى انتباه
+    [two] مدخلان آخران يحتاجان إلى انتباه
+    [few] { $count } مدخلات أخرى تحتاج إلى انتباه
+    [many] { $count } مدخلًا آخر يحتاج إلى انتباه
+   *[other] { $count } مدخل آخر يحتاج إلى انتباه
+}
+home-attention-key = يستخدم أكثر من مدخل المفتاح { $key }
+home-attention-unread = تعذّرت قراءة { $entry }: { $reason }
+home-review-additions = راجع الإضافات
+home-review-additions-help = اعرض المراجع التي تطلب تطبيقات الذكاء الاصطناعي إضافتها.
+home-open-file = افتح الملف
 home-library-checked-days = { $count ->
     [zero] فُحص اليوم
     [one] فُحص أمس

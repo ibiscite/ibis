@@ -62,6 +62,9 @@ public sealed partial class IbisWindow
             case HomeTargetChange change:
                 await PreviewLibraryAsync(client, action, change.Offer);
                 break;
+            case HomeTargetReviewAdditions:
+                ReviewAiAdditions();
+                break;
             case HomeTargetCheckLibrary:
                 await CheckLibraryAsync(client);
                 break;

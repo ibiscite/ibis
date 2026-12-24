@@ -1577,6 +1577,9 @@ impl Home {
         if let Some(review) = self.inline_review(model, None) {
             self.page.append(&review);
         }
+        if let Some(overview) = self.overview.borrow().as_ref() {
+            self.attention(words, &overview.attention);
+        }
 
         self.reference_input(words);
     }

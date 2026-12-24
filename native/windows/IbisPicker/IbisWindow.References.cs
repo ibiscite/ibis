@@ -142,6 +142,9 @@ public sealed partial class IbisWindow
             else if (!paging)
                 break;
         }
+        // The Library's list counts what still waits.
+        if (overview is not null && !closing.IsCancellationRequested)
+            await ReadOverviewAsync(client);
     });
 
     private readonly SharePresenter sharePresenter = new();

@@ -2657,9 +2657,17 @@ home-library-checked-today = 今日チェック済み
 home-library-references = { $count ->
    *[other] 参考文献 { $count } 件
 }
-home-library-unread = { $count ->
-   *[other] { $count } 件の項目を読み取れません
+home-attention-additions = { $count ->
+   *[other] AIアプリからの文献{ $count }件が確認を待っています
 }
+home-attention-more = { $count ->
+   *[other] ほかに{ $count }件の項目に注意が必要です
+}
+home-attention-key = 引用キー{ $key }が複数の項目で使われています
+home-attention-unread = { $entry }を読み取れません：{ $reason }
+home-review-additions = 追加を確認
+home-review-additions-help = AIアプリが追加を求めている文献を表示します。
+home-open-file = ファイルを開く
 home-library-checked-days = { $count ->
    *[other] { $count } 日前にチェック済み
 }

@@ -2722,11 +2722,21 @@ home-library-references = { $count ->
     [many] { $count } referencias
    *[other] { $count } referencias
 }
-home-library-unread = { $count ->
-    [one] No se puede leer una entrada
-    [many] No se pueden leer { $count } entradas
-   *[other] No se pueden leer { $count } entradas
+home-attention-additions = { $count ->
+    [one] 1 referencia de una app de IA espera tu decisión
+    [many] { $count } referencias de apps de IA esperan tu decisión
+   *[other] { $count } referencias de apps de IA esperan tu decisión
 }
+home-attention-more = { $count ->
+    [one] 1 entrada más requiere atención
+    [many] { $count } entradas más requieren atención
+   *[other] { $count } entradas más requieren atención
+}
+home-attention-key = Más de una entrada usa la clave { $key }
+home-attention-unread = No se puede leer { $entry }: { $reason }
+home-review-additions = Revisar referencias
+home-review-additions-help = Mira las referencias que las apps de IA piden añadir.
+home-open-file = Abrir archivo
 home-library-checked-days = { $count ->
     [one] Comprobada ayer
     [many] Comprobada hace { $count } días

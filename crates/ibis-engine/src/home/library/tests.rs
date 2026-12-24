@@ -922,23 +922,6 @@ fn a_correction_made_in_ibis_stays_while_its_file_changes() {
 }
 
 #[test]
-fn the_library_says_how_many_entries_it_left_out() {
-    let dir = tempfile::tempdir().unwrap();
-    let (w, source, _) = edited_source(dir.path());
-    let lantern = "@book{lantern,title={Invented Lantern}}";
-    std::fs::write(dir.path().join("tide.bib"), format!("{lantern}\n{lantern}\n{SOURCE}")).unwrap();
-    let overview = w.library_overview(
-        Some(&source),
-        crate::settings::load(&w.settings).cites().unwrap(),
-        false,
-    );
-    assert_eq!(overview.problem, None);
-    let expected = [("home-library-references", 1), ("home-library-unread", 1)];
-    let expected = expected.map(|(id, count)| w.words.counted(id, &[("count", count)]));
-    assert_eq!(overview.references, Some(expected.join(" · ")));
-}
-
-#[test]
 fn a_deleted_entry_stays_away_when_the_library_saves_something_else() {
     let dir = tempfile::tempdir().unwrap();
     let (w, source, _) = edited_source(dir.path());

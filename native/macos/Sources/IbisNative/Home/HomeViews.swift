@@ -195,8 +195,13 @@ struct HomeLibraryTools: View {
                     ReviewChangesView(store: store, review: review, words: ReviewChangesWords(words)).id(review.id)
                 }
             }
-            if let findings = store.reports[.library]?.findings, !findings.isEmpty {
+            let attention = store.overview?.attention ?? []
+            let findings = store.reports[.library]?.findings ?? []
+            if !attention.isEmpty || !findings.isEmpty {
                 Section(words.needsAttention) {
+                    ForEach(Array(attention.enumerated()), id: \.offset) { _, finding in
+                        HomeFindingRow(store: store, finding: finding, words: words)
+                    }
                     ForEach(Array(findings.enumerated()), id: \.offset) { index, finding in
                         HomeFindingRow(store: store, index: index, finding: finding, words: words)
                     }

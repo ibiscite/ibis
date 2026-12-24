@@ -9,6 +9,7 @@ impl Words {
         let (id, help) = match target {
             CheckDocument { .. } => ("home-check-document", "home-check-document-help"),
             OpenDocument { .. } => ("home-open-document", "setup-open-file-help"),
+            OpenFile { .. } => ("home-open-file", "setup-open-file-help"),
             Reveal { .. } => ("home-reveal-file", "home-reveal-file-help"),
             OpenLink { .. } => ("app-open-link-title", "home-open-link-help"),
             ZoteroCollection { confirm: None, .. } => ("collection-preview", "collection-preview-help"),
@@ -17,6 +18,7 @@ impl Words {
             Add { entries, .. } if entries.len() == 1 => ("home-fix-add", "home-review-help"),
             Add { .. } => ("home-review-changes", "home-fix-add"),
             Rename(_) => ("home-fix-rename", "home-fix-rename-help"),
+            ReviewAdditions => ("home-review-additions", "home-review-additions-help"),
             CheckLibrary => ("home-check-library", "home-check-library-help"),
             TidyFile { .. } => ("home-tidy-file", "home-review-help"),
             RenameFiles { .. } => ("home-rename-files", "home-review-help"),

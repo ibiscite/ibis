@@ -81,6 +81,7 @@ public sealed partial class IbisWindow : Window
         CancelButton.Content = words.Cancel;
         LibraryItem.Content = LibraryTitle.Text = loaded.Sections.First(row => row.Section == HomeSection.Library).Title;
         LibraryRefresh.Content = words.Refresh;
+        LibraryAttentionTitle.Text = words.NeedsAttention;
         DocumentItem.Content = loaded.Sections.First(row => row.Section == HomeSection.ThisDocument).Title;
         CitedItem.Content = CitedTitle.Text = loaded.Sections.First(row => row.Section == HomeSection.Cited).Title;
         foreach (var combo in new[] { DocumentStyle, CitedStyle })

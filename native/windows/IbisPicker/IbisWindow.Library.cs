@@ -50,6 +50,19 @@ public sealed partial class IbisWindow
         }
     }
 
+    private void DrawFindings(StackPanel rows, HomeFinding[] findings)
+    {
+        rows.Children.Clear();
+        foreach (var finding in findings)
+        {
+            rows.Children.Add(ReviewText(finding.Location is { } place ? $"{finding.Text}\n{place}" : finding.Text));
+            if (finding.Action is not { } action) continue;
+            var button = new Button { Content = action.Label };
+            BindAction(button, action);
+            rows.Children.Add(button);
+        }
+    }
+
     private async Task ReadOverviewAsync(PickerEngine client)
     {
         var previous = overview;
@@ -62,6 +75,7 @@ public sealed partial class IbisWindow
         {
             overview = null;
             librarySourceAvailable = false;
+            LibraryAttention.Visibility = Visibility.Collapsed;
             ClearLibraryReport();
             throw;
         }
@@ -79,6 +93,8 @@ public sealed partial class IbisWindow
         LibraryProblem.Message = overview.Problem ?? "";
         LibraryProblem.IsOpen = overview.Problem is not null;
         DrawActions(LibraryActions, overview.Actions);
+        DrawFindings(LibraryAttentionLines, overview.Attention);
+        LibraryAttention.Visibility = overview.Attention.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         LibrarySource.Visibility = Visibility.Visible;
         librarySourceAvailable = overview.Kind.Length > 0 || overview.Actions.Length > 0 || overview.Problem is not null;
     }
@@ -97,17 +113,7 @@ public sealed partial class IbisWindow
         LibraryReportMessage.Text = report.Message;
         LibraryReportNote.Text = report.Note ?? "";
         LibraryReportNote.Visibility = report.Note is null ? Visibility.Collapsed : Visibility.Visible;
-        foreach (var finding in report.Findings)
-        {
-            var label = ReviewText(finding.Text);
-            LibraryFindings.Children.Add(label);
-            if (finding.Action is { } action)
-            {
-                var button = new Button { Content = action.Label };
-                BindAction(button, action);
-                LibraryFindings.Children.Add(button);
-            }
-        }
+        DrawFindings(LibraryFindings, report.Findings);
         LibraryReport.Visibility = Visibility.Visible;
         FrameworkElementAutomationPeer.CreatePeerForElement(LibraryReportMessage)
             ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);

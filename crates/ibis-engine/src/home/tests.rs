@@ -722,6 +722,84 @@ fn starts_an_empty_bibliography() {
     assert!(fs::read_to_string(destination).unwrap().is_empty());
 }
 
+/// Each line's text and place, and the label of its one action.
+fn lines(overview: &HomeLibraryOverview) -> Vec<(String, Option<&str>, Option<&str>)> {
+    let lines = overview.attention.iter();
+    lines
+        .map(|line| {
+            let action = line.action.as_ref().map(|action| action.label.as_str());
+            // Without the marks that keep a name's own direction.
+            let text = line.text.replace(['\u{2068}', '\u{2069}'], "");
+            (text, line.location.as_deref(), action)
+        })
+        .collect()
+}
+
+#[test]
+fn each_entry_the_library_leaves_out_has_a_line_until_it_is_mended() {
+    let mut fixture = Fixture::new();
+    assert_eq!(lines(&fixture.overview()), []);
+    let lantern = "@book{lantern, title={Invented Lantern}}";
+    let broken = "@book{broken, title={Invented Bridge}, year}";
+    fs::write(&fixture.library, format!("{lantern}\n{broken}\n{lantern}\n")).unwrap();
+    let overview = fixture.overview();
+    let open = Some("Open File");
+    let repeated = "More than one entry uses the key lantern".to_owned();
+    let unread = "broken can’t be read: a field has no value (year)".to_owned();
+    assert_eq!(
+        lines(&overview),
+        [
+            (repeated, Some("Line 1 · Line 3"), open),
+            (unread, Some("Line 2"), open)
+        ]
+    );
+    for line in &overview.attention {
+        let path = fixture.library.to_str().unwrap().to_owned();
+        assert_eq!(line.action.as_ref().unwrap().target, HomeTarget::OpenDocument { path });
+    }
+    fs::write(&fixture.library, lantern).unwrap();
+    assert_eq!(lines(&fixture.overview()), []);
+}
+
+#[test]
+fn the_overview_shows_the_first_problems_and_counts_the_rest() {
+    let mut fixture = Fixture::new();
+    let broken: String = (0..23)
+        .map(|n| format!("@book{{broken{n}, title={{Invented}}, year}}\n"))
+        .collect();
+    fs::write(&fixture.library, broken).unwrap();
+    let overview = fixture.overview();
+    let lines = lines(&overview);
+    assert_eq!(lines.len(), 21);
+    assert_eq!(lines[20], ("3 more entries need attention".into(), None, None));
+}
+
+#[test]
+fn an_addition_an_ai_app_asks_for_has_a_line_until_it_is_decided() {
+    use ibis_core::contract::system_actions::AiAdditionDecision;
+    let mut fixture = Fixture::new();
+    let engine = Fixture::engine().unwrap();
+    engine.open_file(&fixture.library, &Cancellation::default()).unwrap();
+    let fields = serde_json::json!({"type": "book", "title": "Quiet Signals"});
+    let request = crate::write::AddReference::Library {
+        library: None,
+        identifier: None,
+        fields: fields.as_object().unwrap().clone(),
+    };
+    let cancel = Cancellation::default();
+    let addition = engine
+        .add_from_ai(&fixture.settings, Some("codex"), "Codex", request, &cancel)
+        .unwrap();
+    let overview = fixture.overview();
+    let waiting = "1 reference from an AI app waits for your decision".to_owned();
+    assert_eq!(lines(&overview), [(waiting, None, Some("Review Additions"))]);
+    let target = &overview.attention[0].action.as_ref().unwrap().target;
+    assert_eq!(*target, HomeTarget::ReviewAdditions {});
+    let decision = AiAdditionDecision::DontAdd { id: addition.id };
+    engine.review_ai_addition(&fixture.settings, decision, &cancel).unwrap();
+    assert_eq!(lines(&fixture.overview()), []);
+}
+
 #[test]
 fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_review() {
     let mut fixture = Fixture::new();

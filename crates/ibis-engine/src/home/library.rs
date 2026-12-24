@@ -98,14 +98,7 @@ impl Work {
         let references = if problem.is_none() {
             self.engine.snapshot().ok().map(|snapshot| {
                 let count = crate::health::counts(&snapshot).values().sum();
-                let references = self.words.counted("home-library-references", &[("count", count)]);
-                match self.engine.unread_entries() {
-                    0 => references,
-                    unread => {
-                        let unread = self.words.counted("home-library-unread", &[("count", unread)]);
-                        format!("{references} · {unread}")
-                    }
-                }
+                self.words.counted("home-library-references", &[("count", count)])
             })
         } else {
             None
@@ -128,6 +121,7 @@ impl Work {
             checked,
             problem,
             actions: Vec::new(),
+            attention: Vec::new(),
         }
     }
 

@@ -2479,9 +2479,17 @@ home-library-checked-today = 今天已检查
 home-library-references = { $count ->
    *[other] { $count } 条参考文献
 }
-home-library-unread = { $count ->
-   *[other] { $count } 个条目无法读取
+home-attention-additions = { $count ->
+   *[other] AI 应用请求添加的 { $count } 条文献正等待你决定
 }
+home-attention-more = { $count ->
+   *[other] 另有 { $count } 个条目需要注意
+}
+home-attention-key = 多个条目使用了引用键 { $key }
+home-attention-unread = 无法读取 { $entry }：{ $reason }
+home-review-additions = 审阅添加内容
+home-review-additions-help = 查看 AI 应用请求添加的文献。
+home-open-file = 打开文件
 home-library-checked-days = { $count ->
    *[other] { $count } 天前已检查
 }

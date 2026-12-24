@@ -26,7 +26,7 @@ pub use ibis_core::contract::write::{
 };
 pub use key::citation_key;
 pub(crate) use key::{ImportKeys, KeyStyle};
-pub(crate) use review::{authorize_zotero, state as review_state};
+pub(crate) use review::{authorize_zotero, state as review_state, waiting_additions};
 pub use store::{MAX_BACKUPS, Proposals};
 
 use crate::settings::{self, agent_access};

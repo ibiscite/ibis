@@ -3666,10 +3666,19 @@ home-library-references = { $count ->
     [one] One reference
    *[other] { $count } references
 }
-home-library-unread = { $count ->
-    [one] One entry can’t be read
-   *[other] { $count } entries can’t be read
+home-attention-additions = { $count ->
+    [one] 1 reference from an AI app waits for your decision
+   *[other] { $count } references from AI apps wait for your decision
 }
+home-attention-more = { $count ->
+    [one] 1 more entry needs attention
+   *[other] { $count } more entries need attention
+}
+home-attention-key = More than one entry uses the key { $key }
+home-attention-unread = { $entry } can’t be read: { $reason }
+home-review-additions = Review Additions
+home-review-additions-help = See the references AI apps ask to add.
+home-open-file = Open File
 home-library-checked-never = Not checked yet
 home-library-checked-today = Checked today
 home-library-checked-days = { $count ->

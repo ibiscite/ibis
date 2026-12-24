@@ -95,6 +95,21 @@ fn evidence(proposal: &Proposal) -> String {
         .join(" ")
 }
 
+/// Whether an addition asks the person, for an app that may still add.
+fn waiting(proposal: &Proposal, saved: Option<&settings::Settings>) -> bool {
+    proposal.status == Status::Pending
+        && proposal
+            .source
+            .as_ref()
+            .is_some_and(|source| permission(saved, &source.app).is_ok())
+}
+
+/// How many additions wait for the person's yes or no.
+pub(crate) fn waiting_additions(settings_path: &Path, saved: &settings::Settings) -> usize {
+    let entries = Proposals::beside(settings_path).list().unwrap_or_default();
+    entries.iter().filter(|proposal| waiting(proposal, Some(saved))).count()
+}
+
 pub(crate) fn state(settings_path: &Path, language: Language, offset: usize) -> Result<AiAdditionState, WriteError> {
     let store = Proposals::beside(settings_path);
     let entries = store.list()?;
@@ -148,16 +163,7 @@ pub(crate) fn state(settings_path: &Path, language: Language, offset: usize) -> 
             })
         })
         .collect();
-    let mut pending = entries
-        .iter()
-        .rev()
-        .filter(|proposal| proposal.status == Status::Pending)
-        .filter(|proposal| {
-            proposal
-                .source
-                .as_ref()
-                .is_some_and(|source| permission(saved, &source.app).is_ok())
-        });
+    let mut pending = entries.iter().rev().filter(|proposal| waiting(proposal, saved));
     let count = applied_count + pending.clone().count();
     let confirmation = pending.next().and_then(|proposal| {
         let source = proposal.source.as_ref()?;

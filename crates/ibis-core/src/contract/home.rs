@@ -719,6 +719,8 @@ pub struct HomeLibraryOverview {
     /// Why it cannot be read now, or that none is chosen.
     pub problem: Option<String>,
     pub actions: Vec<HomeAction>,
+    /// What needs the person now. A line goes when its problem does.
+    pub attention: Vec<HomeFinding>,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -836,7 +838,7 @@ pub struct HomeCitation {
     pub works: Vec<String>,
 }
 
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct HomeFinding {
     pub kind: HomeFindingKind,
     pub text: String,
@@ -870,6 +872,8 @@ pub enum HomeTarget {
         path: String,
     },
     CheckLibrary {},
+    /// Show the references AI apps ask to add.
+    ReviewAdditions {},
     OpenDocument {
         path: String,
     },
@@ -964,7 +968,7 @@ pub struct HomeUndo {
     pub text: String,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum HomeFindingKind {
     Citation,
@@ -975,6 +979,12 @@ pub enum HomeFindingKind {
     Identifier,
     Name,
     FreeCopy,
+    /// An entry of the library's file that Ibis cannot read.
+    Entry,
+    /// A citation key that names more than one reference.
+    Key,
+    /// References that wait for a yes or no.
+    Addition,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]

@@ -256,6 +256,11 @@
                                     <InfoBar x:Name="LibraryProblem" Severity="Warning" IsClosable="False" />
                                     <local:PickerFooter x:Name="LibraryActions" />
                                 </StackPanel>
+                                <StackPanel x:Name="LibraryAttention" Spacing="{StaticResource GapRelated}" Visibility="Collapsed">
+                                    <TextBlock x:Name="LibraryAttentionTitle" Style="{ThemeResource BodyStrongTextBlockStyle}"
+                                               AutomationProperties.HeadingLevel="Level2" />
+                                    <StackPanel x:Name="LibraryAttentionLines" Spacing="{StaticResource GapTight}" />
+                                </StackPanel>
                                 <StackPanel x:Name="LibraryReport" Spacing="{StaticResource GapRelated}" Visibility="Collapsed">
                                     <TextBlock x:Name="LibraryReportMessage" Style="{ThemeResource BodyStrongTextBlockStyle}"
                                                TextWrapping="Wrap" IsTextSelectionEnabled="True"

@@ -2236,7 +2236,7 @@ public sealed partial record HomeFinding(
     [property: JsonPropertyName("place")] Place? Place = null);
 
 [JsonConverter(typeof(HomeFindingKindConverter))]
-public enum HomeFindingKind { Citation, Document, Quote, Link, Retraction, Identifier, Name, FreeCopy }
+public enum HomeFindingKind { Citation, Document, Quote, Link, Retraction, Identifier, Name, FreeCopy, Entry, Key, Addition }
 
 internal sealed class HomeFindingKindConverter : JsonConverter<HomeFindingKind>
 {
@@ -2250,6 +2250,9 @@ internal sealed class HomeFindingKindConverter : JsonConverter<HomeFindingKind>
         "identifier" => HomeFindingKind.Identifier,
         "name" => HomeFindingKind.Name,
         "free-copy" => HomeFindingKind.FreeCopy,
+        "entry" => HomeFindingKind.Entry,
+        "key" => HomeFindingKind.Key,
+        "addition" => HomeFindingKind.Addition,
         _ => null,
     };
 
@@ -2263,6 +2266,9 @@ internal sealed class HomeFindingKindConverter : JsonConverter<HomeFindingKind>
         HomeFindingKind.Identifier => "identifier",
         HomeFindingKind.Name => "name",
         HomeFindingKind.FreeCopy => "free-copy",
+        HomeFindingKind.Entry => "entry",
+        HomeFindingKind.Key => "key",
+        HomeFindingKind.Addition => "addition",
         _ => throw new JsonException($"Unknown HomeFindingKind {value}"),
     };
 
@@ -2355,6 +2361,7 @@ public sealed partial record HomeLibraryItem(
 
 public sealed partial record HomeLibraryOverview(
     [property: JsonPropertyName("actions"), JsonRequired] HomeAction[] Actions,
+    [property: JsonPropertyName("attention"), JsonRequired] HomeFinding[] Attention,
     [property: JsonPropertyName("checked"), JsonRequired] string Checked,
     [property: JsonPropertyName("kind"), JsonRequired] string Kind,
     [property: JsonPropertyName("name"), JsonRequired] string Name,
@@ -2693,6 +2700,7 @@ public sealed partial record HomeStartRequest(
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "command", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(HomeTargetCheckDocument), "check-document")]
 [JsonDerivedType(typeof(HomeTargetCheckLibrary), "check-library")]
+[JsonDerivedType(typeof(HomeTargetReviewAdditions), "review-additions")]
 [JsonDerivedType(typeof(HomeTargetOpenDocument), "open-document")]
 [JsonDerivedType(typeof(HomeTargetReveal), "reveal")]
 [JsonDerivedType(typeof(HomeTargetOpenLink), "open-link")]
@@ -2702,6 +2710,7 @@ public abstract partial record HomeTarget;
 public sealed partial record HomeTargetCheckDocument(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
 public sealed partial record HomeTargetCheckLibrary : HomeTarget;
+public sealed partial record HomeTargetReviewAdditions : HomeTarget;
 public sealed partial record HomeTargetOpenDocument(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
 public sealed partial record HomeTargetReveal(

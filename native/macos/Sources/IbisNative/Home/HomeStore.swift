@@ -687,6 +687,8 @@ final class HomeStore: ObservableObject {
             run(.checkDocument(path: path))
         case .checkLibrary:
             run(.checkLibrary)
+        case .reviewAdditions:
+            select(.addedByAi)
         }
     }
 

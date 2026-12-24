@@ -3,6 +3,7 @@
 //! or ask for a change that was not offered. A new fix is a new `Target`.
 
 use super::Words;
+use super::attention::Line;
 use crate::Engine;
 use crate::request::{BibRequest, CitedAs};
 use crate::write::bibtools::BibResult;
@@ -19,12 +20,17 @@ pub(crate) enum Target {
     OpenDocument {
         path: String,
     },
+    /// The library's own file, in whatever app edits it.
+    OpenFile {
+        path: String,
+    },
     Reveal {
         path: String,
     },
     OpenLink {
         url: String,
     },
+    ReviewAdditions,
     CheckLibrary,
     /// Without `confirm`, only show what the collection would hold.
     ZoteroCollection {
@@ -75,9 +81,10 @@ impl Target {
     pub(crate) fn shape(&self, offer: HomeOffer) -> HomeTarget {
         match self {
             Self::CheckDocument { path } => HomeTarget::CheckDocument { path: path.clone() },
-            Self::OpenDocument { path } => HomeTarget::OpenDocument { path: path.clone() },
+            Self::OpenDocument { path } | Self::OpenFile { path } => HomeTarget::OpenDocument { path: path.clone() },
             Self::Reveal { path } => HomeTarget::Reveal { path: path.clone() },
             Self::OpenLink { url } => HomeTarget::OpenLink { url: url.clone() },
+            Self::ReviewAdditions => HomeTarget::ReviewAdditions {},
             Self::CheckLibrary => HomeTarget::CheckLibrary {},
             Self::ZoteroCollection { .. } | Self::Archive { .. } | Self::Rename(_) => HomeTarget::Run {
                 offer,
@@ -165,25 +172,43 @@ impl Memory {
             .and_then(|offers| Some((offers, offers.targets.get(offer.number)?)))
     }
 
-    /// The overview's actions. Reading the same ones again keeps their
-    /// revision, so it cannot end a review that is open.
-    pub(super) fn overview(&mut self, words: Words, targets: Vec<Target>) -> Result<Vec<HomeAction>, EngineError> {
+    /// The overview's actions and lines. Reading the same ones again keeps
+    /// their revision, so it cannot end a review that is open.
+    pub(super) fn overview(
+        &mut self,
+        words: Words,
+        tools: Vec<Target>,
+        lines: Vec<Line>,
+    ) -> Result<(Vec<HomeAction>, Vec<HomeFinding>), EngineError> {
+        let targets: Vec<Target> = tools
+            .iter()
+            .chain(lines.iter().filter_map(|(_, target)| target.as_ref()))
+            .cloned()
+            .collect();
         let revision = match &self.overview {
             Some(last) if last.targets == targets => last.revision,
             _ => revision()?,
         };
-        let actions = targets
+        let mut actions = targets
             .iter()
             .enumerate()
-            .map(|(number, target)| words.action(HomeOffer { revision, number }, target))
+            .map(|(number, target)| words.action(HomeOffer { revision, number }, target));
+        let tools = actions.by_ref().take(tools.len()).collect();
+        let attention = lines
+            .into_iter()
+            .map(|(finding, target)| HomeFinding {
+                action: target.and_then(|_| actions.next()),
+                ..finding
+            })
             .collect();
+        drop(actions);
         self.overview = Some(Offers {
             revision,
             targets,
             saves: None,
             engine: None,
         });
-        Ok(actions)
+        Ok((tools, attention))
     }
 
     pub(super) fn change(&self, request: HomeChange) -> Result<Change, EngineError> {

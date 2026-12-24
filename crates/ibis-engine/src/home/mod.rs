@@ -1,6 +1,7 @@
 //! Window jobs publish progress and results on their owning connection.
 //! Workers have no authority to publish after replacement or disconnect.
 
+mod attention;
 mod checked_documents;
 mod cloud;
 mod document;
@@ -151,11 +152,9 @@ impl Session {
         let source = library_source(request.library_file, saved)?;
         let work = Work::local(&settings, Words(request.language), engine);
         let mut overview = work.library_overview(source.as_ref(), saved, explicit);
-        overview.actions = self
-            .state
-            .recover_lock()
-            .memory
-            .overview(work.words, work.library_tools(&overview))?;
+        let tools = work.library_tools(&overview);
+        let lines = work.attention(&overview, saved);
+        (overview.actions, overview.attention) = self.state.recover_lock().memory.overview(work.words, tools, lines)?;
         self.browse.connected.clear();
         self.browse.zotero = None;
         self.browse.listed.clear();

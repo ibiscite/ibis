@@ -3,14 +3,17 @@ import SwiftUI
 /// A finding: what is wrong and where, with the one action that helps.
 struct HomeFindingRow: View {
     @ObservedObject var store: HomeStore
-    let index: Int
+    /// Its place in the section's report; none for a line of the overview.
+    var index: Int?
     let finding: HomeFinding
     let words: HomeWords
     var primary = false
 
+    private var review: ChangeReview? { index.flatMap { store.inlineReview(at: $0) } }
+
     var body: some View {
         LabeledContent {
-            if let action = finding.action, store.inlineReview(at: index) == nil {
+            if let action = finding.action, review == nil {
                 if primary {
                     HomeActionButton(store: store, action: action, finding: index)
                         .buttonStyle(.borderedProminent)
@@ -36,7 +39,7 @@ struct HomeFindingRow: View {
                     .accessibilityHidden(true)
             }
         }
-        if let review = store.inlineReview(at: index) {
+        if let review {
             ReviewChangesView(store: store, review: review, words: ReviewChangesWords(words)).id(review.id)
         }
     }

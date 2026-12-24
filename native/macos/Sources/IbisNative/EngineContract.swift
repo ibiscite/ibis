@@ -2076,6 +2076,9 @@ enum HomeFindingKind: String, Codable, Hashable, Sendable {
     case identifier = "identifier"
     case name = "name"
     case freeCopy = "free-copy"
+    case entry = "entry"
+    case key = "key"
+    case addition = "addition"
 }
 
 struct HomeHandoff: Codable, Hashable, Sendable {
@@ -2230,6 +2233,7 @@ struct HomeLibraryItem: Codable, Hashable, Sendable {
 
 struct HomeLibraryOverview: Codable, Hashable, Sendable {
     let actions: [HomeAction]
+    let attention: [HomeFinding]
     let bibliography: String?
     let checked: String
     let kind: String
@@ -2747,6 +2751,7 @@ struct HomeStartRequest: Codable, Hashable, Sendable {
 enum HomeTarget: Codable, Hashable, Sendable {
     case checkDocument(path: String)
     case checkLibrary
+    case reviewAdditions
     case openDocument(path: String)
     case reveal(path: String)
     case openLink(url: String)
@@ -2767,6 +2772,7 @@ enum HomeTarget: Codable, Hashable, Sendable {
         switch try container.decode(String.self, forKey: .command) {
         case "check-document": self = .checkDocument(path: try container.decode(String.self, forKey: .path))
         case "check-library": self = .checkLibrary
+        case "review-additions": self = .reviewAdditions
         case "open-document": self = .openDocument(path: try container.decode(String.self, forKey: .path))
         case "reveal": self = .reveal(path: try container.decode(String.self, forKey: .path))
         case "open-link": self = .openLink(url: try container.decode(String.self, forKey: .url))
@@ -2784,6 +2790,8 @@ enum HomeTarget: Codable, Hashable, Sendable {
             try container.encode(path, forKey: .path)
         case .checkLibrary:
             try container.encode("check-library", forKey: .command)
+        case .reviewAdditions:
+            try container.encode("review-additions", forKey: .command)
         case let .openDocument(path):
             try container.encode("open-document", forKey: .command)
             try container.encode(path, forKey: .path)
