@@ -64,6 +64,9 @@ undoes its deletion. `ibis_files.py` runs when Writer opens or saves a document:
 - Opening a `.docx` or `.rtf` turns its citation fields into reference marks.
 - **Save** and **Save As** in those formats write fields. The open document gets
   its reference marks back at once, along with its Undo list. Redo is emptied.
+  A citation with a note, a picture or a field in it is written as plain text.
+  If the save would lose the last live copy of a citation, Ibis first keeps the
+  earlier file beside it and names it. Writer lets no extension stop a save.
 - Any other format, such as `.doc`, holds only the text of the citations. Ibis
   says so once the file is saved.
 

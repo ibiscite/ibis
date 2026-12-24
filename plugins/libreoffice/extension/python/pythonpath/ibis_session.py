@@ -123,6 +123,7 @@ def run(writer, command, *args, title="", moved=None, **asked):
         "places": writer.places,
         "convert": writer.convert,
         "preceding": writer.preceding,
+        "following": writer.following,
         "placeholder": writer.placeholder,
         "remove": writer.remove,
         "write": writer.apply,
@@ -200,7 +201,7 @@ def run(writer, command, *args, title="", moved=None, **asked):
 class Lent:
     """The citations as Word fields while a Word file is written, then as they were.
     `failed` says what stopped it, when the file gets them as plain text, and
-    `left` that some are plain text there."""
+    `left` holds the codes of those that are plain text there."""
 
     def __init__(self, document):
         self.document = document

@@ -267,10 +267,20 @@ pub fn plan_word_placement(at: &WordPlacement, insert: WordInsertion) -> Option<
     Some(steps)
 }
 
+/// What goes on either side of a new citation between the texts `before` and
+/// `after`. Only two raised numbers need a space after it: a person types on
+/// after any other.
+pub fn citation_spaces(before: &str, after: &str, raised: bool) -> (&'static str, &'static str) {
+    (
+        citation_space(before, raised),
+        space(raised && after.starts_with(NOTE_MARK)),
+    )
+}
+
 /// What goes between the text `before` and a new citation in the same line.
 /// `raised` numbers stand right after their word, but two of them side by
 /// side would read as one.
-pub fn citation_space(before: &str, raised: bool) -> &'static str {
+fn citation_space(before: &str, raised: bool) -> &'static str {
     space(if raised {
         before.ends_with(NOTE_MARK)
     } else {
@@ -356,6 +366,14 @@ mod tests {
         for before in ["", "dusk", "in 2024", "CO2", "COVID-19", "dusk1 "] {
             assert_eq!(citation_space(before, true), "", "{before}");
         }
+    }
+
+    #[test]
+    fn two_raised_numbers_stay_apart_on_either_side() {
+        assert_eq!(citation_spaces("dusk", "\u{2}", true), ("", " "));
+        assert_eq!(citation_spaces("dusk\u{2}", "\u{2}", true), (" ", " "));
+        assert_eq!(citation_spaces("dusk", " and", true), ("", ""));
+        assert_eq!(citation_spaces("dusk", "\u{2}", false), (" ", ""));
     }
 
     #[test]
