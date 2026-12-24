@@ -668,13 +668,11 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
-    func testSelectionSeedIsReplaceableAndAnEarlyQueryPreservesUnshownText() async throws {
+    func testTypingReplacesTheSelectionTheSearchShowsHoweverEarly() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         let fixture = try Fixture()
         try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client(), file: fixture.library) { _, _, preserving in
-            preserving ? IbisSelectionNotShown : IbisPasted
-        }
+        let store = PickerStore(engine: fixture.client(), file: fixture.library) { _, _ in IbisPasted }
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: TestDefaults())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
@@ -704,7 +702,7 @@ final class PickerTests: XCTestCase {
         store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42) { (nil, seed, nil) }
         store.type("bridges")
         try await eventually { store.settled && store.query == "bridges" && store.canRun(.deliver) }
-        XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
+        XCTAssertNotEqual(store.deliveryTitle, PickerWords.text(.copyCitation), "it pastes, as after a slower key")
     }
 
     @MainActor
