@@ -75,7 +75,8 @@ function context_(tab = DocumentApp.getActiveDocument().getActiveTab().getId()) 
     const digest = text => Utilities.base64EncodeWebSafe(
       Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8));
     const { index } = cursor;
-    Object.assign(cursor, { lead: digest(plain.slice(Math.max(plain.lastIndexOf("\n", index - 1) + 1, index - 40), index)),
+    const lead = plain.slice(Math.max(plain.lastIndexOf("\n", index - 1) + 1, index - 40), index);
+    Object.assign(cursor, { lead: digest(lead), twice: plain.indexOf(lead) !== plain.lastIndexOf(lead),
       above: digest(plain.slice(0, index)), below: digest(plain.slice(index)) });
   }
   return { id, tab, revision: data.revisionId, body, plain, refs, cursor, names: [] };
@@ -327,13 +328,14 @@ function stands_(now, before) {
   return seen(now) === seen(before);
 }
 
-// The caret is where it was if all the text on one side of it is. Two places
-// can look alike, and the person may type on at the caret.
+// The caret is where it was if all the text on one side of it is. With the
+// text before it changed, the words right before the caret must stand nowhere
+// else: the person may have typed them again.
 function stays_(now, before) {
   if (!now || !before) return false;
   const facts = c => JSON.stringify([c.before, c.boundary, c.facts]);
   return facts(now) === facts(before) &&
-    (now.above === before.above || now.below === before.below && now.lead === before.lead);
+    (now.above === before.above || now.below === before.below && now.lead === before.lead && !now.twice);
 }
 
 function applyEdits(before, pending, prefs, edits, moves) {

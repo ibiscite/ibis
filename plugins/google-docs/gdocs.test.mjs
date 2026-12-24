@@ -687,6 +687,10 @@ test("a citation never lands in another place that looks the same", async () => 
   // Typing at the caret moves it on, past words Ibis has not read.
   doc.beforeWrite = () => { doc.data.text = doc.data.text.replace("retain carbon", "retain carbon, not carbon"); doc.offset += 12; doc.revision++; };
   await assert.rejects(doc.insert(), /changed/);
+  // Also when those words end the same.
+  const again = new Doc("Tides. On this coast the salt marshes and their creeks retain carbon", 68);
+  again.beforeWrite = () => { again.data.text = again.data.text.replace(/\n$/, ". On this coast the salt marshes and their creeks retain carbon\n"); again.offset = again.data.text.length - 2; again.revision++; };
+  await assert.rejects(again.insert(), /changed/);
   // Somebody else typing before it takes the caret along with its sentence.
   const other = new Doc("Tides. On this coast the salt marshes and their creeks retain carbon.", 68);
   other.beforeWrite = () => { other.data.text = other.data.text.replace("Tides", "High tides"); other.offset += 5; other.revision++; };
