@@ -3925,3 +3925,84 @@ fn an_edit_saved_in_the_library_is_what_an_open_picker_finds_and_the_file_keeps_
     assert_eq!(find(&mut picker, "harbour ledger")[0].1, "Harbour Ledger");
     assert_eq!(std::fs::read_to_string(&file).unwrap(), original);
 }
+
+#[test]
+fn a_citation_being_built_keeps_its_reference_when_the_library_switches() {
+    use crate::picker::connection::{Access, Checks, Connection, Histories, Services, Turned};
+    use crate::{method::ShellMethod, settings};
+    use std::{
+        sync::mpsc,
+        time::{Duration, Instant},
+    };
+
+    let home = crate::test_support::TestHome::new().unwrap();
+    let write = |name: &str, entries: &str| {
+        let file = home.path().join(name);
+        std::fs::write(&file, entries).unwrap();
+        file
+    };
+    let first = write(
+        "first.bib",
+        "@book{tide,title={Invented Tides},author={Vale, Orin},year={2020}}",
+    );
+    let second = write(
+        "second.bib",
+        "@book{tide,title={Lamp Tides},author={Marlowe, Neri},year={2021}}",
+    );
+    let path = home.path().join("settings.json");
+    let owner = Arc::new(settings::Owner::open(path.clone()));
+    let choose = |file: &std::path::Path| {
+        owner
+            .change(|saved| {
+                saved.portable.library = Some(settings::LibrarySetting::Bibtex(file.to_owned()));
+                Ok::<_, settings::SettingsError>(())
+            })
+            .unwrap();
+    };
+    let (send, loaded) = mpsc::channel();
+    let services = Services {
+        engine: &|| Ok(Engine::new()?.without_file_watches()),
+        settings: &|_| owner.clone(),
+        histories: &Histories::default(),
+        problems: &crate::diagnostics::Problems::default(),
+        checks: &Checks::default(),
+        wake_changes: Arc::new(|| {}),
+        library_changed: Arc::new(move |completion| send.send(completion).unwrap()),
+    };
+    choose(&first);
+    let mut picker = Connection::new(services, Access::Private { paste: false }, path).unwrap();
+    let call = |picker: &mut Connection, method, args| match picker
+        .answer(method, &args, Instant::now(), |_| unreachable!())
+        .unwrap()
+    {
+        Turned::Reply(reply) => reply.unwrap(),
+        _ => unreachable!(),
+    };
+    let act = |picker: &mut Connection, intent| -> PickerState {
+        serde_json::from_value(call(picker, ShellMethod::Act, json!(intent))).unwrap()
+    };
+    let open = |picker: &mut Connection| {
+        call(picker, ShellMethod::Open, json!({"language":"en-US","resume":true}));
+        while let Ok(read) = loaded.recv_timeout(Duration::from_millis(500)) {
+            picker.complete_library(read).unwrap();
+        }
+    };
+    let found = |picker: &mut Connection| {
+        let state = act(picker, PickerIntent::Type { query: "tides".into() });
+        let rows = state.screen.sections.into_iter().flat_map(|section| section.rows);
+        rows.map(|row| row.title).collect::<Vec<_>>()
+    };
+    open(&mut picker);
+    assert_eq!(found(&mut picker), ["Invented Tides"]);
+    act(&mut picker, PickerIntent::Add);
+
+    choose(&second);
+    open(&mut picker);
+    assert_eq!(found(&mut picker), ["Lamp Tides"]);
+    let state = act(&mut picker, PickerIntent::Type { query: String::new() });
+    let added: Vec<_> = state.citation.iter().filter(|row| row.added).collect();
+    assert_eq!(added.len(), 1);
+    let state = act(&mut picker, PickerIntent::Preview);
+    let shown = json!(state.screen.preview).to_string();
+    assert!(shown.contains("Vale") && !shown.contains("Marlowe"), "{shown}");
+}
