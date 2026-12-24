@@ -262,6 +262,7 @@ private struct WelcomeView: View {
         Image(systemName: name)
             .resizable().scaledToFit()
             .foregroundStyle(.tint)
+            .frame(width: Self.mark, height: Self.mark, alignment: .top)
     }
 
     private var navigation: some View {
