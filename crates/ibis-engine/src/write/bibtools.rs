@@ -1075,6 +1075,11 @@ mod tests {
         @article{vale2024,\n  title = {Paper lanterns and DNA},\n  author = {Vale, Mira},\n  journal = {Invented Studies},\n  year = 2024,\n}\n\n\
         @article{fen2023,\n  title = {Bridges},\n  author = {Fen, Tavi},\n  journal = {Invented Studies},\n  year = 2023,\n}\n";
 
+    /// A Mac's temporary folder is itself behind a link, and callers name the real place.
+    fn real(dir: &tempfile::TempDir) -> PathBuf {
+        dir.path().canonicalize().unwrap_or_else(|error| panic!("{error}"))
+    }
+
     fn engine(dir: &Path) -> Engine {
         Engine::new()
             .unwrap_or_else(|error| panic!("{error:?}"))
@@ -1135,7 +1140,7 @@ mod tests {
         const NAMED: &str = "@article{vale2024,\n  title = {Paper lanterns},\n  author = {M{\\\"u}ller, J. and Vale, M. and {Lantern Society}},\n  doi = {https://doi.org/10.5555/LANTERNS},\n  year = 2024,\n}\n\n\
             @article{fen2023,\n  title = {Bridges},\n  author = {Fen, Tavi},\n  year = 2023\n}\n";
         let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-        let path = dir.path().join("refs.bib");
+        let path = real(&dir).join("refs.bib");
         std::fs::write(&path, NAMED).unwrap_or_else(|error| panic!("{error}"));
         let engine = engine(dir.path());
         let cancel = Cancellation::default();
@@ -1231,7 +1236,7 @@ mod tests {
             @article{ora2025,\n  title = {Gone},\n  author = {Ora, Lin},\n  year = 2025,\n  file = {papers/missing.pdf},\n}\n\n\
             @article{kai2021,\n  title = {Already},\n  author = {Kai, Rho},\n  year = 2021,\n  file = {Kai 2021 - Already.pdf},\n}\n";
         let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-        let path = dir.path().join("refs.bib");
+        let path = real(&dir).join("refs.bib");
         let papers = dir.path().join("papers");
         std::fs::create_dir(&papers).unwrap_or_else(|error| panic!("{error}"));
         for (name, bytes) in [
@@ -1316,7 +1321,7 @@ mod tests {
     #[test]
     fn a_fix_is_previewed_applied_only_as_confirmed_and_undone_exactly() {
         let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-        let path = dir.path().join("refs.bib");
+        let path = real(&dir).join("refs.bib");
         std::fs::write(&path, FILE).unwrap_or_else(|error| panic!("{error}"));
         let engine = engine(dir.path());
         let cancel = Cancellation::default();
@@ -1447,7 +1452,7 @@ mod tests {
         let damaged = "@article{lamp2022, title={Lamps}, year={2022}}\n\
             @article{broken2021, title={Unclosed}, year={2021}\n\
             @article{wick2020, title={Wicks}, year={2020}}\n";
-        let path = dir.path().join("refs.bib");
+        let path = real(&dir).join("refs.bib");
         let other = dir.path().join("other.bib");
         std::fs::write(&path, FILE).unwrap_or_else(|error| panic!("{error}"));
         std::fs::write(&other, damaged).unwrap_or_else(|error| panic!("{error}"));
@@ -1497,7 +1502,7 @@ mod tests {
     fn a_library_reference_is_added_under_the_cited_key_shown_first_with_one_undo() {
         let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
         let library = dir.path().join("library.bib");
-        let path = dir.path().join("refs.bib");
+        let path = real(&dir).join("refs.bib");
         std::fs::write(
             &library,
             "@article{lin-lanterns, title={Lantern Patterns of the Coast}, author={Lin, Mei}, year={2021}}\n",
