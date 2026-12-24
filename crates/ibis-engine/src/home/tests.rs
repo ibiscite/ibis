@@ -1516,6 +1516,13 @@ fn report_controls_follow_the_scan_and_export_in_citation_order() {
             let contents = fs::read_to_string(&file).unwrap();
             assert!(!contents.is_empty());
             assert_eq!(contents, fs::read_to_string(selection).unwrap(), "{file}");
+            if matches!(document.format, HomeExportFormat::ReadingListMarkdown) {
+                // IEEE sets a book's title in italics.
+                assert!(
+                    contents.contains(" *The Bridge*") && contents.lines().all(|line| line.starts_with("- ")),
+                    "{contents}"
+                );
+            }
             if matches!(document.format, HomeExportFormat::Bibtex) {
                 assert_eq!(
                     contents.find("{first,").unwrap() < contents.find("{second,").unwrap(),

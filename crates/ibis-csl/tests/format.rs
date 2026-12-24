@@ -67,12 +67,55 @@ fn document_citations_require_processor_evidence_of_a_locator() {
     let answer = formatter
         .submit_document(&snapshot, &request, &output, &[first_cluster()])
         .unwrap()
-        .wait_document()
+        .wait_document(|_, _| ())
         .unwrap();
     let ibis_csl::DocumentAnswer::Formatted(formatted) = answer else {
         panic!("{answer:?}")
     };
     assert_eq!(formatted.unprinted_locators, vec![0]);
+}
+
+#[test]
+fn a_page_that_ibid_stands_for_counts_as_printed() {
+    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let (snapshot, mut request) = sample();
+    request.output = OutputSpec::Csl {
+        style: "civilta-italiana".into(),
+    };
+    request.items.push(request.items[0].clone());
+    let clusters = [0, 1].map(|index| ibis_csl::Cluster {
+        items: vec![index],
+        note: index as u32 + 1,
+        unsorted: false,
+    });
+    let formatter = Formatter::new().unwrap();
+    // The second has no next digit or letter to compare with.
+    for page in ["7", "\u{667}"] {
+        for item in &mut request.items {
+            item.locator = Some(Locator {
+                term: LocatorTerm::Page,
+                value: page.into(),
+            });
+        }
+        let answer = formatter
+            .submit_document(
+                &snapshot,
+                &request,
+                &ibis_csl::ResolvedOutput::new("civilta-italiana", None).unwrap(),
+                &clusters,
+            )
+            .unwrap()
+            .wait_document(|_, _| ())
+            .unwrap();
+        let ibis_csl::DocumentAnswer::Formatted(formatted) = answer else {
+            panic!("{answer:?}")
+        };
+        let second: String = formatted.citations[1].iter().map(|run| run.text.as_str()).collect();
+        assert_eq!(
+            (second.as_str(), formatted.unprinted_locators.as_slice()),
+            ("Ibid.", [].as_slice())
+        );
+    }
 }
 
 #[test]
@@ -91,7 +134,7 @@ fn document_bibliographies_validate_editor_lists_as_well_as_authors() {
         formatter
             .submit_document(&snapshot, &request, &output, &[first_cluster()])
             .unwrap()
-            .wait_document()
+            .wait_document(|_, _| ())
             .unwrap(),
         ibis_csl::DocumentAnswer::Refused(vec![(0, CitationError::UnsupportedForm)])
     );
@@ -108,7 +151,7 @@ fn a_document_citing_only_a_sparse_record_is_refused_for_missing_details() {
         formatter
             .submit_document(&snapshot, &request, &output, &[first_cluster()])
             .unwrap()
-            .wait_document()
+            .wait_document(|_, _| ())
             .unwrap(),
         ibis_csl::DocumentAnswer::Refused(vec![(0, CitationError::MissingDetails)])
     );
@@ -130,7 +173,7 @@ fn document_narrative_authors_allow_complete_bibliography_editor_lists() {
         .unwrap()
         .submit_document(&snapshot, &request, &output, &[first_cluster()])
         .unwrap()
-        .wait_document()
+        .wait_document(|_, _| ())
         .unwrap();
     let ibis_csl::DocumentAnswer::Formatted(formatted) = answer else {
         panic!("{answer:?}")
@@ -762,6 +805,7 @@ fn document_disambiguation_uses_bibliography_order_across_separate_citations() {
         items: vec![index],
         ..first_cluster()
     });
+    let mut told = Vec::new();
     let formatted = Formatter::new()
         .unwrap()
         .submit_document(
@@ -771,8 +815,9 @@ fn document_disambiguation_uses_bibliography_order_across_separate_citations() {
             &clusters,
         )
         .unwrap()
-        .wait_document()
+        .wait_document(|done, total| told.push((done, total)))
         .unwrap();
+    assert_eq!(told.last(), Some(&(5, 5)), "three citations and two entries");
     let ibis_csl::DocumentAnswer::Formatted(formatted) = formatted else {
         panic!("{formatted:?}")
     };

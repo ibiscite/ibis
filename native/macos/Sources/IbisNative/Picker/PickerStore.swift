@@ -1484,12 +1484,7 @@ final class PickerStore: ObservableObject {
 
     /// The locator kind shown: one chosen on a blank value waits here until a value is typed.
     func locatorKind(for item: CitationTarget) -> LocatorTerm {
-        if let term = chosenKind[item] ?? details(for: item).locator?.term { return term }
-        switch entry(item)?.row.itemType {
-        case "broadcast", "motion_picture", "song": return .timestamp
-        case "legislation", "regulation": return .section
-        default: return .page
-        }
+        chosenKind[item] ?? details(for: item).locator?.term ?? entry(item)?.locatorKind ?? .page
     }
 
     func changeDetails(_ item: CitationTarget, to details: PickerDetails, keepSearch: Bool = false) {

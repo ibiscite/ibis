@@ -3076,7 +3076,7 @@ fn a_word_receipt_gives_words_own_reason_and_never_advises_fixed_text() {
     use WordRefusal::*;
     let reasons = [
         Automation, NotInFront, NoDocument, Changed, Selection, Zotero, Unreadable, Reference, Citation, Locator,
-        Style, Failed,
+        Style, TooLarge, Failed,
     ];
     for language in Language::ALL {
         let mut said = std::collections::BTreeSet::new();
@@ -3888,6 +3888,26 @@ fn reference_actions_copy_each_export_format_and_open_the_doi() {
         run(PickerRowAction::OpenLink),
         "https://doi.org/10.5555/invented.1%3F%23"
     );
+    // The reference keeps its italics, unless settings ask for plain text.
+    for plain in [false, true] {
+        picker.set_choices(
+            &engine,
+            PickerChoices {
+                plain_references: plain,
+                ..Default::default()
+            },
+        );
+        let intent = PickerIntent::RowAction {
+            item: menu.items[0].clone(),
+            action: PickerRowAction::CopyEntry,
+        };
+        let Some(PickerEffect::CopyCitation { content }) = picker.act(&engine, intent).unwrap().effect else {
+            panic!("no copy");
+        };
+        assert!(content.text.contains("lanterns"));
+        assert_eq!(content.html.is_none(), plain);
+        assert_eq!(content.rtf.is_none(), plain);
+    }
     let shelf = act(&mut picker, &engine, json!({"intent":"add"}));
     let commands = act(&mut picker, &engine, json!({"intent":"type","query":">open reference"}));
     let result = act(
@@ -4428,18 +4448,20 @@ fn a_row_moved_to_stays_while_it_is_listed() {
             assert_eq!(page, read.map(|page| page.trim_end_matches('-')), "{query:?}");
         }
         // Typed fast, the last letters of the word and the start of a page arrive in one search.
-        for text in ["lantern, p", "lantern, p. 23"] {
+        for text in ["lantern, p", "lantern, p. 23", "lantern p"] {
             typed(&mut picker, &engine, "");
             let state = typed(&mut picker, &engine, "lanter");
             choose(&mut picker, &engine, &state, title);
-            assert_eq!(selected(&typed(&mut picker, &engine, text)), title, "{text:?}");
-            assert_eq!(
-                selected(&typed(&mut picker, &engine, "lantern, p. 23")),
-                title,
-                "{text:?}"
-            );
+            let state = typed(&mut picker, &engine, text);
+            if text.contains(',') {
+                assert_eq!(selected(&state), title, "{text:?}");
+            }
+            let state = typed(&mut picker, &engine, &format!("{}. 23", text.trim_end_matches(". 23")));
+            assert_eq!(selected(&state), title, "{text:?}");
         }
-        typed(&mut picker, &engine, "lantern");
+        typed(&mut picker, &engine, "");
+        let state = typed(&mut picker, &engine, "lantern");
+        choose(&mut picker, &engine, &state, title);
         // A prefix typed before the words settles on the same row.
         for text in ["s lantern", "se lantern"] {
             typed(&mut picker, &engine, text);
@@ -4450,6 +4472,248 @@ fn a_row_moved_to_stays_while_it_is_listed() {
     typed(&mut picker, &engine, "");
     let state = typed(&mut picker, &engine, "lantern");
     assert_eq!(selected(&state), titles(&state)[0].1);
+}
+
+#[test]
+fn a_row_moved_to_stays_after_another_reference_and_an_author() {
+    let book = |id: &str, title: &str| json!({"id":id, "title":title, "type":"book", "author":[{"family":"Vale","given":"Iris"}]});
+    let (_dir, engine) = library(vec![
+        book("census", "Quartz census"),
+        book("atlas", "Quartz atlas"),
+        book("tides", "Tide tables"),
+    ]);
+    let mut picker = session(&engine, "apa");
+    for (start, grown) in [
+        ("vale", ["vale, quartz, p", "vale, quartz, p. 23"]),
+        (
+            "tide, p. 1; quart",
+            ["tide, p. 1; quartz, p", "tide, p. 1; quartz, p. 23"],
+        ),
+    ] {
+        for title in ["Quartz census", "Quartz atlas"] {
+            typed(&mut picker, &engine, "");
+            let state = typed(&mut picker, &engine, start);
+            choose(&mut picker, &engine, &state, title);
+            for text in grown {
+                assert_eq!(selected(&typed(&mut picker, &engine, text)), title, "{text:?}");
+            }
+        }
+    }
+
+    // The next reference leaves the finished one as it was chosen, however fast it comes.
+    let cited = |state: &PickerState| {
+        let mut titles: Vec<_> = state.citation.iter().map(|entry| entry.row.title.clone()).collect();
+        titles.sort();
+        titles
+    };
+    for title in ["Quartz census", "Quartz atlas"] {
+        for steps in [
+            &["quartz, p. 23; tide"][..],
+            &[
+                "quartz",
+                "quartz, p. 23",
+                "quartz, p. 23;",
+                "quartz, p. 23; t",
+                "quartz, p. 23; tide",
+            ],
+        ] {
+            typed(&mut picker, &engine, "");
+            let state = typed(&mut picker, &engine, "quart");
+            choose(&mut picker, &engine, &state, title);
+            let mut state = typed(&mut picker, &engine, steps[0]);
+            for text in &steps[1..] {
+                state = typed(&mut picker, &engine, text);
+            }
+            assert_eq!(cited(&state), [title, "Tide tables"], "{steps:?}");
+            // Back in the first reference, it is still the chosen one.
+            assert_eq!(
+                selected(&typed(&mut picker, &engine, "quartz, p. 23")),
+                title,
+                "{steps:?}"
+            );
+        }
+    }
+    // Two references with the same words keep their own rows.
+    typed(&mut picker, &engine, "");
+    let state = typed(&mut picker, &engine, "quartz");
+    choose(&mut picker, &engine, &state, "Quartz atlas");
+    let state = typed(&mut picker, &engine, "quartz; quartz");
+    choose(&mut picker, &engine, &state, "Quartz census");
+    let state = typed(&mut picker, &engine, "quartz; quartz; tide");
+    assert_eq!(cited(&state), ["Quartz atlas", "Quartz census", "Tide tables"]);
+    // Taking the second one out again leaves the first as it was.
+    assert_eq!(cited(&typed(&mut picker, &engine, "quartz")), ["Quartz atlas"]);
+}
+
+#[test]
+fn each_reference_in_the_search_keeps_its_own_row() {
+    let book = |id: &str, title: &str| json!({"id":id, "title":title, "type":"book", "author":[{"family":"Vale","given":"Iris"}]});
+    let (_dir, engine) = library(vec![
+        book("one", "Quartz"),
+        book("two", "Quartz atlas"),
+        book("three", "Quartz census"),
+        book("four", "Quartz red; blue"),
+        book("five", "Quartz red; blue atlas"),
+        book("six", "Tide tables"),
+    ]);
+    // Each step types a whole search, then moves to a row when it names one.
+    let run = |picker: &mut PickerSession, steps: &[(&str, &str)]| {
+        let mut state = typed(picker, &engine, "");
+        for (text, title) in steps {
+            state = typed(picker, &engine, text);
+            if !title.is_empty() {
+                choose(picker, &engine, &state, title);
+                state = picker.refresh(&engine);
+            }
+        }
+        let mut titles: Vec<_> = state.citation.iter().map(|entry| entry.row.title.clone()).collect();
+        titles.sort();
+        titles
+    };
+    let (atlas, census) = ("Quartz atlas", "Quartz census");
+    for (steps, wanted) in [
+        // Spaces before the first word.
+        (
+            &[(" quartz", atlas), (" quartz; tide", "")][..],
+            &[atlas, "Tide tables"][..],
+        ),
+        // A semicolon in quotes belongs to the words, so the later choice counts.
+        (
+            &[
+                ("quartz", "Quartz red; blue atlas"),
+                ("quartz \"red; blue\"", "Quartz red; blue"),
+                ("quartz \"red; blue\"; tide", ""),
+            ],
+            &["Quartz red; blue", "Tide tables"],
+        ),
+        // Changing one reference leaves the others alone.
+        (
+            &[
+                ("quartz", atlas),
+                ("quartz; quartz", census),
+                ("quartz; quartz; tide", ""),
+                ("tide; quartz; tide", ""),
+            ],
+            &[census, "Tide tables"],
+        ),
+        (
+            &[("quartz", atlas), ("quartz; quartz", census), (" quartz", "")],
+            &[census],
+        ),
+        // A corrected page and a word put in front are the same choice.
+        (
+            &[
+                ("quartz, p. 23", atlas),
+                ("quartz, p. 24", ""),
+                ("quartz, p. 24; tide", ""),
+            ],
+            &[atlas, "Tide tables"],
+        ),
+        (
+            &[
+                ("red", "Quartz red; blue atlas"),
+                ("quartz red", ""),
+                ("quartz red; tide", ""),
+            ],
+            &["Quartz red; blue atlas", "Tide tables"],
+        ),
+        // Other words are another search.
+        (
+            &[("quartz", atlas), ("quartz; tide", ""), ("census; tide", "")],
+            &[census, "Tide tables"],
+        ),
+    ] {
+        let mut picker = session(&engine, "apa");
+        assert_eq!(run(&mut picker, steps), wanted, "{steps:?}");
+    }
+    // A row taken out of the citation is no longer the choice.
+    let mut picker = session(&engine, "apa");
+    let state = typed(&mut picker, &engine, "quartz");
+    choose(&mut picker, &engine, &state, census);
+    let item = picker.refresh(&engine).highlight.unwrap();
+    act(&mut picker, &engine, json!({"intent":"remove", "item":item}));
+    let state = typed(&mut picker, &engine, "quartz; tide");
+    assert!(state.citation.iter().all(|entry| entry.row.title != census));
+    // Closing and opening again within a moment keeps every choice.
+    let mut picker = session(&engine, "apa");
+    run(&mut picker, &[("quartz", atlas), ("quartz; tide", "")]);
+    picker.dismiss_at(std::time::SystemTime::now());
+    let resume = picker.take_resume(true);
+    assert!(resume.is_some());
+    let state = picker.open(
+        &engine,
+        ready_library(),
+        scope("apa"),
+        Vec::new(),
+        Language::English,
+        resume,
+    );
+    let titles: Vec<_> = state.citation.iter().map(|entry| entry.row.title.as_str()).collect();
+    assert_eq!(titles, [atlas, "Tide tables"]);
+}
+
+/// Typing on while the library is read again keeps the rows chosen before.
+#[test]
+fn typing_during_a_reload_keeps_every_choice() {
+    let (_dir, engine) = library(vec![
+        json!({"id":"one", "title":"Quartz", "type":"book"}),
+        json!({"id":"two", "title":"Quartz atlas", "type":"book"}),
+        json!({"id":"three", "title":"Tide tables", "type":"book"}),
+    ]);
+    let mut picker = session(&engine, "apa");
+    let state = typed(&mut picker, &engine, "quartz");
+    choose(&mut picker, &engine, &state, "Quartz atlas");
+    typed(&mut picker, &engine, "quartz; ti");
+    let resume = picker.take_resume(true).unwrap();
+    let mut loading = ready_library();
+    loading.library.as_mut().unwrap().condition = PickerLibraryCondition::Loading;
+    let meanwhile = Some(resume.while_loading());
+    picker.open(&engine, loading, scope("apa"), Vec::new(), Language::English, meanwhile);
+    typed(&mut picker, &engine, "quartz; tide");
+    let state = picker.complete_library(&engine, ready_library(), Some(resume));
+    let titles: Vec<_> = state.citation.iter().map(|entry| entry.row.title.as_str()).collect();
+    assert_eq!(titles, ["Quartz atlas", "Tide tables"]);
+}
+
+/// A list sorted by year can offer a book that the best matches leave out.
+#[test]
+fn a_row_chosen_far_down_the_matches_stays() {
+    let mut books: Vec<_> = (0..60)
+        .map(|number| json!({"id":format!("q{number}"), "title":format!("Quartz {number}"), "type":"book", "issued":{"date-parts":[[1990]]}}))
+        .collect();
+    books.push(json!({"id":"part", "title":"Quartzite", "type":"book", "issued":{"date-parts":[[2041]]}}));
+    books.push(json!({"id":"tide", "title":"Tide tables", "type":"book"}));
+    books.push(json!({"id":"late", "title":"Harbour walls", "type":"book", "author":[{"family":"Quartz","given":"Iris"}], "issued":{"date-parts":[[2040]]}}));
+    let (_dir, engine) = library(books);
+    let mut picker = session(&engine, "apa");
+    act(&mut picker, &engine, json!({"intent":"sort", "sort":"year"}));
+    let state = typed(&mut picker, &engine, "quartz");
+    choose(&mut picker, &engine, &state, "Harbour walls");
+    let state = typed(&mut picker, &engine, "quartz; tide");
+    let mut titles: Vec<_> = state.citation.iter().map(|entry| entry.row.title.as_str()).collect();
+    titles.sort_unstable();
+    assert_eq!(titles, ["Harbour walls", "Tide tables"]);
+    // Sorted another way it leaves the list, and another book is shown instead.
+    act(&mut picker, &engine, json!({"intent":"sort", "sort":"year"}));
+    let state = typed(&mut picker, &engine, "quartz");
+    choose(&mut picker, &engine, &state, "Quartzite");
+    let state = act(&mut picker, &engine, json!({"intent":"sort", "sort":"relevance"}));
+    assert_eq!(selected(&state), "Harbour walls");
+    let state = typed(&mut picker, &engine, "quartz; tide");
+    assert!(state.citation.iter().all(|entry| entry.row.title != "Quartzite"));
+}
+
+/// A choice inside a pasted list never hides that another key is missing.
+#[test]
+fn a_chosen_row_does_not_hide_a_missing_key() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    let state = typed(&mut picker, &engine, "@fen2023 @nobody2020");
+    let title = titles(&state)[0].1.clone();
+    choose(&mut picker, &engine, &state, &title);
+    let state = typed(&mut picker, &engine, "@fen2023 @nobody2020; vale2024");
+    assert!(!state.status.is_empty(), "the missing key is named");
+    assert!(picker.blocked(), "nothing is cited until it is settled");
 }
 
 #[test]
@@ -4501,4 +4765,29 @@ fn an_emptied_search_selects_the_first_recent_reference() {
         last,
         "a reload leaves the choice alone"
     );
+}
+
+#[test]
+fn a_locator_starts_at_the_kind_that_suits_the_reference_until_one_is_chosen() {
+    let (_dir, engine) = library(vec![
+        json!({"id": "coastcast", "title": "Coastcast forecast", "type": "broadcast"}),
+        json!({"id": "quaycode", "title": "Quaycode access act", "type": "legislation"}),
+        json!({"id": "brinebook", "title": "Brinebook field notes", "type": "book"}),
+    ]);
+    for (query, kind) in [
+        ("coastcast", LocatorTerm::Timestamp),
+        ("quaycode", LocatorTerm::Section),
+        ("brinebook", LocatorTerm::Page),
+    ] {
+        let mut picker = session(&engine, "apa");
+        let found = act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        assert_eq!(found.citation[0].locator_kind, kind, "{query}");
+        let chosen = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"details","target":found.citation[0].edit_target,
+                "details":{"locator":{"term":"chapter","value":"3"},"prefix":null,"suffix":null,"form":null}}),
+        );
+        assert_eq!(chosen.citation[0].locator_kind, LocatorTerm::Chapter, "{query}");
+    }
 }

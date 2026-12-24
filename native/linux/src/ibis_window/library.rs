@@ -16,6 +16,8 @@ pub(super) struct Browser {
     updating: Cell<bool>,
     pub detail: Cell<bool>,
     pub stale: Cell<bool>,
+    /// What a change did, until the list that offers its Undo is read.
+    pub done: RefCell<Option<String>>,
     /// The page asks again soon for what a read beside it finds.
     pub waiting: Cell<bool>,
     pub reading: Cell<bool>,
@@ -24,7 +26,7 @@ pub(super) struct Browser {
     updating_search: Cell<bool>,
 }
 
-type Run = Box<dyn Fn(&Rc<Home>)>;
+pub(super) type Run = Box<dyn Fn(&Rc<Home>)>;
 
 /// Add a page to the rows before it, and say whether it had any new ones. The library can
 /// change between two pages, which moves a row to the next page: it stays in the list once.
@@ -44,6 +46,7 @@ struct Widgets {
     selection: gtk::MultiSelection,
     scroller: gtk::ScrolledWindow,
     bar: adw::WrapBox,
+    row_menu: RefCell<Option<gio::Menu>>,
 }
 impl Browser {
     pub fn retains(&self, child: &gtk::Widget) -> bool {
@@ -59,7 +62,7 @@ impl Browser {
             })
             .collect()
     }
-    fn ids(&self) -> Vec<ItemRef> {
+    pub(super) fn ids(&self) -> Vec<ItemRef> {
         self.chosen.borrow().keys().cloned().collect()
     }
 }
@@ -224,9 +227,20 @@ impl Home {
                         if let Some(overview) = overview {
                             home.overview.replace(Some(overview));
                         }
+                        let undo = view.undo.as_ref().map(|undo| undo.change.clone());
+                        let label = view.undo.as_ref().map(|undo| undo.label.clone());
                         home.library.query.replace(view.query.clone());
                         home.library.view.replace(Some(view));
                         home.update_rows();
+                        if let Some(done) = home.library.done.take() {
+                            let offer = label.as_deref().zip(undo).map(|(label, change)| {
+                                let run: Run = Box::new(move |home| {
+                                    home.change_library(HomeLibraryChange::Undo { change: change.clone() })
+                                });
+                                (label, run)
+                            });
+                            home.say(&done, offer);
+                        }
                     }
                     Err(error) if error.kind() == io::ErrorKind::Interrupted => return,
                     Err(error) => home.messages.borrow_mut()[slot(destination)] = Some(problem(&error)),
@@ -278,6 +292,7 @@ impl Home {
         let factory = reference_rows(false);
         let list = gtk::ListView::new(Some(selection.clone()), Some(factory));
         list.add_css_class("navigation-sidebar");
+        self.open_row_menus(&list, &root);
         // Tab leaves the list instead of stopping at every reference.
         list.set_tab_behavior(gtk::ListTabBehavior::Item);
         let weak = Rc::downgrade(self);
@@ -328,7 +343,54 @@ impl Home {
             selection,
             scroller,
             bar,
+            row_menu: RefCell::default(),
         }
+    }
+
+    fn open_row_menus(self: &Rc<Self>, list: &gtk::ListView, root: &gtk::Box) {
+        let click = gtk::GestureClick::builder().button(gdk::BUTTON_SECONDARY).build();
+        let weak = Rc::downgrade(self);
+        let place = root.clone();
+        click.connect_pressed(move |click, _, x, y| {
+            let (Some(home), Some(list)) = (weak.upgrade(), click.widget()) else {
+                return;
+            };
+            let mut row = list.pick(x, y, gtk::PickFlags::DEFAULT);
+            while let Some(parent) = row
+                .as_ref()
+                .and_then(|row| row.parent())
+                .filter(|parent| *parent != list)
+            {
+                row = Some(parent);
+            }
+            let Some(row) = row.filter(|row| *row != list) else {
+                return;
+            };
+            // As a file manager does: a row outside the selection becomes the selection.
+            if !row.state_flags().contains(gtk::StateFlags::SELECTED) {
+                let _ = row.activate_action("listitem.select", Some(&(false, false).to_variant()));
+            }
+            if let Some(at) = list.compute_point(&place, &gtk::graphene::Point::new(x as f32, y as f32)) {
+                home.show_row_menu(at.x().into(), at.y().into());
+            }
+        });
+        list.add_controller(click);
+        let keys = gtk::EventControllerKey::new();
+        let weak = Rc::downgrade(self);
+        let place = root.clone();
+        keys.connect_key_pressed(move |keys, key, _, modifiers| {
+            let modifiers = modifiers & gtk::accelerator_get_default_mod_mask();
+            let asked = key == gdk::Key::Menu || key == gdk::Key::F10 && modifiers == gdk::ModifierType::SHIFT_MASK;
+            let focus = keys.widget().and_then(|list| list.focus_child());
+            if let (true, Some(home), Some(row)) = (asked, weak.upgrade(), focus)
+                && let Some(at) = row.compute_bounds(&place)
+            {
+                home.show_row_menu((at.x() + at.width() / 2.0).into(), (at.y() + at.height()).into());
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        list.add_controller(keys);
     }
 
     fn update_rows(self: &Rc<Self>) {
@@ -435,7 +497,6 @@ impl Home {
             && query.selected.as_ref() == Some(&row.item)
         {
             let back = button(&words.back, false);
-            back.set_halign(gtk::Align::Start);
             self.on_click(&back, |home| {
                 home.library.detail.set(false);
                 home.render();
@@ -445,7 +506,34 @@ impl Home {
                     list.grab_focus();
                 }
             });
-            self.page.append(&back);
+            // What a person does with a reference stays in sight above a long abstract.
+            let tools = adw::WrapBox::builder()
+                .child_spacing(design::GAP_RELATED)
+                .line_spacing(design::GAP_RELATED)
+                .build();
+            tools.append(&back);
+            if !query.trash {
+                let edit = button(&words.edit, false);
+                let editing = row.item.clone();
+                self.on_click(&edit, move |home| home.edit_library(Some(editing.clone())));
+                tools.append(&edit);
+                let cite = button(&words.cite, false);
+                let item = row.item.clone();
+                self.on_click(&cite, move |home| {
+                    home.run(HomeWork::CopyCitation {
+                        items: vec![item.clone()],
+                        app: None,
+                    })
+                });
+                tools.append(&cite);
+                let open = button(&words.open, false);
+                let item = row.item.clone();
+                self.on_click(&open, move |home| {
+                    home.run(HomeWork::OpenReference { item: item.clone() })
+                });
+                tools.append(&open);
+            }
+            self.page.append(&tools);
             let details = adw::PreferencesGroup::new();
             for property in &row.details {
                 let line = adw::ActionRow::builder()
@@ -483,8 +571,7 @@ impl Home {
                         Unlink => home.change_library(HomeLibraryChange::UnlinkPdf { file }),
                         Prefer => home.change_library(HomeLibraryChange::PreferPdf { file }),
                         Choose => {
-                            let filter = gtk::FileFilter::new();
-                            filter.add_suffix("pdf");
+                            let filter = crate::settings::files_named(&["pdf"]);
                             let dialog = gtk::FileDialog::builder()
                                 .title(&action.label)
                                 .default_filter(&filter)
@@ -505,32 +592,6 @@ impl Home {
                 details.add(&line);
             }
             self.page.append(&details);
-            let tools = adw::WrapBox::builder()
-                .child_spacing(design::GAP_RELATED)
-                .line_spacing(design::GAP_RELATED)
-                .build();
-            if !query.trash {
-                let edit = button(&words.edit, false);
-                let editing = row.item.clone();
-                self.on_click(&edit, move |home| home.edit_library(Some(editing.clone())));
-                tools.append(&edit);
-                let cite = button(&words.cite, false);
-                let item = row.item.clone();
-                self.on_click(&cite, move |home| {
-                    home.run(HomeWork::CopyCitation {
-                        items: vec![item.clone()],
-                        app: None,
-                    })
-                });
-                tools.append(&cite);
-                let open = button(&words.open, false);
-                let item = row.item.clone();
-                self.on_click(&open, move |home| {
-                    home.run(HomeWork::OpenReference { item: item.clone() })
-                });
-                tools.append(&open);
-            }
-            self.page.append(&tools);
             return;
         }
 
@@ -800,6 +861,7 @@ impl Home {
         let Some(view) = state.as_ref() else { return };
         let words = &view.words;
         let n = self.library.chosen.borrow().len();
+        self.share.set_sensitive(self.shown().is_some());
         let bar = &w.bar;
         bar.set_visible(n > 0);
         bar.remove_all();
@@ -807,12 +869,22 @@ impl Home {
             return;
         }
         bar.append(&dim(&n.to_string()));
-        let action = |name: &str, run: fn(&Rc<Home>)| {
+        // The row's own menu opens with what the bar shows, then the rest.
+        let actions = gio::SimpleActionGroup::new();
+        w.root.insert_action_group("home", Some(&actions));
+        let (all, main) = (gio::Menu::new(), gio::Menu::new());
+        all.append_section(None, &main);
+        w.row_menu.replace(Some(all.clone()));
+        let action = |id: &str, name: &str, run: fn(&Rc<Home>)| {
             let b = button(name, false);
             self.on_click(&b, run);
             bar.append(&b);
+            if id != "clear" {
+                self.action(&actions, id, run);
+                main.append(Some(name), Some(&format!("home.{id}")));
+            }
         };
-        action(&words.cancel, |h| {
+        action("clear", &words.cancel, |h| {
             h.library.choosing_all.set(false);
             h.library.chosen.borrow_mut().clear();
             if let Some(w) = h.library.widgets.get() {
@@ -821,12 +893,12 @@ impl Home {
             h.library_bar();
         });
         if view.query.trash {
-            action(&words.restore, |h| {
+            action("restore", &words.restore, |h| {
                 h.change_library(Restore {
                     items: h.library.items(),
                 })
             });
-            action(&words.delete_permanently, |h| {
+            action("delete", &words.delete_permanently, |h| {
                 let v = h.library.view.borrow();
                 let Some(words) = v.as_ref().map(|v| &v.words) else {
                     return;
@@ -842,7 +914,7 @@ impl Home {
             });
             return;
         }
-        action(&words.cite, |h| {
+        action("cite", &words.cite, |h| {
             h.run(HomeWork::CopyCitation {
                 items: h.library.ids(),
                 app: None,
@@ -854,15 +926,13 @@ impl Home {
                 .iter()
                 .any(|row| row.can_open && self.library.chosen.borrow().contains_key(&row.item))
         {
-            action(&words.open, |h| {
+            action("open", &words.open, |h| {
                 h.run(HomeWork::OpenReference {
                     item: h.library.ids().remove(0),
                 })
             });
         }
         let menu = gio::Menu::new();
-        let actions = gio::SimpleActionGroup::new();
-        bar.insert_action_group("home", Some(&actions));
         let command = |menu: &gio::Menu, id: &str, label: &str, run: fn(&Rc<Home>)| {
             self.action(&actions, id, run);
             menu.append(Some(label), Some(&format!("home.{id}")));
@@ -931,40 +1001,7 @@ impl Home {
             );
         });
         if n == 2 {
-            let items = self.library.items();
-            let keep = gio::Menu::new();
-            self.choices(
-                (&keep, &actions),
-                ("merge", ""),
-                items.iter().enumerate().map(|(i, item)| {
-                    (
-                        Some(i),
-                        view.rows
-                            .iter()
-                            .find(|r| r.item == item.item)
-                            .map_or(item.item.key.as_str(), |r| r.title.as_str()),
-                    )
-                }),
-                &None,
-                |h, i| {
-                    let items = h.library.items();
-                    let state = h.library.view.borrow();
-                    let (Some(i), Some(words)) = (i, state.as_ref().map(|v| &v.words)) else {
-                        return;
-                    };
-                    h.confirm_library(
-                        &words.keep,
-                        &words.merge,
-                        Merge {
-                            keep: items[i].clone(),
-                            retire: items[1 - i].clone(),
-                        },
-                    );
-                },
-            );
-            let merge = gio::Menu::new();
-            merge.append_section(Some(&words.keep), &keep);
-            change.append_submenu(Some(&words.merge), &merge);
+            command(&change, "merge", &words.merge, |h| h.merge_library());
         }
         menu.append_section(None, &change);
         let end = gio::Menu::new();
@@ -974,7 +1011,77 @@ impl Home {
             })
         });
         menu.append_section(None, &end);
+        all.append_section(None, &menu);
         bar.append(&menu_button("view-more-symbolic", &word("picker-more"), &menu));
+    }
+
+    /// Right-click, the Menu key or Shift+F10: the commands for the selected references.
+    fn show_row_menu(self: &Rc<Self>, x: f64, y: f64) {
+        let Some(w) = self.library.widgets.get() else { return };
+        let Some(menu) = w.row_menu.borrow().clone().filter(|_| w.bar.is_visible()) else {
+            return;
+        };
+        let popover = gtk::PopoverMenu::from_model(Some(&menu));
+        popover.connect_map(|menu| crate::name_menu_items(menu.upcast_ref()));
+        popover.set_parent(&w.root);
+        popover.set_has_arrow(false);
+        popover.set_halign(gtk::Align::Start);
+        popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+        // The chosen command runs after the menu closes, so it leaves on the next turn.
+        popover.connect_closed(|popover| {
+            let popover = popover.clone();
+            glib::idle_add_local_once(move || popover.unparent());
+        });
+        popover.popup();
+    }
+
+    /// Asks which of the two selected references stays.
+    fn merge_library(self: &Rc<Self>) {
+        let state = self.library.view.borrow();
+        let Some(view) = state.as_ref() else { return };
+        let Ok([first, second]) = <[HomeLibraryItem; 2]>::try_from(self.library.items()) else {
+            return;
+        };
+        let dialog = adw::AlertDialog::new(Some(&view.words.merge), Some(&view.words.keep));
+        let list = gtk::ListBox::builder()
+            .selection_mode(gtk::SelectionMode::None)
+            .css_classes(["boxed-list"])
+            .build();
+        let keep_second = gtk::CheckButton::new();
+        let keep_first = gtk::CheckButton::builder().group(&keep_second).active(true).build();
+        for (item, choice) in [(&first, &keep_first), (&second, &keep_second)] {
+            let line = adw::ActionRow::builder()
+                .use_markup(false)
+                .title(&item.item.key)
+                .activatable_widget(choice)
+                .build();
+            if let Some(row) = view.rows.iter().find(|row| row.item == item.item) {
+                let pdf = if row.has_pdf { "PDF" } else { "" };
+                let known = [&row.author, &row.year, &row.venue, &row.key]
+                    .map(String::as_str)
+                    .into_iter()
+                    .chain([pdf]);
+                line.set_title(&row.title);
+                line.set_subtitle(&known.filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · "));
+            }
+            line.add_prefix(choice);
+            list.append(&line);
+        }
+        dialog.set_extra_child(Some(&list));
+        responses(&dialog, &view.words.merge, &view.words.cancel);
+        let weak = Rc::downgrade(self);
+        dialog.choose(Some(&self.window), gio::Cancellable::NONE, move |response| {
+            if response == "save"
+                && let Some(h) = weak.upgrade()
+            {
+                let (keep, retire) = if keep_first.is_active() {
+                    (first, second)
+                } else {
+                    (second, first)
+                };
+                h.change_library(HomeLibraryChange::Merge { keep, retire })
+            }
+        });
     }
 
     fn confirm_library(self: &Rc<Self>, body: &str, apply: &str, change: HomeLibraryChange) {
@@ -983,6 +1090,9 @@ impl Home {
         let Some(v) = state.as_ref() else { return };
         responses(&dialog, apply, &v.words.cancel);
         dialog.set_default_response(Some("cancel"));
+        if matches!(change, HomeLibraryChange::DeletePermanently { .. }) {
+            dialog.set_response_appearance("save", adw::ResponseAppearance::Destructive);
+        }
         let weak = Rc::downgrade(self);
         dialog.choose(Some(&self.window), gio::Cancellable::NONE, move |response| {
             if response == "save"
@@ -1099,10 +1209,7 @@ impl Home {
     }
 
     pub(super) fn pick_files(&self, prompt: &str, extensions: &[String], picked: impl FnOnce(Vec<String>) + 'static) {
-        let filter = gtk::FileFilter::new();
-        for extension in extensions {
-            filter.add_suffix(extension);
-        }
+        let filter = crate::settings::files_named(extensions);
         let dialog = gtk::FileDialog::builder().title(prompt).default_filter(&filter).build();
         dialog.open_multiple(Some(&self.window), gio::Cancellable::NONE, move |chosen| {
             if let Ok(files) = chosen {
@@ -1142,7 +1249,7 @@ impl Home {
     }
 }
 
-fn menu_button(icon: &str, name: &str, menu: &gio::Menu) -> gtk::MenuButton {
+pub(super) fn menu_button(icon: &str, name: &str, menu: &gio::Menu) -> gtk::MenuButton {
     let shown = gtk::MenuButton::builder()
         .icon_name(icon)
         .tooltip_text(name)
@@ -1198,6 +1305,7 @@ fn require(dialog: &adw::AlertDialog, entry: &gtk::Entry) {
     });
 }
 
+/// `save` is the dialog's own action, on Return.
 fn responses(dialog: &adw::AlertDialog, save: &str, cancel: &str) {
     dialog.add_response("cancel", cancel);
     dialog.set_close_response("cancel");
