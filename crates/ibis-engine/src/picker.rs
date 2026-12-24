@@ -1021,6 +1021,8 @@ pub(crate) struct SearchPresentation<'a> {
     details: RowDetails,
     sort: PickerSort,
     context: recents::learning::Context<'a>,
+    /// The search's references, with the rows the person moved to.
+    typed: &'a [session::Typed],
 }
 
 impl From<RowDetails> for SearchPresentation<'_> {
@@ -1029,6 +1031,17 @@ impl From<RowDetails> for SearchPresentation<'_> {
             details,
             ..Default::default()
         }
+    }
+}
+
+/// The references in a search, each with the spaces around it.
+fn pieces(typed: &str) -> Vec<&str> {
+    let whole = typed.trim();
+    if ibis_core::identifier::parse_query(whole).is_some() {
+        vec![whole]
+    } else {
+        // Keep the final space, which ends a tag prefix.
+        ibis_core::search::query::split(typed, |ch| ch == ';').collect()
     }
 }
 
@@ -1042,17 +1055,16 @@ pub(crate) fn search(
     presentation: SearchPresentation<'_>,
     cancel: &Cancellation,
 ) -> Result<PickerSearchResult, EngineError> {
-    let SearchPresentation { details, sort, context } = presentation;
+    let SearchPresentation {
+        details,
+        sort,
+        context,
+        typed: chosen,
+    } = presentation;
     if typed.len() > 64 * 1024 {
         return Err(ErrorCode::BadInput.into());
     }
-    let whole = typed.trim();
-    let mut pieces: Vec<&str> = if ibis_core::identifier::parse_query(whole).is_some() {
-        vec![whole]
-    } else {
-        // Keep the final space, which ends a tag prefix.
-        ibis_core::search::query::split(typed, |ch| ch == ';').collect()
-    };
+    let mut pieces = pieces(typed);
     if pieces.len() > crate::MAX_CITATION_ITEMS + 1 {
         return Err(ErrorCode::ResourceLimit.into());
     }
@@ -1072,13 +1084,13 @@ pub(crate) fn search(
             })
             .collect()
     };
-    let search_one = |query: &str, sort| {
+    let search_up_to = |query: &str, sort, limit| {
         engine.search_with_sort(
             &crate::request::SearchRequest {
                 display: None,
                 context: None,
                 query: engine.picker_reference(query).unwrap_or_else(|| query.to_owned()),
-                limit: 50,
+                limit,
                 libraries: None,
                 tag: None,
                 collection: None,
@@ -1093,6 +1105,7 @@ pub(crate) fn search(
             },
         )
     };
+    let search_one = |query: &str, sort| search_up_to(query, sort, 50);
     let segment = |complete, result: &crate::service::SearchResult| {
         let read = result.shorthand.as_ref();
         let best = result.hits.first().filter(|hit| {
@@ -1153,11 +1166,33 @@ pub(crate) fn search(
         }
         status
     };
-    for typed in pieces.into_iter().map(str::trim).filter(|part| !part.is_empty()) {
-        let (found, _) = search_one(typed, PickerSort::Relevance)?;
-        let finished = segment(true, &found);
+    for (index, piece) in pieces.into_iter().map(str::trim).enumerate() {
+        if piece.is_empty() {
+            continue;
+        }
+        let (found, _) = search_one(piece, PickerSort::Relevance)?;
+        let mut finished = segment(true, &found);
+        // A row the person moved to is what they cite, not the best match for its words.
+        // A pasted list cites every reference it names.
+        if finished.list.is_none()
+            && let Some(picked) = chosen.get(index).and_then(|typed| typed.picked.as_ref())
+        {
+            let among = |hits: &[crate::service::SearchHit]| {
+                let mut rows = hits.iter().filter_map(|hit| row(&hit.item, language, details));
+                rows.find(|row| row.id == picked.item)
+            };
+            // A list sorted another way can offer a row far down this one.
+            let row = match among(&found.hits) {
+                None if found.hits.len() == 50 => among(&search_up_to(piece, PickerSort::Relevance, 1000)?.0.hits),
+                row => row,
+            };
+            if row.is_some() {
+                finished.row = row;
+                finished.unresolved = false;
+            }
+        }
         if finished.unresolved && status.is_empty() {
-            status.push(blocking(&unmatched(typed, &found), &found));
+            status.push(blocking(&unmatched(piece, &found), &found));
         }
         segments.push(finished);
     }

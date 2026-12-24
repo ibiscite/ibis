@@ -1232,6 +1232,7 @@ picker-word-refused =
         [citation] 挿入されませんでした。書類の引用スタイルでは、この引用の書式を設定できません。
         [locator] 挿入されませんでした。書類の引用スタイルでは、入力したページや節を表示できません。
         [style] 挿入されませんでした。Ibisはこの書類の引用スタイルを使用できません。書類に別のスタイルを選択してください。
+        [too-large] 挿入されませんでした。{ word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
 picker-word-inserted-changed =
@@ -2536,6 +2537,8 @@ word-pane-refusal-reference = 参考文献がライブラリに見つかりま�
 word-pane-refusal-citation = この引用スタイルでは、一部の参考文献を指定どおりに引用できません。
 word-pane-refusal-locator-not-printed = この引用スタイルでは、入力したページや節を表示できません。
 word-pane-refusal-style-cannot-write = この引用スタイルでは、書類内の引用の書式を設定できません。
+word-pane-refusal-stalled = 引用の書き込みが30秒間進まなかったため、Ibisは処理を中止しました。書類を確認してからやり直してください。
+word-pane-refusal-too-large = この書類には、Ibisが一度に書き込める数を超える引用があります。
 # After a work's authors in the results, when the document cites it more than once.
 word-pane-cited-times =
     { $count ->
@@ -2662,7 +2665,7 @@ libreoffice-addon-no-ibis = Ibisが未インストールか、拡張機能がIbi
 libreoffice-addon-no-picker = Ibisピッカーを開けませんでした。Ibisを開いてショートカットを押してください。
 libreoffice-addon-failed = Ibisが処理を完了できませんでした。変更はありません。
 libreoffice-addon-selection = 本文または脚注にカーソルを置いてやり直してください。
-libreoffice-addon-word-plain = Ibisが引用を更新可能なまま保存できなかったため、Wordファイル内の引用は通常のテキストになっています。書類を閉じる前に、もう一度保存してください。
+libreoffice-addon-word-plain = Ibisが引用を更新可能なまま保存できなかったため、Wordファイル内の引用は通常のテキストになっています。書類を閉じる前に、もう一度保存してください。それでも直らない場合は、引用を更新可能なまま残せる.odtで保存してください。
 libreoffice-addon-format-plain = このファイル形式は更新可能な引用を保存できないため、ファイル内の引用は通常のテキストになっています。更新可能なまま残すには、書類を.odtまたは.docxでも保存してください。
 libreoffice-addon-on-clipboard = 引用はクリップボードにあるので、代わりに貼り付けることができます。
 

@@ -8,6 +8,7 @@ mod readiness;
 mod shell_replies;
 #[cfg(target_os = "linux")]
 mod stopped;
+mod together;
 
 use ibis::daemon::{Connection, Endpoint};
 use ibis_engine::actions::{ActionId, Route};

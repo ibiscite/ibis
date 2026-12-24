@@ -582,20 +582,52 @@ fn a_key_rename_keeps_the_alias_and_replaces_the_other_windows_undo() {
 
 #[test]
 fn every_kind_of_file_the_import_dialog_offers_is_imported() {
-    let dir = tempfile::tempdir().unwrap();
-    let w = window(dir.path());
-    let file = dir.path().join("export.txt");
-    std::fs::write(&file, "TY  - BOOK\nTI  - An Invented Harbour\nER  - \n").unwrap();
-    let found = review(
-        &w,
-        ReadIntake {
-            target: None,
-            paths: vec![file.to_string_lossy().into_owned()],
-            text: String::new(),
-        },
-    );
-    assert_eq!(titles(&found), ["An Invented Harbour"]);
-    assert!(found.rows[0].state == IntakeState::Selected);
+    const BIB: &str = "@book{harbour, title = {An Invented Harbour}, author = {Vale, Iris}, year = {2031}}";
+    const RIS: &str = "TY  - BOOK\nTI  - An Invented Harbour\nAU  - Vale, Iris\nPY  - 2031\nER  - \n";
+    const JSON: &str = r#"[{"id":"harbour","type":"book","title":"An Invented Harbour",
+        "author":[{"family":"Vale","given":"Iris"}],"issued":{"date-parts":[[2031]]}}]"#;
+    let offered = crate::home::model(HomeReadRequest {
+        language: Language::English,
+    })
+    .library_import_extensions;
+    for ending in offered {
+        let text = match ending.as_str() {
+            "bib" | "bibtex" | "biblatex" => BIB,
+            "json" | "csljson" => JSON,
+            "ris" | "txt" => RIS,
+            "csv" => "type,title,author,issued\nbook,An Invented Harbour,\"Vale, Iris\",2031\n",
+            "xml" => {
+                "<xml><records><record><ref-type name=\"Book\">6</ref-type><contributors><authors><author>Vale, Iris</author>\
+                 </authors></contributors><titles><title>An Invented Harbour</title></titles><dates><year>2031</year></dates>\
+                 </record></records></xml>"
+            }
+            "enw" => "%0 Book\n%T An Invented Harbour\n%A Vale, Iris\n%D 2031\n",
+            // `intake_reviews_one_folder_keeps_copies_and_undoes_the_batch` imports real PDFs.
+            "pdf" => continue,
+            new => panic!("The import dialog offers .{new}: add a file of that kind here"),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let w = window(dir.path());
+        let file = dir.path().join(format!("export.{ending}"));
+        std::fs::write(&file, text).unwrap();
+        let found = review(
+            &w,
+            ReadIntake {
+                target: None,
+                paths: vec![file.to_string_lossy().into_owned()],
+                text: String::new(),
+            },
+        );
+        assert_eq!(titles(&found), ["An Invented Harbour"], ".{ending}");
+        w.change_library(SaveIntake {
+            revision: found.revision,
+            picks: vec![IntakePick { index: 0, choice: None }],
+        })
+        .unwrap();
+        let saved = read(&w, HomeLibraryQuery::default()).rows;
+        let saved: Vec<_> = saved.iter().map(|row| [&row.title, &row.author, &row.year]).collect();
+        assert_eq!(saved, [["An Invented Harbour", "Iris Vale", "2031"]], ".{ending}");
+    }
 }
 
 #[test]
@@ -1396,6 +1428,66 @@ fn a_correction_does_not_follow_the_key_to_another_work() {
     let dir = tempfile::tempdir().unwrap();
     for record in after_news(dir.path(), "@book{tide,title={Upstream Tide},doi={10.1234/other}}") {
         assert_eq!(record.csl["title"], "Upstream Tide");
+    }
+}
+
+/// A slip in the file, saved and put right, or another branch of it.
+#[test]
+fn a_reference_comes_back_when_its_entry_does_after_another_took_its_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let (w, source, tide) = edited_source(dir.path());
+    let open = |text: &str| {
+        std::fs::write(dir.path().join("tide.bib"), text).unwrap();
+        let opened = window(dir.path()).engine.open_chosen(
+            &w.settings,
+            Some(&source),
+            None,
+            LibraryView::App,
+            &Default::default(),
+        );
+        assert_eq!(opened, Ok(None));
+        let shown = LocalLibrary::open_in(dir.path()).unwrap().engine().snapshot().unwrap();
+        shown.unique_key_owner("tide").cloned().unwrap()
+    };
+    let lamp = "@book{lamp,title={Invented Lamp}}";
+    let before = open(&format!("{SOURCE}\n{lamp}"));
+    assert_eq!(before, tide);
+    for slip in [
+        // Another work is pasted over the entry.
+        "@book{tide,title={Another Work},doi={10.1234/other}}".to_owned(),
+        // The entry goes, and the next one is given its key.
+        lamp.replace("lamp", "tide"),
+    ] {
+        assert_ne!(open(&slip), tide);
+        assert_eq!(open(&format!("{SOURCE}\n{lamp}")), tide, "{slip}");
+        assert_eq!(stored(dir.path(), &tide).csl["title"], "Local Tide");
+    }
+    // One that never had a DOI is known by its contents.
+    let plain = "@book{tide,title={Plain Tide}}";
+    let first = open(&format!("{plain}\n{lamp}"));
+    assert_ne!(open(&lamp.replace("lamp", "tide")), first);
+    assert_eq!(open(&format!("{plain}\n{lamp}")), first);
+}
+
+/// A person corrects a title in Ibis, then in the file too.
+#[test]
+fn undo_never_brings_back_what_the_file_no_longer_says() {
+    let dir = tempfile::tempdir().unwrap();
+    let (w, source, id) = edited_source(dir.path());
+    assert!(read(&w, Default::default()).undo.is_some());
+    std::fs::write(
+        dir.path().join("tide.bib"),
+        SOURCE.replace("Invented Tide", "Revised Tide"),
+    )
+    .unwrap();
+    let opened = w
+        .engine
+        .open_chosen(&w.settings, Some(&source), None, LibraryView::App, &Default::default());
+    assert_eq!(opened, Ok(None));
+    assert_eq!(stored(dir.path(), &id).csl["title"], "Local Tide");
+    if read(&w, Default::default()).undo.is_some() {
+        take_back(&w);
+        assert_eq!(stored(dir.path(), &id).csl["title"], "Revised Tide");
     }
 }
 

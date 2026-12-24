@@ -398,9 +398,8 @@ impl PickerApplication {
                         | tray::Action::PausePaste(_)
                         | tray::Action::PauseAi(_)
                         | tray::Action::CopyRecent(_)
-                ) && state.window.borrow().is_none()
-                {
-                    state.show(&app, None, None, false);
+                ) {
+                    state.with_picker(&app);
                 }
                 match action {
                     tray::Action::Open => state.show(&app, None, None, false),
@@ -3726,6 +3725,13 @@ impl Picker {
     }
 
     fn enqueue(self: &Rc<Self>, input: Input) {
+        // Another library starts with an empty Search. What is typed from here on is a search in it.
+        if matches!(
+            input,
+            Input::ChooseLibrary(_) | Input::ChooseZotero | Input::RestoreNightly | Input::UndoReset(_)
+        ) {
+            self.search.set_text("");
+        }
         match &input {
             Input::Edit(intent) if !intent.is_passive() => self.cancel_return(),
             Input::Command(_)
@@ -4148,9 +4154,9 @@ impl Picker {
                         | Input::ClearHistory
                         | Input::UndoReset(_)
                         | Input::PauseAi(_)
+                        | Input::Edit(PickerIntent::Type { .. })
                 )
             });
-            picker.search.set_text("");
             picker.settings_saved(&saved);
         }
         let _ = picker

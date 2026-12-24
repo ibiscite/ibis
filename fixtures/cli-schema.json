@@ -31913,6 +31913,32 @@
                   "reason"
                 ],
                 "type": "object"
+              },
+              {
+                "description": "Writing the citations stood still, so Ibis stopped.",
+                "properties": {
+                  "reason": {
+                    "const": "stalled",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "The document cites more than Ibis can write at once.",
+                "properties": {
+                  "reason": {
+                    "const": "too-large",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -36767,6 +36793,32 @@
                 "properties": {
                   "reason": {
                     "const": "style-cannot-write",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Writing the citations stood still, so Ibis stopped.",
+                "properties": {
+                  "reason": {
+                    "const": "stalled",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "The document cites more than Ibis can write at once.",
+                "properties": {
+                  "reason": {
+                    "const": "too-large",
                     "type": "string"
                   }
                 },

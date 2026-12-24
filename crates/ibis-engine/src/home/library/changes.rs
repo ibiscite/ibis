@@ -91,8 +91,9 @@ pub(super) fn sources(
     ))
 }
 
-// A provider projection and collection membership can change without writing
-// the record history. Both belong to the revision a person reviewed.
+// A provider projection, collection membership and what the source last said
+// under a person's correction can change without writing the record history.
+// All belong to the revision a person reviewed.
 pub(super) struct Revisions<'a> {
     pub(super) review: &'a merge::Review,
     extra: BTreeMap<String, Vec<Fingerprint>>,
@@ -122,12 +123,12 @@ impl<'a> Revisions<'a> {
             }
         }
         let mut stmt = db
-            .prepare("SELECT item,source,external,projection FROM source_links ORDER BY source")
+            .prepare("SELECT item,source,external,projection,base FROM source_links ORDER BY source")
             .map_err(unavailable)?;
         let mut rows = stmt.query([]).map_err(unavailable)?;
         while let Some(row) = rows.next().map_err(unavailable)? {
             let key: String = row.get(0).map_err(unavailable)?;
-            for index in 1..=3 {
+            for index in 1..=4 {
                 if let Some(value) = row.get::<_, Option<String>>(index).map_err(unavailable)? {
                     if index == 3 {
                         projected.insert(key.clone());

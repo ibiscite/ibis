@@ -832,6 +832,8 @@ pub enum WordRefusal {
     Locator,
     /// The document's style is unknown or cannot write its citations.
     Style,
+    /// The document cites more than Ibis can write at once.
+    TooLarge,
     /// Word or Ibis stopped for a reason that has no name.
     Failed,
 }

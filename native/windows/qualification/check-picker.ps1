@@ -102,11 +102,12 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             }
         }
 
-        if ($Action -ceq 'HomeReviewControl' -and $root.Current.Name -ceq 'Ibis') {
+        if ($Action -ceq 'HomeReviewControl') {
             $element = if ($ReviewQuery.id) { Find-PopupId $ReviewQuery.id }
                        elseif ($null -ne $ReviewQuery.field) { Find-Field $ReviewQuery.name $ReviewQuery.field }
                        else { Find-PopupItem $ReviewQuery.name }
-            if (-not $element -or -not $element.Current.IsEnabled) { return @{} }
+            if (-not $element) { return @{} }
+            if (-not $element.Current.IsEnabled) { return @{ disabled = $true } }
             if ($ReviewQuery.focus) {
                 try { $element.SetFocus() } catch { return @{} }
             }

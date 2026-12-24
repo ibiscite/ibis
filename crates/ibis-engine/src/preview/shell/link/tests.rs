@@ -1337,6 +1337,33 @@ fn restored_zotero_projection_reveals_the_verified_provider() {
     assert!(view.act(Act::new(1, Action::Cite), &mut f.context()).is_err());
 }
 
+/// A PDF new in Zotero is marked in the Reader before the picker or the
+/// Library has read that Zotero.
+#[test]
+fn highlights_made_before_ibis_took_up_the_reference_stay_with_it() {
+    let f = Fixture::new("");
+    let title = Arc::new(Mutex::new("Invented Tides"));
+    let mut first = zotero_view(&f, title.clone());
+    f.begin(&mut first);
+    let external = f.confirm(&mut first);
+    let mut highlight = Act::new(1, Action::Highlight);
+    highlight.selection = Some(9);
+    first.act(highlight, &mut f.context()).unwrap();
+    let quotes = |view: &mut View| {
+        let list = view.highlights(None, &f.context()).unwrap();
+        list.highlights.len()
+    };
+    assert_eq!(quotes(&mut first), 1);
+    zotero("Invented Tides", &f.engine);
+    f.engine.accept_source(&f.settings).unwrap();
+    let mut view = zotero_view(&f, title);
+    let Reply::Linked { reference, .. } = f.prepare(&mut view, &f.context(), true) else {
+        panic!()
+    };
+    assert_ne!(reference, external);
+    assert_eq!(quotes(&mut view), 1);
+}
+
 #[test]
 fn explicit_key_never_searches_or_installs_into_the_visible_picker() {
     let f = Fixture::new("@book{shared,title={Picker Book}}\n@book{only,title={Picker Only}}");
