@@ -4588,6 +4588,7 @@ fn a_row_chosen_far_down_the_matches_stays() {
     let mut books: Vec<_> = (0..60)
         .map(|number| json!({"id":format!("q{number}"), "title":format!("Quartz {number}"), "type":"book", "issued":{"date-parts":[[1990]]}}))
         .collect();
+    books.push(json!({"id":"part", "title":"Quartzite", "type":"book", "issued":{"date-parts":[[2041]]}}));
     books.push(json!({"id":"tide", "title":"Tide tables", "type":"book"}));
     books.push(json!({"id":"late", "title":"Harbour walls", "type":"book", "author":[{"family":"Quartz","given":"Iris"}], "issued":{"date-parts":[[2040]]}}));
     let (_dir, engine) = library(books);
@@ -4599,6 +4600,14 @@ fn a_row_chosen_far_down_the_matches_stays() {
     let mut titles: Vec<_> = state.citation.iter().map(|entry| entry.row.title.as_str()).collect();
     titles.sort_unstable();
     assert_eq!(titles, ["Harbour walls", "Tide tables"]);
+    // Sorted another way it leaves the list, and another book is shown instead.
+    act(&mut picker, &engine, json!({"intent":"sort", "sort":"year"}));
+    let state = typed(&mut picker, &engine, "quartz");
+    choose(&mut picker, &engine, &state, "Quartzite");
+    let state = act(&mut picker, &engine, json!({"intent":"sort", "sort":"relevance"}));
+    assert_eq!(selected(&state), "Harbour walls");
+    let state = typed(&mut picker, &engine, "quartz; tide");
+    assert!(state.citation.iter().all(|entry| entry.row.title != "Quartzite"));
 }
 
 /// A choice inside a pasted list never hides that another key is missing.
