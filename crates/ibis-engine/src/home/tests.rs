@@ -61,7 +61,6 @@ impl Fixture {
                 },
                 Self::engine,
                 self.settings.clone(),
-                None,
                 self.changes.clone(),
             )
             .unwrap();
@@ -282,12 +281,13 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
     let model = model(HomeReadRequest {
         language: Language::default(),
     });
-    assert!(model.sections.iter().map(|row| row.section).eq([
-        HomeSection::Library,
-        HomeSection::ThisDocument,
-        HomeSection::Cited,
-        HomeSection::AddedByAi,
-    ]));
+    assert!(
+        model
+            .sections
+            .iter()
+            .map(|row| row.section)
+            .eq([HomeSection::Library, HomeSection::ThisDocument,])
+    );
     let defaults = model.pack_defaults;
     assert!(!defaults.pdfs && !defaults.reference_files && !defaults.numbered && !defaults.folder);
     let mut fixture = Fixture::new();
@@ -310,7 +310,13 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
                 .library
                 .as_ref(),
             &crate::picker::PickerDraft {
-                items: vec![(item.clone(), Default::default())],
+                items: vec![crate::picker::KeptItem {
+                    item: item.clone(),
+                    work: crate::service::verification::ConfirmedWork::of(
+                        &serde_json::from_str(r#"{"title":"An Invented Lantern"}"#).unwrap(),
+                    ),
+                    details: Default::default(),
+                }],
                 ..Default::default()
             },
         )
@@ -699,7 +705,6 @@ fn a_running_open_document_check_can_be_cancelled_without_losing_the_selection()
             },
             || Ok(Engine::new()?.with_document_reader(program)),
             fixture.settings.clone(),
-            None,
             fixture.changes.clone(),
         )
         .unwrap();
@@ -890,7 +895,14 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
         .expect("Expected Add");
     assert_eq!(crate::catalogue::unmarked(&action.label), "Add to refs.bib");
     // A follow-up job can run while the document report remains visible.
-    assert!(matches!(run(HomeWork::Cited {}), HomeResult::Cited { .. }));
+    let intake = HomeLibraryChange::ReadIntake {
+        paths: vec![],
+        text: "@book{tide, title={Invented Tide}}".into(),
+    };
+    assert!(matches!(
+        run(HomeWork::LibraryChange { change: intake }),
+        HomeResult::Intake { .. }
+    ));
 
     let mut change =
         |request: HomeChange| serde_json::from_value(turn(&mut connection, ShellMethod::Bib, json!(request))).unwrap();
@@ -1463,24 +1475,6 @@ fn report_controls_follow_the_scan_and_export_in_citation_order() {
             }
             None => assert_eq!(count, 0),
             _ => panic!("a document must keep its own pack source"),
-        }
-        if index == 4 {
-            let group = |title: &str, items: &[ibis_core::contract::ItemRef]| HomeCitedGroup {
-                app: None,
-                title: title.into(),
-                references: items
-                    .iter()
-                    .map(|item| HomeReference {
-                        item: item.clone(),
-                        title: item.key.clone(),
-                    })
-                    .collect(),
-            };
-            let scopes = Words(Language::default())
-                .cited_scopes(&[group("Notes", &tools.items[1..]), group("Draft", &tools.items)]);
-            assert_eq!(scopes[0].items, [tools.items[1].clone(), tools.items[0].clone()]);
-            assert_eq!(scopes[1].items, tools.items[1..]);
-            assert_eq!(scopes[2].items, tools.items);
         }
         assert_eq!(tools.finish.is_some(), finish, "{text}");
         assert_eq!(report.findings.is_empty(), !text.contains("missing"));

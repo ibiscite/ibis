@@ -490,7 +490,7 @@ pub(crate) fn change_reference(
         SystemReferenceChange::ReviewAiAddition { decision } => {
             engine()?.review_ai_addition(path, decision, &cancel)?;
         }
-        SystemReferenceChange::AuthorizeZoteroAdds {} => crate::write::authorize_zotero(path)?,
+        SystemReferenceChange::AuthorizeZoteroAdds {} => crate::write::authorize_zotero()?,
     }
     Ok(SystemReferenceChanged {
         completed: true,

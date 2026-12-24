@@ -11,8 +11,6 @@ use serde::{Deserialize, Serialize};
 pub enum HomeSection {
     Library,
     ThisDocument,
-    Cited,
-    AddedByAi,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -25,7 +23,7 @@ pub struct HomeReadRequest {
 pub struct HomeModel {
     pub sections: Vec<HomeSectionRow>,
     pub pack_defaults: HomePackOptions,
-    /// The Cited menu. A manuscript supplies its own filenames after checking.
+    /// How chosen references can be saved. A manuscript supplies its own filenames after checking.
     pub exports: Vec<HomeExport>,
     pub styles: Vec<super::settings::SettingsCatalogueOption>,
     pub document_extensions: Vec<String>,
@@ -113,10 +111,6 @@ pub struct HomeWords {
     pub paste_to_add: String,
     pub reference_input: String,
     pub add_reference: String,
-    /// The history list's filter: everything, or what was cited since Ibis opened.
-    pub history: String,
-    pub history_all: String,
-    pub history_since_opening: String,
     pub references_filename: String,
     pub cancel: String,
     /// The sidebar's headings: the documents opened here, then the library's lists.
@@ -183,8 +177,6 @@ pub enum HomeWork {
         destination: String,
         style: Option<String>,
     },
-    Cited {},
-    CitedSinceOpening {},
     CopyCitation {
         items: Vec<ItemRef>,
         app: Option<String>,
@@ -324,11 +316,6 @@ pub enum HomeResult {
     Report {
         report: HomeReport,
     },
-    Cited {
-        groups: Vec<HomeCitedGroup>,
-        scopes: Vec<HomeCitedScope>,
-        message: String,
-    },
     Copied {
         text: String,
         html: Option<String>,
@@ -377,6 +364,8 @@ pub struct HomeLibraryQuery {
     pub offset: usize,
     pub source: Option<String>,
     pub year: Option<String>,
+    /// One of [`HomeLibraryView::lists`]. None is every reference.
+    pub list: Option<HomeLibraryListId>,
     pub query: String,
     pub selected: Option<ItemRef>,
     pub sort: Option<HomeLibrarySort>,
@@ -391,6 +380,38 @@ pub enum HomeLibrarySort {
     Author,
     Year,
     Relevance,
+    /// The latest citation first. Only for a list of cited references.
+    LastCited,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeLibrarySortRow {
+    pub sort: HomeLibrarySort,
+    pub title: String,
+}
+
+/// A part of the library to show alone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "list", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum HomeLibraryListId {
+    /// Everything cited lately.
+    Cited {},
+    CitedSinceOpening {},
+    /// What was cited into one document, or one app when it names none.
+    CitedIn {
+        place: super::Fingerprint,
+    },
+    /// What an AI app added and nobody has looked at yet.
+    AddedByAi {},
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeLibraryList {
+    pub id: HomeLibraryListId,
+    pub title: String,
+    pub count: usize,
+    /// Copy a citation from this list as this app takes it: [`HomeWork::CopyCitation`].
+    pub app: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -419,6 +440,16 @@ pub struct HomeLibraryUndo {
 pub struct HomeLibraryView {
     pub years: Vec<String>,
     pub sources: Vec<HomeLibrarySource>,
+    /// The Show filter's choices after All, in order.
+    pub lists: Vec<HomeLibraryList>,
+    /// The Sort choices that mean something for what is shown, in order.
+    pub sorts: Vec<HomeLibrarySortRow>,
+    /// A line above the rows, such as where the rest of a list is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// Keeps everything the shown AI list holds that Ibis could check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_all: Option<super::system_actions::AiAdditionDecision>,
     pub total: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub undo: Option<HomeLibraryUndo>,
@@ -456,11 +487,24 @@ pub struct HomeLibraryRow {
     /// A PDF on this computer can be attached: `HomeLibraryChange::AttachPdf`.
     /// Only a `.bib` that Ibis writes; Zotero keeps its own PDFs.
     pub can_attach: bool,
+    /// An AI app added it and nobody has looked at it yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_review: Option<HomeLibraryReview>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeLibraryReview {
+    /// What Keep and Remove send in an `AiAdditionDecision`.
+    pub id: String,
+    /// Which app added it, and whether Ibis could check it.
+    pub detail: String,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct HomeLibraryWords {
     pub filter: String,
+    /// The filter that shows a list of its own.
+    pub show: String,
     pub add_menu: String,
     pub venue: String,
     pub source: String,
@@ -478,8 +522,6 @@ pub struct HomeLibraryWords {
     pub cite: String,
     pub all: String,
     pub sort: String,
-    pub date_added: String,
-    pub relevance: String,
     pub with_pdf: String,
     pub without_pdf: String,
     pub import_files: String,
@@ -489,6 +531,10 @@ pub struct HomeLibraryWords {
     pub empty: String,
     pub pdf: String,
     pub attach_pdf: String,
+    /// Opens and closes one reference's details.
+    pub details: String,
+    /// Shows again what the last Check Library found.
+    pub check_results: String,
     pub refresh: String,
 }
 
@@ -625,6 +671,11 @@ pub enum HomeLibraryChange {
     /// Name this PDF in the reference's `.bib` entry. The PDF stays where it is.
     AttachPdf {
         item: ItemRef,
+        /// What its row showed when the person chose Attach PDF: its key can be
+        /// another work's by the time they have chosen the file.
+        title: String,
+        author: String,
+        year: String,
         path: String,
     },
     ReadIntake {
@@ -962,23 +1013,4 @@ pub enum HomeFindingKind {
     Identifier,
     Name,
     FreeCopy,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct HomeCitedScope {
-    pub title: String,
-    pub items: Vec<ItemRef>,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct HomeCitedGroup {
-    pub app: Option<String>,
-    pub title: String,
-    pub references: Vec<HomeReference>,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct HomeReference {
-    pub item: ItemRef,
-    pub title: String,
 }

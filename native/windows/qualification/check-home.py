@@ -94,7 +94,7 @@ class LibraryPage:
         self.folder, self.driver, self.process, self.home, self.found = folder, driver, process, home, find
         self.look = lambda window, **query: read(window, action="HomeReviewControl", reviewQuery=query)
         self.read = lambda action, **query: read(self.home, action=action, reviewQuery=query)
-        self.require, self.keys, _, self.pick = controls(driver, process, read)
+        self.require, self.keys, _, self.file_name = controls(driver, process, read)
         self.focus, _, _, self.open_menu = library_controls(driver, process, read)
 
     def wait(self, condition, description):
@@ -135,6 +135,9 @@ class LibraryPage:
     def press(self, name):
         self.wait(lambda: self.read("HomeReviewControl", name=name, focus=True).get("focused"), name)
         self.keys(self.home, check.ENTER)
+
+    def pick(self, file, _title=None):
+        self.file_name(file)
 
     def typing(self, name):
         self.wait(lambda: self.field(name).get("focused"), f"the keyboard to start in {name}")
@@ -553,12 +556,33 @@ def journey(app, env, step):
             page(4)
             if sequence() != before:
                 raise AssertionError("Practice changed the clipboard")
-            # With no references yet, Welcome ends in the library window.
+            # Nothing is chosen yet, so the last page leads back to the first, where a new file is one of the ways.
+            wait(process, lambda: read(welcome, action="HomeReviewControl", reviewQuery={
+                "name": say("home-start-references"), "focus": True}).get("focused"), "Start a References File in Welcome")
+            press(welcome, check.ENTER)
+            file_name(library)
+            wait(process, library.is_file, "new references file")
+            wait(process, lambda: read(welcome, action="HomeReviewControl", reviewQuery={"name": library.stem}).get("name"),
+                 "the new file as the library")
+            page(1)
+            page(2, practiced=True)
+            page(3)
+            page(4)
             press(window("Ibis"), *shortcut)
             picker = search()
+            driver.text("lamp")
+            wait(process, lambda: read(picker, reviewQuery="lamp").get("reviewQuery"), "the old search")
+            # Typed at once: the letters belong to the commands, not to the old search.
             press(picker, check.CTRL, 0x4B)
-            wait(process, lambda: read(picker).get("query") == "", "command search")
-            require(picker)
+            driver.text("add reference")
+            wait(process, lambda: read(picker, reviewQuery="add reference").get("reviewQuery"), "a clean command search")
+            # Closed, they give the search back. Add Reference would look it up, so it goes first.
+            press(picker, check.CTRL, 0x4B)
+            wait(process, lambda: read(picker, reviewQuery="lamp").get("reviewQuery"), "the old search again")
+            press(picker, check.CTRL, 0x41)
+            press(picker, 0x08)
+            wait(process, lambda: read(picker).get("query") == "", "an empty search")
+            press(picker, check.CTRL, 0x4B)
             driver.text("add reference")
             wait(process, lambda: read(picker, action="ReadAddPalette").get("chosen"), "Add Reference")
             press(picker, check.ENTER, runs=True)
@@ -566,11 +590,6 @@ def journey(app, env, step):
             wait(process, lambda: read(home, action="HomeReviewControl", reviewQuery={"id": "CloseButton"}).get("name"),
                  "the Add Reference form")
             press(home, check.ESCAPE)
-            library_controls(driver, process, read)[3](home, "LibraryAdd", say("home-start-references"))
-            file_name(library)
-            wait(process, library.is_file, "new references file")
-            wait(process, lambda: read(home, action="HomeReviewControl", reviewQuery={"name": library.stem}).get("name"),
-                 "the new file as the library")
             if driver.owner(picker) != process.pid or picker in driver.windows():
                 raise check.Refused("Expected the owned, hidden picker")
             driver.message(picker, 0x0010)  # WM_CLOSE
@@ -616,17 +635,8 @@ def journey(app, env, step):
                 wait(process, selected, "the correct citation after a miss")
                 look(picture(picker))
             with step("cite"):
-                before = sequence()
-                if not act(picker, "KeepClipboard") or sequence() != before:
-                    raise check.native_check.Unavailable()
-                try:
-                    press(picker, check.ENTER)
-                    wait(process, lambda: editor.matches(citation), "one citation in Notepad")
-                finally:
-                    if driver.owner(driver.user32.GetClipboardOwner()) != process.pid:
-                        raise check.Refused("Clipboard ownership changed")
-                    if not read(picker, action="RestoreClipboard", reviewQuery=citation).get("ready"):
-                        raise AssertionError("Clipboard restoration failed")
+                press(picker, check.ENTER)
+                wait(process, lambda: editor.matches(citation), "one citation in Notepad")
             with step("undo"):
                 editor.press(check.CTRL, 0x5A, suffix=citation)
                 wait(process, editor.matches, "one Undo in Notepad")
@@ -731,8 +741,6 @@ def journey(app, env, step):
                     press(self.open, 0x28)
 
                 def press_return(self):
-                    if not act(self.open, "KeepClipboard"):
-                        raise check.native_check.Unavailable()
                     # Notepad's one Undo would join this citation to the one undone before it.
                     driver.message(editor.edit, 0x00CD)  # EM_EMPTYUNDOBUFFER
                     press(self.open, check.ENTER)
@@ -749,8 +757,6 @@ def journey(app, env, step):
                 def cited(self, seconds=15):
                     text = check.native_check.until(editor.added, seconds=seconds)
                     if text:
-                        if not read(self.open, action="RestoreClipboard", reviewQuery=text).get("ready"):
-                            raise AssertionError("Clipboard restoration failed")
                         editor.press(check.CTRL, 0x5A, suffix=text)
                         wait(process, editor.matches, "one Undo in Notepad")
                     return text

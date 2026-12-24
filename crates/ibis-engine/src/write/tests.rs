@@ -548,3 +548,23 @@ fn an_article_and_its_preprint_are_two_works() {
     // The title still answers where a DOI is missing.
     assert!(article.matches(&of(None)) && article.matches(&of(Some("https://doi.org/10.5555/LANTERNS"))));
 }
+
+#[test]
+fn a_new_reference_goes_to_no_group_unless_it_is_the_only_library() {
+    use ibis_core::zotero::WebLibrary;
+    let id = |name: &str| LibraryId::new(name).unwrap();
+    let here = |name: &str, library| (id(name), Some(library), None);
+    let (one, two) = (
+        here("one", ZoteroLibrary::Group(7)),
+        here("two", ZoteroLibrary::Group(8)),
+    );
+    let mine = here("mine", ZoteroLibrary::User);
+    let online = (id("online"), None, Some(WebLibrary::User(5)));
+    let file = (id("file"), None, None);
+    let goes_to = |open: &[_]| super::own_or_only(open.iter().cloned());
+    assert_eq!(goes_to(&[file.clone(), one.clone()]), Some(id("one")));
+    assert_eq!(goes_to(&[one.clone(), two.clone()]), None);
+    assert_eq!(goes_to(&[one.clone(), online.clone()]), Some(id("online")));
+    assert_eq!(goes_to(&[online, one, mine, two]), Some(id("mine")));
+    assert_eq!(goes_to(&[file]), None);
+}

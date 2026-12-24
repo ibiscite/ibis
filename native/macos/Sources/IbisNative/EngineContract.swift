@@ -2112,17 +2112,6 @@ struct HomeCitation: Codable, Hashable, Sendable {
     let works: [String]?
 }
 
-struct HomeCitedGroup: Codable, Hashable, Sendable {
-    let app: String?
-    let references: [HomeReference]
-    let title: String
-}
-
-struct HomeCitedScope: Codable, Hashable, Sendable {
-    let items: [ItemRef]
-    let title: String
-}
-
 struct HomeCloudFolder: Codable, Hashable, Sendable {
     let name: String
     let path: String
@@ -2214,7 +2203,7 @@ struct HomeJobState: Codable, Hashable, Sendable {
 enum HomeLibraryChange: Codable, Hashable, Sendable {
     case save(draft: RecordDraft)
     case undo(change: Fingerprint)
-    case attachPdf(item: ItemRef, path: String)
+    case attachPdf(author: String, item: ItemRef, path: String, title: String, year: String)
     case readIntake(paths: [String], text: String)
     case lookUpIntake(picks: [UInt64], revision: UInt64)
     case saveIntake(picks: [UInt64], revision: UInt64)
@@ -2223,8 +2212,11 @@ enum HomeLibraryChange: Codable, Hashable, Sendable {
         case action = "action"
         case draft = "draft"
         case change = "change"
+        case author = "author"
         case item = "item"
         case path = "path"
+        case title = "title"
+        case year = "year"
         case paths = "paths"
         case text = "text"
         case picks = "picks"
@@ -2236,7 +2228,7 @@ enum HomeLibraryChange: Codable, Hashable, Sendable {
         switch try container.decode(String.self, forKey: .action) {
         case "save": self = .save(draft: try container.decode(RecordDraft.self, forKey: .draft))
         case "undo": self = .undo(change: try container.decode(Fingerprint.self, forKey: .change))
-        case "attach-pdf": self = .attachPdf(item: try container.decode(ItemRef.self, forKey: .item), path: try container.decode(String.self, forKey: .path))
+        case "attach-pdf": self = .attachPdf(author: try container.decode(String.self, forKey: .author), item: try container.decode(ItemRef.self, forKey: .item), path: try container.decode(String.self, forKey: .path), title: try container.decode(String.self, forKey: .title), year: try container.decode(String.self, forKey: .year))
         case "read-intake": self = .readIntake(paths: try container.decode([String].self, forKey: .paths), text: try container.decode(String.self, forKey: .text))
         case "look-up-intake": self = .lookUpIntake(picks: try container.decode([UInt64].self, forKey: .picks), revision: try container.decode(UInt64.self, forKey: .revision))
         case "save-intake": self = .saveIntake(picks: try container.decode([UInt64].self, forKey: .picks), revision: try container.decode(UInt64.self, forKey: .revision))
@@ -2253,10 +2245,13 @@ enum HomeLibraryChange: Codable, Hashable, Sendable {
         case let .undo(change):
             try container.encode("undo", forKey: .action)
             try container.encode(change, forKey: .change)
-        case let .attachPdf(item, path):
+        case let .attachPdf(author, item, path, title, year):
             try container.encode("attach-pdf", forKey: .action)
+            try container.encode(author, forKey: .author)
             try container.encode(item, forKey: .item)
             try container.encode(path, forKey: .path)
+            try container.encode(title, forKey: .title)
+            try container.encode(year, forKey: .year)
         case let .readIntake(paths, text):
             try container.encode("read-intake", forKey: .action)
             try container.encode(paths, forKey: .paths)
@@ -2269,6 +2264,51 @@ enum HomeLibraryChange: Codable, Hashable, Sendable {
             try container.encode("save-intake", forKey: .action)
             try container.encode(picks, forKey: .picks)
             try container.encode(revision, forKey: .revision)
+        }
+    }
+}
+
+struct HomeLibraryList: Codable, Hashable, Sendable {
+    let app: String?
+    let count: UInt64
+    let id: HomeLibraryListId
+    let title: String
+}
+
+enum HomeLibraryListId: Codable, Hashable, Sendable {
+    case cited
+    case citedSinceOpening
+    case citedIn(place: Fingerprint)
+    case addedByAi
+
+    private enum CodingKeys: String, CodingKey {
+        case list = "list"
+        case place = "place"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .list) {
+        case "cited": self = .cited
+        case "cited-since-opening": self = .citedSinceOpening
+        case "cited-in": self = .citedIn(place: try container.decode(Fingerprint.self, forKey: .place))
+        case "added-by-ai": self = .addedByAi
+        default: throw DecodingError.dataCorruptedError(forKey: .list, in: container, debugDescription: "Unknown HomeLibraryListId")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .cited:
+            try container.encode("cited", forKey: .list)
+        case .citedSinceOpening:
+            try container.encode("cited-since-opening", forKey: .list)
+        case let .citedIn(place):
+            try container.encode("cited-in", forKey: .list)
+            try container.encode(place, forKey: .place)
+        case .addedByAi:
+            try container.encode("added-by-ai", forKey: .list)
         }
     }
 }
@@ -2305,6 +2345,7 @@ enum HomeLibraryPdf: String, Codable, Hashable, Sendable {
 }
 
 struct HomeLibraryQuery: Codable, Hashable, Sendable {
+    let list: HomeLibraryListId?
     let offset: UInt64
     let pdf: HomeLibraryPdf?
     let query: String
@@ -2312,6 +2353,11 @@ struct HomeLibraryQuery: Codable, Hashable, Sendable {
     let sort: HomeLibrarySort?
     let source: String?
     let year: String?
+}
+
+struct HomeLibraryReview: Codable, Hashable, Sendable {
+    let detail: String
+    let id: String
 }
 
 struct HomeLibraryRow: Codable, Hashable, Sendable {
@@ -2325,6 +2371,7 @@ struct HomeLibraryRow: Codable, Hashable, Sendable {
     let key: String
     let sources: [String]
     let title: String
+    let toReview: HomeLibraryReview?
     let toldApart: String
     let venue: String
     let year: String
@@ -2340,6 +2387,7 @@ struct HomeLibraryRow: Codable, Hashable, Sendable {
         case key = "key"
         case sources = "sources"
         case title = "title"
+        case toReview = "to_review"
         case toldApart = "told_apart"
         case venue = "venue"
         case year = "year"
@@ -2352,6 +2400,12 @@ enum HomeLibrarySort: String, Codable, Hashable, Sendable {
     case author = "author"
     case year = "year"
     case relevance = "relevance"
+    case lastCited = "last-cited"
+}
+
+struct HomeLibrarySortRow: Codable, Hashable, Sendable {
+    let sort: HomeLibrarySort
+    let title: String
 }
 
 struct HomeLibrarySource: Codable, Hashable, Sendable {
@@ -2368,13 +2422,17 @@ struct HomeLibraryUndo: Codable, Hashable, Sendable {
 struct HomeLibraryView: Codable, Hashable, Sendable {
     let canAdd: Bool
     let canSelectAll: Bool
+    let keepAll: AiAdditionDecision?
     let knowsPdfs: Bool
+    let lists: [HomeLibraryList]
     let matches: String
+    let note: String?
     let query: HomeLibraryQuery
     let rows: [HomeLibraryRow]
     let selected: HomeLibraryRow?
     let selection: [ItemRef]
     let sort: HomeLibrarySort
+    let sorts: [HomeLibrarySortRow]
     let sources: [HomeLibrarySource]
     let total: UInt64
     let undo: HomeLibraryUndo?
@@ -2384,13 +2442,17 @@ struct HomeLibraryView: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case canAdd = "can_add"
         case canSelectAll = "can_select_all"
+        case keepAll = "keep_all"
         case knowsPdfs = "knows_pdfs"
+        case lists = "lists"
         case matches = "matches"
+        case note = "note"
         case query = "query"
         case rows = "rows"
         case selected = "selected"
         case selection = "selection"
         case sort = "sort"
+        case sorts = "sorts"
         case sources = "sources"
         case total = "total"
         case undo = "undo"
@@ -2407,9 +2469,10 @@ struct HomeLibraryWords: Codable, Hashable, Sendable {
     let author: String
     let back: String
     let cancel: String
+    let checkResults: String
     let cite: String
     let clearFilters: String
-    let dateAdded: String
+    let details: String
     let documents: String
     let empty: String
     let export: String
@@ -2419,10 +2482,10 @@ struct HomeLibraryWords: Codable, Hashable, Sendable {
     let open: String
     let pdf: String
     let refresh: String
-    let relevance: String
     let search: String
     let selectAll: String
     let share: String
+    let show: String
     let sort: String
     let source: String
     let title: String
@@ -2439,9 +2502,10 @@ struct HomeLibraryWords: Codable, Hashable, Sendable {
         case author = "author"
         case back = "back"
         case cancel = "cancel"
+        case checkResults = "check_results"
         case cite = "cite"
         case clearFilters = "clear_filters"
-        case dateAdded = "date_added"
+        case details = "details"
         case documents = "documents"
         case empty = "empty"
         case export = "export"
@@ -2451,10 +2515,10 @@ struct HomeLibraryWords: Codable, Hashable, Sendable {
         case open = "open"
         case pdf = "pdf"
         case refresh = "refresh"
-        case relevance = "relevance"
         case search = "search"
         case selectAll = "select_all"
         case share = "share"
+        case show = "show"
         case sort = "sort"
         case source = "source"
         case title = "title"
@@ -2581,11 +2645,6 @@ struct HomeRecordRequest: Codable, Hashable, Sendable {
     let language: Language
 }
 
-struct HomeReference: Codable, Hashable, Sendable {
-    let item: ItemRef
-    let title: String
-}
-
 struct HomeReport: Codable, Hashable, Sendable {
     let actions: [HomeAction]?
     let batch: HomeAction?
@@ -2605,7 +2664,6 @@ enum HomeResult: Codable, Hashable, Sendable {
     case pack(pack: HomePack)
     case document(document: HomeDocument)
     case report(report: HomeReport)
-    case cited(groups: [HomeCitedGroup], message: String, scopes: [HomeCitedScope])
     case copied(html: String?, message: String, rtf: String?, text: String)
     case bibliography(html: String?, rtf: String?, text: String)
     case open(uri: String)
@@ -2619,10 +2677,8 @@ enum HomeResult: Codable, Hashable, Sendable {
         case pack = "pack"
         case document = "document"
         case report = "report"
-        case groups = "groups"
-        case message = "message"
-        case scopes = "scopes"
         case html = "html"
+        case message = "message"
         case rtf = "rtf"
         case text = "text"
         case uri = "uri"
@@ -2638,7 +2694,6 @@ enum HomeResult: Codable, Hashable, Sendable {
         case "pack": self = .pack(pack: try container.decode(HomePack.self, forKey: .pack))
         case "document": self = .document(document: try container.decode(HomeDocument.self, forKey: .document))
         case "report": self = .report(report: try container.decode(HomeReport.self, forKey: .report))
-        case "cited": self = .cited(groups: try container.decode([HomeCitedGroup].self, forKey: .groups), message: try container.decode(String.self, forKey: .message), scopes: try container.decode([HomeCitedScope].self, forKey: .scopes))
         case "copied": self = .copied(html: try container.decodeIfPresent(String.self, forKey: .html), message: try container.decode(String.self, forKey: .message), rtf: try container.decodeIfPresent(String.self, forKey: .rtf), text: try container.decode(String.self, forKey: .text))
         case "bibliography": self = .bibliography(html: try container.decodeIfPresent(String.self, forKey: .html), rtf: try container.decodeIfPresent(String.self, forKey: .rtf), text: try container.decode(String.self, forKey: .text))
         case "open": self = .open(uri: try container.decode(String.self, forKey: .uri))
@@ -2662,11 +2717,6 @@ enum HomeResult: Codable, Hashable, Sendable {
         case let .report(report):
             try container.encode("report", forKey: .outcome)
             try container.encode(report, forKey: .report)
-        case let .cited(groups, message, scopes):
-            try container.encode("cited", forKey: .outcome)
-            try container.encode(groups, forKey: .groups)
-            try container.encode(message, forKey: .message)
-            try container.encode(scopes, forKey: .scopes)
         case let .copied(html, message, rtf, text):
             try container.encode("copied", forKey: .outcome)
             try container.encodeIfPresent(html, forKey: .html)
@@ -2717,8 +2767,6 @@ struct HomeSave: Codable, Hashable, Sendable {
 enum HomeSection: String, Codable, Hashable, Sendable {
     case library = "library"
     case thisDocument = "this-document"
-    case cited = "cited"
-    case addedByAi = "added-by-ai"
 }
 
 struct HomeSectionRow: Codable, Hashable, Sendable {
@@ -2843,9 +2891,6 @@ struct HomeWords: Codable, Hashable, Sendable {
     let exportText: String
     let fileCopied: String
     let finishDocument: String
-    let history: String
-    let historyAll: String
-    let historySinceOpening: String
     let includePdfs: String
     let includeReferenceFiles: String
     let library: String
@@ -2912,9 +2957,6 @@ struct HomeWords: Codable, Hashable, Sendable {
         case exportText = "export_text"
         case fileCopied = "file_copied"
         case finishDocument = "finish_document"
-        case history = "history"
-        case historyAll = "history_all"
-        case historySinceOpening = "history_since_opening"
         case includePdfs = "include_pdfs"
         case includeReferenceFiles = "include_reference_files"
         case library = "library"
@@ -2959,8 +3001,6 @@ enum HomeWork: Codable, Hashable, Sendable {
     case checkDocumentLocal(path: String)
     case exportDocument(destination: String, format: HomeExportFormat, path: String, style: String?)
     case finishDocument(destination: String, path: String, style: String?)
-    case cited
-    case citedSinceOpening
     case copyCitation(app: String?, items: [ItemRef])
     case reviewBibliography(items: [ItemRef], style: String?)
     case openReference(item: ItemRef)
@@ -3000,8 +3040,6 @@ enum HomeWork: Codable, Hashable, Sendable {
         case "check-document-local": self = .checkDocumentLocal(path: try container.decode(String.self, forKey: .path))
         case "export-document": self = .exportDocument(destination: try container.decode(String.self, forKey: .destination), format: try container.decode(HomeExportFormat.self, forKey: .format), path: try container.decode(String.self, forKey: .path), style: try container.decodeIfPresent(String.self, forKey: .style))
         case "finish-document": self = .finishDocument(destination: try container.decode(String.self, forKey: .destination), path: try container.decode(String.self, forKey: .path), style: try container.decodeIfPresent(String.self, forKey: .style))
-        case "cited": self = .cited
-        case "cited-since-opening": self = .citedSinceOpening
         case "copy-citation": self = .copyCitation(app: try container.decodeIfPresent(String.self, forKey: .app), items: try container.decode([ItemRef].self, forKey: .items))
         case "review-bibliography": self = .reviewBibliography(items: try container.decode([ItemRef].self, forKey: .items), style: try container.decodeIfPresent(String.self, forKey: .style))
         case "open-reference": self = .openReference(item: try container.decode(ItemRef.self, forKey: .item))
@@ -3043,10 +3081,6 @@ enum HomeWork: Codable, Hashable, Sendable {
             try container.encode(destination, forKey: .destination)
             try container.encode(path, forKey: .path)
             try container.encodeIfPresent(style, forKey: .style)
-        case .cited:
-            try container.encode("cited", forKey: .action)
-        case .citedSinceOpening:
-            try container.encode("cited-since-opening", forKey: .action)
         case let .copyCitation(app, items):
             try container.encode("copy-citation", forKey: .action)
             try container.encodeIfPresent(app, forKey: .app)
@@ -4168,6 +4202,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case undo
     case redo
     case online(command: PickerActionId)
+    case saveCitationKeys(offer: Fingerprint)
     case lookupPdf(path: String)
     case lookupText(text: String)
     case lookupBibtex(path: String)
@@ -4217,6 +4252,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case on = "on"
         case id = "id"
         case command = "command"
+        case offer = "offer"
         case path = "path"
         case confirm = "confirm"
         case paused = "paused"
@@ -4265,6 +4301,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "undo": self = .undo
         case "redo": self = .redo
         case "online": self = .online(command: try container.decode(PickerActionId.self, forKey: .command))
+        case "save-citation-keys": self = .saveCitationKeys(offer: try container.decode(Fingerprint.self, forKey: .offer))
         case "lookup-pdf": self = .lookupPdf(path: try container.decode(String.self, forKey: .path))
         case "lookup-text": self = .lookupText(text: try container.decode(String.self, forKey: .text))
         case "lookup-bibtex": self = .lookupBibtex(path: try container.decode(String.self, forKey: .path))
@@ -4388,6 +4425,9 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case let .online(command):
             try container.encode("online", forKey: .intent)
             try container.encode(command, forKey: .command)
+        case let .saveCitationKeys(offer):
+            try container.encode("save-citation-keys", forKey: .intent)
+            try container.encode(offer, forKey: .offer)
         case let .lookupPdf(path):
             try container.encode("lookup-pdf", forKey: .intent)
             try container.encode(path, forKey: .path)
@@ -5238,6 +5278,7 @@ struct PickerWordCitation: Codable, Hashable, Sendable {
 
 struct PickerWordReference: Codable, Hashable, Sendable {
     let identity: String
+    let inZotero: Bool?
     let itemData: String
     let locator: Locator?
     let prefix: String?
@@ -5246,6 +5287,7 @@ struct PickerWordReference: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case identity = "identity"
+        case inZotero = "in_zotero"
         case itemData = "item_data"
         case locator = "locator"
         case prefix = "prefix"
@@ -6457,6 +6499,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case setZoteroWebLibrary(include: Bool, library: String)
     case forgetAccount(purpose: SettingsEntryPurpose)
     case syncZoteroWeb
+    case askZotero
     case enter(purpose: SettingsEntryPurpose, text: String)
     case setZoteroBetterBibtex(enabled: Bool)
     case setOutsideFiles(enabled: Bool)
@@ -6553,6 +6596,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "set-zotero-web-library": self = .setZoteroWebLibrary(include: try container.decode(Bool.self, forKey: .include), library: try container.decode(String.self, forKey: .library))
         case "forget-account": self = .forgetAccount(purpose: try container.decode(SettingsEntryPurpose.self, forKey: .purpose))
         case "sync-zotero-web": self = .syncZoteroWeb
+        case "ask-zotero": self = .askZotero
         case "enter": self = .enter(purpose: try container.decode(SettingsEntryPurpose.self, forKey: .purpose), text: try container.decode(String.self, forKey: .text))
         case "set-zotero-better-bibtex": self = .setZoteroBetterBibtex(enabled: try container.decode(Bool.self, forKey: .enabled))
         case "set-outside-files": self = .setOutsideFiles(enabled: try container.decode(Bool.self, forKey: .enabled))
@@ -6720,6 +6764,8 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
             try container.encode(purpose, forKey: .purpose)
         case .syncZoteroWeb:
             try container.encode("sync-zotero-web", forKey: .operation)
+        case .askZotero:
+            try container.encode("ask-zotero", forKey: .operation)
         case let .enter(purpose, text):
             try container.encode("enter", forKey: .operation)
             try container.encode(purpose, forKey: .purpose)
@@ -8328,6 +8374,7 @@ enum WordRefusal: String, Codable, Hashable, Sendable {
     case zotero = "zotero"
     case unreadable = "unreadable"
     case reference = "reference"
+    case anotherWork = "another-work"
     case citation = "citation"
     case locator = "locator"
     case style = "style"

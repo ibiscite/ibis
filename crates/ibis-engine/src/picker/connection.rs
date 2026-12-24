@@ -517,8 +517,8 @@ impl History {
         if !history.enabled {
             return false;
         }
-        if let Some((list, epoch)) = reference_list {
-            list.record(&epoch, items);
+        if let Some(((list, epoch), (draft, ..))) = reference_list.zip(citation.as_ref()) {
+            list.record(&epoch, &draft.items);
         }
         let epoch = self.refs.lock().epoch();
         self.refs
@@ -1046,7 +1046,7 @@ impl<'a> Connection<'a> {
         let cancel = Cancellation::default();
         crate::system_actions::open(&engine, saved, file, &cancel)?;
         let snapshot = engine.snapshot()?;
-        if draft.items.iter().any(|(item, _)| snapshot.get(item).is_none()) {
+        if draft.items.iter().any(|kept| kept.located(&snapshot).is_none()) {
             return Err(ErrorCode::NotFound.into());
         }
         let citation = match citation {
@@ -1057,7 +1057,7 @@ impl<'a> Connection<'a> {
                     crate::outputs::find(id)
                         .is_some_and(|format| matches!(format.output, ibis_core::contract::OutputSpec::Csl { .. }))
                 });
-                let items: std::collections::BTreeSet<_> = draft.items.into_iter().map(|(item, _)| item).collect();
+                let items: std::collections::BTreeSet<_> = draft.items.into_iter().map(|kept| kept.item).collect();
                 crate::system_actions::render(&engine, items.into_iter().collect(), style, true, saved, &cancel)?
             }
         };
@@ -1352,6 +1352,10 @@ impl<'a> Connection<'a> {
                     self.engine.change_account(purpose, value)?;
                     return self.read_settings(ibis_core::contract::settings::SettingsReadRequest::Read {});
                 }
+                if let SettingsChangeRequest::AskZotero {} = &request {
+                    self.engine.ask_zotero()?;
+                    return self.read_settings(ibis_core::contract::settings::SettingsReadRequest::Read {});
+                }
                 if let SettingsChangeRequest::SyncZoteroWeb {} = &request {
                     let read = || {
                         settings::native::read_settings(
@@ -1573,24 +1577,21 @@ impl<'a> Connection<'a> {
             ShellMethod::HomeRecord => {
                 answer::<shell_methods::HomeRecord>(params, |request| Ok(crate::home::record_form(request)))
             }
-            ShellMethod::HomeBrowse => {
-                answer::<shell_methods::HomeBrowse>(params, |request| self.home.browse.read(request))
-            }
+            ShellMethod::HomeBrowse => answer::<shell_methods::HomeBrowse>(params, |request| {
+                let beside = crate::home::Beside {
+                    settings: &self.settings,
+                    opening: self.history().opening_groups(&self.settings),
+                };
+                self.home.browse.read(request, beside)
+            }),
             ShellMethod::HomeOverview => {
                 answer::<shell_methods::HomeOverview>(params, |request| self.home_overview(request))
             }
             ShellMethod::HomeStart => answer::<shell_methods::HomeStart>(params, |request| {
-                let opening = matches!(request.work, ibis_core::contract::home::HomeWork::CitedSinceOpening {})
-                    .then(|| self.history().opening_groups(&self.settings));
                 let changes = self.changes.as_ref().ok_or(ErrorCode::BadInput)?;
                 self.home.checked_documents = self.history().checked_documents.clone();
-                self.home.start(
-                    request,
-                    self.services.engine,
-                    self.settings.clone(),
-                    opening,
-                    changes.clone(),
-                )
+                self.home
+                    .start(request, self.services.engine, self.settings.clone(), changes.clone())
             }),
             ShellMethod::HomeCancel => {
                 answer::<shell_methods::HomeCancel>(params, |request| self.home.cancel(request.id))

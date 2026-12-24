@@ -18,11 +18,11 @@ mod store;
 mod tests;
 pub(crate) mod zotero;
 pub(crate) use batch::{Batch, BatchUndo, MAX_ZOTERO, NewWork};
-pub(crate) use citation_keys::SuggestedKey;
+pub(crate) use citation_keys::{SuggestedKey, offer as key_offer};
 pub(crate) use zotero::Pdf;
-#[cfg(test)]
-pub(crate) use zotero::serve_zotero;
 pub use zotero::{CollectionReceipt, CollectionReport, Route};
+#[cfg(test)]
+pub(crate) use zotero::{allow_in_zotero, serve_zotero};
 
 pub(crate) use folder::csl as pdf_fields;
 pub use folder::{KEEP_BATCH, Kept};
@@ -33,6 +33,7 @@ pub(crate) use key::KeyStyle;
 pub use key::citation_key;
 pub(crate) use review::{authorize_zotero, state as review_state};
 pub use store::{MAX_BACKUPS, Proposals};
+pub(crate) use zotero::authorized as zotero_allows;
 
 use crate::chosen::Chosen;
 use crate::settings::{self, agent_access};
@@ -433,6 +434,24 @@ fn clean_label(text: &str) -> String {
         .join(" ")
 }
 
+/// The person's own Zotero library, or the one there is. Several groups give none:
+/// what goes into one is seen by its members, so nothing picks it for the person.
+fn own_or_only(
+    libraries: impl Iterator<Item = (LibraryId, Option<ZoteroLibrary>, Option<ibis_core::zotero::WebLibrary>)>,
+) -> Option<LibraryId> {
+    use ibis_core::zotero::WebLibrary;
+    let mut zotero: Vec<_> = libraries
+        .filter(|(_, here, web)| here.is_some() || web.is_some())
+        .collect();
+    if zotero.len() > 1 {
+        zotero.retain(|(_, here, web)| *here == Some(ZoteroLibrary::User) || matches!(web, Some(WebLibrary::User(_))));
+    }
+    zotero
+        .into_iter()
+        .min_by_key(|(_, here, _)| here.is_none())
+        .map(|(id, ..)| id)
+}
+
 impl Engine {
     /// Configuration may nominate an open library or an append-enabled project.
     /// The application name in an MCP message never grants write access.
@@ -815,6 +834,18 @@ impl Engine {
         Ok(attachment_saved)
     }
 
+    /// Have the Zotero on this computer ask the person whether Ibis may write.
+    pub(crate) fn ask_zotero(&self) -> Result<(), WriteError> {
+        let settings = self.write_settings()?;
+        match self.zotero_destination(&settings, None)? {
+            Destination::Zotero {
+                route: Route::Local { .. },
+                ..
+            } => zotero::ask(&self.zotero_root()),
+            _ => Err(WriteProblem::ZoteroAuthorization.into()),
+        }
+    }
+
     /// The desktop write API of the Zotero this engine reads.
     pub(crate) fn zotero_root(&self) -> String {
         zotero::root(self.zotero_port())
@@ -822,16 +853,7 @@ impl Engine {
 
     fn zotero_library(&self) -> Option<LibraryId> {
         let libraries = self.libraries().ok()?.libraries.into_iter();
-        libraries
-            .filter(|info| info.zotero.is_some() || info.zotero_web.is_some())
-            .min_by_key(|info| {
-                (
-                    info.zotero.is_none(),
-                    info.zotero != Some(ZoteroLibrary::User)
-                        && !matches!(info.zotero_web, Some(ibis_core::zotero::WebLibrary::User(_))),
-                )
-            })
-            .map(|info| info.id)
+        own_or_only(libraries.map(|info| (info.id, info.zotero, info.zotero_web)))
     }
 
     /// The library new references go to when the person names none.

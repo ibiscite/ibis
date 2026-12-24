@@ -127,6 +127,7 @@ impl PreparedCitation {
                     prefix: plain(&pick.prefix),
                     suffix: plain(&pick.suffix),
                     suppress_author: pick.suppress_author || year_only,
+                    in_zotero: ibis_core::zotero::is_item_key(&record.id.key),
                 })
             })
             .collect::<Option<Vec<_>>>()?;

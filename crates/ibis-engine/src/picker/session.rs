@@ -711,7 +711,7 @@ impl PickerSession {
             items: self
                 .pending()
                 .into_iter()
-                .map(|entry| (entry.row.id, entry.details))
+                .map(|entry| super::draft::KeptItem::new(&entry.row, &entry.details))
                 .collect(),
             keep_order: self.keep_order,
             held: self.format(),
@@ -723,12 +723,8 @@ impl PickerSession {
         if self.is_editor() || self.practice || !self.opening.ready() {
             return Err(ErrorCode::Usage.into());
         }
-        engine.snapshot()?;
-        if draft
-            .items
-            .iter()
-            .any(|(item, _)| super::draft::located(engine, item).is_none())
-        {
+        let snapshot = engine.snapshot()?;
+        if draft.items.iter().any(|kept| kept.located(&snapshot).is_none()) {
             return Err(ErrorCode::NotFound.into());
         }
         self.delivered();
@@ -1134,7 +1130,10 @@ impl PickerSession {
                     self.notice_tip = None;
                 }
             }
-            Online { command } => self.run_online(engine, command)?,
+            Online { command } if command != PickerActionId::SaveCitationKeys => self.run_online(engine, command)?,
+            // Only an answer that names the offer it saw saves keys.
+            Online { .. } => return Err(ErrorCode::BadInput.into()),
+            SaveCitationKeys { offer } => self.save_offered_keys(engine, &offer)?,
             LookupPdf { path } => self.lookup_pdf(engine, path.into())?,
             LookupText { text } => self.lookup_text(engine, text)?,
             LookupBibtex { path } => self.preview_bibtex(engine, path.into())?,
@@ -2668,6 +2667,7 @@ impl PickerSession {
             citation_problem: problem.as_ref(),
             keys: &self.choices.keys,
             online: &online,
+            key_offer: self.key_offer().as_ref(),
             sort: self.sort,
             text_size: self.choices.text_size,
             surface: &self.surface,

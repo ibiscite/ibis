@@ -388,7 +388,7 @@ final class StatusItemMenuTests: XCTestCase {
         perform(find)
         XCTAssertEqual(actions, actionsBeforeStaleFind, "Locate cannot act on the library that was replaced.")
         openMenu()
-        XCTAssertNotNil(menu.item(withTitle: moved.lastPathComponent))
+        XCTAssertNotNil(menu.item(withTitle: moved.deletingPathExtension().lastPathComponent))
         XCTAssertNil(command(recovery))
 
         let invalid = fixture.root.appendingPathComponent("Invalid.csljson")

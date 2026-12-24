@@ -365,7 +365,7 @@ class LibraryPage:
             self.keys("key", "return")
         wait_for(lambda: not self.control("AXSheet", "")["found"], "the form closes after saving")
 
-    def pick(self, file):
+    def pick(self, file, _title=None):
         self.go_to(file)
 
     def choose_library(self, file):

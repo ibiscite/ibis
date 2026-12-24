@@ -7,6 +7,8 @@ struct Page {
     dir: tempfile::TempDir,
     session: crate::home::Session,
     work: Work,
+    /// What was cited since Ibis opened.
+    opening: Vec<crate::recents::RecentGroup>,
 }
 impl Page {
     fn new(text: &str) -> Self {
@@ -25,7 +27,12 @@ impl Page {
             crate::Engine::new().unwrap().without_file_watches(),
         );
         work.last = session.browse.last.clone();
-        let mut page = Self { dir, session, work };
+        let mut page = Self {
+            dir,
+            session,
+            work,
+            opening: Vec::new(),
+        };
         assert_eq!(page.overview().problem, None);
         page
     }
@@ -53,11 +60,16 @@ impl Page {
         std::fs::read_to_string(self.path("library.bib")).unwrap()
     }
     fn browse(&mut self, query: HomeLibraryQuery, all: bool) -> Result<HomeLibraryView, EngineError> {
-        self.session.browse.read(HomeBrowseRequest {
+        let request = HomeBrowseRequest {
             query,
             select_all: all.then_some(true),
             language: Language::English,
-        })
+        };
+        let beside = Beside {
+            settings: &self.work.settings,
+            opening: self.opening.clone(),
+        };
+        self.session.browse.read(request, beside)
     }
     fn read(&mut self, query: HomeLibraryQuery) -> HomeLibraryView {
         self.browse(query, false).unwrap()
@@ -1285,6 +1297,9 @@ fn a_pdf_is_named_in_its_entry_where_it_is_and_undo_only_takes_out_the_name() {
         assert!(item.can_attach && !item.has_pdf);
         let attach = || AttachPdf {
             item: item.item.clone(),
+            title: item.title.clone(),
+            author: item.author.clone(),
+            year: item.year.clone(),
             path: path.clone(),
         };
         page.change(attach());
@@ -1299,7 +1314,19 @@ fn a_pdf_is_named_in_its_entry_where_it_is_and_undo_only_takes_out_the_name() {
         // Again changes nothing, and leaves Undo for the change that was made.
         page.change(attach());
         assert_eq!(page.text(), text);
-        page.take_back();
+        let undo = page.all().undo.unwrap();
+        let HomeResult::LibraryChanged {
+            message, item: stays, ..
+        } = page.change(Undo { change: undo.change })
+        else {
+            panic!("expected the change")
+        };
+        // The reference stays open, and the words say what was undone.
+        assert_eq!(stays, Some(item.item.clone()));
+        assert!(
+            message.contains("Moon") && message.ends_with("no longer attached."),
+            "{message}"
+        );
         assert_eq!(page.text(), BIB);
         assert!(Path::new(&path).is_file(), "the PDF is the person's own");
     }
@@ -1308,7 +1335,13 @@ fn a_pdf_is_named_in_its_entry_where_it_is_and_undo_only_takes_out_the_name() {
 #[test]
 fn only_a_pdf_that_is_there_is_attached() {
     let mut page = Page::new("@book{moon,title={Invented moon}}\n");
-    let item = page.all().rows.remove(0).item;
+    let HomeLibraryRow {
+        item,
+        title,
+        author,
+        year,
+        ..
+    } = page.all().rows.remove(0);
     let text = page.path("moon.txt");
     std::fs::write(&text, "notes").unwrap();
     for path in [page.path("gone.pdf"), text, page.path("")] {
@@ -1317,10 +1350,247 @@ fn only_a_pdf_that_is_there_is_attached() {
             page.work
                 .change_library(AttachPdf {
                     item: item.clone(),
+                    title: title.clone(),
+                    author: author.clone(),
+                    year: year.clone(),
                     path
                 })
                 .is_err()
         );
     }
     assert_eq!(page.text(), "@book{moon,title={Invented moon}}\n");
+}
+
+#[test]
+fn the_list_shows_what_was_cited_alone_by_document_with_the_latest_first() {
+    let mut page = Page::new(
+        "@book{reeds, title={Invented Reeds}}\n@book{shore, title={Invented Shore}}\n@book{tide, title={Invented Tide}}\n",
+    );
+    let item = |page: &Page, key: &str| page.record(key).id;
+    let (reeds, tide) = (item(&page, "reeds"), item(&page, "tide"));
+    let gone = ItemRef {
+        library: reeds.library.clone(),
+        key: "record:gone".into(),
+    };
+    let group = |app: &str, document: Option<&str>, items: &[&ItemRef]| json!({"app": app, "document": document.map(|name| json!({"name": name, "identity": "a".repeat(64)})), "items": items});
+    let history = json!({"groups": [
+        group("com.example.writer", Some("Invented thesis"), &[&tide, &gone]),
+        group("com.example.notes", None, &[&reeds, &tide]),
+        group("com.example.empty", None, &[&gone]),
+    ], "search": []});
+    std::fs::write(page.work.settings.with_file_name("recents.json"), history.to_string()).unwrap();
+    page.opening = serde_json::from_value(json!([history["groups"][1]])).unwrap();
+
+    let all = page.all();
+    assert_eq!((all.rows.len(), all.sort), (3, HomeLibrarySort::DateAdded));
+    let titles: Vec<_> = all.lists.iter().map(|list| (list.title.as_str(), list.count)).collect();
+    assert_eq!(titles[..2], [("Cited", 2), ("Cited Since Opening", 2)]);
+    assert!(titles[2].0.contains("Invented thesis") && titles[2].1 == 1);
+    assert_eq!((titles[3].1, titles[4], titles.len()), (2, ("Added by AI", 0), 5));
+    assert_eq!(all.lists[2].app.as_deref(), Some("com.example.writer"));
+
+    let show = |page: &mut Page, list: &HomeLibraryListId, sort| {
+        let query = HomeLibraryQuery {
+            list: Some(list.clone()),
+            sort,
+            ..Default::default()
+        };
+        page.read(query)
+    };
+    let keys = |view: &HomeLibraryView| view.rows.iter().map(|row| row.key.clone()).collect::<Vec<_>>();
+    let cited = show(&mut page, &HomeLibraryListId::Cited {}, None);
+    assert_eq!(
+        (keys(&cited), cited.sort),
+        (vec!["tide".into(), "reeds".into()], HomeLibrarySort::LastCited)
+    );
+    assert!(cited.sorts.iter().any(|row| row.sort == HomeLibrarySort::LastCited));
+    assert!(all.sorts.iter().all(|row| row.sort != HomeLibrarySort::LastCited));
+    assert_eq!(
+        keys(&show(
+            &mut page,
+            &HomeLibraryListId::Cited {},
+            Some(HomeLibrarySort::Title)
+        )),
+        ["reeds", "tide"]
+    );
+    let thesis = show(&mut page, &all.lists[2].id, None);
+    assert_eq!(keys(&thesis), ["tide"]);
+    let gone = show(
+        &mut page,
+        &HomeLibraryListId::CitedIn {
+            place: ibis_core::contract::Fingerprint::of_bytes(b"gone"),
+        },
+        None,
+    );
+    assert_eq!((gone.rows.len(), gone.matches.as_str()), (0, "No matching references"));
+
+    // A new citation shows at once, though neither the question nor the library changed.
+    let shore = item(&page, "shore");
+    let newer = json!({"groups": [group("com.example.writer", None, &[&shore])], "search": []});
+    std::fs::write(page.work.settings.with_file_name("recents.json"), newer.to_string()).unwrap();
+    assert_eq!(keys(&show(&mut page, &HomeLibraryListId::Cited {}, None)), ["shore"]);
+
+    page.settings(json!({"recent_citations": false}));
+    let off = show(&mut page, &HomeLibraryListId::Cited {}, None);
+    assert_eq!(
+        (off.rows.len(), off.matches.as_str()),
+        (0, "Recent citation history is off.")
+    );
+    assert_eq!(off.lists.len(), 2);
+}
+
+#[test]
+fn the_list_shows_what_an_ai_app_added_until_the_person_looked_at_it() {
+    let mut page = Page::new("@book{reeds, title={Invented Reeds}}\n");
+    page.settings(json!({"ai_access":{"apps":{"codex":{"add":true}}}}));
+    let stop = crate::Cancellation::default();
+    let fields = json!({"type":"book","title":"Invented Harbour","issued":{"date-parts":[[2024]]}});
+    let request = crate::write::AddReference::Library {
+        library: None,
+        identifier: None,
+        fields: fields.as_object().unwrap().clone(),
+    };
+    let settings = page.work.settings.clone();
+    let proposal = page
+        .work
+        .engine
+        .add_from_ai(&settings, Some("codex"), "Invented", request, &stop)
+        .unwrap();
+    if page.all().lists.last().unwrap().count == 0 {
+        page.work
+            .engine
+            .review_ai_addition(
+                &settings,
+                AiAdditionDecision::Add {
+                    id: proposal.id.clone(),
+                },
+                &stop,
+            )
+            .unwrap();
+    }
+    page.overview();
+    let query = HomeLibraryQuery {
+        list: Some(HomeLibraryListId::AddedByAi {}),
+        ..Default::default()
+    };
+    let added = page.read(query.clone());
+    assert_eq!((added.rows.len(), added.note.is_none()), (1, true));
+    assert_eq!(added.rows[0].title, "Invented Harbour");
+    let review = added.rows[0].to_review.as_ref().unwrap();
+    assert_eq!(review.id, proposal.id);
+    assert!(review.detail.starts_with("Codex · "), "{}", review.detail);
+    // Only what Ibis could check is kept all at once.
+    assert_eq!(added.keep_all.is_some(), proposal.unverified.is_none());
+    assert!(page.all().rows.iter().any(|row| row.to_review.is_none()));
+
+    let keep = AiAdditionDecision::Keep { id: proposal.id };
+    page.work.engine.review_ai_addition(&settings, keep, &stop).unwrap();
+    let done = page.read(query);
+    assert_eq!((done.rows.len(), done.matches.as_str()), (0, "All additions reviewed"));
+}
+
+/// The button names the file as the rest of the app does, without its ending.
+#[test]
+fn saving_names_the_library_as_everywhere_else() {
+    let mut page = Page::new("");
+    let review = page.pasted("@book{tide, title={Invented Tide}}");
+    assert_eq!(crate::catalogue::unmarked(&review.save), "Save to library");
+    assert_eq!(
+        (page.overview().name.as_str(), page.all().sources[0].name.as_str()),
+        ("library", "library")
+    );
+}
+
+#[test]
+fn a_pdf_is_never_attached_to_another_work_that_got_the_key() {
+    let chosen = "@book{moon,title={Introduction},author={Vale, Mira},year={2021}}\n";
+    for after in [
+        "@book{moon,title={Paper bridges},author={Vale, Mira},year={2021}}\n",
+        "@book{moon,title={Introduction},author={Fen, Ada},year={2021}}\n",
+        "@book{moon,title={Introduction},author={Vale, Mira},year={2019}}\n",
+    ] {
+        let mut page = Page::new(chosen);
+        let path = pdf(&page.path("papers/moon.pdf"));
+        let row = page.all().rows.remove(0);
+        // Another program saves the file while the person chooses the PDF.
+        std::fs::write(page.path("library.bib"), after).unwrap();
+        let attach = AttachPdf {
+            item: row.item,
+            title: row.title,
+            author: row.author,
+            year: row.year,
+            path,
+        };
+        assert!(page.work.change_library(attach).is_err());
+        assert_eq!(page.text(), after);
+    }
+}
+
+#[test]
+fn attaching_a_pdf_keeps_a_file_field_written_in_parts() {
+    let mut page = Page::new(
+        "@string{papers = \"papers/\"}\n@book{moon,\n  title = {Invented moon},\n  file = papers # \"old.pdf\",\n}\n",
+    );
+    pdf(&page.path("papers/old.pdf"));
+    let path = pdf(&page.path("papers/new.pdf"));
+    let HomeLibraryRow {
+        item,
+        title,
+        author,
+        year,
+        ..
+    } = page.all().rows.remove(0);
+    let before = page.text();
+    assert!(
+        page.work
+            .change_library(AttachPdf {
+                item,
+                title,
+                author,
+                year,
+                path
+            })
+            .is_err()
+    );
+    assert_eq!(page.text(), before);
+}
+
+/// What a file field separates paths with can stand in a folder's name.
+#[test]
+fn an_imported_pdf_is_linked_in_a_folder_with_a_semicolon() {
+    let mut page = Page::new("@book{moon,title={Invented moon},file={papers\\; old/moon.pdf}}\n");
+    let before = page.text();
+    pdf(&page.path("papers; old/moon.pdf"));
+    let incoming = page.path("incoming");
+    std::fs::create_dir(&incoming).unwrap();
+    read_papers(page.dir.path(), &mut page.work);
+    paper(&incoming, "tide", "Invented tide", "10.5555/tide");
+    page.change(ticked(&page.files(&[&incoming])));
+    let view = page.all();
+    assert_eq!(view.total, 2);
+    assert!(view.rows.iter().all(|row| row.has_pdf), "{}", page.text());
+    assert_eq!(std::fs::read_dir(page.path("papers; old")).unwrap().count(), 2);
+    page.take_back();
+    assert_eq!(page.text(), before);
+}
+
+/// The review compares with one library and its button names it.
+#[test]
+fn an_import_never_goes_to_a_library_opened_after_its_review() {
+    let mut page = Page::new("@book{moon,title={Invented moon}}\n");
+    let open = page.pasted("@book{reeds,title={Invented reeds}}");
+    let before = page.text();
+    let other = page.path("other.bib");
+    std::fs::write(&other, "@book{hills,title={Invented hills}}\n").unwrap();
+    let unread = std::fs::read_to_string(&other).unwrap();
+    // As choosing another library does.
+    let engine = crate::Engine::new().unwrap().without_file_watches();
+    engine.open_file(&other, &Default::default()).unwrap();
+    page.work.engine = engine;
+    let again = page.review(ticked(&open));
+    assert_eq!(titles(&again), ["Invented reeds"]);
+    assert_eq!(
+        (page.text(), std::fs::read_to_string(&other).unwrap()),
+        (before, unread)
+    );
 }

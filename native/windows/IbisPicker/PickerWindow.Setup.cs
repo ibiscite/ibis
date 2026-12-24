@@ -136,7 +136,7 @@ public sealed partial class PickerWindow
 
         offeredWelcome = true;
         var window = new WelcomeWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, OpeningHost,
-            EnableWelcomeShortcut, WelcomePractice, () => OpenIbisWindow());
+            EnableWelcomeShortcut, WelcomePractice);
         window.Rows.ZoteroWeb = () => ShowLibraryDetail(new SettingsDetailTargetZoteroWeb());
         welcomeWindow = window;
         ApplyAppearance(window);
@@ -569,7 +569,7 @@ public sealed partial class PickerWindow
             finally
             {
                 origin.Complete(request, problem);
-                if (request is SettingsChangeRequestChooseZotero or SettingsChangeRequestUseMyLibrary or SettingsChangeRequestRestoreNightly)
+                if (request is SettingsChangeRequestChooseZotero or SettingsChangeRequestRestoreNightly)
                     ShowLibraryUndo(origin, problem);
             }
         });
@@ -659,6 +659,50 @@ public sealed partial class PickerWindow
             ? new SettingsChangeRequestChooseFile(file) : null, origin);
     }
 
+    private void ChooseLibraryFile(Window owner, SettingsRows origin, SettingsLibrarySourceId source)
+    {
+        if (source == SettingsLibrarySourceId.NewFile)
+            StartLibraryFile(owner, origin);
+        else
+            ChooseLibraryFile(owner, origin);
+    }
+
+    /// <summary>A new, empty .bib where the person says. The engine writes it and chooses it.</summary>
+    private void StartLibraryFile(Window owner, SettingsRows? origin = null)
+    {
+        if (!CanChooseLibraryFile)
+            return;
+        Enqueue(async client =>
+        {
+            SettingsLibrarySources? offered;
+            try
+            {
+                offered = (libraryDiscovery ?? await client.SettingsReadAsync(new SettingsReadRequestDiscover(), closing.Token)).LibrarySources;
+            }
+            catch (PickerRequestException refusal)
+            {
+                TellLibraryProblem(owner, origin, refusal.Error.Text);
+                return;
+            }
+            if (offered?.Sources.FirstOrDefault(source => source.Id == SettingsLibrarySourceId.NewFile) is not { } start || !CanChooseLibraryFile)
+                return;
+            QueueLibraryChoice(() => LibraryFilePicker.SaveNew(owner, "bib", start.Label, offered.NewFile, "BibTeX") is { } file
+                ? new SettingsChangeRequestStartFile(file) : null, origin, owner);
+        });
+    }
+
+    private void TellLibraryProblem(Window owner, SettingsRows? origin, string problem)
+    {
+        if (origin is not null)
+            origin.ShowProblem(problem);
+        else if (ReferenceEquals(owner, ibisWindow))
+            ibisWindow?.ShowProblem(problem);
+        else if (AppWindow.IsVisible)
+            SetNoticeBar(problem, InfoBarSeverity.Warning);
+        else
+            notificationArea?.Notify(problem);
+    }
+
     private bool CanChooseLibraryFile => !choosingLibraryFile && !opening && engine is not null &&
         settingsReadProblem is null && !closing.IsCancellationRequested;
 
@@ -715,8 +759,10 @@ public sealed partial class PickerWindow
         });
     }
 
-    private void QueueLibraryChoice(Func<SettingsChangeRequest?> choose, SettingsRows? origin = null)
+    private void QueueLibraryChoice(Func<SettingsChangeRequest?> choose, SettingsRows? origin = null, Window? owner = null)
     {
+        // Settings, Welcome and the Ibis window keep the person where they are.
+        bool picker = origin is null && !(owner is not null && ReferenceEquals(owner, ibisWindow));
         CancelScreenSearch();
         choosingLibraryFile = true;
         UpdateSettingsRows();
@@ -734,9 +780,9 @@ public sealed partial class PickerWindow
                 if (choose() is { } request && !closing.IsCancellationRequested && origin?.IsClosed != true)
                 {
                     // What is typed from here on is a search in the chosen library.
-                    if (origin is null && !formatOpen)
+                    if (picker && !formatOpen)
                         Search.Text = "";
-                    problem = await ApplySettingsChange(client, request, showPicker: origin is null);
+                    problem = await ApplySettingsChange(client, request, showPicker: picker);
                     changed = true;
                 }
             }
@@ -756,15 +802,13 @@ public sealed partial class PickerWindow
                         if (changed)
                             ShowLibraryUndo(origin, problem);
                     }
-                    else if (AppWindow.IsVisible)
+                    else
                     {
                         if (problem is not null)
-                            SetNoticeBar(problem, InfoBarSeverity.Warning);
-                        if (active)
+                            TellLibraryProblem(owner ?? this, null, problem);
+                        if (AppWindow.IsVisible && active)
                             FocusPicker();
                     }
-                    else if (problem is not null)
-                        notificationArea?.Notify(problem);
                 }
             }
         });

@@ -1655,6 +1655,7 @@ picker-word-refused =
         [zotero] Not inserted. Zotero manages the citations in this document. To switch to Ibis, make a copy of the document and choose Refresh Citations there. Your citation is still in the picker.
         [unreadable] Not inserted. Ibis couldn’t read the citations already in this document.
         [reference] Not inserted. Ibis couldn’t find a reference in your library.
+        [another-work] Not inserted. { word-pane-refusal-another-work }
         [citation] Not inserted. The document’s citation style can’t format this citation.
         [locator] Not inserted. The document’s citation style can’t show the page or section you entered.
         [style] Not inserted. Ibis can’t use this document’s citation style. Choose another style for the document.
@@ -1759,6 +1760,7 @@ import-preflight-too-large = This entry is too large to read
 home-share-references = Share These References
 home-document = This Document
 home-cited = Cited
+home-cited-since-opening = Cited Since Opening
 home-choose-document = Choose Document…
 home-drop-document = Drop a Word, OpenDocument, Markdown, LaTeX or Quarto file here.
 drop-one-file = Drop one file at a time.
@@ -1777,7 +1779,6 @@ home-review-next = Review Next
 home-previous-evidence = Previous Evidence
 home-next-evidence = Next Evidence
 home-recheck = Recheck
-home-cited-all = All cited references
 home-check-library = Check Library
 home-finish-document = Finish Document…
 home-export-references = Export References
@@ -1791,9 +1792,6 @@ home-export-markdown = Markdown…
 home-export-text = Plain Text…
 home-export-rich-text = Rich Text…
 home-save-bibliography = Save Bibliography
-home-history = History
-home-history-all = All History
-home-history-since-opening = Since Opening
 home-citation-style = Citation Style
 home-review-pack = Review Pack
 home-change-selection = Change Selection
@@ -1850,7 +1848,6 @@ home-finished-suffix = finished
 home-cancel = Cancel
 home-opening = Opening…
 home-loading-library = Reading the library…
-home-reading-history = Reading recent citations…
 home-checking = Checking citations…
 home-checking-online = Checking links and DOIs online…
 home-checking-identifiers = Checking DOIs and ISBNs…
@@ -3333,6 +3330,10 @@ ai-add-conflicting-title = The catalog returned a different title from the one s
 ai-add-receipt = { $app } added { $reference }
 ai-add-zotero-authorize = Authorize Zotero Additions…
 ai-add-zotero-authorized = Ibis can add references to Zotero.
+zotero-asks = Zotero asks before Ibis may add to it. Choose Always Allow in Zotero’s window, which can be behind this one.
+settings-zotero-adding = Adding to Zotero
+settings-zotero-ask = Ask Zotero
+picker-zotero-asks = Choose Always Allow in Zotero’s window, which can be behind this one. Then choose { $action } again.
 ai-add-mcp-pending = Waiting for the user to confirm in Ibis.
 ai-add-mcp-writing = Ibis is checking whether the addition reached the library.
 ai-add-mcp-added = Ibis added the reference.
@@ -3745,6 +3746,7 @@ word-pane-refusal-same-id = Ibis couldn’t tell two citations apart. Refresh th
 # $message is one of the refusals here, $citation the text of the citation it is about.
 word-pane-refusal-named = { $message } Citation: { $citation }
 word-pane-refusal-reference = Ibis couldn’t find a reference in your library.
+word-pane-refusal-another-work = This document already cites another work that had this citation key. Give the new reference its own key in your library, then cite it again.
 word-pane-refusal-citation = This citation style can’t format one of the references as requested.
 word-pane-refusal-locator-not-printed = This citation style can’t show the page or section you entered.
 word-pane-refusal-style-cannot-write = This citation style can’t format the document’s citations.
@@ -3914,12 +3916,17 @@ home-local-notes = Notes
 home-local-cite = Copy Citation
 home-attach-pdf = Attach PDF…
 home-pdf-attached = Attached { $file }. The PDF stays where it is.
+home-pdf-detached = { $file } is no longer attached.
 home-pdf-attached-already = { $file } is attached already.
 home-local-undo = Undo { $action }
 home-local-name = Name
 home-local-all = All
 home-local-filter = Filter
 home-local-sort = Sort
+home-local-show = Show
+home-local-details = Details
+home-check-results = Show Check Results
+home-local-last-cited = Last Cited
 home-local-date-added = Date Added
 home-local-relevance = Relevance
 home-local-with-pdf = With PDF
@@ -3927,6 +3934,10 @@ home-local-without-pdf = Without PDF
 home-local-import = Import Files…
 home-local-back = Back
 home-local-ready = Your library is ready
+home-ai-elsewhere = { $count ->
+    [one] One more is in another library. Review it in Settings, under AI Apps.
+   *[other] { $count } more are in other libraries. Review them in Settings, under AI Apps.
+}
 home-local-no-matches = No matching references
 home-local-clear-filters = Clear Filters
 home-local-select-all = Select All (up to 1,000)

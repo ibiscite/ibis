@@ -291,7 +291,7 @@ public sealed partial class PreviewWindow
         }
         await ShowDialog(new ContentDialog
         {
-            Title = Word("preview-shortcuts"), CloseButtonText = Word("done"),
+            Title = Word("preview-shortcuts"), CloseButtonText = Word("onboarding-card-close"),
             Content = new ScrollViewer { Content = entries, MaxHeight = 450 },
         });
     }
@@ -696,7 +696,7 @@ public sealed partial class PreviewWindow
         catch (Exception error) when (PickerWindow.IsEngineError(error)) { ShowProblem(Word("requestFailed")); }
     }
 
-    private PreviewWireSelectionPage[] savedMarks = [];
+    private PreviewWireHighlight[] savedMarks = [];
 
     private void DrawMarks()
     {
@@ -719,9 +719,13 @@ public sealed partial class PreviewWindow
             foreach (var rect in hit.Rects)
                 Draw(rect, index == matchIndex ? 0.48 : 0.22);
         }
-        foreach (var mark in savedMarks.Where(mark => mark.Page == number))
-            foreach (var rect in mark.Rects)
-                Draw(PreviewEngine.Rect(rect), 0.24);
+        foreach (var mark in savedMarks)
+        {
+            var color = accessibility.HighContrast || mark.Color is null ? ink : new SolidColorBrush(Rgb(mark.Color));
+            foreach (var place in mark.Places.Where(place => place.Page == number))
+                foreach (var rect in place.Rects)
+                    DrawMark(surface, PreviewEngine.Rect(rect), color, 0.4);
+        }
         if ((handoff ?? document?.Anchor)?.Hit is { } anchor && anchor.Place.Page == number)
             foreach (var rect in PreviewEngine.Hit(anchor).Rects)
                 Draw(rect, 0.48);
@@ -730,6 +734,13 @@ public sealed partial class PreviewWindow
                 Draw(rect, accessibility.HighContrast ? 0.8 : 0.42);
 
         void Draw(WinPreviewRect rect, double opacity) => DrawMark(surface, rect, ink, opacity);
+    }
+
+    /// <summary>The engine writes a color as #rrggbb.</summary>
+    private static Windows.UI.Color Rgb(string color)
+    {
+        uint value = Convert.ToUInt32(color[1..], 16);
+        return Windows.UI.Color.FromArgb(0xFF, (byte)(value >> 16), (byte)(value >> 8), (byte)value);
     }
 
     private static void DrawMark(Canvas surface, WinPreviewRect rect, Brush ink, double opacity)
@@ -913,10 +924,11 @@ public sealed partial class PreviewWindow
     /// The page's words, to read and copy.
     private async Task ShowPageText(PreviewWireEffectPageText words)
     {
-        var field = new TextBox { Text = words.Text, IsReadOnly = true, AcceptsReturn = true,
+        // Many lines first: a one-line field keeps only the first line of a text.
+        var field = new TextBox { AcceptsReturn = true, Text = words.Text, IsReadOnly = true,
             TextWrapping = TextWrapping.Wrap, MaxHeight = 320, MinWidth = 320 };
         var dialog = new ContentDialog { Title = Word(words.Scanned ? "preview-review-scan" : "preview-page-text"),
-            Content = field, CloseButtonText = Word("cancel") };
+            Content = field, CloseButtonText = Word("onboarding-card-close") };
         AutomationProperties.SetName(field, (string)dialog.Title);
         await ShowDialog(dialog);
     }
@@ -926,10 +938,10 @@ public sealed partial class PreviewWindow
     {
         try
         {
-            var places = await engine.Highlights(opened.Doc, lifetime.Token);
+            var marks = await engine.Highlights(opened.Doc, lifetime.Token);
             if (!opened.SameHandle(document))
                 return;
-            savedMarks = places;
+            savedMarks = marks;
             DrawMarks();
         }
         catch (OperationCanceledException) { }

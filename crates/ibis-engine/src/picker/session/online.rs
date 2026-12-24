@@ -194,7 +194,7 @@ struct Inputs {
 
 /// The keys as a question names them: the first three, then how many more there are is left open.
 fn named_keys(keys: &[crate::write::SuggestedKey]) -> String {
-    let mut named: Vec<_> = keys.iter().take(3).map(|(_, key)| key.as_str()).collect();
+    let mut named: Vec<_> = keys.iter().take(3).map(|suggested| suggested.key.as_str()).collect();
     if keys.len() > named.len() {
         named.push("…");
     }
@@ -208,6 +208,19 @@ impl PickerSession {
             && self.rendered.as_ref().is_some_and(
                 |cached| matches!(&cached.result, Err(problem) if problem.fix == Some(PickerFix::SaveCitationKeys)),
             )
+    }
+
+    /// The offer of keys the message shows now.
+    pub(super) fn key_offer(&self) -> Option<Fingerprint> {
+        self.asks_for_keys().then(|| crate::write::key_offer(&self.keyless))
+    }
+
+    /// Save the keys of `offer`, unless another one has taken its place since.
+    pub(super) fn save_offered_keys(&mut self, engine: &Engine, offer: &Fingerprint) -> Result<(), EngineError> {
+        if self.key_offer().as_ref() != Some(offer) {
+            return Err(crate::online::input());
+        }
+        self.run_online(engine, PickerActionId::SaveCitationKeys)
     }
 
     /// A format that cites by key can't cite a reference without one. Ask once
@@ -233,9 +246,11 @@ impl PickerSession {
         if let Some(keys) = engine.suggest_keys(&items) {
             let named = named_keys(&keys);
             problem.text = match keys.as_slice() {
-                [(_, key)] if !title.is_empty() => {
-                    catalogue::say(self.language, "picker-key-offer", &[("title", &title), ("key", key)])
-                }
+                [one] if !title.is_empty() => catalogue::say(
+                    self.language,
+                    "picker-key-offer",
+                    &[("title", &title), ("key", &one.key)],
+                ),
                 _ => catalogue::count_with(self.language, "picker-keys-offer", keys.len(), &[("keys", &named)])
                     .unwrap_or_default(),
             };
@@ -356,13 +371,23 @@ impl PickerSession {
         self.online.follow_up = None;
         let cancel = Cancellation::default();
         if let Err(error) = self.online_turn(engine, command, &cancel) {
-            let text = catalogue::message_in(self.language, &error.recovery_info().message, catalogue::Audience::App);
+            // The first time, Zotero asks the person itself. The same button then goes on.
+            let asks = error.reason == Some(ErrorReason::ZoteroAddAuthorization) && engine.ask_zotero().is_ok();
+            let text = if asks {
+                let name = catalogue::say(self.language, crate::keys::label_id(command), &[]);
+                catalogue::say(self.language, "picker-zotero-asks", &[("action", &name)])
+            } else {
+                catalogue::message_in(self.language, &error.recovery_info().message, catalogue::Audience::App)
+            };
             self.online.result = Some((text, false));
             self.online.follow_up = match error.reason {
                 Some(ErrorReason::OnlineActionsOff | ErrorReason::OnlineServiceOff) => Some(PickerActionId::Settings),
-                Some(ErrorReason::OnlineOffline | ErrorReason::OnlineLimited | ErrorReason::OnlineService) => {
-                    Some(command)
-                }
+                Some(
+                    ErrorReason::OnlineOffline
+                    | ErrorReason::OnlineLimited
+                    | ErrorReason::OnlineService
+                    | ErrorReason::ZoteroAddAuthorization,
+                ) => Some(command),
                 _ => None,
             };
         }

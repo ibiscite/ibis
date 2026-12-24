@@ -79,7 +79,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }, defaults: UserDefaults.standard)
         panel.dropped = { [weak self] in _ = self?.use($0, onPicker: true) }
         panel.openSettings = { [weak self] in self?.showSettings() }
-        panel.openCited = { [weak self] in self?.showHome(section: .cited) }
+        panel.openCited = { [weak self] in self?.showHome(list: .citedSinceOpening) }
         panel.addReference = { [weak self] in self?.addReference() }
         panel.openHome = { [weak self] references in self?.showHome(references: references) }
         panel.openHomeDraft = { [weak self] references in self?.showHome(references: references, shareDraft: true) }
@@ -829,8 +829,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         return home
     }
 
-    private func showHome(document: URL? = nil, references: [HomeReference] = [], section: HomeSection? = nil,
-                          shareDraft: Bool = false) {
+    private func showHome(document: URL? = nil, references: [ItemRef] = [], section: HomeSection? = nil,
+                          list: HomeLibraryListId? = nil, shareDraft: Bool = false) {
         guard !updates.restarting else { return }
         let draft = store.citation.filter(\.added).map { $0.row.id }
         activateAppWindow()
@@ -839,7 +839,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
         guard let window = homeWindow else { return }
         window.store.setDraft(draft)
-        if section == .cited { window.store.showCited(sinceOpening: true) }
+        if let list { window.store.show(list) }
         else if let section { window.store.select(section) }
         if shareDraft || !references.isEmpty { window.store.share(references, asDraft: shareDraft) }
         if let document { window.store.open(document) }
@@ -927,7 +927,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 showPreview(recent.request, title: recent.title)
             }
         case .verifyCitations: checkClipboardCitations()
-        case .reviewAiAdditions: showHome(section: .addedByAi)
+        case .reviewAiAdditions: showHome(list: .addedByAi)
         case .shortcuts:
             activateAppWindow()
             settings.show(.general)

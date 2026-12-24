@@ -699,6 +699,9 @@ pub struct PickerWordReference {
     /// Shows only the year, as the Year form does.
     #[serde(default)]
     pub suppress_author: bool,
+    /// Zotero never gives this identity to another work. A file's citation key can move.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_zotero: bool,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -900,6 +903,8 @@ pub enum WordRefusal {
     Unreadable,
     /// The libraries cannot give the reference.
     Reference,
+    /// The document cites another work that had the reference's citation key.
+    AnotherWork,
     /// The style cannot print this citation.
     Citation,
     /// The style prints the citation without its page or section.
@@ -1511,6 +1516,11 @@ pub enum PickerIntent {
     /// Run an explicitly selected online action on the current query or reference.
     Online {
         command: PickerActionId,
+    },
+    /// Save the citation keys the shown message offers. The command carries this
+    /// edit already bound: a press on an older offer saves nothing.
+    SaveCitationKeys {
+        offer: super::Fingerprint,
     },
     /// Read a dropped PDF locally, then look up its identifier with consent.
     LookupPdf {

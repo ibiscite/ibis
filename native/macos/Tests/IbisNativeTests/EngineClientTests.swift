@@ -381,7 +381,7 @@ final class EngineClientTests: XCTestCase {
         let empty = try await settings.openWhenRead(opening)
         XCTAssertEqual(empty.libraries.map(\.kind), [], "Nothing is chosen for the person.")
         let saved = try await settings.chooseLibrary(fixture.library)
-        XCTAssertEqual(saved.libraries.first?.name, fixture.library.lastPathComponent)
+        XCTAssertEqual(saved.libraries.first?.name, fixture.library.deletingPathExtension().lastPathComponent)
         XCTAssertEqual(saved.libraries.first?.missing, false)
 
         let picker = fixture.client()
@@ -422,7 +422,7 @@ final class EngineClientTests: XCTestCase {
         XCTAssertEqual(lost.state.screen.empty?.kind, .missing)
         XCTAssertEqual(lost.state.screen.empty?.primary?.id, .locateLibrary)
         let recovered = try await settings.chooseLibrary(missing)
-        XCTAssertEqual(recovered.libraries.first?.name, missing.lastPathComponent)
+        XCTAssertEqual(recovered.libraries.first?.name, missing.deletingPathExtension().lastPathComponent)
         let reopened = try await fixture.client().openWhenRead(opening)
         XCTAssertEqual(reopened.libraries.first?.condition, .ready)
     }

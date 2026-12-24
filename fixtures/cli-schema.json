@@ -31822,6 +31822,10 @@
                 "description": "Stable Zotero field URI, shared by all citations of this record.",
                 "type": "string"
               },
+              "in_zotero": {
+                "description": "Zotero never gives this identity to another work. A file's citation key can move.",
+                "type": "boolean"
+              },
               "item_data": {
                 "description": "Share-safe CSL-JSON captured from the preview’s immutable snapshot.",
                 "type": "string"
@@ -32303,6 +32307,23 @@
                   },
                   "reason": {
                     "const": "reference",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason",
+                  "detail"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "This field cites another work than the reference to cite now, which has\ngot its citation key since. Writing one would change the other.",
+                "properties": {
+                  "detail": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "const": "another-work",
                     "type": "string"
                   }
                 },
@@ -37265,6 +37286,23 @@
                   },
                   "reason": {
                     "const": "reference",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason",
+                  "detail"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "This field cites another work than the reference to cite now, which has\ngot its citation key since. Writing one would change the other.",
+                "properties": {
+                  "detail": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "const": "another-work",
                     "type": "string"
                   }
                 },

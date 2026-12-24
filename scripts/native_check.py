@@ -13,8 +13,8 @@ import tempfile
 from time import monotonic, sleep
 
 ROOT = Path(__file__).resolve().parents[1]
-LIBRARY = ("library-switch", "library-add", "library-import", "reader-text", "library-undo-import", "library-found",
-           "library-many", "library-large", "matches", "library-left", "library-undo", "picker-typed", "picker-drop")
+LIBRARY = ("library-switch", "library-add", "library-import", "reader-text", "library-undo-import", "library-attach",
+           "library-found", "library-many", "library-large", "matches", "library-left", "library-undo", "picker-typed", "picker-drop")
 STEPS = ("welcome", "shortcut", "search", "cite", "undo", "home", *LIBRARY, "settings", "quit")
 # The rows of the testers' table that steps are about. A step proves only part of its row, unless the row is in WHOLE.
 ROWS = {"welcome": "G1", "shortcut": "B1", "search": "B1", "cite": "B1", "undo": "B8", "library-switch": "G1", "library-add": "E1",
@@ -53,12 +53,14 @@ def profile_environment(root, *, shots=False):
     env = {k: v for k, v in os.environ.items() if not k.startswith("IBIS_")}
     env.update(IBIS_TEST_ROOT=str(root), IBIS_TEST_PROFILE="shots" if shots else "1")
     for directory, names in (
-        ("home", "HOME USERPROFILE"), ("config", "IBIS_CONFIG_DIR APPDATA XDG_CONFIG_HOME"),
-        ("data", "XDG_DATA_HOME"), ("cache", "XDG_CACHE_HOME LOCALAPPDATA"),
+        ("home", "HOME USERPROFILE"), ("config", "IBIS_CONFIG_DIR"),
+        # Inside the home, as on a real computer: elsewhere they count as a person's own, which a test build refuses.
+        ("home/.config", "XDG_CONFIG_HOME"), ("home/.local/share", "XDG_DATA_HOME"), ("home/.cache", "XDG_CACHE_HOME"),
+        ("home/AppData/Roaming", "APPDATA"), ("home/AppData/Local", "LOCALAPPDATA"),
         ("run", "XDG_RUNTIME_DIR"), ("tmp", "TMPDIR TMP TEMP"),
     ):
         path = root / directory
-        path.mkdir(mode=0o700)
+        path.mkdir(mode=0o700, parents=True)
         env.update(dict.fromkeys(names.split(), str(path)))
     if os.name == "nt":
         env.update(HOMEDRIVE=root.drive, HOMEPATH=env["HOME"][len(root.drive):])
@@ -243,6 +245,20 @@ def library(app, step):
         kept = shelf.read_text(encoding="utf-8")
         assert title in kept and tide not in kept and len(kept) < len(imported), "Undo did not take back the import"
         look(app.picture)
+    with step("library-attach", alone=True) as look:
+        # The PDF stays where it is, and the reference in the .bib file names it.
+        attach = say("home-attach-pdf")
+        app.choose(title)
+        app.press(attach)
+        app.pick(app.folder / "tide.pdf", attach)
+        app.said(say("home-pdf-attached", file="tide.pdf"))
+        app.search("has:pdf")
+        app.row(title)
+        look(app.picture)
+        app.undo(say("home-local-undo", action=attach.rstrip("…")))
+        app.gone(title)
+        app.search("")
+        app.row(title)
     with step("library-found") as look:
         file = app.folder / "Invented matches.bib"
         file.write_text("@book{atlas, title = {Quartzite atlas}, author = {Taylor, Avery}, year = {2026}, keywords = {mineral}}\n"
