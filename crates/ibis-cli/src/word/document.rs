@@ -52,6 +52,16 @@ impl Snapshot {
         }
     }
 
+    fn fields(&self) -> impl Iterator<Item = Field> + '_ {
+        self.fields.iter().map(|field| Field {
+            id: field.id.clone(),
+            code: field.code.clone(),
+            text: field.text.clone(),
+            note: field.note,
+            set: None,
+        })
+    }
+
     fn check(&self, now: &Self) -> Result<(), Problem> {
         if now.name != self.name {
             return Err(Problem::Switched);
@@ -207,6 +217,9 @@ impl Problem {
             Self::Refused(reason) if reason == "zotero-confirmation" => {
                 ibis_engine::catalogue::text("word-pane-refusal-zotero-confirmation", None, &[]).unwrap_or_else(|| reason.clone())
             }
+            Self::Refused(reason) if reason == "citations-lost" => {
+                ibis_engine::catalogue::text("word-pane-citations-lost", None, &[]).unwrap_or_else(|| reason.clone())
+            }
             Self::Refused(reason) if reason == "no-citations" => "This document has no citations yet.".to_owned(),
             Self::Refused(reason) if reason == "no-style" => {
                 "This document has no Ibis citations yet, so there is nothing to update.".to_owned()
@@ -334,7 +347,8 @@ fn run_steps(
     fields: &mut dyn FnMut(&FieldsRequest) -> Result<FieldsResult, Problem>,
 ) -> Result<Outcome, Problem> {
     let snapshot = document.read()?;
-    if command.refreshes() && !restyle && snapshot.fields.is_empty() {
+    let empty = command.refreshes() && !restyle && snapshot.fields.is_empty();
+    if empty && snapshot.prefs.is_none() {
         return Err(Problem::Refused("no-citations".into()));
     }
     let current_library = matches!(command, Command::RefreshFromLibrary);
@@ -350,17 +364,13 @@ fn run_steps(
             prefs: snapshot.prefs.clone(),
             style: style.map(str::to_owned),
             fields: snapshot
-                .fields
-                .iter()
-                .map(|field| Field {
-                    id: field.id.clone(),
-                    code: field.code.clone(),
-                    text: field.text.clone(),
-                    note: field.note,
-                    set: set
+                .fields()
+                .map(|mut field| {
+                    field.set = set
                         .as_ref()
                         .filter(|(id, _)| *id == field.id)
-                        .map(|(_, set)| set.clone()),
+                        .map(|(_, set)| set.clone());
+                    field
                 })
                 .collect(),
         };
@@ -374,6 +384,12 @@ fn run_steps(
             )),
         }
     };
+    if empty {
+        let lost = ask(&snapshot, None, false).is_ok_and(|answer| answer.lost);
+        return Err(Problem::Refused(
+            if lost { "citations-lost" } else { "no-citations" }.into(),
+        ));
+    }
     let (code, set) = match command {
         Command::Revise(original, set) => {
             if !snapshot.fields.contains(&original) {
@@ -476,6 +492,26 @@ fn run_steps(
         return Err(Problem::ChangeUnconfirmed);
     }
     written
+}
+
+/// Stores the document's citations the way `app` does, for a file on its way
+/// between Writer and Word. Nothing a person reads changes.
+pub(crate) fn carry(document: &mut dyn Document, app: FieldsApp) -> Result<Outcome, Problem> {
+    let snapshot = document.read()?;
+    let fields: Vec<_> = snapshot.fields().collect();
+    let (prefs, edits) = Field::carry(app, snapshot.prefs.as_deref(), &fields);
+    let prefs = prefs.filter(|prefs| Some(prefs) != snapshot.prefs.as_ref());
+    let edits: Vec<_> = edits.iter().map(|edit| Edit::new(edit, &edit.text)).collect();
+    if !edits.is_empty() || prefs.is_some() {
+        document.write(prefs.as_deref().map(pref_pieces).as_deref(), &edits)?;
+    }
+    Ok(Outcome::Written {
+        written: edits.len(),
+        kept: 0,
+        changed: 0,
+        unresolved: 0,
+        outdated: false,
+    })
 }
 
 /// Writes the answer into the document read as `snapshot`, and only if it
