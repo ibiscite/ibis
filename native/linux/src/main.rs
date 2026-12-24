@@ -3287,7 +3287,9 @@ impl Picker {
             self,
             move |_| picker.enqueue(Input::UndoReset(token))
         ));
-        settings.map_or(&self.toasts, |view| view.toasts()).add_toast(toast);
+        let toasts = settings.map_or(&self.toasts, |view| view.toasts());
+        toasts.dismiss_all();
+        toasts.add_toast(toast);
     }
 
     fn settings_saved(self: &Rc<Self>, state: &SettingsResult) {

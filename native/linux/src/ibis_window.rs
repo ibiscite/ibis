@@ -826,6 +826,8 @@ impl Home {
                 }
             });
         }
+        // A newer result replaces an older one instead of waiting behind it.
+        self.toast.dismiss_all();
         self.toast.add_toast(toast);
     }
 
