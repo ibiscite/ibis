@@ -285,20 +285,14 @@ fn a_press_delivers_only_what_the_screen_it_names_showed() {
         assert_eq!(answered, intent, "{variant}");
     }
     // Commands answers a delivery with the delivery itself, not with another command to run.
+    // Return copies here, so Commands has one row for both.
     act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
-    let commands = act(&mut picker, &engine, json!({"intent":"open-palette"}));
-    let copy = commands
-        .screen
-        .actions
-        .iter()
-        .find(|action| action.id == PickerActionId::Copy)
-        .unwrap();
-    assert_eq!(copy.deliver, Some(DeliveryVariant::Copy));
-    let row = session::palette::command_id(PickerActionId::Copy);
+    act(&mut picker, &engine, json!({"intent":"open-palette"}));
+    let row = session::palette::command_id(PickerActionId::Deliver);
     let run = act(
         &mut picker,
         &engine,
-        json!({"intent":"enter","press":10,"clicked":row,"run_action":true}),
+        json!({"intent":"enter","press":10,"copy":true,"clicked":row,"run_action":true}),
     );
     assert_eq!(run.deliver.unwrap().intent, DeliveryIntent::Copy {});
     assert!(run.effect.is_none() && run.palette.is_none());
