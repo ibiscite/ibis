@@ -1916,11 +1916,24 @@ fn read_papers(dir: &Path, work: &mut Work) {
 
 #[cfg(unix)]
 fn paper(dir: &Path, name: &str, title: &str, doi: &str) -> String {
+    let doi = Some(doi.to_owned());
+    paper_that_says(
+        dir,
+        name,
+        title,
+        ibis_sources::pdf::Stated {
+            doi,
+            ..Default::default()
+        },
+    )
+}
+
+#[cfg(unix)]
+fn paper_that_says(dir: &Path, name: &str, title: &str, said: ibis_sources::pdf::Stated) -> String {
     use ibis_sources::pdf::{Answer, Said, Stated};
     let info = Stated {
         title: Some(title.into()),
-        doi: Some(doi.into()),
-        ..Default::default()
+        ..said
     };
     let said = Said {
         pages: 1,
@@ -2070,6 +2083,49 @@ fn a_lookup_sends_nothing_unticked_changed_or_alike() {
     );
     assert_eq!(asked(), "");
     assert!(titles(&again).contains(&"Another invented third"));
+}
+
+#[test]
+fn a_tick_stays_with_the_file_it_was_given_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut work = window(dir.path());
+    let (http, requests) = catalogue();
+    work.engine.online_test_http = Some(Arc::new(http));
+    let services = r#"{"online_actions":true,"online_services":["crossref","openalex","websites","arxiv"]}"#;
+    std::fs::write(&work.settings, services).unwrap();
+    read_papers(dir.path(), &mut work);
+    // Under one title, another DOI makes another work and another journal a repeat.
+    for second in ["10.5555/second", ""] {
+        let said = |name: &str, doi: &str| ibis_sources::pdf::Stated {
+            doi: (!doi.is_empty()).then(|| doi.into()),
+            container: Some(format!("The {name} journal")),
+            ..Default::default()
+        };
+        let paper = |name, doi| paper_that_says(dir.path(), name, "An invented pair", said(name, doi));
+        let paths = vec![paper("first", "10.5555/first"), paper("second", second)];
+        let given = ReadIntake {
+            target: None,
+            paths: paths.clone(),
+            text: String::new(),
+        };
+        let shown = review(&work, given);
+        assert_eq!(shown.rows.len(), 2, "{}", json!(shown.rows));
+        let look_up = |review: &IntakeReview, picks| {
+            let revision = review.revision;
+            self::review(&work, LookUpIntake { revision, picks })
+        };
+        let holds = |row: &IntakeRow| json!(row.details).to_string().contains("second.pdf");
+        let ticked = pick(shown.rows.iter().position(holds).unwrap(), None);
+        std::fs::remove_file(&paths[1]).unwrap();
+        let left = look_up(&shown, vec![ticked]);
+        let ticked = left.rows.iter().enumerate();
+        let ticked = ticked.filter(|(_, row)| row.state == IntakeState::Selected);
+        let ticked: Vec<_> = ticked.map(|(index, _)| pick(index, None)).collect();
+        assert_eq!(json!(ticked), json!([]), "{}", json!(left.rows));
+        look_up(&left, ticked);
+        let sent = requests.try_iter().collect::<Vec<_>>().join("\n");
+        assert_eq!(sent, "", "{}", json!(left.rows));
+    }
 }
 
 #[test]
