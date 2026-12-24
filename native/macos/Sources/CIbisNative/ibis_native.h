@@ -60,7 +60,10 @@ IbisUtf8 ibis_native_capture(intptr_t window_number, int32_t expected_pid, uint3
 // copied into out as UTF-8. Returns its length, or 0 when none or too long.
 size_t ibis_native_take_text(uint8_t browser, uint8_t *out, size_t capacity);
 void ibis_native_cancel(void);
-uint32_t ibis_native_begin(void);
+// Main thread: the person pressed Return. What they copy after it is never replaced.
+void ibis_native_pressed(void);
+// With after_press, the request counts the clipboard from ibis_native_pressed.
+uint32_t ibis_native_begin(bool after_press);
 // Main thread, once at launch: a paste never saves what Ibis's text fields copied.
 void ibis_native_watch_own_copies(void);
 // Main thread: Ibis's own plain-text copy, which no paste gives back. The one

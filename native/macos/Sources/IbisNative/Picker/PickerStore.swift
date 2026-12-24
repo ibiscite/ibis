@@ -1618,6 +1618,7 @@ final class PickerStore: ObservableObject {
     /// once the library is read.
     func deliver(_ variant: DeliveryVariant = .primary, copy: Bool = false, clicked: ItemRef? = nil, runAction: Bool = false) {
         guard opening != nil, !isDelivering, !isSearchingScreen, !composingText else { return }
+        ibis_native_pressed()
         if choosingForHome, clicked == nil, screen?.enterAction == .deliver {
             openHomeWithCitation()
         } else if isOpening || practicing {
@@ -1758,7 +1759,7 @@ final class PickerStore: ObservableObject {
     }
 
     private static func beginNativeCitationWrite() -> ((PickerDeliverResult) -> UInt32)? {
-        let token = ibis_native_begin()
+        let token = ibis_native_begin(true)
         guard token != 0 else { return nil }
         return { grant in
             withUtf8(grant.text) { text in

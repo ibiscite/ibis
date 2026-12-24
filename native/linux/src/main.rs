@@ -53,6 +53,7 @@ use ibis_core::contract::{Direction, ItemRef};
 use ibis_core::destination::{CopyReason, PASTE_DEADLINE_MS};
 use ibis_engine::settings::declaration::{self, Declaration, Platform};
 use ibis_engine::{catalogue, keys::Binding};
+use ibis_native::paste::untouched_since_press;
 use ibis_native::shortcut_portal::{Event, Failure};
 use layout_tokens::design;
 use receipt::Receipt;
@@ -1640,6 +1641,9 @@ struct Picker {
     accept_row_input: Cell<bool>,
     /// When the last press was made, to time its delivery.
     pressed: Cell<Option<Instant>>,
+    /// How often the clipboard has changed, and how often it had at the last press.
+    clipboard_changes: Rc<Cell<u64>>,
+    clipboard_at_press: Cell<u64>,
     input_revision: Cell<u64>,
     closed: Cell<bool>,
     /// A lost connection was started again and has not opened yet.
@@ -2187,6 +2191,8 @@ impl Picker {
             reviewing_addition: Cell::new(false),
             accept_row_input: Cell::new(false),
             pressed: Cell::default(),
+            clipboard_changes: Rc::default(),
+            clipboard_at_press: Cell::default(),
             input_revision: Cell::default(),
             closed: Cell::new(false),
             row_actions: RefCell::default(),
@@ -2593,6 +2599,10 @@ impl Picker {
             self,
             move |_| picker.update_search_tools()
         ));
+        let changes = Rc::clone(&self.clipboard_changes);
+        self.search
+            .clipboard()
+            .connect_changed(move |_| changes.set(changes.get().wrapping_add(1)));
         for (index, button) in self.empty_others.iter().enumerate() {
             button.connect_clicked(glib::clone!(
                 #[weak(rename_to = picker)]
@@ -3792,6 +3802,7 @@ impl Picker {
         }
         let press = self.input_revision.get();
         self.pressed.set(timing_start());
+        self.clipboard_at_press.set(self.clipboard_changes.get());
         self.enqueue(Input::Press(
             press,
             PickerIntent::Enter {
@@ -4283,12 +4294,16 @@ impl Picker {
                     picker.editor_delivering.set(to_editor);
                     let pasting = grant.plan.action == DeliveryAction::Paste;
                     let text = grant.text;
-                    // The engine holds its checked delivery only through the ack deadline.
+                    // The engine decided whether this is still a paste. What the person copied since
+                    // Return is never replaced.
                     let current = picker.presentation.get() == presentation
                         && picker.search_revision.get() == submitted_revision
                         && picker.input_revision.get() == input_revision
                         && !picker.composing.get()
-                        && started.elapsed() < Duration::from_millis(PASTE_DEADLINE_MS);
+                        && untouched_since_press(
+                            Some(picker.clipboard_at_press.get()),
+                            Some(picker.clipboard_changes.get()),
+                        );
                     let written =
                         (current && grant.editor.as_ref().is_none_or(|editor| editor.copy) && !text.contains('\0'))
                             .then(|| citation_content(&text, grant.html.as_deref(), grant.rtf.as_deref()))

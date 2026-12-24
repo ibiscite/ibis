@@ -958,7 +958,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             case .allowFileAccess: PickerStore.openPrivacy("Privacy_FilesAndFolders")
             }
         case let .copyRecent(copy):
-            let token = ibis_native_begin()
+            let token = ibis_native_begin(false)
             Task {
                 do {
                     let content = try await systemActions.citation(.recent(copy: copy))

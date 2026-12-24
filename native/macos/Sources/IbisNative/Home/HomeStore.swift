@@ -652,7 +652,7 @@ final class HomeStore: ObservableObject {
 
     func copy(_ items: [ItemRef], app: String?) {
         guard !busy else { return }
-        copyToken = ibis_native_begin()
+        copyToken = ibis_native_begin(false)
         run(.copyCitation(app: app, items: items))
     }
 
@@ -661,7 +661,7 @@ final class HomeStore: ObservableObject {
         if !copy { bibliographies[section] = nil }
         guard !items.isEmpty else { return }
         copyBibliographyOnReply = copy
-        if copy { copyToken = ibis_native_begin() }
+        if copy { copyToken = ibis_native_begin(false) }
         run(.reviewBibliography(items: items, style: style))
     }
 
@@ -670,7 +670,7 @@ final class HomeStore: ObservableObject {
             renderBibliography(shownItems, style: style?.id, copy: true)
             return
         }
-        let token = ibis_native_begin()
+        let token = ibis_native_begin(false)
         let copied = write(bibliography.text, html: bibliography.html, rtf: bibliography.rtf, token: token)
         if copied {
             NoticeHUD.shared.show(PickerWords.text(.bibliographyCopied), kind: .copy)

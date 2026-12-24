@@ -274,7 +274,10 @@ impl Endpoint {
             + if delivering {
                 START_TIMEOUT
             } else {
-                START_TIMEOUT - Deadline::HeldWrite.duration() - Deadline::Delivery.duration()
+                START_TIMEOUT
+                    - Deadline::HeldWrite.duration()
+                    - Deadline::Ack.duration()
+                    - Deadline::Delivery.duration()
             };
         let mut pause = Duration::from_millis(10);
         let mut launch: Option<native::Process> = None;

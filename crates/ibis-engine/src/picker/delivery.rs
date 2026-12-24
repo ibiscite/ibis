@@ -11,12 +11,12 @@ use ibis_core::contract::picker::{
 use ibis_core::contract::write::{WriteLookup, WriteResolution, WriteTarget};
 use ibis_core::contract::{ClipboardContent, ErrorCode, ItemRef, Language};
 use ibis_core::destination::{
-    AppId, AppPaste, CitationHost, CopyReason, Decision, PastePermission, System, Target, citation_host, decide,
-    finds_in_app, lookup, paste_hazard,
+    AppId, AppPaste, CitationHost, CopyReason, Decision, PASTE_DEADLINE_MS, PastePermission, System, Target,
+    citation_host, decide, finds_in_app, lookup, paste_hazard,
 };
 use std::io;
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 type Destination<'a> = Option<(&'a AppId, Option<&'a str>)>;
 
@@ -561,6 +561,14 @@ fn word_inserted(language: Language, word: Option<WordInsertion>) -> String {
     crate::catalogue::count_in(language, id, count).unwrap_or_default()
 }
 
+/// Whether a citation may still go into an app by itself: with the paste keys, or
+/// sent straight there. Nothing checks where the person is once it is under way.
+/// `until` is when the whole delivery ends.
+fn in_time_to_paste(until: Instant, now: Instant) -> bool {
+    let copies_only = crate::Deadline::Delivery.duration() - Duration::from_millis(PASTE_DEADLINE_MS);
+    now + copies_only < until
+}
+
 /// Resolve the endpoint before claiming a write. The host panel owns its
 /// document, while a desktop endpoint needs all the normal paste proofs.
 #[derive(Debug, PartialEq, Eq)]
@@ -571,6 +579,17 @@ enum Write<'a> {
     Word,
     Writer,
     Lyx(&'a str),
+}
+
+impl Write<'_> {
+    /// Late, nothing is sent straight into an app: the person may have moved on.
+    /// Word's own insertion stays, because it checks that its document is still in front.
+    fn if_late(self) -> Self {
+        match self {
+            Self::Writer | Self::Lyx(_) => Self::Clipboard,
+            route => route,
+        }
+    }
 }
 
 impl<'a> Context<'a> {
@@ -799,6 +818,8 @@ pub(super) fn deliver(
             }
         }
         check_time()?;
+        let late = !in_time_to_paste(context.until, Instant::now());
+        let route = if late { route.if_late() } else { route };
         // Both bridges return None only while a guarded paste is still
         // possible. Even an unconfirmed claim consumes the insertion.
         let destination_send = match route {
@@ -816,6 +837,16 @@ pub(super) fn deliver(
                 context.target_label.map(str::to_owned),
                 None,
                 true,
+                false,
+            );
+        }
+        if late && plan.action == DeliveryAction::Paste && word.is_none() {
+            plan = self::plan(
+                context.language,
+                context.system,
+                context.target_label.map(str::to_owned),
+                Some(CopyReason::PasteExpired),
+                false,
                 false,
             );
         }
@@ -924,6 +955,21 @@ mod tests {
         intent: DeliveryIntent,
         refusal: Option<CopyReason>,
     ) -> PickerDeliverResult {
+        grant_after(Duration::ZERO, system, id, format, fields, give_back, intent, refusal)
+    }
+
+    /// What the engine grants when `waited` has already passed since Return.
+    #[allow(clippy::too_many_arguments)]
+    fn grant_after(
+        waited: Duration,
+        system: System,
+        id: &str,
+        format: &str,
+        fields: Option<bool>,
+        give_back: Option<bool>,
+        intent: DeliveryIntent,
+        refusal: Option<CopyReason>,
+    ) -> PickerDeliverResult {
         let (dir, engine) = tests::two_books();
         let settings_path = dir.path().join("settings.json");
         std::fs::write(
@@ -954,6 +1000,7 @@ mod tests {
             &settings_path,
             request,
             Context {
+                until: Instant::now() + crate::Deadline::Delivery.duration() - waited,
                 system,
                 destination: Some((&app, None)),
                 ..Context::default()
@@ -1160,6 +1207,53 @@ mod tests {
             assert_eq!(grant.plan.action == DeliveryAction::Paste, paste, "{setting:?}");
             assert_eq!(grant.give_back, expected, "{setting:?}, paste {paste}");
         }
+    }
+
+    #[test]
+    fn a_late_paste_becomes_a_copy_that_says_why() {
+        let late = Duration::from_millis(PASTE_DEADLINE_MS + 1_000);
+        let ret = return_to(DeliveryAction::Paste);
+        for (system, id) in [
+            (System::Macos, "com.apple.TextEdit"),
+            (System::Windows, "notepad.exe"),
+            (System::Linux, "org.example.InventedEditor"),
+        ] {
+            let soon = desktop_grant(system, id, "apa", None, Some(true), ret, None);
+            assert_eq!(
+                (soon.plan.action, soon.plan.reason),
+                (DeliveryAction::Paste, None),
+                "{id}"
+            );
+            let grant = grant_after(late, system, id, "apa", None, Some(true), ret, None);
+            assert_eq!(grant.text, "(Vale, 2024)", "{id}");
+            assert_eq!(
+                (grant.plan.action, grant.plan.reason),
+                (DeliveryAction::Copy, Some(CopyReason::PasteExpired)),
+                "{id}"
+            );
+            // The citation stays on the clipboard, so the earlier copy is not put back over it.
+            assert!(!grant.give_back, "{id}");
+        }
+        // Word proves by itself that its document is in front, and a copy that was asked for has no reason.
+        let word = grant_after(late, System::Windows, "WINWORD.EXE", "apa", None, None, ret, None);
+        assert!(word.word.is_some() && word.plan.action == DeliveryAction::Paste);
+        let copy = grant_after(
+            late,
+            System::Macos,
+            "com.apple.TextEdit",
+            "apa",
+            None,
+            None,
+            DeliveryIntent::Copy {},
+            None,
+        );
+        assert_eq!((copy.plan.action, copy.plan.reason), (DeliveryAction::Copy, None));
+        // Nothing goes straight into Writer or LyX any more.
+        assert_eq!(Write::Writer.if_late(), Write::Clipboard);
+        assert_eq!(Write::Lyx("lyx.exe").if_late(), Write::Clipboard);
+        assert_eq!(Write::Word.if_late(), Write::Word);
+        assert_eq!(Write::Pane { fields: true }.if_late(), Write::Pane { fields: true });
+        assert_eq!(Write::Editor.if_late(), Write::Editor);
     }
 
     #[test]

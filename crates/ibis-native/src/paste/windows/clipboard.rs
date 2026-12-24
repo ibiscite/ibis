@@ -44,13 +44,23 @@ fn flavors<'a>(content: ClipboardContent<'a>, transient: bool) -> Vec<Flavor<'a>
 /// caller holds the owner's lock, so no other Ibis copy can take the same
 /// HWND's ownership between closing the write and proving its sequence.
 /// Without a sequence for a paste ticket, an unchanged transient write
-/// is republished as an ordinary copy under the same lock.
+/// is republished as an ordinary copy under the same lock. `pressed` is the
+/// sequence at Return: a clipboard changed since is left alone.
 #[cfg(target_os = "windows")]
-pub fn write(owner: usize, content: ClipboardContent<'_>, transient: bool) -> Result<Option<u32>, String> {
+pub fn write(
+    owner: usize,
+    content: ClipboardContent<'_>,
+    transient: bool,
+    pressed: Option<u32>,
+) -> Result<Option<u32>, String> {
     let owner = owner as clipboard_win::types::HWND;
     use clipboard_win::Clipboard;
     // About 100 ms in all: 20 retries, 5 ms apart.
     let open = Clipboard::new_attempts_for(owner, 20).map_err(|_| FAILED.to_string())?;
+    // No other app can write while it is open.
+    if !super::untouched_since_press(pressed, sequence()) {
+        return Err(FAILED.to_string());
+    }
     let formats = publish(content, transient)?;
     // CloseClipboard can advance the sequence again when Windows adds
     // synthesized text formats.

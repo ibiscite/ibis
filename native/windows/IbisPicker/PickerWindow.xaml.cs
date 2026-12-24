@@ -715,6 +715,7 @@ public sealed partial class PickerWindow : Window
         QueryChanged(Search, null);
         long input = inputRevision, source = libraryRevision;
         pressStarted = PickerEngine.TimingStart();
+        NativePaste.Pressed();
         var intent = new PickerIntentEnter(RunAction: runAction, Clicked: clicked, Copy: copy, Press: (ulong)input,
             Shown: shownState?.Revision, Variant: variant);
         Enqueue(async engine =>
