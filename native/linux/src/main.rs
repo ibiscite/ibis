@@ -4162,6 +4162,7 @@ impl Picker {
                 | Turn::ClearHistory
                 | Turn::UndoReset(_)
         );
+        let undoing = matches!(turn, Turn::UndoReset(_));
         let presentation = self.presentation.get();
         if !choosing_library
             && !reading_settings
@@ -4397,6 +4398,10 @@ impl Picker {
                     picker.settings_saved(&saved);
                     if clearing_history {
                         let _ = picker.search.activate_action("app.cited-changed", None);
+                    }
+                    if undoing && picker.search.is_mapped() {
+                        // It can have brought back another library, which the open picker must show.
+                        picker.pending.borrow_mut().push_front(Input::Reload);
                     }
                     picker.stream.set(Some(stream));
                     picker.next();
