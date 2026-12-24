@@ -553,7 +553,18 @@ def journey(app, env, step):
             page(4)
             if sequence() != before:
                 raise AssertionError("Practice changed the clipboard")
-            # With no references yet, Welcome ends in the library window.
+            # Nothing is chosen yet, so the last page leads back to the first, where a new file is one of the ways.
+            wait(process, lambda: read(welcome, action="HomeReviewControl", reviewQuery={
+                "name": say("home-start-references"), "focus": True}).get("focused"), "Start a References File in Welcome")
+            press(welcome, check.ENTER)
+            file_name(library)
+            wait(process, library.is_file, "new references file")
+            wait(process, lambda: read(welcome, action="HomeReviewControl", reviewQuery={"name": library.stem}).get("name"),
+                 "the new file as the library")
+            page(1)
+            page(2, practiced=True)
+            page(3)
+            page(4)
             press(window("Ibis"), *shortcut)
             picker = search()
             press(picker, check.CTRL, 0x4B)
@@ -566,11 +577,6 @@ def journey(app, env, step):
             wait(process, lambda: read(home, action="HomeReviewControl", reviewQuery={"id": "CloseButton"}).get("name"),
                  "the Add Reference form")
             press(home, check.ESCAPE)
-            library_controls(driver, process, read)[3](home, "LibraryAdd", say("home-start-references"))
-            file_name(library)
-            wait(process, library.is_file, "new references file")
-            wait(process, lambda: read(home, action="HomeReviewControl", reviewQuery={"name": library.stem}).get("name"),
-                 "the new file as the library")
             if driver.owner(picker) != process.pid or picker in driver.windows():
                 raise check.Refused("Expected the owned, hidden picker")
             driver.message(picker, 0x0010)  # WM_CLOSE

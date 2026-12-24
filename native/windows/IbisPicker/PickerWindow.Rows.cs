@@ -193,6 +193,7 @@ public sealed partial class PickerWindow
             OpenReferencePreview = (item, library) => OpenPreviewWindow(WinPreviewTarget.Reference(item), libraryFile: library),
             LookUpPdf = path => LookUp(new PickerIntentLookupPdf(path)),
         };
+        window.StartReferences = () => StartLibraryFile(window);
         if (citedSinceOpening)
             window.ShowCitedSinceOpening();
         ibisWindow = window;

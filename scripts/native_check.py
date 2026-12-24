@@ -53,12 +53,14 @@ def profile_environment(root, *, shots=False):
     env = {k: v for k, v in os.environ.items() if not k.startswith("IBIS_")}
     env.update(IBIS_TEST_ROOT=str(root), IBIS_TEST_PROFILE="shots" if shots else "1")
     for directory, names in (
-        ("home", "HOME USERPROFILE"), ("config", "IBIS_CONFIG_DIR APPDATA XDG_CONFIG_HOME"),
-        ("data", "XDG_DATA_HOME"), ("cache", "XDG_CACHE_HOME LOCALAPPDATA"),
+        ("home", "HOME USERPROFILE"), ("config", "IBIS_CONFIG_DIR"),
+        # Inside the home, as on a real computer: elsewhere they count as a person's own, which a test build refuses.
+        ("home/.config", "XDG_CONFIG_HOME"), ("home/.local/share", "XDG_DATA_HOME"), ("home/.cache", "XDG_CACHE_HOME"),
+        ("home/AppData/Roaming", "APPDATA"), ("home/AppData/Local", "LOCALAPPDATA"),
         ("run", "XDG_RUNTIME_DIR"), ("tmp", "TMPDIR TMP TEMP"),
     ):
         path = root / directory
-        path.mkdir(mode=0o700)
+        path.mkdir(mode=0o700, parents=True)
         env.update(dict.fromkeys(names.split(), str(path)))
     if os.name == "nt":
         env.update(HOMEDRIVE=root.drive, HOMEPATH=env["HOME"][len(root.drive):])
@@ -157,7 +159,7 @@ def library(app, step):
     title, tide, cafe = "Invented lamp survey", "Invented tide tables", "Invented café ledger"
     add, titles, family, given = say("verify-add"), say("home-local-title"), say("record-family"), say("record-given")
     shelf = app.folder / "Invented empty shelf.bib"
-    save_here = say("intake-save-to", library=shelf.stem)
+    save_here = say("intake-save-to", library=shelf.name)
 
     def switch_to(file):
         app.picker()
@@ -169,7 +171,8 @@ def library(app, step):
         # A file without references leaves the picker empty. Everything after this is added to it.
         shelf.write_text("", encoding="utf-8")
         undo_switch = say("picker-undo")
-        opens = say("picker-native-open-library"), say("picker-open-named-source", name=shelf.stem)
+        # A file Ibis can add to offers that instead of opening it.
+        opens = say("picker-add-reference"), say("picker-native-open-library"), say("picker-open-named-source", name=shelf.stem)
         switch_to(shelf)
         until(lambda: app.offered(*opens), "Open Library in the empty picker")
         look(app.picture)

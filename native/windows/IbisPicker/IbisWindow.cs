@@ -20,6 +20,7 @@ public sealed partial class IbisWindow : Window
     private Func<PickerEngine, HomeWords, Task>? pendingCommand;
     internal Action<ItemRef, string?>? OpenReferencePreview { get; set; }
     internal Action<string>? LookUpPdf { get; set; }
+    internal Action? StartReferences { get; set; }
     private bool pendingCited;
     private readonly Queue<Func<PickerEngine, Task>> pendingFiles = new();
     private HomeDocument? document;
@@ -830,7 +831,7 @@ public sealed partial class IbisWindow : Window
         }
     }
 
-    private void ShowProblem(string text)
+    internal void ShowProblem(string text)
     {
         if (closing.IsCancellationRequested)
             return;

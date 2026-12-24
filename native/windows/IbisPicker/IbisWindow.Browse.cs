@@ -17,7 +17,7 @@ public sealed record LibraryEntry(HomeLibraryRow Row, HomeLibraryView View)
 
 public sealed partial class IbisWindow
 {
-    private HomeLibraryQuery libraryQuery = new(0, "", false);
+    private HomeLibraryQuery libraryQuery = new(0, "");
     private HomeLibraryView? libraryView;
     private ObservableCollection<LibraryEntry> libraryEntries = [];
     private string? pendingSearch;
@@ -64,7 +64,7 @@ public sealed partial class IbisWindow
             LibraryRows.SelectedItems.Add(entry);
         drawingLibrary = false;
         if (LibraryRows.SelectedItem is { } item) LibraryRows.ScrollIntoView(item);
-        // Typed words stay: the field changes only when something else changed the search, such as a saved one.
+        // Typed words stay: the field changes only when something else changed the search.
         if (pendingSearch is null && fieldSearch != libraryQuery.Query)
             LibrarySearch.Text = fieldSearch = libraryQuery.Query;
         DrawLibraryMenus(view);
@@ -152,7 +152,7 @@ public sealed partial class IbisWindow
         if (busy) return Task.CompletedTask;
         pendingSearch = null;
         fieldSearch = text;
-        return FilterLibraryAsync(libraryQuery with { Query = text, SavedSearch = null });
+        return FilterLibraryAsync(libraryQuery with { Query = text });
     }
 
     private Task FilterLibraryAsync(HomeLibraryQuery query) =>
@@ -233,20 +233,13 @@ public sealed partial class IbisWindow
             if (menu.Items.Count > 1 || selected is not null) filters.Items.Add(menu);
         }
         Filter<string?>(w.Source, view.Sources.Select(s => ((string?)s.Id, s.Name)), q.Source,
-            id => q with { Source = id, SavedSearch = null });
+            id => q with { Source = id });
         Filter<string?>(w.Year, view.Years.Select(y => ((string?)y, y)), q.Year,
-            id => q with { Year = id, SavedSearch = null });
-        Filter<string?>(w.Collections, view.Collections.Select(c => ((string?)c.Id, c.Title)), q.Collection,
-            id => q with { Collection = id, SavedSearch = null });
-        Filter<string?>(w.SavedSearches, view.SavedSearches.Select(c => ((string?)c.Id, c.Title)), q.SavedSearch,
-            id => new(0, "", false, SavedSearch: id));  // Leaving one leaves its words and filters too.
-        Filter<HomeLibraryPdf?>(w.Files, [(HomeLibraryPdf.With, w.WithPdf), (HomeLibraryPdf.Without, w.WithoutPdf)],
-            q.Pdf, id => q with { Pdf = id, SavedSearch = null });
-        var trash = new ToggleMenuFlyoutItem { Text = w.Trash, IsChecked = q.Trash };
-        AutomationProperties.SetAutomationId(trash, "LibraryTrash");
-        trash.Click += async (_, _) => await FilterLibraryAsync(q with { Trash = !q.Trash, SavedSearch = null });
-        filters.Items.Add(trash);
-        filters.Items.Add(MenuItem(w.ClearFilters, () => FilterLibraryAsync(new(0, "", false))));
+            id => q with { Year = id });
+        if (view.KnowsPdfs)
+            Filter<HomeLibraryPdf?>(w.Files, [(HomeLibraryPdf.With, w.WithPdf), (HomeLibraryPdf.Without, w.WithoutPdf)],
+                q.Pdf, id => q with { Pdf = id });
+        filters.Items.Add(MenuItem(w.ClearFilters, () => FilterLibraryAsync(new(0, ""))));
 
         var sort = new MenuFlyout();
         LibrarySort.Label = w.Sort;
@@ -261,7 +254,7 @@ public sealed partial class IbisWindow
             };
             var entry = new ToggleMenuFlyoutItem { Text = label, IsChecked = view.Sort == key };
             entry.Click += async (_, _) => await RunAsync(client =>
-                ReadLibraryBrowseAsync(client, libraryQuery with { Sort = entry.IsChecked ? key : null, SavedSearch = null }));
+                ReadLibraryBrowseAsync(client, libraryQuery with { Sort = entry.IsChecked ? key : null }));
             sort.Items.Add(entry);
         }
         var add = new MenuFlyout();
@@ -269,13 +262,12 @@ public sealed partial class IbisWindow
         LibraryAdd.Flyout = add;
         if (view.CanAdd)
         {
-            add.Items.Add(MenuItem(w.Add, () => EditLibraryAsync(null)));
-            add.Items.Add(MenuItem(model!.Words.StartReferences, StartReferencesAsync));
+            add.Items.Add(MenuItem(w.Add, AddRecordAsync));
             add.Items.Add(MenuItem(model!.Words.PasteToAdd, () => { AddReference(); return Task.CompletedTask; }));
             add.Items.Add(MenuItem(w.ImportFiles, () => ImportLibraryAsync(w, false)));
             add.Items.Add(MenuItem(model!.Words.ChooseFolder, () => ImportLibraryAsync(w, true)));
         }
-        add.Items.Add(MenuItem(w.NewCollection, () => NameLibraryAsync(w, false)));
+        add.Items.Add(MenuItem(model!.Words.StartReferences, () => { StartReferences?.Invoke(); return Task.CompletedTask; }));
     }
 
     private static MenuFlyoutItem MenuItem(string label, Func<Task> action)
@@ -293,19 +285,15 @@ public sealed partial class IbisWindow
         bar.SecondaryCommands.Clear();
         var w = view.Words;
         var rows = SelectedRows;
-        var items = rows.Select(row => new HomeLibraryItem(row.Item, row.Revision)).ToArray();
         var ids = rows.Select(row => row.Item).ToArray();
         var q = libraryQuery;
-        var filters = new[] { view.Matches, q.Year, q.Trash ? w.Trash : null,
-            view.Collections.FirstOrDefault(c => c.Id == q.Collection)?.Title,
-            view.SavedSearches.FirstOrDefault(c => c.Id == q.SavedSearch)?.Title,
+        var filters = new[] { view.Matches, q.Year,
             view.Sources.FirstOrDefault(s => s.Id == q.Source)?.Name,
             q.Pdf is null ? null : q.Pdf == HomeLibraryPdf.With ? w.WithPdf : w.WithoutPdf,
-            items.Length > 1 ? items.Length.ToString() : null };
+            ids.Length > 1 ? ids.Length.ToString() : null };
         LibrarySummary.Text = string.Join(" · ", filters.Where(f => f is not null));
         if (view.Undo is { } undo)
             Command("LibraryUndo", undo.Label, Symbol.Undo, () => ChangeLibraryAsync(new HomeLibraryChangeUndo(undo.Change)), true);
-        Command("LibrarySaveSearch", w.SaveSearch, Symbol.Save, () => NameLibraryAsync(w, true));
         if (view.CanSelectAll)
             Command("LibrarySelectAll", w.SelectAll, Symbol.SelectAll, SelectAllLibraryAsync);
         Command("LibraryInfo", loaded.Words.Library, Symbol.Library, () =>
@@ -314,34 +302,12 @@ public sealed partial class IbisWindow
             LibrarySources.StartBringIntoView();
             return Task.CompletedTask;
         });
-        if (view.Collections.FirstOrDefault(c => c.Id == libraryQuery.Collection) is { Revision: { } rev } group)
-        {
-            Command("LibraryRename", w.RenameCollection, Symbol.Rename, async () =>
-            {
-                var input = new TextBox { Text = group.Title };
-                if (await Confirm(w.RenameCollection, input, w.Save))
-                    await ChangeLibraryAsync(new HomeLibraryChangeRenameCollection(group.Id, input.Text, rev));
-            });
-            Command("LibraryDeleteCollection", w.DeleteCollection, Symbol.Delete,
-                () => ChangeLibraryAsync(new HomeLibraryChangeDeleteCollection(group.Id, rev)));
-        }
-        if (items.Length == 0) return;
+        if (ids.Length == 0) return;
         Command("LibraryDeselect", w.Cancel, Symbol.Cancel, () =>
         {
             LibraryRows.SelectedItems.Clear();
             return Task.CompletedTask;
         });
-        if (libraryQuery.Trash)
-        {
-            Command("LibraryRestore", w.Restore, Symbol.Undo,
-                () => ChangeLibraryAsync(new HomeLibraryChangeRestore(items)), true);
-            Command("LibraryPurge", w.DeletePermanently, Symbol.Delete, async () =>
-            {
-                if (await Confirm(w.DeletePermanently, ReviewText(w.ConfirmDelete), w.DeletePermanently))
-                    await ChangeLibraryAsync(new HomeLibraryChangeDeletePermanently(true, items));
-            });
-            return;
-        }
         Command("LibraryCite", w.Cite, Symbol.Copy,
             () => RunAsync(client => CopyCitationAsync(client, ids, null, LibraryStatus)), true);
         if (rows is [{ CanOpen: true } single])
@@ -354,45 +320,6 @@ public sealed partial class IbisWindow
             SharePack(new HomePackSourceSelection(ids), null, null, StyleId(CitedStyle));
             return Task.CompletedTask;
         });
-        Command("LibraryMoveToTrash", w.MoveToTrash, Symbol.Delete,
-            () => ChangeLibraryAsync(new HomeLibraryChangeTrash(items)));
-        foreach (bool add in new[] { true, false })
-        {
-            var menu = new MenuFlyout();
-            foreach (var choice in view.Collections.Where(c => rows.Any(r => r.Collections.Contains(c.Id) != add)))
-            {
-                var entry = new MenuFlyoutItem { Text = choice.Title };
-                entry.Click += async (_, _) => await ChangeLibraryAsync(add
-                    ? new HomeLibraryChangeAddToCollection(choice.Id, items)
-                    : new HomeLibraryChangeRemoveFromCollection(choice.Id, items));
-                menu.Items.Add(entry);
-            }
-            if (menu.Items.Count > 0)
-                bar.SecondaryCommands.Add(new AppBarButton { Label = add ? w.AddToCollection : w.RemoveFromCollection, Flyout = menu });
-        }
-        Command("LibraryVenue", w.ApplyVenue, Symbol.Edit, async () =>
-        {
-            var venue = new TextBox { Header = w.Venue };
-            AutomationProperties.SetAutomationId(venue, "LibraryPublication");
-            var before = string.Join(Environment.NewLine, rows
-                .Take(5).Select(r => $"{r.Title} · {r.Venue}"));
-            if (await Confirm(w.ApplyVenue, venue, w.Preview) &&
-                await Confirm(w.Preview, ReviewText($"{before}\n{w.Venue} ({items.Length}) → {venue.Text}"), w.ApplyVenue))
-                await ChangeLibraryAsync(new HomeLibraryChangeSetVenue(items, venue.Text));
-        });
-        if (items.Length == 2)
-            Command("LibraryMerge", w.Merge, Symbol.Link, async () =>
-            {
-                // Two copies of one paper often share a title, so each is named whole.
-                var keep = new RadioButtons
-                {
-                    Header = w.Keep,
-                    ItemsSource = rows.Select(r => $"{r.Title}\n{r.ToldApart}").ToArray(),
-                    SelectedIndex = 0,
-                };
-                if (await Confirm(w.Merge, keep, w.Merge) && keep.SelectedIndex is 0 or 1)
-                    await ChangeLibraryAsync(new HomeLibraryChangeMerge(items[keep.SelectedIndex], items[1 - keep.SelectedIndex]));
-            });
 
         void Command(string id, string label, Symbol symbol, Func<Task> action, bool primary = false)
         {
@@ -400,14 +327,6 @@ public sealed partial class IbisWindow
             AutomationProperties.SetAutomationId(button, id);
             button.Click += async (_, _) => await action();
             (primary ? bar.PrimaryCommands : bar.SecondaryCommands).Add(button);
-        }
-
-        async Task<bool> Confirm(string title, FrameworkElement body, string apply)
-        {
-            var dialog = ReferenceDialog(title, body);
-            dialog.PrimaryButtonText = apply;
-            dialog.CloseButtonText = w.Cancel;
-            return await dialog.ShowAsync() == ContentDialogResult.Primary;
         }
     }
 
@@ -429,13 +348,13 @@ public sealed partial class IbisWindow
             }
             var actions = new PickerFooter();
             detail.Children.Add(actions);
-            if (!libraryQuery.Trash)
+            // The reference is changed where it is kept.
+            if (row.Edit is { } edit)
             {
-                foreach (var action in row.PdfActions)
-                    AddLibraryButton(detail, action.Label, () => PdfActionAsync(action));
-                var edit = AddLibraryButton(actions, words.Edit, () => EditLibraryAsync(row.Item));
-                AutomationProperties.SetAutomationId(edit, "LibraryEdit");
-                edit.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
+                var button = new Button { Content = edit.Label };
+                AutomationProperties.SetAutomationId(button, "LibraryEdit");
+                BindAction(button, edit);
+                actions.Children.Add(button);
             }
         }
         LayoutLibraryBrowser();
@@ -448,44 +367,6 @@ public sealed partial class IbisWindow
         panel.Children.Add(button);
         return button;
     }
-
-    private async Task NameLibraryAsync(HomeLibraryWords words, bool savedSearch)
-    {
-        var name = new TextBox { Header = words.Name };
-        AutomationProperties.SetAutomationId(name, "LibraryFilterName");
-        var dialog = ReferenceDialog(savedSearch ? words.SaveSearch : words.NewCollection, name);
-        dialog.PrimaryButtonText = words.Save;
-        dialog.CloseButtonText = words.Cancel;
-        dialog.DefaultButton = ContentDialogButton.Primary;
-        dialog.IsPrimaryButtonEnabled = false;
-        name.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(name.Text);
-        string searchText = LibrarySearch.Text;
-        var query = libraryQuery with
-        {
-            Query = searchText,
-            SavedSearch = null,
-            Selected = null,
-        };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
-            await ChangeLibraryAsync(savedSearch
-                ? new HomeLibraryChangeSaveSearch(name.Text, query)
-                : new HomeLibraryChangeCreateCollection(name.Text));
-    }
-
-    private Task StartReferencesAsync() => RunAsync(async client =>
-    {
-        if (model is not { } loaded) return;
-        try
-        {
-            var bib = loaded.Exports.Single(option => option.Format == HomeExportFormat.Bibtex);
-            var path = LibraryFilePicker.SaveNew(this, bib.File.Extension, loaded.Words.StartReferences, bib.File.Basename, bib.Label);
-            if (path is null || await JobAsync(client, new HomeWorkStartReferences(path)) is not HomeResultLibrary library)
-                return;
-            await client.SettingsChangeAsync(new SettingsChangeRequestChooseFile(library.Path), closing.Token);
-            await ReadOverviewAsync(client);
-        }
-        catch (COMException) { ShowProblem(SettingsDeclaration.Text("requestFailed")); }
-    });
 
     private string[] PickIntakeFiles(HomeLibraryWords words, bool folder)
     {
@@ -524,7 +405,8 @@ public sealed partial class IbisWindow
     private async Task LibraryChangedAsync(PickerEngine client, HomeResultLibraryChanged changed)
     {
         LibraryStatus.Text = changed.Message;
-        await ReadLibraryBrowseAsync(client, libraryQuery with { Selected = changed.Item }, retain: false);
+        // The overview reads the changed file again, and the list shows what it read.
         await ReadOverviewAsync(client);
+        await ReadLibraryBrowseAsync(client, libraryQuery with { Selected = changed.Item }, retain: false);
     }
 }

@@ -80,11 +80,6 @@ try
             await daemon.WaitForExitAsync();
         }
     }
-    var sync = await engine.SettingsDetailAsync(new(new SettingsDetailTargetLibrarySync(home.FullName)), token);
-    if (!sync.Groups.SelectMany(group => group.Rows).SelectMany(row => row.Controls)
-            .OfType<SettingsDetailControlButton>().Any(button =>
-                button.Action is SettingsDetailActionPickFile { Purpose: SettingsFilePurpose.SyncFolder }))
-        throw new Exception("The sync review must request its own folder picker.");
     var snapshot = await engine.SubscribeAsync(null, token);
     if (snapshot.Session is null || snapshot.Changes is not [{ Event: EventSettings }])
         throw new Exception("Expected the initial picker settings.");
@@ -113,9 +108,9 @@ try
     var found = await engine.PickerActAsync(new PickerIntentType(resolved.Text), token);
     if (found.Rows.Single().Title != "Invented Lantern")
         throw new Exception("The desktop result did not open its reference.");
-    var page = await engine.HomeBrowseAsync(new(engine.InterfaceLanguage, new HomeLibraryQuery(0, "lantern", false), true), token);
-    if (page.Rows is not [var row] || page.Selection.Single().Item != row.Item)
-        throw new Exception("The linked reference was not selected in My Library.");
+    var page = await engine.HomeBrowseAsync(new(engine.InterfaceLanguage, new HomeLibraryQuery(0, "lantern"), true), token);
+    if (page.Rows is not [var row] || page.Selection.Single() != row.Item)
+        throw new Exception("The linked reference was not selected in the Library.");
     var selected = await engine.HomeBrowseAsync(new(engine.InterfaceLanguage, page.Query with { Selected = row.Item }), token);
     if (selected.Selected?.Item != row.Item) throw new Exception("The opened reference changed.");
     var rowMenu = found.Screen.RowMenus.Single(menu => menu.Items.Contains(found.Screen.RowMenuTarget!));

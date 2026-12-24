@@ -291,7 +291,7 @@ public sealed partial class PreviewWindow
         }
         await ShowDialog(new ContentDialog
         {
-            Title = Word("preview-shortcuts"), CloseButtonText = Word("done"),
+            Title = Word("preview-shortcuts"), CloseButtonText = Word("onboarding-card-close"),
             Content = new ScrollViewer { Content = entries, MaxHeight = 450 },
         });
     }
@@ -913,10 +913,11 @@ public sealed partial class PreviewWindow
     /// The page's words, to read and copy.
     private async Task ShowPageText(PreviewWireEffectPageText words)
     {
-        var field = new TextBox { Text = words.Text, IsReadOnly = true, AcceptsReturn = true,
+        // Many lines first: a one-line field keeps only the first line of a text.
+        var field = new TextBox { AcceptsReturn = true, Text = words.Text, IsReadOnly = true,
             TextWrapping = TextWrapping.Wrap, MaxHeight = 320, MinWidth = 320 };
         var dialog = new ContentDialog { Title = Word(words.Scanned ? "preview-review-scan" : "preview-page-text"),
-            Content = field, CloseButtonText = Word("cancel") };
+            Content = field, CloseButtonText = Word("onboarding-card-close") };
         AutomationProperties.SetName(field, (string)dialog.Title);
         await ShowDialog(dialog);
     }

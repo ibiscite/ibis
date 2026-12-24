@@ -203,7 +203,10 @@ public sealed partial class PickerWindow
                 OpenSettings(origin ?? ActionsButton);
                 break;
             case PickerActionId.Actions:
-                SubmitAct(palette is null ? new PickerIntentOpenPalette(FocusedCitation()) : new PickerIntentClosePalette());
+                if (palette is null)
+                    OpenCommands();
+                else
+                    SubmitAct(new PickerIntentClosePalette());
                 Search.Focus(FocusState.Programmatic);
                 break;
             case PickerActionId.LargerText:
@@ -688,13 +691,14 @@ public sealed partial class PickerWindow
         {
             System.Action choose = source.Id switch
             {
-                SettingsLibrarySourceId.MyLibrary => () => QueueLibraryChoice(() => new SettingsChangeRequestUseMyLibrary()),
                 SettingsLibrarySourceId.PreviousZotero => () => QueueLibraryChoice(() => new SettingsChangeRequestRestoreNightly()),
                 SettingsLibrarySourceId.Zotero => () => QueueLibraryChoice(() => new SettingsChangeRequestChooseZotero()),
                 SettingsLibrarySourceId.ZoteroWeb => () => ShowLibraryDetail(new SettingsDetailTargetZoteroWeb()),
                 SettingsLibrarySourceId.File => () => ChooseLibraryFile(this),
+                SettingsLibrarySourceId.NewFile => () => StartLibraryFile(this),
             };
             var item = new MenuFlyoutItem { Text = source.Label };
+            SettingsRows.Describe(item, source);
             item.Click += (_, _) => chosen = choose;
             menu.Items.Add(item);
         }
