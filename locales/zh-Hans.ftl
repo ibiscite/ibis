@@ -3335,6 +3335,7 @@ preview-link-empty = 没有匹配的参考文献
 preview-link-missing = 此 PDF 曾关联到《{ $title }》，但 Ibis 现在找不到这条文献了。
 preview-link-changed = 此 PDF 曾关联到《{ $title }》，但该文献的条目已更改。
 preview-link-unavailable = 所选文献库不可用。你仍可使用保存在 Ibis 中的参考文献。
+preview-link-file = 已有此 PDF
 preview-link-id = 标识符匹配
 preview-link-title = 标题匹配
 preview-link-local = Ibis 文献库

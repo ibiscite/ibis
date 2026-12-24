@@ -3759,6 +3759,7 @@ enum SettingsDeclaration {
         "preview-link-confirm": .previewLinkConfirm,
         "preview-link-create-confirm": .previewLinkCreateConfirm,
         "preview-link-empty": .previewLinkEmpty,
+        "preview-link-file": .previewLinkFile,
         "preview-link-id": .previewLinkId,
         "preview-link-local": .previewLinkLocal,
         "preview-link-search": .previewLinkSearch,

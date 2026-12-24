@@ -937,6 +937,7 @@ enum PickerWord {
     case previewLinkConfirm
     case previewLinkCreateConfirm
     case previewLinkEmpty
+    case previewLinkFile
     case previewLinkId
     case previewLinkLocal
     case previewLinkSearch
@@ -1986,6 +1987,7 @@ enum PickerWords {
             .previewLinkConfirm: "ربط",
             .previewLinkCreateConfirm: "إنشاء وربط",
             .previewLinkEmpty: "لا توجد مراجع مطابقة",
+            .previewLinkFile: "لديه ملف PDF هذا",
             .previewLinkId: "المعرّف مطابق",
             .previewLinkLocal: "مكتبة Ibis",
             .previewLinkSearch: "ابحث في المراجع",
@@ -2967,6 +2969,7 @@ enum PickerWords {
             .previewLinkConfirm: "Link",
             .previewLinkCreateConfirm: "Create and Link",
             .previewLinkEmpty: "No matching references",
+            .previewLinkFile: "Has this PDF",
             .previewLinkId: "Matching identifier",
             .previewLinkLocal: "Ibis Library",
             .previewLinkSearch: "Search references",
@@ -3948,6 +3951,7 @@ enum PickerWords {
             .previewLinkConfirm: "Vincular",
             .previewLinkCreateConfirm: "Crear y vincular",
             .previewLinkEmpty: "No hay referencias que coincidan",
+            .previewLinkFile: "Tiene este PDF",
             .previewLinkId: "Coincide el identificador",
             .previewLinkLocal: "Biblioteca de Ibis",
             .previewLinkSearch: "Buscar referencias",
@@ -4929,6 +4933,7 @@ enum PickerWords {
             .previewLinkConfirm: "リンク",
             .previewLinkCreateConfirm: "作成してリンク",
             .previewLinkEmpty: "一致する参考文献はありません",
+            .previewLinkFile: "この PDF を登録済み",
             .previewLinkId: "識別子が一致",
             .previewLinkLocal: "Ibis ライブラリ",
             .previewLinkSearch: "参考文献を検索",
@@ -5910,6 +5915,7 @@ enum PickerWords {
             .previewLinkConfirm: "关联",
             .previewLinkCreateConfirm: "新建并关联",
             .previewLinkEmpty: "没有匹配的参考文献",
+            .previewLinkFile: "已有此 PDF",
             .previewLinkId: "标识符匹配",
             .previewLinkLocal: "Ibis 文献库",
             .previewLinkSearch: "搜索参考文献",
