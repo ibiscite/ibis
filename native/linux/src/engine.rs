@@ -12,10 +12,10 @@ use ibis_core::contract::home::{
 use ibis_core::contract::picker::{
     DeliveryAck, DeliveryId, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction, PickerActionId,
     PickerChangeFormatRequest, PickerDeliverRequest, PickerDelivery, PickerDeliveryReceiptRequest, PickerFormatMenu,
-    PickerFormatMenuRequest, PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormsRequest, PickerIntent,
-    PickerOpenRequest, PickerOpenResult, PickerPeek, PickerPeekRequest, PickerPracticeOpenRequest,
-    PickerPracticeRequest, PickerPracticeResult, PickerPresentation, PickerRow, PickerScreen, PickerState,
-    PickerWhyFormat, PickerWhyFormatRequest, ShellError,
+    PickerFormatMenuRequest, PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormatRequest,
+    PickerFormsRequest, PickerIntent, PickerOpenRequest, PickerOpenResult, PickerPeek, PickerPeekRequest,
+    PickerPracticeOpenRequest, PickerPracticeRequest, PickerPracticeResult, PickerPresentation, PickerRow,
+    PickerScreen, PickerState, PickerWhyFormat, PickerWhyFormatRequest, ShellError,
 };
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsChangeRequest, SettingsFile, SettingsFileRequest, SettingsReadRequest,
