@@ -314,6 +314,15 @@ picker-add-named = أضف { $name } إلى الاستشهاد
 picker-remove-named = أزل { $name } من الاستشهاد
 picker-pasted-list = القائمة الملصقة
 picker-bar-send = أرسل إلى المحرر
+picker-bar-several =
+    { $count ->
+        [zero] { $action }: لا مراجع
+        [one] { $action }: مرجع واحد
+        [two] { $action }: مرجعان
+        [few] { $action }: { $count } مراجع
+        [many] { $action }: { $count } مرجعًا
+       *[other] { $action }: { $count } مرجع
+    }
 picker-closest-match = أقرب تطابق
 picker-spelling-match = تطابق إملائي
 picker-no-matches = لا مراجع مطابقة
@@ -545,13 +554,22 @@ picker-native-format-value = التنسيق، { $format }
 picker-native-search-hint = ابحث بأي شيء في مكتبتك.
 picker-type-for-actions = اكتب > للإجراءات
 picker-native-resumed-other-app = مسودتك مفتوحة في تطبيق آخر.
+picker-citation-missing =
+    { $count ->
+        [zero] لا توجد مراجع غائبة عن المكتبة المفتوحة.
+        [one] مرجع واحد غير موجود في المكتبة المفتوحة.
+        [two] مرجعان غير موجودين في المكتبة المفتوحة.
+        [few] { $count } مراجع غير موجودة في المكتبة المفتوحة.
+        [many] { $count } مرجعًا غير موجود في المكتبة المفتوحة.
+       *[other] { $count } مرجع غير موجود في المكتبة المفتوحة.
+    }
 picker-chosen-references = المراجع المختارة
 picker-keyboard-help = اختصارات لوحة المفاتيح
 picker-key-move = حرّك التمييز
 picker-key-run-action = نفّذ الإجراء
 picker-key-next-control = عنصر التحكم التالي
 picker-key-previous-control = عنصر التحكم السابق
-picker-key-close = أغلق أو امسح
+picker-key-close = مسح البحث أو الإغلاق
 picker-key-remove-last = أزل آخر مرجع
 picker-key-deliver-by-number = سلّم بالرقم
 picker-key-move-token = تنقّل بين المراجع
@@ -648,7 +666,7 @@ picker-native-no-citation = اختر مرجعًا للاستشهاد به.
 picker-native-order-unavailable = يتطلب الحفاظ على ترتيبك مرجعين مضافين ونمط استشهاد.
 picker-native-nothing-to-undo = لا يوجد ما يمكن التراجع عنه.
 picker-native-nothing-to-redo = لا يوجد ما يمكن إعادته.
-picker-native-no-draft = لا يوجد استشهاد مستأنف.
+picker-native-no-draft = لا يوجد ما يُبدأ من جديد.
 picker-native-no-missing-file = لا يوجد ملف مكتبة مفقود للعثور عليه.
 picker-native-text-limit = بلغ المنتقي حدّ حجم النص.
 picker-native-no-notice = لا يوجد إشعار لاتخاذ إجراء بشأنه.

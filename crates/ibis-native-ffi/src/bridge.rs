@@ -1,7 +1,7 @@
 use crate::clipboard::{self, GIVE_BACK_AFTER, Marked, Saver};
 use block2::RcBlock;
 use dispatch2::{DispatchQueue, DispatchTime};
-use ibis_core::contract::{ClipboardContent, PICKER_DRAFT_RETENTION_SECONDS};
+use ibis_core::contract::ClipboardContent;
 use ibis_core::destination::{AppId, AppPaste, CopyReason, Decision, PastePermission, System, lookup};
 use ibis_native::paste::{self, Captured, CopiedReason, CopyAttempt, Delivered, LastTarget, capture, macos};
 use ibis_native::site::{self, Front};
@@ -19,11 +19,6 @@ use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::text::IbisUtf8;
-
-#[unsafe(no_mangle)]
-pub extern "C" fn ibis_native_picker_draft_retention_seconds() -> u64 {
-    PICKER_DRAFT_RETENTION_SECONDS
-}
 
 /// The diagnostics report when no engine answers, rendered from the shell's
 /// facts as JSON in the same lines as an engine's report. Its length, or 0
@@ -555,7 +550,6 @@ fn paste_decision(
     captured: Option<&Captured>,
     expected_pid: i32,
     mut permission: PastePermission,
-    preserving_selection: bool,
     secure_input: bool,
 ) -> IbisDelivery {
     if !permission.enabled {
@@ -577,7 +571,6 @@ fn paste_decision(
         {
             IbisDelivery::SecureInput
         }
-        Decision::Paste if preserving_selection => IbisDelivery::SelectionNotShown,
         Decision::Paste => IbisDelivery::Pasted,
         Decision::Copy(reason) => reason.into(),
     }
@@ -585,7 +578,7 @@ fn paste_decision(
 
 // SAFETY: This unique symbol reads the current capture and passive grants.
 #[unsafe(no_mangle)]
-extern "C" fn ibis_native_paste_decision(expected_pid: i32, enabled: bool, preserving_selection: bool) -> IbisDelivery {
+extern "C" fn ibis_native_paste_decision(expected_pid: i32, enabled: bool) -> IbisDelivery {
     let permission = PastePermission {
         enabled,
         granted: enabled && ibis_native_paste_granted(),
@@ -593,9 +586,7 @@ extern "C" fn ibis_native_paste_decision(expected_pid: i32, enabled: bool, prese
     };
     let secure_input = macos::secure_input_enabled();
     TARGET
-        .with_captured(|captured| {
-            paste_decision(captured, expected_pid, permission, preserving_selection, secure_input)
-        })
+        .with_captured(|captured| paste_decision(captured, expected_pid, permission, secure_input))
         .unwrap_or(IbisDelivery::PasteUnavailable)
 }
 
@@ -711,15 +702,15 @@ mod tests {
             app: None,
         };
         assert_eq!(
-            paste_decision(Some(&capture), 42, permission, false, false),
+            paste_decision(Some(&capture), 42, permission, false),
             IbisDelivery::AccessibilityRequired
         );
         assert_eq!(
-            paste_decision(Some(&capture), 42, permission, false, true),
+            paste_decision(Some(&capture), 42, permission, true),
             IbisDelivery::SecureInput
         );
         assert_eq!(
-            paste_decision(Some(&capture), 43, permission, false, false),
+            paste_decision(Some(&capture), 43, permission, false),
             IbisDelivery::TargetChanged
         );
 
@@ -729,28 +720,21 @@ mod tests {
         };
         capture.focus_failure = Some(CopyReason::SecureField);
         assert_eq!(
-            paste_decision(Some(&capture), 42, granted, false, false),
+            paste_decision(Some(&capture), 42, granted, false),
             IbisDelivery::SecureField
         );
         capture.window = Some(1);
         capture.focus_failure = None;
-        assert_eq!(
-            paste_decision(Some(&capture), 42, granted, true, false),
-            IbisDelivery::SelectionNotShown
-        );
-        assert_eq!(
-            paste_decision(Some(&capture), 42, granted, false, false),
-            IbisDelivery::Pasted
-        );
+        assert_eq!(paste_decision(Some(&capture), 42, granted, false), IbisDelivery::Pasted);
 
         capture.paste = Ok(Some(AppPaste::CopyOnly));
         assert_eq!(
-            paste_decision(Some(&capture), 42, granted, false, false),
+            paste_decision(Some(&capture), 42, granted, false),
             IbisDelivery::CopyOnly
         );
         capture.paste = Err(CopyReason::PasteOff);
         assert_eq!(
-            paste_decision(Some(&capture), 42, granted, false, false),
+            paste_decision(Some(&capture), 42, granted, false),
             IbisDelivery::PasteOff
         );
         capture.paste = Ok(None);
@@ -760,7 +744,7 @@ mod tests {
                 app.id = id.into();
             }
             assert_eq!(
-                paste_decision(Some(&capture), 42, granted, false, false),
+                paste_decision(Some(&capture), 42, granted, false),
                 IbisDelivery::CopyOnly
             );
         }

@@ -1046,6 +1046,9 @@ picker-pasted-list = ペーストしたリスト
 # The delivery bar's one action: what Enter does, naming where the citation goes and never its format.
 picker-bar-paste = { $app }にペースト
 picker-bar-send = エディタに送信
+picker-bar-several = { $count ->
+   *[other] { $action }: 参考文献{ $count }件
+}
 # The first screen's practice: Enter pastes into Ibis itself, to try it.
 # Said to a screen reader when Enter is pressed on a refused citation. $reason: why, in the engine's words.
 picker-closest-matches = 検索語に近い結果
@@ -1825,6 +1828,10 @@ picker-native-format-value = 形式：{ $format }
 picker-native-search-hint = 著者名やタイトルなど、ライブラリ内の情報で検索できます。
 picker-type-for-actions = 「>」を入力してアクションを検索
 picker-native-resumed-other-app = 作成中の引用は別のアプリで開いています。
+picker-citation-missing =
+    { $count ->
+       *[other] { $count } 件の論文は、開いているライブラリにありません。
+    }
 picker-chosen-references = 選択した参考文献
 picker-chosen-count = { $count } 件を選択中
 picker-keyboard-help = キーボードショートカット
@@ -1832,7 +1839,7 @@ picker-key-move = 選択位置を移動
 picker-key-run-action = アクションを実行
 picker-key-next-control = 次のコントロール
 picker-key-previous-control = 前のコントロール
-picker-key-close = 閉じるか消去
+picker-key-close = 検索を消去、または閉じる
 picker-key-remove-last = 最後の参考文献を削除
 picker-key-deliver-by-number = 番号で引用
 picker-key-move-token = 参考文献の間を移動
@@ -1929,7 +1936,7 @@ picker-native-no-citation = 引用する参考文献を選んでください。
 picker-native-order-unavailable = 選択順を維持するには、参考文献を2件追加し、引用スタイルを選んでください。
 picker-native-nothing-to-undo = 取り消せる操作はありません。
 picker-native-nothing-to-redo = やり直せる操作はありません。
-picker-native-no-draft = 再開した引用はありません。
+picker-native-no-draft = やり直すものはありません。
 picker-native-no-missing-file = 見つからないライブラリファイルはありません。
 picker-native-text-limit = ピッカーの文字サイズが上限に達しました。
 picker-native-no-notice = 対応が必要な通知はありません。

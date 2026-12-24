@@ -13,6 +13,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Instant, SystemTime};
 
 use super::actions::ScreenInput;
+use super::draft::Missing;
 use super::{Bibliography, PickerChoices, PickerOpening, RenderedPreview};
 
 mod drag;
@@ -58,6 +59,7 @@ struct Added {
 enum PickerUndo {
     Selection {
         added: Vec<Added>,
+        missing: Vec<Missing>,
         keep_order: bool,
         restore_format: Option<Option<String>>,
     },
@@ -114,6 +116,10 @@ pub struct PickerSession {
     /// The screens a press may still name, newest last.
     shown: VecDeque<enter::Shown>,
     query: String,
+    /// Nobody typed this search in this opening.
+    query_offered: bool,
+    /// The app's selection that last became the search.
+    selected: Option<String>,
     /// The words that found the rows of the last search.
     searched: Option<String>,
     /// The references in the search. Each keeps the row the person moved to while they
@@ -148,6 +154,8 @@ pub struct PickerSession {
     /// including one that promotes a suggestion to an added occurrence.
     editing: Option<(PickerEditTarget, u64)>,
     keep_order: bool,
+    /// Kept references that the open library doesn't have.
+    missing: Vec<Missing>,
     undo: Option<PickerUndo>,
     redo: Option<PickerUndo>,
     rendered: Option<CachedPreview>,
@@ -285,7 +293,9 @@ impl PickerSession {
             recent,
             has_last_citation: self.has_last_citation,
             scope: Some(scope),
+            query_offered: resume.query_offered,
             query: std::mem::take(&mut resume.query),
+            selected: self.selected.take(),
             last_search,
             highlight: resume.highlight.take(),
             chosen: resume.chosen.take(),
@@ -592,7 +602,8 @@ impl PickerSession {
         Some(PickerResume {
             citation: self.draft(),
             query: self.reference_query().to_owned(),
-            highlight: self.highlight.clone(),
+            query_offered: self.query_offered || dismissed_for.is_some(),
+            highlight: self.moved_to().cloned(),
             chosen: self.chosen.clone(),
             typed: self.typed.clone(),
             dismissed_for,
@@ -607,17 +618,36 @@ impl PickerSession {
         self.surface.close();
         self.notices.shown(None, Instant::now());
         self.clear_suggestion();
-        let moved_highlight = self
-            .highlight
-            .as_ref()
-            .is_some_and(|highlight| self.rows().next().is_some_and(|first| &first.id != highlight));
-        if !self.query.is_empty() || !self.added.is_empty() || self.held.is_some() || moved_highlight {
+        if self.has_draft() {
             self.dismissed_at.get_or_insert(now);
         }
     }
 
+    /// The highlighted row, when the person moved to it. The first row of a list is only
+    /// where the list starts, and the next list can start with another.
+    fn moved_to(&self) -> Option<&ItemRef> {
+        self.highlight.as_ref().filter(|row| self.chosen.as_ref() == Some(*row))
+    }
+
+    /// What a closed picker keeps, and Start Over clears.
+    fn has_draft(&self) -> bool {
+        let moved_highlight = || {
+            self.moved_to()
+                .is_some_and(|row| self.rows().next().is_some_and(|first| &first.id != row))
+        };
+        !self.query.is_empty() || self.has_citation() || self.held.is_some() || moved_highlight()
+    }
+
     pub(super) fn added(&self) -> impl Iterator<Item = (&PickerRow, &PickerDetails)> {
         self.added.iter().map(|entry| (&entry.row, &entry.details))
+    }
+
+    pub(super) fn missing(&self) -> &[Missing] {
+        &self.missing
+    }
+
+    fn has_citation(&self) -> bool {
+        !self.added.is_empty() || !self.missing.is_empty()
     }
 
     pub(super) fn keeps_order(&self) -> bool {
@@ -644,8 +674,12 @@ impl PickerSession {
         if self.is_editor() || self.practice || !self.opening.ready() {
             return Err(ErrorCode::Usage.into());
         }
-        let snapshot = engine.snapshot()?;
-        if draft.items.iter().any(|(item, _)| snapshot.get(item).is_none()) {
+        engine.snapshot()?;
+        if draft
+            .items
+            .iter()
+            .any(|(item, _)| super::draft::located(engine, item).is_none())
+        {
             return Err(ErrorCode::NotFound.into());
         }
         self.delivered();
@@ -658,7 +692,14 @@ impl PickerSession {
     }
 
     /// A saved citation comes back: only formats Ibis offers, and forms that format has.
-    pub(super) fn restored(&mut self, added: Vec<(PickerRow, PickerDetails)>, keep_order: bool, held: Option<String>) {
+    pub(super) fn restored(
+        &mut self,
+        added: Vec<(PickerRow, PickerDetails)>,
+        missing: Vec<Missing>,
+        keep_order: bool,
+        held: Option<String>,
+    ) {
+        self.missing = missing;
         self.held = held.filter(|id| outputs::find(id).is_some_and(|output| !output.zotero_items));
         self.replace_added(added);
         self.retain_supported_forms();
@@ -679,6 +720,7 @@ impl PickerSession {
         self.peeks = peek::Peeks::default();
         self.clear_suggestion();
         self.added.clear();
+        self.missing.clear();
         self.undo = None;
         self.redo = None;
         self.rendered = None;
@@ -899,6 +941,36 @@ impl PickerSession {
         Ok(None)
     }
 
+    /// The words selected in the app become the search, and replace an older one. The same
+    /// words once more leave what was typed over them.
+    fn search_selected(&mut self, engine: &Engine, text: &str) -> Result<(), EngineError> {
+        let Some(words) = ibis_core::search::selected_words(text) else {
+            return Ok(());
+        };
+        let again = self.selected.as_deref() == Some(words) && !self.query.is_empty();
+        if again || !self.opening.searchable() || self.practice || self.is_editor() || self.palette_input().is_some() {
+            return Ok(());
+        }
+        self.selected = Some(words.to_owned());
+        // A browser's address bar selects the page's link by itself.
+        if let Some(app) = &self.opening.target_app
+            && ibis_core::destination::is_browser(app)
+            && let Some(link) = ibis_core::identifier::parse_lookup(words).and_then(|id| id.public_link())
+        {
+            self.suggest(engine, PickerSuggestionKind::Browser, &link);
+            return Ok(());
+        }
+        self.clear_suggestion();
+        self.query = words.to_owned();
+        self.query_offered = true;
+        self.search(engine)
+    }
+
+    /// The selection's words are still the search and nobody touched them.
+    fn selection_untouched(&self) -> bool {
+        self.query_offered && self.selected.as_deref() == Some(&self.query)
+    }
+
     pub(super) fn observe_input(&mut self, intent: &PickerIntent) {
         if !intent.is_passive()
             && !matches!(
@@ -1004,6 +1076,7 @@ impl PickerSession {
                     return self.act(engine, typed);
                 }
             }
+            Selected { text } => self.search_selected(engine, &text)?,
             Suggest { source, text } => self.suggest(engine, source, &text),
             DismissSuggestion => self.clear_suggestion(),
             ZoteroRows { titles } => self.zotero_selected_rows(engine, titles),
@@ -1013,6 +1086,7 @@ impl PickerSession {
                 }
                 self.presses_from = 0;
                 self.clear_suggestion();
+                self.query_offered = false;
                 self.palette_feedback = None;
                 self.notice_tip = None;
                 self.notices.typed();
@@ -1273,9 +1347,26 @@ impl PickerSession {
                 self.search(engine)?;
             }
             AssistantOutput { .. } => return Err(ErrorCode::BadInput.into()),
-            Dismiss => self.dismiss_at(SystemTime::now()),
-            ClearDraft | StartOver => {
+            Dismiss => {
+                if self.selection_untouched() {
+                    self.query.clear();
+                    self.search(engine)?;
+                }
+                self.dismiss_at(SystemTime::now());
+            }
+            StartOver => {
+                let discarded = (self.has_citation() || self.held.is_some()).then(|| PickerUndo::Selection {
+                    added: self.added.clone(),
+                    missing: self.missing.clone(),
+                    keep_order: self.keep_order,
+                    restore_format: Some(self.held.clone()),
+                });
                 self.delivered();
+                if discarded.is_some() {
+                    let text = crate::catalogue::say(self.language, "palette-started-over", &[]);
+                    self.notices.set_removal(text, Instant::now());
+                }
+                self.undo = discarded;
                 self.last_search.clear();
                 self.palette_feedback = None;
                 self.search(engine)?;
@@ -1632,6 +1723,7 @@ impl PickerSession {
         self.redo = None;
         self.undo = Some(PickerUndo::Selection {
             added: self.added.clone(),
+            missing: self.missing.clone(),
             keep_order: self.keep_order,
             restore_format,
         });
@@ -1641,10 +1733,12 @@ impl PickerSession {
         let inverse = match edit {
             PickerUndo::Selection {
                 added,
+                missing,
                 keep_order,
                 restore_format,
             } => PickerUndo::Selection {
                 added: std::mem::replace(&mut self.added, added),
+                missing: std::mem::replace(&mut self.missing, missing),
                 keep_order: std::mem::replace(&mut self.keep_order, keep_order),
                 restore_format: restore_format.map(|held| std::mem::replace(&mut self.held, held)),
             },
@@ -2170,6 +2264,9 @@ impl PickerSession {
             }
             super::delivery::label_word_field(&mut delivery_plan, language);
         }
+        if offers_delivery && entries.len() > 1 {
+            super::delivery::label_several(&mut delivery_plan, entries.len(), language);
+        }
         use ibis_core::destination::CopyReason;
         let copy = delivery_plan
             .reason
@@ -2298,8 +2395,13 @@ impl PickerSession {
                 ordinary: NoticeCandidates {
                     problem: problem.clone().map(notice::problem),
                     copy: copy.or_else(|| self.notices.receipt(now)),
-                    resumed: self.notices.resumed(now),
-                    remark: self.notices.remark(now),
+                    // What Return would leave out matters more than where the draft came from.
+                    resumed: self.notices.resumed(now).filter(|_| self.missing.is_empty()),
+                    remark: self.notices.remark(now).or_else(|| {
+                        // It stands as long as it is true: these won't be in what Return inserts.
+                        let count = (!self.missing.is_empty()).then_some(self.missing.len())?;
+                        catalogue::count_in(language, "picker-citation-missing", count).map(notice::remark)
+                    }),
                     assistant,
                     offers,
                     tip,
@@ -2373,7 +2475,8 @@ impl PickerSession {
             can_keep_order: self.can_keep_order(),
             can_undo: self.can_undo(),
             can_redo: self.redo.is_some(),
-            has_draft: self.resumed.is_some() || !entries.is_empty() || !self.query.is_empty(),
+            // The highlighted row alone is nothing the person built.
+            has_draft: self.has_draft(),
             has_last_citation: self.has_last_citation,
             scope: self.scope.as_ref(),
             format: format.as_deref(),
@@ -2565,6 +2668,8 @@ impl PickerSession {
             announcement: None,
             revision: self.revision,
             query: self.query.clone(),
+            query_selected: self.query_offered && !self.query.is_empty(),
+            kept_seconds: (self.dismissed_at.is_some()).then_some(ibis_core::contract::PICKER_DRAFT_RETENTION_SECONDS),
             screen,
             resumed: self.resumed.clone(),
             count_label,

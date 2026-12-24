@@ -24,8 +24,6 @@ public sealed partial class PickerWindow
 
     private WindowSubclass? popupSubclass;
     private int openingId = OpenPickerHotKey;
-    // Counts each time the picker comes up, so an answer can tell its own showing from a later one.
-    private int showings;
     // The registered opening shortcut in the engine's grammar, or null when Windows refused it.
     private string? openingBinding;
     private bool openingTried;
@@ -158,13 +156,13 @@ public sealed partial class PickerWindow
 
     private void PresentPopup(nint foreground, string[]? screenLines = null, bool openLibrary = true)
     {
-        showings++;
         pendingScreenLines = screenLines;
         // NativePaste retains the previous capture when the picker itself is in front.
         if (foreground != Handle)
             targetWindow = foreground;
         PlacePopup(foreground);
         AppWindow.IsShownInSwitchers = true;
+        showing++;
         AppWindow.Show();
         if (savedSettings is { } saved && welcomeWindow is null)
             UseOpeningShortcut(saved.Shortcut ?? OpeningShortcut.Default);
@@ -417,9 +415,9 @@ public sealed partial class PickerWindow
     /// crosses input queues, so hiding the picker alone does not mean Word is ready.</summary>
     private async Task<bool> ReturnToWordAsync()
     {
-        var showing = capture;
+        var delivered = capture;
         nint word = targetWindow;
-        if (captureSuperseded || showing?.Target is null || showing != openedFor ||
+        if (captureSuperseded || delivered?.Target is null || delivered != openedFor ||
             word == 0 || word == Handle || !AppWindow.IsVisible)
             return false;
 
@@ -431,7 +429,7 @@ public sealed partial class PickerWindow
         while (true)
         {
             await Task.Delay(20);
-            if (closing.IsCancellationRequested || capture != showing || AppWindow.IsVisible)
+            if (closing.IsCancellationRequested || capture != delivered || AppWindow.IsVisible)
                 return false;
             nint foreground = GetForegroundWindow();
             if (foreground == word)

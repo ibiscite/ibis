@@ -86,7 +86,7 @@ development and [Later](docs/later.md) for deferred work.
   Check the heading and hanging indent via the pane, picker and CLI. Try
   Update Citations and Restyle from the picker.
 - [ ] Check Tab adding and clearing the search, Escape clearing the search and
-  then the basket, and Obsidian readiness in Welcome and Editors.
+  then closing with the citation kept, and Obsidian readiness in Welcome and Editors.
 
 ### Windows
 

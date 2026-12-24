@@ -40,6 +40,9 @@ extension PickerStore {
 
     func title(_ id: PickerActionId) -> String { action(id)?.label ?? "" }
 
+    /// The citation's own commands, as the engine lists them.
+    var citationCommands: [PickerAction] { screen?.actions.filter { $0.citationMenu && $0.enabled } ?? [] }
+
     var noticeCommands: [PickerActionId] {
         guard let notice = engineNotice else { return [] }
         return [notice.command, notice.dismissible ? .dismissNotice : nil].compactMap { $0 }
