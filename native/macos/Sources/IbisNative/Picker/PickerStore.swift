@@ -1702,6 +1702,8 @@ final class PickerStore: ObservableObject {
                     return
                 }
                 loginOffer?.recordCitationDelivery(result)
+                // The citation may be in the document. The person looks there, and Return can't send it again.
+                if case .unknown(.noAnswer) = result.effect { panel?.dismiss(forDelivery: true) }
                 if case .writeFailed = result.effect {
                     failure = .words(result.text)
                     if result.fix == .allowAutomation, !Self.showedAutomation {

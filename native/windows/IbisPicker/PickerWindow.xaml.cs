@@ -841,6 +841,17 @@ public sealed partial class PickerWindow : Window
                 ReopenPinnedPicker();
         }
 
+        // The citation may be in the document. The person looks there, and Return can't send it again.
+        if (!hidden && delivered is { Effect: DeliveryEffectUnknown { Uncertainty: PasteUncertainty.NoAnswer } } &&
+            IsCurrent(source, input))
+        {
+            input = BeginInput();
+            SetSearchText("");
+            ShowCitation(null);
+            hidden = true;
+            HidePopup(returnFocus: true, forDelivery: true);
+        }
+
         // A picker this delivery closed says what still needs attention from its icon. The sentence never holds the
         // citation. Closed by the person, the delivery was cancelled and says nothing.
         if (hidden && delivered is { SayOutside: true } && !AppWindow.IsVisible && !closing.IsCancellationRequested)

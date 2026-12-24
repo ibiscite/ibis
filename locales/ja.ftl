@@ -1209,6 +1209,7 @@ picker-delivery-uncertain =
         [v-held] { picker-delivery-v-held }
         [ctrl-and-v-held] { picker-delivery-ctrl-and-v-held }
         [word-field] { picker-word-field-unconfirmed }
+        [no-answer] { picker-delivery-no-answer }
        *[partial-input] ペーストの操作を最後まで送信できませんでした。{ picker-delivery-check }
     }
 picker-delivery-sent-copy-failed = アプリに引用を挿入しました。Ibisは引用をコピーできませんでした。
@@ -1217,6 +1218,7 @@ picker-delivery-app-unconfirmed-copy-failed = 引用を送信しました。書�
 picker-delivery-app-unconfirmed-generic = 引用を送信しました。再試行する前に書類を確認してください。
 picker-delivery-app-confirmed-generic = アプリに引用を挿入しました。
 picker-delivery-partial-input = Ibisはペーストを完了できませんでした。再試行する前に書類を確認してください。
+picker-delivery-no-answer = 引用が挿入されたかどうか、Ibisにはわかりません。書類を確認してください。
 picker-delivery-ctrl-held = ペーストの操作を送信しました。入力を続ける前に、Ctrlキーを押して放してください。
 picker-delivery-v-held = ペーストの操作を送信しました。Vキーを押して放し、「v」が入力された場合は削除してください。
 picker-delivery-ctrl-and-v-held = ペーストの操作を送信しました。Ctrlキーを押して放し、次にVキーを押して放してください。「v」が入力された場合は削除してください。

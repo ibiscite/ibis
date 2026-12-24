@@ -7,7 +7,7 @@
 //! engine and the app. A power cut ends every app that could ask about it.
 
 use ibis_core::contract::Fingerprint;
-use ibis_core::contract::picker::{DeliveryEffect, DeliveryId, DestinationSend};
+use ibis_core::contract::picker::{DeliveryEffect, DeliveryId, DestinationSend, PasteUncertainty};
 use ibis_core::contract::write::{WriteLookup, WriteOutcome, WriteStatus, WriteTarget};
 use ibis_os::atomic_file::{AtomicFile, lock_within, open_private};
 use serde::{Deserialize, Serialize};
@@ -143,6 +143,15 @@ impl Deliveries {
     /// Save a project receipt before granting a second, independent effect.
     pub(crate) fn project(&self, id: &DeliveryId, undo: Option<String>) -> io::Result<()> {
         self.amend(id, false, |o| o.undo = undo).map(drop)
+    }
+
+    /// Whether an app may be taking the citation right now. Until the outcome
+    /// is known, nobody can say whether it went in.
+    pub(crate) fn sending(&self, id: &DeliveryId, sending: bool) -> io::Result<()> {
+        let effect = sending.then_some(DeliveryEffect::Unknown {
+            uncertainty: PasteUncertainty::NoAnswer,
+        });
+        self.amend(id, false, |outcome| outcome.effect = effect).map(drop)
     }
 
     pub(crate) fn finish(&self, id: &DeliveryId, effect: DeliveryEffect) -> io::Result<WriteOutcome> {

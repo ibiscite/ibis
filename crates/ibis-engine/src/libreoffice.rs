@@ -11,7 +11,7 @@ use ibis_core::contract::{
     ErrorCode,
     picker::{DestinationSend, PickerWordCitation},
 };
-use ibis_os::atomic_file::{AtomicFile, lock_within, open_private};
+use ibis_os::atomic_file::{AtomicFile, create_private};
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -193,12 +193,9 @@ fn run_extension_manager(command: &mut std::process::Command) -> bool {
 const FILE: &str = "ibis.oxt";
 /// The add-on's identifier in LibreOffice's extension list.
 const IDENTIFIER: &str = "org.ibiscite.ibis";
-/// How long a citation the picker sent waits for Writer to take it.
-const FRESH: Duration = Duration::from_secs(60);
-/// How long the picker waits for Writer to claim a citation before pasting it
-/// as text instead. A running LibreOffice claims one in about half a second,
-/// and the paste must still fit in the picker's paste deadline.
-const CLAIM: Duration = Duration::from_millis(900);
+/// How long a citation the picker sent may still be taken. The picker takes it
+/// back long before; this only ends one that a stopped Ibis left behind.
+const FRESH: Duration = Duration::from_secs(5);
 
 const FILES: [(&str, &str); 9] = [
     (
@@ -520,15 +517,15 @@ fn described_version(description: &str) -> Option<String> {
     (data.identifier.value == IDENTIFIER && !data.version.value.is_empty()).then_some(data.version.value)
 }
 
-/// Where the picker leaves a citation for Writer: a folder of its own in
+/// Where the picker leaves citations for Writer: a folder of its own in
 /// Ibis's settings folder, closed to everyone else and checked. Only Ibis
 /// reads it; the add-on never does.
-fn request_path() -> Option<PathBuf> {
+fn requests() -> Option<PathBuf> {
     let folder = ibis_os::paths::config_dir()?
         .join(crate::settings::PROFILE)
         .join("libreoffice");
     ibis_os::paths::private_folder(&folder).ok()?;
-    Some(folder.join("request.json"))
+    Some(folder)
 }
 
 /// What waits for Writer: the citation the picker chose.
@@ -547,13 +544,14 @@ fn now() -> u64 {
         .map_or(0, |since| since.as_secs())
 }
 
-/// Leaves `request` for Writer whole, readable by this person only.
+/// Leaves `request` for Writer whole, readable by this person only. It never
+/// waits for the disk: a flush can outlast the time a citation has.
 fn leave(path: &Path, request: &Request) -> io::Result<()> {
     let text = serde_json::to_vec(request).map_err(io::Error::other)?;
     if text.len() as u64 > ibis_os::paths::MAX_SETTINGS_BYTES {
         return Err(ibis_os::paths::settings_too_large());
     }
-    AtomicFile::new(path, &text)?.create()
+    AtomicFile::new(path, &text)?.replace_unflushed()
 }
 
 fn read(path: &Path) -> io::Result<Request> {
@@ -572,45 +570,72 @@ fn fresh(request: &Request) -> bool {
     now().saturating_sub(request.sent) <= FRESH.as_secs()
 }
 
-/// Serialize publication, claim and withdrawal, never the host command.
-/// A delayed macro may see a newer request, but cannot consume it.
-fn lock(path: &Path) -> io::Result<std::fs::File> {
-    let lock = open_private(&path.with_extension("lock"))?;
-    lock_within(&lock, Duration::from_millis(150))?;
-    Ok(lock)
+/// One citation on its way to Writer. Writer takes it, or Ibis takes it back.
+struct Handoff {
+    request: PathBuf,
+    taken: PathBuf,
 }
 
-fn stage(path: &Path, request: &Request) -> io::Result<()> {
-    let _lock = lock(path)?;
-    match read(path) {
-        Ok(pending) if fresh(&pending) => return Err(io::ErrorKind::AlreadyExists.into()),
-        Ok(_) => std::fs::remove_file(path)?,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error)
-            if error.kind() == io::ErrorKind::InvalidData
-                && path.metadata()?.modified()?.elapsed().is_ok_and(|age| age > FRESH) =>
-        {
-            std::fs::remove_file(path)?
-        }
-        Err(error) => return Err(error),
+/// Who has a citation after one side tried to take it.
+#[derive(Debug, PartialEq, Eq)]
+enum Taking {
+    Mine,
+    Theirs,
+    /// The file system refused. The other side may still take it.
+    Unknown,
+}
+
+impl Handoff {
+    /// `token` names files, so only the letters and digits Ibis makes count.
+    fn new(folder: &Path, token: &str) -> Option<Self> {
+        (token.len() == 32 && token.bytes().all(|byte| byte.is_ascii_alphanumeric())).then(|| Self {
+            request: folder.join(format!("{token}.json")),
+            taken: folder.join(format!("{token}.taken")),
+        })
     }
-    leave(path, request)
+
+    /// The one step both sides compete for: only one can create the file, on
+    /// every system and however late. Renaming the request would not do, because
+    /// on Windows two renames of a file that is already open can both succeed.
+    fn take(&self) -> Taking {
+        match create_private(&self.taken) {
+            Ok(_) => Taking::Mine,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Taking::Theirs,
+            Err(_) => Taking::Unknown,
+        }
+    }
+
+    fn is_taken(&self) -> bool {
+        std::fs::symlink_metadata(&self.taken).is_ok()
+    }
 }
 
-/// Only the side that removes its own request may write anything. A lost
-/// acknowledgement, a missing file or a failed removal never permits paste.
-fn consume(path: &Path, token: &str) -> Option<Request> {
-    let _lock = lock(path).ok()?;
-    let request = read(path).ok()?;
-    if request.token != token {
+/// Files of deliveries that ended. Writer may still read the newest ones.
+fn sweep(folder: &Path) {
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let old = entry
+            .metadata()
+            .and_then(|meta| meta.modified())
+            .is_ok_and(|at| at.elapsed().is_ok_and(|age| age > FRESH * 12));
+        if old {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// The citation for Writer, once. What Ibis took back, or left too long ago, stays out.
+fn take_from(folder: &Path, token: &str) -> Option<PickerWordCitation> {
+    let handoff = Handoff::new(folder, token)?;
+    if !handoff.request.exists() || handoff.take() != Taking::Mine {
         return None;
     }
-    std::fs::remove_file(path).ok()?;
-    Some(request)
+    let request = read(&handoff.request).ok()?;
+    let _ = std::fs::remove_file(&handoff.request);
+    (request.token == token && fresh(&request)).then_some(request.citation)
 }
 
 pub fn take(token: &str) -> Option<PickerWordCitation> {
-    consume(&request_path()?, token).filter(fresh).map(|r| r.citation)
+    take_from(&requests()?, token)
 }
 
 /// The script URL that runs `function` from the add-on in a running LibreOffice.
@@ -635,35 +660,52 @@ pub(crate) fn warm() {
     }
 }
 
-/// A claim means Writer took the request, but insertion can still fail.
-/// Only an unsent or successfully withdrawn request allows a normal paste.
-pub fn cite(citation: &PickerWordCitation) -> Option<DestinationSend> {
+/// Send a citation into Writer and wait until `until` for Writer to take it.
+/// Writer having taken it does not prove the insertion. Only a citation that was
+/// never sent, or that Ibis took back, allows a normal paste.
+pub fn cite(citation: &PickerWordCitation, until: Instant) -> Option<DestinationSend> {
     let program = program()?;
     if !ready() {
         return None;
     }
-    send(&program, &request_path()?, citation, CLAIM)
+    send(&requests()?, citation, until, |token| {
+        run(&program, &[script(&format!("insert({token})")).as_str()])
+    })
 }
 
-fn send(program: &Path, path: &Path, citation: &PickerWordCitation, claim: Duration) -> Option<DestinationSend> {
+/// `ask` has Writer take the citation with this token, and says whether it could.
+fn send(
+    folder: &Path,
+    citation: &PickerWordCitation,
+    until: Instant,
+    ask: impl FnOnce(&str) -> bool,
+) -> Option<DestinationSend> {
     let token = crate::library::identity::random_id().ok()?;
+    let handoff = Handoff::new(folder, &token)?;
+    sweep(folder);
     let request = Request {
         token: token.clone(),
         citation: citation.clone(),
         sent: now(),
     };
-    stage(path, &request).ok()?;
-    if run(program, &[script(&format!("insert({token})")).as_str()]) {
-        let until = Instant::now() + claim;
-        while let Some(remaining) = until.checked_duration_since(Instant::now()) {
-            match std::fs::symlink_metadata(path) {
-                Err(error) if error.kind() == io::ErrorKind::NotFound => return Some(DestinationSend::Unconfirmed),
-                Err(_) => break,
-                Ok(_) => std::thread::sleep(remaining.min(Duration::from_millis(15))),
-            }
-        }
+    leave(&handoff.request, &request).ok()?;
+    // Preparing it can use up the time on a busy disk. Nobody else knows the
+    // token yet, so nobody can take it.
+    if Instant::now() >= until || !ask(&token) {
+        let _ = std::fs::remove_file(&handoff.request);
+        return None;
     }
-    consume(path, &token).is_none().then_some(DestinationSend::Unconfirmed)
+    while !handoff.is_taken()
+        && let Some(remaining) = until.checked_duration_since(Instant::now())
+    {
+        std::thread::sleep(remaining.min(Duration::from_millis(15)));
+    }
+    if handoff.take() == Taking::Mine {
+        // Taken back: a paste may follow, and Writer can no longer get it.
+        let _ = std::fs::remove_file(&handoff.request);
+        return None;
+    }
+    Some(DestinationSend::Unconfirmed)
 }
 
 /// Hands `arguments` to LibreOffice's command line, which passes them to the
@@ -773,139 +815,138 @@ mod tests {
         }
     }
 
-    /// A stand-in `soffice` that records what it was handed and, like the
-    /// add-on, claims the request when `claims`.
-    #[cfg(unix)]
-    fn soffice(folder: &Path, request: &Path, claims: bool) -> (PathBuf, PathBuf) {
-        use std::os::unix::fs::PermissionsExt;
-        let handed = folder.join("handed");
-        let program = folder.join("soffice");
-        let claim = if claims {
-            format!(
-                "mv '{}' '{}'\n",
-                request.display(),
-                request.with_extension("taken").display()
-            )
-        } else {
-            String::new()
-        };
-        std::fs::write(
-            &program,
-            format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n{claim}", handed.display()),
-        )
-        .unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-        (program, handed)
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn writer_claims_a_citation_once_and_an_unclaimed_one_is_taken_back_for_a_paste() {
-        use std::os::unix::fs::PermissionsExt;
-        let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("request.json");
-        let citation = PickerWordCitation {
+    fn invented() -> PickerWordCitation {
+        PickerWordCitation {
             style: "apa".into(),
             references: Vec::new(),
-        };
-        // Writer claims it: sent, and the stand-in was asked to run `insert`.
-        let (program, handed) = soffice(folder.path(), &path, true);
-        assert_eq!(
-            send(&program, &path, &citation, Duration::from_secs(5)),
-            Some(DestinationSend::Unconfirmed)
-        );
-        let taken = path.with_extension("taken");
-        let request = read(&taken).unwrap();
-        let token = request.token.clone();
-        assert_eq!(
-            std::fs::read_to_string(&handed).unwrap().trim(),
-            script(&format!("insert({token})"))
-        );
-        assert_eq!(std::fs::metadata(&taken).unwrap().permissions().mode() & 0o777, 0o600);
-        std::fs::rename(&taken, &path).unwrap();
-        assert_eq!(send(&program, &path, &citation, CLAIM), None);
-        assert!(consume(&path, "late").is_none());
-        assert_eq!(consume(&path, &token).unwrap().citation, citation);
-        assert!(consume(&path, &token).is_none());
-        let (program, _) = soffice(folder.path(), &path, false);
-        assert_eq!(send(&program, &path, &citation, Duration::from_millis(200)), None);
-        assert!(!path.exists());
-        leave(
-            &path,
-            &Request {
-                sent: now() - 600,
-                ..request
-            },
-        )
-        .unwrap();
-        assert!(consume(&path, &token).filter(fresh).is_none());
-        leave(
-            &path,
-            &Request {
-                token: token.clone(),
-                citation,
-                sent: now(),
-            },
-        )
-        .unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-        assert!(consume(&path, &token).is_none());
+        }
+    }
+
+    fn within(milliseconds: u64) -> Instant {
+        Instant::now() + Duration::from_millis(milliseconds)
     }
 
     #[test]
-    fn writer_and_withdrawal_cannot_both_win() {
+    fn writer_takes_a_citation_once() {
         let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("request.json");
-        let request = Request {
-            token: "race".into(),
-            sent: now(),
-            citation: PickerWordCitation {
-                style: "apa".into(),
-                references: Vec::new(),
-            },
-        };
-        stage(&path, &request).unwrap();
-        std::thread::scope(|scope| {
-            let claim = scope.spawn(|| consume(&path, "race"));
-            let withdrawal = consume(&path, "race");
-            assert_ne!(withdrawal.is_some(), claim.join().unwrap().is_some());
+        let mut taken = None;
+        let started = Instant::now();
+        let sent = send(folder.path(), &invented(), within(30_000), |token| {
+            taken = Some((token.to_owned(), take_from(folder.path(), token)));
+            true
         });
+        assert_eq!(sent, Some(DestinationSend::Unconfirmed));
+        // Ibis goes on as soon as Writer has it.
+        assert!(started.elapsed() < Duration::from_secs(20));
+        let (token, citation) = taken.unwrap();
+        assert_eq!(citation, Some(invented()));
+        assert_eq!(take_from(folder.path(), &token), None);
+    }
+
+    #[test]
+    fn a_citation_ibis_took_back_never_reaches_writer() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut asked = String::new();
+        let sent = send(folder.path(), &invented(), within(40), |token| {
+            asked = token.to_owned();
+            true
+        });
+        assert_eq!(sent, None);
+        // The add-on runs only now, after Ibis pasted the text.
+        assert_eq!(take_from(folder.path(), &asked), None);
+    }
+
+    #[test]
+    fn writer_that_took_a_citation_and_never_answered_is_not_followed_by_a_paste() {
+        let folder = tempfile::tempdir().unwrap();
+        // Writer has it and stops before it reads it: Ibis can't know more.
+        let sent = send(folder.path(), &invented(), within(30_000), |token| {
+            Handoff::new(folder.path(), token).unwrap().take() == Taking::Mine
+        });
+        assert_eq!(sent, Some(DestinationSend::Unconfirmed));
+    }
+
+    #[test]
+    fn without_time_or_without_libreoffice_nothing_is_sent() {
+        let folder = tempfile::tempdir().unwrap();
+        let sent = send(folder.path(), &invented(), Instant::now(), |_| panic!("asked too late"));
+        assert_eq!(sent, None);
+        assert_eq!(send(folder.path(), &invented(), within(30_000), |_| false), None);
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
+        assert!(!run(&folder.path().join("missing"), &[]));
+    }
+
+    #[test]
+    fn writer_and_ibis_never_both_have_a_citation() {
+        let folder = tempfile::tempdir().unwrap();
+        for _ in 0..200 {
+            let token = crate::library::identity::random_id().unwrap();
+            let handoff = Handoff::new(folder.path(), &token).unwrap();
+            let request = Request {
+                token: token.clone(),
+                citation: invented(),
+                sent: now(),
+            };
+            leave(&handoff.request, &request).unwrap();
+            let start = std::sync::Barrier::new(2);
+            std::thread::scope(|scope| {
+                let writer = scope.spawn(|| {
+                    start.wait();
+                    take_from(folder.path(), &token)
+                });
+                start.wait();
+                let back = handoff.take();
+                assert_ne!(back, Taking::Unknown);
+                assert_ne!(back == Taking::Mine, writer.join().unwrap().is_some());
+            });
+        }
+    }
+
+    #[test]
+    fn writer_refuses_an_old_a_foreign_and_a_misnamed_citation() {
+        let folder = tempfile::tempdir().unwrap();
+        let token = "0123456789abcdef0123456789abcdef";
+        for (inside, sent) in [(token, now() - 600), ("another", now())] {
+            let handoff = Handoff::new(folder.path(), token).unwrap();
+            let request = Request {
+                token: inside.into(),
+                citation: invented(),
+                sent,
+            };
+            leave(&handoff.request, &request).unwrap();
+            assert_eq!(take_from(folder.path(), token), None, "{inside}");
+            std::fs::remove_file(&handoff.taken).unwrap();
+        }
+        for name in ["", "late", "../../0123456789abcdef0123456789ab"] {
+            assert!(Handoff::new(folder.path(), name).is_none(), "{name}");
+        }
     }
 
     #[cfg(unix)]
     #[test]
-    fn a_planted_request_link_is_refused_without_consuming_its_target() {
+    fn a_request_others_can_read_or_a_planted_link_is_refused() {
+        use std::os::unix::fs::PermissionsExt;
         let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("request.json");
-        let target = folder.path().join("planted.json");
-        let citation = PickerWordCitation {
-            style: "apa".into(),
-            references: Vec::new(),
+        let request = |token: &str| Request {
+            token: token.into(),
+            citation: invented(),
+            sent: now(),
         };
-        leave(
-            &target,
-            &Request {
-                token: "test".into(),
-                citation,
-                sent: now(),
-            },
-        )
-        .unwrap();
-        std::os::unix::fs::symlink(&target, &path).unwrap();
-        assert!(consume(&path, "test").is_none());
-        assert!(target.is_file());
-    }
+        let open = "0123456789abcdef0123456789abcdef";
+        let handoff = Handoff::new(folder.path(), open).unwrap();
+        leave(&handoff.request, &request(open)).unwrap();
+        let mode = std::fs::metadata(&handoff.request).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        std::fs::set_permissions(&handoff.request, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(take_from(folder.path(), open), None);
 
-    #[test]
-    fn a_failed_writer_launch_releases_the_request_for_paste() {
-        let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("request.json");
-        let citation = PickerWordCitation {
-            style: "apa".into(),
-            references: Vec::new(),
-        };
-        assert_eq!(send(&folder.path().join("missing"), &path, &citation, CLAIM), None);
-        assert!(!path.exists());
+        let planted = "fedcba9876543210fedcba9876543210";
+        let handoff = Handoff::new(folder.path(), planted).unwrap();
+        let target = folder.path().join("target");
+        leave(&target, &request(planted)).unwrap();
+        std::os::unix::fs::symlink(&target, &handoff.request).unwrap();
+        assert_eq!(take_from(folder.path(), planted), None);
+        assert!(target.is_file());
     }
 
     #[test]

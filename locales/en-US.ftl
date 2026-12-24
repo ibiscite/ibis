@@ -1649,12 +1649,14 @@ picker-delivery-uncertain =
         [v-held] { picker-delivery-v-held }
         [ctrl-and-v-held] { picker-delivery-ctrl-and-v-held }
         [word-field] { picker-word-field-unconfirmed }
+        [no-answer] { picker-delivery-no-answer }
        *[partial-input] Ibis couldn’t finish sending paste. { picker-delivery-check }
     }
 picker-delivery-ctrl-held = Ibis sent paste. Press and release Ctrl before typing.
 picker-delivery-v-held = Ibis sent paste. Press and release V, then delete the v it types.
 picker-delivery-ctrl-and-v-held = Ibis sent paste. Press and release Ctrl, then V, and delete the v it types.
 picker-delivery-partial-input = Ibis couldn’t finish sending paste. Check your document before retrying.
+picker-delivery-no-answer = Ibis can’t say whether the citation went in. Check the document.
 picker-delivery-write-failed = The clipboard didn’t accept the citation. Try again.
 picker-word-insert-editable = Insert Editable Citation
 picker-word-inserted = Inserted an editable citation in Word.

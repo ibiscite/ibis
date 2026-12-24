@@ -6603,17 +6603,17 @@ fn writer_takes_a_citation_without_permission_to_paste() {
         let profile = home.0.path().join("writer");
         unpack_writer_addon(&profile, &writer_addon_version(&home));
         register_writer_addon(&profile, false);
-        // Claiming a citation takes its request away, as the add-on does.
+        // Taking a citation marks it as taken, as the add-on does.
         let program = home.0.path().join("invented-soffice");
         let warmed = home.0.path().join("warmed");
-        let claim = if claims { "rm" } else { "true" };
-        let request = own.join("libreoffice/request.json");
+        let claim = if claims { ">" } else { "true" };
+        let requests = own.join("libreoffice");
         std::fs::write(
             &program,
             format!(
-                "#!/bin/sh\ncase \"$1\" in *'insert()'*) touch '{}';; *) {claim} '{}';; esac\n",
+                "#!/bin/sh\ncase \"$1\" in *'insert()'*) touch '{}';; *) t=${{1#*insert(}}; {claim} '{}/'\"${{t%%)*}}\".taken;; esac\n",
                 warmed.display(),
-                request.display()
+                requests.display()
             ),
         )
         .unwrap();
@@ -6655,7 +6655,15 @@ fn writer_takes_a_citation_without_permission_to_paste() {
         // Ibis never asks this desktop to send keys.
         assert_eq!(grant["plan"]["action"], "copy", "{grant}");
         write_frame(&mut picker.input, &json!("written")).unwrap();
-        assert!(!request.exists());
+        // What Ibis took back is gone. What Writer took is Writer's to remove.
+        let waiting = std::fs::read_dir(&requests).into_iter().flatten().flatten();
+        assert_eq!(
+            waiting
+                .filter(|entry| entry.path().extension().is_some_and(|kind| kind == "json"))
+                .count(),
+            usize::from(sent),
+            "{settings} {claims}"
+        );
         // Opening over Writer loads the add-on ahead of Return, unless paste is off.
         assert_eq!(warmed.exists(), settings != r#"{"paste":false}"#, "{settings}");
         picker.close();

@@ -37,7 +37,7 @@ use ibis_core::contract::citation::{DisplayTree, Script};
 use ibis_core::contract::diagnostics::ShellFacts;
 use ibis_core::contract::home::{HomeReference, HomeSection};
 use ibis_core::contract::picker::{
-    DeliveryAction, DeliveryEffect, DeliveryVariant, NoticeFeedback, NoticePrompt, PasteUncertainty, PickerAction,
+    DeliveryAction, DeliveryEffect, DeliveryId, DeliveryVariant, NoticeFeedback, NoticePrompt, PasteUncertainty, PickerAction,
     PickerActionId, PickerAdditionReview, PickerAnnouncement, PickerChangeFormatRequest, PickerDelivery,
     PickerDeliveryReceiptRequest, PickerDragRequest, PickerEditTarget, PickerEffect, PickerEmptyKind,
     PickerEnterAction, PickerEntry, PickerEscapeStep, PickerForm, PickerFormsRequest, PickerIntent,
@@ -4242,6 +4242,10 @@ impl Picker {
             Turn::ChooseWritingPlaces(places) => Some(places.clone()),
             _ => None,
         };
+        let delivering = match &turn {
+            Turn::Deliver(_, id, _) => Some((id.clone(), stream.session.clone())),
+            _ => None,
+        };
         let adding_practice = matches!(turn, Turn::Practice(PickerPracticeRequest::Add));
         let changing_preference = matches!(
             turn,
@@ -4281,6 +4285,30 @@ impl Picker {
                 picker.connection_lost(summoning);
                 return;
             };
+            // No grant came, but the engine may already have sent the citation into an app.
+            if let Some((id, session)) = delivering
+                && let Err(error) = &reply
+                && error.kind() != io::ErrorKind::InvalidInput
+                && let Ok(id) = DeliveryId::try_from(id)
+                && let Ok(Some(receipt)) = engine::system_call(move |stream| stream.lookup(id, session)).await
+            {
+                if picker.closed.get() {
+                    return;
+                }
+                // The person looks in the document, and Return can't send it again.
+                if picker.presentation.get() == presentation
+                    && let Some(window) = picker.search.root().and_downcast::<gtk::Window>()
+                {
+                    picker.search.set_text("");
+                    picker.hide();
+                    window.set_visible(false);
+                    if receipt.say_outside {
+                        notify("delivery", &receipt.text);
+                    }
+                }
+                picker.connection_lost(false);
+                return;
+            }
             if let Some(places) = writing
                 && let Some(view) = picker.welcome.get()
             {

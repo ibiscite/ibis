@@ -748,6 +748,8 @@ pub enum PasteUncertainty {
     VHeld,
     CtrlAndVHeld,
     WordField,
+    /// Ibis lost touch while an app may have been taking the citation.
+    NoAnswer,
 }
 
 /// Ends the grant turn. Held releases the RPC connection while the

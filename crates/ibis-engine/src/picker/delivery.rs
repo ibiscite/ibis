@@ -294,6 +294,7 @@ pub(crate) const MINIMUM: &[(DeliveryEffect, &str)] = &{
         (Unknown { uncertainty: CtrlAndVHeld }, "deliveryCtrlAndVHeld"),
         (Unknown { uncertainty: WordField }, "wordFieldUnconfirmed"),
         (Unknown { uncertainty: PartialInput }, "deliveryPartialInput"),
+        (Unknown { uncertainty: NoAnswer }, "deliveryNoAnswer"),
         (WriteFailed {}, "deliveryWriteFailed"),
     ]
 };
@@ -375,7 +376,8 @@ impl Expected {
                 DeliveryEffect::Copied { .. } => true,
                 DeliveryEffect::PasteSent {} => action == DeliveryAction::Paste,
                 DeliveryEffect::Unknown { uncertainty } => {
-                    action == DeliveryAction::Paste && uncertainty != PasteUncertainty::WordField
+                    action == DeliveryAction::Paste
+                        && !matches!(uncertainty, PasteUncertainty::WordField | PasteUncertainty::NoAnswer)
                 }
                 _ => false,
             },
@@ -561,12 +563,22 @@ fn word_inserted(language: Language, word: Option<WordInsertion>) -> String {
     crate::catalogue::count_in(language, id, count).unwrap_or_default()
 }
 
-/// Whether a citation may still go into an app by itself: with the paste keys, or
-/// sent straight there. Nothing checks where the person is once it is under way.
-/// `until` is when the whole delivery ends.
-fn in_time_to_paste(until: Instant, now: Instant) -> bool {
+/// How long the paste keys may still be pressed. Nothing checks where the person
+/// is once a paste is under way. `until` is when the whole delivery ends.
+fn paste_left(until: Instant, now: Instant) -> Duration {
     let copies_only = crate::Deadline::Delivery.duration() - Duration::from_millis(PASTE_DEADLINE_MS);
-    now + copies_only < until
+    until.saturating_duration_since(now + copies_only)
+}
+
+/// How long Writer or LyX may take to accept a citation that is sent straight
+/// there. The rest of the paste's time stays for a paste, if they don't. Too
+/// little time is none: a citation is not sent only to be taken back.
+fn send_left(until: Instant, now: Instant) -> Option<Duration> {
+    const FOR_THE_PASTE: Duration = Duration::from_millis(400);
+    const TO_ANSWER: Duration = Duration::from_millis(200);
+    paste_left(until, now)
+        .checked_sub(FOR_THE_PASTE)
+        .filter(|left| *left >= TO_ANSWER)
 }
 
 /// Resolve the endpoint before claiming a write. The host panel owns its
@@ -579,17 +591,6 @@ enum Write<'a> {
     Word,
     Writer,
     Lyx(&'a str),
-}
-
-impl Write<'_> {
-    /// Late, nothing is sent straight into an app: the person may have moved on.
-    /// Word's own insertion stays, because it checks that its document is still in front.
-    fn if_late(self) -> Self {
-        match self {
-            Self::Writer | Self::Lyx(_) => Self::Clipboard,
-            route => route,
-        }
-    }
 }
 
 impl<'a> Context<'a> {
@@ -818,18 +819,31 @@ pub(super) fn deliver(
             }
         }
         check_time()?;
-        let late = !in_time_to_paste(context.until, Instant::now());
-        let route = if late { route.if_late() } else { route };
+        let send_until = send_left(context.until, Instant::now())
+            .filter(|_| matches!(route, Write::Writer | Write::Lyx(_)))
+            .map(|left| Instant::now() + left);
+        // From here on Writer or LyX may have it, whatever becomes of this turn.
+        // Recorded first, so a lost answer is never taken for a citation not sent.
+        if send_until.is_some() {
+            claims
+                .sending(&request.delivery, true)
+                .map_err(|_| ErrorCode::SourceUnavailable)?;
+        }
         // Both bridges return None only while a guarded paste is still
         // possible. Even an unconfirmed claim consumes the insertion.
-        let destination_send = match route {
-            Write::Lyx(id) => citation_keys(engine, &items).and_then(|keys| crate::lyx::cite(&keys, id)),
+        let destination_send = send_until.and_then(|until| match route {
+            Write::Lyx(id) => citation_keys(engine, &items).and_then(|keys| crate::lyx::cite(&keys, id, until)),
             Write::Writer => checked
                 .citation()
                 .word_citation()
-                .and_then(|citation| crate::libreoffice::cite(&citation)),
+                .and_then(|citation| crate::libreoffice::cite(&citation, until)),
             Write::Word | Write::Pane { .. } | Write::Clipboard | Write::Editor => None,
-        };
+        });
+        if send_until.is_some() && destination_send.is_none() {
+            claims
+                .sending(&request.delivery, false)
+                .map_err(|_| ErrorCode::SourceUnavailable)?;
+        }
         if destination_send.is_some() {
             plan = self::plan(
                 context.language,
@@ -840,7 +854,9 @@ pub(super) fn deliver(
                 false,
             );
         }
-        if late && plan.action == DeliveryAction::Paste && word.is_none() {
+        // Word's own insertion checks that its document is still in front.
+        if plan.action == DeliveryAction::Paste && word.is_none() && paste_left(context.until, Instant::now()).is_zero()
+        {
             plan = self::plan(
                 context.language,
                 context.system,
@@ -876,7 +892,8 @@ pub(super) fn deliver(
             project_append,
             project_notice,
         };
-        let result = if Instant::now() < context.until {
+        // The transport refuses a late answer itself. It must still learn that the citation was sent.
+        let result = if Instant::now() < context.until || destination_send.is_some() {
             write(grant)
         } else {
             Err(io::ErrorKind::TimedOut.into())
@@ -1248,12 +1265,26 @@ mod tests {
             None,
         );
         assert_eq!((copy.plan.action, copy.plan.reason), (DeliveryAction::Copy, None));
-        // Nothing goes straight into Writer or LyX any more.
-        assert_eq!(Write::Writer.if_late(), Write::Clipboard);
-        assert_eq!(Write::Lyx("lyx.exe").if_late(), Write::Clipboard);
-        assert_eq!(Write::Word.if_late(), Write::Word);
-        assert_eq!(Write::Pane { fields: true }.if_late(), Write::Pane { fields: true });
-        assert_eq!(Write::Editor.if_late(), Write::Editor);
+    }
+
+    #[test]
+    fn a_direct_send_leaves_time_for_the_paste_or_is_not_tried() {
+        let now = Instant::now();
+        let whole = crate::Deadline::Delivery.duration();
+        let left = |waited: u64| {
+            let until = now + whole - Duration::from_millis(waited);
+            (
+                paste_left(until, now).as_millis(),
+                send_left(until, now).map(|left| left.as_millis()),
+            )
+        };
+        assert_eq!(left(0), (1_500, Some(1_100)));
+        assert_eq!(left(900), (600, Some(200)));
+        // Too little for Writer to answer, still enough for the paste keys.
+        assert_eq!(left(901), (599, None));
+        assert_eq!(left(1_499), (1, None));
+        assert_eq!(left(1_500), (0, None));
+        assert_eq!(left(9_999), (0, None));
     }
 
     #[test]
