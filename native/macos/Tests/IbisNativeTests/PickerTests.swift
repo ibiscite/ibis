@@ -125,11 +125,11 @@ final class PickerTests: XCTestCase {
     @MainActor
     func testWordGrantNeverPastesFixedTextAfterInsertionRefusal() async throws {
         let word = "com.microsoft.Word"
-        let cases: [(String, WordPane.Insertion, DeliveryEffect, Int)] = [
-            (word, .written, .wordInserted, 0),
-            (word, .refused, .writeFailed, 0),
+        let cases: [(String, WordInsertion, DeliveryEffect, Int)] = [
+            (word, .written(changed: 0, edited: 0), .wordInserted, 0),
+            (word, .refused(reason: .zotero), .writeFailed, 0),
             (word, .unconfirmed, .unknown(uncertainty: .wordField), 0),
-            ("com.apple.TextEdit", .written, .writeFailed, 0),
+            ("com.apple.TextEdit", .written(changed: 0, edited: 0), .writeFailed, 0),
         ]
         for (front, answer, expected, writes) in cases {
             let fixture = try Fixture()
@@ -160,6 +160,7 @@ final class PickerTests: XCTestCase {
             try await eventually { !store.isDelivering }
             if expected == .writeFailed {
                 XCTAssertNotNil(store.clientProblem)
+                XCTAssertFalse(store.query.isEmpty, "The citation stays in the picker")
             } else if expected == .wordInserted {
                 XCTAssertNil(receipt, "Confirmed insertion needs no desktop notice")
                 XCTAssertNil(store.clientProblem)

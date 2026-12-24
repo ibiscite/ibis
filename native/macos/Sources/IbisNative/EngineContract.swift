@@ -3920,13 +3920,7 @@ struct PickerDeliverResult: Codable, Hashable, Sendable {
 struct PickerDeliveryReceiptRequest: Codable, Hashable, Sendable {
     let delivery: DeliveryId
     let effect: DeliveryEffect
-    let wordAutomationDenied: Bool?
-
-    enum CodingKeys: String, CodingKey {
-        case delivery = "delivery"
-        case effect = "effect"
-        case wordAutomationDenied = "word_automation_denied"
-    }
+    let word: WordInsertion?
 }
 
 struct PickerDetails: Codable, Hashable, Sendable {
@@ -8414,6 +8408,59 @@ enum WordEffect: String, Codable, Hashable, Sendable {
     case stopServer = "stop-server"
     case restartServer = "restart-server"
     case revealFiles = "reveal-files"
+}
+
+enum WordInsertion: Codable, Hashable, Sendable {
+    case written(changed: UInt64, edited: UInt64)
+    case refused(reason: WordRefusal)
+    case unconfirmed
+
+    private enum CodingKeys: String, CodingKey {
+        case outcome = "outcome"
+        case changed = "changed"
+        case edited = "edited"
+        case reason = "reason"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .outcome) {
+        case "written": self = .written(changed: try container.decode(UInt64.self, forKey: .changed), edited: try container.decode(UInt64.self, forKey: .edited))
+        case "refused": self = .refused(reason: try container.decode(WordRefusal.self, forKey: .reason))
+        case "unconfirmed": self = .unconfirmed
+        default: throw DecodingError.dataCorruptedError(forKey: .outcome, in: container, debugDescription: "Unknown WordInsertion")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .written(changed, edited):
+            try container.encode("written", forKey: .outcome)
+            try container.encode(changed, forKey: .changed)
+            try container.encode(edited, forKey: .edited)
+        case let .refused(reason):
+            try container.encode("refused", forKey: .outcome)
+            try container.encode(reason, forKey: .reason)
+        case .unconfirmed:
+            try container.encode("unconfirmed", forKey: .outcome)
+        }
+    }
+}
+
+enum WordRefusal: String, Codable, Hashable, Sendable {
+    case noDocument = "no-document"
+    case automation = "automation"
+    case notInFront = "not-in-front"
+    case changed = "changed"
+    case selection = "selection"
+    case zotero = "zotero"
+    case unreadable = "unreadable"
+    case reference = "reference"
+    case citation = "citation"
+    case locator = "locator"
+    case style = "style"
+    case failed = "failed"
 }
 
 enum WordServerChange: String, Codable, Hashable, Sendable {

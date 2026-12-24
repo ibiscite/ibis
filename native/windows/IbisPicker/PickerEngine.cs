@@ -383,7 +383,7 @@ internal sealed class PickerEngine : IDisposable
     /// <remarks>Held frees the RPC turn while the relay keeps the restart fence until the receipt.</remarks>
     public async Task<DeliveryReceipt?> DeliverAsync(PickerPreviewResult preview, DeliveryIntent intent, Func<PickerDeliverResult, uint> write,
         Func<uint, Task<DeliveryEffect>> pasteWritten, CancellationToken cancellation,
-        Func<PickerDeliverResult, CancellationToken, Task<DeliveryEffect>>? wordHeld = null, long? started = null)
+        Func<PickerDeliverResult, CancellationToken, Task<WordInsertion>>? wordHeld = null, long? started = null)
     {
         started ??= TimingStart();
         await GreetAsync(cancellation);
@@ -472,14 +472,21 @@ internal sealed class PickerEngine : IDisposable
         {
             return await WithinAsync(EngineMethods.PickerDeliveryReceipt.DeadlineMs, cancellation, async token =>
             {
+                WordInsertion? word = null;
                 if (held)
                 {
                     effect = new DeliveryEffectUnknown(PasteUncertainty.WordField);
-                    effect = await wordHeld!(grant, token);
+                    word = await wordHeld!(grant, token);
+                    effect = word switch
+                    {
+                        WordInsertionWritten => new DeliveryEffectWordInserted(),
+                        WordInsertionRefused => new DeliveryEffectWriteFailed(),
+                        _ => effect,
+                    };
                     effectAt = TimingStart();
                     token.ThrowIfCancellationRequested();
                 }
-                var receipt = await ExchangeAsync(EngineMethods.PickerDeliveryReceipt, new PickerDeliveryReceiptRequest(request.Delivery, effect), token);
+                var receipt = await ExchangeAsync(EngineMethods.PickerDeliveryReceipt, new PickerDeliveryReceiptRequest(request.Delivery, effect, word), token);
                 Timing("effect-to-receipt", effectAt, held);
                 return receipt;
             }, held ? heldAt : null);

@@ -1639,7 +1639,35 @@ picker-delivery-partial-input = Ibis couldn’t finish sending paste. Check your
 picker-delivery-write-failed = The clipboard didn’t accept the citation. Try again.
 picker-word-insert-editable = Insert Editable Citation
 picker-word-inserted = Inserted an editable citation in Word.
-picker-word-insert-failed = Word couldn’t insert the editable citation. Reopen the picker and choose Copy to use fixed text.
+picker-word-insert-failed = Not inserted. Word couldn’t add the citation. It’s still in the picker.
+# Why nothing was written into Word; $reason is one of the engine's codes.
+picker-word-refused =
+    { $reason ->
+        [automation] Not inserted. macOS doesn’t let Ibis control Word yet. In Privacy & Security → Automation, turn on Microsoft Word under Ibis.
+        [not-in-front] Not inserted. Word was no longer in front. Click in the document and try again.
+        [no-document] Not inserted. No document is open in Word.
+        [changed] Not inserted. The document changed while Ibis was working. Try again.
+        [selection] Not inserted. Ibis can’t add a citation here. Click in the main text and try again.
+        [zotero] Not inserted. Zotero manages the citations in this document. To switch to Ibis, make a copy of the document and choose Refresh Citations there. Your citation is still in the picker.
+        [unreadable] Not inserted. Ibis couldn’t read the citations already in this document.
+        [reference] Not inserted. Ibis couldn’t find a reference in your library.
+        [citation] Not inserted. The document’s citation style can’t format this citation.
+        [locator] Not inserted. The document’s citation style can’t show the page or section you entered.
+        [style] Not inserted. Ibis can’t use this document’s citation style. Choose another style for the document.
+       *[failed] { picker-word-insert-failed }
+    }
+# $count: citations elsewhere in the document whose text changed while Ibis worked.
+picker-word-inserted-changed =
+    { picker-word-inserted } { $count ->
+        [one] 1 other citation wasn’t updated because its text changed.
+       *[other] { $count } other citations weren’t updated because their text changed.
+    }
+# $count: citations elsewhere in the document that the person rewrote by hand.
+picker-word-inserted-edited =
+    { picker-word-inserted } { $count ->
+        [one] 1 other citation keeps the text you gave it.
+       *[other] { $count } other citations keep the text you gave them.
+    }
 picker-word-field-unconfirmed = Word didn’t confirm the insert. Check whether the citation is in the document before retrying.
 library-entries-to-check =
     { $count ->
@@ -2948,7 +2976,6 @@ picker-native-restart-ibis = Restart Ibis
 picker-allow-automation = Open Automation Settings
 # macOS: open Privacy & Security → Files and Folders so Ibis may read the library.
 picker-allow-file-access = Open Files and Folders Settings
-picker-word-automation-denied = In Privacy & Security → Automation, turn on Microsoft Word under Ibis. You can also reopen the picker and choose Copy for fixed text.
 picker-settings-unreadable = Ibis couldn’t read its settings file
 picker-settings-unreadable-hint = Open Settings to see what’s wrong or reset them. Your library is unchanged.
 picker-native-copied-screenshot = From your copied screenshot.

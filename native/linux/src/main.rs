@@ -4356,7 +4356,7 @@ impl Picker {
                         let request = (!to_editor).then_some(PickerDeliveryReceiptRequest {
                             delivery,
                             effect,
-                            word_automation_denied: false,
+                            word: None,
                         });
                         let receipt = stream.acknowledge(accepted, request);
                         (stream, receipt)

@@ -303,6 +303,7 @@ fn edit(
 ) -> Result<ExitCode, Failure> {
     use document::{Command, Outcome};
     let (name, action) = args.subcommand().ok_or(EngineError::new(ErrorCode::Usage))?;
+    use ibis_core::contract::picker::WordInsertion;
     use ibis_core::contract::{Locator, LocatorTerm};
     use ibis_engine::{FieldCite, request::ItemSelector};
     let mut style = action.get_one::<String>("style").cloned();
@@ -395,14 +396,24 @@ fn edit(
     };
     let outcome =
         match word.and_then(|mut word| document::run(&mut word, command, style.as_deref(), restyle, &mut fields)) {
-            // The app needs an explicit refusal to authorize a fallback.
-            Err(problem) if with_app => {
-                app_outcome(output, &problem)?;
-                return Ok(ExitCode::Findings);
+            // The app puts what happened, unread, in the picker's receipt.
+            result if with_app => {
+                let (insertion, code) = match result {
+                    Ok(Outcome::Written { changed, edited, .. }) => {
+                        (WordInsertion::Written { changed, edited }, ExitCode::Ok)
+                    }
+                    Err(problem) => (problem.insertion(), ExitCode::Findings),
+                };
+                serde_json::to_writer(&mut *output, &insertion)
+                    .map_err(std::io::Error::from)
+                    .and_then(|()| writeln!(output))
+                    .and_then(|()| output.flush())
+                    .map_err(|_| unavailable("Ibis could not write to the terminal."))?;
+                return Ok(code);
             }
             outcome => outcome.map_err(|problem| unavailable(&problem.sentence()))?,
         };
-    let written = if json || with_app {
+    let written = if json {
         serde_json::to_string(&outcome)
             .map_err(|_| EngineError::new(ErrorCode::Internal))
             .map(|line| writeln!(output, "{line}"))?
@@ -860,20 +871,6 @@ fn serve_status(output: &mut impl Write, status: &str) -> Result<ExitCode, Failu
     protocol::write_frame(output, &json!(status))
         .map_err(|_| unavailable("Ibis could not report the Word server’s status."))?;
     Ok(ExitCode::Ok)
-}
-
-/// `--with-app`: a stop the app acts on, as one line it can read.
-#[cfg(any(target_os = "macos", windows))]
-fn app_outcome(output: &mut impl Write, problem: &document::Problem) -> Result<(), Failure> {
-    let outcome = match problem {
-        #[cfg(target_os = "macos")]
-        document::Problem::Automation => "automation",
-        document::Problem::ChangeUnconfirmed => "unconfirmed",
-        _ => "refused",
-    };
-    writeln!(output, "{}", json!({ "outcome": outcome }))
-        .and_then(|()| output.flush())
-        .map_err(|_| unavailable("Ibis could not write to the terminal."))
 }
 
 fn unavailable(message: &str) -> Failure {
