@@ -1553,8 +1553,10 @@ struct Picker {
     /// The opened citation: the shelf on top, its references or editor below, as on the Mac.
     details_page: gtk::Box,
     details_header: gtk::Box,
-    details_order: gtk::MenuButton,
-    details_order_check: gtk::CheckButton,
+    /// The citation's own commands, as the engine lists them.
+    citation_options: gtk::MenuButton,
+    citation_menu: gio::Menu,
+    citation_commands: RefCell<Vec<(PickerActionId, String, Option<bool>)>>,
     details_selection: Cell<usize>,
     /// Where the shelf rests while closed: after the notice line.
     shelf_home: gtk::Box,
@@ -1604,7 +1606,6 @@ struct Picker {
     practice_button: gtk::Button,
     practice_status: gtk::Label,
     practice_can_complete: Cell<bool>,
-    ordering: Cell<Option<bool>>,
     repeat_reference: RefCell<Option<String>>,
     delivery: delivery::Delivery,
     /// Return pastes, so Copy is worth a button of its own.
@@ -1634,7 +1635,6 @@ struct Picker {
     details_copy: gtk::Button,
     copy: gtk::Button,
     format: Rc<format::Selector>,
-    start_over: gio::SimpleAction,
     choose_library: gtk::Button,
     /// The picker's frame, held to the preset's width.
     frame: Cell<Option<(i32, i32)>>,
@@ -1793,8 +1793,6 @@ impl Picker {
             .css_classes(["suggested-action"])
             .build();
         let format = format::Selector::new(&search);
-        let start_over = gio::SimpleAction::new("start-over", None);
-        start_over.set_enabled(false);
         let choose_library = gtk::Button::builder()
             .label(word("picker-choose-library-menu"))
             .visible(false)
@@ -1906,21 +1904,19 @@ impl Picker {
             .margin_top(design::GAP_RELATED)
             .build();
         let details_header = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        let details_order_check = gtk::CheckButton::with_label(&word("picker-keep-my-order"));
-        details_order_check.add_css_class("ibis-menu-item");
-        let order_menu = gtk::Popover::builder().child(&details_order_check).build();
-        let order_label = word("picker-citation-details");
-        let details_order = gtk::MenuButton::builder()
-            .popover(&order_menu)
+        let citation_menu = gio::Menu::new();
+        let options_label = word("picker-citation-details");
+        let citation_options = gtk::MenuButton::builder()
+            .menu_model(&citation_menu)
             .icon_name("view-more-symbolic")
-            .tooltip_text(&order_label)
+            .tooltip_text(&options_label)
             .css_classes(["flat"])
             .valign(gtk::Align::Center)
             .margin_end(layout_tokens::PICKER_INSET as i32)
             .visible(false)
             .build();
-        details_order.update_property(&[gtk::accessible::Property::Label(&order_label)]);
-        details_header.append(&details_order);
+        citation_options.update_property(&[gtk::accessible::Property::Label(&options_label)]);
+        details_header.append(&citation_options);
         details_page.append(&details_header);
         let result_stack = gtk::Stack::builder()
             .vexpand(true)
@@ -2107,7 +2103,6 @@ impl Picker {
             }
         }
         window.add_breakpoint(compact);
-        window.add_action(&start_over);
         let picker = Rc::new(Self {
             clipboard_tool,
             search_tools,
@@ -2140,8 +2135,9 @@ impl Picker {
             result_stack,
             details_page,
             details_header,
-            details_order,
-            details_order_check,
+            citation_options,
+            citation_menu,
+            citation_commands: RefCell::default(),
             details_selection: Cell::new(0),
             shelf_home,
             details_open: RefCell::default(),
@@ -2178,7 +2174,6 @@ impl Picker {
             practice_button,
             practice_status,
             practice_can_complete: Cell::default(),
-            ordering: Cell::default(),
             repeat_reference: RefCell::default(),
             delivery: delivery::Delivery::default(),
             pastes: Cell::default(),
@@ -2196,7 +2191,6 @@ impl Picker {
             details_copy,
             copy,
             format,
-            start_over,
             choose_library,
             frame: Cell::default(),
             receipt,
@@ -2360,16 +2354,6 @@ impl Picker {
             self,
             move |_| picker.citation_clicked()
         ));
-        self.details_order_check.connect_toggled(glib::clone!(
-            #[weak(rename_to = picker)]
-            self,
-            move |check| {
-                let on = check.is_active();
-                if picker.ordering.get().is_some_and(|current| current != on) {
-                    picker.enqueue(Input::Command(PickerActionId::KeepOrder));
-                }
-            }
-        ));
         self.practice_button.connect_clicked(glib::clone!(
             #[weak(rename_to = picker)]
             self,
@@ -2474,11 +2458,6 @@ impl Picker {
                 picker.enqueue(Input::WhyFormat);
             }
         });
-        self.start_over.connect_activate(glib::clone!(
-            #[weak(rename_to = picker)]
-            self,
-            move |_, _| picker.enqueue(Input::Command(PickerActionId::StartOver))
-        ));
         self.notice_fix.connect_clicked(glib::clone!(
             #[weak(rename_to = picker)]
             self,
@@ -3288,11 +3267,7 @@ impl Picker {
             return;
         }
         for step in steps {
-            if matches!(
-                step,
-                PickerEscapeStep::Query | PickerEscapeStep::Dismiss
-            ) && self.restore_search_focus()
-            {
+            if matches!(step, PickerEscapeStep::Query | PickerEscapeStep::Dismiss) && self.restore_search_focus() {
                 return;
             }
             let handled = match step {
@@ -4604,20 +4579,10 @@ impl Picker {
         }
         self.search_prompt.replace(state.screen.search_prompt.clone());
         self.revision.set(state.revision);
-        self.start_over
-            .set_enabled(action(&state.screen, PickerActionId::StartOver).is_some_and(|action| action.enabled));
+        self.show_citation_menu(&state.screen.actions);
         self.row_actions.replace(state.screen.actions.clone());
         self.row_menu_target.replace(state.screen.row_menu_target.take());
         self.row_menus.replace(std::mem::take(&mut state.screen.row_menus));
-        self.ordering.set(
-            action(&state.screen, PickerActionId::KeepOrder)
-                .filter(|action| action.enabled)
-                .and_then(|action| action.checked),
-        );
-        if let Some(on) = self.ordering.get() {
-            self.details_order_check.set_active(on);
-        }
-        self.details_order.set_visible(self.ordering.get().is_some());
         self.pastes
             .set(state.screen.delivery_plan.action == DeliveryAction::Paste);
         let empty = state.screen.empty.as_ref();
@@ -5576,6 +5541,45 @@ impl Picker {
     }
 
     /// Run one engine command chosen from Actions, as its key would.
+    /// A menu that is open stays as it is until one of its commands changes.
+    fn show_citation_menu(self: &Rc<Self>, actions: &[PickerAction]) {
+        let offered: Vec<_> = actions
+            .iter()
+            .filter(|action| action.citation_menu && action.enabled)
+            .collect();
+        let commands: Vec<_> = offered
+            .iter()
+            .map(|action| (action.id, action.label.clone(), action.checked))
+            .collect();
+        if *self.citation_commands.borrow() == commands {
+            return;
+        }
+        self.citation_commands.replace(commands);
+        self.citation_menu.remove_all();
+        let group = gio::SimpleActionGroup::new();
+        for action in &offered {
+            let name = format!("{:?}", action.id).to_lowercase();
+            let run = match action.checked {
+                Some(on) => gio::SimpleAction::new_stateful(&name, None, &on.to_variant()),
+                None => gio::SimpleAction::new(&name, None),
+            };
+            let id = action.id;
+            run.connect_activate(glib::clone!(
+                #[weak(rename_to = picker)]
+                self,
+                move |_, _| picker.run_command(id)
+            ));
+            group.add_action(&run);
+            let entry = gio::MenuItem::new(Some(&action.label), Some(&format!("citation.{name}")));
+            if let Some(accel) = action.keys.first().and_then(keys::accelerator) {
+                entry.set_attribute_value("accel", Some(&accel.to_variant()));
+            }
+            self.citation_menu.append_item(&entry);
+        }
+        self.citation_options.insert_action_group("citation", Some(&group));
+        self.citation_options.set_visible(!offered.is_empty());
+    }
+
     fn run_command(self: &Rc<Self>, command: PickerActionId) {
         use PickerActionId::*;
         match command {
@@ -6430,7 +6434,7 @@ impl Picker {
         self.hint.set_visible(false);
         self.submit_keys.borrow_mut().clear();
         self.action_keys.borrow_mut().clear();
-        self.start_over.set_enabled(false);
+        self.show_citation_menu(&[]);
         self.shown_notice.take();
         self.copy.set_sensitive(false);
         if let Some(view) = self.settings.get() {
@@ -6912,7 +6916,11 @@ mod tests {
             while Instant::now() < until {
                 glib::MainContext::default().iteration(false);
             }
-            [picker.search.upcast_ref::<gtk::Widget>(), picker.shelf_home.upcast_ref()].map(|part| {
+            [
+                picker.search.upcast_ref::<gtk::Widget>(),
+                picker.shelf_home.upcast_ref(),
+            ]
+            .map(|part| {
                 let bounds = part.compute_bounds(&window).expect("a part of the window");
                 (bounds.y(), bounds.height())
             })

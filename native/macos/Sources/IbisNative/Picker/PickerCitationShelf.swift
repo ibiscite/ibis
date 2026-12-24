@@ -94,8 +94,10 @@ struct PickerCitationShelf: View {
             }
             if store.canOpenCitationDetails, let preview {
                 Button(PickerWords.text(.copyCitation)) { store.deliver(.copy) }
-                if preview.entry != nil { Button(PickerWords.text(.copyEntry)) { store.deliver(.copyBibliography) } }
+                if preview.entry != nil { Button(PickerWords.text(.copyEntry)) { store.deliver(.bibliography, copy: true) } }
+                Divider()
             }
+            CitationCommands(store: store)
         }
     }
 
@@ -181,17 +183,22 @@ struct PickerCitationDetails: View {
 
     private var references: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if store.action(.keepOrder)?.enabled == true {
-                let kept = store.action(.keepOrder)?.checked == true
+            if store.citationCommands.contains(where: { $0.id == .keepOrder || $0.id == .startOver }) {
                 HStack {
-                    Text(PickerWords.text(kept ? .orderKept : .orderStyle))
-                        .macTextStyle(.subheadline).foregroundStyle(.secondary)
+                    if let keepOrder = store.action(.keepOrder), keepOrder.enabled {
+                        Text(PickerWords.text(keepOrder.checked == true ? .orderKept : .orderStyle))
+                            .macTextStyle(.subheadline).foregroundStyle(.secondary)
+                    }
                     Spacer()
-                    Toggle(store.title(.keepOrder), isOn: Binding(
-                        get: { store.action(.keepOrder)?.checked == true }, set: { _ in store.run(.keepOrder) }
-                    ))
-                    .toggleStyle(.checkbox)
-                    .disabled(!store.canRun(.keepOrder))
+                    Menu {
+                        CitationCommands(store: store)
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .accessibilityLabel(store.title(.citationDetails))
                 }
                 .padding(.leading, scale.titleInset)
                 .padding(.trailing, scale.inset)
@@ -314,6 +321,20 @@ struct PickerCitationDetailsFooter: View {
         .controlSize(scale.footerControlSize)
         .padding(.horizontal, scale.inset)
         .padding(.vertical, scale.rowInset)
+    }
+}
+
+private struct CitationCommands: View {
+    @ObservedObject var store: PickerStore
+
+    var body: some View {
+        ForEach(store.citationCommands, id: \.id) { command in
+            if let checked = command.checked {
+                Toggle(command.label, isOn: Binding(get: { checked }, set: { _ in store.run(command.id) }))
+            } else {
+                Button(command.label) { store.run(command.id) }
+            }
+        }
     }
 }
 
