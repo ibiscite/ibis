@@ -334,10 +334,20 @@ def library(app, step):
         app.gone(parcels[1])
         app.row(parcels[0])
         look(app.picture)
-        app.select_all()
-        app.counted(len(parcels) - 1)
+        # A click while Select All still loads is the newer wish.
+        with app.engine_held():
+            app.select_all()
+            app.choose(parcels[2])
+        sleep(3)  # The answer that was held arrives, and must change nothing.
+        app.counted(1)
         app.act(say("home-local-move-to-trash"))
-        changed("home-local-move-to-trash", len(parcels) - 1)
+        changed("home-local-move-to-trash")
+        app.gone(parcels[2])
+        app.row(parcels[0])
+        app.select_all()
+        app.counted(len(parcels) - 2)
+        app.act(say("home-local-move-to-trash"))
+        changed("home-local-move-to-trash", len(parcels) - 2)
         app.search("")
         app.row("A quartz census")
     with step("matches") as look:
