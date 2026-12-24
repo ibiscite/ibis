@@ -1070,12 +1070,10 @@ final class PickerTests: XCTestCase {
         try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
         XCTAssertTrue(search.hasFocus)
         XCTAssertTrue(panel.pickerIsOpen)
-        // Adding cleared the search, so Escape next drops the reference not yet delivered: it never reaches the next citation.
-        try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
-        try await eventually { store.settled && store.added.isEmpty }
-        XCTAssertTrue(panel.pickerIsOpen)
+        // Adding cleared the search, so the next Escape closes, and the citation stays.
         try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
         XCTAssertFalse(panel.pickerIsOpen)
+        XCTAssertEqual(store.added.count, 1)
     }
 
     @MainActor
