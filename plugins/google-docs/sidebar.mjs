@@ -228,6 +228,8 @@ const composing = watchQuery(query, () => {
   return owner?.type(query.value).then(next => owner === session && render(next), failed);
 });
 query.onkeydown = event => {
+  // Command+Enter and Ctrl+Enter open the paper elsewhere in Ibis. They never add here.
+  if (["open", "nothing"].includes(resultKey(event))) return event.preventDefault();
   if (busy || !session || composing() || event.isComposing || event.keyCode === 229 || (event.key === "Enter" && event.repeat)) return;
   const key = resultKey(event);
   let work;
@@ -235,7 +237,7 @@ query.onkeydown = event => {
     event.preventDefault();
     if (event.repeat || get("add").disabled) return;
     work = add;
-  } else if (key === "choose") work = event.ctrlKey || event.metaKey ? add : insert;
+  } else if (key === "choose") work = insert;
   else if (key?.intent === "move") work = () => act(key);
   else if (key === "clear" && query.value) work = () => { query.value = ""; return act({ intent: "clear-search" }); };
   if (work) { event.preventDefault(); return perform(work); }

@@ -147,7 +147,8 @@ if [[ $system == linux ]] && ! pkg-config --atleast-version=4.22 gtk4 2>/dev/nul
   esac
 fi
 bundle=target/winui-picker
-windows_app=$bundle/IbisPicker.exe
+# With ./ in front, or Windows does not find a path with forward slashes.
+windows_app=./$bundle/IbisPicker.exe
 
 case "$system:$command" in
   mac:build) exec bash scripts/native-macos.sh build ;;

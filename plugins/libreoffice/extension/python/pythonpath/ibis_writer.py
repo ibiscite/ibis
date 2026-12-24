@@ -439,9 +439,19 @@ class Writer:
         for field, obj in self.fields():
             if field["id"] in ids:
                 groups.setdefault(field["id"] if notes else field["id"].split(".")[0], []).append((field["id"], obj))
-        return [self.around(notes, *zip(*group)) for group in groups.values()]
+        noted = [note.getAnchor() for note in entries(self.document.getFootnotes())]
+        places, earlier = [], 0
+        for group in groups.values():
+            ids, marks = zip(*group)
+            at, outside = self.around(notes, marks)
+            # Both come in document order, so a long paper is walked once.
+            while earlier < len(noted) and self.body.compareRegionStarts(noted[earlier], at) > 0:
+                earlier += 1
+            places.append({"ids": list(ids), "before": self.before(at), "notes_before": earlier, "outside": outside})
+        return places
 
-    def around(self, notes, ids, marks):
+    def around(self, notes, marks):
+        """Where the citations stand in the text, and what else their note holds."""
         anchors = [mark.getAnchor() for mark in marks]
         outside = None
         at = anchors[0]
@@ -459,7 +469,7 @@ class Writer:
             if not all(self.only_text(paragraph, names) for paragraph in iterate(note)):
                 outside = None
             at = note.getAnchor()
-        return {"ids": list(ids), "before": self.before(at), "outside": outside}
+        return at, outside
 
     # Whether it holds nothing but text and the reference marks named.
     @staticmethod
@@ -572,8 +582,9 @@ class Writer:
             self.word = None
             if prefs is not None:
                 before = read_prefs(self.properties)
-                set_prefs(self.properties, prefs)
+                # Undo knows the old ones before the first of them goes.
                 self.document.getUndoManager().addUndoAction(UndoPreferences(self.properties, before, prefs))
+                set_prefs(self.properties, prefs)
             return []
 
     @contextmanager

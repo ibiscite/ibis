@@ -145,12 +145,20 @@ pub enum Problem {
     Invalid(&'static str),
     /// The download's size or SHA-256 differs from the feed; it was removed.
     Mismatch,
+    /// This app had a file in the installation open, so the update could not go in.
+    Held(String),
     Io(io::Error),
 }
 
 impl From<io::Error> for Problem {
     fn from(error: io::Error) -> Self {
         Self::Io(error)
+    }
+}
+
+impl From<ibis_os::folder::Refused> for Problem {
+    fn from(refused: ibis_os::folder::Refused) -> Self {
+        refused.holder.map_or(Self::Io(refused.error), Self::Held)
     }
 }
 
@@ -161,6 +169,7 @@ impl Problem {
             Self::Unreachable => "settings-updates-failed",
             Self::Invalid(_) | Self::Mismatch => "settings-updates-damaged",
             Self::Io(error) if error.kind() == io::ErrorKind::PermissionDenied => "settings-updates-folder-locked",
+            Self::Held(app) => return say("settings-updates-held", app),
             Self::Io(_) => "settings-updates-io",
         };
         say(id, "")
@@ -356,6 +365,9 @@ pub struct Memory {
     pub release: Option<Release>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed: Option<bool>,
+    /// The app that kept the offered release from going in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_by: Option<String>,
 }
 
 /// The folder updates download into and remember in.
@@ -636,6 +648,7 @@ pub fn answer(
             Ok(release) => {
                 memory.release = Some(release);
                 memory.failed = None;
+                memory.held_by = None;
             }
             Err(error) => {
                 memory.failed = Some(true);
@@ -691,7 +704,11 @@ fn result(
     // The shell puts the time of the last check where Checked says.
     let value = version.clone().unwrap_or_else(|| TIME.to_owned());
     let declared = crate::settings::declaration::update_state(state.id());
-    let text = problem.map_or_else(|| say(declared.text, &value), |problem| problem.text());
+    let text = match (problem, &memory.held_by) {
+        (Some(problem), _) => problem.text(),
+        (None, Some(app)) if state == UpdatesState::Available => say("settings-updates-held", app),
+        _ => say(declared.text, &value),
+    };
     let menu_label = version
         .as_deref()
         .filter(|_| matches!(state, UpdatesState::Available | UpdatesState::Ready))
@@ -751,6 +768,19 @@ mod tests {
         assert!(!due(&scheduled, &memory, false, 42 + FRESH_SECONDS));
         assert!(due(&UpdatesRequest::Check { now: true }, &memory, false, 43));
         assert!(due(&scheduled, &memory, true, 41));
+    }
+
+    #[test]
+    fn settings_names_the_app_that_kept_an_update_out_until_it_is_ready_again() {
+        let memory = Memory {
+            release: Some(release(b"package", Package::WindowsZip)),
+            held_by: Some("Dropbox".into()),
+            ..Memory::default()
+        };
+        let shown = |ready| result(&memory, Some(1), true, ready, true, UpdateChannel::Stable, None);
+        assert!(shown(false).text.contains("Dropbox"), "{}", shown(false).text);
+        assert_eq!(shown(false).state, UpdatesState::Available);
+        assert!(!shown(true).text.contains("Dropbox"), "{}", shown(true).text);
     }
 
     fn release(body: &[u8], package: Package) -> Release {
@@ -850,6 +880,7 @@ mod tests {
             channel: None,
             release,
             failed,
+            held_by: None,
         };
         assert_eq!(state(&Memory::default(), Some(1), false).0, UpdatesState::Never);
         assert_eq!(state(&memory(None, None), Some(1), false).0, UpdatesState::Checked);

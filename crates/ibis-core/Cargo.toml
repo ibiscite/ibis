@@ -9,10 +9,6 @@ publish = false
 # One test program links the crate once; see tests/all.rs.
 autotests = false
 
-[features]
-# The manuscript and marker readers, run only in the CLI's document child.
-documents = []
-
 [dependencies]
 schemars = "=1.2.3"
 sha2 = "0.11.1"

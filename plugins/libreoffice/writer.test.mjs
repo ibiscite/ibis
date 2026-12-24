@@ -31,6 +31,12 @@ test("the headless runner prints Writer catalogue errors without starting LibreO
   assert.equal(result.stderr.trim(), /^libreoffice-addon-document = (.+)$/m.exec(english)[1]);
 });
 
+test("the add-on's own side of a stopped edit", { skip: !office && "LibreOffice with Python UNO is absent" }, () => {
+  const result = spawnSync(office.python, [fileURLToPath(new URL("writer_adapter_test.py", import.meta.url))],
+    { encoding: "utf8", windowsHide: true, timeout: 120_000 });
+  assert.equal(result.status, 0, result.stderr);
+});
+
 function citation(field) {
   const match = /^ZOTERO_ITEM CSL_CITATION (\{.*\}) RND[\da-zA-Z]+$/u.exec(field.code);
   assert.ok(match);

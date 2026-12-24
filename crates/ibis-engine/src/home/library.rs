@@ -584,7 +584,11 @@ impl Browse {
         let pair = |r: &Record| {
             Ok::<_, EngineError>(HomeLibraryItem {
                 item: r.id.clone(),
-                revision: revisions.get(&r.id)?,
+                revision: if query.trash {
+                    revisions.in_trash(&r.id)
+                } else {
+                    revisions.get(&r.id)
+                }?,
             })
         };
         let within_limit = count <= SELECTION_LIMIT;
