@@ -194,7 +194,10 @@ fn a_highlight_lands_on_its_words_even_on_a_rotated_crop() {
     }
     let mut child = renderer(paper()).unwrap();
     let outside = [0, 0, 10_000, 10_000];
-    for (n, expected) in [(2, (72_000, 72_000, 172_000, 92_000)), (5, (680_000, 60_000, 700_000, 160_000))] {
+    for (n, expected) in [
+        (2, (72_000, 72_000, 172_000, 92_000)),
+        (5, (680_000, 60_000, 700_000, 160_000)),
+    ] {
         let marked = vec![[72_000, 700_000, 172_000, 720_000], outside];
         let Reply::Places(places) = call(&mut child, Request::Places(n, marked)).reply else {
             panic!()

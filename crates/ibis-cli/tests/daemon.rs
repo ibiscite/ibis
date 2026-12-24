@@ -3133,6 +3133,7 @@ fn a_folder_is_reviewed_added_to_the_chosen_file_and_taken_out_by_undo() {
     // The person's own files can go: the library has its copies.
     std::fs::remove_dir_all(&folder).unwrap();
 
+    engine.call("home/overview", json!({"language":"en-US"}));
     let query = json!({"language":"en-US","query":{"query":"","offset":0,"pdf":"with"}});
     let page = engine.call("home/browse", query.clone());
     assert_eq!(page["total"], 2, "{page}");
@@ -3150,6 +3151,7 @@ fn a_folder_is_reviewed_added_to_the_chosen_file_and_taken_out_by_undo() {
         &mut transcript,
         intake_change(json!({"action":"undo","change":undo})),
     );
+    engine.call("home/overview", json!({"language":"en-US"}));
     assert_eq!(engine.call("home/browse", query)["total"], 0);
     assert_eq!(std::fs::read_to_string(&library).unwrap(), before);
     engine.close();
@@ -3700,7 +3702,7 @@ fn shell_replies_are_captured_for_the_shells() {
     );
     let page = reply(&browse);
     assert_eq!(page["result"]["total"], 1, "{page}");
-    let selected = &page["result"]["selection"][0]["item"];
+    let selected = &page["result"]["selection"][0];
     assert_eq!(*selected, page["result"]["rows"][0]["item"]);
     window.extend(browse);
     let record = shell_turn(engine, "home/record", json!({"language":"en-US"}));

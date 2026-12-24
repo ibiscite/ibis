@@ -2001,15 +2001,16 @@ impl<'a> Connection<'a> {
             .cites()
             .ok()
             .filter(|_| request.library_file.is_none())
-            .and_then(|saved| Some(Selection::new(saved.chosen()?.clone(), Some(saved))))
-            .filter(|selection| matches!(selection.source, settings::LibrarySetting::Zotero(_)));
-        let Some(selection) = selection else {
+            .and_then(|saved| Some(Selection::new(saved.chosen()?.clone(), Some(saved))));
+        let Some((selection, settings::LibrarySetting::Zotero(libraries))) =
+            selection.as_ref().map(|selection| (selection, &selection.source))
+        else {
             return self
                 .home
                 .overview(request, (self.services.engine)()?, self.settings.clone());
         };
-        let open = self.selection.as_ref() == Some(&selection);
-        if !open && self.last_known.as_ref() != Some(&selection) {
+        let mut open = self.selection.as_ref() == Some(selection);
+        if !open && self.last_known.as_ref() != Some(selection) {
             self.stop_check();
             self.stop_loading();
             self.engine = selection.configure((self.services.engine)()?.with_online_settings(self.settings.clone()));
@@ -2018,10 +2019,25 @@ impl<'a> Connection<'a> {
             self.checked = None;
             self.retained_failure = None;
             self.last_known = Some(selection.clone());
+            // What was read last, also before a restart, shows while Zotero is read again.
+            open = self.services.checks.zotero.use_snapshot(
+                &mut self.engine,
+                libraries.libraries(),
+                selection.profile.as_deref(),
+            );
+            self.selection = open.then(|| selection.clone());
         }
         if open {
             self.last_known = None;
             self.rows_changed |= self.take_found(true);
+            // Another opening may have read Zotero since. A read of this one's own comes first.
+            if self.check.is_none() {
+                self.rows_changed |= self.services.checks.zotero.use_newer(
+                    &mut self.engine,
+                    libraries.libraries(),
+                    selection.profile.as_deref(),
+                );
+            }
             let retired = std::mem::take(&mut self.retired);
             if !request.again || retired {
                 // Unlike a picker opening, a visit is rare enough to always read a changed file.

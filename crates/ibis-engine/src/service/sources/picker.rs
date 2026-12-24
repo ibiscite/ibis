@@ -191,6 +191,18 @@ impl Cache {
         true
     }
 
+    /// Take what another opening read since this one did. False with nothing newer.
+    pub(crate) fn use_newer(&self, engine: &mut Engine, libraries: &[Library], profile: Option<&str>) -> bool {
+        let newer = Key::new(engine, libraries, profile)
+            .and_then(|key| self.matching(&key))
+            .is_some_and(|saved| {
+                engine
+                    .state()
+                    .is_ok_and(|state| !Arc::ptr_eq(&state.accepted, &saved.state.accepted))
+            });
+        newer && self.use_snapshot(engine, libraries, profile)
+    }
+
     fn matching(&self, key: &Key) -> Option<Arc<Publication>> {
         self.latest
             .recover_lock()
