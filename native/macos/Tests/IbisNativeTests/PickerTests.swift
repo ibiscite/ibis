@@ -186,7 +186,7 @@ final class PickerTests: XCTestCase {
         ]
         for (decision, reason) in refusals {
             let library = decision == IbisCopyOnly ? partial : fixture.library
-            let store = PickerStore(engine: fixture.client(), file: library) { pid, _, _ in
+            let store = PickerStore(engine: fixture.client(), file: library) { pid, _ in
                 XCTAssertEqual(pid, 42)
                 return decision
             }
@@ -208,7 +208,7 @@ final class PickerTests: XCTestCase {
             store.dismiss()
         }
 
-        let store = PickerStore(engine: fixture.client(), file: fixture.library) { _, _, _ in IbisPasted }
+        let store = PickerStore(engine: fixture.client(), file: fixture.library) { _, _ in IbisPasted }
         store.present(app: fixture.opening.app, name: "TextEdit", pid: 42)
         defer { store.dismiss() }
         try await eventually { store.libraryReady && store.settled }
