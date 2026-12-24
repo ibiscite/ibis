@@ -436,7 +436,12 @@ fn disagree(a: &Record, b: &Record) -> bool {
 }
 
 impl Work {
-    pub(super) fn read_intake(&self, inputs: Inputs, changed: bool, decided: Decisions) -> Result<HomeResult> {
+    pub(super) fn read_intake(
+        &self,
+        inputs: Inputs,
+        again: Option<&'static str>,
+        decided: Decisions,
+    ) -> Result<HomeResult> {
         let mut read = Read {
             work: self,
             bytes: 0,
@@ -460,7 +465,7 @@ impl Work {
         };
         read.inputs()?;
         self.cancel.check()?;
-        let changed = changed || read.lost_a_ticked_file();
+        let again = again.or_else(|| read.lost_a_ticked_file().then_some("intake-changed"));
         let root = crate::settings::library_root(&self.settings)?;
         let mut rows = if let Some(db) = LocalLibrary::existing(&root)? {
             let db = db.unchecked_transaction().map_err(unavailable)?;
@@ -486,8 +491,8 @@ impl Work {
         ];
         rows.append(&mut read.unreadable);
         let mut message = vec![];
-        if changed {
-            message.push(self.words.get("intake-changed"));
+        if let Some(why) = again {
+            message.push(self.words.get(why));
         }
         if rows.len() > 1 {
             message.push(self.words.counted("intake-summary", &counts));
@@ -1046,28 +1051,18 @@ impl Read<'_> {
             c.key_taken = c.key_taken(&saved.keys);
             found.push((Need::New, c));
         }
-        // Works that differ and would complete one saved reference: only the
-        // person knows which of them it is.
-        let mut parts: HashMap<ItemRef, (Record, bool)> = HashMap::new();
-        for (_, c) in &found {
-            if let Some(target) = &c.target {
-                match parts.get_mut(&target.id) {
-                    Some((all, differ)) => {
-                        *differ |= disagree(all, &c.record);
-                        fill(all, &c.record);
-                    }
-                    None => drop(parts.insert(target.id.clone(), (c.record.clone(), false))),
-                }
-            }
+        // Works that would each complete one saved reference: only the person
+        // knows which of them it is.
+        let mut fits: HashMap<ItemRef, usize> = HashMap::new();
+        for target in found.iter().filter_map(|(_, c)| c.target.as_ref()) {
+            *fits.entry(target.id.clone()).or_default() += 1;
         }
         let decided_before = Earlier::new(decided.works).take(found.iter().map(|(_, c)| c));
         let mut rows = vec![];
         let mut unlisted = vec![];
-        let mut filled_by = BTreeSet::new();
         for ((need, c), before) in found.iter_mut().zip(decided_before) {
             self.work.cancel.check()?;
-            c.repeat |=
-                (c.target.as_ref()).is_some_and(|target| parts.get(&target.id).is_some_and(|(_, differ)| *differ));
+            c.repeat |= c.target.as_ref().is_some_and(|target| fits[&target.id] > 1);
             let mut row = IntakeRow {
                 title: summary(&c.record).0,
                 reason: String::new(),
@@ -1108,10 +1103,8 @@ impl Read<'_> {
                     (false, true) => Need::Details,
                     (false, false) => Need::Nothing,
                 };
-                // Two rows for one reference aren't the same work: a person says which is.
-                let second = !filled_by.insert(&target.id);
                 // With another identifier it is likely another paper.
-                if second || !adds && !target.trashed || c.same.contradicts(&Identity::of(prior)) {
+                if !adds && !target.trashed || c.same.contradicts(&Identity::of(prior)) {
                     row.state = IntakeState::Available;
                 }
                 reasons.push(words.get(target.reason(differs)));
@@ -1243,7 +1236,7 @@ struct Earlier {
     taken: Vec<bool>,
     known: Known,
     exact: HashMap<String, Vec<usize>>,
-    leads: HashMap<Lead, Vec<usize>>,
+    leads: BTreeMap<Lead, Vec<usize>>,
     files: HashMap<PathBuf, Vec<usize>>,
 }
 impl Earlier {
@@ -1253,7 +1246,7 @@ impl Earlier {
             works: vec![],
             known: Known::default(),
             exact: HashMap::new(),
-            leads: HashMap::new(),
+            leads: BTreeMap::new(),
             files: HashMap::new(),
         };
         for (place, one) in works.iter().enumerate() {
@@ -1301,7 +1294,8 @@ impl Earlier {
             return found.iter().map(|_| None).collect();
         }
         let origins: Vec<_> = found.iter().map(|c| self.origins(c)).collect();
-        let claims: [fn(&Self, &Candidate, &[usize]) -> Option<usize>; 3] = [
+        type Claim = fn(&Earlier, &Candidate, &[usize]) -> Option<usize>;
+        let claims: [Claim; 3] = [
             |all, c, from| {
                 let said = all.exact.get(&json!(c.record).to_string())?;
                 let both: Vec<_> = said.iter().copied().filter(|place| from.contains(place)).collect();
@@ -1383,6 +1377,22 @@ impl Proposal {
             }
         }
         Ok(works)
+    }
+    /// Whether these picks would make one reference of two different works.
+    pub(super) fn joins_two_works(&self, picks: &[IntakePick]) -> Result<bool> {
+        let picks = self.picked(picks)?;
+        let mut fillers: HashMap<&ItemRef, Vec<&Identity>> = HashMap::new();
+        for pick in picks.iter().filter(|pick| pick.choice == Some(IntakeChoice::Fill)) {
+            let c = &self.candidates[pick.index];
+            if let Some(target) = &c.target {
+                let others = fillers.entry(&target.id).or_default();
+                if others.iter().any(|other| !other.matches(&c.same)) {
+                    return Ok(true);
+                }
+                others.push(&c.same);
+            }
+        }
+        Ok(false)
     }
     /// What it takes to read this review again without losing a decision.
     pub(super) fn again(&self, revision: u64, picks: &[IntakePick]) -> Result<(Inputs, Decisions)> {

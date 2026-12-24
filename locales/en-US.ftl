@@ -3941,6 +3941,7 @@ record-length = Shorten this text and remove any null characters.
 intake-review = Review References
 intake-folder = Choose Folder…
 intake-changed = A file or your Library changed. Ibis read it again. Review the updated list before saving.
+intake-two-works = Two different works can’t complete the same reference. Save one of them as a new reference.
 intake-no-title = This reference doesn’t have a title.
 intake-folder-empty = Ibis couldn’t find any readable references or PDFs in this folder.
 intake-unreadable = Ibis couldn’t read this entry. Check its format and punctuation.

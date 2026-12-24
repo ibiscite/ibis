@@ -3802,6 +3802,7 @@ record-length = Acorta el texto y elimina los caracteres nulos.
 intake-review = Revisar referencias
 intake-folder = Elegir carpeta…
 intake-changed = Cambió un archivo o tu biblioteca. Ibis volvió a leerlo. Revisa la lista actualizada antes de guardar.
+intake-two-works = Dos obras distintas no pueden completar la misma referencia. Guarda una de ellas como referencia nueva.
 intake-no-title = Esta referencia no tiene título.
 intake-folder-empty = Ibis no encontró referencias ni PDF legibles en esta carpeta.
 intake-unreadable = Ibis no pudo leer esta entrada. Revisa el formato y la puntuación.

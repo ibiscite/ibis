@@ -2669,3 +2669,45 @@ fn a_key_that_ibis_makes_up_is_never_one_a_document_may_already_cite() {
     let ris = "TY  - BOOK\nTI  - Tides Again\nAU  - Ash, Mo\nPY  - 2024\nER  - \n";
     assert_eq!(open("second.ris", ris), ["ash2024tidesa"]);
 }
+
+#[test]
+fn two_papers_never_complete_one_reference() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = window(dir.path());
+    let atlas = json!({"type":"article-journal","title":"Invented tides","author":[{"family":"Reed","given":"Ana"}],
+        "issued":{"date-parts":[[2026]]}});
+    let held = seed(dir.path(), atlas);
+    let entry = |key: &str| {
+        format!("@article{{{key},title={{Invented tides}},author={{Reed, Ana}},year={{2026}},doi={{10.5555/{key}}}}}\n")
+    };
+    let shown = pasted(&work, &(entry("first") + &entry("second")));
+    let choices = |row: &IntakeRow| row.choices.iter().map(|option| option.choice).collect::<Vec<_>>();
+    let offered: Vec<_> = shown.rows.iter().map(choices).collect();
+    use IntakeChoice::*;
+    assert_eq!(
+        json!(offered),
+        json!([[Fill, Both], [Fill, Both]]),
+        "{}",
+        json!(shown.rows)
+    );
+    assert!(shown.rows.iter().all(|row| row.state == IntakeState::Available));
+
+    let save = |revision, first, second| {
+        let picks = vec![pick(0, Some(first)), pick(1, Some(second))];
+        work.change_library(SaveIntake { revision, picks }).unwrap()
+    };
+    // Both for one reference: nothing is saved, and the review says why.
+    let HomeResult::Intake { review } = save(shown.revision, Fill, Fill) else {
+        panic!("saved");
+    };
+    assert!(review.message.unwrap().contains("different works"));
+    assert_eq!(field(&stored(dir.path(), &held), "DOI"), "");
+    save(review.revision, Fill, Both);
+    let dois: Vec<_> = read(&work, Default::default())
+        .rows
+        .iter()
+        .map(|row| field(&stored(dir.path(), &row.item), "DOI").to_owned())
+        .collect();
+    assert_eq!(field(&stored(dir.path(), &held), "DOI"), "10.5555/first");
+    assert!(dois.contains(&"10.5555/second".to_owned()), "{dois:?}");
+}

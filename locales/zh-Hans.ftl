@@ -3525,6 +3525,7 @@ record-length = 请缩短文本并删除空字符。
 intake-review = 检查参考文献
 intake-folder = 选择文件夹…
 intake-changed = 文件或文献库已更改，Ibis 已重新读取。请在保存前检查更新后的列表。
+intake-two-works = 两篇不同的作品不能补全同一条参考文献。请将其中一篇另存为新的参考文献。
 intake-no-title = 此参考文献没有标题。
 intake-folder-empty = Ibis 在此文件夹中找不到可读取的参考文献或 PDF。
 intake-unreadable = Ibis 无法读取此条目。请检查格式和标点。
