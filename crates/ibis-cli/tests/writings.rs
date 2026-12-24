@@ -148,7 +148,7 @@ fn settings_chosen_at_the_same_moment_are_all_saved() {
         ("text_size", "larger"),
         ("show_tips", "false"),
         ("small_surprises", "false"),
-        ("paste", "true"),
+        ("row_doi", "true"),
         ("learn_search", "false"),
         ("recent_citations", "false"),
     ];
