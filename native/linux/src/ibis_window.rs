@@ -898,8 +898,9 @@ impl Home {
             };
             if matches!(work, HomeWork::Cited {} | HomeWork::CitedSinceOpening {}) {
                 let library = library.clone();
-                match home.call(move |stream| stream.home_overview(library)).await {
+                match home.call(move |stream| stream.home_overview(library, false)).await {
                     Ok(overview) => {
+                        home.overview_stale.set(overview.read_again_ms.is_some());
                         home.overview.replace(Some(overview));
                     }
                     Err(error) if error.kind() == io::ErrorKind::Interrupted => return,

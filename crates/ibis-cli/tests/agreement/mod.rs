@@ -138,7 +138,13 @@ impl People {
 
     /// The window's rows, in or out of the Trash.
     fn rows(&mut self, trash: bool) -> Vec<Value> {
-        let overview = self.window.call("home/overview", json!({"language":"en-US"}));
+        let mut overview = self.window.call("home/overview", json!({"language":"en-US"}));
+        while let Some(wait) = overview["read_again_ms"].as_u64() {
+            std::thread::sleep(std::time::Duration::from_millis(wait));
+            overview = self
+                .window
+                .call("home/overview", json!({"language":"en-US", "again":true}));
+        }
         self.problem = overview["problem"].is_string();
         let query = json!({"query":"","trash":trash,"offset":0});
         let view = self

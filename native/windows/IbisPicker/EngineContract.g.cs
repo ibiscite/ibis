@@ -2434,9 +2434,11 @@ public sealed partial record HomeLibraryOverview(
     [property: JsonPropertyName("checked"), JsonRequired] string Checked,
     [property: JsonPropertyName("kind"), JsonRequired] string Kind,
     [property: JsonPropertyName("name"), JsonRequired] string Name,
+    [property: JsonPropertyName("rows_changed"), JsonRequired] bool RowsChanged,
     [property: JsonPropertyName("bibliography")] string? Bibliography = null,
     [property: JsonPropertyName("path")] string? Path = null,
     [property: JsonPropertyName("problem")] string? Problem = null,
+    [property: JsonPropertyName("read_again_ms")] ulong? ReadAgainMs = null,
     [property: JsonPropertyName("references")] string? References = null);
 
 [JsonConverter(typeof(HomeLibraryPdfConverter))]
@@ -2618,6 +2620,7 @@ public sealed partial record HomeOffer(
 
 public sealed partial record HomeOverviewRequest(
     [property: JsonPropertyName("language"), JsonRequired] Language Language,
+    [property: JsonPropertyName("again")] bool? Again = null,
     [property: JsonPropertyName("library_file")] string? LibraryFile = null);
 
 public sealed partial record HomePack(

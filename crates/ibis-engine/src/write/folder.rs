@@ -123,11 +123,9 @@ impl Engine {
                 return Err(WriteProblem::NotWritten.into());
             }
             let fields = details.as_ref().map(csl).unwrap_or_default();
-            let key = style
-                .key(&CitableFields::new(key_fields(&fields, relative)), |key| {
-                    file.key_taken(key) || taken.contains(&key.to_lowercase())
-                })
-                .ok_or(WriteProblem::NoFreeKey)?;
+            let key = style.key(&CitableFields::new(key_fields(&fields, relative)), |key| {
+                file.key_taken(key) || taken.contains(&key.to_lowercase())
+            });
             taken.insert(key.to_lowercase());
             entries.push(entry(&file, &key, fields, relative)?);
             report.unread += usize::from(details.is_none());
