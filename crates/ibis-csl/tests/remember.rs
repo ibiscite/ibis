@@ -200,6 +200,56 @@ fn an_entry_that_counts_its_books_chapters_counts_them_again() {
     }
 }
 
+/// The end of a range took its delimiter and bold from another date, so from
+/// whatever was written before it.
+#[test]
+fn a_date_range_reads_the_same_whatever_was_written_before_it() {
+    let works = [
+        ("range", json!([[2000], [2001]])),
+        ("days", json!([[2000, 5, 15], [2001, 3, 6]])),
+        ("year", json!([[2000]])),
+    ];
+    let library = Snapshot::new(
+        works
+            .into_iter()
+            .map(|(key, dates)| {
+                LibraryObject::Record(serde_json::from_value(json!({
+                "id": {"library": LibraryId::digest(b"remember"), "key": key}, "csl": {"type": "article-journal", "container-title": "Invented Journal", "title": "Signals",
+                "author": [{"family": "Moreau", "given": "Ada"}], "issued": {"date-parts": dates}},
+                "citation_keys": [], "aliases": [], "warnings": [], "identifiers": []}))
+                .unwrap())
+            })
+            .collect(),
+    )
+    .unwrap();
+    let cite = |key: &str| {
+        vec![
+            json!({"item": {"library": LibraryId::digest(b"remember"), "key": key}, "locator": {"term": "page", "value": "3"}}),
+        ]
+    };
+    for (style, key, expected) in [
+        (
+            "biological-journal-of-the-linnean-society",
+            "range",
+            "(Moreau, 2000–2001",
+        ),
+        ("nlm-citation-name", "days", "2000 May 15–2001 Mar 6"),
+    ] {
+        let kept = Formatter::new().unwrap();
+        for document in [
+            vec![cite(key)],
+            vec![cite(key), cite("year")],
+            vec![cite("year"), cite(key)],
+        ] {
+            let (after, _) = write(&kept, &library, style, &document);
+            let (fresh, _) = write(&Formatter::new().unwrap(), &library, style, &document);
+            assert_eq!(after, fresh, "{style}");
+            // One run of text, so in one look.
+            assert!(after.contains(expected), "{style}: {after}");
+        }
+    }
+}
+
 #[test]
 fn a_changed_style_of_the_same_name_writes_by_its_new_rules() {
     let library = std::sync::Arc::new(library(&mut Rng(9), 1));

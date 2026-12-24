@@ -96,26 +96,25 @@
   // shows the break, so the text keeps it too, and one-line folding spaces it.
   CSL.Output.Formats.text["@display/block"] = (state, str) => "\n" + str + "\n";
   CSL.Output.Formats.text["@display/indent"] = (state, str) => "\n    " + str + "\n";
-  // The processor opens a style's date output level with the date's own node
-  // at build time, affixes included; only after its first range does it reopen
-  // with the affix-free copy. So the first year range a compiled style prints
-  // gets the affixes twice: "(2020–(2026))". Open with the copy from the start.
-  // A range's second date reopens with the copy of whichever date the style
-  // built last, so a citation borrowed the bibliography's bold: "2021–**2024**".
-  // The date's own level already formats the whole range, so the copy left for
-  // that reopening formats nothing.
+  // The processor writes the end of a date range, such as the 2026 of
+  // "2020–2026", through a second queue. The level open there is the one the
+  // last range left or, before the first range, the last date the style
+  // built. So a range took affixes, a delimiter or bold from another date:
+  // "(2020–(2026))", "2021–**2024**". Each date opens its own, with its
+  // delimiter only: its own level already formats the whole range.
   const buildDate = CSL.Node.date.build;
   CSL.Node.date.build = function (state, target) {
-    if (this.tokentype !== CSL.START && this.tokentype !== CSL.SINGLETON) return buildDate.call(this, state, target);
-    const node = this;
-    state.dateput.openLevel = function (token) {
-      return CSL.Output.Queue.prototype.openLevel.call(this, token === node ? state.tmp.date_token : token);
-    };
-    try { return buildDate.call(this, state, target); } finally {
-      delete state.dateput.openLevel;
-      state.tmp.date_token = CSL.Util.cloneToken(state.tmp.date_token);
-      state.tmp.date_token.decorations = [];
+    if (this.tokentype === CSL.START || this.tokentype === CSL.SINGLETON) {
+      const range = CSL.Util.cloneToken(this);
+      range.strings.prefix = range.strings.suffix = "";
+      range.decorations = [];
+      this.execs.unshift((state) => {
+        state.tmp.date_token = range;
+        state.dateput.string(state, state.dateput.queue);
+        state.dateput.openLevel(range);
+      });
     }
+    return buildDate.call(this, state, target);
   };
   let literalLessThan = null;
   const checkedText = (text) => literalLessThan && text ? text.split(literalLessThan).join("<") : text;
