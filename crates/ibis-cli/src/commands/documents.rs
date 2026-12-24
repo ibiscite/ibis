@@ -49,7 +49,7 @@ pub(super) fn project<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         method,
         ..
     } = run;
-    let path = args.get_one::<PathBuf>("bib").cloned().unwrap_or_default();
+    let path = chosen(args, "bib")?.unwrap_or_default();
     let keys: Vec<&String> = args.get_many::<String>("keys").into_iter().flatten().collect();
     let result = dispatch(
         engine,
@@ -118,13 +118,8 @@ pub(super) fn check<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         method,
         ..
     } = run;
-    // The engine reads only absolute paths; these are the shell's.
-    let path = |name| {
-        args.get_one::<PathBuf>(name)
-            .map(|path| std::path::absolute(path).unwrap_or_else(|_| path.clone()))
-    };
-    let mut params = json!({"document": path("document").unwrap_or_default()});
-    if let Some(set) = path("set") {
+    let mut params = json!({"document": chosen(args, "document")?.unwrap_or_default()});
+    if let Some(set) = chosen(args, "set")? {
         params["set"] = json!(set);
     }
     if args.get_flag("quotes") {
@@ -201,10 +196,7 @@ pub(super) fn declare_import_preflight(subcommand: Command) -> Command {
 
 pub(super) fn import_preflight<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     let Run { args, .. } = run;
-    let path = args
-        .get_one::<PathBuf>("input")
-        .ok_or_else(|| EngineError::new(ErrorCode::Usage))?;
-    let file = std::path::absolute(path).map_err(|_| EngineError::new(ErrorCode::BadInput))?;
+    let file = chosen(args, "input")?.ok_or_else(|| EngineError::new(ErrorCode::Usage))?;
     Ok(Step::Ask(json!({"file":file})))
 }
 
@@ -242,8 +234,8 @@ pub(super) fn declare_authorities(subcommand: Command) -> Command {
 pub(super) fn authorities<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     let Run { args, .. } = run;
     Ok(Step::Ask(json!({
-        "document": args.get_one::<PathBuf>("document").map(std::path::absolute).transpose().map_err(|_| EngineError::new(ErrorCode::BadInput))?,
-        "output": args.get_one::<PathBuf>("to").map(std::path::absolute).transpose().map_err(|_| EngineError::new(ErrorCode::BadInput))?,
+        "document": chosen(args, "document")?,
+        "output": destination(args, "to")?,
     })))
 }
 
@@ -270,7 +262,7 @@ pub(super) fn declare_trials(subcommand: Command) -> Command {
 pub(super) fn trials<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     let Run { args, .. } = run;
     Ok(Step::Ask(json!({
-        "document": args.get_one::<PathBuf>("document").map(std::path::absolute).transpose().map_err(|_| EngineError::new(ErrorCode::BadInput))?,
+        "document": chosen(args, "document")?,
     })))
 }
 
@@ -309,8 +301,8 @@ pub(super) fn declare_format(subcommand: Command) -> Command {
 pub(super) fn format<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     let Run { args, .. } = run;
     Ok(Step::Ask(json!({
-        "document": args.get_one::<PathBuf>("document").map(std::path::absolute).transpose().map_err(|_| EngineError::new(ErrorCode::BadInput))?,
-        "output": args.get_one::<PathBuf>("to").map(std::path::absolute).transpose().map_err(|_| EngineError::new(ErrorCode::BadInput))?,
+        "document": chosen(args, "document")?,
+        "output": destination(args, "to")?,
         "style": args.get_one::<String>("style"),
         "output_locale": args.get_one::<String>("locale"),
     })))
@@ -377,12 +369,6 @@ pub(super) fn declare_reference_set(subcommand: Command) -> Command {
 
 pub(super) fn reference_set<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     let Run { args, .. } = run;
-    let absolute = |name| {
-        args.get_one::<PathBuf>(name)
-            .map(std::path::absolute)
-            .transpose()
-            .map_err(|_| EngineError::new(ErrorCode::BadInput))
-    };
     let edit = if let Some(library) = args.get_one::<String>("collection") {
         ibis_engine::ReferenceSetEdit::ZoteroCollection {
             library: LibraryId::new(library).map_err(|_| EngineError::new(ErrorCode::BadInput))?,
@@ -409,19 +395,17 @@ pub(super) fn reference_set<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure
         };
         ibis_engine::ReferenceSetEdit::Mint {
             items,
-            bibliography: absolute("bibliography")?,
+            bibliography: chosen(args, "bibliography")?,
         }
     };
-    Ok(Step::Ask(json!({"path": absolute("set")?, "edit": edit})))
+    Ok(Step::Ask(json!({"path": chosen(args, "set")?, "edit": edit})))
 }
 
 pub(super) fn retraction_check<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     let Run { args, .. } = run;
     let target = if let Some(value) = args.get_one::<String>("item") {
         json!({"scope":"one", "value":value})
-    } else if let Some(document) = args.get_one::<PathBuf>("document") {
-        // The engine reads only absolute paths; this one is the shell's.
-        let document = std::path::absolute(document).map_err(|_| EngineError::new(ErrorCode::BadInput))?;
+    } else if let Some(document) = chosen(args, "document")? {
         json!({"scope":"manuscript", "document":document})
     } else {
         json!({"scope":"library"})

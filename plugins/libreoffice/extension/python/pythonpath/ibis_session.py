@@ -71,6 +71,7 @@ def run(writer, command, *args, title="", **asked):
     actions = {
         "read": writer.read,
         "selected": writer.selected,
+        "places": writer.places,
         "convert": writer.convert,
         "placeholder": writer.placeholder,
         "remove": writer.remove,

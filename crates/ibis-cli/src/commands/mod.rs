@@ -13,6 +13,26 @@ pub(super) mod share;
 pub(super) mod show;
 pub(super) mod styles;
 
+/// The file a person typed for `name`, where it really is.
+pub(super) fn chosen(args: &ArgMatches, name: &str) -> Result<Option<PathBuf>, EngineError> {
+    args.get_one::<PathBuf>(name).map(|path| real(path)).transpose()
+}
+
+pub(super) fn real(path: &Path) -> Result<PathBuf, EngineError> {
+    let path = std::path::absolute(path).map_err(|_| EngineError::new(ErrorCode::BadInput))?;
+    ibis_engine::chosen::file(&path).map(PathBuf::from)
+}
+
+/// The new file a person typed for `name`, in its real folder.
+pub(super) fn destination(args: &ArgMatches, name: &str) -> Result<Option<PathBuf>, EngineError> {
+    args.get_one::<PathBuf>(name)
+        .map(|path| {
+            let path = std::path::absolute(path).map_err(|_| EngineError::new(ErrorCode::BadInput))?;
+            ibis_engine::chosen::destination(&path).map(PathBuf::from)
+        })
+        .transpose()
+}
+
 /// One command as it was typed, with its libraries open.
 pub(super) struct Run<'a, R> {
     pub engine: &'a Backend<'a>,
@@ -39,6 +59,7 @@ pub(super) fn declare(method: Method, subcommand: Command) -> Option<Command> {
     Some(match method {
         Method::Records
         | Method::Fields
+        | Method::Placement
         | Method::Clues
         | Method::ExportBib
         | Method::RetractionCheck
@@ -82,7 +103,9 @@ pub(super) fn declare(method: Method, subcommand: Command) -> Option<Command> {
 pub(super) fn run<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     let args = run.args;
     match run.method {
-        Method::Records | Method::Fields | Method::Clues => Err(EngineError::new(ErrorCode::Usage).into()),
+        Method::Records | Method::Fields | Method::Placement | Method::Clues => {
+            Err(EngineError::new(ErrorCode::Usage).into())
+        }
         Method::Libraries => Ok(Step::Ask(json!({"action":"list"}))),
         Method::Search => search::search(run),
         Method::Show | Method::ZoteroLink => show::show(run),

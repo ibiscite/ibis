@@ -324,6 +324,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `pack` | — |
 | `export-bib` | — |
 | `fields` | — |
+| `placement` | — |
 | `clues` | — |
 | `styles` | `styles` |
 | `outputs` | — |
@@ -1079,6 +1080,12 @@ not to update, is kept as it is and named. `notes` says that the style writes
 footnotes, where a client puts a new citation. `ibis schema fields` lists the
 fields.
 
+`move_fields` names the citations a change between note and in-text styles
+moves. The client measures the text before each one and what else its note
+says, asks `placement` with `"kind":"move"`, and carries out the steps in
+order. A note that says anything else keeps its citations. The client then
+reads the document and calls `fields` again.
+
 The [Word runners and Office add-in](../plugins/word/README.md) drive Word through
 Apple Events, COM or Office.js. The [LibreOffice Writer runner](../plugins/libreoffice/README.md)
 opens and saves an `.odt` in headless Writer through UNO using a temporary profile.
@@ -1264,6 +1271,15 @@ uses the same formatter.
 ibis check thesis.md --file library.bib
 ibis check thesis.tex --set references.json --quotes
 ```
+
+You may name a document or `.bib` file through a link, or in a linked folder.
+Ibis follows the link once, to the real file, and a change goes there, so the
+link stays a link. A link that leads off this computer's disks, or to another
+kind of file, is refused. A project keeps the real place of its `.bib`, so
+choose the file again after pointing its link elsewhere. When an AI app checks a
+file by its path, a link is refused unless it leads into the folder of an open
+library or a project's `.bib`. A link to an attachment in a library is never
+followed.
 
 `check` reads a Markdown, Quarto, R Markdown, LaTeX or Typst manuscript, or
 a Word or OpenDocument file with Pandoc or Zotero Scan markers in its body.
