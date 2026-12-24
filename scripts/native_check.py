@@ -434,17 +434,19 @@ def matches(app, look):
             app.chosen(cited[census])
         app.press_return()
         assert app.cited() == cited[census], "Return did not cite the first row shown"
-    # A row the person moved to stays, while they finish the word and add a page.
-    for start, rest in (("quar", ", p. 23"), ("quart", "z, p. 23")):
+    # A row the person moved to stays, while they finish the word and add a page. The last time, without a pause.
+    for start, rest, pause in (("quar", ", p. 23", True), ("quart", "z, p. 23", True), ("quart", "z, p. 23", False)):
         app.picker()
         app.typed(start)
         _, second = both(atlas, census)
-        app.press_down()
-        app.chosen(cited[second])
-        app.typed(rest)
         paged = cited[second].replace(")", ", p. 23)")
-        app.chosen(paged)
-        look(app.picture)
+        app.press_down()
+        if pause:
+            app.chosen(cited[second])
+        app.typed(rest)
+        if pause:
+            app.chosen(paged)
+            look(app.picture)
         app.press_return()
         assert app.cited() == paged, "Return did not cite the chosen row with its page"
     # Of two works that match equally well, Return right after typing cites the first or shows both, never the second.

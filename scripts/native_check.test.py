@@ -70,8 +70,10 @@ for key in sys.argv[1:]:
         with patch.object(check, "matches", lambda app, look: look(app.picture)), \
                 patch.object(check, "refused_undo", lambda app, look, _: look(app.picture)), \
                 patch.object(check, "left_library", lambda app, look, _: look(app.picture)), \
+                patch.object(check, "dropped", lambda app, look, _: look(app.picture)), \
                 patch.object(check, "sleep"):
-            check.library(MagicMock(folder=self.root, **{"offered.side_effect": [True, True, False],
+            check.library(MagicMock(folder=self.root, **{"library_file.return_value": ":memory:",
+                                             "offered.side_effect": [True, True, False],
                                              "can_highlight.side_effect": [False, False, True]}), step)
         self.assertEqual(tuple(ran), check.LIBRARY)
         self.assertNotIn("{", check.say("home-local-changed", count="1"))
