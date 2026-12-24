@@ -205,6 +205,8 @@ pub struct PickerSession {
     choices: PickerChoices,
     surface: surface::Surface,
     online: online::Online,
+    /// Chosen Zotero references without a citation key, and the keys the notice offers to save.
+    keyless: Vec<crate::write::SuggestedKey>,
 }
 
 impl PickerSession {
@@ -2327,6 +2329,10 @@ impl PickerSession {
                         language,
                         self.online.lookup(),
                     );
+                    let result = result.map_err(|problem| match problem.cause {
+                        PickerProblemKind::NoCitationKey => self.offer_keys(engine, &entries, problem),
+                        _ => problem,
+                    });
                     self.rendered = Some(CachedPreview {
                         entries: entries.clone(),
                         format: format.clone(),

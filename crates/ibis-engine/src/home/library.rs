@@ -64,7 +64,10 @@ impl Work {
         let (name, kind, path) = match source {
             None => (self.words.get("settings-welcome-library-none"), String::new(), None),
             Some(LibrarySetting::Bibtex(path)) => (
-                crate::picker::library_display_name(ibis_core::contract::LibraryKind::File, &path.to_string_lossy()),
+                crate::picker::library_display_name(
+                    LibraryKind::File,
+                    &path.file_name().unwrap_or(path.as_os_str()).to_string_lossy(),
+                ),
                 self.words.get("home-library-kind-file"),
                 Some(path.to_string_lossy().into_owned()),
             ),
@@ -126,7 +129,8 @@ impl Work {
 
     /// What can be done with the library the overview could read.
     pub(super) fn library_tools(&self, overview: &HomeLibraryOverview) -> Vec<Target> {
-        if overview.problem.is_some() {
+        // With nothing chosen there is nothing to check.
+        if overview.problem.is_some() || overview.kind.is_empty() {
             return Vec::new();
         }
         let mut tools = vec![Target::CheckLibrary];
@@ -503,6 +507,9 @@ impl Browse {
                     .into_iter()
                     .collect(),
                 has_pdf,
+                can_attach: engine
+                    .as_ref()
+                    .is_some_and(|engine| engine.proposal_path(&record.id.library).is_some()),
                 edit: home.filter(|_| full).and_then(|home| edit(home, record, zotero, words)),
             }
         };
@@ -535,6 +542,8 @@ impl Browse {
             let zotero = words.get("picker-native-zotero");
             let opening = words.with("picker-native-library-loading", &[("name", &zotero)]);
             format!("{opening} {}", words.get("picker-native-library-loading-hint"))
+        } else if libraries.is_empty() {
+            words.get("settings-welcome-library-none")
         } else if searching || query.source.is_some() || query.year.is_some() || query.pdf.is_some() {
             words.get("home-local-no-matches")
         } else {
@@ -641,6 +650,7 @@ fn library_words(words: Words) -> HomeLibraryWords {
         documents: get("home-documents"),
         empty: get("home-local-ready"),
         pdf: get("home-local-pdf"),
+        attach_pdf: get("home-attach-pdf"),
         refresh: get("home-refresh"),
     }
 }

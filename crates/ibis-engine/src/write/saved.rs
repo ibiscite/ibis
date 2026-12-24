@@ -9,7 +9,7 @@ use super::files::{folder, free_name, inside, joined, once_each, records, split}
 use super::{WriteError, WriteProblem};
 use crate::online::OpenAccess;
 use ibis_core::contract::Fingerprint;
-use ibis_sources::attachments::file_tokens;
+use ibis_sources::attachments::{file_tokens, written_path};
 use ibis_sources::bibtex_edit::BibFile;
 use ibis_sources::bibtex_tools as tools;
 use schemars::JsonSchema;
@@ -132,6 +132,72 @@ pub(super) fn attach(file: &BibFile<'_>, pdfs: &[(String, String)]) -> String {
         })
         .collect();
     file.with_entries(&replaced)
+}
+
+/// `path` as a file field names it: from the library's folder when it is in
+/// there, so the folder can move, else in full. Never copied or moved.
+fn named(base: &Path, path: &Path) -> Option<String> {
+    let path = path
+        .strip_prefix(base)
+        .map_or_else(|_| ibis_sources::plain_path(path), Path::to_owned);
+    let path = path.to_str()?;
+    Some(written_path(&if cfg!(windows) {
+        path.replace('\\', "/")
+    } else {
+        path.to_owned()
+    }))
+}
+
+impl crate::Engine {
+    /// Name a PDF on this computer in the `.bib` entry of `item`. Returns the
+    /// file and the token that undoes it, or none when the entry has it already.
+    pub(crate) fn attach_pdf(
+        &self,
+        settings: &Path,
+        item: &ibis_core::contract::ItemRef,
+        pdf: &Path,
+        cancel: &crate::Cancellation,
+    ) -> Result<Option<super::BatchUndo>, WriteError> {
+        let super::Destination::Bibtex { file, .. } = self.add_destination(settings, Some(&item.library))? else {
+            return Err(WriteProblem::LibraryKind.into());
+        };
+        let is_pdf = pdf.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"));
+        let pdf = std::fs::canonicalize(pdf).ok().filter(|pdf| is_pdf && pdf.is_file());
+        let pdf = pdf.ok_or(WriteProblem::Unreadable)?;
+        let store = super::Proposals::beside(settings);
+        let _lock = store.lock()?;
+        let before = super::bib::read(&file.path)?;
+        let bibliography = BibFile::read(&before).map_err(super::bib::problem)?;
+        let current = super::bib::sound(&file, &before)?;
+        let entry = current.snapshot.get(item).and_then(|object| object.object.as_record());
+        let key = entry
+            .and_then(|record| record.citation_key().ok().flatten())
+            .ok_or(WriteProblem::UnknownReference)?;
+        let base = folder(&file.path).ok_or(WriteProblem::Changed)?;
+        let has = |text: &str| {
+            let text = BibFile::read(text).ok()?;
+            let values = tools::field_values(&text, "file");
+            let (_, value) = values.iter().find(|(owner, _)| *owner == key)?;
+            let mut paths = file_tokens(value).into_iter().filter_map(|token| token.path);
+            paths
+                .any(|path| std::fs::canonicalize(base.join(path)).is_ok_and(|path| path == pdf))
+                .then_some(())
+        };
+        if has(&before).is_some() {
+            return Ok(None);
+        }
+        let named = named(&base, &pdf).ok_or(WriteProblem::Invalid)?;
+        let after = attach(&bibliography, &[(key.to_owned(), named)]);
+        // A name the field can't hold is refused, never written as something else.
+        has(&after).ok_or(WriteProblem::Invalid)?;
+        super::bib::check_write(&file, &before, cancel)?;
+        let token = super::bib::replace(&store, &file, &before, &after, cancel)?;
+        let _ = self.reload_libraries(Some(&file.library), &crate::Cancellation::default());
+        Ok(Some(super::BatchUndo::File {
+            path: file.path.clone(),
+            token,
+        }))
+    }
 }
 
 /// The PDFs of new entries, copied beside the library and not yet in place.

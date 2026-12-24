@@ -1433,7 +1433,7 @@ impl<'a> ServedLibraries<'a> {
             matches,
             name,
             defaults,
-            app: (defaults == Defaults::App && matches.get_flag("app-libraries")).then(|| app_libraries::Watch::new()),
+            app: (defaults == Defaults::App && matches.get_flag("app-libraries")).then(app_libraries::Watch::new),
             retry_open: false,
         }
     }
@@ -1449,7 +1449,7 @@ impl<'a> ServedLibraries<'a> {
         let failure = open_libraries_using(backend, self.matches, self.name, self.defaults, || {
             self.app
                 .as_ref()
-                .map_or_else(|| app_libraries::load(), |app| app.choice.clone())
+                .map_or_else(app_libraries::load, |app| app.choice.clone())
         })
         .err();
         self.retry_open = failure.is_some() && self.app.as_ref().is_some_and(|app| app.choice.is_ok());
@@ -1475,7 +1475,7 @@ fn open_libraries(
     name: &str,
     defaults: Defaults,
 ) -> Result<OpenedLibraries, Failure> {
-    open_libraries_using(engine, matches, name, defaults, || app_libraries::load())
+    open_libraries_using(engine, matches, name, defaults, app_libraries::load)
 }
 
 fn union<T: Clone + Eq>(named: &mut Vec<T>, chosen: &[T]) -> Vec<T> {

@@ -62,7 +62,7 @@ fn malformed_or_blocked_children_are_stopped_and_reaped() {
     };
     let ample = Duration::from_secs(120);
     run(
-        "printf '\\377\\377\\377\\377'; sleep 600",
+        "printf '\\377\\377\\377\\377'; exec sleep 600",
         MEMORY,
         ample,
         &|| false,

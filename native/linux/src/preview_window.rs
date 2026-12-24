@@ -16,8 +16,8 @@ use ibis_engine::preview::PageInfo;
 use ibis_engine::preview::contract::{
     PreviewActRequest, PreviewAction as Action, PreviewCatalogueRequest, PreviewDocRequest, PreviewFindRequest,
     PreviewGoTo, PreviewGoToRequest, PreviewOpenRequest, PreviewPageChoices, PreviewPageField, PreviewPageRequest,
-    PreviewPlaceRequest, PreviewPoint, PreviewReleaseRequest, PreviewReview, PreviewSelectRequest,
-    PreviewSelectionMode, PreviewTargetRequest,
+    PreviewPlaceRequest, PreviewPoint, PreviewReleaseRequest, PreviewSelectRequest, PreviewSelectionMode,
+    PreviewTargetRequest,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -399,12 +399,7 @@ pub fn peek(
                                 button.set_sensitive(false);
                             }
                         }
-                        Ok(
-                            Effect::File { .. }
-                            | Effect::None {}
-                            | Effect::Print { .. }
-                            | Effect::PageText { .. },
-                        )
+                        Ok(Effect::File { .. } | Effect::None {} | Effect::Print { .. } | Effect::PageText { .. })
                         | Err(_) => {}
                     }
                 });
@@ -1231,11 +1226,16 @@ impl Reader {
         let reader = self.clone();
         glib::spawn_future_local(async move {
             let current = || reader.open.get() && reader.doc.get() == Some(doc);
-            let reply = reader.client.request_preview_highlights(&PreviewDocRequest { doc }, current).await;
+            let reply = reader
+                .client
+                .request_preview_highlights(&PreviewDocRequest { doc }, current)
+                .await;
             if let Ok(Reply::Highlights { value }) = reply
                 && current()
             {
-                reader.saved.replace(value.highlights.into_iter().flat_map(|mark| mark.places).collect());
+                reader
+                    .saved
+                    .replace(value.highlights.into_iter().flat_map(|mark| mark.places).collect());
                 reader.draw_marks();
             }
         });
@@ -1514,8 +1514,14 @@ impl Reader {
                 return;
             };
             for item in outline.entries {
-                let entry = gtk::Button::with_label(&item.title);
-                entry.add_css_class("flat");
+                let title = gtk::Label::builder()
+                    .label(&item.title)
+                    .xalign(0.0)
+                    .ellipsize(gtk::pango::EllipsizeMode::End)
+                    .build();
+                let entry = gtk::Button::builder().child(&title).css_classes(["flat"]).build();
+                entry.set_tooltip_text(Some(&item.title));
+                entry.update_property(&[gtk::accessible::Property::Label(&item.title)]);
                 entry.set_margin_start(item.level.min(6) as i32 * 10);
                 reader.connect(entry.clone(), move |reader| {
                     reader.navigate(item.place, true);
@@ -2146,14 +2152,12 @@ impl Reader {
     fn act(self: &Rc<Self>, action: Action) {
         let Some(doc) = self.doc.get() else { return };
         let selection = action_selection(action, self.selection.value.borrow().as_ref());
-        self.send_action(
-            PreviewActRequest {
-                page: Some(self.place.get().page),
-                selection,
-                pages: Some(self.page_field()),
-                ..PreviewActRequest::new(doc, action)
-            },
-        );
+        self.send_action(PreviewActRequest {
+            page: Some(self.place.get().page),
+            selection,
+            pages: Some(self.page_field()),
+            ..PreviewActRequest::new(doc, action)
+        });
     }
 
     fn send_action(self: &Rc<Self>, params: PreviewActRequest) {
@@ -2245,20 +2249,31 @@ impl Reader {
     }
 
     /// The page's words, to read and copy.
-    fn show_page_text(&self, window: &adw::Window, text: &str, scanned: bool) {
-        let title = word(if scanned { "preview-review-scan" } else { "preview-page-text" });
-        let dialog = adw::AlertDialog::new(Some(&title), None);
+    fn show_page_text(&self, window: &adw::ApplicationWindow, text: &str, scanned: bool) {
+        let title = word(if scanned {
+            "preview-review-scan"
+        } else {
+            "preview-page-text"
+        });
         let field = gtk::TextView::builder()
             .editable(false)
             .wrap_mode(gtk::WrapMode::WordChar)
+            .top_margin(design::GAP_GROUP)
+            .bottom_margin(design::GAP_GROUP)
+            .left_margin(design::GAP_SECTION)
+            .right_margin(design::GAP_SECTION)
             .build();
         field.update_property(&[gtk::accessible::Property::Label(&title)]);
         field.buffer().set_text(text);
-        let scroll = scroller(&field);
-        scroll.set_min_content_height(260);
-        dialog.set_extra_child(Some(&scroll));
-        dialog.add_response("close", &word("settings-cancel"));
-        dialog.set_close_response("close");
+        let view = adw::ToolbarView::new();
+        view.add_top_bar(&adw::HeaderBar::new());
+        view.set_content(Some(&scroller(&field)));
+        let dialog = adw::Dialog::builder()
+            .title(&title)
+            .content_width(560)
+            .content_height(480)
+            .child(&view)
+            .build();
         AdwDialogExt::set_focus(&dialog, Some(&field));
         dialog.present(Some(window));
     }

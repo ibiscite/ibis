@@ -335,6 +335,8 @@ pub struct PreviewHighlight {
     /// The marked words. Empty for a note.
     pub quote: String,
     pub note: String,
+    /// The color it has in Zotero, as `#rrggbb`.
+    pub color: Option<String>,
     /// The page as people read it, such as "p. 417". None when it isn't known.
     pub page: Option<String>,
     /// Where to draw it. Empty while Ibis doesn't know the place.

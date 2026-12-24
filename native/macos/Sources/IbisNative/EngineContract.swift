@@ -2214,6 +2214,7 @@ struct HomeJobState: Codable, Hashable, Sendable {
 enum HomeLibraryChange: Codable, Hashable, Sendable {
     case save(draft: RecordDraft)
     case undo(change: Fingerprint)
+    case attachPdf(item: ItemRef, path: String)
     case readIntake(paths: [String], text: String)
     case lookUpIntake(picks: [UInt64], revision: UInt64)
     case saveIntake(picks: [UInt64], revision: UInt64)
@@ -2222,6 +2223,8 @@ enum HomeLibraryChange: Codable, Hashable, Sendable {
         case action = "action"
         case draft = "draft"
         case change = "change"
+        case item = "item"
+        case path = "path"
         case paths = "paths"
         case text = "text"
         case picks = "picks"
@@ -2233,6 +2236,7 @@ enum HomeLibraryChange: Codable, Hashable, Sendable {
         switch try container.decode(String.self, forKey: .action) {
         case "save": self = .save(draft: try container.decode(RecordDraft.self, forKey: .draft))
         case "undo": self = .undo(change: try container.decode(Fingerprint.self, forKey: .change))
+        case "attach-pdf": self = .attachPdf(item: try container.decode(ItemRef.self, forKey: .item), path: try container.decode(String.self, forKey: .path))
         case "read-intake": self = .readIntake(paths: try container.decode([String].self, forKey: .paths), text: try container.decode(String.self, forKey: .text))
         case "look-up-intake": self = .lookUpIntake(picks: try container.decode([UInt64].self, forKey: .picks), revision: try container.decode(UInt64.self, forKey: .revision))
         case "save-intake": self = .saveIntake(picks: try container.decode([UInt64].self, forKey: .picks), revision: try container.decode(UInt64.self, forKey: .revision))
@@ -2249,6 +2253,10 @@ enum HomeLibraryChange: Codable, Hashable, Sendable {
         case let .undo(change):
             try container.encode("undo", forKey: .action)
             try container.encode(change, forKey: .change)
+        case let .attachPdf(item, path):
+            try container.encode("attach-pdf", forKey: .action)
+            try container.encode(item, forKey: .item)
+            try container.encode(path, forKey: .path)
         case let .readIntake(paths, text):
             try container.encode("read-intake", forKey: .action)
             try container.encode(paths, forKey: .paths)
@@ -2308,6 +2316,7 @@ struct HomeLibraryQuery: Codable, Hashable, Sendable {
 
 struct HomeLibraryRow: Codable, Hashable, Sendable {
     let author: String
+    let canAttach: Bool
     let canOpen: Bool
     let details: [RecordProperty]
     let edit: HomeAction?
@@ -2322,6 +2331,7 @@ struct HomeLibraryRow: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case author = "author"
+        case canAttach = "can_attach"
         case canOpen = "can_open"
         case details = "details"
         case edit = "edit"
@@ -2393,6 +2403,7 @@ struct HomeLibraryWords: Codable, Hashable, Sendable {
     let add: String
     let addMenu: String
     let all: String
+    let attachPdf: String
     let author: String
     let back: String
     let cancel: String
@@ -2424,6 +2435,7 @@ struct HomeLibraryWords: Codable, Hashable, Sendable {
         case add = "add"
         case addMenu = "add_menu"
         case all = "all"
+        case attachPdf = "attach_pdf"
         case author = "author"
         case back = "back"
         case cancel = "cancel"
@@ -3596,6 +3608,7 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case enableOnlineLookup = "enable-online-lookup"
     case addLookupBibtex = "add-lookup-bibtex"
     case addLookupZotero = "add-lookup-zotero"
+    case saveCitationKeys = "save-citation-keys"
     case undoLookup = "undo-lookup"
 }
 
@@ -3971,6 +3984,7 @@ enum PickerFix: String, Codable, Hashable, Sendable {
     case allowAutomation = "allow-automation"
     case allowFileAccess = "allow-file-access"
     case deliverAgain = "deliver-again"
+    case saveCitationKeys = "save-citation-keys"
 }
 
 struct PickerForm: Codable, Hashable, Sendable {
@@ -4777,6 +4791,7 @@ enum PickerProblemKind: String, Codable, Hashable, Sendable {
     case noSearch = "no-search"
     case noScreenText = "no-screen-text"
     case noNotice = "no-notice"
+    case noCitationKey = "no-citation-key"
     case notTaken = "not-taken"
     case pasteNotAllowed = "paste-not-allowed"
     case settingsUnreadable = "settings-unreadable"
@@ -5481,6 +5496,7 @@ struct PreviewWireGoToRequest: Codable, Hashable, Sendable {
 }
 
 struct PreviewWireHighlight: Codable, Hashable, Sendable {
+    let color: String?
     let id: String
     let note: String
     let page: String?

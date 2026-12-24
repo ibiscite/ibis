@@ -491,12 +491,11 @@ final class PickerTests: XCTestCase {
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
         defer { panel.dismiss() }
-        try await panel.waitForFocus("an empty Library still takes a search") {
-            store.libraryReady && store.settled && panel.searchField?.hasFocus == true
-        }
-        XCTAssertEqual(store.catalog?.libraries.map(\.kind), [.snapshot])
-        XCTAssertEqual(store.screen?.empty?.kind, .newLibrary)
-        XCTAssertEqual(store.screen?.empty?.primary?.id, .openIbisWindow)
+        try await eventually { store.settled && store.screen?.empty != nil }
+        try await panel.waitForFocus("the picker takes the keyboard with nothing chosen") { panel.isKeyWindow }
+        XCTAssertEqual(store.catalog?.libraries.map(\.kind), [])
+        let offered = [store.screen?.empty?.primary?.id, store.screen?.empty?.secondary?.id]
+        XCTAssertTrue(offered.contains(.chooseLibrary), "With nothing chosen, the picker offers a choice.")
         // The library command works with or without a detected Zotero source.
         try send("O", key: UInt16(kVK_ANSI_O), flags: [.command, .shift], to: panel)
         try await eventually { choseLibrary }
@@ -518,7 +517,8 @@ final class PickerTests: XCTestCase {
         let replacement = fixture.root.appendingPathComponent("Replacement.csljson")
         try Data("""
         [{"id":"replacement","citation-key":"invented-replacement","type":"book",
-          "title":"Invented replacement","author":[{"family":"Vale"}],"issued":{"date-parts":[[2024]]}}]
+          "title":"Invented replacement","author":[{"family":"Vale"}],"issued":{"date-parts":[[2024]]},
+          "date-added":"2024-01-05"}]
         """.utf8).write(to: replacement)
         store.type("invented")
         try await eventually { store.settled }

@@ -453,6 +453,9 @@ pub struct HomeLibraryRow {
     /// Where to change it: the reference in Zotero, or its library file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edit: Option<HomeAction>,
+    /// A PDF on this computer can be attached: `HomeLibraryChange::AttachPdf`.
+    /// Only a `.bib` that Ibis writes; Zotero keeps its own PDFs.
+    pub can_attach: bool,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -485,6 +488,7 @@ pub struct HomeLibraryWords {
     pub documents: String,
     pub empty: String,
     pub pdf: String,
+    pub attach_pdf: String,
     pub refresh: String,
 }
 
@@ -617,6 +621,11 @@ pub enum HomeLibraryChange {
     },
     Undo {
         change: Fingerprint,
+    },
+    /// Name this PDF in the reference's `.bib` entry. The PDF stays where it is.
+    AttachPdf {
+        item: ItemRef,
+        path: String,
     },
     ReadIntake {
         paths: Vec<String>,

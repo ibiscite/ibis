@@ -3704,7 +3704,6 @@ preview-copy-selection = Copiar
 preview-copy = Copiar
 preview-copy-with-citation = Copiar con cita
 preview-review-scan = Revisar texto reconocido
-preview-passages = Pasajes
 preview-recognized = Texto reconocido
 preview-error-print = No se pudo imprimir este PDF
 preview-error-scan = No se pudo reconocer el texto de esta página
@@ -3791,7 +3790,6 @@ cli-set-collection = Previsualiza una colección con el nombre del manuscrito en
 cli-set-confirm = Crea la colección con el código de la vista previa
 
 settings-welcome-try-citation = Probar una cita
-settings-sync = Sincronización
 settings-matching = Ajustes que coinciden con «{ $value }»
 settings-clear-query = Borrar búsqueda
 shortcuts-configure = Configurar atajo…

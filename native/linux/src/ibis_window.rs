@@ -9,8 +9,8 @@ use gtk::{gdk, gio, glib};
 use ibis_core::contract::change::{ChangePresentation, ChangeSet};
 use ibis_core::contract::home::{
     HomeChange, HomeChangeResult, HomeCitedGroup, HomeCitedScope, HomeDocument, HomeExport, HomeJobState,
-    HomeLibraryChange, HomeLibraryOverview, HomeModel, HomeOffer, HomePackOptions, HomePackSource, HomeReference,
-    HomeReport, HomeResult, HomeSection, HomeWords, HomeWork,
+    HomeLibraryOverview, HomeModel, HomeOffer, HomePackOptions, HomePackSource, HomeReference, HomeReport, HomeResult,
+    HomeSection, HomeWords, HomeWork,
 };
 use ibis_core::contract::picker::PickerIntent;
 use ibis_core::contract::system_actions::{AiAdditionDecision, AiAdditionState, SystemReferenceChange};
@@ -37,6 +37,8 @@ pub struct Hooks {
     pub open_picker: Box<dyn Fn()>,
     pub look_up: Box<dyn Fn(PickerIntent, Option<String>)>,
     pub use_library: Box<dyn Fn(String)>,
+    /// Offers the ways to a library, or starts a new file with this name.
+    pub choose_library: Box<dyn Fn(Option<String>)>,
 }
 
 /// `apply` makes exactly the change shown. Its row number is
@@ -350,12 +352,15 @@ impl IbisWindow {
         home.render();
     }
 
-    /// `read` says that this library was still being read when the window last asked for it.
+    /// `read` says that this library was chosen just now, or was still being read when the window
+    /// last asked for it. Zotero has no file, so a new choice can look the same.
     pub fn set_library_file(&self, file: Option<String>, read: bool) {
         let other = self.0.library_file.borrow().as_ref() != file.as_ref();
         if other {
             self.0.reviewing.take();
             self.0.library_file.replace(file);
+        }
+        if other || read {
             self.0.overview.take();
         }
         if other || read {
@@ -781,11 +786,28 @@ impl Home {
     }
 
     fn start_references(self: &Rc<Self>) {
-        if let Some(name) = self.words(|words| words.references_filename.clone()) {
-            self.save(format!("{name}.bib"), |destination| HomeWork::StartReferences {
-                destination,
-            });
+        if let Some(name) = self.words(|words| format!("{}.bib", words.references_filename)) {
+            (self.hooks.choose_library)(Some(name));
         }
+    }
+
+    /// In place of an empty list while nothing is chosen.
+    fn library_offer(self: &Rc<Self>) {
+        let choose = gtk::Button::builder()
+            .label(word("picker-choose-library-menu"))
+            .halign(gtk::Align::Center)
+            .css_classes(["pill", "suggested-action"])
+            .build();
+        self.on_click(&choose, |home| (home.hooks.choose_library)(None));
+        self.page.append(
+            &adw::StatusPage::builder()
+                .icon_name("folder-open-symbolic")
+                .title(word("settings-welcome-choices-title"))
+                .description(word("picker-native-choose-hint"))
+                .child(&choose)
+                .vexpand(true)
+                .build(),
+        );
     }
 
     fn launch_result(self: &Rc<Self>) -> impl FnOnce(Result<(), glib::Error>) + 'static {
@@ -892,8 +914,8 @@ impl Home {
             work,
             HomeWork::Share { .. } | HomeWork::AcknowledgePack { .. } | HomeWork::Upload { .. }
         );
-        // A check or a new library changes what the Library page says.
-        if matches!(work, HomeWork::CheckLibrary {} | HomeWork::StartReferences { .. }) {
+        // A check changes what the Library page says.
+        if matches!(work, HomeWork::CheckLibrary {}) {
             self.overview_stale.set(true);
         }
         self.busy.set(true);
@@ -1151,16 +1173,8 @@ impl Home {
                 }
                 // Said with its Undo once the changed list is here.
                 self.library.done.replace(Some((message, undo)));
-                let same_works = matches!(
-                    work,
-                    HomeWork::LibraryChange {
-                        change: HomeLibraryChange::CreateCollection { .. } | HomeLibraryChange::SaveSearch { .. }
-                    }
-                );
-                if !same_works {
-                    self.library.chosen.borrow_mut().clear();
-                    self.library.query.borrow_mut().selected = item;
-                }
+                self.library.chosen.borrow_mut().clear();
+                self.library.query.borrow_mut().selected = item;
                 self.library.stale.set(true);
                 self.overview_stale.set(true);
             }
@@ -1168,20 +1182,8 @@ impl Home {
                 gtk::UriLauncher::new(&uri).launch(Some(&self.window), gio::Cancellable::NONE, self.launch_result());
             }
             HomeResult::Read { item } => {
-                // The Library has its own copy; any other list reads the chosen file.
-                let file = self
-                    .library_file
-                    .borrow()
-                    .clone()
-                    .filter(|_| destination != HomeSection::Library);
+                let file = self.library_file.borrow().clone();
                 (self.hooks.preview_reference)(item, file);
-            }
-            HomeResult::Library { path, message } => {
-                self.library_file.replace(Some(path.clone()));
-                self.overview.take();
-                (self.hooks.use_library)(path);
-                say(message);
-                self.overview_stale.set(true);
             }
         }
         if !bibliography_items.is_empty()
@@ -1549,6 +1551,15 @@ impl Home {
 
     fn library_page(self: &Rc<Self>, model: &HomeModel) {
         let words = &model.words;
+        // Without a library the overview has no kind of one.
+        if self
+            .overview
+            .borrow()
+            .as_ref()
+            .is_some_and(|overview| overview.kind.is_empty())
+        {
+            return self.library_offer();
+        }
         self.library_section(model);
         if self.library.detail.get() {
             return;
@@ -1728,7 +1739,6 @@ impl Home {
         };
         self.model.borrow().as_ref()?;
         match section {
-            HomeSection::Library if self.library.query.borrow().trash => None,
             HomeSection::Library => selection(self.library.ids(), None),
             HomeSection::Cited => selection(self.cited_items(), Some(section)),
             HomeSection::ThisDocument => match self.document.borrow().as_ref() {
@@ -2095,6 +2105,7 @@ mod tests {
                 open_picker: Box::new(|| unreachable!()),
                 look_up: Box::new(|_, _| unreachable!()),
                 use_library: Box::new(|_| unreachable!()),
+                choose_library: Box::new(|_| unreachable!()),
             },
         )
         .0;
@@ -2104,6 +2115,10 @@ mod tests {
             },
         )));
         home.window.present();
+        // Typed words are the search at once: a list drawn right after a key must not bring back the words from before.
+        home.busy.set(true);
+        assert_eq!(home.library_words_typed("DNA"), "DNA");
+        home.busy.set(false);
         home.library.reading.set(true);
         home.render();
         assert!(home.page.last_child().unwrap().is::<adw::PreferencesGroup>());

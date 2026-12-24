@@ -4200,7 +4200,7 @@ fn an_open_picker_finds_what_its_file_says_now() {
         .unwrap();
     let (send, loaded) = mpsc::channel();
     let services = Services {
-        engine: &|| Ok(Engine::new()?),
+        engine: &|| Engine::new(),
         settings: &|_| owner.clone(),
         histories: &Histories::default(),
         problems: &crate::diagnostics::Problems::default(),
@@ -4270,7 +4270,7 @@ fn an_older_window_never_writes_the_kept_bib() {
         let before = std::fs::read_to_string(&file).unwrap_or_default();
         std::fs::write(&file, format!("{before}@book{{{key},title={{Invented {key}}}}}\n")).unwrap();
     };
-    let (engine, histories) = (|| Ok(Engine::new()?), Histories::default());
+    let (engine, histories) = (|| Engine::new(), Histories::default());
     let (problems, checks) = (crate::diagnostics::Problems::default(), Checks::default());
     let settings = |_| owner.clone();
     let (send, loaded) = mpsc::channel();
@@ -5065,4 +5065,108 @@ fn a_citation_that_turns_out_plain_is_shown_before_it_goes_anywhere() {
     // A format without fields never promises them.
     let (_, keys) = pending_over(&engine, "winword.exe", "pandoc", None, "lanterns");
     assert_ne!(keys.screen.delivery_plan.title, "Insert Editable Citation");
+}
+
+/// A Zotero with `Invented lanterns`, which has no citation key, and `other`,
+/// where a write shows in the next read.
+fn keyless_zotero(
+    fields: serde_json::Value,
+) -> (
+    crate::service::sources::zotero_fixture::Server,
+    tempfile::TempDir,
+    Engine,
+) {
+    let server = crate::service::sources::zotero_fixture::Server::new();
+    *server.added.lock().unwrap() = Some(fields);
+    let kept = server.added.clone();
+    crate::write::serve_zotero(move |line, sent| {
+        let mut item = kept.lock().unwrap();
+        let item = item.as_mut().unwrap();
+        let version = item["version"].as_u64().unwrap_or(2);
+        if line.starts_with("PATCH") {
+            assert!(line.ends_with("/items/SYNTH567"), "{line}");
+            assert_eq!(sent.as_object().unwrap().len(), 1, "only the key is sent: {sent}");
+            item["citationKey"] = sent["citationKey"].clone();
+            item["version"] = json!(version + 1);
+            return (204, version + 1, json!(null));
+        }
+        (200, version, json!({"key":"SYNTH567","version":version,"data":item}))
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let settings = dir.path().join("settings.json");
+    let engine = Engine::with_zotero_port(server.port)
+        .unwrap()
+        .with_online_settings(settings);
+    engine
+        .dispatch(
+            crate::Method::Libraries,
+            &json!({"action":"open-zotero"}),
+            &Default::default(),
+        )
+        .unwrap();
+    (server, dir, engine)
+}
+
+fn invented_lanterns() -> serde_json::Value {
+    json!({"itemType":"book","title":"Invented lanterns","date":"2024",
+        "creators":[{"creatorType":"author","firstName":"Mira","lastName":"Vale"}]})
+}
+
+#[test]
+fn a_format_that_cites_by_key_saves_a_missing_one_in_zotero_only_when_asked() {
+    let (server, _dir, engine) = keyless_zotero(invented_lanterns());
+    let mut picker = session(&engine, "pandoc");
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let notice = state.screen.notice.unwrap();
+    let status = notice.status.unwrap();
+    assert!(status.cause == PickerProblemKind::NoCitationKey);
+    assert!(status.fix == Some(PickerFix::SaveCitationKeys));
+    assert_eq!(
+        notice.text,
+        "\u{201c}\u{2068}Invented lanterns\u{2069}\u{201d} has no citation key. \
+         Save \u{2068}vale2024invented\u{2069} as its key in Zotero?"
+    );
+    assert_eq!(notice.command, Some(PickerActionId::SaveCitationKeys));
+    assert_eq!(notice.action_label.as_deref(), Some("Save in Zotero"));
+    assert!(server.added.lock().unwrap().as_ref().unwrap()["citationKey"].is_null());
+
+    let state = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"online","command":"save-citation-keys"}),
+    );
+    assert_eq!(
+        state.screen.notice.unwrap().text,
+        "Saved in Zotero: \u{2068}vale2024invented\u{2069}"
+    );
+    assert_eq!(
+        server.added.lock().unwrap().as_ref().unwrap()["citationKey"],
+        "vale2024invented"
+    );
+    assert_eq!(state.query, "lanterns");
+    assert_eq!(state.screen.preview.unwrap().text, "[@vale2024invented]");
+}
+
+#[test]
+fn a_key_added_in_zotero_meanwhile_is_kept() {
+    let (server, _dir, engine) = keyless_zotero(invented_lanterns());
+    let mut picker = session(&engine, "pandoc");
+    act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let mut item = server.added.lock().unwrap();
+    item.as_mut().unwrap()["citationKey"] = json!("own-key");
+    drop(item);
+    let _ = picker.act(
+        &engine,
+        serde_json::from_value(json!({"intent":"online","command":"save-citation-keys"})).unwrap(),
+    );
+    assert_eq!(server.added.lock().unwrap().as_ref().unwrap()["citationKey"], "own-key");
+}
+
+#[test]
+fn a_style_never_asks_for_a_citation_key() {
+    let (_server, _dir, engine) = keyless_zotero(invented_lanterns());
+    let mut picker = session(&engine, "apa");
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    assert_eq!(state.screen.preview.unwrap().text, "(Vale, 2024)");
+    assert!(state.screen.notice.is_none_or(|notice| notice.status.is_none()));
 }

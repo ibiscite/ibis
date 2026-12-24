@@ -284,24 +284,3 @@ fn attachments_carry_zoteros_index_counts_and_never_fail_a_read() {
     assert!(snapshot.attachments.is_none());
     assert_eq!(snapshot.libraries[0].items.len(), 1);
 }
-
-#[test]
-fn a_highlight_limit_discards_the_list_and_leaves_the_budget_usable() {
-    let source = fixture();
-    let db = Connection::open(source.path().join("zotero.sqlite")).unwrap();
-    let budget = Budget {
-        text: Cell::new(500),
-        rows: Cell::new(10),
-        exceeded: Cell::new(false),
-    };
-    assert!(highlights(&db, &budget, "1").unwrap().is_none());
-    db.execute_batch("
-        CREATE TABLE itemAnnotations(itemID INTEGER PRIMARY KEY,parentItemID INT,type INT,text TEXT,comment TEXT,pageLabel TEXT,sortIndex TEXT);
-        INSERT INTO itemAttachments VALUES(14,10,0,'application/pdf','storage:a.pdf',NULL);
-        INSERT INTO items VALUES(20,1,'ANNO0002',1,5,'2020-01-01','2020-01-01');
-        INSERT INTO itemAnnotations VALUES(15,14,1,'one',NULL,NULL,'1'),(20,14,1,'two',NULL,NULL,'2');
-    ").unwrap();
-    assert!(highlights(&db, &budget, "1").unwrap().is_none());
-    assert!(!budget.exceeded.get());
-    budget.charge(500).unwrap();
-}

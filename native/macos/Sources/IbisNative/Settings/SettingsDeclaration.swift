@@ -1531,13 +1531,13 @@ enum SettingsDeclaration {
                             target: nil
                         )
                     ],
-                    title: "settings-backup"
+                    title: nil
                 )
             ],
             id: .sync,
             reset: "settings-reset-page",
             symbol: "arrow.triangle.2.circlepath",
-            title: "settings-sync"
+            title: "settings-backup"
         ),
         SettingsPage(
             changedMarker: "settings-changed",
@@ -3619,7 +3619,6 @@ enum SettingsDeclaration {
         "settings-startup": .settingsStartup,
         "settings-startup-words": .settingsStartupWords,
         "settings-surprises-words": .settingsSurprisesWords,
-        "settings-sync": .settingsSync,
         "settings-text-size-words": .settingsTextSizeWords,
         "settings-tips-words": .settingsTipsWords,
         "settings-tool-installed": .settingsToolInstalled,
@@ -3782,7 +3781,6 @@ enum SettingsDeclaration {
         "preview-page-text": .previewPageText,
         "preview-page-thumbnail": .previewPageThumbnail,
         "preview-pages": .previewPages,
-        "preview-passages": .previewPassages,
         "preview-previous-match": .previewPreviousMatch,
         "preview-previous-page": .previewPreviousPage,
         "preview-print": .previewPrint,

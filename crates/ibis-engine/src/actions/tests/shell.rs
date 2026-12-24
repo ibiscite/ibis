@@ -26,8 +26,8 @@ fn preferences(s: &mut Session<'_>, root: &Path, file: &str) {
     assert_eq!(settings["tray_library"]["file"], file);
     snapshot(
         &settings["tray_library"],
-        json!({"summary":"invented.bib","actions":[
-            {"command":"open","label":"Open \u{2068}invented.bib\u{2069}"},
+        json!({"summary":"invented","actions":[
+            {"command":"open","label":"Open \u{2068}invented\u{2069}"},
             {"command":"reload","label":"Reload Library"},
             {"command":"choose","label":"Switch Library\u{2026}"}
         ]}),

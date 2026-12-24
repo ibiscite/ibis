@@ -45,6 +45,7 @@ impl Work {
                 Ok(saved) => saved,
             },
             Save { draft } => self.save_new(draft),
+            AttachPdf { item, path } => self.attach_pdf(item, Path::new(&path)),
             Undo { change } => self.take_back(&change),
         }
     }
@@ -95,8 +96,36 @@ impl Work {
         }
         // What was added stays, and the rest can be tried again.
         message.extend(batch.stopped.map(|error| self.words.problem(error.into())));
+        HomeResult::LibraryChanged {
+            message: message.join(" "),
+            item: batch.item,
+            undo: Some(self.undoable(batch.undo, action)),
+        }
+    }
+
+    fn attach_pdf(&self, item: ItemRef, path: &Path) -> Result<HomeResult, String> {
+        let undo = self
+            .engine
+            .attach_pdf(&self.settings, &item, path, &self.cancel)
+            .map_err(|error| self.words.problem(error.into()))?;
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let id = if undo.is_some() {
+            "home-pdf-attached"
+        } else {
+            "home-pdf-attached-already"
+        };
+        let message = self.words.with(id, &[("file", &name)]);
+        Ok(HomeResult::LibraryChanged {
+            message,
+            item: Some(item),
+            undo: undo.map(|undo| self.undoable(undo, "home-attach-pdf")),
+        })
+    }
+
+    /// Keep `undo` as this window's last change, named after `action`.
+    fn undoable(&self, undo: write::BatchUndo, action: &str) -> HomeLibraryUndo {
         let offer = HomeLibraryUndo {
-            change: Fingerprint::of_bytes(format!("{:?}", batch.undo).as_bytes()),
+            change: Fingerprint::of_bytes(format!("{undo:?}").as_bytes()),
             label: self.words.with(
                 "home-local-undo",
                 &[("action", self.words.get(action).trim_end_matches('…'))],
@@ -104,13 +133,9 @@ impl Work {
         };
         *self.last.recover_lock() = Some(Added {
             offer: offer.clone(),
-            undo: batch.undo,
+            undo,
         });
-        HomeResult::LibraryChanged {
-            message: message.join(" "),
-            item: batch.item,
-            undo: Some(offer),
-        }
+        offer
     }
 
     fn take_back(&self, change: &Fingerprint) -> Result<HomeResult, String> {
