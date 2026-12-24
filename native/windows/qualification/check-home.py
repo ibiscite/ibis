@@ -136,14 +136,18 @@ class LibraryPage:
 
     def typing(self, name):
         self.wait(lambda: self.field(name).get("focused"), f"the keyboard to start in {name}")
+        self.typed_in = name, 0
 
     def type(self, text):
         self.require(self.home)
         self.driver.text(text)
+        # The next button takes the keyboard at once, also from letters still on their way.
+        self.wait(lambda: self.field(*self.typed_in).get("text") == text, f"{text} in {self.typed_in[0]}")
 
     def fill(self, name, text, nth=0):
         self.wait(lambda: self.field(name, nth, focus=True).get("focused"), f"keyboard focus on {name}")
         self.keys(self.home, check.CTRL, 0x41)
+        self.typed_in = name, nth
         self.type(text) if text else self.keys(self.home, 0x08)
         self.wait(lambda: self.field(name, nth).get("text") == text, f"the typed text in {name}")
 
@@ -158,10 +162,10 @@ class LibraryPage:
         self.wait(lambda: self.read("HomeReviewControl", id="LibraryStatus").get("name") == message, message)
 
     def reviewed(self, title):
-        self.wait(lambda: self.read("HomeReviewControl", name=title).get("checked") == "On", f"{title} in the review")
+        self.wait(lambda: self.read("HomeReviewControl", name=title, scrolled=True).get("checked") == "On", f"{title} in the review")
 
     def noted(self, message):
-        self.wait(lambda: self.read("HomeReviewControl", name=message).get("name"), f"{message} in the review")
+        self.wait(lambda: self.read("HomeReviewControl", name=message, scrolled=True).get("name"), f"{message} in the review")
 
     def search(self, words):
         self.fill(say("picker-search-label"), words)
@@ -515,6 +519,21 @@ def journey(app, env, step):
     def picture(window):
         return lambda path: capture_window(window, process.pid, path)
 
+    process = None
+    every_step = step
+
+    @contextmanager
+    def step(name, **options):
+        """A step that shows how it failed: Ibis's own window alone."""
+        with every_step(name, **options) as look:
+            try:
+                yield look
+            except AssertionError:
+                ours = [w for w in driver.windows() if process and driver.owner(w) == process.pid]
+                if ours:
+                    look(picture(driver.foreground() if driver.foreground() in ours else ours[0]))
+                raise
+
     with step("welcome") as look:
         before = sequence()
         with check.open_picker(app, env, module, driver) as (process, automation):
@@ -566,7 +585,8 @@ def journey(app, env, step):
             library_controls(driver, process, read)[3](home, "LibraryAdd", say("home-start-references"))
             file_name(library)
             wait(process, library.is_file, "new references file")
-            wait(process, lambda: read(home, action="ReferenceReady").get("ready"), "selected file")
+            wait(process, lambda: read(home, action="HomeReviewControl", reviewQuery={"name": library.stem}).get("name"),
+                 "the new file as the library")
             if driver.owner(picker) != process.pid or picker in driver.windows():
                 raise check.Refused("Expected the owned, hidden picker")
             driver.message(picker, 0x0010)  # WM_CLOSE
@@ -672,6 +692,7 @@ def journey(app, env, step):
                         super().picture(path)
 
                 def picker(self):
+                    self.leave_settings()
                     if self.open not in driver.windows():
                         if driver.foreground() == self.home:
                             press(self.home, *shortcut)
@@ -685,15 +706,29 @@ def journey(app, env, step):
 
                 def command(self, words):
                     self.typed(f">{words}")
-                    wait(process, lambda: read(self.open).get("selected") == [words], f"{words} in Commands")
+                    wait(process, lambda: self.look(self.open, name=words).get("name"), f"{words} in Commands")
                     press(self.open, check.ENTER)
 
                 def take(self, name):
-                    self.go(self.open, name=name)
+                    self.wait(lambda: self.look(self.front(), name=name, focus=True).get("focused"), name)
+                    press(self.front(), check.ENTER)
+
+                def front(self):
+                    """The window of Ibis the person is in: Choose Library opens its menu in Settings."""
+                    window = driver.foreground()
+                    return window if driver.owner(window) == process.pid else self.open
+
+                def leave_settings(self):
+                    settings = self.front()
+                    if settings in driver.windows() and driver.title(settings) == "Ibis Settings":
+                        press(settings, 0x12, 0x73)  # Alt+F4
+                        wait(process, lambda: settings not in driver.windows(), "Settings to close")
 
                 def choose_library(self, file):
                     self.pick(file)
-                    self.open = search()
+                    wait(process, lambda: read(self.front(), action="HomeReviewControl",
+                                               reviewQuery={"name": file.name}).get("name"), f"{file.name} as the library")
+                    self.picker()
 
                 def offered(self, *names):
                     return any(self.look(self.open, name=name).get("name") for name in names)
