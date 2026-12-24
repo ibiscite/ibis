@@ -2633,6 +2633,7 @@ impl<'a> Connection<'a> {
             }
         }
         result.manual_adding = settings::agent_access::adding_enabled(saved, settings::agent_access::MANUAL);
+        result.manual_highlights = settings::agent_access::highlights_enabled(saved, None);
         for app in &mut result.apps {
             let id = if app.managed {
                 app.id.as_str()
@@ -2643,7 +2644,10 @@ impl<'a> Connection<'a> {
             app.activity = activity(&self.settings, &app.id);
             app.search_enabled = app.connected && settings::agent_access::search_enabled(saved, id);
             app.outputs_enabled = app.connected && settings::agent_access::outputs_enabled(saved, id);
+            let highlights = app.managed.then_some(app.id.as_str());
+            app.highlights_enabled = app.connected && settings::agent_access::highlights_enabled(saved, highlights);
             if let Some(grants) = saved.device.ai_grants.get(&app.id) {
+                app.highlights_grant = grants.highlights.filter(|_| app.highlights_enabled);
                 app.search_grant = grants.search.filter(|_| app.search_enabled);
                 app.outputs_grant = grants.outputs.filter(|_| app.outputs_enabled);
             }

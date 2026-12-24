@@ -797,7 +797,7 @@ rows! {
         /// The person's highlights, underlines and notes on a reference's attachments in Ibis and Zotero, each with its page and a citation ready to paste.
         Highlights "highlights": HighlightsRequest => Checked<HighlightsResult> {
             action: Highlights Direct,
-            agent: Attachments,
+            agent: Highlights,
             deadline: Read,
             answer: answers::highlights,
             reply: Reply::Highlights,

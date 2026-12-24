@@ -163,6 +163,7 @@ fn no_tool_tells_which_references_exist_after_search_is_turned_off() {
     let saved = json!({
         "schema_version":2, "ai_search_denied":["codex"], "online_actions":true,
         "attachment_text":[libraries["data"]["libraries"][0]["id"]],
+        "ai_grants":{"codex":{"highlights":{"by":"settings","time":1}}},
     });
     std::fs::write(settings.join("settings.json"), saved.to_string()).unwrap();
     let codex = ["mcp", "--file", "refs.bib", "--settings-client", "codex"];

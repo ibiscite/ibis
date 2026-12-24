@@ -337,6 +337,7 @@ fn permissions<'a>(
     use std::cell::LazyCell;
     let search = LazyCell::new(move || session.search_enabled());
     let reading = LazyCell::new(move || reading::offered(engine, session));
+    let highlights = LazyCell::new(move || session.can_read_highlights());
     let adding = LazyCell::new(move || session.can_add());
     let output = LazyCell::new(move || session.can_propose_output());
     let online = LazyCell::new(move || engine.check_online_actions(cancel));
@@ -364,8 +365,11 @@ fn permissions<'a>(
             AgentAccess::Online => (*online)?,
             AgentAccess::IndexStatus => {}
             _ if !*search => return Err(Refusal::bad(ToolProblem::SearchDisabled, &[])),
-            AgentAccess::Attachments if !*reading => return Err(Refusal::bad(ToolProblem::AttachmentText, &[])),
-            AgentAccess::Search | AgentAccess::Attachments => {}
+            AgentAccess::Attachments | AgentAccess::Highlights if !*reading => {
+                return Err(Refusal::bad(ToolProblem::AttachmentText, &[]));
+            }
+            AgentAccess::Highlights if !*highlights => return Err(Refusal::bad(ToolProblem::Highlights, &[])),
+            AgentAccess::Search | AgentAccess::Attachments | AgentAccess::Highlights => {}
         }
         match tool.answer {
             Answer::ProposesOutput(_) => Ok(*output),

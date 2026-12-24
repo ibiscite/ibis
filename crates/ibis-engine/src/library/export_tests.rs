@@ -117,6 +117,56 @@ fn manager_payload_and_private_claims_never_enter_history_or_plain_files() {
     }
 }
 
+/// Restored on a new computer, and then the sources are connected again.
+#[test]
+fn a_restored_reference_from_a_source_waits_for_it_and_is_recognized() {
+    let home = TestHome::new().unwrap();
+    let mut local = LocalLibrary::open_in(&home.config_dir()).unwrap();
+    let [file, zotero] = ["papers.bib", "zotero.bib"].map(|name| {
+        let path = home.path().join(name);
+        std::fs::write(&path, "@book{tide,title={Tide}}\n@book{lamp,title={Lamp}}").unwrap();
+        let mut source = ibis_sources::load_file(&path).unwrap();
+        if name == "zotero.bib" {
+            source.kind = LibraryKind::Zotero;
+        }
+        source
+    });
+    let ids = |library: &mut LocalLibrary| {
+        [&file, &zotero].map(|source| {
+            let shown = library.connected(source).unwrap();
+            ["tide", "lamp"].map(|key| {
+                let id = shown.unique_key_owner(key).unwrap();
+                assert!(
+                    shown
+                        .get(id)
+                        .unwrap()
+                        .object
+                        .as_record()
+                        .unwrap()
+                        .csl
+                        .contains_key("title")
+                );
+                id.clone()
+            })
+        })
+    };
+    let before = ids(&mut local);
+    let river = local
+        .add(
+            serde_json::from_value(json!({"title":"River","type":"book"})).unwrap(),
+            Some("river"),
+            None,
+        )
+        .unwrap();
+    let archive = local.backup(Cursor::new(vec![])).unwrap();
+    let mut restored = LocalLibrary::open_in(&home.path().join("elsewhere")).unwrap();
+    restored.restore(archive).unwrap();
+    let shown = restored.engine().snapshot().unwrap();
+    assert_eq!(shown.objects().len(), 1);
+    assert!(shown.get(&river.item).is_some());
+    assert_eq!(ids(&mut restored), before);
+}
+
 #[test]
 fn a_backup_brings_back_every_table_of_a_persons_own_work() {
     let home = TestHome::new().unwrap();

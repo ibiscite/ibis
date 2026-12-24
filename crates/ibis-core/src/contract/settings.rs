@@ -565,6 +565,8 @@ pub struct SettingsAiApp {
     pub search_grant: Option<SettingsGrantAttribution>,
     pub outputs_grant: Option<SettingsGrantAttribution>,
     pub outputs_enabled: bool,
+    pub highlights_grant: Option<SettingsGrantAttribution>,
+    pub highlights_enabled: bool,
     pub libraries: Vec<SettingsAiLibrary>,
     pub activity: Vec<SettingsAiActivity>,
     pub id: String,
@@ -590,6 +592,7 @@ pub struct SettingsAiResult {
     pub recent: String,
     pub clear: String,
     pub manual_adding: bool,
+    pub manual_highlights: bool,
     pub log_queries: bool,
     pub paused: bool,
     pub queries: String,
@@ -705,6 +708,11 @@ pub enum SettingsChangeRequest {
         enabled: bool,
     },
     SetAiOutputs {
+        app: String,
+        enabled: bool,
+    },
+    /// Let an app read the person's own highlights and comments.
+    SetAiHighlights {
         app: String,
         enabled: bool,
     },
