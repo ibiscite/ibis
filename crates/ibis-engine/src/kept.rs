@@ -274,6 +274,11 @@ fn attempt(job: &Job, left: Option<Stamp>) -> Result<(Outcome, Option<Stamp>), S
         return Err(Stale::Library);
     }
     let Job { engine, file, .. } = job;
+    // The library a person writes in is never replaced by a copy of itself.
+    if engine.reads_from(file) {
+        let refused = EngineError::because(ErrorCode::BadInput, ErrorReason::DestinationExists);
+        return Ok((Outcome::failed(refused), None));
+    }
     // The contents first: a change after this look at the time is found by the write.
     let mut destination = match Destination::read(file) {
         Ok(destination) => destination,
@@ -486,6 +491,22 @@ mod tests {
         let ours = folder.path().join("ours.bib");
         std::fs::write(&ours, crate::service::bibfile::BIB_MARKER).unwrap();
         assert!(accepts(&ours).is_ok());
+    }
+
+    #[test]
+    fn a_library_is_never_replaced_by_a_copy_of_itself() {
+        let folder = tempfile::tempdir().unwrap();
+        // One Ibis wrote once and the person now writes in, named another way.
+        let library = folder.path().join("ours.bib");
+        let marker = crate::service::bibfile::BIB_MARKER;
+        std::fs::write(&library, format!("{marker}@book{{,title={{Invented Delta}}}}\n")).unwrap();
+        let before = std::fs::read(&library).unwrap();
+        let engine = Engine::new().unwrap().without_file_watches();
+        engine.open_file(&library, &Cancellation::default()).unwrap();
+        let named = folder.path().join(".").join("ours.bib");
+        let error = write(&engine, &named).error.unwrap();
+        assert_eq!(error.reason, Some(ErrorReason::DestinationExists));
+        assert_eq!(std::fs::read(&library).unwrap(), before);
     }
 
     /// The keeper belongs to the whole process, so this is one test: the person's

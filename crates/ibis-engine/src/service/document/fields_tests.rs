@@ -1125,7 +1125,7 @@ fn a_document_never_takes_another_work_that_got_its_key() {
                 .as_ref()
                 .is_some_and(|named| named.contains("Tides"))
         );
-        assert!(!bibliography(&answered).contains("Reeds"));
+        assert!(!json!(answered.edits).to_string().contains("Reeds"));
         apply(&mut request, &answered);
         assert_eq!(
             code_json(&request.fields[0].code)["citationItems"],

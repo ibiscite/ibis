@@ -210,7 +210,7 @@ mod tests {
 
     fn cited(key: &str, title: &str) -> Record {
         let text = format!("@book{{{key},title={{{title}}},author={{Vale, Ada}},year={{2026}}}}\n");
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_support::scratch().unwrap();
         let path = dir.path().join("cited.bib");
         std::fs::write(&path, text).unwrap();
         keys(&path, None).record(key).unwrap().clone()
@@ -218,7 +218,7 @@ mod tests {
 
     #[test]
     fn a_reference_removed_between_two_tries_is_added_again() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_support::scratch().unwrap();
         let path = dir.path().join("project.bib");
         let store = Proposals::beside(&dir.path().join("settings.json"));
         let (lantern, bridge) = (cited("lantern", "Invented Lantern"), cited("bridge", "Imagined Bridge"));
@@ -244,7 +244,7 @@ mod tests {
 
     #[test]
     fn a_key_that_a_second_entry_also_answers_to_is_not_settled() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_support::scratch().unwrap();
         let path = dir.path().join("project.bib");
         let store = Proposals::beside(&dir.path().join("settings.json"));
         let text = "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2026}}\n\
@@ -260,7 +260,7 @@ mod tests {
 
     #[test]
     fn one_reference_whose_key_is_taken_does_not_hold_up_the_others() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_support::scratch().unwrap();
         let path = dir.path().join("project.bib");
         let store = Proposals::beside(&dir.path().join("settings.json"));
         let harbor = "@book{lantern,title={Invented Harbor},author={Fen, Mira},year={2019}}\n";

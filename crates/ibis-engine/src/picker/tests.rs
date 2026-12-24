@@ -4198,7 +4198,7 @@ fn an_open_picker_finds_what_its_file_says_now() {
         .unwrap();
     let (send, loaded) = mpsc::channel();
     let services = Services {
-        engine: &|| Ok(Engine::new()?.without_file_watches()),
+        engine: &|| Ok(Engine::new()?),
         settings: &|_| owner.clone(),
         histories: &Histories::default(),
         problems: &crate::diagnostics::Problems::default(),
@@ -4247,7 +4247,10 @@ fn an_open_picker_finds_what_its_file_says_now() {
 fn an_older_window_never_writes_the_kept_bib() {
     use crate::picker::connection::{Access, Checks, Connection, Histories, Services};
     use crate::{method::ShellMethod, settings};
-    use std::{sync::Arc, time::Duration};
+    use std::{
+        sync::{Arc, mpsc},
+        time::Duration,
+    };
 
     let home = crate::test_support::TestHome::new().unwrap();
     let path = home.path().join("settings.json");
@@ -4265,9 +4268,10 @@ fn an_older_window_never_writes_the_kept_bib() {
         let before = std::fs::read_to_string(&file).unwrap_or_default();
         std::fs::write(&file, format!("{before}@book{{{key},title={{Invented {key}}}}}\n")).unwrap();
     };
-    let (engine, histories) = (|| Ok(Engine::new()?.without_file_watches()), Histories::default());
+    let (engine, histories) = (|| Ok(Engine::new()?), Histories::default());
     let (problems, checks) = (crate::diagnostics::Problems::default(), Checks::default());
     let settings = |_| owner.clone();
+    let (send, loaded) = mpsc::channel();
     let window = || {
         let services = Services {
             engine: &engine,
@@ -4276,7 +4280,10 @@ fn an_older_window_never_writes_the_kept_bib() {
             problems: &problems,
             checks: &checks,
             wake_changes: Arc::new(|| {}),
-            library_changed: Arc::new(|_| {}),
+            library_changed: {
+                let send = send.clone();
+                Arc::new(move |read| send.send(read).unwrap())
+            },
         };
         Connection::new(services, Access::Private { paste: false }, path.clone()).unwrap()
     };
@@ -4293,13 +4300,19 @@ fn an_older_window_never_writes_the_kept_bib() {
         }
     };
     let open = |window: &mut Connection| call(window, ShellMethod::Open, json!({"language":"en-US"}));
+    let first = |window: &mut Connection| {
+        open(window);
+        let read = loaded.recv_timeout(Duration::from_secs(5)).unwrap();
+        window.complete_library(read).unwrap();
+        open(window);
+    };
 
     add("tides");
     let mut older = window();
-    open(&mut older);
+    first(&mut older);
     holds("tides");
     add("harbour");
-    open(&mut window());
+    first(&mut window());
     holds("harbour");
     let typed = json!(PickerIntent::Type { query: "tides".into() });
     call(&mut older, ShellMethod::Act, typed);
@@ -4307,8 +4320,12 @@ fn an_older_window_never_writes_the_kept_bib() {
     assert!(read().contains("harbour"), "{}", read());
     // Opened again it shows the newest save, and the file follows.
     add("lantern");
-    open(&mut older);
-    holds("lantern");
+    let start = std::time::Instant::now();
+    while !read().contains("lantern") {
+        assert!(start.elapsed() < Duration::from_secs(5), "{}", read());
+        open(&mut older);
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 #[test]

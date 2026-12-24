@@ -365,10 +365,12 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
         "Checked today"
     );
     document(s, root);
+    let library = std::fs::read(file).unwrap();
     std::fs::remove_file(file).unwrap();
     let gone = s.run(ShellMethod::HomeOverview, overview);
     assert_eq!(gone["actions"], json!([]));
     assert!(gone["references"].is_null() && gone["problem"].is_string());
+    std::fs::write(file, library).unwrap();
 }
 
 fn document(s: &mut Session<'_>, root: &Path) {
@@ -446,6 +448,7 @@ fn library_page(s: &mut Session<'_>, root: &Path, configured: &str) {
 
     let method = s.case::<HomeBrowse>();
     let read = |s: &mut Session<'_>, query: &HomeLibraryQuery| {
+        s.run(ShellMethod::HomeOverview, json!({"language":Language::English}));
         s.run(method, json!({"language":Language::English,"query":query}))
     };
     let change = |s: &mut Session<'_>, change| job(s, None, json!({"action":"library-change","change":change}));
@@ -456,7 +459,7 @@ fn library_page(s: &mut Session<'_>, root: &Path, configured: &str) {
         json!({"action":"save","draft":{
             "item_type":form["item_type"],"people":[{"role":"author","name":{"kind":"person","family":"Vale","given":"Ada"}}],
             "values":[{"id":"title","value":"Synthetic River Survey"},{"id":"issued","value":"2024"},
-                {"id":"note","value":"First pass\nFollow up near the western bank."}]
+                {"id":"abstract","value":"First pass near the western bank."}]
         }}),
     );
     let item = &added["item"];
@@ -467,9 +470,9 @@ fn library_page(s: &mut Session<'_>, root: &Path, configured: &str) {
     };
     let found = read(s, &query);
     assert_eq!(found["rows"].as_array().unwrap().len(), 1);
-    let note = found["selected"]["details"].as_array().unwrap().iter();
-    let note = note.clone().find(|row| row["label"] == "Notes").unwrap();
-    assert_eq!(note["value"], "First pass\nFollow up near the western bank.");
+    let mut details = found["selected"]["details"].as_array().unwrap().iter();
+    let said = details.find(|row| row["label"] == "Abstract").unwrap();
+    assert_eq!(said["value"], "First pass near the western bank.");
     let copied = job(s, None, json!({"action":"copy-citation","items":[item]}));
     assert!(!copied["text"].as_str().unwrap().is_empty());
 

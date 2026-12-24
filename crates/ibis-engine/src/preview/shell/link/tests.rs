@@ -561,7 +561,7 @@ fn a_file_name_is_no_title_to_suggest_by() {
 
 #[test]
 fn an_answer_holds_for_every_copy_of_a_pdf_until_two_places_disagree() {
-    let f = Fixture::new("@book{a,title={Reed Lamps}}");
+    let f = Fixture::new("@book{a,title={Reed Lamps}}\n@book{b,title={Fen Harbors}}");
     let linked = |mut view: View| match f.prepare(&mut view, &f.context(), true) {
         Reply::Linked { title, .. } => Some(title),
         _ => None,
@@ -590,7 +590,7 @@ fn an_answer_holds_for_every_copy_of_a_pdf_until_two_places_disagree() {
             .find(|entry| entry["attachment"] == "elsewhere")
             .unwrap();
         let mut item: serde_json::Value = serde_json::from_str(other["item"].as_str().unwrap()).unwrap();
-        item["item"]["key"] = "b".into();
+        item["item"]["key"] = "record:b".into();
         other["item"] = item.to_string().into();
     });
     assert_eq!(linked(f.view()).as_deref(), Some("Reed Lamps"));
@@ -849,20 +849,16 @@ fn picker_search_stays_in_a_after_linking_and_citing_from_b() {
 }
 
 #[test]
-fn a_missing_choice_leaves_no_store_and_the_reader_can_still_link_locally() {
+fn a_choice_whose_library_is_gone_saves_nothing() {
     let f = Fixture::new("@book{a,title={Invented Tides}}");
     let mut view = f.view();
     f.begin(&mut view);
     fs::remove_file(f.root.path().join("voyages.bib")).unwrap();
     assert!(matches!(f.send(&mut view, Command::Confirm {}), Err(e) if e.reason == Some(ErrorReason::AdditionChanged)));
-    assert!(!f.root.path().join("reader-links.json").exists());
-
     f.send(&mut view, Command::Create {}).unwrap();
-    let item = f.confirm(&mut view);
-    let mut other = f.another_file();
-    assert_eq!(f.begin(&mut other).rows.len(), 1);
-    assert_eq!(f.confirm(&mut other), item);
-    assert!(copied(other.act(Act::new(1, Action::Cite), &mut f.context()).unwrap()).contains("Vale"));
+    assert!(f.send(&mut view, Command::Confirm {}).is_err());
+    assert!(!f.root.path().join("reader-links.json").exists());
+    assert!(!f.root.path().join("voyages.bib").exists());
 }
 
 #[test]
@@ -918,7 +914,7 @@ fn explicit_file_scopes_suggestions_search_and_late_restoration() {
     view.info = f.view().info;
     let proposal = dialog(f.prepare(view, &f.context(), true));
     assert!(proposal.notice.unwrap().contains("Invented Tides"));
-    assert!(proposal.create_enabled && proposal.rows.is_empty());
+    assert!(!proposal.create_enabled && proposal.rows.is_empty());
     assert!(f.search(view, "Tides").rows.is_empty());
 }
 
@@ -1042,7 +1038,7 @@ fn a_loose_file_outlives_library_edits_but_citation_checks_its_record() {
 
 #[test]
 fn cite_joins_restore_and_gets_its_own_reply() {
-    let f = Fixture::new("");
+    let f = Fixture::new("\n");
     for action in [
         Action::LinkReference,
         Action::CiteThrough,
@@ -1448,7 +1444,7 @@ fn a_reference_without_a_title_or_doi_keeps_its_link_until_it_changes() {
 
 #[test]
 fn citing_through_keeps_the_start_and_a_typed_number_is_the_pages() {
-    let f = Fixture::new("");
+    let f = Fixture::new("\n");
     let (mut view, _) = f.create();
     let info = Arc::make_mut(view.info.as_mut().unwrap());
     info.pages = 9;
@@ -1533,7 +1529,7 @@ fn citing_through_keeps_the_start_and_a_typed_number_is_the_pages() {
 
 #[test]
 fn the_pdfs_own_number_is_cited_as_printed_and_never_changed() {
-    let f = Fixture::new("");
+    let f = Fixture::new("\n");
     let (mut view, _) = f.create();
     Arc::make_mut(view.info.as_mut().unwrap()).pages = 2;
     // Neither a verse nor an empty page.
@@ -1554,7 +1550,7 @@ fn the_pdfs_own_number_is_cited_as_printed_and_never_changed() {
 
 #[test]
 fn an_answer_sends_the_selections_new_number_once() {
-    let f = Fixture::new("");
+    let f = Fixture::new("\n");
     let (mut view, _) = f.create();
     let selected = |view: &mut View| {
         let Reply::Effect { selected, .. } = view.relabel(effect(Effect::None {})) else {

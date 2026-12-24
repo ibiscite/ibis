@@ -72,7 +72,6 @@ const FIELDS: &[(&str, &str, RecordControl, &[&str])] = &[
     ),
     ("URL", "record-url", Web, &[]),
     ("abstract", "record-abstract", Multiline, &[]),
-    ("note", "home-local-notes", Multiline, &[]),
     (KEY, "local-key", Line, &[]),
 ];
 
@@ -167,7 +166,12 @@ fn extra(record: &Record) -> BTreeSet<String> {
     let mut kept: BTreeSet<_> = record
         .csl
         .keys()
-        .filter(|id| id.as_str() != "type" && !FIELDS.iter().any(|f| f.0 == *id) && !ROLES.iter().any(|r| r.1 == *id))
+        .filter(|id| {
+            id.as_str() != "type"
+                && !FIELDS.iter().any(|f| f.0 == *id)
+                && *id != "note"
+                && !ROLES.iter().any(|r| r.1 == *id)
+        })
         .cloned()
         .collect();
     for (_, v) in names(record) {
@@ -222,6 +226,11 @@ pub(super) fn details<'a>(
             }
         }
     }
+    push(
+        words.get("home-local-notes"),
+        strip_markup(&value(record, "note")),
+        None,
+    );
     push(words.get("record-aliases"), record.aliases.join(", "), None);
     let file = |a: &Attachment| {
         if !a.title.is_empty() {

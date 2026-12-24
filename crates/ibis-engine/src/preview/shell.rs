@@ -2112,9 +2112,9 @@ mod tests {
         // A corrected title is cited without opening the PDF again.
         let engine = choose(&bib, &tide("North Wind", files));
         assert!(cite(engine).unwrap().contains("North Wind"));
-        // Another library is chosen, and then this one again.
+        // Another library is chosen, which does not have it, and then this one again.
         let engine = choose(&root.path().join("other.bib"), other);
-        assert!(cite(engine).unwrap().contains("North Wind"));
+        assert_eq!(cite(engine).unwrap_err().reason, Some(ErrorReason::ReferenceGone));
         let engine = choose(&bib, &tide("North Wind", files));
         assert!(cite(engine).unwrap().contains("North Wind"));
         // Another of its PDFs can't be reached, which says nothing about this one.

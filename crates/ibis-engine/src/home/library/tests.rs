@@ -279,7 +279,7 @@ fn a_reference_says_where_to_change_it() {
     });
     let edit = selected.selected.unwrap().edit.unwrap();
     let file = page.path("library.bib").display().to_string();
-    assert_eq!(json!(edit.target), json!({"kind":"reveal","path":file}));
+    assert_eq!(json!(edit.target), json!({"command":"reveal","path":file}));
 }
 
 /// Nobody can add to a format Ibis only reads.
@@ -731,6 +731,8 @@ fn intake_says_on_the_reference_that_its_pdf_is_missing() {
 fn intake_attaches_pdfs_and_undo_takes_them_away() {
     let mut page = Page::new("@book{moon,title={Invented moon},file={papers/moon.pdf}}\n");
     let before = page.text();
+    std::fs::create_dir(page.path("papers")).unwrap();
+    std::fs::write(page.path("papers/moon.pdf"), b"%PDF-1.4\nmoon").unwrap();
     let incoming = page.path("incoming");
     std::fs::create_dir(&incoming).unwrap();
     read_papers(page.dir.path(), &mut page.work);
@@ -738,23 +740,23 @@ fn intake_attaches_pdfs_and_undo_takes_them_away() {
         let title = format!("Invented {name}");
         PathBuf::from(paper(&incoming, name, &title, &format!("10.5555/{name}")))
     });
-    let folder = std::fs::read_dir(page.dir.path()).unwrap().count();
+    let beside = page.path("papers");
+    let kept = || -> BTreeSet<_> {
+        let files = std::fs::read_dir(&beside).unwrap();
+        files.map(|file| std::fs::read(file.unwrap().path()).unwrap()).collect()
+    };
+    let old = kept();
     let open = page.files(&[&incoming]);
     assert_eq!(open.rows.len(), 2, "{}", json!(open.rows));
     page.change(ticked(&open));
     let view = page.all();
     assert_eq!(view.total, 3);
     assert!(view.rows.iter().all(|row| row.has_pdf), "{}", page.text());
-    let saved: BTreeSet<_> = std::fs::read_dir(page.path("papers"))
-        .unwrap()
-        .map(|file| std::fs::read(file.unwrap().path()).unwrap())
-        .collect();
-    assert_eq!(saved, papers.iter().map(|path| std::fs::read(path).unwrap()).collect());
+    let new: BTreeSet<_> = papers.iter().map(|path| std::fs::read(path).unwrap()).collect();
+    assert_eq!(kept(), &old | &new);
     page.take_back();
     assert_eq!(page.text(), before);
-    let left = std::fs::read_dir(page.path("papers")).map_or(0, |files| files.count());
-    assert_eq!(left, 0);
-    assert!(std::fs::read_dir(page.dir.path()).unwrap().count() <= folder + 1);
+    assert_eq!(kept(), old);
     assert!(papers.iter().all(|path| path.exists()));
 }
 
@@ -833,9 +835,8 @@ fn intake_reads_one_work_once_and_keeps_two_that_disagree_apart() {
         picks: vec![repeat],
     });
     assert_eq!(page.all().total, 3);
-    let harbor = page.record("f");
-    let arxiv = harbor.identifiers.iter().find(|id| id.kind == "arxiv").unwrap();
-    assert_eq!(arxiv.value, "2301.12345");
+    // The number is kept as the page it names.
+    assert_eq!(field(&page.record("f"), "URL"), "https://arxiv.org/abs/2301.12345");
 }
 
 #[test]

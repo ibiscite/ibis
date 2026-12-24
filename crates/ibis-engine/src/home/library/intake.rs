@@ -1191,8 +1191,15 @@ impl Proposal {
                     bytes: data.ok_or(WriteProblem::Changed)?,
                 });
             }
+            let mut fields = c.record.csl.to_map();
+            // No field of its own holds an arXiv number, so its page does.
+            if !fields.contains_key("URL")
+                && let Some(page) = c.record.identifiers.iter().find_map(Identifier::public_link)
+            {
+                fields.insert("URL".into(), json!(page));
+            }
             works.push(NewWork {
-                fields: c.record.csl.to_map(),
+                fields,
                 key: c.record.citation_key().ok().flatten().map(str::to_owned),
                 apart: c.repeat || c.met == Met::Alike,
                 pdfs,

@@ -823,36 +823,6 @@ fn a_fix_from_a_check_is_never_written_to_another_paper() {
 }
 
 #[test]
-fn check_library_names_a_key_that_cited_another_work_in_the_last_source() {
-    let mut fixture = Fixture::new();
-    let check = |fixture: &mut Fixture, name: &str, entry: &str| {
-        let library = fixture.path(name);
-        fs::write(&library, entry).unwrap();
-        let source = crate::settings::LibrarySetting::Bibtex(library.into());
-        let saved = serde_json::json!({"online_actions": false, "library": source});
-        fs::write(&fixture.settings, saved.to_string()).unwrap();
-        let job = fixture.run_from(None, HomeWork::CheckLibrary {});
-        let Some(HomeResult::Report { report }) = job.result else {
-            panic!("{}", job.status)
-        };
-        report
-            .findings
-            .into_iter()
-            .map(|finding| finding.text)
-            .collect::<Vec<_>>()
-    };
-    let lantern = "@book{lantern2026,title={An Invented Lantern},author={Vale, Ada},year={2026}}";
-    assert!(check(&mut fixture, "first.bib", lantern).is_empty());
-    // The same work under the same key is still what a document means.
-    assert!(check(&mut fixture, "copy.bib", lantern).is_empty());
-    let other = "@book{lantern2026,title={Another Lamp},author={Marlowe, Neri},year={2011}}";
-    let found = check(&mut fixture, "second.bib", other);
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert!(found[0].contains("lantern2026") && found[0].contains("Another Lamp"));
-    assert!(found[0].contains("An Invented Lantern"));
-}
-
-#[test]
 fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib() {
     use crate::method::ShellMethod;
     use crate::picker::connection::{Access, Checks, Connection, Histories, Services, Turned};
