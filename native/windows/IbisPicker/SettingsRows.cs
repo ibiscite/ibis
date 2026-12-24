@@ -70,7 +70,6 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     internal string? LiveShortcut => opening.Label();
     internal SettingsResult? Saved => saved;
     internal const string TypeSample = "Aa";
-    internal string? LibraryPath => saved?.Libraries.FirstOrDefault()?.File;
     internal Action? OnSaved { get; set; }
     internal Action<bool>? WritingSaved { get; set; }
     internal Action<SettingsPageId>? Navigate { get; set; }
