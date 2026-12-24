@@ -3621,6 +3621,13 @@ impl Picker {
     }
 
     fn enqueue(self: &Rc<Self>, input: Input) {
+        // Another library starts with an empty Search. What is typed from here on is a search in it.
+        if matches!(
+            input,
+            Input::ChooseLibrary(_) | Input::ChooseZotero | Input::RestoreNightly
+        ) {
+            self.search.set_text("");
+        }
         match &input {
             Input::Edit(intent) if !intent.is_passive() => self.cancel_return(),
             Input::Command(_)
@@ -4046,10 +4053,6 @@ impl Picker {
                         | Input::Edit(PickerIntent::Type { .. })
                 )
             });
-            // What was typed since the choice is a search in the new library.
-            if !picker.search_queued() {
-                picker.search.set_text("");
-            }
             picker.settings_saved(&saved);
         }
         let _ = picker.search.activate_action("app.library-changed", Some(&completing.to_variant()));
