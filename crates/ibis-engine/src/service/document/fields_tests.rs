@@ -632,9 +632,9 @@ fn too_many_new_references_are_refused_before_any_is_looked_up() {
         app: FieldsApp::Word,
         prefs: None,
         style: Some("apa".into()),
-        fields: (0..2)
+        fields: (0..900)
             .map(|index| {
-                let cites = (0..501).map(|_| cite("absent", None)).collect();
+                let cites = (0..5_001).map(|_| cite("absent", None)).collect();
                 field(&format!("c{index}"), 0, Some(FieldSet::Citation(cites)))
             })
             .collect(),
@@ -723,12 +723,16 @@ fn the_item_limit_counts_the_citations_already_there() {
         app: FieldsApp::Word,
         prefs: None,
         style: Some("apa".into()),
-        fields: vec![field("old", 0, Some(FieldSet::Citation(vec![cite("vale2024", None)])))],
+        fields: vec![field(
+            "old",
+            0,
+            Some(FieldSet::Citation(vec![cite("vale2024", None), cite("vale2024", None)])),
+        )],
     };
     let first = answer(&engine, &request);
     apply(&mut request, &first);
     let one = request.fields[0].clone();
-    request.fields = (0..1000)
+    request.fields = (0..5_000)
         .map(|index| Field {
             id: format!("c{index}"),
             ..one.clone()
@@ -1501,4 +1505,30 @@ fn a_page_the_new_style_does_not_print_stops_no_restyle_and_comes_back() {
     request.style = Some("apa".into());
     write(&engine, &mut request, vec![]);
     assert_eq!(request.fields[0].text, before.fields[0].text);
+}
+
+#[test]
+fn a_thesis_of_1200_citations_is_written() {
+    let library: String = (0..100)
+        .map(|at| {
+            format!("@book{{key{at}, author = {{Vale{at}, Avery}}, title = {{Lanterns {at}}}, year = {{2024}}}}\n")
+        })
+        .collect();
+    let (engine, _folder) = open(Some(&library));
+    let mut request = FieldsRequest {
+        app: FieldsApp::Word,
+        adopt_zotero: false,
+        current_library: false,
+        prefs: None,
+        style: Some("ieee".into()),
+        fields: (0..1_200)
+            .map(|at| {
+                let cited = cite(&format!("key{}", at % 100), None);
+                field(&at.to_string(), 0, Some(FieldSet::Citation(vec![cited])))
+            })
+            .collect(),
+    };
+    let first = answer(&engine, &request);
+    apply(&mut request, &first);
+    assert_eq!(request.fields[1_199].text, "[100]");
 }

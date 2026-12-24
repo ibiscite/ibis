@@ -220,7 +220,7 @@ fn word_https_checks_requests_before_calling_the_engine() {
             Some(&origin),
             "application/json",
             "",
-            protocol::MAX_REQUEST_BYTES + 1,
+            protocol::MAX_DOCUMENT_BYTES + 1,
             "413 Content Too Large",
             "size",
         ),

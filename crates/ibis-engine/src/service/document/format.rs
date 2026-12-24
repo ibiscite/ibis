@@ -190,7 +190,8 @@ impl Engine {
             return refused(FormatRefusal::NoMarkers);
         }
         let count: usize = scanned.citations.iter().map(|cited| cited.cites.len()).sum();
-        ibis_core::citation::check_item_limit(count).map_err(|_| EngineError::citation(CitationError::TooManyItems))?;
+        ibis_core::citation::check_document_limit(count)
+            .map_err(|_| EngineError::citation(CitationError::TooManyItems))?;
         // Every problem at once: the document's, then the keys the libraries lack.
         let mut issues: Vec<FormatIssue> = scanned
             .problems

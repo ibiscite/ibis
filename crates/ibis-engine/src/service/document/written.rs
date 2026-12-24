@@ -87,7 +87,8 @@ impl Engine {
             candidates.push(whole.then_some(items));
         }
         let count: usize = candidates.iter().flatten().map(Vec::len).sum();
-        ibis_core::citation::check_item_limit(count).map_err(|_| EngineError::citation(CitationError::TooManyItems))?;
+        ibis_core::citation::check_document_limit(count)
+            .map_err(|_| EngineError::citation(CitationError::TooManyItems))?;
         let snapshot = scanned.state.index.snapshot();
         // A citation the style refuses is written plainer or left out, and the rest written again.
         loop {

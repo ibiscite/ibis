@@ -33,6 +33,17 @@ pub fn check_item_limit(count: usize) -> Result<(), CitationError> {
     Ok(())
 }
 
+/// The most one document may cite in all. A thesis passes a thousand.
+pub const MAX_DOCUMENT_ITEMS: usize = 10_000;
+
+/// The same limit for the citations of a whole document.
+pub fn check_document_limit(count: usize) -> Result<(), CitationError> {
+    if count > MAX_DOCUMENT_ITEMS {
+        return Err(CitationError::TooManyItems);
+    }
+    Ok(())
+}
+
 /// One eligibility outcome per input item, indexed in input order. An eligible
 /// record must still be represented by the renderer before delivery.
 /// Whole-request refusals are returned separately, before inspecting items.
@@ -44,6 +55,18 @@ pub fn check<'a>(
     request: &CitationRequest,
     form_support: impl Fn(&CitationItem) -> ItemSupport,
 ) -> Result<Vec<ItemCheck<'a>>, CitationError> {
+    check_item_limit(request.items.len())?;
+    check_document(now, shown, request, form_support)
+}
+
+/// The same for all the citations of one document.
+pub fn check_document<'a>(
+    now: &'a Snapshot,
+    shown: Option<&Snapshot>,
+    request: &CitationRequest,
+    form_support: impl Fn(&CitationItem) -> ItemSupport,
+) -> Result<Vec<ItemCheck<'a>>, CitationError> {
+    check_document_limit(request.items.len())?;
     validate_request(request)?;
     Ok(request
         .items
@@ -167,7 +190,6 @@ fn validate_request(request: &CitationRequest) -> Result<(), CitationError> {
     if request.items.is_empty() {
         return Err(CitationError::EmptySelection);
     }
-    check_item_limit(request.items.len())?;
     for locale in [request.input_language.as_deref(), request.output_locale.as_deref()]
         .into_iter()
         .flatten()

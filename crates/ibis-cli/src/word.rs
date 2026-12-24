@@ -1015,11 +1015,11 @@ fn json_body(reader: &mut impl io::BufRead, request: &httparse::Request<'_, '_>)
     let length = std::str::from_utf8(length)
         .ok()
         .and_then(|len| len.parse::<usize>().ok())
-        .filter(|&len| len <= protocol::MAX_REQUEST_BYTES)
+        .filter(|&len| len <= protocol::MAX_DOCUMENT_BYTES)
         .ok_or_else(|| refuse("413 Content Too Large", "size"))?;
     let mut body = vec![0; length];
     reader.read_exact(&mut body).map_err(|_| refuse(BAD, "transport"))?;
-    protocol::parse_json(&body).map_err(|_| refuse(BAD, "json"))
+    protocol::parse_document_json(&body).map_err(|_| refuse(BAD, "json"))
 }
 
 fn pane_call(libraries: &Libraries<'_>, call: &Value) -> Result<Value, Refusal> {

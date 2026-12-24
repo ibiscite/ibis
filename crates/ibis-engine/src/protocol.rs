@@ -7,6 +7,9 @@ mod client;
 pub use client::PipeClient;
 
 pub const MAX_REQUEST_BYTES: usize = 1024 * 1024;
+/// A writing app sends every citation of its document at once, each with the
+/// details it keeps: a thesis of a thousand citations is several megabytes.
+pub const MAX_DOCUMENT_BYTES: usize = 32 * 1024 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 /// Reserved for a worst-case escaped request ID, envelope fields and errors.
 pub const RESPONSE_OVERHEAD: usize = 8 * 1024;
@@ -102,6 +105,10 @@ fn read_frame_with_limit(reader: &mut impl BufRead, limit: usize) -> Result<Opti
 /// Shared bounded JSON reader for stdio and command-line request input.
 pub fn parse_json(bytes: &[u8]) -> Result<Value, FrameError> {
     parse_json_with_limit(bytes, MAX_REQUEST_BYTES)
+}
+/// The same for what a writing app sends of its whole document.
+pub fn parse_document_json(bytes: &[u8]) -> Result<Value, FrameError> {
+    parse_json_with_limit(bytes, MAX_DOCUMENT_BYTES)
 }
 fn parse_json_with_limit(bytes: &[u8], limit: usize) -> Result<Value, FrameError> {
     if bytes.len() > limit {

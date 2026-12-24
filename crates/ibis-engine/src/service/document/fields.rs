@@ -464,7 +464,8 @@ fn refresh(
             _ => 0,
         })
         .sum();
-    ibis_core::citation::check_item_limit(wanted).map_err(|_| EngineError::citation(CitationError::TooManyItems))?;
+    ibis_core::citation::check_document_limit(wanted)
+        .map_err(|_| EngineError::citation(CitationError::TooManyItems))?;
     let mut fresh: BTreeMap<String, Value> = BTreeMap::new();
     for (field, read) in request.fields.iter().zip(&mut reads) {
         cancel.check()?;
@@ -539,8 +540,6 @@ fn refresh(
         if list.is_empty() {
             return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
         }
-        ibis_core::citation::check_item_limit(items.len() + list.len())
-            .map_err(|_| EngineError::citation(CitationError::TooManyItems))?;
         for (index, entry) in list.iter_mut().enumerate() {
             let Some(mut uri) = first_uri(entry) else {
                 return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
