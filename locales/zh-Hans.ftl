@@ -1434,6 +1434,7 @@ word-pane-manual = 已手动编辑
 word-pane-list-edited = 参考文献表经过手动编辑，Ibis 不再更新它。“恢复”会替换这些编辑并加入新文献。
 word-pane-missing = 缺少参考文献详细信息
 word-pane-locked = 已在 Zotero 中锁定
+word-pane-held = 含有待接受或拒绝的修订
 word-pane-keep = 保留
 word-pane-restore = 恢复
 word-pane-citation-copied = 已复制引文。
@@ -1512,6 +1513,7 @@ word-pane-updates-made = { $count ->
 }
 word-pane-no-updates = 无需更新。
 word-pane-kept-edited = { $count } 处保留了手动编辑。
+word-pane-kept-held = { $count } 处含有修订，已保持原样。请接受或拒绝修订，然后刷新。
 word-pane-unprinted = 此样式不显示你输入的页码。Ibis 会保留它们，供能显示页码的样式使用。
 word-pane-copied = { $count ->
    *[other] 已将 { $count } 部作品拷贝为 { $format }。

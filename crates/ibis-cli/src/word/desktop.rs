@@ -423,7 +423,42 @@ on isDeleted(f)
     set hi to (end of content of result range of f) + 1
   end tell
   return my trackedAs(r, lo, hi, true)
-end isDeleted"#;
+end isDeleted
+
+-- Whether a part of a citation's text waits to be accepted or rejected. Ibis
+-- would write over that part. One only inserted whole is not held.
+on heldText(f, anyTracked)
+  if not anyTracked then return ""
+  set takenOut to 0
+  set putIn to 0
+  set wholeLength to 0
+  try
+    tell application "Microsoft Word"
+      set r to result range of f
+      set lo to start of content of r
+      set hi to end of content of r
+      set wholeLength to hi - lo
+      repeat with k from 1 to (count of revisions of r)
+        set v to revision k of r
+        set changeType to revision type of v
+        set span to text object of v
+        set partStart to start of content of span
+        set partEnd to end of content of span
+        if partStart < lo then set partStart to lo
+        if partEnd > hi then set partEnd to hi
+        if partEnd > partStart then
+          if changeType is revision delete or changeType is revision move from then
+            set takenOut to takenOut + partEnd - partStart
+          else if changeType is revision insert or changeType is revision move to then
+            set putIn to putIn + partEnd - partStart
+          end if
+        end if
+      end repeat
+    end tell
+  end try
+  if (takenOut > 0 and takenOut < wholeLength) or (putIn > 0 and putIn < wholeLength) then return "held"
+  return ""
+end heldText"#;
 
     // Word is not started by a read: a picker paste finds it running.
     const READ: &str = r#"
@@ -446,7 +481,7 @@ on run argv
     repeat with i from 1 to (count of fields of d)
       set c to content of field code of field i of d
       if c contains "ZOTERO_" and not (anyTracked and my isDeleted(field i of d)) then
-        set out to out & "F" & unitSep & "b" & i & unitSep & (start of content of field code of field i of d) & unitSep & "0" & unitSep & c & unitSep & (my shownText(content of result range of field i of d)) & recordSep
+        set out to out & "F" & unitSep & "b" & i & unitSep & (start of content of field code of field i of d) & unitSep & "0" & unitSep & c & unitSep & (my shownText(content of result range of field i of d)) & unitSep & (my heldText(field i of d, anyTracked)) & recordSep
       end if
     end repeat
     repeat with j from 1 to (count of footnotes of d)
@@ -454,7 +489,7 @@ on run argv
       repeat with i from 1 to (count of fields of text object of footnote j of d)
         set c to content of field code of field i of text object of footnote j of d
         if c contains "ZOTERO_" and not (anyTracked and my isDeleted(field i of text object of footnote j of d)) then
-          set out to out & "F" & unitSep & "n" & j & "." & i & unitSep & pos & unitSep & j & unitSep & c & unitSep & (my shownText(content of result range of field i of text object of footnote j of d)) & recordSep
+          set out to out & "F" & unitSep & "n" & j & "." & i & unitSep & pos & unitSep & j & unitSep & c & unitSep & (my shownText(content of result range of field i of text object of footnote j of d)) & unitSep & (my heldText(field i of text object of footnote j of d, anyTracked)) & recordSep
         end if
       end repeat
     end repeat
@@ -463,7 +498,7 @@ on run argv
       repeat with i from 1 to (count of fields of text object of endnote j of d)
         set c to content of field code of field i of text object of endnote j of d
         if c contains "ZOTERO_" and not (anyTracked and my isDeleted(field i of text object of endnote j of d)) then
-          set out to out & "F" & unitSep & "e" & j & "." & i & unitSep & pos & unitSep & j & unitSep & c & unitSep & (my shownText(content of result range of field i of text object of endnote j of d)) & recordSep
+          set out to out & "F" & unitSep & "e" & j & "." & i & unitSep & pos & unitSep & j & unitSep & c & unitSep & (my shownText(content of result range of field i of text object of endnote j of d)) & unitSep & (my heldText(field i of text object of endnote j of d, anyTracked)) & recordSep
         end if
       end repeat
     end repeat
@@ -994,7 +1029,7 @@ on applyFields(d, argv)
                     }
                     Some("F") => {
                         let rest: Vec<&str> = parts.collect();
-                        if let [id, at, note, code, text] = rest[..] {
+                        if let [id, at, note, code, text, held] = rest[..] {
                             fields.push(DocField {
                                 id: id.to_owned(),
                                 at: at.parse().unwrap_or_default(),
@@ -1002,7 +1037,7 @@ on applyFields(d, argv)
                                 code: code.to_owned(),
                                 text: text.to_owned(),
                                 fixed: false,
-                                held: false,
+                                held: !held.is_empty(),
                             });
                         }
                     }
@@ -1437,7 +1472,7 @@ mod windows {
                     code: text(&field["code"]),
                     text: text(&field["text"]),
                     fixed: false,
-                    held: false,
+                    held: field["held"].as_bool().unwrap_or_default(),
                 })
                 .collect();
             Ok(Snapshot {
@@ -1526,7 +1561,8 @@ mod windows {
     }
 
     /// The script's own functions, on a stand-in for a Word document with a
-    /// citation the person deleted under Track Changes and one they kept.
+    /// citation deleted under Track Changes, two with a deletion inside, one of
+    /// them inserted, and one only inserted.
     #[cfg(test)]
     #[test]
     fn tracking_goes_on_again_after_a_failure_and_a_deleted_citation_is_gone() {
@@ -1541,9 +1577,11 @@ function New-Field($start, $changes) {
 }
 $all = @(@{ Type = 2; Range = New-Range 9 30 '' @() })
 $part = @(@{ Type = 2; Range = New-Range 47 48 '' @() }, @{ Type = 1; Range = New-Range 39 60 '' @() })
-$fields = [pscustomobject]@{ Count = 2 }
-$fields | Add-Member ScriptMethod Item { param($i) if ($i -eq 1) { New-Field 10 $all } else { New-Field 40 $part } }
-$said = @(Read-Fields $fields 'b' 0 | ForEach-Object { $_.id })
+$cut = @(@{ Type = 2; Range = New-Range 77 78 '' @() })
+$new = @(@{ Type = 1; Range = New-Range 99 120 '' @() })
+$fields = [pscustomobject]@{ Count = 4 }
+$fields | Add-Member ScriptMethod Item { param($i) if ($i -eq 1) { New-Field 10 $all } elseif ($i -eq 2) { New-Field 40 $part } elseif ($i -eq 3) { New-Field 70 $cut } else { New-Field 100 $new } }
+$said = @(Read-Fields $fields 'b' 0 | ForEach-Object { $_.id + $_.held })
 $doc = [pscustomobject]@{ TrackRevisions = $true }
 try { Without-Tracking $doc { $script:during = $doc.TrackRevisions; throw 'stopped' } } catch { $said += [string]$_ }
 [Console]::Out.Write(($said + $during + $doc.TrackRevisions) -join ' ')
@@ -1560,7 +1598,7 @@ try { Without-Tracking $doc { $script:during = $doc.TrackRevisions; throw 'stopp
             .unwrap();
         assert_eq!(
             String::from_utf8_lossy(&output.stdout),
-            "b2 stopped False True",
+            "b2True b3True b4False stopped False True",
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );

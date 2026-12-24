@@ -42,6 +42,21 @@ function Test-Tracked($range, $kinds) {
   $false
 }
 
+# Whether a part of a citation's text waits to be accepted or rejected. Ibis
+# would write over that part. One only inserted whole is not held.
+function Test-Held($range) {
+  if (!$revised) { return $false }
+  $takenOut = $putIn = 0
+  foreach ($change in $range.Revisions) {
+    $length = [Math]::Min($change.Range.End, $range.End) - [Math]::Max($change.Range.Start, $range.Start)
+    if ($length -le 0) { continue }
+    if ($change.Type -in $deletion) { $takenOut += $length }
+    if ($change.Type -in $insertion) { $putIn += $length }
+  }
+  $whole = $range.End - $range.Start
+  ($takenOut -gt 0 -and $takenOut -lt $whole) -or ($putIn -gt 0 -and $putIn -lt $whole)
+}
+
 # A range's text without what the person deleted while Word tracked it.
 function Read-Kept($doc, $start, $end) {
   $range = $doc.Range($start, $end)
@@ -77,7 +92,7 @@ function Read-Fields($fields, $prefix, $note, $at) {
     # A citation the person deleted is gone, though Word still counts it.
     if ($code.Contains('ZOTERO_') -and !($revised -and (Test-Tracked (Field-Range $field) $deletion))) {
       $position = if ($note) { $at } else { $field.Code.Start }
-      @{ id = "$prefix$i"; at = $position; note = $note; code = $code; text = [string]$field.Result.Text }
+      @{ id = "$prefix$i"; at = $position; note = $note; code = $code; text = [string]$field.Result.Text; held = Test-Held $field.Result }
     }
   }
 }
