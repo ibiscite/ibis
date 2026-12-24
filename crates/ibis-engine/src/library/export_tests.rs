@@ -176,15 +176,14 @@ fn a_backup_brings_back_every_table_of_a_persons_own_work() {
     declared.sort_unstable();
     assert_eq!(found, declared);
 
-    local
+    let shore = local
         .add(
             serde_json::from_value(json!({"title":"Shore","type":"book"})).unwrap(),
             Some("Shore"),
             None,
         )
-        .unwrap()
-        .published
         .unwrap();
+    shore.published.unwrap();
     // Every table kept by its rows holds one, so a table added later is compared too.
     for table in own_tables() {
         let columns: Vec<(String, String)> = local
@@ -198,6 +197,7 @@ fn a_backup_brings_back_every_table_of_a_persons_own_work() {
         let row: Vec<Cell> = columns
             .iter()
             .map(|(name, kind)| match kind.as_str() {
+                _ if table == "imported" && name == "item" => Cell::Text(shore.item.key.clone()),
                 "INTEGER" => Cell::Number(3),
                 "BLOB" => Cell::Bytes(BASE64.encode([0, 159, 255])),
                 _ => Cell::Text(format!("Invented {name}")),
@@ -217,6 +217,31 @@ fn a_backup_brings_back_every_table_of_a_persons_own_work() {
         assert_eq!(rows.len(), 1, "{table}");
         assert_eq!(rows, read_rows(&local.db, table).unwrap(), "{table}");
     }
+}
+
+#[test]
+fn a_backup_from_before_ibis_had_a_table_can_be_restored() {
+    let home = TestHome::new().unwrap();
+    let mut local = LocalLibrary::open_in(&home.config_dir()).unwrap();
+    let shore = serde_json::from_value(json!({"title":"Shore","type":"book"})).unwrap();
+    let shore = local.add(shore, Some("shore"), None).unwrap().item;
+    let mut zip = ZipArchive::new(local.backup(Cursor::new(vec![])).unwrap()).unwrap();
+    let mut history: serde_json::Value =
+        serde_json::from_slice(&entry(&mut zip, "history.json", MAX_HISTORY).unwrap()).unwrap();
+    let mut with = |change: fn(&mut serde_json::Map<String, serde_json::Value>)| {
+        change(history["rows"].as_object_mut().unwrap());
+        let history = serde_json::to_vec(&history).unwrap();
+        let mut zip = ZipWriter::new(Cursor::new(vec![]));
+        put(&mut zip, "history.json", &history, MAX_HISTORY).unwrap();
+        let hash = Fingerprint::of_bytes(&history);
+        put(&mut zip, "history.sha256", hash.as_str().as_bytes(), 64).unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let mut restored = LocalLibrary::open_in(elsewhere.path()).unwrap();
+        restored.restore(zip.finish().unwrap())?;
+        Ok::<_, EngineError>(restored.engine().snapshot().unwrap().listed(&shore).is_some())
+    };
+    assert_eq!(with(|rows| assert!(rows.remove("imported").is_some())), Ok(true));
+    assert!(with(|rows| assert!(rows.insert("unknown".into(), json!([])).is_none())).is_err());
 }
 
 #[test]

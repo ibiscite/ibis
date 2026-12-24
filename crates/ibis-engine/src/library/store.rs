@@ -127,7 +127,7 @@ pub(super) const TABLES: [(&str, Kept, &str); 15] = [
     // all its fields. Its file may be chosen as the library later.
     (
         "imported",
-        Kept::Here,
+        Kept::Rows,
         "item TEXT PRIMARY KEY NOT NULL REFERENCES objects(id) ON DELETE CASCADE, said TEXT NOT NULL",
     ),
     // The one source whose references show beside the person's own.

@@ -478,7 +478,18 @@ fn load_entry(
     }
     let memberships = resolved.fields.get("groups").map(|value| convert::literal_value(value));
     let fields: BTreeMap<_, _> = resolved.fields.iter().collect();
-    let said = serde_json::to_vec(&(&entry.kind, fields)).map_err(|_| unreadable())?;
+    // What it takes over is in its fields, but not from where, and a parent can
+    // be missing.
+    let parents = entry
+        .fields
+        .iter()
+        .filter(|field| matches!(field.name.as_str(), "crossref" | "xdata"));
+    let parents = parents.flat_map(|field| &field.parts).map(|part| match part {
+        lexer::Part::Text(text) => text.as_ref(),
+        lexer::Part::Number(text) | lexer::Part::Macro(text) => text,
+    });
+    let parents: Vec<_> = parents.collect();
+    let said = serde_json::to_vec(&(&entry.kind, fields, parents)).map_err(|_| unreadable())?;
     Ok(LoadedEntry {
         record,
         said: Fingerprint::of_bytes(&said),

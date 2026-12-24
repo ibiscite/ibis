@@ -353,8 +353,8 @@ pub struct Review {
     /// Gone from their source, or from one that is not connected. Ibis keeps
     /// them for the documents that cite them, and offers them nowhere.
     pub(crate) away: BTreeSet<ItemRef>,
-    /// What the connected source has, by the key each entry has in its file, in
-    /// small letters. Zotero's have none here.
+    /// What the connected source has, by the key each entry has in its file.
+    /// Zotero's have none here.
     here: BTreeMap<ItemRef, String>,
     /// Who answers to a key that others also carry, as an old name or while
     /// they are away.
@@ -507,11 +507,16 @@ impl Review {
                 }
             }
         }
-        let mut named: BTreeMap<&str, BTreeSet<ItemRef>> = BTreeMap::new();
-        for (id, name) in &review.here {
-            let id = review.redirects.get(id).unwrap_or(id);
-            named.entry(name).or_default().insert(id.clone());
+        let mut named: BTreeMap<String, BTreeSet<ItemRef>> = BTreeMap::new();
+        for (id, name) in review.here.iter().filter(|(_, name)| !name.is_empty()) {
+            let kept = review.redirects.get(id);
+            let name = name.to_ascii_lowercase();
+            if let Some(kept) = kept {
+                claims.entry(name.clone()).or_default().0.insert(kept.clone());
+            }
+            named.entry(name).or_default().insert(kept.unwrap_or(id).clone());
         }
+        let connected = review.connected();
         let nothing = BTreeSet::new();
         for (key, (mut owners, mut current)) in claims {
             if owners.len() < 2 {
@@ -528,7 +533,7 @@ impl Review {
             // the person calls it. Of two that go by one key, it is the one in
             // the connected source.
             let mut chosen = current.clone();
-            chosen.retain(|id| review.here.contains_key(id));
+            chosen.retain(|id| connected.contains(id));
             let sole = [&named, &owners, &current, &chosen]
                 .into_iter()
                 .find(|ids| ids.len() == 1);
@@ -542,6 +547,12 @@ impl Review {
             }
         }
         Ok(review)
+    }
+
+    /// What the connected source has, by the reference that was kept of each.
+    fn connected(&self) -> BTreeSet<ItemRef> {
+        let kept = |id| self.redirects.get(id).unwrap_or(id).clone();
+        self.here.keys().map(kept).collect()
     }
 
     /// What belonged to a merged reference belongs to the one that was kept.
@@ -644,7 +655,7 @@ fn here(db: &Connection, source: Option<&str>) -> Result<BTreeMap<String, String
         .map_err(unavailable)?;
     let rows = rows.query_map(params![source.unwrap_or_default(), ZOTERO], |row| {
         let external: String = row.get(1)?;
-        Ok((row.get(0)?, entry_name(&external).to_ascii_lowercase()))
+        Ok((row.get(0)?, entry_name(&external).to_owned()))
     });
     rows.and_then(Iterator::collect).map_err(unavailable)
 }
@@ -708,6 +719,8 @@ pub(crate) fn offered(review: Review, mut objects: Vec<LibraryObject>, offer: Of
                 .entry(target)
                 .or_default()
                 .extend(record.lookup_keys().map(str::to_owned));
+            let named = review.here.get(&record.id).filter(|name| !name.is_empty());
+            aliases.entry(target).or_default().extend(named.cloned());
         }
     }
     objects.retain(|o| {
@@ -794,10 +807,11 @@ pub(crate) fn reused_keys(db: &Connection, id: &LibraryId) -> Result<Vec<ReusedK
         .filter_map(LibraryObject::as_record)
         .map(|record| (&record.id, record))
         .collect();
+    let connected = review.connected();
     let mut found = Vec::new();
     for before in records.values().filter(|r| !review.set_aside(&r.id)) {
         let away = review.away.contains(&before.id);
-        let lost = |owner: &ItemRef| review.here.contains_key(owner) && !review.here.contains_key(&before.id);
+        let lost = |owner: &ItemRef| connected.contains(owner) && !connected.contains(&before.id);
         for key in before.lookup_keys() {
             let owner = review.owners.get(&key.to_ascii_lowercase());
             if let Some(now) = owner

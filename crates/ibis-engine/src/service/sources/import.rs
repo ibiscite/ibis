@@ -142,8 +142,8 @@ impl LocalLibrary {
         self.publish(merge::committed(&self.db, &self.id)?)
     }
 
-    #[cfg(test)]
-    pub(crate) fn connected(&mut self, source: &LoadedLibrary) -> Result<Snapshot, EngineError> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn connected(&mut self, source: &LoadedLibrary) -> Result<Snapshot, EngineError> {
         Ok(self
             .ingest(source, LibraryView::App, &Cancellation::default())?
             .snapshot)
@@ -325,6 +325,12 @@ impl LocalLibrary {
                 own.entry(said).and_modify(|one| *one = None).or_insert(Some(index));
             }
         }
+        let mut saying: HashMap<&str, usize> = HashMap::new();
+        for said in entries.iter().filter_map(|entry| entry.said) {
+            *saying.entry(said.as_str()).or_default() += 1;
+        }
+        let mine = |object: &LibraryObject| !private && !borrowed.contains_key(&object.id().key);
+        let mine: Vec<bool> = objects.iter().map(mine).collect();
         let mut matched: Vec<Option<usize>> = vec![None; entries.len()];
         for way in [
             Recognized::Unchanged,
@@ -365,6 +371,7 @@ impl LocalLibrary {
                     Recognized::Moved => known(false, &id.key),
                     Recognized::Same | Recognized::Alike => entry
                         .said
+                        .filter(|said| matches!(way, Recognized::Same) || saying[said.as_str()] == 1)
                         .and_then(|said| own.get(said.as_str()).copied().flatten())
                         .filter(|index| {
                             objects[*index].as_record().is_some_and(|record| {
@@ -396,13 +403,25 @@ impl LocalLibrary {
                         (owners.len() == 1).then(|| *owners[0])
                     }
                 };
-                // What the person added stays as it is. An entry that says
-                // something else by now shows as its own.
-                let still = |index: &usize| {
-                    let before = added.get(index).map(String::as_str);
-                    before.is_none_or(|before| entry.said.is_some_and(|said| said.as_str() == before))
+                // A person's own reference is the entry only while that says what
+                // it said when it was added. Where Ibis never knew that, or has
+                // lost it, the entry must show that it is the same work.
+                let still = |index: usize| {
+                    if !mine[index] {
+                        return true;
+                    }
+                    if let Some(before) = added.get(&index) {
+                        return entry.said.is_some_and(|said| said.as_str() == before);
+                    }
+                    bases.get(&index) == Some(&entry.encoded)
+                        || matches!(way, Recognized::Renamed | Recognized::Moved)
+                        || objects[index].as_record().is_some_and(|record| {
+                            entry.incoming.is(record)
+                                || doi(record).is_some_and(|own| Some(own) == doi(entry.observed))
+                                    && !Description::of(&record.csl).contradicts(&Description::of(&entry.observed.csl))
+                        })
                 };
-                if let Some(index) = found.filter(|index| !linked.contains_key(index) && still(index)) {
+                if let Some(index) = found.filter(|index| !linked.contains_key(index) && still(*index)) {
                     linked.insert(index, id.clone());
                     *matched = Some(index);
                 }
@@ -422,13 +441,20 @@ impl LocalLibrary {
             let mut record = if let Some(index) = matched {
                 let mut record = objects[index].as_record().ok_or(ErrorCode::SourceUnavailable)?.clone();
                 let base = bases.remove(&index);
+                let same = links.get(&observed.id) == Some(&index);
                 // In the Trash, merged or waiting for a choice. Its news is
-                // taken up once that is undone.
+                // taken up once that is undone. What a merged one goes by in
+                // the file finds the one that was kept.
                 if review.set_aside(&record.id) {
+                    if !private && !read_only && !same && review.redirects.contains_key(&record.id) {
+                        fresh.push((&observed.id, record.id.key, base.unwrap_or(encoded), None));
+                    }
                     continue;
                 }
-                unchanged = !private && base.as_ref() == Some(&encoded) && links.get(&observed.id) == Some(&index);
-                if let Some(base) = base.or_else(|| moved.remove(&(index, observed.id.key.clone())).flatten()) {
+                unchanged = !private && same && base.as_ref() == Some(&encoded);
+                if !mine[index]
+                    && let Some(base) = base.or_else(|| moved.remove(&(index, observed.id.key.clone())).flatten())
+                {
                     incoming.apply(&mut record, &serde_json::from_str(&base).map_err(unavailable)?);
                 }
                 record
@@ -448,8 +474,8 @@ impl LocalLibrary {
             if private {
                 keys.assign_shared(&mut record, observed)?;
             } else {
-                // One that no file has named goes by the person's own key.
-                let named = |index| names.get(&index).filter(|_| !added.contains_key(&index));
+                // The person's own goes by the key it has.
+                let named = |index| names.get(&index).filter(|_| !mine[index]);
                 keys.assign(
                     &mut record,
                     observed,
@@ -585,7 +611,7 @@ impl LocalLibrary {
             // Again, because a saved entry changes who answers to a key.
             let here = refs.iter().map(|(id, external)| {
                 let name = if private { "" } else { entry_name(&external.key) };
-                (id.clone(), name.to_ascii_lowercase())
+                (id.clone(), name.to_owned())
             });
             merge::Review::reviewed(&tx, &objects, away, here.collect())?
         };
@@ -1250,10 +1276,7 @@ mod tests {
         let mut import = |first: &str, second: &str| {
             let text = format!("@book{{{first},title={{Tides}}}}\n@book{{{second},title={{Lanterns}}}}");
             std::fs::write(&path, text).unwrap();
-            library
-                .import(&ibis_sources::load_file(&path).unwrap(), &Cancellation::default())
-                .unwrap();
-            let shown = library.engine().snapshot().unwrap();
+            let shown = library.connected(&ibis_sources::load_file(&path).unwrap()).unwrap();
             [first, second].map(|key| {
                 let id = shown.unique_key_owner(key).unwrap();
                 let record = shown.get(id).unwrap().object.as_record().unwrap();
@@ -1275,16 +1298,12 @@ mod tests {
         let moved = home.path().join("new.bib");
         let import = |library: &mut LocalLibrary, path: &Path, title: &str| {
             std::fs::write(path, format!("@book{{tide,title={{{title}}},doi={{10.1234/tide}}}}")).unwrap();
-            library
-                .import(&ibis_sources::load_file(path).unwrap(), &Cancellation::default())
-                .unwrap();
+            library.connected(&ibis_sources::load_file(path).unwrap()).unwrap()
         };
-        import(&mut library, &original, "First");
-        let before = library.engine().snapshot().unwrap();
+        let before = import(&mut library, &original, "First");
         let id = before.unique_key_owner("tide").unwrap();
         std::fs::rename(&original, &moved).unwrap();
-        import(&mut library, &moved, "Revised");
-        let after = library.engine().snapshot().unwrap();
+        let after = import(&mut library, &moved, "Revised");
         assert_eq!(after.objects().len(), 1);
         assert_eq!(
             after.get(id).unwrap().object.as_record().unwrap().csl["title"],

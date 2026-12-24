@@ -13,7 +13,7 @@ use ibis_sources::pdf;
 use rusqlite::{Connection, TransactionBehavior, params, types::ValueRef};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     io::{Read, Seek, Write},
 };
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
@@ -256,11 +256,11 @@ impl LocalLibrary {
         }
         let backup: Backup = serde_json::from_slice(&raw).map_err(|_| ErrorCode::BadInput)?;
         if backup.version != 3
+            // A table that Ibis has got since has no rows in the backup.
             || !backup
                 .rows
                 .keys()
-                .map(String::as_str)
-                .eq(BTreeSet::from_iter(own_tables()))
+                .all(|name| own_tables().any(|table| table == name))
             || !merge::valid_id(backup.library.as_str())
             || !backup.histories.windows(2).all(|pair| pair[0].item < pair[1].item)
         {
