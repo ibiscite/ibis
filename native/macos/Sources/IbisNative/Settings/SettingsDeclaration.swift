@@ -262,6 +262,7 @@ struct SettingsOption: Hashable, Sendable {
 }
 struct SettingsRecommended: Hashable, Sendable {
     let allOn: String
+    let except: String
     let rows: [SettingsRow]
     let title: String
     let turnsOn: String
@@ -2870,6 +2871,7 @@ enum SettingsDeclaration {
         previewTitle: "settings-welcome-preview-title",
         recommended: SettingsRecommended(
             allOn: "recommended-all-on",
+            except: "recommended-except",
             rows: [
                 SettingsRow(
                     binding: .preference(key: .onlineActions),
@@ -3384,6 +3386,7 @@ enum SettingsDeclaration {
         "picker-word-refresh": .pickerWordRefresh,
         "picker-word-restyle": .pickerWordRestyle,
         "recommended-all-on": .recommendedAllOn,
+        "recommended-except": .recommendedExcept,
         "recommended-title": .recommendedTitle,
         "recommended-turns-on": .recommendedTurnsOn,
         "recommended-why-learn": .recommendedWhyLearn,

@@ -723,28 +723,31 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         parent.Children.Add(card);
         foreach (var row in declared.Rows)
             Add(row, parent);
-        // Windows may refuse Open at Login; then the switch leaves it out.
-        bool? login = null;
+        // Nothing is said about Open at Login until Windows has answered.
+        WindowsLoginItem.State? login = null;
         bool showing = false;
 
         void LoginChanged(WindowsLoginItem.State state)
         {
-            login = state.CanToggle ? state.IsOn : null;
+            login = state;
             showRecommended?.Invoke();
         }
 
         showRecommended = () =>
         {
-            if (closed || saved is not { } state || pendingPreferences > 0)
+            if (closed || saved is not { } state || login is not { } starts || pendingPreferences > 0)
                 return;
             var off = declared.Rows
-                .Where(row => row.Binding is SettingsBinding.Preference { Key: var key } ? !Flag(state.Preferences, key) : login == false)
-                .Select(row => Text(row.Label)).ToArray();
+                .Where(row => row.Binding is SettingsBinding.Preference { Key: var key } ? !Flag(state.Preferences, key) : starts.IsOn != true)
+                .ToLookup(row => row.Binding is SettingsBinding.Preference || !starts.Refused, row => Text(row.Label));
+            var (turnsOn, refused) = (off[true].ToArray(), off[false].ToArray());
             showing = true;
-            all.IsOn = off.Length == 0;
+            all.IsOn = turnsOn.Length == 0;
             showing = false;
             all.IsEnabled = editable;
-            string line = off.Length == 0 ? Text(declared.AllOn) : SettingsDeclaration.Text(declared.TurnsOn, string.Join(", ", off));
+            string line = turnsOn.Length > 0 ? SettingsDeclaration.Text(declared.TurnsOn, string.Join(", ", turnsOn))
+                : refused.Length > 0 ? SettingsDeclaration.Text(declared.Except, string.Join(", ", refused))
+                : Text(declared.AllOn);
             card.Description = line;
             AutomationProperties.SetHelpText(all, line);
         };
@@ -757,7 +760,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             pendingPreferences++;
             all.IsEnabled = false;
             ShowProblem(null);
-            submit(this, new SettingsChangeRequestUseRecommended(login == true, all.IsOn));
+            submit(this, new SettingsChangeRequestUseRecommended(login?.IsOn == true, all.IsOn));
         };
     }
 

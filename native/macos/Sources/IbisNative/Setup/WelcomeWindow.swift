@@ -448,24 +448,35 @@ private struct WelcomeView: View {
     private var recommendedOff: [SettingsRow] {
         declaration.recommended.rows.filter { row in
             if case let .preference(key) = row.binding { return model.preference(key)?.isOn != true }
-            return loginItem.status == .off
+            return !loginItem.status.isOn
         }
+    }
+
+    /// Open at Login while macOS keeps it off, so the switch cannot turn it on.
+    private func refuses(_ row: SettingsRow) -> Bool {
+        row.binding == .native(key: .loginItem) && (loginItem.refused || !loginItem.status.canToggle)
     }
 
     @ViewBuilder private var recommended: some View {
         let declared = declaration.recommended
-        let off = recommendedOff.map { text($0.label) }
+        let off = recommendedOff.filter { !refuses($0) }
+        let refused = recommendedOff.filter(refuses)
+        let line = off.isEmpty ? (refused.isEmpty ? text(declared.allOn) : text(declared.except, names(refused)))
+            : text(declared.turnsOn, names(off))
         Section {
             Toggle(isOn: Binding(get: { off.isEmpty }, set: recommend)) {
                 Text(text(declared.title))
-                Text(off.isEmpty ? text(declared.allOn)
-                    : text(declared.turnsOn, off.formatted(.list(type: .and, width: .narrow))))
+                Text(line)
             }
             .toggleStyle(.switch)
             .accessibilityLabel(text(declared.title))
             .disabled(model.busy)
         }
         Section { ForEach(declared.rows, id: \.id) { row in settingsRow(row) } }
+    }
+
+    private func names(_ rows: [SettingsRow]) -> String {
+        rows.map { text($0.label) }.formatted(.list(type: .and, width: .narrow))
     }
 
     /// macOS holds Open at Login, so the engine's answer about it goes there.

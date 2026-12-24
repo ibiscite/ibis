@@ -548,6 +548,7 @@ enum PickerWord {
     case pickerWordRefresh
     case pickerWordRestyle
     case recommendedAllOn
+    case recommendedExcept
     case recommendedTitle
     case recommendedTurnsOn
     case recommendedWhyLearn
@@ -1607,6 +1608,7 @@ enum PickerWords {
             .pickerWordRefresh: "حدّث الاستشهادات",
             .pickerWordRestyle: "غيّر نمط المستند",
             .recommendedAllOn: "كلها مفعّلة",
+            .recommendedExcept: "كلها مفعّلة، عدا: \u{2068}{IBIS_VALUE}\u{2069}",
             .recommendedTitle: "الإعدادات الموصى بها",
             .recommendedTurnsOn: "يفعّل: \u{2068}{IBIS_VALUE}\u{2069}",
             .recommendedWhyLearn: "يقدّم الأوراق التي تستشهد بها كثيرًا. ولا يُرسل شيء.",
@@ -2598,6 +2600,7 @@ enum PickerWords {
             .pickerWordRefresh: "Update Citations",
             .pickerWordRestyle: "Restyle Document",
             .recommendedAllOn: "All on",
+            .recommendedExcept: "All on, except: \u{2068}{IBIS_VALUE}\u{2069}",
             .recommendedTitle: "Recommended settings",
             .recommendedTurnsOn: "Turns on: \u{2068}{IBIS_VALUE}\u{2069}",
             .recommendedWhyLearn: "Puts the papers you cite often higher. Nothing is sent.",
@@ -3589,6 +3592,7 @@ enum PickerWords {
             .pickerWordRefresh: "Actualizar citas",
             .pickerWordRestyle: "Cambiar el estilo del documento",
             .recommendedAllOn: "Todos activados",
+            .recommendedExcept: "Todos activados, excepto: \u{2068}{IBIS_VALUE}\u{2069}",
             .recommendedTitle: "Ajustes recomendados",
             .recommendedTurnsOn: "Activa: \u{2068}{IBIS_VALUE}\u{2069}",
             .recommendedWhyLearn: "Sube los artículos que citas a menudo. No se envía nada.",
@@ -4580,6 +4584,7 @@ enum PickerWords {
             .pickerWordRefresh: "引用を更新",
             .pickerWordRestyle: "書類の引用スタイルを変更",
             .recommendedAllOn: "すべてオン",
+            .recommendedExcept: "次を除きすべてオン：\u{2068}{IBIS_VALUE}\u{2069}",
             .recommendedTitle: "おすすめの設定",
             .recommendedTurnsOn: "オンにする設定：\u{2068}{IBIS_VALUE}\u{2069}",
             .recommendedWhyLearn: "よく引用する論文を上に表示します。何も送信されません。",
@@ -5571,6 +5576,7 @@ enum PickerWords {
             .pickerWordRefresh: "更新引用",
             .pickerWordRestyle: "更改文稿样式",
             .recommendedAllOn: "全部开启",
+            .recommendedExcept: "全部开启，除了：\u{2068}{IBIS_VALUE}\u{2069}",
             .recommendedTitle: "推荐设置",
             .recommendedTurnsOn: "将开启：\u{2068}{IBIS_VALUE}\u{2069}",
             .recommendedWhyLearn: "将常引用的论文排在前面。不会发送任何内容。",

@@ -2027,6 +2027,7 @@ settings-welcome-cite-unset = Set up the shortcut, then press it with your curso
 settings-welcome-first-paper = Add Your First Paper
 recommended-title = Recommended settings
 recommended-all-on = All on
+recommended-except = All on, except: { $value }
 recommended-turns-on = Turns on: { $value }
 recommended-why-online = Looks up only the identifier or title you ask about, and checks new papers for retractions.
 recommended-why-recent = Brings back what you cited lately. Kept on this computer.

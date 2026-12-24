@@ -813,8 +813,8 @@ struct Recommended {
     controls: gtk::Box,
     preferences: Vec<(RowId, Rc<PreferenceRow>)>,
     login: Option<gtk::Switch>,
-    /// Each row's name and whether it is on, in order.
-    states: Rc<RefCell<Vec<(RowId, String, bool)>>>,
+    /// Each row's name and state, in order.
+    states: Rc<RefCell<Vec<(RowId, String, RowState)>>>,
     show: Rc<dyn Fn()>,
     cite: gtk::Label,
     cite_words: String,
@@ -840,7 +840,7 @@ impl Recommended {
         let states: Vec<_> = declared
             .rows
             .iter()
-            .map(|row| (row.id, text(words, row.label), false))
+            .map(|row| (row.id, text(words, row.label), RowState::Off))
             .collect();
         let states = Rc::new(RefCell::new(states));
         // Showing the rows' state must not send it back.
@@ -854,22 +854,26 @@ impl Recommended {
             showing,
             #[strong(rename_to = all_on)]
             text(words, declared.all_on),
+            #[strong(rename_to = except)]
+            text(words, declared.except),
             #[strong(rename_to = turns_on)]
             text(words, declared.turns_on),
             move || {
-                let off: Vec<_> = states
-                    .borrow()
-                    .iter()
-                    .filter(|(.., on)| !on)
-                    .map(|(_, name, _)| name.clone())
-                    .collect();
+                let named = |state| {
+                    let states = states.borrow();
+                    let names = states.iter().filter(|(.., now)| *now == state);
+                    names.map(|(_, name, _)| name.as_str()).collect::<Vec<_>>().join(", ")
+                };
+                let (off, refused) = (named(RowState::Off), named(RowState::Refused));
                 showing.set(true);
                 all.set_active(off.is_empty());
                 showing.set(false);
-                all.set_subtitle(&if off.is_empty() {
-                    all_on.clone()
+                all.set_subtitle(&if !off.is_empty() {
+                    turns_on.replace("{IBIS_VALUE}", &off)
+                } else if !refused.is_empty() {
+                    except.replace("{IBIS_VALUE}", &refused)
                 } else {
-                    turns_on.replace("{IBIS_VALUE}", &off.join(", "))
+                    all_on.clone()
                 });
             }
         ));
@@ -892,9 +896,9 @@ impl Recommended {
                         show,
                         #[strong(rename_to = id)]
                         row.id,
-                        move |on| {
-                            // A refused request leaves it as it was, off.
-                            set_state(&states, id, on.unwrap_or(false));
+                        move |on, refused| {
+                            let off = if refused { RowState::Refused } else { RowState::Off };
+                            set_state(&states, id, if on { RowState::On } else { off });
                             show();
                         }
                     )),
@@ -970,13 +974,13 @@ impl Recommended {
         for (row, preference) in &self.preferences {
             let value = state.preferences.value(preference.key);
             preference.confirm(&value);
-            set_state(&self.states, *row, matches!(value, PreferenceValue::Switch(true)));
+            set_state(&self.states, *row, RowState::from(matches!(value, PreferenceValue::Switch(true))));
         }
         // The desktop holds Open at Login, so the switch's answer goes there.
         if let (Some(on), Some(login)) = (state.recommended_login, &self.login)
             && login.state() != on
         {
-            set_state(&self.states, RowId::LoginItem, on);
+            set_state(&self.states, RowId::LoginItem, RowState::from(on));
             login.set_active(on);
         }
         (self.show)();
@@ -990,9 +994,23 @@ impl Recommended {
     }
 }
 
-fn set_state(states: &RefCell<Vec<(RowId, String, bool)>>, id: RowId, on: bool) {
+/// `Refused` is off because the desktop said no, so Recommended cannot turn it on.
+#[derive(Clone, Copy, PartialEq)]
+enum RowState {
+    On,
+    Off,
+    Refused,
+}
+
+impl From<bool> for RowState {
+    fn from(on: bool) -> Self {
+        if on { Self::On } else { Self::Off }
+    }
+}
+
+fn set_state(states: &RefCell<Vec<(RowId, String, RowState)>>, id: RowId, now: RowState) {
     if let Some(state) = states.borrow_mut().iter_mut().find(|(row, ..)| *row == id) {
-        state.2 = on;
+        state.2 = now;
     }
 }
 

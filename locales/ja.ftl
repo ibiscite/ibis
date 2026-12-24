@@ -2968,6 +2968,7 @@ settings-welcome-cite-unset = ショートカットを設定し、書類にカ�
 settings-welcome-first-paper = 最初の論文を追加
 recommended-title = おすすめの設定
 recommended-all-on = すべてオン
+recommended-except = 次を除きすべてオン：{ $value }
 recommended-turns-on = オンにする設定：{ $value }
 recommended-why-online = 調べたい識別子やタイトルだけを照会し、新しい論文の撤回を確認します。
 recommended-why-recent = 最近引用したものをすぐ呼び出せます。このコンピュータにだけ保存されます。

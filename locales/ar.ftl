@@ -3085,6 +3085,7 @@ settings-welcome-cite-unset = أعدّ الاختصار، ثم اضغط عليه
 settings-welcome-first-paper = إضافة ورقتك الأولى
 recommended-title = الإعدادات الموصى بها
 recommended-all-on = كلها مفعّلة
+recommended-except = كلها مفعّلة، عدا: { $value }
 recommended-turns-on = يفعّل: { $value }
 recommended-why-online = يبحث فقط عن المعرّف أو العنوان الذي تطلبه، ويتحقق من سحب الأوراق الجديدة.
 recommended-why-recent = يعيد ما استشهدت به مؤخرًا. ويُحفظ على هذا الكمبيوتر.

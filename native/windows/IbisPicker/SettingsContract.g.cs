@@ -114,7 +114,7 @@ internal abstract record SettingsControl {
 internal sealed record SettingsGroup(bool Collapsed, string? Footer, string Id, SettingsRow[] Rows, string? Title);
 internal enum SettingsNative { OpeningShortcut, PasteAccess, ShortcutPortal, ScreenReading, LoginItem, Updates, AutomaticUpdates, UpdateChannel }
 internal sealed record SettingsOption(string Id, string Label);
-internal sealed record SettingsRecommended(string AllOn, SettingsRow[] Rows, string Title, string TurnsOn);
+internal sealed record SettingsRecommended(string AllOn, string Except, SettingsRow[] Rows, string Title, string TurnsOn);
 internal sealed record SettingsRow(SettingsBinding Binding, SettingsCapability Capability, SettingsControl Control, SettingsCondition? EnabledWhen, string Help, string HelpLine, SettingsRowId Id, string Label, string[] SearchWords, string? SettingsKey, SettingsPageId? Target);
 internal sealed record SettingsStatusAction(SettingsAction Id, string Label);
 internal sealed record SettingsStatusState(SettingsStatusAction? Action, string Id, string Text);
@@ -2454,6 +2454,7 @@ internal static partial class SettingsDeclaration {
         "settings-welcome-preview-title",
         new SettingsRecommended(
             "recommended-all-on",
+            "recommended-except",
             [
                 new SettingsRow(
                     new SettingsBinding.Preference(SettingsPreference.OnlineActions),
@@ -2944,6 +2945,7 @@ internal static partial class SettingsDeclaration {
             ["picker-word-refresh"] = "حدّث الاستشهادات",
             ["picker-word-restyle"] = "غيّر نمط المستند",
             ["recommended-all-on"] = "كلها مفعّلة",
+            ["recommended-except"] = "كلها مفعّلة، عدا: \u2068{IBIS_VALUE}\u2069",
             ["recommended-title"] = "الإعدادات الموصى بها",
             ["recommended-turns-on"] = "يفعّل: \u2068{IBIS_VALUE}\u2069",
             ["recommended-why-learn"] = "يقدّم الأوراق التي تستشهد بها كثيرًا. ولا يُرسل شيء.",
@@ -3819,6 +3821,7 @@ internal static partial class SettingsDeclaration {
             ["picker-word-refresh"] = "Update Citations",
             ["picker-word-restyle"] = "Restyle Document",
             ["recommended-all-on"] = "All on",
+            ["recommended-except"] = "All on, except: \u2068{IBIS_VALUE}\u2069",
             ["recommended-title"] = "Recommended settings",
             ["recommended-turns-on"] = "Turns on: \u2068{IBIS_VALUE}\u2069",
             ["recommended-why-learn"] = "Puts the papers you cite often higher. Nothing is sent.",
@@ -4694,6 +4697,7 @@ internal static partial class SettingsDeclaration {
             ["picker-word-refresh"] = "Actualizar citas",
             ["picker-word-restyle"] = "Cambiar el estilo del documento",
             ["recommended-all-on"] = "Todos activados",
+            ["recommended-except"] = "Todos activados, excepto: \u2068{IBIS_VALUE}\u2069",
             ["recommended-title"] = "Ajustes recomendados",
             ["recommended-turns-on"] = "Activa: \u2068{IBIS_VALUE}\u2069",
             ["recommended-why-learn"] = "Sube los artículos que citas a menudo. No se envía nada.",
@@ -5569,6 +5573,7 @@ internal static partial class SettingsDeclaration {
             ["picker-word-refresh"] = "引用を更新",
             ["picker-word-restyle"] = "書類の引用スタイルを変更",
             ["recommended-all-on"] = "すべてオン",
+            ["recommended-except"] = "次を除きすべてオン：\u2068{IBIS_VALUE}\u2069",
             ["recommended-title"] = "おすすめの設定",
             ["recommended-turns-on"] = "オンにする設定：\u2068{IBIS_VALUE}\u2069",
             ["recommended-why-learn"] = "よく引用する論文を上に表示します。何も送信されません。",
@@ -6444,6 +6449,7 @@ internal static partial class SettingsDeclaration {
             ["picker-word-refresh"] = "更新引用",
             ["picker-word-restyle"] = "更改文稿样式",
             ["recommended-all-on"] = "全部开启",
+            ["recommended-except"] = "全部开启，除了：\u2068{IBIS_VALUE}\u2069",
             ["recommended-title"] = "推荐设置",
             ["recommended-turns-on"] = "将开启：\u2068{IBIS_VALUE}\u2069",
             ["recommended-why-learn"] = "将常引用的论文排在前面。不会发送任何内容。",

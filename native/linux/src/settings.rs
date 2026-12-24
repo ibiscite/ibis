@@ -383,7 +383,7 @@ impl Settings {
                                 }
                             ) =>
                         {
-                            login::row(row, &declaration.words, &window, Rc::new(|_| {}))
+                            login::row(row, &declaration.words, &window, Rc::new(|_, _| {}))
                         }
                         Control::Integration { app } => integration_row(app, row, &declaration.words, &window),
                         _ if let Binding::Native { key } = &row.binding

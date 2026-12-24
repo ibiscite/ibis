@@ -2790,6 +2790,7 @@ settings-welcome-cite-unset = 先设置快捷键，然后将光标放在文档�
 settings-welcome-first-paper = 添加第一篇论文
 recommended-title = 推荐设置
 recommended-all-on = 全部开启
+recommended-except = 全部开启，除了：{ $value }
 recommended-turns-on = 将开启：{ $value }
 recommended-why-online = 仅查询你指定的标识符或标题，并检查新论文是否被撤稿。
 recommended-why-recent = 快速找回最近引用的内容。仅保存在此电脑上。

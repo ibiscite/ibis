@@ -3051,6 +3051,7 @@ settings-welcome-cite-unset = Configura el atajo y púlsalo con el cursor en tu 
 settings-welcome-first-paper = Añadir tu primer artículo
 recommended-title = Ajustes recomendados
 recommended-all-on = Todos activados
+recommended-except = Todos activados, excepto: { $value }
 recommended-turns-on = Activa: { $value }
 recommended-why-online = Consulta solo el identificador o el título que pides y comprueba si los artículos nuevos se han retractado.
 recommended-why-recent = Recupera lo que has citado hace poco. Se guarda en este ordenador.

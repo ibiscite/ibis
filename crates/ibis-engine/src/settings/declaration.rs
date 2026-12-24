@@ -1756,8 +1756,9 @@ pub struct OnboardingTryStep {
 }
 
 /// The settings that suit most people, as one switch over rows that each say
-/// why. The switch is on while every row is. Off, it names what it would turn
-/// on. `settings/change` `use-recommended` does both ways, and the settings
+/// why. The switch is on while every row it can turn on is. Off, it names what
+/// it would turn on; a row that the system refuses to turn on is named instead
+/// as the exception. `settings/change` `use-recommended` does both ways, and the settings
 /// result's `recommended_login` says what Open at Login, which the shell
 /// holds, should then be.
 #[derive(Serialize, JsonSchema)]
@@ -1765,6 +1766,7 @@ pub struct OnboardingTryStep {
 pub struct Recommended {
     pub title: &'static str,
     pub all_on: &'static str,
+    pub except: &'static str,
     pub turns_on: &'static str,
     pub rows: Vec<Row>,
 }
@@ -1796,6 +1798,7 @@ fn recommended(platform: Platform) -> Recommended {
     Recommended {
         title: "recommended-title",
         all_on: "recommended-all-on",
+        except: "recommended-except",
         turns_on: "recommended-turns-on",
         rows,
     }
@@ -2400,6 +2403,7 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         onboarding.preview_title,
         onboarding.recommended.title,
         onboarding.recommended.all_on,
+        onboarding.recommended.except,
         onboarding.recommended.turns_on,
         onboarding.cite,
         onboarding.cite_unset,
