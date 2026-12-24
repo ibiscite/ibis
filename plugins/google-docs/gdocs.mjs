@@ -48,7 +48,10 @@ export function googleDocument(call = script, rpc) {
       if (!cursor || (bibl && !cursor.boundary)) throw Error("caret");
       const at = base.fields.filter(f => f.to <= cursor.index).length;
       if (base.fields.some(f => f.from < cursor.index && cursor.index < f.to)) throw Error("caret");
-      const { steps } = await rpc("placement", { at: cursor.facts, insert });
+      // As Word's text shows a note's mark: the next raised number stays apart from this one.
+      const cited = base.fields.some(f => f.id !== "bibl" && f.to === cursor.index);
+      const facts = cited ? { ...cursor.facts, preceding: `${cursor.facts.preceding}\u0002` } : cursor.facts;
+      const { steps } = await rpc("placement", { at: facts, insert });
       if (!steps) throw Error("caret");
       const id = bibl ? "bibl" : crypto.randomUUID();
       pending = { id, at, code, text: "", before: cursor.before, note: Number(footnote), steps };

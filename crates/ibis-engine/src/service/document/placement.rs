@@ -282,7 +282,8 @@ fn space(needed: bool) -> &'static str {
     if needed { " " } else { "" }
 }
 
-/// How Word's text shows a note's reference mark. Writer says it for any raised citation too.
+/// How Word's text shows a note's reference mark. Every app also says it after a
+/// raised citation, which the text alone can't tell from a year or "CO2".
 const NOTE_MARK: char = '\u{2}';
 
 /// Whether a citation right after `ch` needs a space: after a word, another
@@ -344,6 +345,16 @@ mod tests {
                     id: (*id).into(),
                 })
                 .collect(),
+        }
+    }
+
+    #[test]
+    fn two_raised_numbers_never_read_as_one() {
+        assert_eq!(citation_space("dusk1\u{2}", true), " ");
+        assert_eq!(citation_space("dusk.\u{2}", true), " ");
+        // The app says where a raised number ends: the text alone can't.
+        for before in ["", "dusk", "in 2024", "CO2", "COVID-19", "dusk1 "] {
+            assert_eq!(citation_space(before, true), "", "{before}");
         }
     }
 
