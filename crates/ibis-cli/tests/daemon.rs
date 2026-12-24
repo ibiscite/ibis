@@ -60,6 +60,7 @@ impl Home {
         command
             .env_remove("IBIS_CONFIG_DIR")
             .env("HOME", root)
+            // Windows finds no folder of its own in here: Ibis uses the two below.
             .env("USERPROFILE", root)
             .env("APPDATA", root.join("config"))
             .env("LOCALAPPDATA", root.join("cache"))
