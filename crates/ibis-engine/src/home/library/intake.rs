@@ -32,21 +32,27 @@ pub(super) struct Inputs {
     pub online: bool,
     /// What the rows the person ticked came from, once they were shown any.
     /// Nothing else is sent when the inputs are read again.
-    ticked: Option<BTreeSet<Lead>>,
+    ticked: Option<Vec<Lead>>,
     /// What was found already, by what was asked for it. Never asked twice.
     found: BTreeMap<String, Record>,
 }
 
-/// What a row came from that can be looked up.
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+/// What a row came from that can be looked up. A file is its bytes: one that
+/// changed holds something the person was not shown.
+#[derive(Clone, PartialEq, Eq)]
 enum Lead {
     Line(String),
-    File(PathBuf),
+    File(Fingerprint),
 }
 
 impl Inputs {
     fn may_send(&self, lead: &Lead) -> bool {
         self.ticked.as_ref().is_none_or(|ticked| ticked.contains(lead))
+    }
+    /// Only reading again: nobody asked for a lookup.
+    pub fn send_nothing(&mut self) {
+        self.online = false;
+        self.ticked = Some(vec![]);
     }
 }
 
@@ -258,6 +264,7 @@ impl Work {
         };
         read.inputs()?;
         self.cancel.check()?;
+        let changed = changed || read.lost_a_ticked_file();
         let root = crate::settings::library_root(&self.settings)?;
         let mut rows = if let Some(db) = LocalLibrary::existing(&root)? {
             let db = db.unchecked_transaction().map_err(unavailable)?;
@@ -301,6 +308,16 @@ impl Work {
 }
 
 impl Read<'_> {
+    /// Whether a file the person ticked now holds something else.
+    fn lost_a_ticked_file(&self) -> bool {
+        let files = || self.proposal.candidates.iter().flat_map(|c| &c.files);
+        let ticked = self.proposal.inputs.ticked.iter().flatten();
+        let mut hashes = ticked.filter_map(|lead| match lead {
+            Lead::File(hash) => Some(hash),
+            Lead::Line(_) => None,
+        });
+        hashes.any(|hash| !files().any(|file| file.hash == *hash))
+    }
     fn full(&mut self) -> bool {
         let rows = self.proposal.candidates.len() + self.unreadable.len();
         self.limited |= rows >= MAX_ROWS || self.bytes > MAX_BYTES;
@@ -658,7 +675,7 @@ impl Read<'_> {
         }
         let mut note = String::new();
         let online = self.work.engine.online_actions_enabled();
-        let lead = Lead::File(path.to_owned());
+        let lead = Lead::File(file.hash.clone());
         let send = self.proposal.inputs.online && self.proposal.inputs.may_send(&lead);
         // A file being attached needs no details of its own.
         let known = stated.is_some() || !printed.is_empty();
@@ -939,7 +956,7 @@ impl Proposal {
     pub(super) fn again(&self, revision: u64, picks: &[IntakePick]) -> Option<(Inputs, Vec<Decided>)> {
         let ticked = picks.iter().filter_map(|pick| self.candidates.get(pick.index));
         let ticked = ticked.flat_map(|c| {
-            let files = c.files.iter().map(|file| Lead::File(file.path.clone()));
+            let files = c.files.iter().map(|file| Lead::File(file.hash.clone()));
             files.chain(c.lines.iter().cloned().map(Lead::Line))
         });
         let inputs = Inputs {
