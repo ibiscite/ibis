@@ -1372,6 +1372,14 @@ impl PickerSession {
                 .chosen
                 .clone()
                 .or_else(|| self.rows().next().map(|row| row.id.clone()));
+            // Sorted another way, the same words can lose the row. What took its place counts.
+            if same
+                && self.chosen.is_none()
+                && self.highlight.is_some()
+                && let Some(typing) = self.typed.last_mut()
+            {
+                typing.picked = None;
+            }
         }
         // What stays selected is still the choice, for the words as they are now.
         if self.chosen.is_some() && self.chosen == self.highlight {
