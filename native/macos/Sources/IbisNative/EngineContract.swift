@@ -1732,6 +1732,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case onlineOffline = "online-offline"
     case onlineLimited = "online-limited"
     case onlinePath = "online-path"
+    case referenceGone = "reference-gone"
     case uploadSignIn = "upload-sign-in"
     case noLibraryChosen = "no-library-chosen"
     case zoteroSharingOff = "zotero-sharing-off"
@@ -2754,7 +2755,7 @@ enum HomeResult: Codable, Hashable, Sendable {
     case library(message: String, path: String)
     case intake(review: IntakeReview)
     case recordProblems(form: RecordForm)
-    case libraryChanged(item: ItemRef?, message: String)
+    case libraryChanged(item: ItemRef?, message: String, undo: HomeLibraryUndo?)
 
     private enum CodingKeys: String, CodingKey {
         case outcome = "outcome"
@@ -2772,6 +2773,7 @@ enum HomeResult: Codable, Hashable, Sendable {
         case path = "path"
         case review = "review"
         case form = "form"
+        case undo = "undo"
     }
 
     init(from decoder: Decoder) throws {
@@ -2788,7 +2790,7 @@ enum HomeResult: Codable, Hashable, Sendable {
         case "library": self = .library(message: try container.decode(String.self, forKey: .message), path: try container.decode(String.self, forKey: .path))
         case "intake": self = .intake(review: try container.decode(IntakeReview.self, forKey: .review))
         case "record-problems": self = .recordProblems(form: try container.decode(RecordForm.self, forKey: .form))
-        case "library-changed": self = .libraryChanged(item: try container.decodeIfPresent(ItemRef.self, forKey: .item), message: try container.decode(String.self, forKey: .message))
+        case "library-changed": self = .libraryChanged(item: try container.decodeIfPresent(ItemRef.self, forKey: .item), message: try container.decode(String.self, forKey: .message), undo: try container.decodeIfPresent(HomeLibraryUndo.self, forKey: .undo))
         default: throw DecodingError.dataCorruptedError(forKey: .outcome, in: container, debugDescription: "Unknown HomeResult")
         }
     }
@@ -2837,10 +2839,11 @@ enum HomeResult: Codable, Hashable, Sendable {
         case let .recordProblems(form):
             try container.encode("record-problems", forKey: .outcome)
             try container.encode(form, forKey: .form)
-        case let .libraryChanged(item, message):
+        case let .libraryChanged(item, message, undo):
             try container.encode("library-changed", forKey: .outcome)
             try container.encodeIfPresent(item, forKey: .item)
             try container.encode(message, forKey: .message)
+            try container.encodeIfPresent(undo, forKey: .undo)
         }
     }
 }
@@ -5946,7 +5949,7 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
     case started(job: UInt64)
     case cancelled
     case empty
-    case failure(error: String, recovery: PreviewWireRecovery?, retry: Bool, title: String)
+    case failure(message: String, noPdf: Bool, recovery: PreviewWireRecovery?, retry: Bool, title: String)
     case link(value: PreviewWireLinkDialog)
     case linked(authors: String?, doc: UInt64, reference: ItemRef, resume: Bool, title: String, year: String?, zotero: Bool)
     case open(value: PreviewWireDocument)
@@ -5965,7 +5968,8 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case kind = "kind"
         case job = "job"
-        case error = "error"
+        case message = "message"
+        case noPdf = "no_pdf"
         case recovery = "recovery"
         case retry = "retry"
         case title = "title"
@@ -5989,7 +5993,7 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
         case "started": self = .started(job: try container.decode(UInt64.self, forKey: .job))
         case "cancelled": self = .cancelled
         case "empty": self = .empty
-        case "failure": self = .failure(error: try container.decode(String.self, forKey: .error), recovery: try container.decodeIfPresent(PreviewWireRecovery.self, forKey: .recovery), retry: try container.decode(Bool.self, forKey: .retry), title: try container.decode(String.self, forKey: .title))
+        case "failure": self = .failure(message: try container.decode(String.self, forKey: .message), noPdf: try container.decode(Bool.self, forKey: .noPdf), recovery: try container.decodeIfPresent(PreviewWireRecovery.self, forKey: .recovery), retry: try container.decode(Bool.self, forKey: .retry), title: try container.decode(String.self, forKey: .title))
         case "link": self = .link(value: try container.decode(PreviewWireLinkDialog.self, forKey: .value))
         case "linked": self = .linked(authors: try container.decodeIfPresent(String.self, forKey: .authors), doc: try container.decode(UInt64.self, forKey: .doc), reference: try container.decode(ItemRef.self, forKey: .reference), resume: try container.decode(Bool.self, forKey: .resume), title: try container.decode(String.self, forKey: .title), year: try container.decodeIfPresent(String.self, forKey: .year), zotero: try container.decode(Bool.self, forKey: .zotero))
         case "open": self = .open(value: try container.decode(PreviewWireDocument.self, forKey: .value))
@@ -6018,9 +6022,10 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
             try container.encode("cancelled", forKey: .kind)
         case .empty:
             try container.encode("empty", forKey: .kind)
-        case let .failure(error, recovery, retry, title):
+        case let .failure(message, noPdf, recovery, retry, title):
             try container.encode("failure", forKey: .kind)
-            try container.encode(error, forKey: .error)
+            try container.encode(message, forKey: .message)
+            try container.encode(noPdf, forKey: .noPdf)
             try container.encodeIfPresent(recovery, forKey: .recovery)
             try container.encode(retry, forKey: .retry)
             try container.encode(title, forKey: .title)
