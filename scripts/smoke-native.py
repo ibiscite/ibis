@@ -399,6 +399,15 @@ class LibraryPage:
                  f"{', '.join(titles)} selected")
         self.chosen = len(titles)
 
+    def select_all(self):
+        # Some references can still be chosen from before.
+        wait_for(lambda: any(self.native.helper("menu", self.native.app.pid, str(n), say("home-local-select-all"))["done"]
+                             for n in range(3)), "Select All is available")
+
+    def counted(self, number):
+        wait_for(lambda: self.control("AXMenuButton,AXPopUpButton", str(number))["found"], f"the commands are for {number} references")
+        self.chosen = number
+
     def edit(self, title):
         self.choose(title)
         self.press(say("home-local-edit"))

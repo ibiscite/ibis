@@ -1155,6 +1155,12 @@ class LibraryPage:
                 output("xdotool", "keyup", "ctrl")
             wait(lambda: row.getState().contains(pyatspi.STATE_SELECTED), f"{title} was not selected")
 
+    def select_all(self):
+        self.menu(say("picker-more"), say("home-local-select-all"))
+
+    def counted(self, number):
+        wait(lambda: self.shown(str(number)), f"the commands were not for {number} references")
+
     def edit(self, title):
         self.click_row(title, times=2)
         self.press(say("home-local-edit"))
@@ -1190,7 +1196,10 @@ class LibraryPage:
         key("Return")
 
     def listed(self, *titles):
-        return [title for title, _ in result_rows(self.frame, titles)]
+        try:
+            return [title for title, _ in result_rows(self.frame, titles)]
+        except GLib.Error:
+            return []  # The list changed while it was read. The caller asks again.
 
     def chosen(self, citation):
         wait(lambda: named(self.frame, citation), f"the preview did not show {citation}")

@@ -173,7 +173,9 @@ impl Home {
                         return Ok((None, overview));
                     }
                     let mut view = stream.home_browse(sent, all)?;
-                    while !all && !more && view.rows.len() < view.total.min(loaded) {
+                    // Select All draws every row, so nothing is chosen that a click cannot let go of.
+                    let wanted = if all { view.total } else { view.total.min(loaded) };
+                    while !more && view.rows.len() < wanted {
                         let mut next = view.query.clone();
                         next.offset = view.rows.len();
                         let page = stream.home_browse(next, false)?;
@@ -205,9 +207,6 @@ impl Home {
                             view.query.offset = 0;
                         }
                         if all {
-                            if let Some(previous) = home.library.view.take() {
-                                view.rows = previous.rows;
-                            }
                             home.library
                                 .chosen
                                 .replace(view.selection.drain(..).map(|i| (i.item, i.revision)).collect());
@@ -268,6 +267,8 @@ impl Home {
         let factory = reference_rows(false);
         let list = gtk::ListView::new(Some(selection.clone()), Some(factory));
         list.add_css_class("navigation-sidebar");
+        // Tab leaves the list instead of stopping at every reference.
+        list.set_tab_behavior(gtk::ListTabBehavior::Item);
         let weak = Rc::downgrade(self);
         list.connect_activate(move |_, i| {
             if let Some(h) = weak.upgrade()
@@ -324,6 +325,10 @@ impl Home {
         let state = self.library.view.borrow();
         let Some(view) = state.as_ref() else { return };
         self.library.updating.set(true);
+        // Commands act on what is chosen: never on a reference that is not in the list.
+        let mut chosen = self.library.chosen.borrow_mut();
+        chosen.retain(|item, _| view.rows.iter().any(|r| r.item == *item));
+        drop(chosen);
         let labels = view
             .rows
             .iter()
@@ -370,6 +375,11 @@ impl Home {
                     w.selection.unselect_item(i);
                 }
             }
+        }
+        // The keyboard cannot stay in a list that goes away: Tab would then skip everything above it.
+        let inside = |child: gtk::Widget| child == w.scroller || child == w.bar;
+        if view.rows.is_empty() && w.root.focus_child().is_some_and(inside) {
+            w.search.grab_focus();
         }
         w.scroller.set_visible(!view.rows.is_empty());
         self.library.updating.set(false);

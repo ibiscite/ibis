@@ -197,6 +197,17 @@ class LibraryPage:
             self.wait(lambda: self.read("HomeLibraryRow", title=title, select=title == titles[0],
                                         add=title != titles[0]).get("selected"), f"{title} selected")
 
+    def select_all(self):
+        self.act(say("home-local-select-all"))
+
+    def counted(self, number):
+        # One chosen reference has its details beside the list instead of a number.
+        def shown():
+            last = (self.read("HomeReviewControl", id="LibrarySummary").get("name") or "").split(" · ")[-1]
+            return last == str(number) if number > 1 else last and not last.isdecimal()
+
+        self.wait(shown, f"the commands to be for {number} references")
+
     def edit(self, title):
         self.choose(title)
         self.focus(self.home, "LibraryEdit")
