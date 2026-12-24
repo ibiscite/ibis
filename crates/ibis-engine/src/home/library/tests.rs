@@ -403,6 +403,36 @@ fn hundred_thousand_works_sort_before_paging() {
 }
 
 #[test]
+fn sorting_by_name_goes_by_family_and_ignores_accents() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = window(dir.path());
+    let text = "@book{a,title={Invented yard},author={Reed, Ada}}\n@book{b,title={{\\'E}cluse},author={Álvarez, Zoë}}\n\
+        @book{c,title={Invented zone}}\n@book{d,title={Invented dune},author={Fen, Mira}}";
+    let all = pasted(&work, text);
+    let shown = all.rows.iter().find(|row| row.title == "Écluse").unwrap();
+    assert!(
+        shown.details.iter().any(|detail| detail.value == "Écluse"),
+        "{}",
+        json!(shown)
+    );
+    work.change_library(ticked(&all)).unwrap();
+    let sorted = |sort| {
+        let query = HomeLibraryQuery {
+            sort: Some(sort),
+            ..Default::default()
+        };
+        read(&work, query)
+            .rows
+            .into_iter()
+            .map(|row| row.title)
+            .collect::<Vec<_>>()
+    };
+    let by_author = ["Écluse", "Invented dune", "Invented yard", "Invented zone"];
+    assert_eq!(sorted(HomeLibrarySort::Author), by_author);
+    assert_eq!(sorted(HomeLibrarySort::Title), by_author);
+}
+
+#[test]
 fn a_key_rename_keeps_the_alias_and_replaces_the_other_windows_undo() {
     let dir = tempfile::tempdir().unwrap();
     let w = window(dir.path());

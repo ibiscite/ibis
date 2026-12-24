@@ -75,12 +75,16 @@ def everything(document):
             yield from inside(content)
 
 
+def parameters(field):
+    return field.Parameters
+
+
 def fields_from_word(document):
     """Every Word field Writer opened, with its code."""
     for portion in everything(document):
         field = portion.Bookmark if portion.TextPortionType == "TextFieldStart" else None
         if field is not None and field.FieldType == WORD_FIELD:
-            held = field.Parameters
+            held = parameters(field)
             yield (held.getByName(WORD_CODE) if held.hasByName(WORD_CODE) else ""), field
 
 
@@ -111,10 +115,11 @@ def says_marks(document):
 
 def set_code(field, code):
     field.FieldType = WORD_FIELD
-    if field.Parameters.hasByName(WORD_CODE):
-        field.Parameters.replaceByName(WORD_CODE, code)
+    held = parameters(field)
+    if held.hasByName(WORD_CODE):
+        held.replaceByName(WORD_CODE, code)
     else:
-        field.Parameters.insertByName(WORD_CODE, code)
+        held.insertByName(WORD_CODE, code)
 
 
 PARAGRAPH = ("Para",)

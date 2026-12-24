@@ -18,7 +18,20 @@ from com.sun.star.document.UpdateDocMode import NO_UPDATE
 
 TEXT = "com.sun.star.text."
 sys.path.insert(0, str(Path(__file__).with_name("extension") / "python" / "pythonpath"))
+import ibis_writer  # noqa: E402
 from ibis_writer import Writer, WriterError, property_value, read_prefs  # noqa: E402
+
+# LibreOffice frees a field's parameters without its lock when another process
+# lets go of them, and can crash at the next change. So this process never does.
+held = []
+
+
+def parameters(field):
+    held.append(field.Parameters)
+    return held[-1]
+
+
+ibis_writer.parameters = parameters
 
 
 def serve(request, desktop, context):
