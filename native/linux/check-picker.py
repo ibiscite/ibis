@@ -1315,6 +1315,9 @@ class LibraryPage:
     def chosen(self, citation):
         wait(lambda: named(self.frame, citation), f"the preview did not show {citation}")
 
+    def told(self, message):
+        wait(lambda: named(self.frame, plain(message)), f"the picker did not say {message}")
+
     def cited(self, seconds=15):
         return until(lambda: (text := clipboard().decode()) != "before the citation" and text, seconds=seconds)
 
