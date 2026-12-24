@@ -563,6 +563,15 @@ final class PreviewReader: ObservableObject {
         return (scroll, field)
     }
 
+    /// The words selected in the page text are what is saved, so the button waits for them.
+    static func keep(_ button: NSButton, on editor: NSTextView) -> any NSObjectProtocol {
+        button.isEnabled = editor.selectedRange().length > 0
+        return NotificationCenter.default.addObserver(forName: NSTextView.didChangeSelectionNotification,
+                                                      object: editor, queue: nil) { _ in
+            MainActor.assumeIsolated { button.isEnabled = editor.selectedRange().length > 0 }
+        }
+    }
+
     func saveHighlight(id: UInt64, text: String? = nil, scanned: Bool = false) {
         let alert = NSAlert()
         alert.messageText = word(text == nil ? "highlight" : scanned ? "review-scan" : "page-text")
@@ -582,8 +591,10 @@ final class PreviewReader: ObservableObject {
         } else {
             alert.accessoryView = note
         }
-        alert.addButton(withTitle: word("highlight"))
+        let save = alert.addButton(withTitle: word("highlight"))
         alert.addButton(withTitle: PickerWords.text(.cancel))
+        let selection = field.map { Self.keep(save, on: $0) }
+        defer { selection.map(NotificationCenter.default.removeObserver) }
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         var review: PreviewWireReview?
         if let field {
