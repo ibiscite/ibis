@@ -4,6 +4,7 @@ mod compositor;
 mod delivery;
 mod desktop_focus;
 mod details;
+mod drops;
 mod engine;
 mod format;
 mod google_docs;
@@ -721,6 +722,29 @@ impl PickerApplication {
             ));
             app.add_action(&window);
         }
+        let document = gio::SimpleAction::new("open-document", Some(glib::VariantTy::STRING));
+        document.connect_activate(glib::clone!(
+            #[weak]
+            app,
+            #[weak(rename_to = state)]
+            self,
+            move |_, path| {
+                let Some(path) = path.and_then(glib::Variant::get) else {
+                    return;
+                };
+                let shown = state.window.borrow().clone();
+                if let Some(shown) = shown
+                    && shown.window.is_visible()
+                {
+                    shown.picker.step_aside(&shown.window);
+                }
+                state.show_ibis_window(&app, Vec::new(), None);
+                if let Some(window) = state.ibis_window.borrow().as_ref() {
+                    window.open_document(path);
+                }
+            }
+        ));
+        app.add_action(&document);
         // Cited Since Opening and Add Reference: the picker steps aside for the Ibis window, as on the Mac and Windows.
         for (name, add) in [("cited-since-opening", false), ("add-reference", true)] {
             let action = gio::SimpleAction::new(name, None);
@@ -1090,7 +1114,7 @@ impl PickerApplication {
     fn home_hooks(self: &Rc<Self>, app: &adw::Application) -> ibis_window::Hooks {
         let (state, application) = (Rc::downgrade(self), app.downgrade());
         let (opener, picker_app) = (state.clone(), application.clone());
-        let library = state.clone();
+        let (library, lookup) = (state.clone(), state.clone());
         let (preview_owner, preview_app) = (state.clone(), application.clone());
         ibis_window::Hooks {
             preview_reference: Box::new(move |item, file| {
@@ -1101,6 +1125,14 @@ impl PickerApplication {
             open_picker: Box::new(move || {
                 if let (Some(state), Some(app)) = (opener.upgrade(), picker_app.upgrade()) {
                     state.show(&app, None, None, false);
+                }
+            }),
+            look_up: Box::new(move |clue, file| {
+                if let (Some(state), Some(app)) = (lookup.upgrade(), application.upgrade()) {
+                    state.show(&app, file, None, false);
+                    if let Some(window) = state.window.borrow().as_ref() {
+                        window.picker.enqueue(Input::Edit(clue));
+                    }
                 }
             }),
             use_library: Box::new(move |path| {
@@ -1200,6 +1232,7 @@ impl PickerApplication {
                     .focus
                     .watch(self.kwin.get().and_then(Option::as_ref));
                 window.set_shortcut_status(self.shortcut_status.borrow().as_deref());
+                window.picker.accept_files(&window.window);
                 let picker = Rc::clone(&window.picker);
                 let state = Rc::downgrade(self);
                 window.window.connect_close_request(move |window| {
@@ -5968,6 +6001,38 @@ impl Picker {
                     Id::ZoteroWeb => picker.choose_library_source(settings::LibraryChoice::ZoteroWeb),
                 }
             ),
+        );
+    }
+
+    fn accept_files(self: &Rc<Self>, window: &adw::ApplicationWindow) {
+        use ibis_core::contract::system_actions::{DropPlace, DroppedFiles};
+        let (place, used) = (Rc::downgrade(self), Rc::downgrade(self));
+        drops::accept(
+            window,
+            move || {
+                let picker = place.upgrade()?;
+                (!picker.practice.get() && !picker.editor_delivering.get()).then_some((DropPlace::Picker, ()))
+            },
+            move |(), answer| {
+                let Some(picker) = used.upgrade().filter(|picker| !picker.closed.get()) else {
+                    return;
+                };
+                match answer {
+                    Ok(DroppedFiles::OpenLibrary { path }) => picker.choose_source(path),
+                    Ok(DroppedFiles::LookUpPdf { path }) => {
+                        picker.enqueue(Input::Edit(PickerIntent::LookupPdf { path }));
+                    }
+                    Ok(DroppedFiles::OpenDocument { path }) => {
+                        let _ = picker
+                            .search
+                            .activate_action("app.open-document", Some(&path.to_variant()));
+                    }
+                    Ok(DroppedFiles::Refused { text }) => picker.set_status(&text),
+                    Ok(DroppedFiles::Import { .. }) | Err(_) => {
+                        picker.set_status(&word("picker-native-request-failed"));
+                    }
+                }
+            },
         );
     }
 

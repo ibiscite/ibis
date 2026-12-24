@@ -88,13 +88,12 @@ fn works<'a>(objects: &'a [LibraryObject], review: &merge::Review) -> Vec<(Ident
         .map(|r| (Identity::of(r), r))
         .collect()
 }
-/// The keys in use. One that belongs to a source that is not connected is free.
-fn names(objects: &[LibraryObject], review: &merge::Review) -> crate::write::ImportKeys {
+/// Every key a reference has or had, also one that is away with its source or in
+/// the Trash: a document may still cite it.
+fn names(objects: &[LibraryObject]) -> crate::write::ImportKeys {
     let mut keys = crate::write::ImportKeys::default();
     for record in objects.iter().filter_map(LibraryObject::as_record) {
-        if !review.away.contains(&record.id) {
-            keys.reserve(record);
-        }
+        keys.reserve(record);
     }
     keys
 }
@@ -697,7 +696,7 @@ impl Read<'_> {
         use IntakeChoice::*;
         let words = self.work.words;
         let saved = works(objects, review);
-        let mut keys = names(objects, review);
+        let mut keys = names(objects);
         let destination = self.proposal.inputs.destination.as_ref();
         for c in &mut self.proposal.candidates {
             self.work.cancel.check()?;
@@ -894,7 +893,7 @@ impl Proposal {
             }
             chosen.push((c, pick.choice, target));
         }
-        let mut keys = names(objects, revs.review);
+        let mut keys = names(objects);
         // A key made up for one work never takes the one another states.
         chosen.sort_by_key(|(c, _, _)| !matches!(c.record.citation_key(), Ok(Some(key)) if !keys.taken(key)));
         let root = crate::settings::library_root(&work.settings)?.join(ibis_os::paths::PROFILE);

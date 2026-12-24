@@ -193,10 +193,9 @@ final class HomeWindowTests: XCTestCase {
                               noteRecentDocument: { _ in })
         var rename: (() -> Void)?
         store.didShowAction = { action, perform in
-            if case let .rename(_, _, from, line, path, to) = action.target {
-                XCTAssertEqual(action.labelId, "home-fix-rename")
-                XCTAssertEqual([from, to, path], ["clouds2052", "clouds2025", document.path])
-                XCTAssertEqual(line, 8)
+            if action.labelId == "home-fix-rename", let line = action.line {
+                XCTAssertTrue(line.before.contains("clouds2052"))
+                XCTAssertTrue(line.after.contains("clouds2025"))
                 rename = perform
             }
         }
@@ -292,7 +291,7 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { !store.busy }
         let report = try XCTUnwrap(store.reports[.thisDocument])
         let index = try XCTUnwrap(report.findings.firstIndex {
-            if case .add? = $0.action?.target { return true }
+            if case .change? = $0.action?.target { return true }
             return false
         })
         store.perform(try XCTUnwrap(report.findings[index].action), finding: index)
@@ -346,7 +345,7 @@ final class HomeWindowTests: XCTestCase {
             !store.busy && store.inlineReview() != nil
         }
 
-        let report = try XCTUnwrap(store.reports[.cited])
+        let fixes = try XCTUnwrap(store.reports[.cited]?.fixes)
         XCTAssertNil(controller.window?.attachedSheet)
         let cancelled = try XCTUnwrap(store.inlineReview())
         XCTAssertEqual(cancelled.changes.presentation, .inline)
@@ -357,9 +356,7 @@ final class HomeWindowTests: XCTestCase {
         let review = try XCTUnwrap(store.inlineReview())
         store.applyReview(cancelled)
         XCTAssertFalse(store.busy)
-        XCTAssertEqual(review.request,
-                       .fix(apply: review.changes.confirm, capitals: nil, documents: nil, files: nil, journals: nil, keys: nil,
-                            path: library.path, pdfs: nil, set: report.fixes, sort: nil))
+        XCTAssertNotEqual(store.reports[.cited]?.fixes, fixes, "A new check makes a new offer.")
         store.applyReview(review)
         store.applyReview(review)
         try await eventually { store.receipt != nil && !store.busy }
@@ -371,7 +368,7 @@ final class HomeWindowTests: XCTestCase {
         let reply = Data("""
             {"outcome":"report","report":{"files":[],"findings":[
               {"kind":"free-copy","text":"A free copy of Invented Bridges",
-               "action":{"consent":"direct","help":"Open copy","label":"Open","label_id":"open","revision":1,
+               "action":{"help":"Open copy","label":"Open","label_id":"open",
                          "target":{"command":"open-link","url":"https://example.org/invented-bridges.pdf"}}}
             ],"message":"1 finding"}}
             """.utf8)

@@ -1,7 +1,7 @@
 //! The Ibis window's local shell contract. A job belongs to the connection
 //! that starts it. Scoped job events carry progress and the final result.
 
-use super::change::EntryFields;
+use super::change::ChangeSet;
 use super::{Fingerprint, ItemRef, Language, Place};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -215,15 +215,9 @@ pub enum HomeWork {
     Upload {
         confirmation: String,
     },
-    ZoteroCollection {
-        revision: u64,
-        path: String,
-        library: super::LibraryId,
-        confirm: Option<super::Fingerprint>,
-    },
-    ArchiveLink {
-        revision: u64,
-        url: String,
+    /// Carry out one offered `HomeTarget::Run`.
+    Offered {
+        offer: HomeOffer,
     },
     StartReferences {
         destination: String,
@@ -234,16 +228,7 @@ pub enum HomeWork {
     LibraryChange {
         change: HomeLibraryChange,
     },
-    /// A finding's `Rename` fix: write `to` for `from` on `line`, then check
-    /// the document again offline. The report carries the change's `undo`.
-    RenameKey {
-        revision: u64,
-        path: String,
-        line: usize,
-        from: String,
-        to: String,
-    },
-    /// Undo a `RenameKey`, then check the document again offline.
+    /// Undo a report's manuscript change, then check the document again offline.
     UndoRename {
         path: String,
         token: super::Fingerprint,
@@ -814,6 +799,8 @@ pub struct HomeLibraryOverview {
     pub kind: String,
     /// The file, for a library read from one.
     pub path: Option<String>,
+    /// That file again when Ibis can change it: a `.bib` it could read.
+    pub bibliography: Option<String>,
     /// Such as “1,204 references”; none while it cannot be read.
     pub references: Option<String>,
     /// Such as “Checked 3 days ago” or “Not checked yet”.
@@ -910,12 +897,10 @@ pub struct HomeReport {
     /// What a check left out, such as the online lookups when they are off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
-    /// A library check's changes to `fixes_file`, a `.bib`: send them as a
-    /// `bib/run` fix's `set` to show them in Review Changes and make them.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub fixes: Vec<EntryFields>,
+    /// A library check's corrections to its file: show this change for review
+    /// as soon as the report is drawn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fixes_file: Option<String>,
+    pub fixes: Option<HomeOffer>,
     /// Review all proposed additions to the same file together.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub batch: Option<Box<HomeAction>>,
@@ -925,13 +910,6 @@ pub struct HomeReport {
     /// The manuscript change this work made, with its undo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub undo: Option<Box<HomeUndo>>,
-}
-
-/// A library reference to add under the key a manuscript cites it by.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct HomeAddition {
-    pub key: String,
-    pub item: ItemRef,
 }
 
 /// One citation as the document writes it, where it is, and the references
@@ -959,24 +937,28 @@ pub struct HomeFinding {
     pub action: Option<HomeAction>,
 }
 
-/// Only eligible commands are projected, in display order. The target tag
-/// identifies the command family. The revision binds it to the report.
+/// Only eligible commands are projected, in display order.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct HomeAction {
     pub target: HomeTarget,
-    pub revision: u64,
-    pub consent: super::actions::Confirmation,
     pub label_id: String,
     pub label: String,
     pub help: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<HomeLineChange>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch: Option<HomeBatch>,
 }
 
+/// How an app carries out an action. What the action is stays in the engine,
+/// so a new fix is a new `Run` or `Change` and needs no app code.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "command", rename_all = "kebab-case")]
 pub enum HomeTarget {
     CheckDocument {
         path: String,
     },
+    CheckLibrary {},
     OpenDocument {
         path: String,
     },
@@ -986,37 +968,78 @@ pub enum HomeTarget {
     OpenLink {
         url: String,
     },
-    ZoteroCollection {
-        path: String,
-        library: super::LibraryId,
-        name: String,
-        confirm: Option<super::Fingerprint>,
+    /// Start `HomeWork::Offered`, then draw its report or open its address.
+    Run {
+        offer: HomeOffer,
+        /// The report's other actions end when this starts, so clear it.
+        clears_report: bool,
     },
-    Archive {
-        url: String,
+    /// Show a change to a bibliography for review, by `bib/run`.
+    Change {
+        offer: HomeOffer,
+        /// The document to check again once the change is made or undone.
+        /// Without one, the library is read again.
+        recheck: Option<String>,
     },
-    Add {
-        path: String,
-        file: String,
-        entries: Vec<HomeAddition>,
+}
+
+/// One action the engine remembers from the report or overview it sent.
+/// Send it back as it came; a newer report ends it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HomeOffer {
+    pub revision: u64,
+    pub number: usize,
+}
+
+/// The one line an action changes, as it is and as it will be.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HomeLineChange {
+    pub before: String,
+    pub after: String,
+}
+
+/// The file a batch changes, and what it changes there.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HomeBatch {
+    pub path: String,
+    pub name: String,
+    /// Such as the keys it adds.
+    pub entries: String,
+}
+
+/// `bib/run`: change a bibliography as a report or the overview offers.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum HomeChange {
+    /// Only shown until `apply` holds the confirmation of the change shown.
+    Offered {
+        offer: HomeOffer,
+        #[serde(default)]
+        apply: Option<Fingerprint>,
     },
-    Rename {
-        path: String,
-        line: usize,
-        from: String,
-        to: String,
-        before: String,
-        after: String,
+    /// Restore the file as it was before the change `token` names.
+    Undo { path: String, token: Fingerprint },
+}
+
+/// The reply carries the request for the next step, so no app builds one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "outcome", rename_all = "kebab-case")]
+pub enum HomeChangeResult {
+    /// Send `apply` to make exactly this change.
+    Preview {
+        changes: ChangeSet,
+        apply: HomeChange,
     },
-    CheckLibrary {},
-    TidyFile {
-        path: String,
+    /// Send `undo` to take it back while the file is as the change left it.
+    Applied {
+        changes: ChangeSet,
+        undo: Option<HomeChange>,
     },
-    RenameFiles {
-        path: String,
-    },
-    FreePdfs {
-        path: String,
+    Undone {},
+    /// Nothing was written, and why.
+    Refused {
+        message: String,
     },
 }
 

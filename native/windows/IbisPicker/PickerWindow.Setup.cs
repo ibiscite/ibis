@@ -648,50 +648,55 @@ public sealed partial class PickerWindow
     private bool CanChooseLibraryFile => !choosingLibraryFile && !opening && engine is not null &&
         settingsReadProblem is null && !closing.IsCancellationRequested;
 
-    private bool CanDropLibrary => CanChooseLibraryFile && AppWindow.IsVisible && !menuOpen &&
+    private bool CanDropFiles => CanChooseLibraryFile && AppWindow.IsVisible && !menuOpen &&
         !Practicing && !editorDelivering;
 
-    private void LibraryDragOver(object sender, DragEventArgs args)
+    private void FilesDragOver(object sender, DragEventArgs args)
     {
         if (args.DataView.Contains(StandardDataFormats.StorageItems))
         {
-            args.AcceptedOperation = CanDropLibrary ? DataPackageOperation.Copy : DataPackageOperation.None;
+            args.AcceptedOperation = CanDropFiles ? DataPackageOperation.Copy : DataPackageOperation.None;
             args.Handled = true;
         }
     }
 
-    private async void LibraryDropped(object sender, DragEventArgs args)
+    private async void FilesDropped(object sender, DragEventArgs args)
     {
-        if (!CanDropLibrary || !args.DataView.Contains(StandardDataFormats.StorageItems))
+        if (!CanDropFiles || !args.DataView.Contains(StandardDataFormats.StorageItems))
             return;
 
         args.Handled = true;
-        var deferral = args.GetDeferral();
-        string? path = null;
-        try
+        var paths = await DroppedPaths.ReadAsync(args);
+        if (!CanDropFiles || paths is { Length: 0 })
+            return;
+        if (paths is null)
         {
-            var items = await args.DataView.GetStorageItemsAsync();
-            if (items.Count == 1 && items[0] is StorageFile { Path.Length: > 0 } file)
-                path = file.Path;
+            SetNoticeBar(SettingsDeclaration.Text("requestFailed"), InfoBarSeverity.Warning);
+            return;
         }
-        catch (OperationCanceledException)
+        ShowPopup(forceForeground: true);
+        Enqueue(async client =>
         {
-        }
-        catch (Exception error) when (error is IOException or COMException or UnauthorizedAccessException)
-        {
-            if (CanDropLibrary)
-                SetNoticeBar(SettingsDeclaration.Text("requestFailed"), InfoBarSeverity.Warning);
-        }
-        finally
-        {
-            deferral.Complete();
-        }
-
-        if (path is not null && CanDropLibrary)
-        {
-            ShowPopup(forceForeground: true);
-            QueueLibraryChoice(() => path);
-        }
+            var dropped = await DroppedPaths.UseAsync(client, DropPlace.Picker, paths, closing.Token);
+            // Escape while the engine answers takes the drop back.
+            if (!CanDropFiles || !AppWindow.IsVisible)
+                return;
+            switch (dropped)
+            {
+                case DroppedFilesOpenLibrary library:
+                    QueueLibraryChoice(() => library.Path);
+                    break;
+                case DroppedFilesLookUpPdf pdf:
+                    LookUp(new PickerIntentLookupPdf(pdf.Path));
+                    break;
+                case DroppedFilesOpenDocument document:
+                    OpenIbisWindow()?.OpenDocument(document.Path);
+                    break;
+                case DroppedFilesRefused refused:
+                    SetNoticeBar(refused.Text, InfoBarSeverity.Warning);
+                    break;
+            }
+        });
     }
 
     private void QueueLibraryChoice(Func<string?> selectFile, SettingsRows? origin = null)

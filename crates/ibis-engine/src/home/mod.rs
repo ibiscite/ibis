@@ -3,19 +3,22 @@
 
 mod checked_documents;
 mod cloud;
-mod document;
+pub(crate) mod document;
 mod library;
+mod offers;
 mod pack_scope;
 mod references;
 mod review;
 
 pub(crate) use checked_documents::CheckedDocuments;
+use offers::{Change, Memory, Offers};
+pub(crate) use offers::{Rename, Target};
 
 pub(crate) use references::clear_old_packs;
 
 use crate::catalogue::{self, Audience};
 use crate::events::Subscription;
-use crate::request::{BibRequest, ItemSelector};
+use crate::write::WriteProblem;
 use crate::{Cancellation, Engine, LibraryView, settings};
 use ibis_core::contract::home::*;
 use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, Language, Problem};
@@ -149,7 +152,12 @@ impl Session {
         let explicit = request.library_file.is_some();
         let source = library_source(request.library_file, saved)?;
         let work = Work::local(&settings, Words(request.language), engine);
-        let overview = work.library_overview(source.as_ref(), saved, explicit);
+        let mut overview = work.library_overview(source.as_ref(), saved, explicit);
+        overview.actions = self
+            .state
+            .recover_lock()
+            .memory
+            .overview(work.words, work.library_tools(&overview))?;
         self.browse.connected.clear();
         self.browse.zotero = None;
         self.browse.listed.clear();
@@ -187,16 +195,8 @@ pub(crate) struct Session {
 #[derive(Default)]
 struct State {
     last: Option<Job>,
-    /// The document report can stay visible while the window runs other jobs.
-    document: Option<DocumentActions>,
-}
-
-struct DocumentActions {
-    revision: u64,
-    targets: Vec<HomeTarget>,
-    saves: Option<(String, bool)>,
-    original: Option<Fingerprint>,
-    engine: Engine,
+    /// A report can stay visible while the window runs other jobs.
+    memory: Memory,
 }
 
 struct Job {
@@ -220,14 +220,12 @@ fn writes(work: &HomeWork) -> bool {
             change,
             HomeLibraryChange::ReadIntake { .. } | HomeLibraryChange::LookUpIntake { .. }
         ),
-        RenameKey { .. }
-        | UndoRename { .. }
+        UndoRename { .. }
         | ExportDocument { .. }
         | FinishDocument { .. }
         | ExportReferences { .. }
         | Upload { .. }
-        | ZoteroCollection { .. }
-        | ArchiveLink { .. }
+        | Offered { .. }
         | StartReferences { .. } => true,
         ChooseDocument { .. }
         | OpenDocument { .. }
@@ -285,14 +283,14 @@ struct Progress {
 impl Progress {
     // Commit the visible state and its offered fixes together. The worker
     // cannot keep a closed window or its subscription alive.
-    fn update(&self, edit: impl FnOnce(&mut Job, &mut Option<DocumentActions>)) {
+    fn update(&self, edit: impl FnOnce(&mut Job, &mut Memory)) {
         let Some(session) = self.session.upgrade() else { return };
         let mut state = session.recover_lock();
-        let State { last, document } = &mut *state;
+        let State { last, memory } = &mut *state;
         let Some(job) = last.as_mut().filter(|job| job.state.id == self.id && job.state.running) else {
             return;
         };
-        edit(job, document);
+        edit(job, memory);
     }
 
     fn phase(&self, edit: impl FnOnce(&mut HomeJobState)) {
@@ -304,23 +302,16 @@ impl Progress {
         });
     }
 
-    fn finish(
-        &self,
-        result: Result<(HomeResult, Option<DocumentActions>), String>,
-        before_publish: impl FnOnce(&HomeResult),
-    ) {
-        self.update(|job, document| {
+    fn finish(&self, result: Result<HomeResult, String>, before_publish: impl FnOnce(&HomeResult, &mut Memory)) {
+        self.update(|job, memory| {
             let state = Arc::make_mut(&mut job.state);
             state.running = false;
             match result {
                 _ if job.cancel.is_cancelled() && !(job.writes && result.is_ok()) => {
                     state.status = job.words.get("home-cancelled")
                 }
-                Ok((result, actions)) => {
-                    before_publish(&result);
-                    if actions.is_some() {
-                        *document = actions;
-                    }
+                Ok(result) => {
+                    before_publish(&result, memory);
                     state.status = job.words.get("home-done");
                     state.result = Some(result);
                 }
@@ -333,89 +324,9 @@ impl Progress {
 }
 
 impl Session {
-    /// A shell Add must be exactly one offered row or the whole ordered batch.
-    /// Never fall back to the picker's (possibly newer) library.
-    pub(crate) fn addition_engine(&self, request: &BibRequest) -> Result<Option<Engine>, EngineError> {
-        let BibRequest::Add {
-            path,
-            entries,
-            revision,
-            ..
-        } = request
-        else {
-            return Ok(None);
-        };
-        let state = self.state.recover_lock();
-        if let Some(document) = &state.document
-            && Some(document.revision) == *revision
-            && document.targets.iter().any(|target| {
-                let HomeTarget::Add {
-                    file, entries: offered, ..
-                } = target
-                else {
-                    return false;
-                };
-                path == Path::new(file)
-                    && entries.len() == offered.len()
-                    && entries.iter().zip(offered).all(|(entry, fix)| {
-                        entry.key == fix.key && matches!(&entry.item, ItemSelector::Id(item) if *item == fix.item)
-                    })
-            })
-        {
-            return Ok(Some(document.engine.clone()));
-        }
-        Err(EngineError::because(
-            ErrorCode::BadInput,
-            ibis_core::contract::ErrorReason::AdditionChanged,
-        ))
-    }
-
-    fn offered(document: Option<&DocumentActions>, work: &HomeWork) -> bool {
-        let targets = |revision| {
-            document
-                .filter(|doc| doc.revision == revision)
-                .into_iter()
-                .flat_map(|doc| &doc.targets)
-        };
-        match work {
-            HomeWork::ExportDocument { path, .. } | HomeWork::FinishDocument { path, .. } => document
-                .and_then(|doc| doc.saves.as_ref())
-                .is_some_and(|(checked, finish)| {
-                    checked == path && (*finish || matches!(work, HomeWork::ExportDocument { .. }))
-                }),
-            HomeWork::RenameKey {
-                revision,
-                path,
-                line,
-                from,
-                to,
-            } => targets(*revision).any(|target| {
-                let HomeTarget::Rename {
-                    path: document,
-                    line: row,
-                    from: old,
-                    to: new,
-                    ..
-                } = target
-                else {
-                    return false;
-                };
-                path == document && line == row && from == old && to == new
-            }),
-            HomeWork::ZoteroCollection {
-                revision,
-                path,
-                library,
-                confirm,
-            } => targets(*revision).any(|target| {
-                matches!(target, HomeTarget::ZoteroCollection {
-                    path: document, library: offered, confirm: token, ..
-                } if path == document && library == offered && confirm == token)
-            }),
-            HomeWork::ArchiveLink { revision, url } => targets(*revision)
-                .any(|target| matches!(target, HomeTarget::Archive { url: offered } if url == offered)),
-            _ => true,
-        }
+    /// The bibliography change the window asks for, if it is still offered.
+    pub(crate) fn change(&self, request: HomeChange) -> Result<Change, EngineError> {
+        self.state.recover_lock().memory.change(request)
     }
 
     pub(crate) fn start(
@@ -433,11 +344,8 @@ impl Session {
             CheckDocument { .. } | CheckDocumentLocal { .. } | OpenDocument { .. }
         );
         let replaceable = read || matches!(request.work, ChooseDocument { .. });
-        let checks_document = read
-            || matches!(
-                request.work,
-                RenameKey { .. } | UndoRename { .. } | ZoteroCollection { .. }
-            );
+        let checks_document = read || matches!(request.work, UndoRename { .. } | Offered { .. });
+        let checks_library = matches!(request.work, CheckLibrary {});
         let mut state = self.state.recover_lock();
         if state
             .last
@@ -448,8 +356,17 @@ impl Session {
         }
         let id = self.next.checked_add(1).ok_or(ErrorCode::ResourceLimit)?;
         let words = Words(request.language);
-        let offered = Self::offered(state.document.as_ref(), &request.work);
-        let original = state.document.as_ref().and_then(|doc| doc.original.clone());
+        let target = match &request.work {
+            Offered { offer } => state.memory.find(*offer).map(|(_, target)| target.clone()),
+            _ => None,
+        };
+        let saves = state.memory.document.as_ref().and_then(|doc| doc.saves.as_ref());
+        let offered = match &request.work {
+            Offered { .. } => target.is_some(),
+            ExportDocument { path, .. } => saves.is_some_and(|(checked, _)| checked == path),
+            FinishDocument { path, .. } => saves.is_some_and(|(checked, finish)| checked == path && *finish),
+            _ => true,
+        };
         let mut job = Job::new(id, words, changes, replaceable, writes(&request.work));
         let acknowledged = if let AcknowledgePack { revision } = &request.work {
             state
@@ -480,13 +397,15 @@ impl Session {
         } else {
             None
         };
-        if matches!(request.work, ZoteroCollection { confirm: Some(_), .. }) {
+        if matches!(target, Some(Target::ZoteroCollection { confirm: Some(_), .. })) {
             Arc::make_mut(&mut job.state).cancellable = false;
         }
         let engine = engine()?.with_online_settings(settings.clone());
         let work = Work {
             intake: self.intake.clone(),
             revision: id,
+            offers: offers::revision()?,
+            targets: Default::default(),
             checked_path: Default::default(),
             manuscript: Default::default(),
             // A finding, its preview and its apply use the same library snapshot.
@@ -504,26 +423,30 @@ impl Session {
                 session: Arc::downgrade(&self.state),
             },
         };
-        let clears_document = offered && (checks_document || replaceable);
+        let clears_document = match &target {
+            Some(target) => target.ends_report(),
+            None => offered && (checks_document || replaceable),
+        };
         let progress = work.progress.clone();
         let checked_documents = self.checked_documents.clone();
         std::thread::Builder::new()
             .name("ibis-home-job".into())
             .spawn(move || {
                 let mut checked_path = None;
+                let mut offers = None;
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     if !offered {
                         return Err(words.get("home-report-changed"));
                     }
                     if let AcknowledgePack { .. } = request.work {
                         return acknowledged
-                            .map(|pack| (HomeResult::Pack { pack }, None))
+                            .map(|pack| HomeResult::Pack { pack })
                             .ok_or_else(|| words.get("home-upload-changed"));
                     }
                     if let Upload { confirmation } = &request.work {
-                        return work.upload(upload, confirmation).map(|result| (result, None));
+                        return work.upload(upload, confirmation);
                     }
-                    work.run(request, original.as_ref()).map(|result| {
+                    work.run(request, target).inspect(|result| {
                         if let Some(path) = work.checked_path.take()
                             && settings::load(&work.settings)
                                 .cites()
@@ -531,15 +454,18 @@ impl Session {
                         {
                             checked_path = Some(path);
                         }
-                        let actions = match &result {
-                            HomeResult::Report { report } if checks_document => Some(work.bind(report)),
-                            _ => None,
-                        };
-                        (result, actions)
+                        if let HomeResult::Report { report } = result {
+                            offers = Some(work.bind(report, checks_library));
+                        }
                     })
                 }))
                 .unwrap_or_else(|_| Err(words.error(ErrorCode::Internal.into())));
-                progress.finish(result, |result| {
+                progress.finish(result, |result, memory| {
+                    if checks_library {
+                        memory.library = offers;
+                    } else if checks_document && offers.is_some() {
+                        memory.document = offers;
+                    }
                     if let HomeResult::Report { report } = result
                         && let Some(path) = checked_path
                     {
@@ -550,7 +476,7 @@ impl Session {
             .map_err(|_| EngineError::new(ErrorCode::ResourceLimit))?;
         self.next = id;
         if clears_document {
-            state.document = None;
+            state.memory.document = None;
         }
         let job = state.last.insert(job);
         job.publish();
@@ -579,7 +505,7 @@ impl Session {
         if let Some(job) = state.last.take() {
             job.changes.clear_job();
         }
-        state.document = None;
+        state.memory = Memory::default();
         self.intake = Default::default();
     }
 }
@@ -588,8 +514,11 @@ struct Work {
     intake: library::intake::Pending,
     checked_path: std::cell::Cell<Option<String>>,
     // All rename previews use the same bytes. Only their fingerprint survives the job.
-    manuscript: std::cell::OnceCell<Option<String>>,
+    manuscript: std::cell::OnceCell<Option<(String, Fingerprint)>>,
     revision: u64,
+    /// The revision and, by number, the targets of what this work offers.
+    offers: u64,
+    targets: std::cell::RefCell<Vec<Target>>,
     engine: Engine,
     settings: PathBuf,
     opening: Option<Vec<crate::recents::RecentGroup>>,
@@ -603,6 +532,8 @@ impl Work {
         Self {
             intake: Default::default(),
             revision: 0,
+            offers: 0,
+            targets: Default::default(),
             checked_path: Default::default(),
             manuscript: Default::default(),
             engine: engine.with_online_settings(settings.to_owned()),
@@ -620,43 +551,40 @@ impl Work {
         Ok(())
     }
 
-    fn bind(self, report: &HomeReport) -> DocumentActions {
-        let targets = report
-            .findings
-            .iter()
-            .filter_map(|finding| finding.action.as_ref())
-            .chain(report.batch.as_deref())
-            .chain(&report.actions)
-            .filter(|action| {
-                matches!(
-                    action.target,
-                    HomeTarget::ZoteroCollection { .. }
-                        | HomeTarget::Add { .. }
-                        | HomeTarget::Archive { .. }
-                        | HomeTarget::Rename { .. }
-                )
-            })
-            .map(|action| action.target.clone())
-            .collect();
-        let original = self
-            .manuscript
-            .into_inner()
-            .flatten()
-            .map(|text| Fingerprint::of_bytes(text.as_bytes()));
-        DocumentActions {
-            revision: self.revision,
-            targets,
+    /// Remember a target and give the action that names it.
+    fn action(&self, target: Target) -> HomeAction {
+        let action = self.words.action(self.next_offer(), &target);
+        self.targets.borrow_mut().push(target);
+        action
+    }
+
+    fn offer(&self, target: Target) -> HomeOffer {
+        let offer = self.next_offer();
+        self.targets.borrow_mut().push(target);
+        offer
+    }
+
+    fn next_offer(&self) -> HomeOffer {
+        HomeOffer {
+            revision: self.offers,
+            number: self.targets.borrow().len(),
+        }
+    }
+
+    fn bind(self, report: &HomeReport, library: bool) -> Offers {
+        Offers {
+            revision: self.offers,
+            targets: self.targets.into_inner(),
             saves: report
                 .tools
                 .as_ref()
                 .filter(|tools| !tools.exports.is_empty())
                 .map(|tools| (tools.path.clone(), tools.finish.is_some())),
-            engine: self.engine,
-            original,
+            engine: (!library).then_some(self.engine),
         }
     }
 
-    fn run(&self, request: HomeStartRequest, original: Option<&Fingerprint>) -> Result<HomeResult, String> {
+    fn run(&self, request: HomeStartRequest, target: Option<Target>) -> Result<HomeResult, String> {
         let opened = if let HomeWork::OpenDocument { path } = &request.work {
             let document = self.document(path.clone())?;
             self.progress.phase(|job| job.opened_document = Some(document.clone()));
@@ -664,13 +592,13 @@ impl Work {
         } else {
             None
         };
-        let result = self.execute(request, original)?;
+        let result = self.execute(request, target)?;
         crate::wire::serialized_size(&(&result, opened), crate::protocol::MAX_RESULT_BYTES - 8192)
             .map_err(|_| self.words.error(ErrorCode::ResourceLimit.into()))?;
         Ok(result)
     }
 
-    fn execute(&self, request: HomeStartRequest, original: Option<&Fingerprint>) -> Result<HomeResult, String> {
+    fn execute(&self, request: HomeStartRequest, target: Option<Target>) -> Result<HomeResult, String> {
         use HomeWork::*;
         let loaded = settings::load(&self.settings);
         if matches!(request.work, Cited {} | CitedSinceOpening {})
@@ -686,12 +614,11 @@ impl Work {
         }
         let explicit = request.library_file.is_some();
         let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
-        if !matches!(
-            work,
-            ChooseDocument { .. } | StartReferences { .. } | ArchiveLink { .. }
-        ) {
+        if !matches!(work, ChooseDocument { .. } | StartReferences { .. })
+            && !matches!(target, Some(Target::Archive { .. }))
+        {
             self.phase("home-loading-library")?;
-            let explicit = explicit || matches!(work, ZoteroCollection { .. });
+            let explicit = explicit || matches!(target, Some(Target::ZoteroCollection { .. }));
             let profile = saved.device.zotero_profile.as_deref();
             self.engine
                 .open_chosen(
@@ -708,20 +635,16 @@ impl Work {
             ChooseDocument { path } => Ok(HomeResult::Document {
                 document: self.document(path)?,
             }),
-            ZoteroCollection {
-                path, library, confirm, ..
-            } => self.collection(path, library, confirm),
+            Offered { .. } => match target {
+                Some(Target::ZoteroCollection {
+                    path, library, confirm, ..
+                }) => self.collection(path, library, confirm),
+                Some(Target::Rename(rename)) => self.rename_key(rename),
+                Some(Target::Archive { url }) => self.archive(url),
+                _ => Err(self.words.get("home-report-changed")),
+            },
             CheckDocument { path } => self.check(path, true),
             CheckDocumentLocal { path } | OpenDocument { path } => self.check(path, false),
-            RenameKey {
-                path, line, from, to, ..
-            } => self.rename_key(
-                path,
-                line,
-                &from,
-                &to,
-                original.ok_or_else(|| self.words.get("home-report-changed"))?,
-            ),
             UndoRename { path, token } => self.undo_rename(path, &token),
             ExportDocument {
                 path,
@@ -746,7 +669,6 @@ impl Work {
             } => self.export_references(items, format, destination, style, saved),
             Share { source, options } => self.share(source, options, saved),
             AcknowledgePack { .. } | Upload { .. } => Err(self.words.get("home-upload-changed")),
-            ArchiveLink { url, .. } => self.archive(url),
             StartReferences { destination } => self.start_references(destination),
             CheckLibrary {} => {
                 let result = self.check_library(match &source {
@@ -780,6 +702,16 @@ impl Words {
 
     fn problem(self, problem: Problem) -> String {
         catalogue::message_in(self.0, &problem.info.message, Audience::App)
+    }
+
+    /// Why a `.bib` was left alone, with the line to mend in a damaged one.
+    fn refused(self, refusal: WriteProblem, line: Option<usize>) -> String {
+        match (refusal, line) {
+            (_, Some(line)) => self.with("home-bib-damaged-at", &[("line", &line.to_string())]),
+            // Their advice is for a change an AI app proposed.
+            (WriteProblem::Changed | WriteProblem::KeyTaken, None) => self.get(&refusal.problem().info.message.id),
+            _ => self.problem(refusal.problem()),
+        }
     }
 
     fn error(self, error: EngineError) -> String {

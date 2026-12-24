@@ -412,6 +412,10 @@ pub struct Snapshot {
     #[serde(skip)]
     #[schemars(skip)]
     retired: Arc<HashMap<String, ItemRef>>,
+    // Left the library, but still answering whoever already holds its ID.
+    #[serde(skip)]
+    #[schemars(skip)]
+    away: Arc<[Arc<SnapshotObject>]>,
     // A key shared by several records has no unique owner.
     #[serde(skip)]
     #[schemars(skip)]
@@ -558,7 +562,21 @@ impl Snapshot {
         for other in others {
             retired.extend(other.retired.iter().map(|(key, target)| (key.clone(), target.clone())));
         }
+        let away = self.away.iter().filter(|item| keep(&item.object.id().library));
+        let mut away: Vec<_> = away
+            .chain(others.iter().flat_map(|other| &*other.away))
+            .cloned()
+            .collect();
+        away.sort_unstable_by(|left, right| left.object.id().cmp(right.object.id()));
+        snapshot.away = away.into();
         Ok(snapshot)
+    }
+
+    /// Remember objects that have left the library. Only `get` finds them, so a
+    /// citation being built keeps its reference and no list or search shows it.
+    pub fn with_away(mut self, objects: Vec<LibraryObject>) -> Result<Self, ModelError> {
+        self.away = Self::prepare(objects)?.into();
+        Ok(self)
     }
 
     pub fn with_redirects(mut self, redirects: impl IntoIterator<Item = (ItemRef, ItemRef)>) -> Self {
@@ -572,8 +590,9 @@ impl Snapshot {
         self
     }
 
-    pub fn same_redirects(&self, other: &Self) -> bool {
-        self.retired == other.retired
+    /// Whether an ID the caller holds is answered alike in both.
+    pub fn same_held(&self, other: &Self) -> bool {
+        self.retired == other.retired && self.away == other.away
     }
 
     /// Follow reviewed merges in this publication.
@@ -633,6 +652,7 @@ impl Snapshot {
             fingerprints,
             opaque_refs: Arc::new(opaque_refs),
             retired: Arc::default(),
+            away: Arc::default(),
             key_owners: Arc::new(key_owners),
         })
     }
@@ -680,12 +700,19 @@ impl Snapshot {
     pub fn fingerprints(&self) -> &Fingerprints {
         &self.fingerprints
     }
+    /// The object a caller already holds, also when it has left the library.
     pub fn get(&self, id: &ItemRef) -> Option<&SnapshotObject> {
-        self.objects
-            .binary_search_by(|item| item.object.id().cmp(id))
-            .ok()
-            .map(|index| &*self.objects[index])
+        self.listed(id).or_else(|| find(&self.away, id))
     }
+    /// The object, only while lists and searches show it.
+    pub fn listed(&self, id: &ItemRef) -> Option<&SnapshotObject> {
+        find(&self.objects, id)
+    }
+}
+
+fn find<'a>(sorted: &'a [Arc<SnapshotObject>], id: &ItemRef) -> Option<&'a SnapshotObject> {
+    let index = sorted.binary_search_by(|item| item.object.id().cmp(id)).ok()?;
+    Some(&sorted[index])
 }
 
 impl<'de> Deserialize<'de> for Snapshot {

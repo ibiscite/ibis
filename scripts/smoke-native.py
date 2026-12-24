@@ -118,7 +118,7 @@ class MacOS:
     def preflight():
         if running("TextEdit"):
             raise Unavailable("Quit TextEdit before the journey; it opens its own invented document")
-        if running("IbisNative") or running("ibis-desktop"):
+        if running("IbisNative"):
             raise Unavailable(ANOTHER_IBIS)
 
     def __init__(self, folder):

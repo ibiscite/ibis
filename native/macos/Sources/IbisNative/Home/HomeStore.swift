@@ -24,6 +24,7 @@ final class HomeStore: ObservableObject {
     /// The configured library's file tools, also available from Cited.
     @Published private(set) var overview: HomeLibraryOverview?
     private var overviewTask: Task<Void, Never>?
+    private var dropTask: Task<Void, Never>?
     @Published private(set) var libraryRows: [HomeLibraryRow] = []
     @Published private(set) var chosen: [ItemRef: HomeLibraryItem] = [:]
     @Published private(set) var groups: [HomeCitedGroup] = []
@@ -93,8 +94,8 @@ final class HomeStore: ObservableObject {
         let changes: ChangeSet
         let section: HomeSection
         let finding: Int?
-        /// The same request with the confirmation that makes exactly this change.
-        let request: BibRequest
+        /// The request that makes exactly this change.
+        let apply: HomeChange
         /// The document to check again once the change is made or undone.
         let recheck: String?
     }
@@ -104,14 +105,14 @@ final class HomeStore: ObservableObject {
         let text: String
         enum Undo {
             case manuscript(HomeUndo)
-            case bibliography(path: String, token: Fingerprint, recheck: String?)
+            case bibliography(HomeChange, recheck: String?)
         }
         let undo: Undo
 
         var document: String? {
             switch undo {
             case let .manuscript(change): change.path
-            case let .bibliography(_, _, recheck): recheck
+            case let .bibliography(_, recheck): recheck
             }
         }
     }
@@ -125,7 +126,7 @@ final class HomeStore: ObservableObject {
     private let noteRecentDocument: (URL) -> Void
     private let fileSharing = FileSharingPicker()
     private let useLibrary: (URL) -> Void
-    private let dropPDF: (URL) -> Void
+    private let dropPDF: (String) -> Void
     private var libraryFile: URL?
     private var draft: [ItemRef] = []
     private var task: Task<Void, Never>?
@@ -190,7 +191,7 @@ final class HomeStore: ObservableObject {
 
     init(engine: EngineClient, libraryFile: URL?, openPicker: @escaping () -> Void,
          useLibrary: @escaping (URL) -> Void,
-         dropPDF: @escaping (URL) -> Void,
+         dropPDF: @escaping (String) -> Void,
          startHome: ((HomeStartRequest) async throws -> EngineClient.HomeJobs)? = nil,
          noteRecentDocument: ((URL) -> Void)? = nil) {
         self.engine = engine
@@ -304,6 +305,7 @@ final class HomeStore: ObservableObject {
         task?.cancel()
         libraryTask?.cancel()
         overviewTask?.cancel()
+        dropTask?.cancel()
         pendingLibraryFiles.removeAll()
         Task { [engine] in await engine.closeHome() }
     }
@@ -353,15 +355,20 @@ final class HomeStore: ObservableObject {
     }
 
     func drop(_ urls: [URL]) {
-        let files = urls.filter(\.isFileURL)
-        guard let file = files.first else { return }
-        let documentExtensions = Set(model?.documentExtensions ?? [])
-        if (section != .library || files.count == 1), let manuscript = files.first(where: { documentExtensions.contains($0.pathExtension.lowercased()) }) {
-            open(manuscript)
-        } else if section == .library {
-            importLibraryFiles(files)
-        } else if file.pathExtension.lowercased() == "pdf", files.count == 1 {
-            dropPDF(file)
+        // The page at drop time decides, even when the engine answers later.
+        let page = section
+        dropTask = Task {
+            do {
+                let dropped = try await engine.dropped(urls, on: page == .library ? .library : .window)
+                guard !Task.isCancelled else { return }
+                switch dropped {
+                case let .`import`(paths): importLibraryFiles(paths.map { URL(fileURLWithPath: $0) })
+                case let .openDocument(path): open(URL(fileURLWithPath: path))
+                case let .lookUpPdf(path): dropPDF(path)
+                case let .refused(text): messages[page] = text
+                case .openLibrary: throw LinkError.invalidFrame
+                }
+            } catch { if !Task.isCancelled { messages[page] = problem(error) } }
         }
     }
 
@@ -652,8 +659,7 @@ final class HomeStore: ObservableObject {
     }
 
     /// Only a batch opens a sheet. A no-op leaves no pending confirmation.
-    func preview(in destination: HomeSection? = nil, finding: Int? = nil, recheck: String? = nil,
-                 _ request: @escaping (Fingerprint?) -> BibRequest) {
+    func preview(in destination: HomeSection? = nil, finding: Int? = nil, recheck: String? = nil, _ offer: HomeOffer) {
         guard !busy else { return }
         let destination = destination ?? section
         reviewing = nil
@@ -662,20 +668,23 @@ final class HomeStore: ObservableObject {
         Task {
             defer { end(section: destination) }
             do {
-                switch try await engine.requestBibRun(request(nil)) {
-                case let .preview(changes, _, _, _, _, _, _, _, _, _):
+                switch try await engine.requestBibRun(.offered(apply: nil, offer: offer)) {
+                case let .preview(apply, changes):
                     guard section == destination else { return }
                     switch changes.presentation {
                     case .unchanged: messages[destination] = changes.summary
                     case .inline, .diff, .batch:
                         reviewing = ChangeReview(changes: changes, section: destination, finding: finding,
-                                                 request: request(changes.confirm), recheck: recheck)
+                                                 apply: apply, recheck: recheck)
                     }
-                case .refused:
-                    messages[destination] = PickerWords.text(.requestFailed)
+                case let .refused(message): messages[destination] = message
                 default: break
                 }
-            } catch { messages[destination] = problem(error) }
+            } catch {
+                messages[destination] = problem(error)
+                // The library's tools may no longer be on offer: read them again.
+                if recheck == nil { readOverview() }
+            }
         }
     }
 
@@ -686,17 +695,11 @@ final class HomeStore: ObservableObject {
                   findings[finding].action == action else { return }
         }
         switch action.target {
-        case let .add(entries, file, path):
-            let citations = entries.map { CitedAs(item: .id(value: $0.item), key: $0.key) }
-            preview(finding: finding, recheck: path) {
-                .add(apply: $0, entries: citations, path: file, revision: action.revision)
-            }
-        case let .rename(_, _, from, line, path, to):
-            run(.renameKey(from: from, line: line, path: path, revision: action.revision, to: to))
-        case let .zoteroCollection(confirm, library, _, path):
-            run(.zoteroCollection(confirm: confirm, library: library, path: path, revision: action.revision))
-        case let .archive(url):
-            run(.archiveLink(revision: action.revision, url: url))
+        case let .run(clearsReport, offer):
+            if clearsReport { clearDocumentReport() }
+            run(.offered(offer: offer))
+        case let .change(offer, recheck):
+            preview(finding: finding, recheck: recheck, offer)
         case let .openDocument(path):
             openDocument(path)
         case let .reveal(path):
@@ -710,12 +713,6 @@ final class HomeStore: ObservableObject {
             run(.checkDocument(path: path))
         case .checkLibrary:
             run(.checkLibrary)
-        case let .tidyFile(path):
-            preview { .fix(apply: $0, capitals: true, documents: nil, files: nil, journals: true, keys: nil, path: path, pdfs: nil, set: nil, sort: nil) }
-        case let .renameFiles(path):
-            preview { .fix(apply: $0, capitals: nil, documents: nil, files: true, journals: nil, keys: nil, path: path, pdfs: nil, set: nil, sort: nil) }
-        case let .freePdfs(path):
-            preview { .fix(apply: $0, capitals: nil, documents: nil, files: nil, journals: nil, keys: nil, path: path, pdfs: true, set: nil, sort: nil) }
         }
     }
 
@@ -730,18 +727,18 @@ final class HomeStore: ObservableObject {
         Task {
             var recheck: String?
             do {
-                switch try await engine.requestBibRun(review.request) {
-                case let .applied(changes, _, _, _, _, _, _, _, _, undo):
+                switch try await engine.requestBibRun(review.apply) {
+                case let .applied(changes, undo):
                     reviewing = nil
-                    receipt = undo.map { token in
+                    receipt = undo.map { undo in
                         ChangeReceipt(text: "\(changes.file) · \(changes.summary)",
-                                      undo: .bibliography(path: review.request.path, token: token, recheck: review.recheck))
+                                      undo: .bibliography(undo, recheck: review.recheck))
                     }
                     recheck = review.recheck
                     if recheck == nil, let file = libraryFile { useLibrary(file) }
-                case .refused:
+                case let .refused(message):
                     reviewing = nil
-                    messages[review.section] = PickerWords.text(.requestFailed)
+                    messages[review.section] = message
                 default: reviewing = nil
                 }
             } catch {
@@ -771,17 +768,18 @@ final class HomeStore: ObservableObject {
         case let .manuscript(change):
             self.receipt = nil
             run(.undoRename(path: change.path, token: change.token), in: .thisDocument)
-        case let .bibliography(path, token, document):
+        case let .bibliography(change, document):
             let destination = section
             busy = true
             Task {
                 var recheck: String?
                 do {
-                    if case .undone = try await engine.requestBibRun(.undo(path: path, token: token)) {
+                    switch try await engine.requestBibRun(change) {
+                    case .undone:
                         recheck = document
                         if document == nil, let file = libraryFile { useLibrary(file) }
-                    } else {
-                        messages[destination] = PickerWords.text(.requestFailed)
+                    case let .refused(message): messages[destination] = message
+                    default: break
                     }
                     self.receipt = nil
                 } catch { messages[destination] = problem(error) }
@@ -953,10 +951,7 @@ final class HomeStore: ObservableObject {
         if work.isPackWork { packMessage = nil }
         else { messages[destination] = nil }
         switch work {
-        case .checkDocument, .checkDocumentLocal, .renameKey, .undoRename:
-            reports[.thisDocument] = nil
-            bibliographies[.thisDocument] = nil
-            savedFiles[.thisDocument] = nil
+        case .checkDocument, .checkDocumentLocal, .undoRename: clearDocumentReport()
         case .cited, .citedSinceOpening:
             bibliographies[.cited] = nil
             savedFiles[.cited] = nil
@@ -1110,10 +1105,8 @@ final class HomeStore: ObservableObject {
         busy = false
         job = nil
         task = nil
-        if let report, let fixes = report.fixes, !fixes.isEmpty, let path = report.fixesFile {
-            preview(in: destination) {
-                .fix(apply: $0, capitals: nil, documents: nil, files: nil, journals: nil, keys: nil, path: path, pdfs: nil, set: fixes, sort: nil)
-            }
+        if let fixes = report?.fixes {
+            preview(in: destination, fixes)
         } else if let pendingShare {
             self.pendingShare = nil
             share(pendingShare.references, asDraft: pendingShare.draft)
@@ -1160,6 +1153,10 @@ final class HomeStore: ObservableObject {
         if let path = receipt?.document, path != document.path { receipt = nil }
         if self.document?.path != document.path { styles[.thisDocument] = nil }
         self.document = document
+        clearDocumentReport()
+    }
+
+    private func clearDocumentReport() {
         reports[.thisDocument] = nil
         bibliographies[.thisDocument] = nil
         savedFiles[.thisDocument] = nil
@@ -1186,20 +1183,6 @@ final class HomeStore: ObservableObject {
 
     private func problem(_ error: Error) -> String {
         (error as? LocalizedError)?.errorDescription ?? PickerWords.text(.requestFailed)
-    }
-}
-
-extension BibRequest {
-    /// The `.bib` file the request reads or changes.
-    var path: String {
-        switch self {
-        case let .check(path), let .undo(path, _): path
-        case let .fix(_, _, _, _, _, _, path, _, _, _): path
-        case let .replace(_, _, _, path, _): path
-        case let .merge(_, _, path): path
-        case let .add(_, _, path, _): path
-        case let .extract(_, _, path, _): path
-        }
     }
 }
 

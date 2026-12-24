@@ -55,33 +55,39 @@ pub(super) fn local_path(file: gio::File) -> Option<String> {
 }
 
 impl Home {
-    pub(super) fn drop_paths(self: &Rc<Self>, paths: Vec<String>) -> bool {
-        let Some(documents) = self
-            .model
-            .borrow()
-            .as_ref()
-            .map(|model| model.document_extensions.clone())
-        else {
-            return false;
-        };
-        let accepts = |path: &str, extensions: &[String]| {
-            PathBuf::from(path).extension().is_some_and(|extension| {
-                extensions
-                    .iter()
-                    .any(|known| extension.eq_ignore_ascii_case(known.as_str()))
-            })
-        };
-        if let [path] = paths.as_slice()
-            && accepts(path, &documents)
-        {
-            self.open(path.clone());
-            true
-        } else if self.section.get() == HomeSection::Library && !paths.is_empty() {
-            self.import_paths(paths);
-            true
-        } else {
-            false
-        }
+    pub(super) fn accept_files(self: &Rc<Self>) {
+        use ibis_core::contract::system_actions::{DropPlace, DroppedFiles};
+        let (place, used) = (Rc::downgrade(self), Rc::downgrade(self));
+        crate::drops::accept(
+            &self.window,
+            move || {
+                let page = place.upgrade()?.section.get();
+                let place = if page == HomeSection::Library {
+                    DropPlace::Library
+                } else {
+                    DropPlace::Window
+                };
+                Some((place, page))
+            },
+            move |page, answer| {
+                let Some(home) = used.upgrade().filter(|home| home.window.is_visible()) else {
+                    return;
+                };
+                let refused = match answer {
+                    Ok(DroppedFiles::Import { paths }) => return home.import_paths(paths),
+                    Ok(DroppedFiles::OpenDocument { path }) => return home.open(path),
+                    Ok(DroppedFiles::LookUpPdf { path }) => {
+                        let library = home.library_file.borrow().clone();
+                        return (home.hooks.look_up)(PickerIntent::LookupPdf { path }, library);
+                    }
+                    Ok(DroppedFiles::Refused { text }) => text,
+                    Ok(DroppedFiles::OpenLibrary { .. }) => word("picker-native-request-failed"),
+                    Err(error) => super::problem(&error),
+                };
+                home.messages.borrow_mut()[super::slot(page)] = Some(refused);
+                home.render();
+            },
+        );
     }
 
     pub(super) fn import_paths(self: &Rc<Self>, paths: Vec<String>) {
