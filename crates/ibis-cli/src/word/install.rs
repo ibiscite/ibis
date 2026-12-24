@@ -417,6 +417,15 @@ fn remove_add_in() -> Result<(), Failure> {
     }
 }
 
+#[cfg(test)]
+mod own_word {
+    // Asked without setting anything up: a broken guard must not reach this computer's Word.
+    #[test]
+    fn a_test_build_leaves_word_alone() {
+        assert!(super::may_change_word().is_err());
+    }
+}
+
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::remove_manifest;

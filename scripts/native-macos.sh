@@ -14,8 +14,8 @@ case "$mode" in
       '       scripts/native-macos.sh test [--filter TEST]' \
       '       scripts/native-macos.sh test --skip-shell-replies|--replay-shell-replies' \
       '       scripts/dev.sh package [NOTICES [OUT]]  build the app and disk image' \
-      '       scripts/native-macos.sh install  rebuild, replace /Applications/Ibis.app and open it' \
-      '       scripts/native-macos.sh dev      install, then open the picker on the review library' \
+      '       scripts/native-macos.sh install  rebuild, put a test build in /Applications and open it' \
+      '       scripts/native-macos.sh dev      open the picker on the review library' \
       '       scripts/native-macos.sh shots [DIR] [--all | --only STATE ...] [--before REF] [--skip-contrast]  build the review gallery' >&2
     exit 2
     ;;
@@ -362,53 +362,24 @@ if [[ "$mode" == package ]]; then
 fi
 
 review="$package/Review.csljson"
-installed=/Applications/Ibis.app
-lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
-
-# The copy people use lives in /Applications and is the only one that claims
-# the bundle id, so the hot key and the menu bar item always come from it.
-install_app() {
-  local staging="/Applications/.Ibis.app.new" previous="/Applications/.Ibis.app.old"
-  local bundle_id other found
-  bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")
-  # The released app is also named Ibis.app; never replace a copy that is not this build's app.
-  if [[ -e "$installed" ]]; then
-    found=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$installed/Contents/Info.plist" 2>/dev/null || true)
-    if [[ "$found" != "$bundle_id" ]]; then
-      printf '%s holds %s, not %s; move it away first.\n' "$installed" "${found:-another app}" "$bundle_id" >&2
-      exit 1
-    fi
-  fi
-  rm -rf "$staging" "$previous"
-  ditto "$app" "$staging"
-  codesign --verify --strict "$staging"
-  pkill -x IbisNative 2>/dev/null || true
-  for _ in $(seq 50); do pgrep -x IbisNative >/dev/null || break; sleep 0.1; done
-  # Two renames on one volume: the old copy is never half replaced.
-  if [[ -e "$installed" ]]; then mv "$installed" "$previous"; fi
-  mv "$staging" "$installed"
-  rm -rf "$previous"
-  # Forget every other copy that claims the bundle id, built here or earlier.
-  { "$lsregister" -dump 2>/dev/null || true; } \
-    | awk -v id="$bundle_id" '/^path:/ {sub(/^path: */, ""); sub(/ \(0x[0-9a-f]+\)$/, ""); path = $0}
-                             $1 == "identifier:" && $2 == id {print path}' \
-    | sort -u | while IFS= read -r other; do
-        [[ "$other" == "$installed" ]] || "$lsregister" -u "$other" 2>/dev/null || true
-      done
-  "$lsregister" -f "$installed"
-  printf 'Installed %s\n' "$installed"
-}
+source scripts/macos-install.sh
+# A test build opens a test profile. Apps started by `open` get only the settings named here.
+if [[ ${IBIS_OWN_LIBRARY:-} == 1 ]]; then
+  launch=(--env IBIS_OWN_LIBRARY=1)
+  if [[ -n "${IBIS_CONFIG_DIR:-}" ]]; then launch+=(--env "IBIS_CONFIG_DIR=$IBIS_CONFIG_DIR"); fi
+else
+  launch=(--env "IBIS_CONFIG_DIR=${IBIS_CONFIG_DIR:-$root/.local/profile}")
+fi
 
 if [[ "$mode" == install ]]; then
   install_app
-  open "$installed"
+  open "${launch[@]}" -a "$installed"
   exit
 fi
 
 if [[ "$mode" == dev ]]; then
-  install_app
-  open -a "$installed" --args --file "$review" --show
-  exit
+  mode=run
+  set -- --file "$review" --show
 fi
 
 if [[ "$mode" == shots ]]; then
@@ -695,17 +666,12 @@ HTML
 fi
 
 if [[ "$mode" == run ]]; then
-  # A test build never takes the place of the person's own Ibis: it runs from here then.
-  if [[ ! -e "$installed" || ${IBIS_OWN_LIBRARY:-} == 1 ]] ||
-     IBIS_TEST_PACKAGE=1 python3 scripts/build_mode.py "$installed" 2>/dev/null; then
-    install_app
-    launch=(-a "$installed")
-  else
+  if keeps_own_app; then
     printf 'Your own Ibis stays in %s. Running %s\n' "$installed" "$app"
-    launch=(-n -a "$app")
-  fi
-  if [[ -n "${IBIS_CONFIG_DIR:-}" ]]; then
-    launch+=(--env "IBIS_CONFIG_DIR=$IBIS_CONFIG_DIR")
+    launch+=(-n -a "$app")
+  else
+    install_app
+    launch+=(-a "$installed")
   fi
   if [[ -n "${IBIS_PSEUDO_LANGUAGE:-}" ]]; then
     launch+=(--env "IBIS_PSEUDO_LANGUAGE=$IBIS_PSEUDO_LANGUAGE")

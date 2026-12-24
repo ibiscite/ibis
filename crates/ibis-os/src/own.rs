@@ -2,23 +2,18 @@
 //! place in Word and Writer, and the installed app. One question decides whether
 //! this build may touch any of it.
 
-/// Made by a release run (IBIS_BUNDLE_VERSION, its 14-digit stamp) or by a
-/// distributor (IBIS_PACKAGER, its name). `scripts/build_mode.py` reads this
-/// line from every finished program.
-const BUILD: &str = if is_stamp(option_env!("IBIS_BUNDLE_VERSION")) || is_name(option_env!("IBIS_PACKAGER")) {
-    "ibis-build:official"
-} else {
-    "ibis-build:test"
-};
+/// Made by the release workflow (IBIS_RELEASE_RUN=1) or by a distributor
+/// (IBIS_PACKAGER, its name). A version number says nothing: a package that is
+/// only tried out has one too. `scripts/build_mode.py` reads this line from
+/// every finished program.
+const BUILD: &str = build(option_env!("IBIS_RELEASE_RUN"), option_env!("IBIS_PACKAGER"));
 
-const fn is_stamp(value: Option<&str>) -> bool {
-    let Some(value) = value else { return false };
-    let digits = value.as_bytes();
-    let mut at = 0;
-    while at < digits.len() && digits[at].is_ascii_digit() {
-        at += 1;
+const fn build(release_run: Option<&str>, packager: Option<&str>) -> &'static str {
+    if matches!(release_run, Some(value) if matches!(value.as_bytes(), b"1")) || is_name(packager) {
+        "ibis-build:official"
+    } else {
+        "ibis-build:test"
     }
-    at == 14 && digits.len() == 14
 }
 
 const fn is_name(value: Option<&str>) -> bool {
@@ -51,20 +46,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_release_stamp_a_distributor_or_exactly_1_opens_the_persons_own_ibis() {
-        assert!(is_stamp(Some("20261211120000")));
-        for stamp in [
-            None,
-            Some(""),
-            Some("0"),
-            Some("nightly"),
-            Some("2026121112000"),
-            Some("202612111200000"),
+    fn only_a_release_run_a_distributor_or_exactly_1_opens_the_persons_own_ibis() {
+        let official = "ibis-build:official";
+        assert_eq!(build(Some("1"), None), official);
+        assert_eq!(build(None, Some("nixpkgs")), official);
+        for (release_run, packager) in [
+            (None, None),
+            (Some(""), Some(" ")),
+            (Some("0"), None),
+            (Some("20991231000001"), None),
         ] {
-            assert!(!is_stamp(stamp), "{stamp:?}");
+            assert_eq!(
+                build(release_run, packager),
+                "ibis-build:test",
+                "{release_run:?} {packager:?}"
+            );
         }
-        assert!(is_name(Some("nixpkgs")));
-        assert!(!is_name(None) && !is_name(Some("")) && !is_name(Some(" ")));
+        assert!(!may_touch(), "the tests themselves must be a test build");
         assert!(asked(Some("1".as_ref())));
         for value in ["", "0", "1/", "1/.", " 1", "true"] {
             assert!(!asked(Some(value.as_ref())), "{value:?}");

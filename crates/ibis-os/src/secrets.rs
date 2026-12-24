@@ -189,3 +189,12 @@ mod platform {
         Err(SecretError::Unavailable)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_test_build_never_names_the_persons_own_keys() {
+        let own = super::ibis("zotero.org");
+        assert_ne!(super::kept(own).service, own.service);
+    }
+}

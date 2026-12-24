@@ -25,7 +25,8 @@ def check(setup, package, root, screenshots=None):
             raise SystemExit("Real installation requires a disposable GitHub-hosted Windows runner")
         import installed_app as desktop
         screenshots.mkdir(parents=True, exist_ok=True)
-        env = dict(os.environ, IBIS_TEST_PROFILE="0")
+        # These are test builds. This account is thrown away, so they may use it as their own.
+        env = dict(os.environ, IBIS_TEST_PROFILE="0", IBIS_OWN_LIBRARY="1")
         for name in ("IBIS_CONFIG_DIR", "IBIS_TEST_ROOT", "IBIS_TEST_FEED"):
             env.pop(name, None)
     else:

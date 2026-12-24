@@ -706,6 +706,12 @@ fn run(program: &Path, arguments: &[&str]) -> bool {
 mod tests {
     use super::*;
 
+    // Asked without setting anything up: a broken guard must not reach this computer's Writer.
+    #[test]
+    fn a_test_build_leaves_writer_alone() {
+        assert!(may_change_writer().is_err());
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn a_libreoffice_without_python_support_is_told_apart() {

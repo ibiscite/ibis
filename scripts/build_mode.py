@@ -36,7 +36,7 @@ def problems(paths):
 
 def check(*paths):
     if found := list(problems(paths)):
-        help = ("" if expected() == "test" else "\nAn official build needs IBIS_BUNDLE_VERSION (a release run) or "
+        help = ("" if expected() == "test" else "\nAn official build needs IBIS_RELEASE_RUN=1 (the release workflow) or "
                 "IBIS_PACKAGER=NAME (a distributor) when it is compiled. For a package that is only tried out, set IBIS_TEST_PACKAGE=1.")
         raise SystemExit("The programs of this package don't agree on who may use them:\n" + "\n".join(found) + help)
 

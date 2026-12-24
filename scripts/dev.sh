@@ -38,6 +38,9 @@ case "$(uname -s)" in
   *) echo "Unknown system: $(uname -s)" >&2; exit 2 ;;
 esac
 
+# The tests never open the person's own library, whatever `run` was asked to do.
+if [[ $command == check || $command == verify ]]; then unset IBIS_OWN_LIBRARY; fi
+
 # A profile of this checkout's own, which `run` keeps between builds. A test
 # build refuses the person's own library unless IBIS_OWN_LIBRARY=1 asks for it.
 if [[ ! ${IBIS_CONFIG_DIR:-} && ${IBIS_OWN_LIBRARY:-} != 1 ]]; then

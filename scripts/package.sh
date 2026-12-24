@@ -11,13 +11,13 @@ export -n AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET
 # build, which refuses the person's own library.
 if [[ -n ${IBIS_BUNDLE_VERSION:-} && ! $IBIS_BUNDLE_VERSION =~ ^[0-9]{14}$ ]]; then
   echo "IBIS_BUNDLE_VERSION must be a release's 14-digit stamp, not '$IBIS_BUNDLE_VERSION'." >&2; exit 2
-elif [[ -z ${IBIS_BUNDLE_VERSION:-}${IBIS_PACKAGER:-} && ${IBIS_TEST_PACKAGE:-} != 1 ]]; then
+elif [[ ${IBIS_RELEASE_RUN:-} != 1 && -z ${IBIS_PACKAGER:-} && ${IBIS_TEST_PACKAGE:-} != 1 ]]; then
   cat >&2 <<'WHO'
 Say who this package is for:
   IBIS_TEST_PACKAGE=1   to try it out. It opens test profiles only, never your own library.
   IBIS_PACKAGER=NAME    for people who get Ibis from you, such as pacman or Nix. It opens
                         their library, and leaves updates to you.
-A release run sets IBIS_BUNDLE_VERSION instead.
+The release workflow sets IBIS_RELEASE_RUN=1 instead.
 WHO
   exit 2
 fi

@@ -259,7 +259,7 @@ class Packages(unittest.TestCase):
         env = {**os.environ, "IBIS_RELEASE_VERSION": VERSION, "IBIS_RELEASE_CHANNEL": "nightly",
                "IBIS_BUILD_COMMIT": "abc1234", "IBIS_MACOS_TARGET": target, "PYTHON": sys.executable,
                "PATH": str(self.dir) + os.pathsep + os.environ["PATH"]}
-        named = ("IBIS_BUNDLE_VERSION", "IBIS_PACKAGER", "IBIS_TEST_PACKAGE")
+        named = ("IBIS_BUNDLE_VERSION", "IBIS_RELEASE_RUN", "IBIS_PACKAGER", "IBIS_TEST_PACKAGE")
         env = {name: value for name, value in env.items() if name not in named}
         official, test = (b"invented CLI ibis-build:" + mode for mode in (b"official", b"test"))
 
@@ -270,12 +270,12 @@ class Packages(unittest.TestCase):
 
         # Nobody ships a build that refuses the person's own library, or tries out one that opens it.
         self.assertIn("Say who this package is for", package(official).stderr)
-        self.assertIn("Say who this package is for", package(official, IBIS_BUNDLE_VERSION="").stderr)
+        self.assertIn("Say who this package is for", package(official, IBIS_BUNDLE_VERSION="20991231000001").stderr)
         self.assertIn("14-digit stamp", package(official, IBIS_BUNDLE_VERSION="nightly").stderr)
-        for program, who in ((test, {"IBIS_BUNDLE_VERSION": "20261211120000"}), (test, {"IBIS_PACKAGER": "pacman"}),
+        for program, who in ((test, {"IBIS_RELEASE_RUN": "1"}), (test, {"IBIS_PACKAGER": "pacman"}),
                              (official, {"IBIS_TEST_PACKAGE": "1"}), (b"invented CLI", {"IBIS_PACKAGER": "pacman"})):
             self.assertIn("don't agree on who may use them", package(program, **who).stderr)
-        made = package(official, IBIS_BUNDLE_VERSION="20261211120000")
+        made = package(official, IBIS_BUNDLE_VERSION="20261211120000", IBIS_RELEASE_RUN="1")
         self.assertEqual(made.returncode, 0, made.stderr)
         dist = self.dir / "dist"
         packages = verify.expected_packages(target, [p.name for p in dist.iterdir()])
@@ -284,6 +284,31 @@ class Packages(unittest.TestCase):
             self.assertEqual(output.extractfile("libpdfium.dylib").read(), b"invented library")
             self.assertIn("other invented licence é", output.extractfile("notices/pdfium/combined.txt").read().decode())
             self.assertEqual(output.extractfile("notices/pdfium/licenses/other.txt").read(), b"other invented licence \xe9")
+
+    @unittest.skipIf(sys.platform == "win32", "only the Mac installs an app this way")
+    def test_a_mac_build_that_is_tried_out_leaves_the_persons_own_ibis(self):
+        program = self.dir / "Applications/Ibis.app/Contents/MacOS/IbisNative"
+        program.parent.mkdir(parents=True)
+        root = Path(__file__).resolve().parents[1]
+        env = {name: value for name, value in os.environ.items() if name != "IBIS_OWN_LIBRARY"}
+
+        def shell(command, **asked):
+            return subprocess.run(["bash", "-euc", f"source scripts/macos-install.sh; app=/nowhere; {command}"], cwd=root,
+                                  env={**env, "IBIS_INSTALLED_APP": str(self.dir / "Applications/Ibis.app"), **asked},
+                                  capture_output=True, text=True)
+
+        # A release, and an older Ibis that says nothing about itself, are the person's own.
+        for own in (b"ibis-build:official", b"older Ibis"):
+            program.write_bytes(own)
+            self.assertEqual(shell("keeps_own_app").returncode, 0)
+            refused = shell("install_app")
+            self.assertEqual(refused.returncode, 1)
+            self.assertIn("does not replace it", refused.stderr)
+            self.assertEqual([p.name for p in (self.dir / "Applications").iterdir()], ["Ibis.app"])
+            self.assertEqual(program.read_bytes(), own)
+            self.assertNotEqual(shell("keeps_own_app", IBIS_OWN_LIBRARY="1").returncode, 0)
+        program.write_bytes(b"ibis-build:test")
+        self.assertNotEqual(shell("keeps_own_app").returncode, 0)
 
     def test_executable_headers_name_their_processor(self):
         self.assertEqual(verify.architecture(elf()), "x86_64")
