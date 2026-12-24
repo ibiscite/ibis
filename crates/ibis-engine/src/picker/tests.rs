@@ -4964,3 +4964,105 @@ fn a_locator_starts_at_the_kind_that_suits_the_reference_until_one_is_chosen() {
         assert_eq!(chosen.citation[0].locator_kind, LocatorTerm::Chapter, "{query}");
     }
 }
+
+/// Rows on screen over Word or Writer, their citation not formatted yet.
+fn pending_over(
+    engine: &Engine,
+    app: &str,
+    format: &str,
+    refusal: Option<ibis_core::destination::CopyReason>,
+    query: &str,
+) -> (PickerSession, PickerState) {
+    let mut picker = PickerSession::default();
+    let mut opening = ready_library();
+    opening.target_app = Some(ibis_core::destination::AppId {
+        system: ibis_core::destination::System::Windows,
+        id: app.into(),
+    });
+    opening.presentation.paste_ready = true;
+    picker.open(engine, opening, scope(format), Vec::new(), Language::English, None);
+    picker.set_paste_refusal(refusal, app == "soffice.bin");
+    picker.defer_preview(true);
+    let state = act(&mut picker, engine, json!({"intent":"type","query":query}));
+    assert!(state.screen.preview.is_none() && state.screen.preview_pending);
+    (picker, state)
+}
+
+fn returns_on(engine: &Engine, picker: &mut PickerSession, state: &PickerState) -> PickerState {
+    act(
+        picker,
+        engine,
+        json!({"intent":"enter","shown":state.revision,"seen":state.highlight,"run_action":true}),
+    )
+}
+
+#[test]
+fn a_return_before_the_citation_is_formatted_keeps_what_the_button_will_say() {
+    use ibis_core::contract::picker::DeliveryAction;
+    use ibis_core::contract::picker::DeliveryIntent;
+    use ibis_core::destination::CopyReason;
+    let (_dir, engine) = two_books();
+    for (app, refusal) in [
+        ("soffice.bin", Some(CopyReason::PasteOff)),
+        ("soffice.bin", None),
+        ("winword.exe", None),
+    ] {
+        let (mut picker, pending) = pending_over(&engine, app, "apa", refusal, "lanterns");
+        let said = |state: &PickerState| {
+            (
+                state.screen.delivery_plan.action,
+                state.screen.delivery_plan.title.clone(),
+            )
+        };
+        assert_eq!(
+            said(&pending),
+            (DeliveryAction::Paste, "Insert Editable Citation".into()),
+            "{app}"
+        );
+        let entered = returns_on(&engine, &mut picker, &pending);
+        assert_eq!(said(&entered), said(&pending), "{app}");
+        let intent = entered.deliver.expect(app).intent;
+        assert!(
+            matches!(
+                intent,
+                DeliveryIntent::Return {
+                    shown: DeliveryAction::Paste,
+                    ..
+                }
+            ),
+            "{app}"
+        );
+        assert!(picker.promises_editable(), "{app}: plain text may follow");
+    }
+}
+
+#[test]
+fn a_citation_that_turns_out_plain_is_shown_before_it_goes_anywhere() {
+    use ibis_core::contract::picker::DeliveryAction;
+    use ibis_core::destination::CopyReason;
+    let (_dir, engine) = two_books();
+    for (app, refusal, then) in [
+        ("soffice.bin", Some(CopyReason::PasteOff), DeliveryAction::Copy),
+        ("soffice.bin", None, DeliveryAction::Paste),
+        ("winword.exe", None, DeliveryAction::Paste),
+    ] {
+        let (mut picker, pending) = pending_over(&engine, app, "apa", refusal, "lanterns");
+        // Switched off between the rows and the finished citation.
+        picker.set_choices(
+            &engine,
+            PickerChoices {
+                word_fields: false,
+                ..PickerChoices::default()
+            },
+        );
+        let redrawn = returns_on(&engine, &mut picker, &pending);
+        assert!(redrawn.deliver.is_none(), "{app}");
+        assert_eq!(redrawn.screen.delivery_plan.action, then, "{app}");
+        assert_ne!(redrawn.screen.delivery_plan.title, "Insert Editable Citation", "{app}");
+        assert_eq!(redrawn.screen.preview.as_ref().unwrap().text, "(Vale, 2024)", "{app}");
+        assert!(returns_on(&engine, &mut picker, &redrawn).deliver.is_some(), "{app}");
+    }
+    // A format without fields never promises them.
+    let (_, keys) = pending_over(&engine, "winword.exe", "pandoc", None, "lanterns");
+    assert_ne!(keys.screen.delivery_plan.title, "Insert Editable Citation");
+}

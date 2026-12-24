@@ -2318,14 +2318,14 @@ impl PickerSession {
             && !shares
             && !self.is_editor()
             && super::delivery::only_keys_refused(self.delivery_refusal());
-        (self.promises_editable, self.writer_takes_it) = (false, false);
-        if (writer
-            || super::delivery::word_paste(
-                &delivery_plan,
-                self.opening.target_app.as_ref(),
-                self.choices.word_fields,
-            ))
-            && preview
+        // Not formatted yet, it already says what it will say then. Return looks again.
+        let editable = if pending {
+            use ibis_core::contract::CitationForm::{Normal, YearOnly};
+            let fields = |entry: &PickerEntry| matches!(entry.details.form, None | Some(Normal | YearOnly));
+            let style = format.as_deref().and_then(outputs::find);
+            style.is_some_and(|style| matches!(style.output, OutputSpec::Csl { .. })) && entries.iter().all(fields)
+        } else {
+            preview
                 .as_ref()
                 .and_then(|preview| {
                     engine
@@ -2334,6 +2334,15 @@ impl PickerSession {
                         .ok()
                 })
                 .is_some_and(|citation| citation.word_citation().is_some())
+        };
+        (self.promises_editable, self.writer_takes_it) = (false, false);
+        if (writer
+            || super::delivery::word_paste(
+                &delivery_plan,
+                self.opening.target_app.as_ref(),
+                self.choices.word_fields,
+            ))
+            && editable
         {
             (self.promises_editable, self.writer_takes_it) = (true, writer);
             if writer {

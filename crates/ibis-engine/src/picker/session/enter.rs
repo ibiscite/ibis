@@ -175,7 +175,16 @@ impl PickerSession {
             return Ok(state);
         }
         let mut state = self.state(engine);
-        // What the button said holds, whatever the settings say since.
+        // What the button said holds. If the citation can't be editable after all, or a
+        // setting changed, the button says so first, and the next Return decides.
+        if press.editable == Some(true)
+            && !self.promises_editable
+            && press.variant == DeliveryVariant::Primary
+            && !press.copy
+        {
+            self.retire_presses(&state);
+            return Ok(state);
+        }
         self.promises_editable = press.editable.unwrap_or(self.promises_editable);
         // A clicked reference delivers itself; only Return follows what the screen offers next.
         if run_action && clicked.is_none() {
