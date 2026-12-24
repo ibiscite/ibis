@@ -1078,10 +1078,12 @@ impl Identity {
     }
 
     /// Both state an identifier of one kind, and not the same: two papers, even
-    /// under one title. A book can have an ISBN for each binding.
+    /// under one title or in one book. A book can have an ISBN for each binding.
     pub(crate) fn contradicts(&self, other: &Self) -> bool {
-        let stated = |ids: &Self, kind: &str| ids.ids.iter().any(|id| id.kind == kind);
-        self.ids.iter().any(|id| id.kind != "isbn" && stated(other, &id.kind)) && !self.shares_identifier(other)
+        self.ids.iter().filter(|id| id.kind != "isbn").any(|id| {
+            let mut stated = other.ids.iter().filter(|one| one.kind == id.kind).peekable();
+            stated.peek().is_some() && !stated.any(|one| self.ids.contains(one))
+        })
     }
 
     /// Where a work is filed among many. One that matches it is under one of the

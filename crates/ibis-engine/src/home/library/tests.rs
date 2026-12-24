@@ -1763,6 +1763,47 @@ fn intake_takes_the_paper_with_the_doi_out_of_the_trash() {
     assert!(page.total == 2 && page.rows.iter().any(|row| row.item == gone));
 }
 
+/// Two chapters of one book share its ISBN, and even their title.
+#[test]
+fn intake_keeps_two_chapters_of_one_book_apart() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = window(dir.path());
+    let chapter = |n: u8| {
+        format!(
+            "@incollection{{c{n},title={{Introduction}},year=2020,isbn={{9780306406157}},doi={{10.5555/part.{n}}}}}"
+        )
+    };
+    work.change_library(ticked(&pasted(&work, &chapter(1)))).unwrap();
+    let other = pasted(&work, &chapter(2));
+    assert!(other.rows[0].state == IntakeState::Available, "{}", json!(other.rows));
+    let both = pasted(&work, &format!("{}\n{}", chapter(2), chapter(3)));
+    assert_eq!(both.rows.len(), 2);
+}
+
+/// Its old key names another paper now, so it comes back under one of its own.
+#[test]
+fn intake_restores_no_key_that_another_reference_goes_by() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = window(dir.path());
+    let lake = "@book{k,title={Invented lake},year=2020}";
+    w.change_library(ticked(&pasted(&w, lake))).unwrap();
+    let items = read(&w, Default::default()).selection;
+    w.change_library(Trash { items }).unwrap();
+    let file = dir.path().join("reeds.bib");
+    std::fs::write(&file, "@book{k,title={Invented reeds},year=2021}").unwrap();
+    let source = LibrarySetting::Bibtex(file);
+    std::fs::write(&w.settings, json!({"library":source}).to_string()).unwrap();
+    let engine = window(dir.path()).engine;
+    engine
+        .open_chosen(&w.settings, Some(&source), None, LibraryView::App, &Default::default())
+        .unwrap();
+    w.change_library(ticked(&pasted(&w, lake))).unwrap();
+    let page = read(&w, Default::default());
+    let key = |title: &str| page.rows.iter().find(|row| row.title == title).unwrap().key.clone();
+    assert_eq!(key("Invented reeds"), "k");
+    assert_ne!(key("Invented lake"), "k");
+}
+
 /// A document may cite it, also after its file is no longer the library.
 #[test]
 fn intake_brings_back_a_trashed_work_whose_source_is_gone() {

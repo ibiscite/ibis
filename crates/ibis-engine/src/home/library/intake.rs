@@ -255,11 +255,17 @@ impl<'a> Works<'a> {
     }
     /// The same work in the Trash. Taking it back out lets documents that cite
     /// it find it again. A work that states a key of its own, free to use, is
-    /// new instead.
-    fn returning(&self, c: &Candidate, keys: &crate::write::ImportKeys) -> Option<&'a Record> {
+    /// new instead, and so is one whose old key is another reference's now.
+    fn returning(
+        &self,
+        c: &Candidate,
+        keys: &crate::write::ImportKeys,
+        active: &crate::write::ImportKeys,
+    ) -> Option<&'a Record> {
         let stated = c.record.citation_key().ok().flatten();
         self.find(&c.same, |record| {
             stated.is_none_or(|key| record.answers_to(key) || keys.taken(key))
+                && !record.lookup_keys().any(|key| active.taken(key))
         })
     }
 }
@@ -289,20 +295,31 @@ struct Saved<'a> {
     shown: Works<'a>,
     trashed: Works<'a>,
     keys: crate::write::ImportKeys,
+    /// Only those of the references shown.
+    active: crate::write::ImportKeys,
 }
 impl<'a> Saved<'a> {
     fn of(objects: &'a [LibraryObject], review: &merge::Review) -> Self {
+        let shown = Works::shown(objects, review);
+        let mut active = crate::write::ImportKeys::default();
+        for (_, record) in &shown.works {
+            active.reserve(record);
+        }
         Self {
-            shown: Works::shown(objects, review),
+            shown,
             trashed: Works::trashed(objects, review),
             keys: names(objects),
+            active,
         }
     }
     fn target(&self, c: &Candidate, held: &Held, review: &merge::Review) -> Result<Option<Target>> {
         // The same identifier in the Trash says more than the same title here.
-        let exact = |record: &&Record| Identity::of(record).shares_identifier(&c.same);
+        let exact = |record: &&Record| {
+            let other = Identity::of(record);
+            other.shares_identifier(&c.same) && !other.contradicts(&c.same)
+        };
         let shown = self.shown.matching(&c.same);
-        let gone = || self.trashed.returning(c, &self.keys);
+        let gone = || self.trashed.returning(c, &self.keys, &self.active);
         let (record, trashed) = match (shown, shown.filter(exact)) {
             (_, Some(record)) => (record, false),
             (Some(record), None) => gone().filter(exact).map_or((record, false), |gone| (gone, true)),
@@ -1265,7 +1282,7 @@ impl Proposal {
             }
             if pick.index < self.listed && self.candidates[pick.index].offered.contains(&pick.choice) {
                 works.push(pick.clone());
-            } else if pick.index == self.listed && !self.rest.is_empty() {
+            } else if pick.index == self.listed && !self.rest.is_empty() && pick.choice.is_none() {
                 works.extend(self.rest.iter().cloned());
             } else {
                 return Err(bad());
@@ -1349,8 +1366,9 @@ impl Proposal {
             }
             saved
         };
-        // The first to state a key keeps it, and one made up never takes it.
-        chosen.sort_by_key(|(c, ..)| c.order);
+        // The first new work to state a key keeps it, as the review said. One
+        // saved beside the work it matches comes after, and a key made up last.
+        chosen.sort_by_key(|(c, ..)| (c.target.is_some(), c.order));
         for (c, _, target) in &chosen {
             if target.is_none()
                 && let Ok(Some(key)) = c.record.citation_key()
