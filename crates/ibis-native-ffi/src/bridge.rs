@@ -163,12 +163,6 @@ fn command_key(preferred: u16, letter: u8) -> Option<u16> {
     std::iter::once(preferred).chain(0..=0x32).find(|&key| matches(key))
 }
 
-// SAFETY: The ibis_native_* symbols are reserved for this C interface.
-#[unsafe(no_mangle)]
-extern "C" fn ibis_native_command_key(preferred: u16, lower_ascii: u8) -> i32 {
-    command_key(preferred, lower_ascii).map_or(-1, i32::from)
-}
-
 // SAFETY: The exported symbol has a unique name. The caller holds the UTF-8
 // input buffers live through this call.
 #[unsafe(no_mangle)]

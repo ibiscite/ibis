@@ -170,7 +170,7 @@ final class PreviewReaderTests: XCTestCase {
     }
 
     @MainActor
-    func testPreviewHandoffKeepsThePlaceAndPendingCitation() throws {
+    func testPreviewHandoffKeepsThePlace() throws {
         let fixture = try Fixture()
         let request = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("Atlas.pdf")))
         let client = PreviewClient(engine: fixture.client())
@@ -204,21 +204,17 @@ final class PreviewReaderTests: XCTestCase {
     }
 
     @MainActor
-    func testPreviewRequestTransfersCitationOnceAndNeverToRecents() throws {
+    func testPreviewRequestKeepsOnlyTheFileInRecents() throws {
         let fixture = try Fixture()
         let request = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("Atlas.pdf")),
             printed: "v", libraryFile: "atlas.bib", peek: 2,
-            handoff: .init(hit: nil, place: .init(page: 7, y: 0), quote: nil, revision: "spring"), pendingCitation: 7)
+            handoff: .init(hit: nil, place: .init(page: 7, y: 0), quote: nil, revision: "spring"))
         let recent = request.recent
         XCTAssertEqual(recent.target, request.target)
         XCTAssertEqual(recent.libraryFile, request.libraryFile)
-        XCTAssertNil(recent.pendingCitation)
         XCTAssertNil(recent.handoff)
         XCTAssertNil(recent.printed)
         XCTAssertNil(recent.peek)
-        let reader = PreviewReader(client: PreviewClient(engine: fixture.client()), request: request)
-        XCTAssertEqual(reader.takeOpenRequest().pendingCitation, 7)
-        XCTAssertNil(reader.takeOpenRequest().pendingCitation)
     }
 
     func testPreviewZoomOutNeverEnlargesAWidePage() {

@@ -47,7 +47,7 @@ final class PickerStore: ObservableObject {
     private enum Failure {
         case operation(Error)
         case libraryChoice(LibrarySources)
-        case copy(String)
+        case words(String)
         case action
         case screenRecording(offersCopiedScreenshot: Bool)
         /// Settings opened for Screen Recording; macOS may need Ibis restarted.
@@ -57,7 +57,7 @@ final class PickerStore: ObservableObject {
             switch self {
             case .operation(let error): pickerError(error)
             case .libraryChoice(let libraries): libraries.replacementProblem
-            case let .copy(text): text
+            case let .words(text): text
             case .action: PickerWords.text(.requestFailed)
             case .screenRecording: PickerWords.text(.screenRecordingRequired)
             case .screenRecordingRestart: PickerWords.text(.screenRecordingRestart)
@@ -388,6 +388,7 @@ final class PickerStore: ObservableObject {
 
     /// Native failures that cannot be included in an engine reply.
     var clientProblem: String? { failure?.text }
+    func refuse(_ text: String) { failure = .words(text) }
     func reportFailedAction() { failure = .action }
 
     @discardableResult
@@ -1736,7 +1737,7 @@ final class PickerStore: ObservableObject {
                 }
                 loginOffer?.recordCitationDelivery(result)
                 if case .writeFailed = result.effect {
-                    failure = .copy(result.text)
+                    failure = .words(result.text)
                     if result.fix == .allowAutomation, !Self.showedAutomation {
                         Self.showedAutomation = true
                         Self.openPrivacy("Privacy_Automation")
@@ -1993,17 +1994,7 @@ final class PickerStore: ObservableObject {
         return provider
     }
 
-
-    /// A library file opens as in the chooser. The engine reads a dropped PDF.
-    func dropFile(_ file: URL) -> Bool {
-        let ext = file.pathExtension.lowercased()
-        if catalog?.libraryExtensions.contains(where: { $0.lowercased() == ext }) == true
-            || file.hasDirectoryPath, let panel {
-            panel.useLibrary(file)
-            return true
-        }
-        return ext == "pdf" && beginLookup(.lookupPdf(path: file.standardizedFileURL.path))
-    }
+    func drop(_ files: [URL]) { panel?.dropped(files) }
 
     var canBeginLookup: Bool { !practicing && !isDelivering && !choosingLibrary && !isCapturingScreen }
 

@@ -98,7 +98,7 @@ fn over_limit_requests_share_the_count_diagnostic_across_input_and_output_types(
                 "reduce-selection",
             ),
             (
-                engine.cite_keys(&keys, &cancel).unwrap_err(),
+                engine.cite_keys_checked(&keys, &cancel).unwrap_err(),
                 ErrorCode::BadInput,
                 CitationError::TooManyKeys,
                 "edit-input",

@@ -689,6 +689,7 @@ internal static class EngineReader
             new Tagged<AiAdditionDecision>(EngineContractJson.Default.AiAdditionDecision),
             new Tagged<DeliveryEffect>(EngineContractJson.Default.DeliveryEffect),
             new Tagged<DeliveryIntent>(EngineContractJson.Default.DeliveryIntent),
+            new Tagged<DroppedFiles>(EngineContractJson.Default.DroppedFiles),
             new Tagged<Event>(EngineContractJson.Default.Event),
             new Tagged<HomeChange>(EngineContractJson.Default.HomeChange),
             new Tagged<HomeChangeResult>(EngineContractJson.Default.HomeChangeResult),
@@ -1680,6 +1681,52 @@ public sealed partial record DisplayRun(
 
 public sealed partial record DisplayTree(
     [property: JsonPropertyName("nodes"), JsonRequired] DisplayNode[] Nodes);
+
+[JsonConverter(typeof(DropPlaceConverter))]
+public enum DropPlace { Picker, Library, Window }
+
+internal sealed class DropPlaceConverter : JsonConverter<DropPlace>
+{
+    internal static DropPlace? Parse(string? wire) => wire switch
+    {
+        "picker" => DropPlace.Picker,
+        "library" => DropPlace.Library,
+        "window" => DropPlace.Window,
+        _ => null,
+    };
+
+    internal static string Wire(DropPlace value) => value switch
+    {
+        DropPlace.Picker => "picker",
+        DropPlace.Library => "library",
+        DropPlace.Window => "window",
+        _ => throw new JsonException($"Unknown DropPlace {value}"),
+    };
+
+    public override DropPlace Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown DropPlace");
+
+    public override void Write(Utf8JsonWriter writer, DropPlace value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "use", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(DroppedFilesOpenLibrary), "open-library")]
+[JsonDerivedType(typeof(DroppedFilesLookUpPdf), "look-up-pdf")]
+[JsonDerivedType(typeof(DroppedFilesOpenDocument), "open-document")]
+[JsonDerivedType(typeof(DroppedFilesImport), "import")]
+[JsonDerivedType(typeof(DroppedFilesRefused), "refused")]
+public abstract partial record DroppedFiles;
+public sealed partial record DroppedFilesOpenLibrary(
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : DroppedFiles;
+public sealed partial record DroppedFilesLookUpPdf(
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : DroppedFiles;
+public sealed partial record DroppedFilesOpenDocument(
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : DroppedFiles;
+public sealed partial record DroppedFilesImport(
+    [property: JsonPropertyName("paths"), JsonRequired] string[] Paths) : DroppedFiles;
+public sealed partial record DroppedFilesRefused(
+    [property: JsonPropertyName("text"), JsonRequired] string Text) : DroppedFiles;
 
 public sealed partial record EntryChange(
     [property: JsonPropertyName("change"), JsonRequired] EntryChangeKind Change,
@@ -4551,7 +4598,7 @@ public sealed partial record PickerPreviewResult(
     [property: JsonPropertyName("rtf")] string? Rtf = null);
 
 [JsonConverter(typeof(PickerProblemKindConverter))]
-public enum PickerProblemKind { NoLibrary, LibraryMissing, LibraryUnreadable, LibraryRefreshFailed, LibraryWarnings, UnmatchedReference, ProjectBibliographyRequired, FormatUnavailable, InvalidLocator, InvalidCitation, NoSelection, OrderUnavailable, NothingToUndo, NothingToRedo, NoDraft, NoMissingFile, TextSizeLimit, NoSearch, NoScreenText, NoNotice, PasteNotAllowed, SettingsUnreadable }
+public enum PickerProblemKind { NoLibrary, LibraryMissing, LibraryUnreadable, LibraryRefreshFailed, LibraryWarnings, UnmatchedReference, FormatUnavailable, InvalidLocator, InvalidCitation, NoSelection, OrderUnavailable, NothingToUndo, NothingToRedo, NoDraft, NoMissingFile, TextSizeLimit, NoSearch, NoScreenText, NoNotice, PasteNotAllowed, SettingsUnreadable }
 
 internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKind>
 {
@@ -4563,7 +4610,6 @@ internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKi
         "library-refresh-failed" => PickerProblemKind.LibraryRefreshFailed,
         "library-warnings" => PickerProblemKind.LibraryWarnings,
         "unmatched-reference" => PickerProblemKind.UnmatchedReference,
-        "project-bibliography-required" => PickerProblemKind.ProjectBibliographyRequired,
         "format-unavailable" => PickerProblemKind.FormatUnavailable,
         "invalid-locator" => PickerProblemKind.InvalidLocator,
         "invalid-citation" => PickerProblemKind.InvalidCitation,
@@ -4590,7 +4636,6 @@ internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKi
         PickerProblemKind.LibraryRefreshFailed => "library-refresh-failed",
         PickerProblemKind.LibraryWarnings => "library-warnings",
         PickerProblemKind.UnmatchedReference => "unmatched-reference",
-        PickerProblemKind.ProjectBibliographyRequired => "project-bibliography-required",
         PickerProblemKind.FormatUnavailable => "format-unavailable",
         PickerProblemKind.InvalidLocator => "invalid-locator",
         PickerProblemKind.InvalidCitation => "invalid-citation",
@@ -5157,13 +5202,13 @@ public sealed partial record PreviewWireActRequest(
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
     [property: JsonPropertyName("note")] string? Note = null,
     [property: JsonPropertyName("page")] ulong? Page = null,
+    [property: JsonPropertyName("pages")] PreviewWirePageField? Pages = null,
     [property: JsonPropertyName("print_pages")] ulong[]? PrintPages = null,
-    [property: JsonPropertyName("printed")] string? Printed = null,
     [property: JsonPropertyName("review")] PreviewWireReview? Review = null,
     [property: JsonPropertyName("selection")] ulong? Selection = null);
 
 [JsonConverter(typeof(PreviewWireActionConverter))]
-public enum PreviewWireAction { RestoreLink, LinkReference, Cite, Copy, CopyWithCitation, CiteSelection, Share, Print, ReadPage, Highlight, Passages, ExportPassages, Open, Zotero, CiteThrough, AnswerPage, Resume }
+public enum PreviewWireAction { RestoreLink, LinkReference, Copy, CopyWithCitation, Share, Print, ReadPage, Highlight, Passages, ExportPassages, Open, Zotero, Cite, CiteThrough, Resume }
 
 internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireAction>
 {
@@ -5171,10 +5216,8 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
     {
         "restore-link" => PreviewWireAction.RestoreLink,
         "link-reference" => PreviewWireAction.LinkReference,
-        "cite" => PreviewWireAction.Cite,
         "copy" => PreviewWireAction.Copy,
         "copy-with-citation" => PreviewWireAction.CopyWithCitation,
-        "cite-selection" => PreviewWireAction.CiteSelection,
         "share" => PreviewWireAction.Share,
         "print" => PreviewWireAction.Print,
         "read-page" => PreviewWireAction.ReadPage,
@@ -5183,8 +5226,8 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
         "export-passages" => PreviewWireAction.ExportPassages,
         "open" => PreviewWireAction.Open,
         "zotero" => PreviewWireAction.Zotero,
+        "cite" => PreviewWireAction.Cite,
         "cite-through" => PreviewWireAction.CiteThrough,
-        "answer-page" => PreviewWireAction.AnswerPage,
         "resume" => PreviewWireAction.Resume,
         _ => null,
     };
@@ -5193,10 +5236,8 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
     {
         PreviewWireAction.RestoreLink => "restore-link",
         PreviewWireAction.LinkReference => "link-reference",
-        PreviewWireAction.Cite => "cite",
         PreviewWireAction.Copy => "copy",
         PreviewWireAction.CopyWithCitation => "copy-with-citation",
-        PreviewWireAction.CiteSelection => "cite-selection",
         PreviewWireAction.Share => "share",
         PreviewWireAction.Print => "print",
         PreviewWireAction.ReadPage => "read-page",
@@ -5205,8 +5246,8 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
         PreviewWireAction.ExportPassages => "export-passages",
         PreviewWireAction.Open => "open",
         PreviewWireAction.Zotero => "zotero",
+        PreviewWireAction.Cite => "cite",
         PreviewWireAction.CiteThrough => "cite-through",
-        PreviewWireAction.AnswerPage => "answer-page",
         PreviewWireAction.Resume => "resume",
         _ => throw new JsonException($"Unknown PreviewWireAction {value}"),
     };
@@ -5294,7 +5335,7 @@ public sealed partial record PreviewWireDocument(
 [JsonDerivedType(typeof(PreviewWireEffectPassages), "passages")]
 [JsonDerivedType(typeof(PreviewWireEffectFile), "file")]
 [JsonDerivedType(typeof(PreviewWireEffectUri), "uri")]
-[JsonDerivedType(typeof(PreviewWireEffectAsk), "ask")]
+[JsonDerivedType(typeof(PreviewWireEffectPage), "page")]
 [JsonDerivedType(typeof(PreviewWireEffectNone), "none")]
 public abstract partial record PreviewWireEffect;
 public sealed partial record PreviewWireEffectCopy(
@@ -5317,10 +5358,8 @@ public sealed partial record PreviewWireEffectFile(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : PreviewWireEffect;
 public sealed partial record PreviewWireEffectUri(
     [property: JsonPropertyName("uri"), JsonRequired] string Uri) : PreviewWireEffect;
-public sealed partial record PreviewWireEffectAsk(
-    [property: JsonPropertyName("page"), JsonRequired] ulong Page,
-    [property: JsonPropertyName("question"), JsonRequired] string Question,
-    [property: JsonPropertyName("problem")] string? Problem = null) : PreviewWireEffect;
+public sealed partial record PreviewWireEffectPage(
+    [property: JsonPropertyName("problem"), JsonRequired] string Problem) : PreviewWireEffect;
 public sealed partial record PreviewWireEffectNone : PreviewWireEffect;
 
 public sealed partial record PreviewWireFindRequest(
@@ -5421,6 +5460,10 @@ public sealed partial record PreviewWirePageChoices(
     [property: JsonPropertyName("choices"), JsonRequired] PreviewWirePageChoice[] Choices,
     [property: JsonPropertyName("message"), JsonRequired] string Message);
 
+public sealed partial record PreviewWirePageField(
+    [property: JsonPropertyName("text"), JsonRequired] string Text,
+    [property: JsonPropertyName("filled")] string? Filled = null);
+
 public sealed partial record PreviewWirePageReply(
     [property: JsonPropertyName("description"), JsonRequired] string Description,
     [property: JsonPropertyName("height"), JsonRequired] long Height,
@@ -5428,7 +5471,8 @@ public sealed partial record PreviewWirePageReply(
     [property: JsonPropertyName("page"), JsonRequired] ulong Page,
     [property: JsonPropertyName("rotation"), JsonRequired] ulong Rotation,
     [property: JsonPropertyName("width"), JsonRequired] long Width,
-    [property: JsonPropertyName("label")] string? Label = null);
+    [property: JsonPropertyName("label")] string? Label = null,
+    [property: JsonPropertyName("through")] string? Through = null);
 
 public sealed partial record PreviewWirePageRequest(
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
@@ -5544,7 +5588,8 @@ public sealed partial record PreviewWireReplySelection(
     [property: JsonPropertyName("value"), JsonRequired] PreviewWireSelection Value) : PreviewWireReply;
 public sealed partial record PreviewWireReplyEffect(
     [property: JsonPropertyName("relabeled"), JsonRequired] PreviewWirePageReply[] Relabeled,
-    [property: JsonPropertyName("value"), JsonRequired] PreviewWireEffect Value) : PreviewWireReply;
+    [property: JsonPropertyName("value"), JsonRequired] PreviewWireEffect Value,
+    [property: JsonPropertyName("selected")] string? Selected = null) : PreviewWireReply;
 public sealed partial record PreviewWireReplyKeys(
     [property: JsonPropertyName("commands"), JsonRequired] PreviewWireCommand[] Commands,
     [property: JsonPropertyName("shortcuts"), JsonRequired] PreviewWireShortcut[] Shortcuts) : PreviewWireReply;
@@ -5564,11 +5609,9 @@ public sealed partial record PreviewWireSelectRequest(
 
 public sealed partial record PreviewWireSelection(
     [property: JsonPropertyName("id"), JsonRequired] ulong Id,
+    [property: JsonPropertyName("pages"), JsonRequired] string Pages,
     [property: JsonPropertyName("rects_by_page"), JsonRequired] PreviewWireSelectionPage[] RectsByPage,
-    [property: JsonPropertyName("text"), JsonRequired] string Text,
-    [property: JsonPropertyName("from")] string? From = null,
-    [property: JsonPropertyName("to")] string? To = null,
-    [property: JsonPropertyName("unknown_page")] ulong? UnknownPage = null);
+    [property: JsonPropertyName("text"), JsonRequired] string Text);
 
 [JsonConverter(typeof(PreviewWireSelectionModeConverter))]
 public enum PreviewWireSelectionMode { Text, Line, Region, Word }
@@ -7297,6 +7340,7 @@ internal sealed class SyncProblemConverter : JsonConverter<SyncProblem>
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "action", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(SystemActionPickerLink), "picker-link")]
+[JsonDerivedType(typeof(SystemActionDropFiles), "drop-files")]
 [JsonDerivedType(typeof(SystemActionSearch), "search")]
 [JsonDerivedType(typeof(SystemActionReferences), "references")]
 [JsonDerivedType(typeof(SystemActionCite), "cite")]
@@ -7318,6 +7362,9 @@ internal sealed class SyncProblemConverter : JsonConverter<SyncProblem>
 public abstract partial record SystemAction;
 public sealed partial record SystemActionPickerLink(
     [property: JsonPropertyName("url"), JsonRequired] string Url) : SystemAction;
+public sealed partial record SystemActionDropFiles(
+    [property: JsonPropertyName("paths"), JsonRequired] string[] Paths,
+    [property: JsonPropertyName("place"), JsonRequired] DropPlace Place) : SystemAction;
 public sealed partial record SystemActionSearch(
     [property: JsonPropertyName("query"), JsonRequired] string Query) : SystemAction;
 public sealed partial record SystemActionReferences(
@@ -7371,6 +7418,7 @@ public sealed partial record SystemActionRequest(
 [JsonDerivedType(typeof(SystemActionResultMcpClients), "mcp-clients")]
 [JsonDerivedType(typeof(SystemActionResultAiStatus), "ai-status")]
 [JsonDerivedType(typeof(SystemActionResultAiAdditions), "ai-additions")]
+[JsonDerivedType(typeof(SystemActionResultDroppedFiles), "dropped-files")]
 [JsonDerivedType(typeof(SystemActionResultCitationReview), "citation-review")]
 [JsonDerivedType(typeof(SystemActionResultSpotlightLibraries), "spotlight-libraries")]
 [JsonDerivedType(typeof(SystemActionResultSpotlightPage), "spotlight-page")]
@@ -7392,6 +7440,8 @@ public sealed partial record SystemActionResultAiStatus(
     [property: JsonPropertyName("pdf_index")] string? PdfIndex = null) : SystemActionResult;
 public sealed partial record SystemActionResultAiAdditions(
     [property: JsonPropertyName("state"), JsonRequired] AiAdditionState State) : SystemActionResult;
+public sealed partial record SystemActionResultDroppedFiles(
+    [property: JsonPropertyName("dropped"), JsonRequired] DroppedFiles Dropped) : SystemActionResult;
 public sealed partial record SystemActionResultCitationReview(
     [property: JsonPropertyName("review"), JsonRequired] CitationReview Review) : SystemActionResult;
 public sealed partial record SystemActionResultSpotlightLibraries(

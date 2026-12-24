@@ -178,12 +178,13 @@ fn shell_sources() -> Vec<std::path::PathBuf> {
         "native/linux/src",
         "plugins/word",
         "plugins/obsidian",
-        "plugins/libreoffice",
+        "plugins/libreoffice/extension",
     ] {
         walk(&root.join(dir), &mut files);
     }
-    for file in ["sidebar.html", "sidebar.mjs", "gdocs.mjs", "Code.js"] {
-        files.push(root.join("plugins/google-docs").join(file));
+    // The other files beside the add-on only drive its tests.
+    for file in ["writer.mjs", "writer.py"] {
+        files.push(root.join("plugins/libreoffice").join(file));
     }
     files.retain(|path| {
         let name = path.file_name().unwrap().to_string_lossy();
@@ -365,7 +366,8 @@ fn shell_literals() -> BTreeSet<String> {
             if code.starts_with("#[cfg(test)]") || code.starts_with("mod tests") {
                 break;
             }
-            if code.starts_with("//") || code.starts_with('*') || (relative.ends_with(".py") && code.starts_with('#')) {
+            let python_comment = relative.ends_with(".py") && (code.starts_with('#') || code.starts_with("\"\"\""));
+            if code.starts_with("//") || code.starts_with('*') || python_comment {
                 continue;
             }
             for capture in copy.literal.captures_iter(line) {
@@ -637,10 +639,10 @@ fn missing_windows_runners(source: &str) -> Vec<PickerActionId> {
     }
     // A bound command travels through one typed runner. Only native commands need a case.
     missing_runners(System::Windows, |command| {
-        if keys::engine_command(command) {
+        if ibis_engine::test_support::engine_runs(command) {
             return execute.contains("SubmitAct(intent,");
         }
-        if keys::delivery_command(command) {
+        if ibis_engine::test_support::engine_delivers(command) {
             return execute.contains("?.Deliver is { } variant") && execute.contains("Press(variant);");
         }
         let variant = format!("{command:?}");
@@ -683,10 +685,10 @@ fn gnome_runs_every_available_picker_command() {
         runners.insert("Actions".into());
     }
     let missing = missing_runners(System::Linux, |command| {
-        if keys::engine_command(command) {
+        if ibis_engine::test_support::engine_runs(command) {
             return commands.contains("Input::Command(command)") && GNOME_PICKER.contains("action.intent.as_deref()");
         }
-        if keys::delivery_command(command) {
+        if ibis_engine::test_support::engine_delivers(command) {
             return commands.contains("action.deliver") && commands.contains("self.submit(None, variant)");
         }
         runners.contains(&format!("{command:?}"))
@@ -705,10 +707,10 @@ fn mac_runs_every_available_picker_command() {
         .map(|variant| variant.trim().trim_start_matches('.').to_owned())
         .collect();
     let missing = missing_runners(System::Macos, |command| {
-        if keys::engine_command(command) {
+        if ibis_engine::test_support::engine_runs(command) {
             return run.contains("action(command)?.intent") && run.contains("send(intent)");
         }
-        if keys::delivery_command(command) {
+        if ibis_engine::test_support::engine_delivers(command) {
             return run.contains("action(command)?.deliver { deliver(variant)");
         }
         if command == PickerActionId::RespondToNotice {

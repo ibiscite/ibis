@@ -60,6 +60,7 @@ struct Adapters {
     publication: u64,
 }
 impl Owners {
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn on_port(port: u16, profile: &[u8]) -> Self {
         let source = ZoteroSource::default().on_profile(profile);
         Self {

@@ -21,7 +21,7 @@ fn engine(name: &str, text: &str) -> (tempfile::TempDir, Engine) {
 
 fn cite(engine: &Engine, style: &str, form: CitationForm) -> CitationResult {
     engine
-        .cite_keys(
+        .cite_keys_checked(
             &KeyCitationRequest {
                 keys: vec!["k1".into()],
                 output: OutputSpec::Csl { style: style.into() },
@@ -33,6 +33,7 @@ fn cite(engine: &Engine, style: &str, form: CitationForm) -> CitationResult {
             &Cancellation::default(),
         )
         .unwrap()
+        .value
 }
 
 #[test]

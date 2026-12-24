@@ -10,6 +10,7 @@ mod shell_replies;
 use ibis::daemon::{Connection, Endpoint};
 use ibis_engine::actions::{ActionId, Route};
 use ibis_engine::protocol::{read_response_frame, write_frame};
+use ibis_engine::test_support::choose_delivery;
 use ibis_engine::{Cancellation, Engine, Method};
 use readiness::{READINESS_TIMEOUT, wait_for};
 use serde_json::{Value, json};
@@ -3478,17 +3479,17 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
         )
         .unwrap();
         let app = AppId { system, id: id.into() };
-        Grants::beside(&settings)
-            .set_choice(
-                &app,
-                if system == System::Linux {
-                    AppPaste::CopyOnly
-                } else {
-                    AppPaste::Paste
-                },
-                Some(identity.clone()),
-            )
-            .unwrap();
+        choose_delivery(
+            &Grants::beside(&settings),
+            &app,
+            if system == System::Linux {
+                AppPaste::CopyOnly
+            } else {
+                AppPaste::Paste
+            },
+            Some(&identity),
+        )
+        .unwrap();
         let paste_lock = profile.join("apps.json.delivery.lock");
         std::fs::remove_file(&paste_lock).unwrap();
         let _daemon = relay.then(|| Process(home.command().arg("daemon").spawn().unwrap()));
@@ -5031,20 +5032,14 @@ fn picker_capture_policy_reads_current_settings_and_the_bound_app_grant() {
     };
 
     assert_eq!(policy(&editor, None), json!({"enabled":true,"preference":null}));
-    grants.set_choice(&editor, AppPaste::CopyOnly, None).unwrap();
+    choose_delivery(&grants, &editor, AppPaste::CopyOnly, None).unwrap();
     assert_eq!(policy(&editor, None), json!({"enabled":true,"preference":"copy-only"}));
     // Linux paste permission is desktop-wide: no single program is approved.
     if ibis_engine::SYSTEM == System::Linux {
-        assert!(
-            grants
-                .set_choice(&unlisted, AppPaste::Paste, Some(identity.clone()))
-                .is_err()
-        );
+        assert!(choose_delivery(&grants, &unlisted, AppPaste::Paste, Some(&identity)).is_err());
         save(false);
     } else {
-        grants
-            .set_choice(&unlisted, AppPaste::Paste, Some(identity.clone()))
-            .unwrap();
+        choose_delivery(&grants, &unlisted, AppPaste::Paste, Some(&identity)).unwrap();
         assert_eq!(
             policy(&unlisted, Some(&identity)),
             json!({"enabled":true,"preference":"paste"})
@@ -5113,7 +5108,7 @@ fn picker_capture_and_delivery_use_the_native_destination() {
         } else {
             choice
         };
-        grants.set_choice(&app, choice, Some(identity.clone())).unwrap();
+        choose_delivery(&grants, &app, choice, Some(&identity)).unwrap();
         let policy = engine.call("picker/capture-policy", json!({"app":id,"identity":identity}));
         // Linux leaves paste off until the person turns it on.
         assert_eq!(policy, json!({"enabled":system != System::Linux,"preference":choice}));
@@ -5671,7 +5666,7 @@ fn first_run_paste_holds_app_policy_until_the_native_acknowledgement() {
     let (started, running) = std::sync::mpsc::channel();
     let writer = std::thread::spawn(move || {
         started.send(()).unwrap();
-        grants.set_choice(&app, AppPaste::CopyOnly, None).unwrap();
+        choose_delivery(&grants, &app, AppPaste::CopyOnly, None).unwrap();
     });
     running
         .recv_timeout(READINESS_TIMEOUT)

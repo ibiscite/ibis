@@ -88,8 +88,7 @@ struct PickerView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .dropDestination(for: URL.self, isEnabled: !store.choosingLibrary && !store.isDelivering && !store.formatMenuOpen) { urls, _ in
-            guard urls.count == 1, let url = urls.first, url.isFileURL else { return }
-            _ = store.dropFile(url.standardizedFileURL)
+            store.drop(urls)
         }
         .onPreferenceChange(AnchorFrames.self) { store.measure($0) }
         .environment(\.pickerScale, scale)
