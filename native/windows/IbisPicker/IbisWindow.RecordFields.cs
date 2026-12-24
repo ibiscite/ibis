@@ -59,6 +59,7 @@ public sealed partial class IbisWindow
         Func<RecordDraft> Draw(RecordForm current)
         {
             var words = current.Words;
+            bool opening = panel.Children.Count == 0;
             panel.Children.Clear();
             panel.Children.Add(error);
             ShowError(current.Problem);
@@ -110,6 +111,8 @@ public sealed partial class IbisWindow
                 panel.Children.Add(ReviewText(kept));
             if (first is { } invalid)
                 invalid.DispatcherQueue.TryEnqueue(() => invalid.Focus(FocusState.Programmatic));
+            else if (opening && values.Values.FirstOrDefault() is { } title)
+                dialog.Opened += (_, _) => title.Focus(FocusState.Programmatic);
 
             RecordDraft Draft() => new(type.SelectedIndex < 0 ? current.ItemType : current.Types[type.SelectedIndex].Id,
                 people.Items.Cast<ListViewItem>().Select(row => ((Func<RecordPerson>)row.Tag)()).ToArray(),

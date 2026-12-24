@@ -83,7 +83,7 @@ final class HomeSharingTests: XCTestCase {
         try await eventually { picker.settled && !picker.rows.isEmpty }
         let row = try XCTUnwrap(picker.rows.first)
         let home = HomeStore(engine: fixture.client(), libraryFile: fixture.library, openPicker: {},
-                             useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in })
+                             useLibrary: { _ in }, dropPDF: { _ in })
         await home.load()
         home.share([HomeReference(item: row.id, title: row.title)])
         return home
