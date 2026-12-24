@@ -599,7 +599,7 @@ fn run_steps(
     if written
         .as_ref()
         .is_err_and(|error| *error != Problem::ChangeUnconfirmed)
-        && document.remove(&id, &code).is_err()
+        && document.remove(&id, code).is_err()
     {
         return Err(Problem::ChangeUnconfirmed);
     }

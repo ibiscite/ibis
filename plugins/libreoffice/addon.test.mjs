@@ -310,7 +310,10 @@ def start(*_):
     doc.getCurrentController().getViewCursor().gotoRange(doc.getText().getStart(), False)
 
 def edit_citation(*_):
+    from ibis_session import once
+
     doc = document()
+    once(doc, "kept-edited")  # Nobody is here to close the message that names the edit.
     mark = doc.getReferenceMarks().getByIndex(0)
     cursor = doc.getText().createTextCursorByRange(mark.getAnchor().getStart())
     cursor.goRight(1, False)
