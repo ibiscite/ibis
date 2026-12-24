@@ -41,11 +41,22 @@ pub(crate) struct Snapshot {
     pub notes: usize,
 }
 
+/// Whether a field is a citation or a bibliography, not another that only
+/// names Zotero, such as a link to a bookmark it made.
+fn is_citation(code: &str) -> bool {
+    let code = code.trim_start();
+    let code = code.strip_prefix("ADDIN ").unwrap_or(code);
+    ["ZOTERO_ITEM CSL_CITATION ", "ZOTERO_BIBL "]
+        .iter()
+        .any(|kind| code.starts_with(kind))
+}
+
 impl Snapshot {
     /// Orders fields as the document does and joins the preference pieces.
     pub(crate) fn new(name: String, mut pieces: Vec<(String, String)>, mut fields: Vec<DocField>) -> Self {
         // Fields in one note share its position and arrive in Word's order.
         fields.sort_by_key(|field| field.at);
+        fields.retain(|field| is_citation(&field.code));
         pieces.retain(|(name, _)| name.starts_with(PREF));
         pieces.sort_by_key(|(name, _)| name[PREF.len()..].parse::<u32>().unwrap_or(u32::MAX));
         let prefs: String = pieces.into_iter().map(|(_, value)| value).collect();

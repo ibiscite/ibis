@@ -156,6 +156,12 @@ test("a paired sidebar searches an isolated library and delivers a real field th
   assert.equal(query.value, "Lanterns");
   await query.onkeydown(toggle);
   assert.equal(elements.basket.childElementCount, 0, status.textContent);
+  let swallowed = 0;
+  for (const held of [{ ctrlKey: true }, { metaKey: true }]) {
+    await query.onkeydown({ ...toggle, shiftKey: false, ...held, preventDefault() { swallowed += 1; } });
+  }
+  assert.equal(swallowed, 2, "Google Docs never sees the key");
+  assert.equal(elements.basket.childElementCount, 0, status.textContent);
   assert.equal(doc.line.value, "");
   events.length = 0;
   await insert.onclick();

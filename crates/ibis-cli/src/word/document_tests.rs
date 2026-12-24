@@ -613,3 +613,19 @@ fn preferences_split_and_join_in_zotero_pieces() {
     shuffled.push(("Other".to_owned(), "x".to_owned()));
     assert_eq!(Snapshot::new(String::new(), shuffled, Vec::new()).prefs, Some(prefs));
 }
+
+/// A link to a bookmark that Zotero made is a field of Word's own, and its code
+/// names Zotero too.
+#[test]
+fn a_link_that_only_names_zotero_does_not_stop_a_refresh() {
+    let engine = engine();
+    let mut paper = cited(&engine);
+    let citations = paper.fields.len();
+    let link = (" REF ZOTERO_BREF_invented \\h ".to_owned(), "the list".to_owned());
+    paper.fields.insert(0, link.clone());
+    paper.noted.insert(0, false);
+    let done = run(&mut paper, Command::Refresh, None, false, &mut ask(&engine)).unwrap();
+    assert!(matches!(done, Outcome::Written { unresolved: 0, .. }), "{done:?}");
+    assert_eq!(paper.fields[0], link);
+    assert_eq!(paper.fields.len(), citations + 1);
+}
