@@ -414,7 +414,8 @@ struct State {
     /// Accepted data/diagnostic identity; read errors alone do not replace it.
     accepted: Arc<()>,
     manager: Arc<std::collections::HashMap<ItemRef, ItemRef>>,
-    /// Desktop selectors for the active source, scoped to this picker publication.
+    /// The other ID of each reference of the active source, its own or Ibis's,
+    /// to the one shown here. Scoped to this publication.
     desktop_refs: Arc<std::collections::HashMap<String, ItemRef>>,
     zotero_generation: u64,
     zotero_ready: bool,

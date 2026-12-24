@@ -1017,6 +1017,39 @@ fn a_source_citation_follows_the_active_library_link_without_changing_its_identi
 }
 
 #[test]
+fn a_document_finds_its_reference_by_either_id_in_every_view() {
+    use crate::LibraryView::{App, Command, Document, Granted, Reader};
+    let (source, folder) = open(Some(LIBRARY));
+    let address = |engine: &Engine| {
+        let snapshot = engine.snapshot().unwrap();
+        let item = snapshot.unique_key_owner("vale2024").unwrap();
+        let record = snapshot.get(item).unwrap().object.as_record().unwrap().clone();
+        crate::library::identity::field_record(&record).unwrap().0
+    };
+    let path = folder.path().canonicalize().unwrap().join("refs.bib");
+    let chosen = json!({"library": {"bibtex": path}}).to_string();
+    std::fs::write(folder.path().join("settings.json"), chosen).unwrap();
+    let views = [App, Document, Reader, Command, Granted].map(|view| {
+        let engine = Engine::new().unwrap().without_file_watches();
+        engine.open_file(&path, &Cancellation::default()).unwrap();
+        let settings = folder.path().join("settings.json");
+        engine
+            .finish_chosen(&settings, view, Some(Ok(())), &Cancellation::default())
+            .unwrap();
+        engine
+    });
+    let addresses = [address(&source), address(&views[0])];
+    assert_ne!(addresses[0], addresses[1]);
+    for engine in &views {
+        let state = engine.state().unwrap();
+        for uri in &addresses {
+            let (record, _) = state.cited_work([uri.as_str()]).ok().unwrap();
+            assert_eq!(record.csl["title"], "Lanterns of the North");
+        }
+    }
+}
+
+#[test]
 fn word_docs_return_preserves_citation_identity_and_revised_locator() {
     let (engine, _folder) = open(None);
     for name in ["apa", "notes"] {

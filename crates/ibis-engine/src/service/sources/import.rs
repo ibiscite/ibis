@@ -877,6 +877,14 @@ impl Engine {
             let mut next = (*state).clone();
             if matches!(view, App | Document | Reader) {
                 next.bind_desktop_refs(&refs);
+            } else {
+                // A command shows the source's own IDs, and a document names
+                // the one Ibis gave the same reference.
+                next.desktop_refs = Arc::new(
+                    refs.iter()
+                        .map(|(local, external)| (local.opaque_reference(), external.clone()))
+                        .collect(),
+                );
             }
             if view == App {
                 let children = Snapshot::new(children(state.index.snapshot(), &refs)).map_err(unavailable)?;
