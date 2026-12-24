@@ -250,7 +250,6 @@ pub(crate) fn read(
                         .key("pause_ai")
                         .help(crate::catalogue::say(None, "settings-pause-ai-line", &[]))
                         .value(crate::catalogue::say(None, state, &[]))
-                        .button("settings-permission-review", navigate(Target::AssistantGrants {}))
                         .button(
                             action,
                             change(Change::PauseAi {
@@ -1961,8 +1960,6 @@ fn ai_access_reports_current_state_and_offers_the_opposite_action() {
         );
         assert_eq!(row.value.as_deref(), Some(if paused { "Paused" } else { "On" }));
         assert!(matches!(&row.controls[..], [Control::Button {
-            action: Effect::Navigate { target: Target::AssistantGrants {} }, ..
-        }, Control::Button {
             action: Effect::Change { request: Change::PauseAi { paused: next }, .. }, ..
         }] if *next != paused));
     }

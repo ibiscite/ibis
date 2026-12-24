@@ -50,6 +50,7 @@ macro_rules! settings_rows {
             SearchIcon,
             PickerPlacement,
             ShortcutPortal,
+            AiPermission,
             OnlinePermission,
             EditorPermission,
             ResetPickerKeys,

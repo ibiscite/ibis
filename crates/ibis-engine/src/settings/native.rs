@@ -1159,6 +1159,7 @@ pub fn settings_backup(
 fn row_states(
     preferences: &Preferences,
     editor_on: bool,
+    pause_ai: bool,
     folder: Option<&SettingsBackupFolder>,
 ) -> Vec<SettingsRowState> {
     let word = |on: bool| if on { "settings-state-on" } else { "settings-state-off" };
@@ -1178,9 +1179,11 @@ fn row_states(
                     return SettingsRowState { row, text };
                 }
                 SettingsRowId::LibrarySync => "settings-state-off",
+                SettingsRowId::AiPermission if pause_ai => "settings-state-paused",
+                SettingsRowId::AiPermission => "settings-state-on",
                 SettingsRowId::OnlinePermission => word(preferences.online_actions),
                 SettingsRowId::EditorPermission => word(editor_on),
-                _ => unreachable!("only link rows have a state"),
+                _ => word(pause_ai),
             };
             SettingsRowState {
                 row,
@@ -1332,7 +1335,12 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Result<S
         found_libraries: None,
         library_sources: None,
         online_services: portable.online_services().into_iter().collect(),
-        row_states: row_states(&preferences, editor_on, backup_folder.as_ref()),
+        row_states: row_states(
+            &preferences,
+            editor_on,
+            settings.device.pause_ai,
+            backup_folder.as_ref(),
+        ),
         first_run: super::first_run(file, settings),
         unpaywall_email: portable.unpaywall_email.clone(),
         kept_bib: settings.device.kept_bib.as_ref().map(|file| file.display().to_string()),

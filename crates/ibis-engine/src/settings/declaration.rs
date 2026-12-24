@@ -69,8 +69,9 @@ pub struct Row {
 /// detail row without a button, it shows the row's state word from the
 /// settings result, dimmed, with a chevron. A press opens the row's target
 /// page where the shell has it, and its detail otherwise.
-pub const LINK_ROWS: [RowId; 4] = [
+pub const LINK_ROWS: [RowId; 5] = [
     RowId::LibrarySync,
+    RowId::AiPermission,
     RowId::OnlinePermission,
     RowId::EditorPermission,
     RowId::BackupFolder,
@@ -988,7 +989,6 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                 None,
                 vec![
                     Row {
-                        search_words: &["settings-permission-words"],
                         help: "settings-pause-ai-line",
                         ..detail(
                             R::PauseAi,
@@ -999,6 +999,16 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                         )
                     },
                     ai_row(),
+                    Row {
+                        search_words: &["settings-permission-words"],
+                        ..detail(
+                            R::AiPermission,
+                            "settings-permissions-access",
+                            "settings-permission-ai-line",
+                            None,
+                            Detail::AssistantGrants {},
+                        )
+                    },
                 ],
             )],
         ),
