@@ -46,6 +46,8 @@ Release notes come from the titles.
 format, Clippy and the regular Rust tests. Its `scripts`, `native` and
 `tests -p CRATE FILTER` modes narrow the run. Use invented data. The `release`
 mode runs the Zotero Quick Copy comparison before every release.
+For speed and long lists, `scripts/dev.sh library 10000` writes the same invented
+10,000 references on every machine. Try 100,000 too.
 
 CI, the scripts and test fixtures set `IBIS_TEST_PROFILE=1` for offline tests.
 Set `0` to try real lookups. `scripts/dev.sh shots` uses the real defaults offline.
