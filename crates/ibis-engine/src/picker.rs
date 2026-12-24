@@ -1021,6 +1021,8 @@ pub(crate) struct SearchPresentation<'a> {
     details: RowDetails,
     sort: PickerSort,
     context: recents::learning::Context<'a>,
+    /// The search's references, with the rows the person moved to.
+    typed: &'a [session::Typed],
 }
 
 impl From<RowDetails> for SearchPresentation<'_> {
@@ -1029,6 +1031,17 @@ impl From<RowDetails> for SearchPresentation<'_> {
             details,
             ..Default::default()
         }
+    }
+}
+
+/// The references in a search, each with the spaces around it.
+fn pieces(typed: &str) -> Vec<&str> {
+    let whole = typed.trim();
+    if ibis_core::identifier::parse_query(whole).is_some() {
+        vec![whole]
+    } else {
+        // Keep the final space, which ends a tag prefix.
+        ibis_core::search::query::split(typed, |ch| ch == ';').collect()
     }
 }
 
@@ -1042,17 +1055,16 @@ pub(crate) fn search(
     presentation: SearchPresentation<'_>,
     cancel: &Cancellation,
 ) -> Result<PickerSearchResult, EngineError> {
-    let SearchPresentation { details, sort, context } = presentation;
+    let SearchPresentation {
+        details,
+        sort,
+        context,
+        typed: chosen,
+    } = presentation;
     if typed.len() > 64 * 1024 {
         return Err(ErrorCode::BadInput.into());
     }
-    let whole = typed.trim();
-    let mut pieces: Vec<&str> = if ibis_core::identifier::parse_query(whole).is_some() {
-        vec![whole]
-    } else {
-        // Keep the final space, which ends a tag prefix.
-        ibis_core::search::query::split(typed, |ch| ch == ';').collect()
-    };
+    let mut pieces = pieces(typed);
     if pieces.len() > crate::MAX_CITATION_ITEMS + 1 {
         return Err(ErrorCode::ResourceLimit.into());
     }
@@ -1153,11 +1165,25 @@ pub(crate) fn search(
         }
         status
     };
-    for typed in pieces.into_iter().map(str::trim).filter(|part| !part.is_empty()) {
-        let (found, _) = search_one(typed, PickerSort::Relevance)?;
-        let finished = segment(true, &found);
+    for (index, piece) in pieces.into_iter().map(str::trim).enumerate() {
+        if piece.is_empty() {
+            continue;
+        }
+        let (found, _) = search_one(piece, PickerSort::Relevance)?;
+        let mut finished = segment(true, &found);
+        // A row the person moved to is what they cite, not the best match for its words.
+        // A pasted list cites every reference it names.
+        let words = found.shorthand.as_ref().map_or(piece, |read| &read.search);
+        if finished.list.is_none()
+            && let Some(item) = chosen.get(index).and_then(|typed| typed.chosen(words))
+            && let mut rows = found.hits.iter().filter_map(|hit| row(&hit.item, language, details))
+            && let Some(row) = rows.find(|row| &row.id == item)
+        {
+            finished.row = Some(row);
+            finished.unresolved = false;
+        }
         if finished.unresolved && status.is_empty() {
-            status.push(blocking(&unmatched(typed, &found), &found));
+            status.push(blocking(&unmatched(piece, &found), &found));
         }
         segments.push(finished);
     }

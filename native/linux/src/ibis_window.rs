@@ -343,11 +343,15 @@ impl IbisWindow {
         home.render();
     }
 
-    pub fn set_library_file(&self, file: Option<String>) {
-        if self.0.library_file.borrow().as_ref() != file.as_ref() {
+    /// `read` says that this library was still being read when the window last asked for it.
+    pub fn set_library_file(&self, file: Option<String>, read: bool) {
+        let other = self.0.library_file.borrow().as_ref() != file.as_ref();
+        if other {
             self.0.reviewing.take();
             self.0.library_file.replace(file);
             self.0.overview.take();
+        }
+        if other || read {
             self.0.overview_stale.set(true);
             if self.0.window.is_visible() && !self.0.busy.get() && self.0.section.get() == HomeSection::Library {
                 self.0.refresh();

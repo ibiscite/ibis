@@ -705,15 +705,17 @@ impl PickerApplication {
         ));
         app.add_action(&cited);
         // The Ibis window follows the picker's library: its commands change that file.
-        let library = gio::SimpleAction::new("library-changed", None);
+        // It hears `true` once a library that was still being read is there.
+        let library = gio::SimpleAction::new("library-changed", Some(glib::VariantTy::BOOLEAN));
         library.connect_activate(glib::clone!(
             #[weak(rename_to = state)]
             self,
-            move |_, _| {
+            move |_, read| {
                 if let (Some(window), Some(picker)) =
                     (state.ibis_window.borrow().as_ref(), state.window.borrow().as_ref())
                 {
-                    window.set_library_file(picker.picker.open_library());
+                    let read = read.and_then(glib::Variant::get).unwrap_or_default();
+                    window.set_library_file(picker.picker.open_library(), read);
                 }
             }
         ));
@@ -1009,7 +1011,7 @@ impl PickerApplication {
         };
         let mut shown = self.ibis_window.borrow_mut();
         let window = shown.get_or_insert_with(|| ibis_window::IbisWindow::new(app, self.home_hooks(app)));
-        window.set_library_file(file);
+        window.set_library_file(file, false);
         window.present(draft, references, section);
     }
 
@@ -4148,7 +4150,7 @@ impl Picker {
             picker.search.set_text("");
             picker.settings_saved(&saved);
         }
-        let _ = picker.search.activate_action("app.library-changed", None);
+        let _ = picker.search.activate_action("app.library-changed", Some(&completing.to_variant()));
         picker.search.set_sensitive(true);
         picker.library_extensions.replace(opened.library_extensions);
         picker.locators.replace(opened.locators);

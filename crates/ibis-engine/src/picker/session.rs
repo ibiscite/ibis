@@ -74,11 +74,27 @@ struct CachedPreview {
     result: Result<RenderedPreview, PickerStatus>,
 }
 
-/// A row the person moved to, and the search that listed it.
+/// One reference in the search, as typed, and the row the person moved to for it.
+#[derive(Clone, Default)]
+pub(super) struct Typed {
+    text: String,
+    picked: Option<Picked>,
+}
+
+/// A row the person moved to, and what found it.
+#[derive(Clone)]
 struct Picked {
     item: ItemRef,
     words: String,
     typed: String,
+}
+
+impl Typed {
+    /// The row moved to, while the search still holds the words it was found with.
+    pub(super) fn chosen(&self, words: &str) -> Option<&ItemRef> {
+        let picked = self.picked.as_ref()?;
+        (picked.words == words.trim() || self.text.trim().starts_with(&picked.typed)).then_some(&picked.item)
+    }
 }
 
 #[derive(Default)]
@@ -108,8 +124,9 @@ pub struct PickerSession {
     query: String,
     /// The words that found the rows of the last search.
     searched: Option<String>,
-    /// The row the person moved to, kept while they type around its words.
-    picked: Option<Picked>,
+    /// The references in the search. Each keeps the row the person moved to while they
+    /// type around its words, or go on to another. The last one is being typed.
+    typed: Vec<Typed>,
     last_search: String,
     palette_source_query: String,
     palette_from_key: bool,
@@ -278,6 +295,7 @@ impl PickerSession {
             last_search,
             highlight: resume.highlight.take(),
             chosen: resume.chosen.take(),
+            typed: std::mem::take(&mut resume.typed),
             sort: self.sort,
             notice_opening,
             notice_memory,
@@ -311,6 +329,7 @@ impl PickerSession {
             if self.query == resume.query && self.chosen.is_none() {
                 self.highlight = resume.highlight.take();
                 self.chosen = resume.chosen.take();
+                self.typed = std::mem::take(&mut resume.typed);
             }
             self.resume_citation(engine, resume);
         }
@@ -561,6 +580,7 @@ impl PickerSession {
             query: self.reference_query().to_owned(),
             highlight: self.highlight.clone(),
             chosen: self.chosen.clone(),
+            typed: self.typed.clone(),
             dismissed_for,
             destination: self.opening.target_app.clone(),
         })
@@ -650,6 +670,7 @@ impl PickerSession {
         self.rendered = None;
         self.entries.clear();
         self.query.clear();
+        self.typed.clear();
         self.clear_selection();
         self.keep_order = false;
         self.held = None;
@@ -1134,6 +1155,9 @@ impl PickerSession {
                     self.remove_added(index);
                 } else if occurrence.is_none() && self.highlight.as_ref() == Some(&item) {
                     self.clear_selection();
+                    if let Some(typing) = self.typed.last_mut() {
+                        typing.picked = None;
+                    }
                 }
             }
             Reorder { item, occurrence, step } => {
@@ -1294,7 +1318,7 @@ impl PickerSession {
         self.palette_source_query.clear();
         self.palette_highlight = None;
         self.palette_commands.clear();
-        self.picked.take_if(|picked| !self.query.contains(&picked.typed));
+        self.follow_query();
         if !self.opening.searchable() && !self.practice && !self.online.has_lookup() {
             self.found = None;
             self.clear_selection();
@@ -1315,6 +1339,7 @@ impl PickerSession {
                 details: self.choices.details,
                 sort: self.sort,
                 context,
+                typed: &self.typed,
             },
             &Cancellation::default(),
         )?;
@@ -1349,9 +1374,10 @@ impl PickerSession {
                 .as_ref()
                 .is_some_and(|id| self.rows().any(|row| &row.id == id))
         {
-            let words = self.searched.as_deref().unwrap_or_default().trim();
-            let back = self.picked.as_ref().filter(|picked| picked.words == words);
-            let back = back.and_then(|picked| self.rows().find(|row| row.id == picked.item));
+            let words = self.searched.as_deref().unwrap_or_default();
+            // A search in between can miss the row, for a page not yet typed out.
+            let back = self.typed.last().and_then(|typing| typing.chosen(words));
+            let back = back.and_then(|item| self.rows().find(|row| &row.id == item));
             self.chosen = back.map(|row| row.id.clone());
             self.highlight = self
                 .chosen
@@ -1359,8 +1385,9 @@ impl PickerSession {
                 .or_else(|| self.rows().next().map(|row| row.id.clone()));
         }
         // The choice holds for the words as they grow, not for a page behind them.
-        let typed = self.query.trim();
-        if let Some(picked) = &mut self.picked
+        if let Some(typing) = self.typed.last_mut()
+            && let typed = typing.text.trim()
+            && let Some(picked) = &mut typing.picked
             && self.chosen.as_ref() == Some(&picked.item)
             && typed.starts_with(&picked.typed)
             && self.searched.as_deref().is_some_and(|words| words.trim() == typed)
@@ -1377,11 +1404,44 @@ impl PickerSession {
         self.highlight = Some(item.clone());
         self.chosen = Some(item.clone());
         let words = self.searched.as_deref().unwrap_or_default().trim();
-        self.picked = (!words.is_empty()).then(|| Picked {
-            item,
-            words: words.to_owned(),
-            typed: self.query.trim().to_owned(),
-        });
+        if let Some(typing) = self.typed.last_mut() {
+            typing.picked = (!words.is_empty()).then(|| Picked {
+                item,
+                words: words.to_owned(),
+                typed: typing.text.trim().to_owned(),
+            });
+        }
+    }
+
+    /// Match the references in the search with those before the last edit, so that each
+    /// keeps its row. Another reference being typed starts without one.
+    fn follow_query(&mut self) {
+        let texts = super::pieces(&self.query);
+        let mut before = std::mem::take(&mut self.typed);
+        let count = before.len();
+        let start = before
+            .iter()
+            .zip(&texts)
+            .take_while(|(typed, text)| typed.text == **text)
+            .count();
+        let left = count.min(texts.len()) - start;
+        let end = before.iter().rev().zip(texts.iter().rev()).take(left);
+        let end = end.take_while(|(typed, text)| typed.text == **text).count();
+        let after = before.split_off(count - end);
+        let mut edited = before.split_off(start);
+        self.typed = before;
+        for text in &texts[start..texts.len() - end] {
+            let holds = |picked: &Picked| text.contains(&picked.typed);
+            let from = edited.iter().position(|typed| typed.picked.as_ref().is_some_and(holds));
+            self.typed.push(Typed {
+                text: (*text).to_owned(),
+                picked: from.and_then(|from| edited.drain(..=from).next_back()?.picked),
+            });
+        }
+        self.typed.extend(after);
+        if end == 0 && count > 0 && count != texts.len() {
+            self.clear_selection();
+        }
     }
 
     /// The typed search. A page still being typed after a chosen row's words is not
@@ -1397,10 +1457,13 @@ impl PickerSession {
                 .map(str::trim)
                 .filter(|words| !words.is_empty())?;
             // The last letters of the words can arrive together with the page.
-            let start = self.query.find(words)? + words.len();
-            let end = start + self.query[start..].find(',')?;
-            let tail = &self.query[end + 1..];
-            let whole = ibis_core::locator::settled(tail)?;
+            let last = *super::pieces(&self.query).last()?;
+            let typing = last.as_ptr() as usize - self.query.as_ptr() as usize;
+            let start = typing + self.query[typing..].find(words)? + words.len();
+            let (end, tail, whole) = self.query[start..].match_indices(',').find_map(|(comma, _)| {
+                let tail = &self.query[start + comma + 1..];
+                Some((start + comma, tail, ibis_core::locator::settled(tail)?))
+            })?;
             Some(match whole {
                 "" => &self.query[..end],
                 _ => &self.query[..self.query.len() - (tail.len() - whole.len())],

@@ -20,7 +20,8 @@ STEPS = ("welcome", "shortcut", "search", "cite", "undo", "home", *LIBRARY, "set
 # The rows of the testers' table that steps are about. A step proves only part of its row, unless the row is in WHOLE.
 ROWS = {"welcome": "G1", "shortcut": "B1", "search": "B1", "cite": "B1", "undo": "B8", "library-switch": "G1", "library-add": "E1",
         "library-edit": "E1", "library-typed": "E1", "library-found": "E1", "library-import": "E2", "library-collection": "E4",
-        "library-trash": "E5", "library-many": "E5", "library-large": "E1", "matches": "B1", "library-left": "E6", "library-undo": "E6", "picker-drop": "E6", "settings": "G2"}
+        "library-trash": "E5", "library-many": "E5", "library-large": "E1", "matches": "B1", "library-left": "E6",
+        "library-undo": "E6", "picker-drop": "E6", "settings": "G2"}
 WHOLE = {"E2", "E4", "E5"}
 
 # The words every app reads, so wording changes cannot strand a check.
@@ -145,7 +146,7 @@ def library(app, step):
     edit(title), back() to the list;
     merge(keep, other), restore(), undo(button), said(message), found(words, title) in the picker, and picture(path) of its own window;
     then in the picker: picker() opens it with an empty Search, typed(text), press_down() and press_return(), listed(*titles)
-    says which of them are shown, in order, chosen(citation) waits for that row's preview, and cited(seconds) is what Return
+    says which of them are shown, in order, chosen(citation) waits for that row's preview, told(message) for a message, and cited(seconds) is what Return
     delivered in that time, if anything. command(words) runs one of its commands, choose_library(file) answers the dialog,
     offered(*names) says whether one of these buttons is on screen, take(name) presses it, to_library() goes
     back through the picker, and library_again() turns to the Library window that is still open.
@@ -453,6 +454,15 @@ def matches(app, look):
             look(app.picture)
         app.press_return()
         assert (text := app.cited()) == paged, f"After {start!r} and {rest!r} Return cited {text}, not the chosen row"
+    # Of two pasted keys Ibis has only one. Choosing a row for that one must not hide that the other is missing.
+    app.picker()
+    app.typed("@atlas @nobody2020")
+    until(lambda: app.listed(atlas), "the reference that was pasted by its key")
+    app.press_down()
+    app.typed("; okoro")
+    app.told(say("picker-native-unmatched-segment", query="\u2068nobody2020\u2069"))  # The marks Fluent puts around a name.
+    app.press_return()
+    assert not (text := app.cited(1.5)), f"With a key missing Return cited {text}"
     # Of two works that match equally well, Return right after typing cites the first or shows both, never the second.
     app.picker()
     app.typed("basalt")
