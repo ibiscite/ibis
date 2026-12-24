@@ -302,7 +302,7 @@ final class PickerStore: ObservableObject {
     var rows: [PickerRow] { sections.flatMap(\.rows) }
     var highlight: ItemRef? { state?.highlight }
     private var queuedHighlight: ItemRef? {
-        for case let (.highlight(item), _, _) in outbox.reversed() { return item }
+        for case let (.highlight(item), _) in outbox.reversed() { return item }
         if case let .highlight(item)? = inFlight { return item }
         return nil
     }
@@ -1663,7 +1663,7 @@ final class PickerStore: ObservableObject {
                           self.inputs == submitted,
                           self.state?.screen.preview?.ticket == request.ticket else { return 0 }
                     let receipt: UInt32
-                    reopen = grant.reopen
+                    reopen = grant.reopen == true
                     if let editor = grant.editor {
                         let copied = editor.copy ? self.beginCitationWrite()?(grant) ?? 0 : 0
                         receipt = grant.plan.action == .sendToEditor ? 1 : copied

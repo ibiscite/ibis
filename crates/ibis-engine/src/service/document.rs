@@ -1352,7 +1352,10 @@ mod copy;
 mod fields;
 mod placement;
 pub(crate) use fields::field_record;
-pub use placement::{WordInsertion, WordParagraph, WordPlacement, WordSelection, WordStep, plan_word_placement};
+pub use placement::{
+    CitationPlace, MoveStep, PlacementRequest, PlacementResult, SpacedCitation, WordInsertion, WordParagraph,
+    WordPlacement, WordSelection, WordStep, plan_moves, plan_placement, plan_word_placement,
+};
 mod format;
 mod missing;
 pub(crate) use fields::bibliography_heading;

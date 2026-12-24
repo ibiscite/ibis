@@ -1,6 +1,10 @@
 //! Bounded private write journal. Claim before handing anything to a host.
 //! A missing acknowledgement stays unknown, even across a process restart.
 //! Store no citation, path, app name, or session capability.
+//!
+//! Nothing here is flushed to disk: the person waits for the claim, and on a
+//! busy disk a flush can outlast the whole delivery. The journal outlives the
+//! engine and the app. A power cut ends every app that could ask about it.
 
 use ibis_core::contract::Fingerprint;
 use ibis_core::contract::picker::{DeliveryEffect, DeliveryId, DestinationSend};
@@ -208,7 +212,7 @@ impl Deliveries {
             version: VERSION,
             entries: file.entries,
         })?;
-        AtomicFile::new(&self.path, format!("{json}\n").as_bytes())?.replace()?;
+        AtomicFile::new(&self.path, format!("{json}\n").as_bytes())?.replace_unflushed()?;
         Ok(true)
     }
 }
@@ -225,6 +229,11 @@ fn read(path: &Path) -> io::Result<File> {
     fs::File::open(path)?.take(MAX_BYTES + 1).read_to_string(&mut text)?;
     if text.len() as u64 > MAX_BYTES {
         return Err(io::ErrorKind::InvalidData.into());
+    }
+    // A complete file ends its line. A power cut can leave it blank, zeroed or
+    // cut short, and the next delivery then starts a new one.
+    if !text.ends_with('\n') || text.contains('\0') {
+        return Ok(File::default());
     }
     let file: File = serde_json::from_str(&text).map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
     if file.version != VERSION || file.entries.len() > MAX_KEPT {

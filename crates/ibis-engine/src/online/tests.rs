@@ -460,7 +460,7 @@ fn return_saves_the_reviewed_addition_and_offers_undo() {
 
     let saved = act(PickerIntent::Enter {
         press: None,
-        shown: None,
+        shown: Some(clicked.revision),
         variant: Default::default(),
         copy: false,
         seen: review.highlight,
