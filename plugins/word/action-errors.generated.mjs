@@ -49,5 +49,5 @@ export default {
   "step-locator": "Edit Citation",
   "step-refresh": "Refresh Citations",
   "unfinished": "LibreOffice didn’t finish the change. Check the document, then try again.",
-  "word-plain": "The citations in the Word file are plain text, because Ibis couldn’t keep them live. Save the document again before you close it."
+  "word-plain": "The citations in the Word file are plain text, because Ibis couldn’t keep them live. Save the document again before you close it. If that doesn’t help, save it as .odt, which keeps them live."
 };

@@ -578,20 +578,7 @@ impl Home {
             match home.call(|stream| stream.home_model()).await {
                 Ok(model) => {
                     home.sidebar.remove_all();
-                    let keys = gtk::ShortcutController::new();
-                    keys.set_scope(gtk::ShortcutScope::Managed);
-                    for (index, row) in model.sections.iter().enumerate() {
-                        let window = Rc::downgrade(&home);
-                        let section = row.section;
-                        keys.add_shortcut(gtk::Shortcut::new(
-                            gtk::ShortcutTrigger::parse_string(&format!("<Control>{}", index + 1)),
-                            Some(gtk::CallbackAction::new(move |_, _| {
-                                if let Some(home) = window.upgrade() {
-                                    home.select(section);
-                                }
-                                glib::Propagation::Stop
-                            })),
-                        ));
+                    for row in &model.sections {
                         let line = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_GROUP);
                         line.append(&gtk::Image::from_icon_name(icon(row.section)));
                         let title = if row.section == HomeSection::ThisDocument {
@@ -604,7 +591,6 @@ impl Home {
                         item.update_property(&[gtk::accessible::Property::Label(title)]);
                         home.sidebar.append(&item);
                     }
-                    home.window.add_controller(keys);
                     home.choose.set_tooltip_text(Some(&model.words.choose_document));
                     home.choose
                         .update_property(&[gtk::accessible::Property::Label(&model.words.choose_document)]);

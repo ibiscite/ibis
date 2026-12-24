@@ -390,6 +390,17 @@ impl PickerApplication {
                 let (Some(state), Some(app)) = (state.upgrade(), application.upgrade()) else {
                     break;
                 };
+                // The picker runs these, and it does not exist until Ibis was first opened.
+                if matches!(
+                    action,
+                    tray::Action::Library(..)
+                        | tray::Action::AllowPaste
+                        | tray::Action::PausePaste(_)
+                        | tray::Action::PauseAi(_)
+                        | tray::Action::CopyRecent(_)
+                ) {
+                    state.with_picker(&app);
+                }
                 match action {
                     tray::Action::Open => state.show(&app, None, None, false),
                     tray::Action::Settings => app.activate_action("settings", None),
@@ -7093,6 +7104,7 @@ mod tests {
                 occurrence: Some(id),
             },
             note: None,
+            locator_kind: ibis_core::contract::LocatorTerm::Page,
         };
         let before = [entry(7), entry(9), entry(12)];
         let after = [entry(9), entry(7), entry(12)];
@@ -7179,6 +7191,7 @@ mod tests {
                 occurrence: Some(42),
             },
             note: None,
+            locator_kind: ibis_core::contract::LocatorTerm::Page,
         };
         let item = entry.row.id.clone();
         let intents = Rc::new(RefCell::new(Vec::new()));

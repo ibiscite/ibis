@@ -207,6 +207,8 @@ fn named_non_copy(path: &str, before: &str, text: &str) -> bool {
         "native/linux/src/main.rs" => &["Ibis Nightly"],
         "native/linux/src/settings/login.rs" => &["Desktop Entry"],
         "plugins/word/mac.mjs" => &["Microsoft Word"],
+        // The app's name before a title the catalogue gives.
+        "plugins/libreoffice/extension/python/ibis.py" => &["Ibis: {title}…"],
         // Fixed archive paths from service/share.rs, as in the Mac's HomeStore.
         "native/windows/IbisPicker/IbisWindow.References.cs" => &["Reading list.html", "Reading list.txt"],
         // A protocol invariant in the copy-only path, never a UI label.

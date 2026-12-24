@@ -411,6 +411,7 @@ picker-word-refused =
         [citation] 未插入。文稿的引用样式无法格式化此引用。
         [locator] 未插入。文稿的引用样式无法显示你输入的页码或章节。
         [style] 未插入。Ibis 无法使用此文稿的引用样式。请为文稿选择其他样式。
+        [too-large] 未插入。{ word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
 picker-word-inserted-changed =
@@ -846,7 +847,7 @@ settings-project-none = 无项目
 settings-online-actions-help = 只有你选中的服务才会在你请求查询时收到标识符、链接或搜索词。
 settings-online-actions-words = 隐私 互联网 网络 撤稿 查询 检查 链接 存档 privacy internet network PubMed Crossref OpenAlex Wayback retraction lookup check links archive
 settings-online-services = 在线服务
-settings-online-services-line = 在你打开某项服务之前，不会向其发送任何内容。
+settings-online-services-line = Ibis 只向已打开的服务发送数据。
 settings-online-services-words = 隐私 互联网 网络 服务 存档 电子邮件 开放获取 privacy internet network services Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback archive Unpaywall ORCID email open access PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify 软件 播客
 settings-online-service-crossref = Crossref 和 DataCite
 settings-online-service-crossref-line = 将 DOI 或标题和年份发送到 doi.org、Crossref 和 DataCite，用于查询、核实或检查撤稿。
@@ -1483,6 +1484,8 @@ word-pane-refusal-reference = Ibis 在你的文献库中找不到某条参考文
 word-pane-refusal-citation = 此引用样式无法按要求格式化其中一条参考文献。
 word-pane-refusal-locator-not-printed = 此引用样式无法显示你输入的页码或章节。
 word-pane-refusal-style-cannot-write = 此引用样式无法格式化文稿中的引用。
+word-pane-refusal-stalled = 写入引用连续 30 秒没有进展，Ibis 已停止。请检查文稿后重试。
+word-pane-refusal-too-large = 此文稿中的引用数量超过了 Ibis 一次可写入的上限。
 word-pane-clues-ready = { $total } 个中有 { $count } 个已就绪
 word-pane-clues-cited = { $count ->
    *[other] 已引用 { $count } 个占位符。
@@ -2483,7 +2486,7 @@ libreoffice-addon-no-ibis = Ibis 尚未安装，或此扩展找不到它。请�
 libreoffice-addon-no-picker = 无法打开 Ibis 选取器。请打开 Ibis，然后按下快捷键。
 libreoffice-addon-failed = Ibis 未能完成操作。未做任何更改。
 libreoffice-addon-selection = 请将光标放在正文或脚注中，然后重试。
-libreoffice-addon-word-plain = Ibis 未能让引用保持可更新状态，因此 Word 文件中的引用是纯文本。请在关闭文稿前重新保存。
+libreoffice-addon-word-plain = Ibis 未能让引用保持可更新状态，因此 Word 文件中的引用是纯文本。请在关闭文稿前重新保存。如果仍然不行，请将文稿存为 .odt，它能让引用保持可更新。
 libreoffice-addon-format-plain = 此文件格式无法保存可更新的引用，因此文件中的引用是纯文本。要让引用保持可更新，请将文稿另存一份 .odt 或 .docx。
 libreoffice-addon-on-clipboard = 引用已拷贝到剪贴板，你可以改为粘贴引用。
 
@@ -2634,7 +2637,7 @@ home-library-checked = { $changes ->
 }
 
 settings-library-details-description = 每个文献库的内容，以及如何修复 Ibis 无法读取的文献库。
-settings-online-services-help = 启用服务前不会向其发送任何内容。打开“在线操作”后，Ibis 会在软件或媒体链接的来源网站查询：PyPI、npm、CRAN、GitHub、Zenodo、YouTube、Vimeo、Spotify 或 Apple Podcasts。
+settings-online-services-help = Ibis 只向已打开的服务发送数据，而且只在你查找、核对或添加参考文献时发送。打开“在线操作”后，Ibis 会在软件或媒体链接的来源网站查询：PyPI、npm、CRAN、GitHub、Zenodo、YouTube、Vimeo、Spotify 或 Apple Podcasts。
 settings-permissions-access = 访问权限
 settings-word-refresh-blocked = 需要更新 Word 加载项 · macOS 不允许 Ibis 访问 Word 文件夹。点按“显示文件”打开两个文件夹，将新的 ibis-word.xml 拖到旧文件上，选择“替换”，然后重新启动 Word。
 settings-word-show-files = 显示文件

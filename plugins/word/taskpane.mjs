@@ -58,6 +58,8 @@ const words = {
     citation: served.refusalCitation,
     "locator-not-printed": served.refusalLocatorNotPrinted,
     "style-cannot-write": served.refusalStyleCannotWrite,
+    stalled: served.refusalStalled,
+    "too-large": served.refusalTooLarge,
   },
   citedTimes: (count) => fill("citedTimes", { count }),
   copied: (format, count) => fill("copied", { format, count }),

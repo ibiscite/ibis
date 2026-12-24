@@ -440,6 +440,7 @@ picker-word-refused =
         [citation] لم يُدرج. لا يستطيع نمط الاستشهاد في المستند تنسيق هذا الاستشهاد.
         [locator] لم يُدرج. لا يستطيع نمط الاستشهاد في المستند عرض الصفحة أو القسم الذي أدخلته.
         [style] لم يُدرج. لا يستطيع Ibis استخدام نمط الاستشهاد في هذا المستند. اختر نمطًا آخر للمستند.
+        [too-large] لم يُدرج. { word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
 picker-word-inserted-changed =
@@ -914,7 +915,7 @@ settings-project-none = لا مشروع
 settings-online-actions-help = عندما تطلب البحث، يُرسل المعرّف أو الرابط أو عبارة البحث إلى الخدمات التي اخترتها فقط.
 settings-online-actions-words = الخصوصية الإنترنت الشبكة سحب بحث تحقق الروابط أرشيف PubMed Crossref OpenAlex Wayback
 settings-online-services = الخدمات عبر الإنترنت
-settings-online-services-line = لا يُرسل شيء إلى أي خدمة حتى تفعّلها.
+settings-online-services-line = لا يرسل Ibis بيانات إلا إلى الخدمات المفعّلة.
 settings-online-services-words = الخصوصية الإنترنت الشبكة الخدمات أرشيف البريد الوصول المفتوح Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback Unpaywall ORCID PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify برامج بودكاست
 settings-online-service-crossref = Crossref وDataCite
 settings-online-service-crossref-line = يرسل DOI أو عنوانًا وسنة إلى doi.org وCrossref وDataCite للبحث أو التحقق أو التحقق من السحب.
@@ -1564,6 +1565,8 @@ word-pane-refusal-reference = تعذّر على Ibis العثور على مرج�
 word-pane-refusal-citation = لا يستطيع نمط الاستشهاد هذا تنسيق أحد المراجع كما طُلب.
 word-pane-refusal-locator-not-printed = لا يستطيع نمط الاستشهاد هذا عرض الصفحة أو القسم الذي أدخلته.
 word-pane-refusal-style-cannot-write = لا يستطيع نمط الاستشهاد هذا تنسيق استشهادات المستند.
+word-pane-refusal-stalled = توقف Ibis لأن كتابة الاستشهادات لم تتقدم طوال 30 ثانية. راجع المستند ثم حاول مجددًا.
+word-pane-refusal-too-large = يحتوي هذا المستند على استشهادات أكثر مما يستطيع Ibis كتابته دفعة واحدة.
 # How many of the placeholders found are ready to cite.
 word-pane-clues-ready = { $count } من { $total } جاهزة
 word-pane-clues-cited =
@@ -2738,7 +2741,7 @@ libreoffice-addon-no-ibis = لم يُثبّت Ibis أو تعذّر على الإ
 libreoffice-addon-no-picker = تعذّر على Ibis فتح المنتقي. افتح Ibis ثم اضغط اختصاره.
 libreoffice-addon-failed = تعذّر على Ibis إكمال العملية. لم يتغيّر شيء.
 libreoffice-addon-selection = ضع المؤشر في المتن أو في حاشية سفلية ثم حاول مجددًا.
-libreoffice-addon-word-plain = الاستشهادات في ملف Word نص عادي لأن Ibis لم يتمكن من إبقائها قابلة للتحديث. احفظ المستند مجددًا قبل إغلاقه.
+libreoffice-addon-word-plain = الاستشهادات في ملف Word نص عادي لأن Ibis لم يتمكن من إبقائها قابلة للتحديث. احفظ المستند مجددًا قبل إغلاقه. إذا لم يُجدِ ذلك، فاحفظه بتنسيق ‎.odt الذي يبقيها قابلة للتحديث.
 libreoffice-addon-format-plain = لا يدعم تنسيق الملف هذا الاستشهادات القابلة للتحديث، لذا فهي نص عادي في الملف. لإبقائها قابلة للتحديث، احفظ المستند أيضًا بتنسيق ‎.odt أو ‎.docx.
 libreoffice-addon-on-clipboard = الاستشهاد في الحافظة، لذا يمكنك لصقه بدلًا من ذلك.
 
@@ -2929,7 +2932,7 @@ home-library-checked = { $changes ->
 }
 
 settings-library-details-description = محتوى كل مكتبة وكيفية إصلاح أي مكتبة يتعذّر على Ibis قراءتها.
-settings-online-services-help = لا يُرسل شيء إلى أي خدمة حتى تفعّلها. عند تفعيل الإجراءات عبر الإنترنت، يُبحث عن روابط البرامج والوسائط في مصدرها: PyPI أو npm أو CRAN أو GitHub أو Zenodo أو YouTube أو Vimeo أو Spotify أو Apple Podcasts.
+settings-online-services-help = لا يرسل Ibis بيانات إلا إلى الخدمات المفعّلة، وفقط عند البحث عن مرجع أو التحقق منه أو إضافته. عند تفعيل الإجراءات عبر الإنترنت، يُبحث عن روابط البرامج والوسائط في مصدرها: PyPI أو npm أو CRAN أو GitHub أو Zenodo أو YouTube أو Vimeo أو Spotify أو Apple Podcasts.
 settings-permissions-access = الوصول
 settings-word-refresh-blocked = يلزم تحديث وظيفة Word الإضافية · يمنع macOS وصول Ibis إلى مجلد Word. يفتح «إظهار الملفات» كلا المجلدين. اسحب ملف ibis-word.xml الجديد فوق القديم، واختر «استبدال»، ثم أعد تشغيل Word.
 settings-word-show-files = إظهار الملفات

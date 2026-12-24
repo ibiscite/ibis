@@ -2987,7 +2987,7 @@ fn a_word_receipt_gives_words_own_reason_and_never_advises_fixed_text() {
     use WordRefusal::*;
     let reasons = [
         Automation, NotInFront, NoDocument, Changed, Selection, Zotero, Unreadable, Reference, Citation, Locator,
-        Style, Failed,
+        Style, TooLarge, Failed,
     ];
     for language in Language::ALL {
         let mut said = std::collections::BTreeSet::new();
@@ -4672,4 +4672,29 @@ fn an_emptied_search_selects_the_first_recent_reference() {
         last,
         "a reload leaves the choice alone"
     );
+}
+
+#[test]
+fn a_locator_starts_at_the_kind_that_suits_the_reference_until_one_is_chosen() {
+    let (_dir, engine) = library(vec![
+        json!({"id": "coastcast", "title": "Coastcast forecast", "type": "broadcast"}),
+        json!({"id": "quaycode", "title": "Quaycode access act", "type": "legislation"}),
+        json!({"id": "brinebook", "title": "Brinebook field notes", "type": "book"}),
+    ]);
+    for (query, kind) in [
+        ("coastcast", LocatorTerm::Timestamp),
+        ("quaycode", LocatorTerm::Section),
+        ("brinebook", LocatorTerm::Page),
+    ] {
+        let mut picker = session(&engine, "apa");
+        let found = act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        assert_eq!(found.citation[0].locator_kind, kind, "{query}");
+        let chosen = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"details","target":found.citation[0].edit_target,
+                "details":{"locator":{"term":"chapter","value":"3"},"prefix":null,"suffix":null,"form":null}}),
+        );
+        assert_eq!(chosen.citation[0].locator_kind, LocatorTerm::Chapter, "{query}");
+    }
 }

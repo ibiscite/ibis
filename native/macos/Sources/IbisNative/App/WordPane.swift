@@ -213,7 +213,7 @@ final class WordPane {
             process.standardError = errors
             var result = Outcome(status: -1, output: Data(), errors: Data())
             if (try? process.run()) != nil {
-                let milliseconds = PickerDeliveryReceiptMethod.deadlineMs
+                let milliseconds = publicDeadlines["fields"] ?? PickerDeliveryReceiptMethod.deadlineMs
                 let stop = Self.stopAfterBudget(process, milliseconds: milliseconds)
                 defer { stop.cancel() }
                 let written = output.fileHandleForReading.readDataToEndOfFile()
