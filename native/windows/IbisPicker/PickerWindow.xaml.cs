@@ -799,7 +799,7 @@ public sealed partial class PickerWindow : Window
                 }
                 // Delivery gives the captured window focus.
                 hidden = true;
-                reopen = grant.Reopen;
+                reopen = grant.Reopen == true;
                 HidePopup(returnFocus: true, forDelivery: true);
                 return receipt;
             }, receipt => Task.Run(() => NativePaste.Paste(receipt, () => engine.Running)), closing.Token,
