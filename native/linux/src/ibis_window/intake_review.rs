@@ -211,6 +211,7 @@ impl Home {
             });
         } else {
             let input = editor();
+            input.update_property(&[gtk::accessible::Property::Label(&words.reference_input)]);
             group.set_title(&words.reference_input);
             group.add(&framed(&input, 160));
             let paths = Rc::new(RefCell::new(vec![]));

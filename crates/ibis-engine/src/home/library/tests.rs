@@ -568,20 +568,52 @@ fn a_key_rename_keeps_the_alias_and_replaces_the_other_windows_undo() {
 
 #[test]
 fn every_kind_of_file_the_import_dialog_offers_is_imported() {
-    let dir = tempfile::tempdir().unwrap();
-    let w = window(dir.path());
-    let file = dir.path().join("export.txt");
-    std::fs::write(&file, "TY  - BOOK\nTI  - An Invented Harbour\nER  - \n").unwrap();
-    let found = review(
-        &w,
-        ReadIntake {
-            target: None,
-            paths: vec![file.to_string_lossy().into_owned()],
-            text: String::new(),
-        },
-    );
-    assert_eq!(titles(&found), ["An Invented Harbour"]);
-    assert!(found.rows[0].state == IntakeState::Selected);
+    const BIB: &str = "@book{harbour, title = {An Invented Harbour}, author = {Vale, Iris}, year = {2031}}";
+    const RIS: &str = "TY  - BOOK\nTI  - An Invented Harbour\nAU  - Vale, Iris\nPY  - 2031\nER  - \n";
+    const JSON: &str = r#"[{"id":"harbour","type":"book","title":"An Invented Harbour",
+        "author":[{"family":"Vale","given":"Iris"}],"issued":{"date-parts":[[2031]]}}]"#;
+    let offered = crate::home::model(HomeReadRequest {
+        language: Language::English,
+    })
+    .library_import_extensions;
+    for ending in offered {
+        let text = match ending.as_str() {
+            "bib" | "bibtex" | "biblatex" => BIB,
+            "json" | "csljson" => JSON,
+            "ris" | "txt" => RIS,
+            "csv" => "type,title,author,issued\nbook,An Invented Harbour,\"Vale, Iris\",2031\n",
+            "xml" => {
+                "<xml><records><record><ref-type name=\"Book\">6</ref-type><contributors><authors><author>Vale, Iris</author>\
+                 </authors></contributors><titles><title>An Invented Harbour</title></titles><dates><year>2031</year></dates>\
+                 </record></records></xml>"
+            }
+            "enw" => "%0 Book\n%T An Invented Harbour\n%A Vale, Iris\n%D 2031\n",
+            // `intake_reviews_one_folder_keeps_copies_and_undoes_the_batch` imports real PDFs.
+            "pdf" => continue,
+            new => panic!("The import dialog offers .{new}: add a file of that kind here"),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let w = window(dir.path());
+        let file = dir.path().join(format!("export.{ending}"));
+        std::fs::write(&file, text).unwrap();
+        let found = review(
+            &w,
+            ReadIntake {
+                target: None,
+                paths: vec![file.to_string_lossy().into_owned()],
+                text: String::new(),
+            },
+        );
+        assert_eq!(titles(&found), ["An Invented Harbour"], ".{ending}");
+        w.change_library(SaveIntake {
+            revision: found.revision,
+            picks: vec![IntakePick { index: 0, choice: None }],
+        })
+        .unwrap();
+        let saved = read(&w, HomeLibraryQuery::default()).rows;
+        let saved: Vec<_> = saved.iter().map(|row| [&row.title, &row.author, &row.year]).collect();
+        assert_eq!(saved, [["An Invented Harbour", "Iris Vale", "2031"]], ".{ending}");
+    }
 }
 
 #[test]

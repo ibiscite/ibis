@@ -288,6 +288,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             UNUserNotificationCenter.current().delegate = self
         }
         ibis_native_watch_own_copies()
+        AccessibilityWindow.warmUp()
         let loginItem = PickerOpening.launchedAsLoginItem(NSAppleEventManager.shared().currentAppleEvent)
         let afterUpdate = UpdateRelaunch.consume()
         // Packs copied in an earlier session are no longer on the clipboard as files.
@@ -529,12 +530,14 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }
 
     /// The Finder's Open With comes here too, whatever the picker is doing.
-    /// Closing the picker takes back what was dropped on it.
+    /// Closing the picker takes back what was dropped on it, also when it was opened again since.
     private func route(_ files: [URL], onPicker: Bool = false) {
+        let opening = store.openingGeneration
+        var takenBack: Bool { onPicker && (!panel.pickerIsOpen || store.openingGeneration != opening) }
         Task {
             do {
                 let dropped = try await engine.dropped(files, on: .picker)
-                guard !onPicker || panel.pickerIsOpen else { return }
+                guard !takenBack else { return }
                 switch dropped {
                 case let .openLibrary(path): useLibrary(.file(URL(fileURLWithPath: path)), fromSettings: false)
                 case let .lookUpPdf(path): _ = panel.beginLookup(.lookupPdf(path: path))
@@ -542,7 +545,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 case let .refused(text): panel.refuse(text)
                 case .`import`: throw LinkError.invalidFrame
                 }
-            } catch where onPicker && !panel.pickerIsOpen {
+            } catch where takenBack {
             } catch { panel.refuse(pickerError(error)) }
         }
     }
