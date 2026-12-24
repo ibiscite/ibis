@@ -96,7 +96,6 @@ ANOTHER_IBIS = ("Quit every Ibis, the installed one included, before the journey
 
 
 ISOLATES = dict.fromkeys(range(0x2066, 0x206A))
-DIALOGS = say("home-local-import"), say("picker-native-open-library")  # What their button says.
 
 
 def shows(strings, text):
@@ -196,9 +195,8 @@ class MacOS:
 
     def picture(self, path):
         """Ibis's front window alone, never the desktop behind it, nor a file dialog with the person's own folders."""
-        for button in DIALOGS:
-            if self.helper("control", self.app.pid, "AXButton", button, 0)["found"]:
-                raise RuntimeError("a file dialog is open")
+        if self.helper("file-dialog", self.app.pid)["found"]:
+            raise RuntimeError("a file dialog is open")
         subprocess.run(["screencapture", "-o", "-x", "-l", str(self.helper("picker", self.app.pid)["window"]), str(path)],
                        check=True, capture_output=True, timeout=20)
 
@@ -364,15 +362,14 @@ class LibraryPage:
         wait_for(lambda: not self.control("AXSheet", "")["found"], "the form closes after saving")
 
     def pick(self, file):
-        wait_for(lambda: self.control("AXSheet", "")["found"], "the file dialog opens")
-        self.go_to(file, say("home-local-import"))
+        self.go_to(file)
 
     def choose_library(self, file):
-        prompt = say("picker-native-open-library")
-        wait_for(lambda: self.control("AXButton", prompt)["found"], "the file dialog opens")
-        self.go_to(file, prompt)
+        self.go_to(file)
 
-    def go_to(self, file, button):
+    def go_to(self, file):
+        dialog = lambda *press: self.native.helper("file-dialog", self.native.app.pid, *press)
+        wait_for(lambda: dialog()["found"], "the file dialog opens")
         self.keys("key", "g", "cmd", "shift")  # Go to Folder also takes a file's path.
         time.sleep(1)
         self.type(str(file))
@@ -381,9 +378,9 @@ class LibraryPage:
         time.sleep(1)
 
         def closed():  # The dialog can miss one press while it still finds the file.
-            if not self.control("AXButton", button)["found"]:
+            if not dialog()["found"]:
                 return True
-            self.control("AXButton", button, 0, "press")
+            dialog("press")
             time.sleep(1)
             return False
         wait_for(closed, "the file dialog closes")
