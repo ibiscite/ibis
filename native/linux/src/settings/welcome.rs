@@ -1,5 +1,5 @@
 use super::*;
-use crate::layout_tokens::{WELCOME_HEIGHT, WELCOME_MARK, WELCOME_SIDE_HEIGHT, WELCOME_SIDE_PERCENT, WELCOME_WIDTH};
+use crate::layout_tokens::{WELCOME_HEIGHT, WELCOME_MARK, WELCOME_SIDE_PERCENT, WELCOME_WIDTH};
 use ibis_core::contract::settings::{FoundLibrary, WritingPlace};
 use ibis_engine::settings::declaration::{Onboarding, OnboardingStep, OnboardingStepId, RowId};
 
@@ -1050,18 +1050,18 @@ fn page(
         .child(&left)
         .build();
     left.set_width_request(LEFT);
-    // Every step's side is as tall, so the title stays where it is on Continue.
-    left.set_height_request(in_text(WELCOME_SIDE_HEIGHT));
-    left.set_valign(gtk::Align::Center);
-    stacked.add_setter(&left, "height-request", Some(&(-1).to_value()));
+    // Both sides start at the top, so the title stays on Continue and a control
+    // stays under the pointer when choosing it shows more below.
+    left.set_valign(gtk::Align::Start);
+    controls.set_valign(gtk::Align::Start);
     stacked.add_setter(&left, "maximum-size", Some(&i32::MAX.to_value()));
     stacked.add_setter(hero, "visible", Some(&false.to_value()));
     left.set_hexpand(false);
     controls.set_hexpand(true);
     let columns = gtk::Box::builder()
         .spacing(design::GAP_PAGE)
-        .valign(gtk::Align::Center)
-        .margin_top(design::GAP_GROUP)
+        .valign(gtk::Align::Start)
+        .margin_top(design::GAP_PAGE)
         .margin_bottom(design::GAP_GROUP)
         .margin_start(design::GAP_PAGE)
         .margin_end(design::GAP_PAGE)

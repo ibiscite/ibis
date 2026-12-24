@@ -19,7 +19,6 @@ enum LayoutTokens {
     static let welcomeWidth = 760
     static let welcomeHeight = 520
     static let welcomeSidePercent = 38
-    static let welcomeSideHeight = 296
     static let welcomeMark = 56
     static let sheetHeight = 440
 

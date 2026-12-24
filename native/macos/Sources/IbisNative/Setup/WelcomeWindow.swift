@@ -175,21 +175,23 @@ private struct WelcomeView: View {
                 Button(text("onboarding-card-close"), action: close)
                     .keyboardShortcut(.cancelAction)
             }
-            HStack(spacing: DesignTokens.gapPage) {
+            // Both sides start at the top, so the title stays on Continue and a control
+            // stays under the pointer when choosing it shows more below.
+            HStack(alignment: .top, spacing: DesignTokens.gapPage) {
                 // Only text sizes too large for the window make either side scroll.
                 ScrollView {
                     beside.frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .defaultScrollAnchor(.center, for: .alignment)
                 .scrollBounceBehavior(.basedOnSize)
                 .containerRelativeFrame(.horizontal) { width, _ in width * CGFloat(LayoutTokens.welcomeSidePercent) / 100 }
                 ViewThatFits(in: .vertical) {
                     form.fixedSize(horizontal: false, vertical: true)
                     form
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.horizontal, -Self.formMargin)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding([.horizontal, .top], -Self.formMargin)
             }
+            .padding(.top, DesignTokens.gapPage)
             .id(setup.step)
             navigation
         }
@@ -198,7 +200,7 @@ private struct WelcomeView: View {
         .onPreferenceChange(AnchorFrames.self) { setup.reviewAnchors = $0 }
     }
 
-    /// What a grouped form keeps free around its cards, so they can line up with the buttons.
+    /// What a grouped form keeps free around its cards, so they can line up with the buttons and the other side.
     private static let formMargin: CGFloat = 20
 
     private var form: some View {
@@ -225,8 +227,6 @@ private struct WelcomeView: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-        // Every step's side is as tall, so the title stays where it is on Continue.
-        .frame(minHeight: CGFloat(LayoutTokens.welcomeSideHeight), alignment: .top)
     }
 
     @ViewBuilder private var controls: some View {
