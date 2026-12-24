@@ -88,13 +88,19 @@ impl Engine {
             writes.push((library, zotero, client, version, item, key));
         }
         let libraries: HashSet<LibraryId> = writes.iter().map(|(library, ..)| library.clone()).collect();
-        // Every open library can use the key. One that can't be read now keeps no
-        // key from being saved, but the reference's own has to be read.
-        if self.reload_libraries(None, cancel).is_err() {
-            for library in &libraries {
-                self.reload_libraries(Some(library), cancel)
-                    .map_err(|_| WriteProblem::ZoteroWrite)?;
-            }
+        // Any open file can use the key by now. One that can't be read keeps no key
+        // from being saved, but the reference's own library has to be read.
+        let open = self.libraries().map_err(|_| WriteProblem::NoTarget)?.libraries;
+        for info in open
+            .iter()
+            .filter(|info| info.zotero.is_none() && info.zotero_web.is_none())
+        {
+            let _ = self.reload_libraries(Some(&info.id), cancel);
+        }
+        for library in &libraries {
+            cancelled(cancel)?;
+            self.reload_libraries(Some(library), cancel)
+                .map_err(|_| WriteProblem::ZoteroWrite)?;
         }
         let items: Vec<ItemRef> = offered.iter().map(|suggested| suggested.item.clone()).collect();
         if self.suggest_keys(&items).as_deref() != Some(offered) {
