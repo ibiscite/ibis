@@ -303,7 +303,7 @@ pub struct FieldCite {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "kebab-case")]
 pub enum FieldsResult {
-    Refreshed(FieldsAnswer),
+    Refreshed(Box<FieldsAnswer>),
     Refused(FieldsRefusal),
 }
 
@@ -315,6 +315,9 @@ pub struct FieldsAnswer {
     /// The style writes notes: put a new citation in the text into a new
     /// footnote. `move_fields` names those a restyle puts on the other side.
     pub notes: bool,
+    /// The style cites with raised numbers, which stand right after their word.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub raised: bool,
     /// Citations on the other side of the text than `notes` asks. Before
     /// writing anything, measure where they stand and ask again with `places`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -480,7 +483,7 @@ impl Engine {
         match refresh(self, &request, !damaged.is_empty(), cancel, moved)? {
             Ok(mut answer) => {
                 answer.damaged = damaged;
-                Ok(FieldsResult::Refreshed(answer))
+                Ok(FieldsResult::Refreshed(Box::new(answer)))
             }
             Err(refusal) => Ok(FieldsResult::Refused(refusal)),
         }
@@ -550,6 +553,7 @@ fn refresh(
         Err(failure) => return Err(formatter_error(failure)),
     };
     let notes = ibis_csl::Formatter::style_writes_notes(&prefs.written.style).map_err(formatter_error)?;
+    let raised = ibis_csl::Formatter::style_raises_numbers(&prefs.written.style).map_err(formatter_error)?;
 
     let mut ids = HashSet::new();
     let mut citation_ids = HashSet::new();
@@ -654,7 +658,7 @@ fn refresh(
     }
 
     let places = request.places.as_deref().unwrap_or_default();
-    let steps = plan_moves(notes, places);
+    let steps = plan_moves(notes, raised, places);
     let numbers = numbers_after(&request.fields, places, &steps);
 
     let current = request.current_library.then(|| engine.state()).transpose()?;
@@ -722,7 +726,7 @@ fn refresh(
             if let Some(state) = &current {
                 if state.outdated(state.document_record(&uri).map(|(record, _)| &record.id)) {
                     return Ok(match engine.embedded_fields(request, cancel, moved)? {
-                        FieldsResult::Refreshed(answer) => Ok(answer),
+                        FieldsResult::Refreshed(answer) => Ok(*answer),
                         FieldsResult::Refused(refusal) => Err(refusal),
                     });
                 }
@@ -1092,6 +1096,7 @@ fn refresh(
             _ => prefs.xml,
         },
         notes,
+        raised,
         move_fields,
         steps,
         edits,

@@ -62,8 +62,8 @@ pub use document::{
     Finding, FormatIssue, FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult, KeptField,
     KeptReason, ManuscriptKind, MissingHelp, MoveStep, PlacementRequest, PlacementResult, Problem as DocumentProblem,
     Read as DocumentRead, ReferenceSetEdit, ReferenceSetRequest, ReferenceSetResult, ReviewRequest, SetOffer,
-    SpacedCitation, Which, WordInsertion, WordParagraph, WordPlacement, WordSelection, WordStep, missing_work,
-    own_bibliography, plan_placement, plan_word_placement,
+    SpacedCitation, Which, WordInsertion, WordParagraph, WordPlacement, WordSelection, WordStep, citation_space,
+    missing_work, own_bibliography, plan_placement, plan_word_placement,
 };
 pub use ibis_sources::project::{Doubt, EntryRefusal, KeyCheck, ProjectProblem, ProjectRead};
 pub use project::{

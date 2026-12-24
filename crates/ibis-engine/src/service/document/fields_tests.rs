@@ -36,7 +36,7 @@ fn word_fixture(name: &str) -> FieldsRequest {
 
 fn answer(engine: &Engine, request: &FieldsRequest) -> FieldsAnswer {
     match engine.document_fields(request, &Cancellation::default()).unwrap() {
-        FieldsResult::Refreshed(answer) => answer,
+        FieldsResult::Refreshed(answer) => *answer,
         FieldsResult::Refused(refusal) => panic!("refused: {refusal:?}"),
     }
 }

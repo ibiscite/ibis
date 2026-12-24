@@ -31565,6 +31565,13 @@
                 "description": "The heading a new bibliography goes under, as the style's kind of list\nis usually called, in the document's language when Ibis speaks it.",
                 "type": "string"
               },
+              "damaged": {
+                "description": "Damaged citations left alone while another one was cited anew. The rest\nof the document waits too: the last one's repair settles it.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "edits": {
                 "description": "What to write into each field that changes, in document order.",
                 "items": {
@@ -31624,6 +31631,10 @@
               "prefs": {
                 "description": "The preferences to store; in Word, in 255-character pieces\n`ZOTERO_PREF_1`, `ZOTERO_PREF_2`, …, with any later pieces removed.",
                 "type": "string"
+              },
+              "raised": {
+                "description": "The style cites with raised numbers, which stand right after their word.",
+                "type": "boolean"
               },
               "steps": {
                 "description": "Carry these out in order, then write the edits. Last place first, so no\nstep moves a place still to come. The fields keep their order, and a\ncitation no step names stays where it is.",
@@ -32142,6 +32153,7 @@
             "oneOf": [
               {
                 "additionalProperties": false,
+                "description": "`raised` as the answer that formats it says.",
                 "properties": {
                   "code": {
                     "type": "string"
@@ -32152,6 +32164,10 @@
                   "kind": {
                     "const": "citation",
                     "type": "string"
+                  },
+                  "raised": {
+                    "default": false,
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -36458,6 +36474,13 @@
                 "description": "The heading a new bibliography goes under, as the style's kind of list\nis usually called, in the document's language when Ibis speaks it.",
                 "type": "string"
               },
+              "damaged": {
+                "description": "Damaged citations left alone while another one was cited anew. The rest\nof the document waits too: the last one's repair settles it.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "edits": {
                 "description": "What to write into each field that changes, in document order.",
                 "items": {
@@ -36517,6 +36540,10 @@
               "prefs": {
                 "description": "The preferences to store; in Word, in 255-character pieces\n`ZOTERO_PREF_1`, `ZOTERO_PREF_2`, …, with any later pieces removed.",
                 "type": "string"
+              },
+              "raised": {
+                "description": "The style cites with raised numbers, which stand right after their word.",
+                "type": "boolean"
               },
               "steps": {
                 "description": "Carry these out in order, then write the edits. Last place first, so no\nstep moves a place still to come. The fields keep their order, and a\ncitation no step names stays where it is.",

@@ -519,9 +519,11 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
       return listKept(snapshot, result) ? { ...result, listKept: true } : result;
     }
     // A new bibliography goes under a heading of its own, as the style names its list.
-    const heading = command === "bibliography" ? first.bibliography_heading : null;
-    const code = command === "insert" ? PLACEHOLDER : BIBLIOGRAPHY;
-    const id = await doc.placeholder(code, notes, heading, target, snapshot, beginWrite);
+    const insert = command === "insert"
+      ? { kind: "citation", code: PLACEHOLDER, footnote: notes, raised: Boolean(first.raised) }
+      : { kind: "bibliography", code: BIBLIOGRAPHY, heading: first.bibliography_heading };
+    const { code } = insert;
+    const id = await doc.placeholder(insert, target, snapshot, beginWrite);
     try {
       const next = await doc.read();
       const existing = next.fields.filter((field) => field.id !== id);
