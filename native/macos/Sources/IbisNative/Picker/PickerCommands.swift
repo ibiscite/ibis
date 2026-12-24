@@ -116,7 +116,7 @@ extension PickerStore {
         case .wordBibliography, .wordRefresh, .wordRestyle:
             // The command works on Word's document, so the picker gives Word back the keyboard.
             let format = state?.format
-            dismiss()
+            panel?.dismiss()
             WordPane.shared.document(command, format: format) { NoticeHUD.shared.show($0) }
         case .allowPaste: PermissionHelper.shared.show()
         case .allowFileAccess: Self.openPrivacy("Privacy_FilesAndFolders")

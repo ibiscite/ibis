@@ -78,6 +78,8 @@ test("a raised number stands right after its word, new or out of a note", async 
   const doc = new Doc("Lanterns light the way");
   await doc.command("insert", { key: "vale2024", style: "nature" });
   assert.equal(doc.line.value, "Lanterns light the way1");
+  await doc.command("insert", { key: "fen2023" });
+  assert.equal(doc.line.value, "Lanterns light the way1 2");
   const noted = new Doc("Lanterns light the way");
   await noted.command("insert", { key: "vale2024", style: "chicago-notes-bibliography" });
   await noted.command("refresh", { style: "nature", defaultStyle: false });

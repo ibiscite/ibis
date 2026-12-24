@@ -180,8 +180,6 @@ mod mac {
     use std::process::Command;
     use std::time::Duration;
 
-    const US: char = '\u{1f}';
-    const RS: char = '\u{1e}';
     const SCRIPT_TIMEOUT: Duration = Duration::from_secs(30);
     const SCRIPT_STDOUT: u64 = 64 * 1024 * 1024;
     const SCRIPT_STDERR: u64 = 256 * 1024;
@@ -400,11 +398,12 @@ on trackedAs(r, lo, hi, asDeleted)
     tell application "Microsoft Word"
       repeat with k from 1 to (count of revisions of r)
         set v to revision k of r
-        set sort to revision type of v
+        -- `sort` is one of Word's own commands: it can't be set here.
+        set changeType to revision type of v
         if asDeleted then
-          set fits to (sort is revision delete or sort is revision move from)
+          set fits to (changeType is revision delete or changeType is revision move from)
         else
-          set fits to (sort is revision insert or sort is revision move to)
+          set fits to (changeType is revision insert or changeType is revision move to)
         end if
         if fits then
           set span to text object of v
@@ -430,8 +429,8 @@ end isDeleted"#;
     const READ: &str = r#"
 on run argv
   set {expectedPath, expectedTitle} to argv
-  set unitSep to ASCII character 31
-  set recordSep to ASCII character 30
+  set unitSep to (ASCII character 31) & "ibis" & (ASCII character 31)
+  set recordSep to (ASCII character 30) & "ibis" & (ASCII character 30)
   set out to ""
   if not (application "Microsoft Word" is running) then error number -600
   tell application "Microsoft Word"
@@ -506,8 +505,8 @@ end writePreferences"#;
     const PLACEMENT: &str = r#"
 on run argv
   set {docName, expectedPath, expectedWindow, includeOutline} to argv
-  set unitSep to ASCII character 31
-  set recordSep to ASCII character 30
+  set unitSep to (ASCII character 31) & "ibis" & (ASCII character 31)
+  set recordSep to (ASCII character 30) & "ibis" & (ASCII character 30)
   tell application "Microsoft Word"
     set d to active document
     if name of d is not docName or (id of active window as text) is not expectedWindow then error number -128
@@ -695,21 +694,22 @@ on run argv
   set {unitSep, recordSep} to items 4 thru 5 of argv
   set out to ""
   repeat with i from 6 to (count of argv) by 3
-    set {kind, n, inside} to items i thru (i + 2) of argv
+    -- `kind` belongs to AppleScript's own file information: it can't be set here.
+    set {noteKind, n, leaving} to items i thru (i + 2) of argv
     set noteFacts to ""
     tell application "Microsoft Word"
-      if kind is "b" then
+      if noteKind is "b" then
         set code to content of field code of field (n as integer) of d
         set p to (start of content of field code of field (n as integer) of d) - 1
         set noteFacts to unitSep & code
       else
-        set holder to my noteOf(d, kind, n)
+        set holder to my noteOf(d, noteKind, n)
         set p to start of content of note reference of holder
         set body to text object of holder
         set noteFacts to unitSep & (count of fields of body) & unitSep & ((count of inline shapes of body) + (count of tables of body)) & unitSep & (my shownText(content of body)) & unitSep & (my noteState(holder))
         set AppleScript's text item delimiters to ","
-        set wanted to text items of inside
-        repeat with k in wanted
+        set leavingFields to text items of leaving
+        repeat with k in leavingFields
           set noteFacts to noteFacts & unitSep & (my shownText(content of result range of field (k as integer) of body))
         end repeat
       end if
@@ -733,9 +733,9 @@ on run argv
         my moveToNote(d, item (i + 1) of argv as integer, item (i + 2) of argv, item (i + 3) of argv)
         set i to i + 4
       else
-        set {kind, j, said, total} to items (i + 1) thru (i + 4) of argv
+        set {noteKind, j, said, total} to items (i + 1) thru (i + 4) of argv
         set lastItem to i + 4 + 2 * (total as integer)
-        my moveToText(d, kind, j, said, items (i + 5) thru lastItem of argv)
+        my moveToText(d, noteKind, j, said, items (i + 5) thru lastItem of argv)
         set i to lastItem + 1
       end if
     end repeat
@@ -811,6 +811,12 @@ on moveToText(d, kind, j, said, citations)
     set p to start of content of note reference of holder
     -- Text put beside a mark can take on its raised look.
     set superscript of font object of (create range d start begun end p) to false
+    -- Words added to the note meanwhile stay, and the person hears of it.
+    try
+      my checkUnchanged(my noteState(holder), said)
+    on error
+      error number -2700
+    end try
     delete holder
   end tell
 end moveToText"#;
@@ -876,9 +882,26 @@ on writeField{index}(d, args)
     if nowCode is not expect or nowText is not oldText then return "changed"
   end considering
   tell application "Microsoft Word"
-    set content of field code of {field} to code
-    if codeOnly is "1" then return "written"
-    set content of result range of {field} to txt
+    if codeOnly is "1" then
+      set content of field code of {field} to code
+      return "written"
+    end if
+    if nowCode ends with " {{}}" or nowCode ends with " {{}} " then
+      -- A new citation is never seen without its reference.
+      set content of field code of {field} to code
+      set content of result range of {field} to txt
+    else
+      -- Undo takes back one of these at a time, the last first: once the old
+      -- text shows again, its code must be back too.
+      set content of result range of {field} to txt
+      try
+        set content of field code of {field} to code
+      on error whyNot number whyNumber
+        -- Only Ibis's own text goes back, never words typed meanwhile.
+        if (content of result range of {field}) is txt then set content of result range of {field} to oldText
+        error whyNot number whyNumber
+      end try
+    end if
     set r to result range of {field}
     set base to start of content of r
     set italic of font object of r to false
@@ -955,8 +978,8 @@ on applyFields(d, argv)
                 &[&self.expected_path, &self.expected_title],
                 ScriptKind::Read,
             )?;
-            for record in reply.split(RS) {
-                let mut parts = record.split(US);
+            for record in reply.split(moves::RECORD) {
+                let mut parts = record.split(moves::UNIT);
                 match parts.next() {
                     Some("D") => {
                         name = parts.next().unwrap_or_default().to_owned();
@@ -1020,8 +1043,8 @@ on applyFields(d, argv)
                 preceding: String::new(),
             };
             let mut coordinates = None;
-            for record in reply.split(RS).filter(|record| !record.is_empty()) {
-                let mut parts = record.splitn(4, US);
+            for record in reply.split(moves::RECORD).filter(|record| !record.is_empty()) {
+                let mut parts = record.splitn(4, moves::UNIT);
                 match (parts.next(), parts.next(), parts.next(), parts.next()) {
                     (Some("S"), Some(start), Some(end), Some(text)) => {
                         coordinates = Some((start.to_owned(), end.to_owned()));
@@ -1160,7 +1183,7 @@ end run"#,
             let path = input.path().to_str().ok_or(Problem::Engine)?;
             let changed = self.untracked(|_| osascript(&source, &[path], ScriptKind::Change))?;
             changed
-                .split(US)
+                .split('\u{1f}')
                 .filter(|index| !index.is_empty())
                 .map(|index| {
                     let index: usize = index.parse().map_err(|_| Problem::ChangeUnconfirmed)?;
