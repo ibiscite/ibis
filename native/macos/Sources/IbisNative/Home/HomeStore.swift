@@ -24,6 +24,7 @@ final class HomeStore: ObservableObject {
     /// The configured library's file tools, also available from Cited.
     @Published private(set) var overview: HomeLibraryOverview?
     private var overviewTask: Task<Void, Never>?
+    private var dropTask: Task<Void, Never>?
     @Published private(set) var libraryRows: [HomeLibraryRow] = []
     @Published private(set) var chosen: [ItemRef: HomeLibraryItem] = [:]
     @Published private(set) var groups: [HomeCitedGroup] = []
@@ -125,7 +126,7 @@ final class HomeStore: ObservableObject {
     private let noteRecentDocument: (URL) -> Void
     private let fileSharing = FileSharingPicker()
     private let useLibrary: (URL) -> Void
-    private let dropPDF: (URL) -> Void
+    private let dropPDF: (String) -> Void
     private let lookup: (String) -> Void
     private var submittedReference: String?
     private var libraryFile: URL?
@@ -192,7 +193,7 @@ final class HomeStore: ObservableObject {
 
     init(engine: EngineClient, libraryFile: URL?, openPicker: @escaping () -> Void,
          useLibrary: @escaping (URL) -> Void,
-         dropPDF: @escaping (URL) -> Void, lookup: @escaping (String) -> Void,
+         dropPDF: @escaping (String) -> Void, lookup: @escaping (String) -> Void,
          startHome: ((HomeStartRequest) async throws -> EngineClient.HomeJobs)? = nil,
          noteRecentDocument: ((URL) -> Void)? = nil) {
         self.engine = engine
@@ -307,6 +308,7 @@ final class HomeStore: ObservableObject {
         task?.cancel()
         libraryTask?.cancel()
         overviewTask?.cancel()
+        dropTask?.cancel()
         pendingLibraryFiles.removeAll()
         Task { [engine] in await engine.closeHome() }
     }
@@ -356,15 +358,20 @@ final class HomeStore: ObservableObject {
     }
 
     func drop(_ urls: [URL]) {
-        let files = urls.filter(\.isFileURL)
-        guard let file = files.first else { return }
-        let documentExtensions = Set(model?.documentExtensions ?? [])
-        if let manuscript = files.first(where: { documentExtensions.contains($0.pathExtension.lowercased()) }) {
-            open(manuscript)
-        } else if section == .library {
-            importLibraryFiles(files)
-        } else if file.pathExtension.lowercased() == "pdf", files.count == 1 {
-            dropPDF(file)
+        // The page at drop time decides, even when the engine answers later.
+        let page = section
+        dropTask = Task {
+            do {
+                let dropped = try await engine.dropped(urls, on: page == .library ? .library : .window)
+                guard !Task.isCancelled else { return }
+                switch dropped {
+                case let .`import`(paths): importLibraryFiles(paths.map { URL(fileURLWithPath: $0) })
+                case let .openDocument(path): open(URL(fileURLWithPath: path))
+                case let .lookUpPdf(path): dropPDF(path)
+                case let .refused(text): messages[page] = text
+                case .openLibrary: throw LinkError.invalidFrame
+                }
+            } catch { if !Task.isCancelled { messages[page] = problem(error) } }
         }
     }
 

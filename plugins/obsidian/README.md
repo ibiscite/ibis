@@ -157,8 +157,11 @@ Settings › Community plugins.
   shows the entry and, on **Apply**, adds it to your first `.bib` file or
   Zotero. This needs Online actions on in Ibis › Settings › Permissions.
 
-**Type `@`** to get suggestions as you write, as in Zettlr. If another plugin
-also answers `@`, set the trigger to `[@` or `@@`.
+**Type `@`** to get suggestions as you write, as in Zettlr. Enter writes
+`@vale2024lanterns`. Shift+Enter adds it to a citation in brackets and suggests
+the next one: `[@vale2024lanterns; @fen2023clouds]`. For one reference in
+brackets, type `[@`. If another plugin also answers `@`, set the trigger to
+`[@` or `@@`.
 
 **Ibis: Edit citation at cursor**, or right-click a citation, opens it in the
 search with its references and locators filled in. Enter applies the edit in

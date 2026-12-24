@@ -118,7 +118,12 @@ struct HomeContent: View {
                 case .cited: HomeCitedView(store: store, words: model.words)
                 case .addedByAi:
                     if let additions = store.aiAdditions {
-                        Form { AiAdditionsSettings(additions: additions) }
+                        Form {
+                            if let message = store.messages[.addedByAi] {
+                                Label(message, systemImage: "exclamationmark.triangle")
+                            }
+                            AiAdditionsSettings(additions: additions)
+                        }
                             .formStyle(.grouped)
                     }
                 }
