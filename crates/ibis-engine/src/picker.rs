@@ -1240,7 +1240,8 @@ pub(crate) fn search(
         } else {
             segment(false, &search_one(query, PickerSort::Relevance)?.0)
         };
-        if current.unresolved && status.is_empty() {
+        // With nothing found at all, the empty list says so and offers what to do.
+        if current.unresolved && status.is_empty() && !result.hits.is_empty() {
             status.push(blocking(&unmatched(query, &result), &result));
         }
         segments.push(current);

@@ -1172,7 +1172,9 @@ class LibraryPage:
             wait(lambda: row.getState().contains(pyatspi.STATE_SELECTED), f"{title} was not selected")
 
     def select_all(self):
-        self.menu(say("picker-more"), say("home-local-select-all"))
+        # By key, which GTK would otherwise answer with only the rows it has loaded.
+        self.click_row(next(iter(self.rows())).split("\n")[0])
+        output("xdotool", "key", "ctrl+a")
 
     def running(self, name):
         """What the running app was started with."""

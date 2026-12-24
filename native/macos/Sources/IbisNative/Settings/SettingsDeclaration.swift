@@ -876,7 +876,7 @@ enum SettingsDeclaration {
                             target: nil
                         )
                     ],
-                    title: "settings-online-services"
+                    title: "settings-online"
                 ),
                 SettingsGroup(
                     collapsed: true,
@@ -3485,6 +3485,7 @@ enum SettingsDeclaration {
         "settings-obsidian-vault-on": .settingsObsidianVaultOn,
         "settings-obsidian-vault-outdated": .settingsObsidianVaultOutdated,
         "settings-obsidian-words": .settingsObsidianWords,
+        "settings-online": .settingsOnline,
         "settings-online-actions": .settingsOnlineActions,
         "settings-online-actions-help": .settingsOnlineActionsHelp,
         "settings-online-actions-words": .settingsOnlineActionsWords,
@@ -3525,16 +3526,7 @@ enum SettingsDeclaration {
         "settings-preview-panel-line": .settingsPreviewPanelLine,
         "settings-preview-panel-words": .settingsPreviewPanelWords,
         "settings-privacy": .settingsPrivacy,
-        "settings-project-add": .settingsProjectAdd,
-        "settings-project-append": .settingsProjectAppend,
-        "settings-project-append-bibliography": .settingsProjectAppendBibliography,
-        "settings-project-bibliography": .settingsProjectBibliography,
         "settings-project-choose-bibliography": .settingsProjectChooseBibliography,
-        "settings-project-clear-bibliography": .settingsProjectClearBibliography,
-        "settings-project-format": .settingsProjectFormat,
-        "settings-project-name": .settingsProjectName,
-        "settings-project-remove": .settingsProjectRemove,
-        "settings-project-save": .settingsProjectSave,
         "settings-projects": .settingsProjects,
         "settings-projects-line": .settingsProjectsLine,
         "settings-recent-citations": .settingsRecentCitations,

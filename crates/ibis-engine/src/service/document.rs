@@ -28,7 +28,7 @@ use ibis_sources::document::Refusal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -171,6 +171,8 @@ pub struct Read {
     pub kind: ManuscriptKind,
     /// Citations read.
     pub citations: usize,
+    /// How many of them Word or Writer keeps up to date.
+    pub live: usize,
     /// Different keys cited.
     pub keys: usize,
     /// Every problem, in document order, then those against the set.
@@ -227,6 +229,7 @@ pub enum Problem {
     /// A braced locator that is not one.
     Locator,
     InvalidScan,
+    DamagedField,
     /// Reading stopped here: the text is too large or too tangled to read whole.
     TooLong,
     /// No open library has this key.
@@ -277,6 +280,7 @@ impl From<ScanProblem> for Problem {
             ScanProblem::TwoKeys => Self::TwoKeys,
             ScanProblem::Locator => Self::Locator,
             ScanProblem::InvalidScan => Self::InvalidScan,
+            ScanProblem::DamagedField => Self::DamagedField,
             ScanProblem::TooLong => Self::TooLong,
         }
     }
@@ -307,6 +311,16 @@ fn select_cited<'a>(state: &'a State, cite: &Cite, scan: bool) -> Result<&'a Sna
         return select(snapshot, &state.libraries, &ItemSelector::Key(cite.key.clone()));
     }
     let (origin, key) = ibis_core::syntax::scannable::scan_id(&cite.key).ok_or_else(|| error(ErrorCode::BadInput))?;
+    zotero_item(state, origin, key)
+}
+
+/// The reference an open Zotero library holds under Zotero's own item key.
+fn zotero_item<'a>(
+    state: &'a State,
+    origin: ibis_core::zotero::Library,
+    key: &str,
+) -> Result<&'a SnapshotObject, EngineError> {
+    let snapshot = state.index.snapshot();
     let mut items = state.libraries.iter().filter_map(|(id, info)| {
         if info.kind != ibis_core::contract::LibraryKind::Zotero || info.zotero != Some(origin) {
             return None;
@@ -323,6 +337,171 @@ fn select_cited<'a>(state: &'a State, cite: &Cite, scan: bool) -> Result<&'a Sna
         return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::AmbiguousKey));
     }
     Ok(selected)
+}
+
+/// A manuscript's kind, its citations as its markers write them, its links
+/// when asked, and the citations Word or Writer keeps up to date.
+type Manuscripts = (
+    ManuscriptKind,
+    Manuscript,
+    ibis_sources::document::DirectLinks,
+    Vec<ibis_sources::document::LiveCitation>,
+);
+
+/// The record a citation names. `keyless`: it names it by other means than a key.
+fn resolved(found: &SnapshotObject, keyless: bool) -> Result<ResolvedKey, Problem> {
+    let LibraryObject::Record(record) = &found.object else {
+        return Err(Problem::Invalid);
+    };
+    let current = match record.citation_key() {
+        Ok(Some(current)) => current.to_owned(),
+        _ if keyless => String::new(),
+        _ => return Err(Problem::Invalid),
+    };
+    Ok(ResolvedKey {
+        current,
+        item: record.id.clone(),
+        cite: found.fingerprints.cite.clone(),
+    })
+}
+
+/// Add the citations Word or Writer keeps up to date, named by their
+/// references' keys, or by their quoted titles, which no key looks like, when
+/// no library has them. Returns what each name stands for.
+fn add_live(
+    state: &State,
+    manuscript: &mut Manuscript,
+    live: Vec<ibis_sources::document::LiveCitation>,
+) -> HashMap<String, Result<ResolvedKey, Problem>> {
+    let mut works = HashMap::new();
+    let mut names: HashMap<Vec<String>, String> = HashMap::new();
+    for cited in live {
+        let cites = cited.works.into_iter().map(|work| {
+            let name = names.entry(work.uris).or_insert_with_key(|uris| {
+                let found = state.cited_work(uris.iter().map(String::as_str));
+                let found = found.and_then(|(record, _)| {
+                    let found = state.index.snapshot().get(&record.id).ok_or(Problem::Missing)?;
+                    resolved(found, true)
+                });
+                let key = found.as_ref().ok().map(|found| found.current.clone());
+                let mut name = key
+                    .filter(|key| !key.is_empty())
+                    .unwrap_or_else(|| format!("“{}”", work.title));
+                // Two works never share a name here.
+                let item = |found: &Result<ResolvedKey, Problem>| found.as_ref().ok().map(|found| found.item.clone());
+                if (works.get(&name)).is_some_and(|other| item(other).is_none() || item(other) != item(&found)) {
+                    name = format!("“{}” ({})", work.title, uris.join(", "));
+                }
+                works.insert(name.clone(), found);
+                name
+            });
+            Cite {
+                key: name.clone(),
+                prefix: String::new(),
+                locator: work.locator,
+                suffix: String::new(),
+                comma: false,
+                suppress_author: false,
+            }
+        });
+        manuscript.citations.push(Cited {
+            cites: cites.collect(),
+            place: Place {
+                line: cited.place.paragraph,
+                column: cited.place.column,
+            },
+            end: None,
+            scan: false,
+            live: Some(cited.place.text),
+            narrative: false,
+            quote: cited.quote,
+        });
+    }
+    manuscript.citations.sort_by_key(|cited| cited.place);
+    works
+}
+
+/// Look up every key a manuscript cites, and name what is wrong.
+fn resolve(
+    state: Arc<State>,
+    kind: ManuscriptKind,
+    manuscript: Manuscript,
+    live: &HashMap<String, Result<ResolvedKey, Problem>>,
+    cancel: &Cancellation,
+) -> Result<Result<Scanned, Refusal>, EngineError> {
+    let mut findings: Vec<Finding> = manuscript
+        .problems
+        .iter()
+        .map(|problem| Finding {
+            place: Some(problem.place),
+            key: None,
+            current: None,
+            problem: problem.kind.into(),
+            pages: Vec::new(),
+            help: None,
+        })
+        .collect();
+    let mut keys = Vec::new();
+    let mut known: BTreeMap<(&str, bool, bool), usize> = BTreeMap::new();
+    for cited in &manuscript.citations {
+        for cite in &cited.cites {
+            let name = (cite.key.as_str(), cited.scan, cited.live.is_some());
+            let index = match known.get(&name) {
+                Some(index) => *index,
+                None => {
+                    cancel.check()?;
+                    let found = match live.get(&cite.key).filter(|_| cited.live.is_some()) {
+                        Some(found) => found.clone(),
+                        None => select_cited(&state, cite, cited.scan)
+                            .map_err(|failure| key_problem(&failure))
+                            .and_then(|found| resolved(found, cited.scan)),
+                    };
+                    let index = keys.len();
+                    known.insert(name, index);
+                    keys.push((cite.key.clone(), found));
+                    index
+                }
+            };
+            let (problem, current) = match &keys[index].1 {
+                Ok(found) if found.current == cite.key || cited.scan || cited.live.is_some() => continue,
+                Ok(found) => (Problem::Renamed, Some(found.current.clone())),
+                Err(problem) => (*problem, None),
+            };
+            findings.push(Finding {
+                place: Some(cited.place),
+                key: Some(cite.key.clone()),
+                current,
+                problem,
+                pages: Vec::new(),
+                help: None,
+            });
+        }
+    }
+    // A quotation needs to say where it is in the reference.
+    for cited in &manuscript.citations {
+        if cited.quote.is_some()
+            && let Some(first) = cited.cites.first()
+            && cited.cites.iter().all(|cite| cite.locator.is_none())
+        {
+            findings.push(Finding {
+                place: Some(cited.place),
+                key: Some(first.key.clone()),
+                current: None,
+                problem: Problem::QuoteWithoutLocator,
+                pages: Vec::new(),
+                help: None,
+            });
+        }
+    }
+    findings.sort_by_key(|finding| finding.place);
+    Ok(Ok(Scanned {
+        state,
+        kind,
+        manuscript,
+        keys,
+        findings,
+        links: Default::default(),
+    }))
 }
 
 /// A manuscript's citations, and which of its keys the libraries hold.
@@ -346,6 +525,7 @@ pub(crate) struct DocumentCitation {
     pub(crate) items: Vec<ItemRef>,
 }
 
+#[derive(Clone)]
 pub(super) struct ResolvedKey {
     pub(super) current: String,
     pub(super) item: ItemRef,
@@ -357,6 +537,12 @@ impl Scanned {
         Read {
             kind: self.kind,
             citations: self.manuscript.citations.len(),
+            live: self
+                .manuscript
+                .citations
+                .iter()
+                .filter(|cited| cited.live.is_some())
+                .count(),
             keys: self.keys.len(),
             findings: self.findings.clone(),
             complete: self.manuscript.complete(),
@@ -385,7 +571,7 @@ impl Scanned {
                         items.push(found.item.clone());
                     }
                 }
-                let text = cited
+                let marker = cited
                     .cites
                     .iter()
                     .map(|cite| {
@@ -409,7 +595,7 @@ impl Scanned {
                 DocumentCitation {
                     place: cited.place,
                     paragraphs,
-                    text,
+                    text: cited.live.clone().filter(|text| !text.is_empty()).unwrap_or(marker),
                     items,
                 }
             })
@@ -534,11 +720,13 @@ impl Engine {
         online_links: bool,
         cancel: &Cancellation,
     ) -> Result<Result<Scanned, Refusal>, EngineError> {
-        let (kind, manuscript, links) = match self.read_manuscript(document, online_links, cancel)? {
+        let (kind, mut manuscript, links, live) = match self.read_manuscript(document, online_links, cancel)? {
             Ok(read) => read,
             Err(refusal) => return Ok(Err(refusal)),
         };
-        self.resolve(kind, manuscript, cancel).map(|result| {
+        let state = self.state()?;
+        let works = add_live(&state, &mut manuscript, live);
+        resolve(state, kind, manuscript, &works, cancel).map(|result| {
             result.map(|mut scanned| {
                 scanned.links = links;
                 scanned
@@ -547,12 +735,20 @@ impl Engine {
     }
 
     /// Every key a manuscript cites, in first-citation order, as it writes
-    /// them; no library is consulted. Refused when its markers cannot all be read.
+    /// them. Refused when its citations cannot all be read.
     pub(crate) fn manuscript_keys(&self, document: &Path, cancel: &Cancellation) -> Result<Vec<String>, EngineError> {
         let unresolved = || EngineError::because(ErrorCode::BadInput, ErrorReason::DocumentCitations);
-        let (_, manuscript, _) = self
+        let (_, mut manuscript, _, live) = self
             .read_manuscript(document, false, cancel)?
             .map_err(|_| unresolved())?;
+        // Word and Writer keep no key, so a library must know the reference.
+        if !live.is_empty()
+            && add_live(&*self.state()?, &mut manuscript, live)
+                .values()
+                .any(|found| !matches!(found, Ok(found) if !found.current.is_empty()))
+        {
+            return Err(unresolved());
+        }
         if !manuscript.complete() || manuscript.cites_everything || !manuscript.problems.is_empty() {
             return Err(unresolved());
         }
@@ -575,7 +771,7 @@ impl Engine {
         document: &Path,
         online_links: bool,
         cancel: &Cancellation,
-    ) -> Result<Result<(ManuscriptKind, Manuscript, ibis_sources::document::DirectLinks), Refusal>, EngineError> {
+    ) -> Result<Result<Manuscripts, Refusal>, EngineError> {
         let Some(reader) = &self.documents else {
             return Ok(Err(Refusal::Unavailable));
         };
@@ -599,7 +795,7 @@ impl Engine {
             if online_links && let Err(refusal) = links.text(&text) {
                 return Ok(Err(refusal));
             }
-            return Ok(Ok((kind.into(), manuscript, links)));
+            return Ok(Ok((kind.into(), manuscript, links, Vec::new())));
         }
         let Some(kind) = ibis_sources::document::Kind::of(document) else {
             return Ok(Err(Refusal::Unsupported));
@@ -629,6 +825,7 @@ impl Engine {
                 .map(|cited| Cited {
                     place: place(&cited.place),
                     end: None,
+                    live: None,
                     scan: cited.scan,
                     narrative: cited.narrative,
                     cites: cited.cites.clone(),
@@ -656,7 +853,7 @@ impl Engine {
             ibis_sources::document::Kind::Docx => ManuscriptKind::Docx,
             ibis_sources::document::Kind::Odt => ManuscriptKind::Odt,
         };
-        Ok(Ok((kind, manuscript, office.links)))
+        Ok(Ok((kind, manuscript, office.links, office.live)))
     }
 
     /// Scan a manuscript's text in the document child and look up every key it cites.
@@ -667,106 +864,9 @@ impl Engine {
         let read = reader.scan_text(kind, text, &*stop(cancel));
         cancel.check()?;
         match read {
-            Ok(manuscript) => self.resolve(kind.into(), manuscript, cancel),
+            Ok(manuscript) => resolve(self.state()?, kind.into(), manuscript, &HashMap::new(), cancel),
             Err(refusal) => Ok(Err(refusal)),
         }
-    }
-
-    /// Look up every key a manuscript cites, and name what is wrong.
-    fn resolve(
-        &self,
-        kind: ManuscriptKind,
-        manuscript: Manuscript,
-        cancel: &Cancellation,
-    ) -> Result<Result<Scanned, Refusal>, EngineError> {
-        let state = self.state()?;
-        let mut findings: Vec<Finding> = manuscript
-            .problems
-            .iter()
-            .map(|problem| Finding {
-                place: Some(problem.place),
-                key: None,
-                current: None,
-                problem: problem.kind.into(),
-                pages: Vec::new(),
-                help: None,
-            })
-            .collect();
-        let mut keys = Vec::new();
-        let mut known: BTreeMap<(&str, bool), usize> = BTreeMap::new();
-        for cited in &manuscript.citations {
-            for cite in &cited.cites {
-                let name = (cite.key.as_str(), cited.scan);
-                let index = match known.get(&name) {
-                    Some(index) => *index,
-                    None => {
-                        cancel.check()?;
-                        let found = match select_cited(&state, cite, cited.scan) {
-                            Ok(SnapshotObject {
-                                object: LibraryObject::Record(record),
-                                fingerprints,
-                            }) => match record.citation_key() {
-                                Ok(Some(current)) => Ok(ResolvedKey {
-                                    current: current.to_owned(),
-                                    item: record.id.clone(),
-                                    cite: fingerprints.cite.clone(),
-                                }),
-                                _ if cited.scan => Ok(ResolvedKey {
-                                    current: String::new(),
-                                    item: record.id.clone(),
-                                    cite: fingerprints.cite.clone(),
-                                }),
-                                _ => Err(Problem::Invalid),
-                            },
-                            Ok(_) => Err(Problem::Invalid),
-                            Err(failure) => Err(key_problem(&failure)),
-                        };
-                        let index = keys.len();
-                        known.insert(name, index);
-                        keys.push((cite.key.clone(), found));
-                        index
-                    }
-                };
-                let (problem, current) = match &keys[index].1 {
-                    Ok(found) if found.current == cite.key || cited.scan => continue,
-                    Ok(found) => (Problem::Renamed, Some(found.current.clone())),
-                    Err(problem) => (*problem, None),
-                };
-                findings.push(Finding {
-                    place: Some(cited.place),
-                    key: Some(cite.key.clone()),
-                    current,
-                    problem,
-                    pages: Vec::new(),
-                    help: None,
-                });
-            }
-        }
-        // A quotation needs to say where it is in the reference.
-        for cited in &manuscript.citations {
-            if cited.quote.is_some()
-                && let Some(first) = cited.cites.first()
-                && cited.cites.iter().all(|cite| cite.locator.is_none())
-            {
-                findings.push(Finding {
-                    place: Some(cited.place),
-                    key: Some(first.key.clone()),
-                    current: None,
-                    problem: Problem::QuoteWithoutLocator,
-                    pages: Vec::new(),
-                    help: None,
-                });
-            }
-        }
-        findings.sort_by_key(|finding| finding.place);
-        Ok(Ok(Scanned {
-            state,
-            kind,
-            manuscript,
-            keys,
-            findings,
-            links: Default::default(),
-        }))
     }
 
     /// Check `request.document`'s citations, and against `request.set`.

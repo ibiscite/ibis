@@ -391,23 +391,14 @@ fn answered(response: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> 
     }
 }
 
-/// Zotero's item URI: `http://zotero.org/users/{local/ID or ID}/items/KEY` in
-/// the personal library, `http://zotero.org/groups/ID/items/KEY` in a group.
 fn selected_item(uri: &str) -> Option<SelectedItem> {
-    let path = uri
-        .strip_prefix("http://zotero.org/")
-        .or_else(|| uri.strip_prefix("https://zotero.org/"))?;
-    let (library, key) = path.rsplit_once("/items/")?;
-    if !item_key_shape(key) {
-        return None;
-    }
-    let group = match library.split_once('/')? {
-        ("users", _) => None,
-        ("groups", id) => Some(id.parse().ok()?),
-        _ => return None,
-    };
+    use ibis_core::zotero::Library;
+    let (library, key) = ibis_core::zotero::item_uri(uri)?;
     Some(SelectedItem {
-        group,
+        group: match library {
+            Library::User => None,
+            Library::Group(id) => i64::try_from(id).ok(),
+        },
         key: key.to_owned(),
     })
 }

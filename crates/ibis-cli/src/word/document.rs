@@ -389,18 +389,13 @@ pub(crate) enum Outcome {
         #[serde(skip)]
         edited: usize,
         changed: usize,
-        /// Citations with a reference the current library does not have.
-        #[serde(skip_serializing_if = "is_zero")]
-        unresolved: usize,
+        /// Names the references the current library does not have.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        unresolved: Option<String>,
         /// The library could not be read, so the document kept its own details.
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         outdated: bool,
     },
-}
-
-#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde passes the field by reference")]
-fn is_zero(count: &usize) -> bool {
-    *count == 0
 }
 
 /// Runs `command` on a Word `document`, asking `fields` what to write.
@@ -626,7 +621,7 @@ pub(crate) fn carry(document: &mut dyn Document, app: FieldsApp) -> Result<Outco
         kept: 0,
         changed: 0,
         edited: 0,
-        unresolved: 0,
+        unresolved: None,
         outdated: false,
     })
 }
@@ -678,7 +673,7 @@ fn store(
             .filter(|field| field.reason == KeptReason::Edited)
             .count(),
         changed: changed.len(),
-        unresolved: answer.unresolved.len(),
+        unresolved: answer.unresolved.clone(),
         outdated: answer.outdated,
     })
 }

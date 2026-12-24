@@ -317,7 +317,7 @@ fn a_citation_joins_a_document_that_keeps_them_in_its_own_style() {
             kept: 0,
             changed: 0,
             edited: 0,
-            unresolved: 0,
+            unresolved: None,
             outdated: false,
         }
     );
@@ -378,7 +378,16 @@ fn a_correction_in_the_library_reaches_the_document_only_when_asked() {
         &mut ask(&engine()),
     )
     .unwrap();
-    assert!(matches!(kept, Outcome::Written { unresolved: 1, .. }), "{kept:?}");
+    assert!(
+        matches!(
+            kept,
+            Outcome::Written {
+                unresolved: Some(_),
+                ..
+            }
+        ),
+        "{kept:?}"
+    );
     assert_eq!(paper.fields[0].1, "(Vale, 2025)");
 }
 
@@ -401,7 +410,7 @@ fn a_bibliography_lists_what_the_document_cites() {
             kept: 0,
             changed: 0,
             edited: 0,
-            unresolved: 0,
+            unresolved: None,
             outdated: false,
         }
     );
@@ -627,7 +636,7 @@ fn a_link_that_only_names_zotero_does_not_stop_a_refresh() {
     paper.fields.insert(0, link.clone());
     paper.noted.insert(0, false);
     let done = run(&mut paper, Command::Refresh, None, false, &mut ask(&engine)).unwrap();
-    assert!(matches!(done, Outcome::Written { unresolved: 0, .. }), "{done:?}");
+    assert!(matches!(done, Outcome::Written { unresolved: None, .. }), "{done:?}");
     assert_eq!(paper.fields[0], link);
     assert_eq!(paper.fields.len(), citations + 1);
 }

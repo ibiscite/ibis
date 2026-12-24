@@ -23,7 +23,7 @@ pub(crate) fn stage_share(
     source: &PreviewSource,
     revision: &Fingerprint,
 ) -> Result<PathBuf, EngineError> {
-    let stale = super::preview::file_changing;
+    let stale = super::preview::pdf_changed;
     // Asked again after the copy, because a grant can end meanwhile.
     let authorize = || engine.current_source(source).map(drop);
     authorize()?;

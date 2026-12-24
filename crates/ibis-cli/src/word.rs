@@ -441,11 +441,8 @@ fn edit(
                             output,
                             "Could not read the library. Kept the document's reference details."
                         )?;
-                    } else if unresolved > 0 {
-                        writeln!(
-                            output,
-                            "Kept the document's details for {unresolved} citation(s) missing from the library."
-                        )?;
+                    } else if let Some(unresolved) = unresolved {
+                        writeln!(output, "{unresolved}")?;
                     }
                     if kept + changed == 0 {
                         return Ok(());

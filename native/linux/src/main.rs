@@ -453,7 +453,9 @@ impl PickerApplication {
                             let request = append.clone();
                             let message = match engine::system_call(move |stream| stream.undo_project(&request)).await {
                                 Ok(result) => {
-                                    tray::clear_append(&append);
+                                    if result.undone {
+                                        tray::clear_append(&append);
+                                    }
                                     result.message
                                 }
                                 Err(message) => message,
@@ -1095,9 +1097,20 @@ impl PickerApplication {
     }
 
     /// Settings, Welcome and the list of keys belong to the picker, which can be closed.
+    /// It is then made again without being shown, except that a first run still opens Welcome.
     fn with_picker(self: &Rc<Self>, app: &adw::Application) {
-        if self.window.borrow().is_none() {
-            self.show(app, None, None, false);
+        if self.window.borrow().is_some() {
+            return;
+        }
+        self.show(app, None, None, false);
+        if let Some(window) = self.window.borrow().as_ref()
+            && let Some(open) = window.picker.first_open.take()
+        {
+            window.picker.first_open.replace(Some(Box::new(move |first_run| {
+                if first_run {
+                    open(first_run);
+                }
+            })));
         }
     }
 
@@ -1536,8 +1549,8 @@ struct Picker {
     practice: Cell<bool>,
     /// Try Sample References, the empty list's primary action.
     sample_button: gtk::Button,
-    empty_others: [gtk::Button; 3],
-    empty_other_actions: [Cell<Option<PickerActionId>>; 3],
+    empty_others: [gtk::Button; 2],
+    empty_other_actions: [Cell<Option<PickerActionId>>; 2],
     empty_icon: gtk::Image,
     empty_card: gtk::Box,
     empty_actions: adw::WrapBox,
@@ -1770,7 +1783,7 @@ impl Picker {
         empty_card.append(&empty_text);
         let sample_button = gtk::Button::builder().visible(false).css_classes(["pill"]).build();
         // The engine's other ways out, such as Open Library or Clear Search.
-        let empty_others = [(); 3].map(|_| gtk::Button::builder().visible(false).css_classes(["pill"]).build());
+        let empty_others = [(); 2].map(|_| gtk::Button::builder().visible(false).css_classes(["pill"]).build());
         let empty_actions = adw::WrapBox::builder()
             .child_spacing(design::GAP_RELATED)
             .line_spacing(design::GAP_RELATED)
@@ -4435,8 +4448,16 @@ impl Picker {
                         if same_presentation && hid && reopen {
                             picker.reopen_pinned();
                         }
-                        if same_presentation && receipt.show {
-                            if receipt.needs_attention {
+                        let gone = !same_presentation || (hid && !reopen);
+                        if receipt.show && (same_presentation || receipt.needs_attention) {
+                            if receipt.needs_attention && gone {
+                                // The window it is about is gone, so the desktop says it.
+                                if let Some(app) = gio::Application::default() {
+                                    let notice = gio::Notification::new(&word("picker-native-app"));
+                                    notice.set_body(Some(&receipt.text));
+                                    app.send_notification(Some("delivery"), &notice);
+                                }
+                            } else if receipt.needs_attention {
                                 picker.receipt.show(&receipt.text, false);
                             } else if hid && !picker.keep_open.get() {
                                 picker
@@ -4792,6 +4813,9 @@ impl Picker {
         self.pastes
             .set(state.screen.delivery_plan.action == DeliveryAction::Paste);
         let empty = state.screen.empty.as_ref();
+        let pressed: Option<gtk::Widget> = (self.search.root())
+            .and_then(|root| root.focus())
+            .filter(|focus| focus.is_ancestor(&self.empty_card));
         let primary = empty.and_then(|empty| empty.primary.as_ref()).map(|action| action.id);
         let recovery = primary.filter(|_| matches!(state.screen.enter_action, Some(PickerEnterAction::Recovery)));
         if !self.practice.get() {
@@ -4834,11 +4858,7 @@ impl Picker {
             let mut others = offered
                 .iter()
                 .copied()
-                .filter(|action| choose.is_none_or(|choose| choose.id != action.id))
-                // An identifier with no match offers to cite it at once.
-                .chain(
-                    (state.screen.no_match_actions.iter()).filter(|action| offered.iter().all(|other| other.id != action.id)),
-                );
+                .filter(|action| choose.is_none_or(|choose| choose.id != action.id));
             for (button, slot) in self.empty_others.iter().zip(&self.empty_other_actions) {
                 let other = others.next();
                 button.set_visible(other.is_some());
@@ -5040,6 +5060,10 @@ impl Picker {
         self.empty_icon.set_icon_name(icon);
         self.empty_card
             .set_visible(empty_title.is_some_and(|title| !title.is_empty()));
+        // A pressed button that goes away, such as Look Up Online, leaves the keys to the search.
+        if pressed.is_some_and(|button| !button.is_visible()) {
+            self.search.grab_focus_without_selecting();
+        }
         self.empty_title.set_text(empty_title.unwrap_or_default());
         self.empty_title.set_visible(empty_title.is_some());
         let detail = state
@@ -5532,7 +5556,9 @@ impl Picker {
             .css_classes(["monospace"])
             .build();
         let contents = gtk::ScrolledWindow::builder()
-            .min_content_height(160)
+            .min_content_height(96)
+            .max_content_height(240)
+            .propagate_natural_height(true)
             .child(&text)
             .build();
         dialog.set_extra_child(Some(&contents));

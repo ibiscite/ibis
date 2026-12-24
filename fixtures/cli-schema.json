@@ -433,6 +433,16 @@
                 "type": "string"
               },
               {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+                "type": "string"
+              },
+              {
                 "const": "highlight-changed",
                 "description": "The highlight's note was changed in another window or app since it was shown.",
                 "type": "string"
@@ -2337,6 +2347,16 @@
                 "type": "string"
               },
               {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+                "type": "string"
+              },
+              {
                 "const": "highlight-changed",
                 "description": "The highlight's note was changed in another window or app since it was shown.",
                 "type": "string"
@@ -4234,6 +4254,16 @@
                 "type": "string"
               },
               {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+                "type": "string"
+              },
+              {
                 "const": "highlight-changed",
                 "description": "The highlight's note was changed in another window or app since it was shown.",
                 "type": "string"
@@ -5617,6 +5647,16 @@
               {
                 "const": "file-changing",
                 "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
                 "type": "string"
               },
               {
@@ -7569,6 +7609,16 @@
               {
                 "const": "file-changing",
                 "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
                 "type": "string"
               },
               {
@@ -12074,6 +12124,16 @@
                 "type": "string"
               },
               {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+                "type": "string"
+              },
+              {
                 "const": "highlight-changed",
                 "description": "The highlight's note was changed in another window or app since it was shown.",
                 "type": "string"
@@ -13584,6 +13644,16 @@
               {
                 "const": "file-changing",
                 "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
                 "type": "string"
               },
               {
@@ -16316,6 +16386,12 @@
               "kind": {
                 "$ref": "#/$defs/ManuscriptKind"
               },
+              "live": {
+                "description": "How many of them Word or Writer keeps up to date.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
               "set_offers": {
                 "items": {
                   "$ref": "#/$defs/SetOffer"
@@ -16337,6 +16413,7 @@
             "required": [
               "kind",
               "citations",
+              "live",
               "keys",
               "findings",
               "complete",
@@ -16408,6 +16485,13 @@
                   }
                 ],
                 "description": "Just after the citation's last character, so `place` to `end` is the\nwhole citation. None where places count paragraphs (Word, OpenDocument)."
+              },
+              "live": {
+                "description": "The text it shows, for a citation Word or Writer keeps up to date. Each\nkey is then the reference's own, or its title when no library has it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "narrative": {
                 "description": "The author is part of the sentence (`@key`, `\\textcite`).",
@@ -16600,6 +16684,16 @@
               {
                 "const": "file-changing",
                 "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
                 "type": "string"
               },
               {
@@ -17134,7 +17228,8 @@
             "oneOf": [
               {
                 "enum": [
-                  "invalid-scan"
+                  "invalid-scan",
+                  "damaged-field"
                 ],
                 "type": "string"
               },
@@ -18184,6 +18279,16 @@
               {
                 "const": "file-changing",
                 "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
                 "type": "string"
               },
               {
@@ -19775,6 +19880,19 @@
                 "type": "object"
               },
               {
+                "description": "Word or Writer keeps citations of this document up to date.",
+                "properties": {
+                  "reason": {
+                    "const": "live-citations",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              },
+              {
                 "description": "The style writes notes; this version writes in-text citations.",
                 "properties": {
                   "reason": {
@@ -20087,7 +20205,8 @@
             "oneOf": [
               {
                 "enum": [
-                  "invalid-scan"
+                  "invalid-scan",
+                  "damaged-field"
                 ],
                 "type": "string"
               },
@@ -20290,6 +20409,11 @@
               {
                 "const": "locator",
                 "description": "A braced locator that is not one, such as `{about here}`.",
+                "type": "string"
+              },
+              {
+                "const": "damaged-field",
+                "description": "A citation Word or Writer keeps up to date, with damaged details.",
                 "type": "string"
               },
               {
@@ -20907,6 +21031,16 @@
               {
                 "const": "file-changing",
                 "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
                 "type": "string"
               },
               {
@@ -22073,6 +22207,16 @@
                 "type": "string"
               },
               {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+                "type": "string"
+              },
+              {
                 "const": "highlight-changed",
                 "description": "The highlight's note was changed in another window or app since it was shown.",
                 "type": "string"
@@ -23196,6 +23340,16 @@
                 "type": "string"
               },
               {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+                "type": "string"
+              },
+              {
                 "const": "highlight-changed",
                 "description": "The highlight's note was changed in another window or app since it was shown.",
                 "type": "string"
@@ -24278,6 +24432,16 @@
               {
                 "const": "file-changing",
                 "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
                 "type": "string"
               },
               {
@@ -25633,6 +25797,16 @@
                 "type": "string"
               },
               {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+                "type": "string"
+              },
+              {
                 "const": "highlight-changed",
                 "description": "The highlight's note was changed in another window or app since it was shown.",
                 "type": "string"
@@ -26755,6 +26929,16 @@
                 "type": "string"
               },
               {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+                "type": "string"
+              },
+              {
                 "const": "highlight-changed",
                 "description": "The highlight's note was changed in another window or app since it was shown.",
                 "type": "string"
@@ -27867,6 +28051,16 @@
               {
                 "const": "file-changing",
                 "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
                 "type": "string"
               },
               {
@@ -29048,6 +29242,16 @@
               {
                 "const": "file-changing",
                 "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
                 "type": "string"
               },
               {
@@ -30307,6 +30511,16 @@
               {
                 "const": "file-changing",
                 "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
                 "type": "string"
               },
               {
@@ -31929,16 +32143,11 @@
                 "type": "array"
               },
               "unresolved": {
-                "additionalProperties": {
-                  "items": {
-                    "format": "uint",
-                    "minimum": 0,
-                    "type": "integer"
-                  },
-                  "type": "array"
-                },
-                "description": "Field IDs and zero-based citation positions kept on embedded data.",
-                "type": "object"
+                "description": "Names the references the library did not match, which keep the details\nthe document carries.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -32242,7 +32451,8 @@
             "oneOf": [
               {
                 "enum": [
-                  "invalid-scan"
+                  "invalid-scan",
+                  "damaged-field"
                 ],
                 "type": "string"
               },
@@ -35042,6 +35252,12 @@
               "kind": {
                 "$ref": "#/$defs/ManuscriptKind"
               },
+              "live": {
+                "description": "How many of them Word or Writer keeps up to date.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
               "set_offers": {
                 "items": {
                   "$ref": "#/$defs/SetOffer"
@@ -35063,6 +35279,7 @@
             "required": [
               "kind",
               "citations",
+              "live",
               "keys",
               "findings",
               "complete",
@@ -35589,6 +35806,13 @@
                   }
                 ],
                 "description": "Just after the citation's last character, so `place` to `end` is the\nwhole citation. None where places count paragraphs (Word, OpenDocument)."
+              },
+              "live": {
+                "description": "The text it shows, for a citation Word or Writer keeps up to date. Each\nkey is then the reference's own, or its title when no library has it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "narrative": {
                 "description": "The author is part of the sentence (`@key`, `\\textcite`).",
@@ -36388,6 +36612,16 @@
                 "type": "string"
               },
               {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+                "type": "string"
+              },
+              {
                 "const": "highlight-changed",
                 "description": "The highlight's note was changed in another window or app since it was shown.",
                 "type": "string"
@@ -36837,16 +37071,11 @@
                 "type": "array"
               },
               "unresolved": {
-                "additionalProperties": {
-                  "items": {
-                    "format": "uint",
-                    "minimum": 0,
-                    "type": "integer"
-                  },
-                  "type": "array"
-                },
-                "description": "Field IDs and zero-based citation positions kept on embedded data.",
-                "type": "object"
+                "description": "Names the references the library did not match, which keep the details\nthe document carries.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -37356,6 +37585,19 @@
                 "properties": {
                   "reason": {
                     "const": "no-markers",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Word or Writer keeps citations of this document up to date.",
+                "properties": {
+                  "reason": {
+                    "const": "live-citations",
                     "type": "string"
                   }
                 },
@@ -39693,7 +39935,8 @@
             "oneOf": [
               {
                 "enum": [
-                  "invalid-scan"
+                  "invalid-scan",
+                  "damaged-field"
                 ],
                 "type": "string"
               },
@@ -40835,6 +41078,11 @@
               {
                 "const": "locator",
                 "description": "A braced locator that is not one, such as `{about here}`.",
+                "type": "string"
+              },
+              {
+                "const": "damaged-field",
+                "description": "A citation Word or Writer keeps up to date, with damaged details.",
                 "type": "string"
               },
               {

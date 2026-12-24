@@ -143,7 +143,7 @@ def edit(command, *args):
     elif done.get("outdated"):
         say(WORDS["library-kept"])
     elif done.get("unresolved"):
-        say(WORDS["embedded-kept"])
+        say(done["unresolved"])
 
 
 # The Ibis picker sends a citation here, and `ibis` holds what it chose.

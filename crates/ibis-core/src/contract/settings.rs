@@ -642,14 +642,19 @@ pub struct SettingsAiLibrary {
 #[derive(Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "operation", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum SettingsChangeRequest {
-    SaveProject {
+    /// Make a project with this name, or give an existing one another name.
+    NameProject {
         existing: Option<String>,
         name: String,
+    },
+    SetProjectFormat {
+        name: String,
         format: String,
-        bibliography: Option<String>,
-        #[serde(default)]
-        clear_bibliography: bool,
-        append_to_bibliography: Option<bool>,
+    },
+    /// The `.bib` the person chose for a project now; none takes it away.
+    SetProjectFile {
+        name: String,
+        file: Option<String>,
     },
     RemoveProject {
         name: String,
@@ -859,6 +864,12 @@ pub enum SettingsDetailTarget {
     PinnedStyles {},
     CustomStyles {},
     Projects {},
+    Project {
+        name: String,
+    },
+    ProjectFormat {
+        name: String,
+    },
     Remembered {},
     RememberedApp {
         app: crate::destination::AppId,
@@ -929,6 +940,14 @@ pub enum SettingsDetailControl {
         label: String,
         purpose: SettingsEntryPurpose,
     },
+    /// One line of plain text that starts as `name`. Send what was typed as
+    /// SettingsChangeRequest::NameProject, and go back when `existing` is set:
+    /// its page is known by the old name.
+    ProjectName {
+        existing: Option<String>,
+        name: String,
+        label: String,
+    },
 }
 
 /// What text typed in a Settings entry is for.
@@ -982,6 +1001,10 @@ pub enum SettingsDetailAction {
     },
     PickFile {
         purpose: SettingsFilePurpose,
+    },
+    /// Ask for a `.bib`, then send SettingsChangeRequest::SetProjectFile.
+    PickProjectFile {
+        name: String,
     },
     InstallUserPath {
         directory: String,
@@ -1274,7 +1297,6 @@ pub struct SettingsResult {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SettingsProject {
-    pub allow_append: bool,
     pub name: String,
     pub format: Option<SettingsCatalogueOption>,
     /// The bibliography's file name for display.

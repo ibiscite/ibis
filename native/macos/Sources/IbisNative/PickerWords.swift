@@ -689,6 +689,7 @@ enum PickerWord {
     case settingsObsidianVaultOn
     case settingsObsidianVaultOutdated
     case settingsObsidianWords
+    case settingsOnline
     case settingsOnlineActions
     case settingsOnlineActionsHelp
     case settingsOnlineActionsWords
@@ -729,16 +730,7 @@ enum PickerWord {
     case settingsPreviewPanelLine
     case settingsPreviewPanelWords
     case settingsPrivacy
-    case settingsProjectAdd
-    case settingsProjectAppend
-    case settingsProjectAppendBibliography
-    case settingsProjectBibliography
     case settingsProjectChooseBibliography
-    case settingsProjectClearBibliography
-    case settingsProjectFormat
-    case settingsProjectName
-    case settingsProjectRemove
-    case settingsProjectSave
     case settingsProjects
     case settingsProjectsLine
     case settingsRecentCitations
@@ -1731,6 +1723,7 @@ enum PickerWords {
             .settingsObsidianVaultOn: "مثبّت ومفعّل",
             .settingsObsidianVaultOutdated: "مثبّت · يوجد تحديث معلّق",
             .settingsObsidianWords: "\u{200f}Obsidian خزنة إضافة Markdown ملاحظات إضافات المجتمع",
+            .settingsOnline: "عبر الإنترنت",
             .settingsOnlineActions: "الإجراءات عبر الإنترنت",
             .settingsOnlineActionsHelp: "عندما تطلب البحث، يُرسل المعرّف أو الرابط أو عبارة البحث إلى الخدمات التي اخترتها فقط.",
             .settingsOnlineActionsWords: "الخصوصية الإنترنت الشبكة سحب بحث تحقق الروابط أرشيف PubMed Crossref OpenAlex Wayback",
@@ -1771,16 +1764,7 @@ enum PickerWords {
             .settingsPreviewPanelLine: "يعرض استشهاد المرجع المميّز ومدخله في قائمة المراجع أثناء البحث.",
             .settingsPreviewPanelWords: "لوحة معاينة استشهاد قائمة المراجع نظرة خاطفة preview peek quick look",
             .settingsPrivacy: "الخصوصية",
-            .settingsProjectAdd: "أنشئ مشروعًا",
-            .settingsProjectAppend: "اسمح بالإضافة إلى قائمة مراجع هذا المشروع",
-            .settingsProjectAppendBibliography: "أضف المراجع المستشهد بها إلى قائمة المراجع",
-            .settingsProjectBibliography: "قائمة المراجع",
             .settingsProjectChooseBibliography: "اختر ملف BibTeX…",
-            .settingsProjectClearBibliography: "امسح قائمة المراجع",
-            .settingsProjectFormat: "تنسيق الاستشهاد",
-            .settingsProjectName: "اسم المشروع",
-            .settingsProjectRemove: "أزل المشروع",
-            .settingsProjectSave: "احفظ المشروع",
             .settingsProjects: "المشاريع",
             .settingsProjectsLine: "اختر تنسيق استشهاد وقائمة مراجع اختيارية لكل مشروع.",
             .settingsRecentCitations: "سجل الاستشهادات",
@@ -2705,6 +2689,7 @@ enum PickerWords {
             .settingsObsidianVaultOn: "Installed and on",
             .settingsObsidianVaultOutdated: "Installed · An update is pending",
             .settingsObsidianWords: "obsidian vault plugin markdown notes community plugins",
+            .settingsOnline: "Online",
             .settingsOnlineActions: "Online actions",
             .settingsOnlineActionsHelp: "Only selected services receive an identifier, link, or search phrase when you ask.",
             .settingsOnlineActionsWords: "privacy internet network PubMed Crossref OpenAlex Wayback retraction lookup check links archive",
@@ -2745,16 +2730,7 @@ enum PickerWords {
             .settingsPreviewPanelLine: "Shows the highlighted reference’s citation and bibliography entry as you search.",
             .settingsPreviewPanelWords: "preview panel citation bibliography peek quick look",
             .settingsPrivacy: "Privacy",
-            .settingsProjectAdd: "Create Project",
-            .settingsProjectAppend: "Allow additions to this project’s bibliography",
-            .settingsProjectAppendBibliography: "Add cited references to the bibliography",
-            .settingsProjectBibliography: "Bibliography",
             .settingsProjectChooseBibliography: "Choose BibTeX File…",
-            .settingsProjectClearBibliography: "Clear Bibliography",
-            .settingsProjectFormat: "Citation Format",
-            .settingsProjectName: "Project Name",
-            .settingsProjectRemove: "Remove Project",
-            .settingsProjectSave: "Save Project",
             .settingsProjects: "Projects",
             .settingsProjectsLine: "Choose a citation format and an optional bibliography for each project.",
             .settingsRecentCitations: "Citation history",
@@ -3679,6 +3655,7 @@ enum PickerWords {
             .settingsObsidianVaultOn: "Instalado y activado",
             .settingsObsidianVaultOutdated: "Instalado · Hay una actualización pendiente",
             .settingsObsidianWords: "Obsidian bóveda complemento Markdown notas complementos de la comunidad",
+            .settingsOnline: "En línea",
             .settingsOnlineActions: "Acciones en línea",
             .settingsOnlineActionsHelp: "Cuando solicitas una consulta, solo los servicios que has seleccionado reciben un identificador, un enlace o una frase de búsqueda.",
             .settingsOnlineActionsWords: "privacidad internet red PubMed Crossref OpenAlex Wayback retractación buscar comprobar enlaces archivar",
@@ -3719,16 +3696,7 @@ enum PickerWords {
             .settingsPreviewPanelLine: "Al buscar, muestra la cita y la entrada bibliográfica de la referencia resaltada.",
             .settingsPreviewPanelWords: "vista previa panel cita bibliografía vista rápida",
             .settingsPrivacy: "Privacidad",
-            .settingsProjectAdd: "Crear proyecto",
-            .settingsProjectAppend: "Permitir que se añadan referencias a la bibliografía de este proyecto",
-            .settingsProjectAppendBibliography: "Añadir las referencias citadas a la bibliografía",
-            .settingsProjectBibliography: "Bibliografía",
             .settingsProjectChooseBibliography: "Elegir archivo BibTeX…",
-            .settingsProjectClearBibliography: "Quitar la bibliografía",
-            .settingsProjectFormat: "Formato de cita",
-            .settingsProjectName: "Nombre del proyecto",
-            .settingsProjectRemove: "Quitar proyecto",
-            .settingsProjectSave: "Guardar proyecto",
             .settingsProjects: "Proyectos",
             .settingsProjectsLine: "Elige un formato de cita y una bibliografía opcional para cada proyecto.",
             .settingsRecentCitations: "Historial de citas",
@@ -4653,6 +4621,7 @@ enum PickerWords {
             .settingsObsidianVaultOn: "インストール済み · オン",
             .settingsObsidianVaultOutdated: "インストール済み · アップデート待ち",
             .settingsObsidianWords: "Obsidian 保管庫 プラグイン Markdown ノート コミュニティプラグイン",
+            .settingsOnline: "オンライン",
             .settingsOnlineActions: "オンライン操作",
             .settingsOnlineActionsHelp: "検索を依頼したときに、選択したサービスだけが識別子、リンク、または検索語句を受け取ります。",
             .settingsOnlineActionsWords: "プライバシー インターネット ネットワーク PubMed Crossref OpenAlex Wayback 撤回 照会 リンク 確認 アーカイブ",
@@ -4693,16 +4662,7 @@ enum PickerWords {
             .settingsPreviewPanelLine: "検索中に、選択した参考文献の引用と文献リストの項目を表示します。",
             .settingsPreviewPanelWords: "プレビュー パネル 引用 文献リスト クイックルック",
             .settingsPrivacy: "プライバシー",
-            .settingsProjectAdd: "プロジェクトを作成",
-            .settingsProjectAppend: "このプロジェクトの文献リストへの追加を許可",
-            .settingsProjectAppendBibliography: "引用した参考文献を文献リストに追加",
-            .settingsProjectBibliography: "文献リスト",
             .settingsProjectChooseBibliography: "BibTeXファイルを選択…",
-            .settingsProjectClearBibliography: "文献リストを解除",
-            .settingsProjectFormat: "引用形式",
-            .settingsProjectName: "プロジェクト名",
-            .settingsProjectRemove: "プロジェクトを削除",
-            .settingsProjectSave: "プロジェクトを保存",
             .settingsProjects: "プロジェクト",
             .settingsProjectsLine: "プロジェクトごとに引用形式を選び、必要に応じて文献リストも指定します。",
             .settingsRecentCitations: "引用履歴",
@@ -5627,6 +5587,7 @@ enum PickerWords {
             .settingsObsidianVaultOn: "已安装并打开",
             .settingsObsidianVaultOutdated: "已安装 · 有待更新",
             .settingsObsidianWords: "Obsidian 仓库 插件 Markdown 笔记 社区插件",
+            .settingsOnline: "联网",
             .settingsOnlineActions: "在线操作",
             .settingsOnlineActionsHelp: "只有你选中的服务才会在你请求查询时收到标识符、链接或搜索词。",
             .settingsOnlineActionsWords: "隐私 互联网 网络 撤稿 查询 检查 链接 存档 privacy internet network PubMed Crossref OpenAlex Wayback retraction lookup check links archive",
@@ -5667,16 +5628,7 @@ enum PickerWords {
             .settingsPreviewPanelLine: "搜索时显示高亮参考文献的引用和参考文献条目。",
             .settingsPreviewPanelWords: "预览 面板 引用 参考文献 速览 快速查看 preview panel citation bibliography peek quick look",
             .settingsPrivacy: "隐私",
-            .settingsProjectAdd: "创建项目",
-            .settingsProjectAppend: "允许向此项目的参考文献文件添加内容",
-            .settingsProjectAppendBibliography: "将引用的参考文献添加到参考文献文件",
-            .settingsProjectBibliography: "参考文献",
             .settingsProjectChooseBibliography: "选择 BibTeX 文件…",
-            .settingsProjectClearBibliography: "清除参考文献文件",
-            .settingsProjectFormat: "引用格式",
-            .settingsProjectName: "项目名称",
-            .settingsProjectRemove: "移除项目",
-            .settingsProjectSave: "保存项目",
             .settingsProjects: "项目",
             .settingsProjectsLine: "为每个项目选择引用格式，并可选择参考文献文件。",
             .settingsRecentCitations: "引用历史",

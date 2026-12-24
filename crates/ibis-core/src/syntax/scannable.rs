@@ -28,7 +28,7 @@ pub fn scan_id(value: &str) -> Option<(Library, &str)> {
     valid_item_key(key).then_some((library, key))
 }
 
-fn valid_item_key(key: &str) -> bool {
+pub(crate) fn valid_item_key(key: &str) -> bool {
     key.len() == 8
         && key
             .bytes()

@@ -995,7 +995,7 @@ fn a_source_citation_follows_the_active_library_link_without_changing_its_identi
     let linked = open_linked();
     request.current_library = true;
     let updated = answer(&linked, &request);
-    assert!(updated.unresolved.is_empty());
+    assert_eq!(updated.unresolved, None);
     assert!(bibliography(&updated).contains("Revised Lanterns"));
     apply(&mut request, &updated);
     assert_eq!(code_json(&request.fields[0].code)["citationItems"][0]["uris"], original);
@@ -1010,7 +1010,8 @@ fn a_source_citation_follows_the_active_library_link_without_changing_its_identi
     let kept = answer(&stale, &request);
     assert!(kept.outdated && kept.edits.is_empty());
     let (other, _other) = open(Some(LIBRARY));
-    assert_eq!(answer(&other, &request).unresolved.len(), 1);
+    let named = answer(&other, &request).unresolved.unwrap();
+    assert!(named.contains("Revised Lanterns"), "{named}");
 }
 
 #[test]
@@ -1144,7 +1145,7 @@ fn manuscript_follows_reviewed_identity_after_rename_merge_and_restore() {
     let mut other = LocalLibrary::open_in(&home.path().join("laptop")).unwrap();
     other.restore(backup).unwrap();
     let refresh = answer(other.engine(), &request);
-    assert_eq!(refresh.unresolved["c"], [0]);
+    assert!(refresh.unresolved.is_some());
     let manual = refresh.edits.iter().find(|edit| edit.id == "b").unwrap();
     assert!(manual.code_only);
     assert_eq!(manual.text, "My wording");

@@ -606,6 +606,8 @@ pub struct PickerDeliverResult {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ProjectAppendUndo {
+    /// The file it was added to, whatever the project is called or uses since.
+    pub file: std::path::PathBuf,
     pub project: String,
     pub token: Fingerprint,
     pub title: String,
@@ -614,8 +616,7 @@ pub struct ProjectAppendUndo {
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectUndoRequest {
-    pub project: String,
-    pub token: Fingerprint,
+    pub append: ProjectAppendUndo,
     pub language: Language,
 }
 
@@ -908,7 +909,6 @@ pub struct PickerScreen {
     /// The work for the keyboard and Commands reference menu.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub row_menu_target: Option<ItemRef>,
-    pub no_match_actions: Vec<PickerAction>,
     pub notice: Option<PickerNotice>,
     /// Return's action determines the picker's only accented button. Show the
     /// footer's Paste or Copy button only for `Deliver`. Accent `empty.primary`

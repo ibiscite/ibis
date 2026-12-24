@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use zip::ZipArchive;
 
 use crate::office_support as office_fixture;
-use office_fixture::{archive, docx, odt};
+use office_fixture::{archive, docx, docx_with_notes, odt};
 
 const LIBRARY: &str = "\
 @book{vale2024, author = {Vale, Avery}, title = {Lanterns of the North}, year = {2024}, publisher = {Imaginary Press}}
@@ -179,6 +179,27 @@ fn an_opendocument_draft_gets_its_reference_list_at_the_end() {
     assert!(!folder.path("ieee.odt").exists());
 }
 
+fn cli(engine: &Engine, args: &[&str]) -> (u8, String, String) {
+    let mut output = Vec::new();
+    let mut errors = Vec::new();
+    let code = ibis::run_with(
+        engine.clone(),
+        std::iter::once("ibis")
+            .chain(args.iter().copied())
+            .map(Into::into)
+            .collect(),
+        Cursor::new(Vec::new()),
+        &mut output,
+        &mut errors,
+        ibis::OutputMode::Plain,
+    );
+    (
+        code,
+        String::from_utf8(output).unwrap(),
+        String::from_utf8(errors).unwrap(),
+    )
+}
+
 #[test]
 fn the_cli_formats_its_zotero_scan_markers_in_word_and_open_document() {
     let home = TestHome::new().unwrap();
@@ -187,26 +208,7 @@ fn the_cli_formats_its_zotero_scan_markers_in_word_and_open_document() {
     let engine = Engine::with_zotero_port(server.port)
         .unwrap()
         .with_document_reader(env!("CARGO_BIN_EXE_ibis").into());
-    let run = |args: &[&str]| {
-        let mut output = Vec::new();
-        let mut errors = Vec::new();
-        let code = ibis::run_with(
-            engine.clone(),
-            std::iter::once("ibis")
-                .chain(args.iter().copied())
-                .map(Into::into)
-                .collect(),
-            Cursor::new(Vec::new()),
-            &mut output,
-            &mut errors,
-            ibis::OutputMode::Plain,
-        );
-        (
-            code,
-            String::from_utf8(output).unwrap(),
-            String::from_utf8(errors).unwrap(),
-        )
-    };
+    let run = |args: &[&str]| cli(&engine, args);
     let (code, marker, errors) = run(&[
         "cite",
         "Synthetic2026",
@@ -457,6 +459,193 @@ fn a_word_or_opendocument_draft_is_checked_like_a_text_manuscript() {
             "{name}"
         );
     }
+}
+
+/// The citations Ibis and Zotero keep up to date, in the text and in a note,
+/// beside a typed marker. Of two works cited, a library has one.
+#[test]
+fn a_check_reads_the_citations_word_and_writer_keep_up_to_date() {
+    use ibis_engine::{
+        CheckRequest, CheckResult, DocumentProblem, Field, FieldCite, FieldSet, FieldsApp, FieldsRequest, FieldsResult,
+    };
+    let folder = Folder::new();
+    let cite = |app| {
+        let fields = FieldsRequest {
+            app,
+            places: None,
+            adopt_zotero: false,
+            current_library: false,
+            prefs: None,
+            style: Some("apa".into()),
+            default_style: false,
+            locale: None,
+            fields: vec![Field {
+                id: "one".into(),
+                code: String::new(),
+                text: String::new(),
+                note: 0,
+                endnote: false,
+                set: Some(FieldSet::Citation(vec![FieldCite {
+                    item: ibis_engine::request::ItemSelector::Key("vale2024".into()),
+                    record: None,
+                    locator: serde_json::from_str(r#"{"term":"page","value":"7"}"#).unwrap(),
+                    prefix: String::new(),
+                    suffix: String::new(),
+                    suppress_author: false,
+                }])),
+            }],
+        };
+        let answer = folder
+            .engine
+            .document_fields(&fields, &Cancellation::default())
+            .unwrap();
+        let FieldsResult::Refreshed(answer) = answer else {
+            panic!("{answer:?}")
+        };
+        let code = answer.edits[0].code.clone();
+        code.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;")
+    };
+    let away = r#"ZOTERO_ITEM CSL_CITATION {"citationItems":[{"uris":["http://zotero.org/groups/12/items/ABCD2345"],"itemData":{"title":"A Lost Harbor"}}]}"#
+        .replace('"', "&quot;");
+    let word = |code: &str, shown: &str| {
+        // Word splits a long code over several runs.
+        let (start, end) = code.split_at(code.find("CSL").unwrap());
+        format!(
+            r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve">{start}</w:instrText></w:r><w:r><w:instrText xml:space="preserve">{end}</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>{shown}</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>"#
+        )
+    };
+    let body = format!(
+        r#"<w:p><w:r><w:t>Notes</w:t></w:r></w:p><w:p><w:r><w:t xml:space="preserve">Lamps </w:t></w:r>{}<w:r><w:t xml:space="preserve"> and [@fen2023]</w:t></w:r><w:r><w:footnoteReference w:id="2"/></w:r></w:p>"#,
+        word(&cite(FieldsApp::Word), "(Vale, 2024, p. 7)")
+    );
+    let note = format!(
+        r#"<w:footnote w:id="2"><w:p>{}</w:p></w:footnote>"#,
+        word(&format!(" ADDIN {away} "), "Lost Harbor")
+    );
+    std::fs::write(folder.path("live.docx"), docx_with_notes(&body, &note)).unwrap();
+    let mark = |code: &str, shown: &str| {
+        format!(
+            r#"<text:reference-mark-start text:name="{code}"/>{shown}<text:reference-mark-end text:name="{code}"/>"#
+        )
+    };
+    let body = format!(
+        r#"<text:p>Notes</text:p><text:p>Lamps {} and [@fen2023]<text:note><text:note-citation>1</text:note-citation><text:note-body><text:p>{}</text:p></text:note-body></text:note></text:p>"#,
+        mark(&cite(FieldsApp::Libreoffice), "(Vale, 2024, p. 7)"),
+        mark(&format!("{away} RND1a2b"), "Lost Harbor")
+    );
+    std::fs::write(folder.path("live.odt"), odt(&body)).unwrap();
+    for name in ["live.docx", "live.odt"] {
+        let request = CheckRequest {
+            document: Some(folder.path(name)),
+            cited: true,
+            ..CheckRequest::default()
+        };
+        let checked = folder
+            .engine
+            .check_document(&request, &Cancellation::default())
+            .unwrap();
+        let CheckResult::Checked(checked) = checked.value else {
+            panic!("{name} wasn’t read: {:?}", checked.value)
+        };
+        let cited: Vec<_> = checked
+            .cited
+            .iter()
+            .map(|cited| {
+                (
+                    cited.place.line,
+                    cited.place.column,
+                    cited.live.as_deref(),
+                    cited.cites[0].key.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            cited,
+            [
+                (2, 7, Some("(Vale, 2024, p. 7)"), "vale2024"),
+                (2, 30, None, "fen2023"),
+                (2, 40, Some("Lost Harbor"), "“A Lost Harbor”"),
+            ],
+            "{name}"
+        );
+        assert_eq!(checked.cited[0].cites[0].locator.as_ref().unwrap().value, "7");
+        assert_eq!((checked.read.citations, checked.read.live), (3, 2), "{name}");
+        let found: Vec<_> = checked
+            .read
+            .findings
+            .iter()
+            .map(|found| (found.key.as_deref(), found.problem))
+            .collect();
+        assert_eq!(found, [(Some("“A Lost Harbor”"), DocumentProblem::Missing)], "{name}");
+    }
+}
+
+/// Zotero's own citations name its items by address, whoever's account wrote
+/// them. A damaged citation is reported where it stands, and no static copy
+/// leaves out what Word keeps up to date.
+#[test]
+fn zoteros_own_citations_are_found_and_damaged_ones_named() {
+    let home = TestHome::new().unwrap();
+    let root = home.path().canonicalize().unwrap();
+    let server = zotero::Server::new();
+    let engine = Engine::with_zotero_port(server.port)
+        .unwrap()
+        .with_document_reader(env!("CARGO_BIN_EXE_ibis").into());
+    let live = |items: &str| {
+        let code = format!(r#"ADDIN ZOTERO_ITEM CSL_CITATION {{"citationItems":{items}}}"#).replace('"', "&quot;");
+        format!(
+            r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>{code}</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>(Shown)</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#
+        )
+    };
+    let item = |uris: &str| format!(r#"[{{"id":7,"uris":{uris},"itemData":{{"title":"Invented atlas"}}}}]"#);
+    let body = [
+        live(&item(r#"["http://zotero.org/users/475/items/SYNTH234"]"#)),
+        // Dragged between libraries: its first address is not one Ibis reads.
+        live(&item(
+            r#"["http://zotero.org/groups/12/items/ABCD2345","http://zotero.org/users/local/Invented/items/SYNTH234"]"#,
+        )),
+        live(&item(r#"["http://zotero.org/groups/12/items/ABCD2345"]"#)),
+        live(&item(r#"["http://zotero.org/groups/12/items/EFGH2345"]"#)),
+        live("[]"),
+        live("[{"),
+    ]
+    .concat();
+    let input = root.join("live.docx");
+    std::fs::write(&input, docx(&body)).unwrap();
+    let (_, json, errors) = cli(&engine, &["check", input.to_str().unwrap(), "--zotero", "--json"]);
+    let answer: serde_json::Value = serde_json::from_str(&json).unwrap_or_else(|_| panic!("{json} {errors}"));
+    let found: Vec<_> = answer["data"]["findings"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{answer}"))
+        .iter()
+        .map(|finding| {
+            (
+                finding["place"]["line"].as_u64().unwrap(),
+                finding["problem"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    // Two works of one title stay two.
+    assert_eq!(
+        found,
+        [
+            (3, "missing"),
+            (4, "missing"),
+            (5, "damaged-field"),
+            (6, "damaged-field")
+        ],
+        "{answer}"
+    );
+
+    let folder = Folder::new();
+    let typed = "<w:p><w:r><w:t>See [@fen2023].</w:t></w:r></w:p>";
+    let mixed = live(&item(r#"["http://zotero.org/users/475/items/SYNTH234"]"#)) + typed;
+    std::fs::write(folder.path("mixed.docx"), docx(&mixed)).unwrap();
+    assert_eq!(
+        folder.format("mixed.docx", "final.docx", "apa"),
+        FormatResult::Refused(FormatRefusal::LiveCitations)
+    );
+    assert!(!folder.path("final.docx").exists());
 }
 
 #[test]

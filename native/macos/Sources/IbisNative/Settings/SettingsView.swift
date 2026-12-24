@@ -33,11 +33,7 @@ struct SettingsRoot: View {
                     Form {
                         if let notice = model.notice { Text(notice) }
                         if let problem = model.problem { Text(problem) }
-                        if target == .projects {
-                            SettingsProjects(model: model)
-                                .disabled(model.busy)
-                        } else {
-                            SettingsDetailContents(
+                        SettingsDetailContents(
                             target: target, model: model,
                             copyDiagnostics: {
                                 model.copyDiagnostics(shortcutRegistered: shortcuts.active != nil && shortcuts.registrationIssue == nil)
@@ -45,8 +41,7 @@ struct SettingsRoot: View {
                             title: { if model.details.last == target { detailTitle = $0 } }
                         )
                         .disabled(model.busy || libraries.isReplacing)
-                            .id(target)
-                        }
+                        .id(target)
                     }
                     .formStyle(.grouped)
                     .environment(\.backgroundMaterial, nil)
@@ -69,8 +64,7 @@ struct SettingsRoot: View {
                     .onHover { model.holdUndo($0) }
                 }
             }
-            .navigationTitle(model.details.last == .projects ? SettingsDeclaration.text("settings-projects")
-                             : detailTitle ?? model.pane.title)
+            .navigationTitle(detailTitle ?? model.pane.title)
             .onChange(of: model.details.last) { _, _ in detailTitle = nil }
             .toolbar {
                 if !model.details.isEmpty {

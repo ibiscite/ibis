@@ -29,6 +29,8 @@ reason-online-only-file = الملف متاح عبر الإنترنت فقط.
     .app = نزّله إلى هذا الحاسوب، ثم حاول مجددًا.
 reason-file-changing = ما زال ملف المكتبة قيد الحفظ.
     .app = حاول مجددًا بعد حفظه.
+reason-pdf-changed = تغيّر ملف PDF منذ فتحته، لذا لم يحفظ Ibis شيئًا ولم ينسخ شيئًا. أغلقه ثم افتحه من جديد.
+reason-project-name = يحمل مشروع آخر هذا الاسم، أو أن الاسم فارغ أو طويل جدًا. اختر اسمًا آخر.
 reason-highlight-changed = تغيّرت هذه الملاحظة في نافذة أو تطبيق آخر، لذا لم يستبدل Ibis شيئًا.
     .app = راجعها مجددًا، ثم أجرِ تغييرك.
 reason-file-permission = لا يُسمح لـ Ibis بفتح ملف المكتبة.
@@ -120,10 +122,8 @@ refusal-already-in-library = { reason-addition-duplicate }
 refusal-not-open = المكتبة غير مفتوحة في Ibis.
     .app = افتح مكتبة الاقتراح في Ibis، ثم حاول مجددًا.
 refusal-changed = { reason-addition-changed }
-    .app = { -proposal-ask-again }
 refusal-folder-changed = تغيّر مجلد PDF أو قائمة مراجعه أثناء حفظ Ibis لملفات PDF. شغّل الأمر مجددًا.
 refusal-key-taken = يستخدم مدخل آخر مفتاح الاستشهاد هذا الآن؛ لم يُكتب شيء.
-    .app = { -proposal-ask-again }
 refusal-damaged = تعذّرت قراءة مدخل ما في الملف، لذا يترك Ibis الملف دون تغيير.
     .app = تحقّق من المكتبة بحثًا عن مدخلات مشوّهة.
 refusal-string-conflict = يعرّف الملفان @string نفسه بشكل مختلف، لذا لا يدمجهما Ibis.
@@ -146,8 +146,8 @@ refusal-lookup-off = الإجراءات عبر الإنترنت معطّلة، �
 refusal-lookup-not-found = لا يطابق أي سجل فهرسة هذا المعرّف.
 refusal-lookup-unavailable = { reason-online-service }
 refusal-zotero-read-only = مجموعة Zotero هذه للقراءة فقط بالنسبة لك. اختر «مكتبتي» أو مجموعة يمكنك تعديلها.
-refusal-link-moved = نُقل الملف الذي اخترته أو أصبح الوصول إليه عبر رابط، لذا لم يُكتب شيء. اختره من جديد من مكانه الحالي.
-    .app = اختر الملف مجددًا. إن كان لمشروع، فافعل ذلك في الإعدادات ← { settings-projects }، أو أوقف الإضافات هناك ثم أعد تشغيلها.
+refusal-link-moved = نُقل الملف الذي اخترته أو أصبح خلف رابط، لذا لم يُكتب شيء.
+    .app = اختر الملف مجددًا. إن كان لمشروع، فافعل ذلك في الإعدادات ← { settings-projects }.
 refusal-kept-by-better-bibtex = يعيد Better BibTeX كتابة هذا الملف من Zotero، لذا لا يغيّره Ibis.
     .app = أجرِ التغيير في Zotero، أو اختر ملف ‎.bib لا يكتبه إلا Ibis.
 cause-not-closed = لا يُغلق أبدًا
@@ -924,11 +924,12 @@ settings-library-not-opened = تُفتح مع المنتقي
 settings-online-actions = الإجراءات عبر الإنترنت
 settings-projects = المشاريع
 settings-projects-line = اختر تنسيق استشهاد وقائمة مراجع اختيارية لكل مشروع.
+settings-project = المشروع
 settings-project-add = أنشئ مشروعًا
 settings-project-name = اسم المشروع
 settings-project-format = تنسيق الاستشهاد
 settings-project-bibliography = قائمة المراجع
-settings-project-append-bibliography = أضف المراجع المستشهد بها إلى قائمة المراجع
+settings-project-append-bibliography = أضف المراجع إلى قائمة المراجع
 settings-project-choose-bibliography = اختر ملف BibTeX…
 settings-project-clear-bibliography = امسح قائمة المراجع
 settings-project-remove = أزل المشروع
@@ -936,6 +937,7 @@ settings-project-save = احفظ المشروع
 settings-project-none = لا مشروع
 settings-online-actions-help = عندما تطلب البحث، يُرسل المعرّف أو الرابط أو عبارة البحث إلى الخدمات التي اخترتها فقط.
 settings-online-actions-words = الخصوصية الإنترنت الشبكة سحب بحث تحقق الروابط أرشيف PubMed Crossref OpenAlex Wayback
+settings-online = عبر الإنترنت
 settings-online-services = الخدمات عبر الإنترنت
 settings-online-services-line = لا يرسل Ibis بيانات إلا إلى الخدمات المفعّلة.
 settings-online-services-words = الخصوصية الإنترنت الشبكة الخدمات أرشيف البريد الوصول المفتوح Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback Unpaywall ORCID PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify برامج بودكاست
@@ -1370,7 +1372,6 @@ settings-about-copy-version = انسخ الإصدار
 settings-doi-field = DOI
 settings-doi-lookup = ابحث
 settings-doi-enable = اسمح بالبحث عبر الإنترنت في الإعدادات للاستشهاد بالـ DOI.
-settings-project-append = اسمح بالإضافة إلى قائمة مراجع هذا المشروع
 settings-library-include = أدرجها في بحث المنتقي
 settings-library-include-line = ابحث في هذه المكتبة المحفوظة عند فتح Ibis.
 
@@ -1536,7 +1537,6 @@ word-pane-save = احفظ
 word-pane-bibliography = أدرج قائمة المراجع
 word-pane-refresh-library = تحديث من المكتبة الحالية
 word-pane-delay-updates = تأجيل التغييرات الأخرى حتى التحديث
-word-pane-embedded-kept = تعذّرت مطابقة بعض المراجع. احتفظنا ببياناتها المحفوظة.
 word-pane-edit-bibliography = تحرير قائمة المراجع
 word-pane-entry-text = نص المدخل البديل
 word-pane-omit-entry = استبعاد المدخل
@@ -1955,8 +1955,10 @@ home-checked =
        *[other] {" · "}{ $findings } تحتاج إلى انتباه
     }
 home-local-check = تحقّق دون اتصال. فعّل الإجراءات عبر الإنترنت لفحص الروابط ومعرّفات DOI أيضًا.
+home-local-first = تحقّق دون اتصال. اختر «{ home-check-document }» لفحص الروابط ومعرّفات DOI أيضًا.
 home-incomplete-check = تعذّر التحقق من جزء من المستند.
 home-check-marker = علامة استشهاد غير مقروءة
+home-check-field = استشهاد بياناته تالفة. أدرجه من جديد
 home-check-missing = { $key } ليس في مكتبتك
 home-check-ambiguous = { $key } يطابق أكثر من مرجع
 home-check-damaged = تعذّرت قراءة مدخل { $key }
@@ -2016,6 +2018,7 @@ home-finished =
 home-finish-left = راجع العلامات المتروكة خارج متن المستند.
 home-finish-markers = راجع الاستشهادات المعلّمة قبل صناعة نسخة ثابتة.
 home-finish-no-markers = لا علامات استشهاد في هذا المستند لإنهائها.
+home-finish-live = يحدّث Word أو Writer استشهادات هذا المستند بالفعل. أضف قائمة المراجع هناك. النسخة المنشأة هنا ستُسقط تلك الاستشهادات من القائمة.
 home-finish-style = تعذّر على هذا النمط كتابة نسخة ثابتة من هذه الاستشهادات.
 home-finish-destination = اختر ملفًا جديدًا من نوع المستند الأصلي نفسه.
 home-no-citations = ستظهر الاستشهادات الأخيرة هنا بعد أن تستشهد.
@@ -2040,15 +2043,6 @@ library-references =
         [few] { $count } مراجع
         [many] { $count } مرجعًا
        *[other] { $count } مرجع
-    }
-library-skipped =
-    { $count ->
-        [zero] لم يُتخطَّ أي مدخل
-        [one] تُخطّي مدخل واحد
-        [two] تُخطّي مدخلان
-        [few] تُخطّيت { $count } مدخلات
-        [many] تُخطّي { $count } مدخلًا
-       *[other] تُخطّي { $count } مدخل
     }
 library-entries-to-check =
     { $count ->
@@ -3255,7 +3249,7 @@ mcp-strict-help = ارفض عند فقدان بيانات أو وجود حالا
 mcp-citation-hidden = يحتوي الاستشهاد على أحرف مخفية ولا يمكن إرجاعه كما هو. اطلب من المستخدم إصلاح المصدر أو اختيار ناتج آخر.
 mcp-add-instructions = استخدم add_reference لاقتراح مرجع جديد. تتطلب كل إضافة تأكيد المستخدم في Ibis.
 mcp-add-description = اقترح مرجعًا جديدًا باستخدام DOI أو معرّف arXiv أو ISBN أو معرّف PubMed أو حقول CSL-JSON. حتى عند وجود تطابق في الفهرس، تنتظر الإضافة تأكيد المستخدم في Ibis. لا تتغير المراجع الموجودة.
-mcp-append-description = اقترح مرجعًا لإلحاقه بملف .bib لمشروع محفوظ يسمح بالإلحاق. استخدم اسم المشروع الدقيق وقيمة ref من نتائج البحث. يؤكد المستخدم الإضافة في Ibis.
+mcp-append-description = اقترح مرجعًا لملف .bib لمشروع محفوظ، ما لم يوقف صاحبه الإضافات. استخدم اسم المشروع الدقيق وقيمة ref من نتائج البحث. يؤكد المستخدم الإضافة في Ibis.
 mcp-duplicate-id = معرّف الطلب مكرّر
 mcp-cite-description = استشهد بقيم ref من البحث بالترتيب، مع محددات موضع اختيارية. استخدم النص كما أُعيد وأبلغ المستخدم بالتنبيهات والفقد والتحذيرات.
 mcp-error-arguments = يجب أن تكون arguments كائنًا.
@@ -3528,7 +3522,13 @@ cli-project-key-missing = مفقود من { $name }
 cli-project-key-unchecked = تعذّر فحص { $name }
 cli-project-key-repeated = المفتاح مكرّر (الأسطر { $lines })
 cli-check-summary = الاستشهادات المقروءة: { $citations }. المفاتيح: { $keys }. المشكلات: { $problems }.
+document-unmatched =
+    { $more ->
+        [0] تعذّرت مطابقة هذه المراجع. احتفظنا ببياناتها المحفوظة: { $titles }.
+       *[other] تعذّرت مطابقة هذه المراجع. احتفظنا ببياناتها المحفوظة: { $titles } و{ $more } غيرها.
+    }
 cli-check-markers-pandoc = اقرأ علامات استشهاد Pandoc مثل ‎[@key, p. 12].
+cli-check-markers-office = اقرأ الاستشهادات الحية وعلامات استشهاد Pandoc مثل ‎[@key, p. 12].
 cli-check-markers-latex = اقرأ أوامر استشهاد LaTeX مثل ‎\cite.
 cli-check-markers-typst = اقرأ علامات استشهاد Typst مثل ‎@key.
 cli-check-incomplete = لم يُقرأ جزء من المخطوط فلم يجتز الفحص.
@@ -3547,8 +3547,9 @@ cli-check-without-key = جزء من الاستشهاد بلا مفتاح
 cli-check-two-keys = مفتاحان دون فاصل ; بينهما
 cli-check-locator = ما بين القوسين المعقوفين ليس محدّد موضع
 cli-check-scan = معرّف العنصر أو ملحقه في علامة Zotero Scan غير صالح
+cli-check-field = بيانات استشهاد يحدّثه Word أو Writer تالفة. أدرجه من جديد
 cli-check-too-long = توقفت القراءة هنا لكبر النص أو تعقيده
-cli-check-missing = لا توجد مكتبة مفتوحة تحوي هذا المفتاح
+cli-check-missing = لا توجد مكتبة مفتوحة تحوي هذا المرجع
 cli-authorities-cases = السوابق القضائية
 cli-authorities-statutes = القوانين
 cli-authorities-other = مراجع قانونية أخرى

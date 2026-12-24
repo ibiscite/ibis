@@ -421,6 +421,19 @@ final class SettingsModel: ObservableObject {
         }
     }
 
+    func pickProjectFile(_ project: String) {
+        guard let hostWindow, hostWindow.attachedSheet == nil, !busy, !choosingFile else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "bib")].compactMap { $0 }
+        choosingFile = true
+        panel.beginSheetModal(for: hostWindow) { [weak self] response in
+            guard let self else { return }
+            choosingFile = false
+            guard response == .OK, let file = panel.url else { return }
+            applyDetail(.setProjectFile(file: file.path, name: project), back: false)
+        }
+    }
+
     func pickFile(_ purpose: SettingsFilePurpose) {
         guard let hostWindow, hostWindow.attachedSheet == nil, !busy, !choosingFile else { return }
         let saving = purpose == .exportSettings || purpose == .keptBib

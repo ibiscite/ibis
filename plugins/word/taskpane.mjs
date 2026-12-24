@@ -711,7 +711,7 @@ export function mountPane(page, office, word, host, platform) {
     if (changed.length) parts.push(words.changed);
     // A citation that appears in the document needs no banner.
     if (outdated) parts.push(words.libraryKept);
-    if (unresolved) parts.push(words.embeddedKept);
+    if (unresolved) parts.push(unresolved);
     const warn = outdated || unresolved || kept.length || changed.length;
     if (written && !warn) return tell("");
     tell(parts.join(" "), warn ? "warning" : "info");

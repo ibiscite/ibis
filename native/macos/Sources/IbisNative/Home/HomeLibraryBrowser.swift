@@ -322,7 +322,7 @@ struct HomeLibraryBrowser: View {
                         if !library.query.trash {
                             if store.chosen.isEmpty {
                                 Button(words.cite) { store.copy([row.item], app: nil) }
-                                Button(words.open) { store.openReference(row.item) }
+                                if row.canOpen { Button(words.open) { store.openReference(row.item) } }
                             }
                             Button(words.edit) { editor = .reference(row.item) }
                             ForEach(row.pdfActions.indices, id: \.self) { index in

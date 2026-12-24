@@ -1212,9 +1212,8 @@ impl<'a> Connection<'a> {
             }),
             ShellMethod::ProjectUndo => answer::<shell_methods::ProjectUndo>(params, |request| {
                 let store = crate::write::Proposals::beside(&self.settings);
-                let result = crate::write::project::saved_target(&store, &request.project).and_then(|target| {
-                    crate::write::bib::undo(&store, &target.path, &request.token, &Cancellation::default())
-                });
+                let append = &request.append;
+                let result = crate::write::bib::undo(&store, &append.file, &append.token, &Cancellation::default());
                 let undone = result.is_ok();
                 let mutation = match &result {
                     Ok(()) => crate::ProjectMutation::Undone,
@@ -1222,14 +1221,14 @@ impl<'a> Connection<'a> {
                         problem: error.problem().clone(),
                     },
                 };
-                if let Some(outcome) = mutation.outcome(request.token.as_str()) {
+                if let Some(outcome) = mutation.outcome(append.token.as_str()) {
                     self.record_write(outcome)?;
                 }
                 let message = match result {
                     Ok(()) => crate::catalogue::say(
                         request.language,
                         "picker-project-undone",
-                        &[("project", &request.project)],
+                        &[("project", &append.project)],
                     ),
                     Err(error) => {
                         let problem: ibis_core::contract::Problem = error.into();

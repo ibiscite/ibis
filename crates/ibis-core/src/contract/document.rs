@@ -87,6 +87,10 @@ pub struct Cited {
     /// The key fields identify Zotero records in an office Scan marker.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub scan: bool,
+    /// The text it shows, for a citation Word or Writer keeps up to date. Each
+    /// key is then the reference's own, or its title when no library has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live: Option<String>,
     /// The author is part of the sentence (`@key`, `\textcite`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub narrative: bool,
@@ -110,6 +114,8 @@ pub enum ScanProblem {
     /// A braced locator that is not one, such as `{about here}`.
     Locator,
     InvalidScan,
+    /// A citation Word or Writer keeps up to date, with damaged details.
+    DamagedField,
     /// More text than one reading may spend; nothing after it was read.
     TooLong,
 }

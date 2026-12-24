@@ -1816,14 +1816,21 @@ fn project_transcript() -> Vec<Value> {
     let grant = &delivered[1]["engine"]["result"];
     let undo = &grant["project_append"];
     assert_eq!(undo["project"], "Invented atlas", "{grant}");
-    let request = json!({"project":undo["project"],"token":undo["token"],"language":"en-US"});
+    // It undoes the addition itself, whatever the project is called or uses now.
+    for change in [
+        json!({"operation":"set-project-file","name":"Invented atlas","file":null}),
+        json!({"operation":"name-project","existing":"Invented atlas","name":"Atlas of islands"}),
+    ] {
+        picker.call("settings/change", change);
+    }
+    let request = json!({"append":undo,"language":"en-US"});
     // Repeating exactly the same append after a declined delivery produces a
     // new token even though both the title and the resulting bytes match.
     let stale = &declined["project_append"];
     assert_ne!(undo["token"], stale["token"]);
     let refused = picker.call(
         shell_action(ActionId::ProjectUndo),
-        json!({"project":stale["project"],"token":stale["token"],"language":"en-US"}),
+        json!({"append":stale,"language":"en-US"}),
     );
     assert_eq!(refused["undone"], false);
     assert_eq!(std::fs::read(&project).unwrap(), appended);
@@ -3606,14 +3613,7 @@ fn picker_reopens_a_confirmed_citation_and_names_reference_actions() {
     assert_eq!(reopened["screen"]["tokens"][0]["locator"], "p. 12");
     assert_eq!(reopened["screen"]["preview"]["text"], grant["text"]);
     let missing = engine.call("picker/act", json!({"intent":"type","query":"10.12345/invented"}));
-    let actions = missing["screen"]["no_match_actions"].as_array().unwrap();
-    assert_eq!(
-        actions
-            .iter()
-            .map(|action| action["id"].as_str().unwrap())
-            .collect::<Vec<_>>(),
-        ["lookup-online"]
-    );
+    assert_eq!(missing["screen"]["empty"]["primary"]["id"], "lookup-online");
     let cleared = engine.call("settings/change", json!({"operation":"clear-history"}));
     assert!(cleared["recent_copies"].is_null());
     let refused = shell_turn(&mut engine, "picker/act", json!({"intent":"reopen-last"}));
@@ -5238,6 +5238,52 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
 }
 
 #[test]
+fn a_project_is_made_and_changed_from_its_settings_page() {
+    let home = Home::new();
+    let bib = home.0.path().join("refs.bib");
+    std::fs::write(&bib, "").unwrap();
+    let mut engine = PrivateEngine::start(&home);
+    let page = |engine: &mut PrivateEngine, target: Value| {
+        let page = engine.call("settings/detail", json!({"target":target,"query":null}));
+        page["groups"][0]["rows"].as_array().unwrap().clone()
+    };
+    let list = json!({"kind":"projects"});
+    let atlas = json!({"kind":"project","name":"Atlas"});
+    let name = |name: &str, existing: Value| json!({"operation":"name-project","existing":existing,"name":name});
+
+    let empty = page(&mut engine, list.clone());
+    assert_eq!(empty.len(), 1, "a project can be made: {empty:?}");
+    assert_eq!(empty[0]["controls"][0]["kind"], "project-name");
+    engine.call("settings/change", name(" Atlas ", Value::Null));
+    let taken = engine.reply("settings/change", name("atlas", Value::Null));
+    assert_eq!(taken["error"]["data"]["reason"], "project-name", "{taken}");
+    let rows = page(&mut engine, list.clone());
+    assert_eq!(rows[0]["controls"][0]["action"]["target"], atlas);
+
+    let formats = page(&mut engine, json!({"kind":"project-format","name":"Atlas"}));
+    let pandoc = formats.iter().find(|row| row["id"] == "pandoc").unwrap();
+    engine.call("settings/change", pandoc["controls"][0]["action"]["request"].clone());
+    assert_eq!(page(&mut engine, atlas.clone()).len(), 4, "nothing to add to yet");
+    let file = json!({"operation":"set-project-file","name":"Atlas","file":bib});
+    engine.call("settings/change", file);
+    let rows = page(&mut engine, atlas.clone());
+    let append = &rows[3]["controls"][0];
+    assert_eq!(append["on"], true, "a chosen file takes the cited references: {rows:?}");
+    engine.call("settings/change", append["action"]["request"].clone());
+    let rows = page(&mut engine, atlas);
+    assert_eq!(rows[1]["value"], pandoc["label"]);
+    assert_eq!(rows[2]["value"], "refs.bib");
+    assert_eq!(rows[3]["controls"][0]["on"], false);
+
+    engine.call("settings/change", name("Quay", json!("Atlas")));
+    let rows = page(&mut engine, json!({"kind":"project","name":"Quay"}));
+    assert_eq!(rows[3]["controls"][0]["on"], false, "a new name changes nothing else");
+    engine.call("settings/change", rows[4]["controls"][0]["action"]["request"].clone());
+    assert_eq!(page(&mut engine, list).len(), 1);
+    engine.close();
+}
+
+#[test]
 fn the_default_key_format_is_saved_separately_from_the_document_style() {
     let home = Home::new();
     let file = home.library();
@@ -6191,10 +6237,10 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
 
     let mut shell = PrivateEngine::start(&home);
     shell.call("settings/change", json!({"operation":"choose-file","file":library}));
-    shell.call(
-        "settings/change",
-        json!({"operation":"save-project","name":"Invented project","format":"apa","bibliography":picked}),
-    );
+    let named = json!({"operation":"name-project","existing":null,"name":"Invented project"});
+    shell.call("settings/change", named);
+    let chosen = json!({"operation":"set-project-file","name":"Invented project","file":picked});
+    shell.call("settings/change", chosen);
     // All an app is ever told, its error output included.
     let told = std::cell::RefCell::new(String::new());
     let ask = |tool: &str, arguments: Value| {
@@ -6227,12 +6273,17 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
         json!([]),
         "{checked}"
     );
-    let no_destination = propose();
-    assert_eq!(no_destination["result"]["isError"], true, "{no_destination}");
-    shell.call(
-        "settings/change",
-        json!({"operation":"set-project-append","name":"Invented project","enabled":true}),
-    );
+    // The project's one switch stops an app's additions as well as Ibis's own.
+    let mut turn = |enabled: bool| {
+        shell.call(
+            "settings/change",
+            json!({"operation":"set-project-append","name":"Invented project","enabled":enabled}),
+        );
+    };
+    turn(false);
+    let switched_off = propose();
+    assert_eq!(switched_off["result"]["isError"], true, "{switched_off}");
+    turn(true);
     shell.call(
         "settings/change",
         json!({"operation":"set-ai-adding","app":"cursor","enabled":false}),
@@ -6336,7 +6387,7 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
     );
     let said = answer["error"]["data"]["text"].as_str().unwrap();
     let advice = if cfg!(unix) {
-        "Choose it again"
+        "Choose the file again"
     } else {
         "still in place"
     };
@@ -6346,7 +6397,7 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
     // Nor does a project saved again, its .bib left as it is.
     shell.call(
         "settings/change",
-        json!({"operation":"save-project","existing":"Invented project","name":"Invented project","format":"apa"}),
+        json!({"operation":"set-project-format","name":"Invented project","format":"apa"}),
     );
     for enabled in [false, true] {
         shell.call(

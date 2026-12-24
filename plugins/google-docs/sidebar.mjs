@@ -192,7 +192,7 @@ async function listDocument(result) {
   }
   if (!result) return;
   if (result.outdated) return tell(words.libraryKept);
-  if (result.unresolved) return tell(words.embeddedKept);
+  if (result.unresolved) return tell(result.unresolved);
   if (result.listKept) return tell(words.listEdited);
   if (result.kept.length) {
     const kept = new Set(result.kept.map(f => f.id));
