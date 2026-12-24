@@ -14,6 +14,10 @@
 //! The file may be in a synced folder where Ibis on another computer keeps it
 //! too. References read before the file last changed never replace it: Ibis
 //! first looks at their source again.
+//!
+//! Several windows of one Ibis hold references, each read at its own time. Only
+//! the library in Settings is kept, and only from its newest look: a window that
+//! still holds another library, or an earlier read of this one, writes nothing.
 use crate::service::bibfile::{ExportBibRequest, Owner, keep_path, owner, plain, replace_exactly};
 use crate::{Cancellation, Engine};
 use ibis_core::contract::change::ChangeSet;
@@ -89,9 +93,12 @@ struct Job {
 
 impl Job {
     /// Whether something other than this process's last write changed the file
-    /// after the look. A time still to come is a wrong clock and says nothing.
+    /// after the look, or a library file changed since these references were
+    /// read. A time still to come is a wrong clock and says nothing.
     fn outdated(&self, left: Option<Stamp>) -> bool {
-        stamp(&self.file).is_some_and(|now| left != Some(now) && now.1 > self.looked && now.1 <= SystemTime::now())
+        !self.engine.reads_current_files()
+            || stamp(&self.file)
+                .is_some_and(|now| left != Some(now) && now.1 > self.looked && now.1 <= SystemTime::now())
     }
 }
 
@@ -102,6 +109,25 @@ struct Keeper {
     /// The newest change while a write runs; it replaces an older one.
     waiting: Option<Job>,
     outcomes: BTreeMap<PathBuf, Outcome>,
+    /// The newest look at each library's source that any window of this Ibis
+    /// had, by the kept file and the library.
+    looks: BTreeMap<(PathBuf, String), SystemTime>,
+}
+
+impl Keeper {
+    /// Whether no window looked at this library later. A time still to come is
+    /// a wrong clock and says nothing.
+    fn newest(&mut self, file: &Path, library: &str, looked: SystemTime) -> bool {
+        let newest = self
+            .looks
+            .entry((file.to_owned(), library.to_owned()))
+            .or_insert(looked);
+        if *newest > looked && *newest <= SystemTime::now() {
+            return false;
+        }
+        *newest = looked;
+        true
+    }
 }
 
 static KEEPER: Mutex<Keeper> = Mutex::new(Keeper {
@@ -109,19 +135,23 @@ static KEEPER: Mutex<Keeper> = Mutex::new(Keeper {
     running: false,
     waiting: None,
     outcomes: BTreeMap::new(),
+    looks: BTreeMap::new(),
 });
 
 fn lock() -> MutexGuard<'static, Keeper> {
     KEEPER.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Keep `file` current with `engine`'s libraries, whose source was last looked
-/// at then: a cheap comparison when nothing changed, otherwise a write in the
-/// background.
-pub(crate) fn check(engine: &Engine, file: &Path, looked: SystemTime) {
+/// Keep `file` current with `engine`'s libraries: a cheap comparison when
+/// nothing changed, otherwise a write in the background. `library` names the
+/// one chosen in Settings, and `looked` is when its source was last looked at.
+pub(crate) fn check(engine: &Engine, library: &str, file: &Path, looked: SystemTime) {
     let Ok(snapshot) = engine.snapshot() else { return };
     let revision = snapshot.fingerprints().full.as_str().to_owned();
     let mut keeper = lock();
+    if !keeper.newest(file, library, looked) {
+        return;
+    }
     if keeper
         .done
         .as_ref()
@@ -459,5 +489,40 @@ mod tests {
         assert_eq!(copy, theirs);
         let done = outcome(&file).unwrap();
         assert_eq!((done.references, done.error), (2, None));
+    }
+
+    #[test]
+    fn only_the_newest_look_at_a_library_may_write() {
+        let mut keeper = Keeper::default();
+        let file = Path::new("kept.bib");
+        let second = Duration::from_secs(1);
+        let now = SystemTime::now() - 10 * second;
+        assert!(keeper.newest(file, "zotero", now));
+        assert!(!keeper.newest(file, "zotero", now - second));
+        assert!(keeper.newest(file, "zotero", now + second));
+        // Another library, read earlier, and back again.
+        assert!(keeper.newest(file, "other", now - second));
+        assert!(!keeper.newest(file, "zotero", now));
+        // A clock that was ahead must not stop every later write.
+        assert!(keeper.newest(file, "zotero", now + 3600 * second));
+        assert!(keeper.newest(file, "zotero", now));
+    }
+
+    #[test]
+    fn references_from_a_library_file_that_changed_since_are_not_written() {
+        let folder = tempfile::tempdir().unwrap();
+        let library = folder.path().join("refs.bib");
+        std::fs::write(&library, "@book{delta,title={Invented Delta}}\n").unwrap();
+        let engine = Engine::new().unwrap().without_file_watches();
+        engine.open_file(&library, &Cancellation::default()).unwrap();
+        let job = Job {
+            engine,
+            file: folder.path().join("kept.bib"),
+            revision: "one".into(),
+            looked: SystemTime::now(),
+        };
+        assert!(!job.outdated(None));
+        std::fs::write(&library, "@book{delta,title={Corrected Delta}}\n").unwrap();
+        assert!(job.outdated(None));
     }
 }
