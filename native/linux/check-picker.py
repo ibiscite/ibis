@@ -432,6 +432,40 @@ def first_match(frame, citation, reopen, _app):
         frame = reopen()
     print("Return cited the first row shown after more typing changed the order.")
 
+    # A row the person moved to stays through what they type next.
+    type_text("lant")
+    _, chosen = wait(lambda: len(rows := [title for title, _ in result_rows(frame, (fish, census))]) == 2 and rows,
+                     "lant did not show both works")
+    key("Down")
+    wait(lambda: selected(frame, chosen), "Down did not select the next row")
+    expected = "(Taylor, 2026, p. 23)" if chosen == fish else "(Vale, 2020, p. 23)"
+    type_text(", p. 23")
+    wait(lambda: named(frame, expected), "a page typed after a chosen row did not reach its citation")
+    assert selected(frame, chosen), "typing a page moved the selection"
+    key("Return")
+    wait(lambda: clipboard() == expected.encode(), "Return did not cite the chosen row with its page")
+    print("A row chosen by hand stayed while a page was typed.")
+
+    # Return right after typing, over two works that match equally well, never cites the second.
+    frame = reopen()
+    twins = {"Invented harbour notes, east": "east", "Invented harbour notes, west": "west"}
+    type_text("harbour")
+    first, _ = wait(lambda: len(rows := [title for title, _ in result_rows(frame, twins)]) == 2 and rows,
+                    "both harbour notes were not shown")
+    key("ctrl+a", "BackSpace")
+    wait(lambda: not any(result_rows(frame, twins)), "Search did not reset")
+    subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"before the tie",
+                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+    type_text("harbour")
+    key("Return")
+    time.sleep(1.5)
+    cited, open_still = clipboard(), frame.getState().contains(pyatspi.STATE_SHOWING)
+    if open_still:
+        assert cited == b"before the tie" and len(list(result_rows(frame, twins))) == 2, "the list was not left as it was"
+    else:
+        assert cited == citation(twins[first]).encode(), f"Return cited {cited!r} and not the first of two equal matches"
+    print("TIE", "the list stayed open" if open_still else "the first was cited")
+
 
 def delayed_adds(frame, _citation, _reopen, app):
     first = "Lantern gardens and the rhythm of imaginary cities"
@@ -1543,7 +1577,9 @@ def x11_check(build, paste, first_citation):
                     library = Path(folder) / "order.bib"
                     library.write_text(
                         "@book{fish, title = {Lanternfish atlas}, author = {Taylor, Avery}, year = {2026}}\n"
-                        "@book{census, title = {A lantern census}, author = {Vale, Mira}, year = {2020}}\n")
+                        "@book{census, title = {A lantern census}, author = {Vale, Mira}, year = {2020}}\n"
+                        "@book{east, title = {Invented harbour notes, east}, author = {Okoro, Sam}, year = {2021}}\n"
+                        "@book{west, title = {Invented harbour notes, west}, author = {Fen, Oriel}, year = {2021}}\n")
                     exercise(build, library, first_match, "app.quit")
                 exercise(build, "website/sample.bib", details_and_headings, "app.quit")
                 exercise(build, "website/sample.bib", repeated_page, "app.quit")
