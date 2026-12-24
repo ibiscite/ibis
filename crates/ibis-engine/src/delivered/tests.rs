@@ -140,28 +140,33 @@ fn only_a_citation_that_may_be_in_a_document_is_held_back() -> io::Result<()> {
     let deliveries = deliveries_in(&directory);
     let before = SystemTime::now() - Duration::from_secs(1);
     let mark = |seed: char| Fingerprint::of_bytes(&[seed as u8]);
-    let claim = |seed| deliveries.claim_collected(&id(seed), WriteTarget::Document, None, Some(mark(seed)));
-    // A copy that was never confirmed is in no document.
-    assert!(deliveries.claim_collected(&id('b'), WriteTarget::Clipboard, None, Some(mark('b')))?);
-    assert!(!deliveries.may_be_in_a_document(&mark('b'), before));
-    // Word may be inserting it when the engine ends.
-    assert!(claim('d')?);
-    assert!(deliveries.may_be_in_a_document(&mark('d'), before));
-    deliveries.sending(&id('d'), true)?;
-    assert!(deliveries.may_be_in_a_document(&mark('d'), before));
+    let held = |seed| deliveries.may_be_in_a_document(&mark(seed), before);
+    assert!(deliveries.claim(&id('d'), WriteTarget::Document, None)?);
+    assert!(!held('d'));
+    deliveries.send(&id('d'), Some(mark('d')))?;
+    assert!(held('d'));
     // What was collected and saved after it is another citation, even with the same papers.
     assert!(!deliveries.may_be_in_a_document(&mark('d'), SystemTime::now() + Duration::from_secs(1)));
     // Another citation was not delivered by it, such as one kept while an editor asked.
-    assert!(!deliveries.may_be_in_a_document(&mark('c'), before));
+    assert!(!held('c'));
+    // Ibis took it back from Writer.
+    deliveries.not_sent(&id('d'))?;
+    assert!(!held('d'));
+    // The shell or Word gets it instead, or the time was over.
+    deliveries.hand_over(&id('d'), Some(mark('d')))?;
+    assert!(held('d'));
+    deliveries.hand_over(&id('d'), None)?;
+    assert!(!held('d'));
     // Known by now, but the engine can end before it clears what was collected.
-    for (seed, effect, held) in [
+    for (seed, effect, expected) in [
         ('e', DeliveryEffect::WriteFailed {}, false),
         ('f', DeliveryEffect::Copied { reason: None }, false),
         ('a', DeliveryEffect::PasteSent {}, true),
     ] {
-        assert!(claim(seed)?);
+        assert!(deliveries.claim(&id(seed), WriteTarget::Document, None)?);
+        deliveries.hand_over(&id(seed), Some(mark(seed)))?;
         deliveries.finish(&id(seed), effect)?;
-        assert_eq!(deliveries.may_be_in_a_document(&mark(seed), before), held, "{effect:?}");
+        assert_eq!(held(seed), expected, "{effect:?}");
     }
     Ok(())
 }

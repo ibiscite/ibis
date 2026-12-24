@@ -786,7 +786,7 @@ pub(super) fn deliver(
         };
         check_time()?;
         if !claims
-            .claim_collected(&request.delivery, target, context.session, context.draft.clone())
+            .claim(&request.delivery, target, context.session)
             .map_err(|_| ErrorCode::SourceUnavailable)?
         {
             return Err(ErrorCode::AlreadyDelivered.into());
@@ -829,7 +829,7 @@ pub(super) fn deliver(
         // Recorded first, so a lost answer is never taken for a citation not sent.
         if send_until.is_some() {
             claims
-                .sending(&request.delivery, true)
+                .send(&request.delivery, context.draft.clone())
                 .map_err(|_| ErrorCode::SourceUnavailable)?;
         }
         // Both bridges return None only while a guarded paste is still
@@ -844,7 +844,7 @@ pub(super) fn deliver(
         });
         if send_until.is_some() && destination_send.is_none() {
             claims
-                .sending(&request.delivery, false)
+                .not_sent(&request.delivery)
                 .map_err(|_| ErrorCode::SourceUnavailable)?;
         }
         if destination_send.is_some() {
@@ -880,6 +880,10 @@ pub(super) fn deliver(
             && saved.is_some_and(|saved| {
                 saved.portable.bibliography_format() == ibis_core::contract::settings::BibliographyFormat::PlainText
             });
+        // Word's insertion is a paste to the shell too.
+        let leaving = context
+            .draft
+            .filter(|_| plan.action == DeliveryAction::Paste && destination_send.is_none());
         let undo = project_append.as_ref().map(|notice| notice.token.clone());
         let editor_copy = context.editor.as_ref().map(|editor| editor.copy);
         let grant = PickerDeliverResult {
@@ -896,8 +900,18 @@ pub(super) fn deliver(
             project_notice,
         };
         // The transport refuses a late answer itself. It must still learn that the citation was sent.
-        let result = if Instant::now() < context.until || destination_send.is_some() {
-            write(grant)
+        let in_time = || Instant::now() < context.until || destination_send.is_some();
+        // Recorded at the last moment, and taken back if that took too long: only
+        // what left Ibis may be in a document.
+        let mut recorded = Ok(());
+        if leaving.is_some() && in_time() {
+            recorded = claims.hand_over(&request.delivery, leaving);
+            if recorded.is_ok() && !in_time() {
+                recorded = claims.hand_over(&request.delivery, None);
+            }
+        }
+        let result = if in_time() {
+            recorded.and_then(|()| write(grant))
         } else {
             Err(io::ErrorKind::TimedOut.into())
         };
@@ -1288,7 +1302,7 @@ mod tests {
         assert!(receipt().is_err());
         assert!(claims.claim(&id, WriteTarget::Document, None).unwrap());
         assert!(receipt().unwrap().is_none());
-        claims.sending(&id, true).unwrap();
+        claims.send(&id, None).unwrap();
         let said = receipt().unwrap().unwrap();
         assert_eq!(
             said.text,
@@ -1296,16 +1310,16 @@ mod tests {
         );
         assert!(said.show && said.needs_attention && said.say_outside && !said.counts_for_login);
         // Taken back: trying again is safe.
-        claims.sending(&id, false).unwrap();
+        claims.not_sent(&id).unwrap();
         assert!(receipt().unwrap().is_none());
         // A known outcome replaces the doubt, and stays.
-        claims.sending(&id, true).unwrap();
+        claims.send(&id, None).unwrap();
         let sent = DeliveryEffect::DestinationSent {
             send: DestinationSend::Confirmed,
             copied: true,
         };
         claims.finish(&id, sent).unwrap();
-        assert!(claims.sending(&id, true).is_err());
+        assert!(claims.send(&id, None).is_err());
         assert_eq!(receipt().unwrap().unwrap().effect, sent);
     }
 
@@ -1327,6 +1341,77 @@ mod tests {
         assert_eq!(left(1_499), (1, None));
         assert_eq!(left(1_500), (0, None));
         assert_eq!(left(9_999), (0, None));
+    }
+
+    #[test]
+    fn a_collected_citation_comes_back_unless_it_left_for_a_document() {
+        use crate::delivered::Deliveries;
+        use crate::picker::draft::Drafts;
+        use ibis_core::contract::picker::DeliveryId;
+        use serde_json::json;
+        use std::time::Duration;
+
+        let (dir, engine) = tests::two_books();
+        let settings_path = dir.path().join("settings.json");
+        std::fs::write(&settings_path, r#"{"paste":true}"#).unwrap();
+        let (drafts, deliveries) = (Drafts::beside(&settings_path), Deliveries::beside(&settings_path));
+        let ids = ["a", "b", "c"].map(|id| DeliveryId::try_from(id.repeat(32)).unwrap());
+        let paste = |id: &DeliveryId, until, answer: io::Result<DeliveryAck>| {
+            let mut session = tests::session(&engine, "apa");
+            tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}));
+            let preview = tests::act(&mut session, &engine, json!({"intent":"add"}))
+                .screen
+                .preview
+                .unwrap();
+            drafts.save(&session.draft()).unwrap();
+            let request = PickerDeliverRequest {
+                ticket: preview.ticket,
+                content_hash: preview.content_hash,
+                intent: return_to(DeliveryAction::Paste),
+                refusal: None,
+                delivery: id.clone(),
+            };
+            let context = Context {
+                system: System::Linux,
+                draft: session.draft().fingerprint(),
+                until,
+                ..Context::default()
+            };
+            let mut left = false;
+            let _ = deliver(
+                &engine,
+                &settings_path,
+                request,
+                context,
+                |_| true,
+                |_| {
+                    left = true;
+                    answer
+                },
+            );
+            left
+        };
+        let whole = || Instant::now() + crate::Deadline::Delivery.duration();
+        // Another process holds the journal until the time is over: claimed, and never handed over.
+        let lock = ibis_os::atomic_file::open_private(&dir.path().join("deliveries.json.lock")).unwrap();
+        ibis_os::atomic_file::lock_within(&lock, Duration::ZERO).unwrap();
+        let until = Instant::now() + Duration::from_millis(1_200);
+        let left = std::thread::scope(|scope| {
+            scope.spawn(move || {
+                std::thread::sleep(Duration::from_millis(1_400));
+                drop(lock);
+            });
+            paste(&ids[0], until, Ok(DeliveryAck::Written))
+        });
+        assert!(!left);
+        assert!(deliveries.contains(&ids[0]));
+        assert!(drafts.unsent(&deliveries).is_some());
+        // The app refused the write.
+        assert!(paste(&ids[1], whole(), Ok(DeliveryAck::Declined)));
+        assert!(drafts.unsent(&deliveries).is_some());
+        // The engine ends during the handover.
+        assert!(paste(&ids[2], whole(), Err(io::ErrorKind::BrokenPipe.into())));
+        assert!(drafts.unsent(&deliveries).is_none());
     }
 
     #[test]
