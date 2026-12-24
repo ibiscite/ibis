@@ -227,7 +227,9 @@ pub fn read_field(term: LocatorTerm, text: &str) -> Result<Locator, FieldError> 
     let takes_text = LABELS
         .iter()
         .any(|label| label.term == term && label.value == Value::Text);
-    if !takes_text {
+    // Page v is a page, and only `v. 5` is a verse.
+    let numbers = term == LocatorTerm::Page && is_value(trimmed, Value::Numbers);
+    if !takes_text && !numbers {
         if let Some((label, rest)) = find_label(trimmed) {
             if rest.trim().is_empty() {
                 return Err(FieldError::MissingValue(label.term));
@@ -651,6 +653,12 @@ mod tests {
         }
         assert_eq!(page("chap."), Err(FieldError::MissingValue(LocatorTerm::Chapter)));
         assert_eq!(page("§"), Err(FieldError::MissingValue(LocatorTerm::Section)));
+        for roman in ["v", "l", "V", "v–viii", "l-lii", "iv, v"] {
+            let read = page(roman).unwrap();
+            assert_eq!((read.term, read.value.as_str()), (LocatorTerm::Page, roman));
+        }
+        assert_eq!(page("v. 5").unwrap().term, LocatorTerm::Verse);
+        assert_eq!(page("v."), Err(FieldError::MissingValue(LocatorTerm::Verse)));
         for alone in ["s.v.", "S.V.", "s.vv.", "sub verbo", "sub verbis"] {
             assert_eq!(
                 page(alone),
