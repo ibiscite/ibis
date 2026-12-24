@@ -96,9 +96,6 @@ fn inspect(loaded: LoadedLibrary, bibtex: bool) -> ImportPreflight {
     };
     let mut keys = HashMap::<String, usize>::new();
     if bibtex {
-        for key in loaded.duplicate_keys.keys() {
-            keys.insert(key.to_ascii_lowercase(), 2);
-        }
         for record in records.iter().filter_map(|object| object.object.as_record()) {
             if let Some(key) = record.citation_keys.first() {
                 *keys.entry(key.value.to_ascii_lowercase()).or_default() += 1;
@@ -107,7 +104,7 @@ fn inspect(loaded: LoadedLibrary, bibtex: bool) -> ImportPreflight {
     }
     let warn = |warning: SourceWarning| {
         let reason = match warning.code {
-            WarningCode::DuplicateKey => DuplicateKey,
+            WarningCode::DuplicateKey | WarningCode::RepeatedKey => DuplicateKey,
             WarningCode::Syntax if warning.cause != Some(WarningCause::StringDefinition) => Invalid {
                 cause: warning.cause.unwrap_or(WarningCause::Unreadable),
             },

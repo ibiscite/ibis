@@ -50,10 +50,10 @@ macro_rules! picker_commands {
         keys: desktop(&["Command+e"], &["Control+e"]), run: Run::Connection(|| I::ReopenLast) }
     DeliverBibliography [KeyDeliverBibliography, Citing, 5] => { "picker-deliver-entry", symbol("list.bullet.rectangle", "\u{E8FD}", "view-list-bullet-symbolic"), "palette-citation", 47,
         |c| c.input.can_copy_entry && !c.input.practice, NoCitation,
-        keys: desktop(&["Command+Return"], &[]), help: Some("picker-keys-deliver") }
+        keys: desktop(&["Command+Return"], &[]), run: Run::Deliver(DeliveryVariant::Bibliography), help: Some("picker-keys-deliver") }
     ReferenceList [KeyReferenceList, Citing, 6] => { "picker-native-paste-reference-list", symbol("list.bullet", "\u{E8FD}", "view-list-bullet-symbolic"), "palette-citation", 15,
         |_| true, NoCitation,
-        run: Run::Connection(|| I::ReferenceList), shown: |c| c.input.reference_list.is_some() }
+        run: Run::Deliver(DeliveryVariant::ReferenceList), shown: |c| c.input.reference_list.is_some() }
     RowMenu => { "picker-row-menu", symbol("ellipsis.circle", "\u{E712}", "view-more-symbolic"), "palette-reference", 13,
         |c| c.input.reference.is_some(), Select,
         keys: all(&["Shift+F10"]), target: Target::Reference }
@@ -127,10 +127,10 @@ macro_rules! picker_commands {
         keys: (&["Command+/"], &["Control+/"], &["Control+?"]), palette_help: true }
     Copy [KeyCopy, Citing, 4] => { "picker-native-copy-citation", symbol("doc.on.doc", "\u{E8C8}", "edit-copy-symbolic"), "", 46,
         |c| c.input.can_deliver, NoCitation,
-        keys: desktop(&["Alt+Return"], &["Control+Shift+c", "Alt+Return"]), help: Some("picker-keys-deliver"), primary: true, short: Some("key-copy"), web: Some(&["Control+Shift+c"]) }
+        keys: desktop(&["Alt+Return"], &["Control+Shift+c", "Alt+Return"]), run: Run::Deliver(DeliveryVariant::Copy), help: Some("picker-keys-deliver"), primary: true, short: Some("key-copy"), web: Some(&["Control+Shift+c"]) }
     Deliver => { "settings-key-deliver", symbol("text.insert", "\u{E77F}", "edit-paste-symbolic"), "", 48,
         |c| c.input.can_deliver, NoCitation,
-        keys: all(&["Return"]), help: Some("picker-keys-deliver"), primary: true, keywords: Keywords::Literal("cite") }
+        keys: all(&["Return"]), run: Run::Deliver(DeliveryVariant::Primary), help: Some("picker-keys-deliver"), primary: true, keywords: Keywords::Literal("cite") }
     Practice [KeyPractice, Help, 6] => { "setup-samples", symbol("graduationcap", "\u{E7BE}", "help-about-symbolic"), "", 49,
         |c| c.can_practice, LibraryRequired }
     LookupOnline [KeyLookupOnline, Online, 0] => { "picker-online-lookup", symbol("globe", "\u{E774}", "web-browser-symbolic"), "settings-online-actions", 60,
