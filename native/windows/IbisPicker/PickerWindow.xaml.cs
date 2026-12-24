@@ -30,6 +30,8 @@ public sealed partial class PickerWindow : Window
     // Return pastes only while they are the same.
     private NativeCapture? capture;
     private NativeCapture? openedFor;
+    // Counts the times the picker was shown: work begun in one showing never lands in the next.
+    private long showing;
     private PasteChoice? openedChoice;
     // The capture a queued reopen is for, so a stale open does not queue another.
     private NativeCapture? reopenFor;

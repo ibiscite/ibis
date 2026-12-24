@@ -450,11 +450,14 @@ fn ordinary_return_resolves_recovery_and_survives_passive_notices() {
     assert!(picker.act(&engine, enter(shown)).unwrap().deliver.is_none());
 }
 
+fn offered(state: &PickerState, id: PickerActionId) -> Option<&PickerAction> {
+    state.screen.actions.iter().find(|action| action.id == id)
+}
+
 #[test]
-fn start_over_and_a_messages_button_are_offered_only_when_there_is_something_to_act_on() {
+fn start_over_is_offered_only_when_there_is_something_to_start_over() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "pandoc");
-    let offered = |state: &PickerState, id| state.screen.actions.iter().find(|action| action.id == id).cloned();
     let starts_over = |state: &PickerState| offered(state, PickerActionId::StartOver).unwrap().enabled;
 
     let fresh = picker.state(&engine);
@@ -463,9 +466,13 @@ fn start_over_and_a_messages_button_are_offered_only_when_there_is_something_to_
     let added = act(&mut picker, &engine, json!({"intent":"add"}));
     assert!(starts_over(&added));
     assert!(!starts_over(&act(&mut picker, &engine, json!({"intent":"start-over"}))));
+}
 
-    assert!(offered(&fresh, PickerActionId::RespondToNotice).is_none());
+#[test]
+fn restart_to_update_is_offered_only_while_an_update_waits() {
+    let (_dir, engine) = two_books();
     let mut picker = session(&engine, "pandoc");
+    assert!(offered(&picker.state(&engine), PickerActionId::RespondToNotice).is_none());
     let update = PickerIntent::NoticeContext {
         offers: vec![NoticePrompt::RestartToUpdate],
         completed_deliveries: 0,

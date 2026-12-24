@@ -14,7 +14,7 @@ the list.
 - While Search is empty, small tools sit at its trailing end, such as **Search from Screen** and choosing a library. They go once typing starts, so Search never changes width. The Clear button leaves the draft alone.
 - Finished filters such as `author:`, `year:`, `type:` and `in:` show as removable chips on the Mac. There the last `in:`, `#` or `lib:` word offers completions from the library: Tab reaches one and Return inserts it. The syntax is in [the command line guide](../cli.md#commands).
 - **Search from Screen** reads a drawn box on this device and puts the title or DOI in the search. It picks the likeliest title: lines that continue one another count as one, and the most title-like run wins over labels such as "Notes:". Colons on screen are dropped, so they never read as search syntax. On the Mac, Ibis hides its windows while you draw; without Screen Recording access, take a screenshot to the clipboard and choose **Use Copied Screenshot**. On Linux, the screenshot portal takes the whole screen, the person drags over the text, and Ibis deletes the portal's file. Escape cancels.
-- **Selected words start the search** on the Mac: a short selection in an app that can receive a paste opens as the search, all selected, so typing replaces it. It never replaces a kept search, and a kept citation stays ([delivery](delivery.md#copying-and-pasting)).
+- **Selected words start the search** on the Mac: a short selection in an app that can receive a paste opens as the search, all selected, so typing replaces it. It replaces an older search, never the citation ([delivery](delivery.md#copying-and-pasting)).
 
 ## Results
 

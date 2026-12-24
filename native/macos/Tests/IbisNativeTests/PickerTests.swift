@@ -217,11 +217,12 @@ final class PickerTests: XCTestCase {
         store.type("bridges")
         store.add()
         try await eventually { store.settled && store.added.count == 2 && store.canRun(.deliver) }
-        XCTAssertEqual(store.deliveryTitle, PickerWords.text(.paste, "TextEdit"))
+        XCTAssertTrue(store.deliveryTitle.contains(PickerWords.text(.paste, "TextEdit")), store.deliveryTitle)
+        XCTAssertTrue(store.deliveryTitle.contains("2"), store.deliveryTitle)
         let settledCitation = store.state?.screen.preview?.text
         store.pasteTargetActivated(43)
         try await eventually { store.settled && store.screen?.deliveryPlan.reason == .targetChanged }
-        XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
+        XCTAssertTrue(store.deliveryTitle.contains(PickerWords.text(.copyCitation)), store.deliveryTitle)
         XCTAssertEqual(store.engineNotice?.text, store.screen?.deliveryPlan.recovery)
         XCTAssertEqual(store.state?.screen.preview?.text, settledCitation)
     }
@@ -654,8 +655,8 @@ final class PickerTests: XCTestCase {
         XCTAssertEqual(store.added.first?.note, "p. 417")
         store.dismiss()
         store.present(app: "com.apple.TextEdit", name: "TextEdit") { (nil, "unrelated invented text", nil) }
-        try await eventually { store.settled && store.resumed != nil }
-        XCTAssertEqual(store.query, "north 417", "the app selection cannot replace the resumed search")
+        try await eventually { store.settled && store.resumed != nil && store.query == "unrelated invented text" }
+        // What was just selected replaces an older search, and never the citation.
         XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
         XCTAssertEqual(store.state?.format, "pandoc")
         XCTAssertEqual(store.state?.formatHeld, true)
