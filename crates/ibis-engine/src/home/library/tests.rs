@@ -1081,7 +1081,13 @@ fn a_reference_comes_back_with_its_source_and_its_documents_never_lost_it() {
     })
     .unwrap();
     save(&w, draft(None, &[("title", "River")]));
-    let other = dir.path().join("other.bib");
+    // On a Mac and Linux the file's folder is a link, as cloud folders often are.
+    let shelf = dir.path().join("shelf");
+    #[cfg(windows)]
+    std::fs::create_dir(&shelf).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(tempfile::tempdir_in(dir.path()).unwrap().keep(), &shelf).unwrap();
+    let other = shelf.join("other.bib");
     // Another paper goes by the key, and the same work by another key.
     std::fs::write(
         &other,
