@@ -1016,7 +1016,7 @@ impl<'a> Part<'a> {
     }
 }
 
-fn place(of: &impl std::hash::Hash) -> u64 {
+fn filing(of: &impl std::hash::Hash) -> u64 {
     use std::hash::BuildHasher;
     std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default().hash_one(of)
 }
@@ -1117,11 +1117,11 @@ impl Identity {
     }
 
     fn id_places(&self) -> Vec<u64> {
-        self.ids.iter().map(|id| place(&(&id.kind, &id.value))).collect()
+        self.ids.iter().map(|id| filing(&(&id.kind, &id.value))).collect()
     }
 
     fn title_place(&self, author: Part, year: Part) -> u64 {
-        place(&(&self.title, author, year))
+        filing(&(&self.title, author, year))
     }
 
     pub(crate) fn matches(&self, other: &Self) -> bool {

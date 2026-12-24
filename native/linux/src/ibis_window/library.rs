@@ -847,6 +847,7 @@ impl Home {
         let Some(view) = state.as_ref() else { return };
         let words = &view.words;
         let n = self.library.chosen.borrow().len();
+        self.share.set_sensitive(self.shown().is_some());
         let bar = &w.bar;
         bar.set_visible(n > 0);
         bar.remove_all();

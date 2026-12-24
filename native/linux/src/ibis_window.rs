@@ -93,6 +93,7 @@ struct Home {
     title: adw::WindowTitle,
     choose: gtk::Button,
     refresh: gtk::Button,
+    share: gtk::Button,
     busy_bar: gtk::Box,
     job_status: gtk::Label,
     cancel: gtk::Button,
@@ -253,6 +254,7 @@ impl IbisWindow {
             title,
             choose,
             refresh,
+            share: gtk::Button::from_icon_name("send-to-symbolic"),
             busy_bar,
             job_status,
             cancel,
@@ -374,13 +376,14 @@ impl Home {
         ));
         let header = adw::HeaderBar::builder().title_widget(&self.title).build();
         header.pack_start(&self.choose);
-        let share = gtk::Button::from_icon_name("send-to-symbolic");
+        let share = &self.share;
         let title = word("home-share-action");
         share.set_tooltip_text(Some(&title));
         share.update_property(&[gtk::accessible::Property::Label(&title)]);
-        self.on_click(&share, |home| {
-            let items = home.draft.borrow().clone();
-            home.share_options(HomePackSource::Draft { items }, None);
+        self.on_click(share, |home| {
+            if let Some((source, style)) = home.shown() {
+                home.share_options(source, style);
+            }
         });
         let menu = gio::Menu::new();
         for (id, action) in [
@@ -396,7 +399,7 @@ impl Home {
             &word("picker-native-main-menu"),
             &menu,
         ));
-        header.pack_end(&share);
+        header.pack_end(share);
         header.pack_end(&self.refresh);
         let body = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
@@ -1428,6 +1431,7 @@ impl Home {
             }
         }
         self.show_busy();
+        self.share.set_sensitive(self.shown().is_some());
         let section = self.section.get();
         self.refresh.set_visible(matches!(
             section,
@@ -1725,6 +1729,33 @@ impl Home {
             }
         } else {
             self.document_list(model);
+        }
+    }
+
+    /// What Share in the header sends: what the window shows, or nothing.
+    fn shown(&self) -> Option<(HomePackSource, Option<HomeSection>)> {
+        let section = self.section.get();
+        let selection =
+            |items: Vec<ItemRef>, style| (!items.is_empty()).then_some((HomePackSource::Selection { items }, style));
+        let draft = || {
+            let items = self.draft.borrow().clone();
+            (!items.is_empty()).then_some((HomePackSource::Draft { items }, None))
+        };
+        self.model.borrow().as_ref()?;
+        match section {
+            HomeSection::Library if self.library.query.borrow().trash => None,
+            HomeSection::Library => selection(self.library.ids(), None),
+            HomeSection::Cited => selection(self.cited_items(), Some(section)),
+            HomeSection::ThisDocument => match self.document.borrow().as_ref() {
+                Some(document) => {
+                    let reports = self.reports.borrow();
+                    let tools = reports[slot(section)].as_ref()?.tools.as_deref()?;
+                    let pack = tools.pack.clone().filter(|_| tools.path == document.path)?;
+                    Some((pack, Some(section)))
+                }
+                None => draft(),
+            },
+            HomeSection::AddedByAi => draft(),
         }
     }
 

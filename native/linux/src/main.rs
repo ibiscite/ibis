@@ -5944,11 +5944,15 @@ impl Picker {
             window,
             move || {
                 let picker = place.upgrade()?;
-                (!picker.practice.get() && !picker.editor_delivering.get()).then_some((DropPlace::Picker, ()))
+                (!picker.practice.get() && !picker.editor_delivering.get())
+                    .then(|| (DropPlace::Picker, picker.presentation.get()))
             },
-            move |(), answer| {
-                // Escape while the engine reads the files leaves them alone.
-                let Some(picker) = used.upgrade().filter(|picker| picker.search.is_mapped()) else {
+            move |opening, answer| {
+                // Escape while the engine reads the files leaves them alone, also
+                // once the picker is open again.
+                let Some(picker) =
+                    (used.upgrade()).filter(|picker| picker.search.is_mapped() && picker.presentation.get() == opening)
+                else {
                     return;
                 };
                 match answer {
