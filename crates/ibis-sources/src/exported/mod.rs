@@ -1,5 +1,5 @@
 //! Libraries other programs export without citation keys: RIS and Ibis's CSV
-//! template (decision 0043). Each record becomes CSL data whose identity is a
+//! template. Each record becomes CSL data whose identity is a
 //! versioned hash of that data, so it lasts across refreshes and fresh exports.
 use std::collections::{BTreeMap, HashSet};
 
@@ -237,7 +237,11 @@ impl<'a> Records<'a> {
             return;
         }
         self.candidates.push(csl, |csl| {
-            let digest = Fingerprint::of_bytes(&[self.prefix.as_bytes(), b":v1\0", &fields].concat());
+            // Databases reword these between exports of the same reference.
+            let mut cited = csl.clone();
+            cited.retain(|field, _| !matches!(field.as_str(), "abstract" | "keyword"));
+            let cited = serde_json::to_vec(&cited).unwrap_or_default();
+            let digest = Fingerprint::of_bytes(&[self.prefix.as_bytes(), b":v1\0", &cited].concat());
             let key = format!("{}:{}", self.prefix, &digest.as_str()[..32]);
             (vec![(key.clone(), Some(line))], (key, csl, uncertain))
         });

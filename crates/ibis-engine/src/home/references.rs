@@ -1,5 +1,6 @@
 use super::Work;
 use super::document::{absolute, export_output, export_text, report, style};
+use crate::library::store::LocalLibrary;
 use crate::picker::session::palette::Links;
 use crate::request::ShareRequest;
 use crate::{outputs, recents, settings};
@@ -186,18 +187,26 @@ impl Work {
         })
     }
 
-    pub(super) fn open_reference(&self, item: &ItemRef) -> Result<HomeResult, String> {
+    pub(super) fn open_reference(&self, item: ItemRef) -> Result<HomeResult, String> {
         self.phase("home-opening")?;
-        let uri = match Links::for_reference(&self.engine, Some(item), None, &self.cancel).open {
+        let saved = LocalLibrary::saved_pdf(&self.settings, &item, None, &self.cancel);
+        if saved.map_err(|error| self.words.error(error))?.is_some() {
+            return Ok(HomeResult::Read { item });
+        }
+        let uri = match Links::for_reference(&self.engine, Some(&item), None, &self.cancel).open {
             Some(uri) => Some(uri),
             None => self
                 .engine
-                .reference_pdf(item, &self.cancel)
+                .reference_pdf(&item, &self.cancel)
                 .map_err(|error| self.words.error(error))?,
         };
         self.cancel.check().map_err(|error| self.words.error(error))?;
-        uri.map(|uri| HomeResult::Open { uri })
-            .ok_or_else(|| self.words.get("home-no-reference-link"))
+        match uri {
+            // Only a PDF on this computer has a file link.
+            Some(uri) if uri.starts_with("file:") => Ok(HomeResult::Read { item }),
+            Some(uri) => Ok(HomeResult::Open { uri }),
+            None => Err(self.words.get("home-no-reference-link")),
+        }
     }
 
     pub(super) fn export_references(

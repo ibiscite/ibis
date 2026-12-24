@@ -22,12 +22,12 @@
 //! assert!(loaded.damaged_keys.contains_key("Broken"));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
-/// Libraries an outside program reads for Ibis (decision 0056, step 4).
+/// Libraries an outside program reads for Ibis.
 pub mod adapter;
 pub mod attachments;
 mod bibdesk;
 mod bibtex;
-/// Edits to a `.bib` file that keep every byte they do not change (decision 0055).
+/// Edits to a `.bib` file that keep every byte they do not change.
 pub use bibtex::edit as bibtex_edit;
 pub use bibtex::tools as bibtex_tools;
 pub mod bookmarks;
@@ -61,8 +61,9 @@ use serde::{Deserialize, Serialize};
 pub use csl_json::{RequestRecords, request_records};
 pub use file::{
     FileLoads, MAX_LIBRARY_BYTES, SourceError, SourceRevision, SourceSnapshot, SourceWatch, attachment_file,
-    attachment_files, file_kind, inspect_import, inspect_io, library_file_extensions, library_id, load_file,
-    load_file_snapshot, load_text, names_a_library, openable_file, original_entry, reload_file, reload_file_snapshot,
+    attachment_files, attachment_parents, file_kind, inspect_import, inspect_io, library_file_extensions, library_id,
+    load_file, load_file_snapshot, load_text, names_a_library, openable_file, original_entry, plain_disk, reload_file,
+    reload_file_snapshot,
 };
 
 // Real bibliographies reach 100,000 entries (#1251). Memory follows file size
@@ -100,7 +101,7 @@ pub enum WarningCode {
     Field,
     WorkLimit,
     InvalidAttachment,
-    /// A folder library's folder holds PDFs no entry names yet (decision 0061).
+    /// A folder library's folder holds PDFs no entry names yet.
     PdfsNotKept,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -236,9 +237,9 @@ pub enum SourceCapability {
     KeyAliases,
     KeyConflicts,
     /// Attachments whose text an AI app may read once the person allows it
-    /// for this library (decision 0055).
+    /// for this library.
     AttachmentText,
-    /// Changes an AI app proposes and the person confirms in Ibis (decision 0055).
+    /// Changes an AI app proposes and the person confirms in Ibis.
     Proposals,
     /// Each record's original entry as the file wrote it, which `entry` copies.
     OriginalEntries,
@@ -371,5 +372,7 @@ impl ParsedLibrary {
     }
 }
 
+#[cfg(test)]
+mod shared_library_tests;
 pub mod zotero_source;
 pub mod zotero_web;

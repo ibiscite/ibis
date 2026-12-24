@@ -20,6 +20,7 @@ public sealed partial class IbisWindow : Window
     internal Action<ProjectAppendUndo?>? DidAppendProject { get; set; }
     private Func<PickerEngine, HomeWords, Task>? pendingCommand;
     internal Action<ItemRef, string?>? OpenReferencePreview { get; set; }
+    internal Action<string>? LookUpPdf { get; set; }
     private bool pendingCited;
     private readonly Queue<Func<PickerEngine, Task>> pendingFiles = new();
     private HomeDocument? document;
@@ -29,7 +30,7 @@ public sealed partial class IbisWindow : Window
     private FindingRow? previewRow;
     private abstract record ChangeUndo;
     private sealed record ManuscriptUndo(HomeWorkUndoRename Request) : ChangeUndo;
-    private sealed record BibliographyUndo(BibRequestUndo Request, string? Recheck) : ChangeUndo;
+    private sealed record BibliographyUndo(HomeChange Request, string? Recheck) : ChangeUndo;
     private ChangeUndo? receipt;
     private bool busy;
     private bool canCancel;
@@ -253,17 +254,16 @@ public sealed partial class IbisWindow : Window
         LibraryPreview.Content = AdditionsPreview.Content = null;
     }
 
-    private async Task PreviewAsync(PickerEngine client, Func<string?, BibRequest> request,
+    private async Task PreviewAsync(PickerEngine client, HomeOffer offer,
         string? recheck = null, FindingRow? row = null)
     {
         ClearPreview();
         var section = Navigation.SelectedItem;
-        if (model is not { Words: var words } ||
-            await client.BibRunAsync(request(null), closing.Token) is not BibResultPreview preview)
-        {
-            ShowProblem(SettingsDeclaration.Text("requestFailed"));
+        var result = await client.BibRunAsync(new HomeChangeOffered(offer), closing.Token);
+        if (result is HomeChangeResultRefused refused)
+            ShowProblem(refused.Message);
+        if (result is not HomeChangeResultPreview preview || model is not { Words: var words })
             return;
-        }
         closing.Token.ThrowIfCancellationRequested();
         if (!ReferenceEquals(section, Navigation.SelectedItem))
             return;
@@ -272,7 +272,7 @@ public sealed partial class IbisWindow : Window
         var confirmed = changes.Presentation switch
         {
             ChangePresentation.Unchanged => null,
-            ChangePresentation.Inline or ChangePresentation.Diff or ChangePresentation.Batch => request(changes.Confirm),
+            ChangePresentation.Inline or ChangePresentation.Diff or ChangePresentation.Batch => preview.Apply,
         };
         rows.Children.Add(new ContentControl
         {
@@ -335,23 +335,15 @@ public sealed partial class IbisWindow : Window
         };
     }
 
-    private async Task ApplyAsync(PickerEngine client, BibRequest change, string? recheck = null)
+    private async Task ApplyAsync(PickerEngine client, HomeChange change, string? recheck = null)
     {
         var result = await client.BibRunAsync(change, closing.Token);
         ClearLibraryReport();
-        if (result is not BibResultApplied applied || model is null)
-        {
-            ShowProblem(SettingsDeclaration.Text("requestFailed"));
+        if (result is HomeChangeResultRefused refused)
+            ShowProblem(refused.Message);
+        if (result is not HomeChangeResultApplied applied || model is null)
             return;
-        }
-        string? path = change switch
-        {
-            BibRequestAdd add => add.Path,
-            BibRequestFix fix => fix.Path,
-            _ => null,
-        };
-        receipt = applied.Undo is { } token && path is not null
-            ? new BibliographyUndo(new BibRequestUndo(path, token), recheck) : null;
+        receipt = applied.Undo is { } undo ? new BibliographyUndo(undo, recheck) : null;
         ShowReceipt($"{model.Words.Applied} {applied.Changes.File} · {applied.Changes.Summary}");
         if (recheck is not null)
             await RecheckAsync(client, recheck);
@@ -381,9 +373,9 @@ public sealed partial class IbisWindow : Window
                     DrawReport(report);
                     break;
                 case BibliographyUndo bib:
-                    if (await client.BibRunAsync(bib.Request, closing.Token) is not BibResultUndone)
+                    if (await client.BibRunAsync(bib.Request, closing.Token) is HomeChangeResultRefused refused)
                     {
-                        ShowProblem(SettingsDeclaration.Text("requestFailed"));
+                        ShowProblem(refused.Message);
                         return;
                     }
                     ClearLibraryReport();
@@ -412,6 +404,13 @@ public sealed partial class IbisWindow : Window
 
     private void ReviewKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs args)
     {
+        if (args.Key == VirtualKey.V && !busy && ReferenceEquals(Navigation.SelectedItem, LibraryItem)
+            && PickerKeys.IsDown(VirtualKey.Control)
+            && Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Navigation.XamlRoot) is not (TextBox or RichEditBox))
+        {
+            args.Handled = true;
+            PasteIntake();
+        }
         if (args.Key == VirtualKey.Escape && inlinePreview is not null && !busy)
         {
             ClearPreview();
@@ -464,11 +463,10 @@ public sealed partial class IbisWindow : Window
 
     private Task OpenReferenceAsync(ItemRef item) => RunAsync(async client =>
     {
-        if (await JobAsync(client, new HomeWorkOpenReference(item)) is HomeResultOpen reference)
+        switch (await JobAsync(client, new HomeWorkOpenReference(item)))
         {
-            var uri = new Uri(reference.Uri);
-            if (uri.IsFile) await OpenDocumentAsync(uri.LocalPath);
-            else await OpenLinkAsync(reference.Uri);
+            case HomeResultRead reading: OpenReferencePreview?.Invoke(reading.Item, null); break;
+            case HomeResultOpen reference: await OpenLinkAsync(reference.Uri); break;
         }
     });
 
@@ -558,45 +556,53 @@ public sealed partial class IbisWindow : Window
 
     private void DocumentDragOver(object sender, DragEventArgs args)
     {
-        if (model is not null && args.DataView.Contains(StandardDataFormats.StorageItems))
+        if (model is not null && (args.DataView.Contains(StandardDataFormats.StorageItems)
+            || ReferenceEquals(Navigation.SelectedItem, LibraryItem) && args.DataView.Contains(StandardDataFormats.Text)))
             args.AcceptedOperation = DataPackageOperation.Copy;
     }
 
     private async void DocumentDropped(object sender, DragEventArgs args)
     {
-        if (model is null || !args.DataView.Contains(StandardDataFormats.StorageItems))
+        if (model is null)
             return;
-        var target = Navigation.SelectedItem;
-        var deferral = args.GetDeferral();
-        string[] paths = [];
-        try
+        // The page at drop time decides, even when the provider responds later.
+        var place = ReferenceEquals(Navigation.SelectedItem, LibraryItem) ? DropPlace.Library : DropPlace.Window;
+        if (!args.DataView.Contains(StandardDataFormats.StorageItems))
         {
-            paths = (await args.DataView.GetStorageItemsAsync()).OfType<StorageFile>()
-                .Select(file => file.Path).Where(path => path.Length > 0).ToArray();
+            if (place == DropPlace.Library && await DroppedPaths.ReadTextAsync(args) is { Length: > 0 } text
+                && !closing.IsCancellationRequested)
+                await QueueFilesAsync(client => IntakeReviewAsync(client, [], text));
+            return;
         }
-        catch (OperationCanceledException) { }
-        catch (COMException)
+        var paths = await DroppedPaths.ReadAsync(args);
+        if (closing.IsCancellationRequested || paths is { Length: 0 })
+            return;
+        if (paths is null)
         {
             ShowProblem(SettingsDeclaration.Text("requestFailed"));
-        }
-        finally
-        {
-            deferral.Complete();
-        }
-        if (paths.Length == 0 || closing.IsCancellationRequested)
             return;
-        // Resolve against the destination at drop time even when the provider responds later.
-        bool intoLibrary = ReferenceEquals(target, LibraryItem);
-        var references = intoLibrary ? paths.Where(IsLibraryDrop).ToArray() : Array.Empty<string>();
-        var documents = intoLibrary ? paths.Where(path => !IsLibraryDrop(path)).ToArray() : paths;
+        }
         await QueueFilesAsync(async client =>
         {
-            if (references.Length > 0)
-                await ApplyLibraryChangeAsync(client, new HomeLibraryChangeImportFiles(references));
-            foreach (var path in documents)
-                await OpenPathAsync(client, path);
+            switch (await DroppedPaths.UseAsync(client, place, paths, closing.Token))
+            {
+                case DroppedFilesImport import:
+                    await IntakeReviewAsync(client, import.Paths, "");
+                    break;
+                case DroppedFilesOpenDocument document:
+                    await OpenPathAsync(client, document.Path);
+                    break;
+                case DroppedFilesLookUpPdf pdf:
+                    LookUpPdf?.Invoke(pdf.Path);
+                    break;
+                case DroppedFilesRefused refused:
+                    ShowProblem(refused.Text);
+                    break;
+            }
         });
     }
+
+    internal void OpenDocument(string path) => _ = QueueFilesAsync(client => OpenPathAsync(client, path));
 
     internal void OpenManuscript(PickerLaunch request) =>
         _ = QueueFilesAsync(client => request.IsDocument(model!.DocumentExtensions)
@@ -723,7 +729,7 @@ public sealed partial class IbisWindow : Window
         var token = closing.Token;
         using var cancel = new CancellationTokenSource();
         cancelJob = cancel;
-        if (work is HomeWorkCheckDocument or HomeWorkCheckDocumentLocal or HomeWorkRenameKey or HomeWorkUndoRename)
+        if (work is HomeWorkCheckDocument or HomeWorkCheckDocumentLocal or HomeWorkUndoRename)
             ClearFindings();
         bool showedDocument = false;
         void Draw(HomeJobState state)
@@ -745,6 +751,8 @@ public sealed partial class IbisWindow : Window
             ShowProblem(job.Status);
         if (job.Result is HomeResultReport { Report.ProjectAppend: { } append })
             DidAppendProject?.Invoke(append);
+        // The new report takes the place of the one its action came from.
+        if (work is HomeWorkOffered && job.Result is HomeResultReport) ClearFindings();
         if (job.Result is HomeResultReport { Report.Tools: { } checkedTools })
         {
             tools = checkedTools;
@@ -832,11 +840,11 @@ public sealed partial class IbisWindow : Window
         }
         ReviewAdditions.Tag = report.Batch;
         Additions.Visibility = Visibility.Collapsed;
-        if (report.Batch is { Target: HomeTargetAdd additions } batch)
+        if (report.Batch is { Batch: { } additions } batch)
         {
-            AdditionsFile.Text = Path.GetFileName(additions.File);
-            ToolTipService.SetToolTip(AdditionsFile, additions.File);
-            AdditionsKeys.Text = string.Join(", ", additions.Entries.Select(entry => entry.Key));
+            AdditionsFile.Text = additions.Name;
+            ToolTipService.SetToolTip(AdditionsFile, additions.Path);
+            AdditionsKeys.Text = additions.Entries;
             ReviewAdditions.Content = batch.Label;
             Describe(ReviewAdditions, batch);
             Additions.Visibility = Visibility.Visible;

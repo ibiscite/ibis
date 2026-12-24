@@ -76,10 +76,11 @@ public sealed partial class PreviewWindow
             {
                 uint number = row.Place.Page;
                 var info = await engine.Page(opened.Doc, number, token);
+                row.Update(info.Indicator, row.Thumbnail);
                 uint scale = ThumbnailScale(info, 140, 150, rasterScale ?? 1);
                 var thumbnail = await engine.Tile(opened.Doc, number, scale, null, token, prefetch: true);
                 if (!token.IsCancellationRequested)
-                    row.Update(info.Indicator, thumbnail);
+                    row.Update(row.Title, thumbnail); // The number may have changed while this drew.
             }
             finally { thumbnailQueue.Release(); }
         }
@@ -107,6 +108,7 @@ public sealed partial class PreviewWindow
         Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
 
     private WinPreviewShortcut[] shortcuts = [];
+    private PreviewWireCommand[] commands = [];
     private Dictionary<string, string> templates = [];
 
     private string Phrase(string id, params (string Name, string Value)[] values)
@@ -121,7 +123,9 @@ public sealed partial class PreviewWindow
     {
         try
         {
-            shortcuts = (await engine.Keys(lifetime.Token)).Shortcuts;
+            var known = await engine.Keys(lifetime.Token);
+            shortcuts = known.Shortcuts;
+            commands = known.Commands;
             templates = (await engine.Words(lifetime.Token)).Words.ToDictionary(word => word.Id, word => word.Text);
         }
         catch (Exception error) when (PickerWindow.IsEngineError(error)) { }
@@ -152,13 +156,20 @@ public sealed partial class PreviewWindow
             args.Handled = true;
             return;
         }
+        bool typing = pages.FocusState != FocusState.Unfocused;
         if (args.Key == VirtualKey.Escape)
         {
-            if (FindBar.Visibility == Visibility.Visible)
+            if (typing)
+                Viewport.Focus(FocusState.Programmatic);
+            else if (FindBar.Visibility == Visibility.Visible)
                 HideFind();
             else
                 Close();
         }
+        else if (typing && args.Key == VirtualKey.Enter && CanCite)
+            _ = RunAction("cite");
+        else if (typing)
+            return;
         else if (control && args.Key == VirtualKey.C && selection is not null)
             _ = RunAction("copy");
         else if (args.Key == VirtualKey.Enter && FindField.FocusState != FocusState.Unfocused)
@@ -190,8 +201,9 @@ public sealed partial class PreviewWindow
             case "zoom-out": ZoomTo(Viewport.ZoomFactor * 0.8); break;
             case "zoom-reset": FitWidth(); break;
             case "cite-page" when CanCite: _ = RunAction("cite"); break;
-            case "cite-through-page" when CanCite: _ = CiteThrough(); break;
+            case "cite-through-page" when CanCite: _ = RunAction("cite-through"); break;
             case "sidebar": ToggleSidebar(); break;
+            case "print" when print.IsEnabled: _ = Print(); break;
             case "back": MoveHistory(back, forward); break;
             case "forward": MoveHistory(forward, back); break;
             default: return false;
@@ -204,7 +216,20 @@ public sealed partial class PreviewWindow
     private void ZoomTo(double factor)
     {
         zoom.ManualZoom();
-        Viewport.ChangeView(null, null, (float)Math.Clamp(factor, 0.25, 4), disableAnimation: true);
+        float to = (float)Math.Clamp(factor, 0.25, 4);
+        double middle = Viewport.ViewportWidth / 2;
+        ShowPlace((Viewport.HorizontalOffset + middle) / Viewport.ZoomFactor * to - middle, to);
+    }
+
+    private bool resizing;
+
+    /// <summary>Changes the size and keeps the reader at the same line of the same page.</summary>
+    private void ShowPlace(double x, float factor)
+    {
+        if (document is null)
+            return;
+        double y = (PageTop(place.Page) - PageGap + place.Y * DipPerMillipoint) * factor;
+        resizing = Viewport.ChangeView(Math.Max(0, x), Math.Max(0, y), factor, disableAnimation: true);
     }
 
     private void FitWidth()
@@ -212,9 +237,7 @@ public sealed partial class PreviewWindow
         if (page is null || document is null || Viewport.ViewportWidth <= 2 * PageGap)
             return;
         var factor = zoom.FitWidth(Viewport.ViewportWidth - 2 * PageGap, PageWidth(place.Page));
-        var y = (PageTop(place.Page) - PageGap + place.Y * DipPerMillipoint) * factor;
-        var x = Math.Max(0, (Strip.Width * factor - Viewport.ViewportWidth) / 2);
-        Viewport.ChangeView(x, Math.Max(0, y), factor, disableAnimation: true);
+        ShowPlace((Strip.Width * factor - Viewport.ViewportWidth) / 2, factor);
     }
 
     private void StepPage(int delta)
@@ -250,15 +273,6 @@ public sealed partial class PreviewWindow
             Title = Word("preview-shortcuts"), CloseButtonText = Word("done"),
             Content = new ScrollViewer { Content = entries, MaxHeight = 450 },
         });
-    }
-
-    private async Task CiteThrough()
-    {
-        if (document is not { } opened || page is null || cancelPageField is not null)
-            return;
-        uint first = place.Page;
-        if (await ChoosePrintedPage(opened, "preview-cite-through-page", allowPhysical: false) is { } destination)
-            await RunAction("cite", Math.Min(first, destination.Page), Math.Max(first, destination.Page));
     }
 
     private bool ShowFind()
@@ -387,18 +401,12 @@ public sealed partial class PreviewWindow
     private async Task GoToPage()
     {
         if (document is { } opened && cancelPageField is null &&
-            await ChoosePrintedPage(opened, "preview-go-to-page", allowPhysical: true) is { } destination)
+            await AskPageField(Word("preview-go-to-page"), Word("preview-go-to-page")) is { } printed &&
+            await ResolvePrintedPage(opened, printed) is { } destination)
             NavigateTo(destination);
     }
 
-    private async Task<WinPreviewPlace?> ChoosePrintedPage(WinPreviewDoc opened, string title, bool allowPhysical)
-    {
-        return await AskPageField(Word(title), Word(title)) is { } printed
-            ? await ResolvePrintedPage(opened, title, printed, allowPhysical)
-            : null;
-    }
-
-    private async Task<WinPreviewPlace?> ResolvePrintedPage(WinPreviewDoc opened, string title, string printed, bool allowPhysical)
+    private async Task<WinPreviewPlace?> ResolvePrintedPage(WinPreviewDoc opened, string printed)
     {
         using var lookup = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         var cancel = new Button { Content = Word("cancel") };
@@ -408,12 +416,12 @@ public sealed partial class PreviewWindow
             lookup.Cancel();
         };
         cancel.Click += (_, _) => cancelLookup();
-        SetPageField(Word(title), cancelLookup, new ProgressRing { IsActive = true, Width = 20, Height = 20 }, cancel);
+        SetPageField(Word("preview-go-to-page"), cancelLookup, new ProgressRing { IsActive = true, Width = 20, Height = 20 }, cancel);
         cancel.Focus(FocusState.Programmatic);
-        List<WinPreviewPlace> choices;
+        PreviewWireGoTo found;
         try
         {
-            choices = await FindPrintedPages(opened.Doc, printed, lookup.Token);
+            found = await engine.GoTo(opened.Doc, printed, lookup.Token);
         }
         catch (OperationCanceledException) { return null; }
         catch (Exception error) when (PickerWindow.IsEngineError(error))
@@ -430,41 +438,32 @@ public sealed partial class PreviewWindow
 
         if (lifetime.IsCancellationRequested || lookup.IsCancellationRequested)
             return null;
-        if (choices.Count == 1)
-            return choices[0];
-        if (choices.Count > 1)
-            return await OfferPages(Word(title), choices, "preview-pdf-page");
-
-        if (allowPhysical && uint.TryParse(printed, out uint physical) && physical > 0 && physical <= opened.Pages)
-            return await OfferPages(Phrase("preview-no-printed-page", ("page", printed)), [new(physical)], "preview-go-to-pdf-page");
-
-        SetNotice(Phrase("preview-no-printed-page", ("page", printed)));
-        return null;
-    }
-
-    private async Task<List<WinPreviewPlace>> FindPrintedPages(ulong doc, string printed, CancellationToken token)
-    {
-        List<WinPreviewPlace> choices = [];
-        uint searched = 0;
-        do
+        return found switch
         {
-            var answer = await engine.Find(doc, printed, searched, token, PreviewWireFindMode.PrintedPage);
-            choices.AddRange(answer.Hits.Select(hit => hit.Place));
-            if (answer.Done || answer.SearchedPages <= searched)
-                break;
-            searched = answer.SearchedPages;
-        } while (!token.IsCancellationRequested);
-        token.ThrowIfCancellationRequested();
-        return choices;
+            PreviewWireGoToPage { Page: var page } => new(checked((uint)page)),
+            PreviewWireGoToChoose { Value: { } choose } => await OfferPages(choose),
+            _ => null,
+        };
     }
 
-    private Task<WinPreviewPlace?> OfferPages(string message, IReadOnlyList<WinPreviewPlace> choices, string choiceLabel)
+    private async Task GoToChoice(PreviewWirePageChoices found)
     {
+        if (await OfferPages(found) is { } destination)
+            NavigateTo(destination);
+    }
+
+    private Task<WinPreviewPlace?> OfferPages(PreviewWirePageChoices found)
+    {
+        if (found.Choices.Length == 0)
+        {
+            SetNotice(found.Message);
+            return Task.FromResult<WinPreviewPlace?>(null);
+        }
         var result = new TaskCompletionSource<WinPreviewPlace?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var answer = new ListView
         {
             MaxHeight = 230,
-            ItemsSource = choices.Select(choice => Phrase(choiceLabel, ("page", Number(choice.Page)))).ToArray(),
+            ItemsSource = found.Choices.Select(choice => choice.Label).ToArray(),
             SelectionMode = ListViewSelectionMode.Single,
             IsItemClickEnabled = true,
             SelectedIndex = 0,
@@ -475,17 +474,17 @@ public sealed partial class PreviewWindow
         {
             int index = answer.Items.IndexOf(args.ClickedItem);
             if (index >= 0)
-                Finish(choices[index]);
+                Finish(new(checked((uint)found.Choices[index].Page)));
         };
         answer.KeyDown += (_, args) =>
         {
             if (args.Key == VirtualKey.Enter && answer.SelectedIndex >= 0)
             {
-                Finish(choices[answer.SelectedIndex]);
+                Finish(new(checked((uint)found.Choices[answer.SelectedIndex].Page)));
                 args.Handled = true;
             }
         };
-        SetPageField(message, () => Finish(null), answer, cancel);
+        SetPageField(found.Message, () => Finish(null), answer, cancel);
         answer.Focus(FocusState.Programmatic);
         return result.Task;
 
@@ -573,6 +572,20 @@ public sealed partial class PreviewWindow
     }
 
     private int selectionTurn;
+    private PreviewWireSelectionMode selectionMode;
+    private (int Count, ulong At, Windows.Foundation.Point Where) press;
+
+    /// <summary>One, two or three presses in the same place, by this computer's double-click speed.</summary>
+    private int Presses(Microsoft.UI.Input.PointerPoint point)
+    {
+        var where = point.Position;
+        ulong wait = new Windows.UI.ViewManagement.UISettings().DoubleClickTime * 1000UL;
+        bool again = point.Timestamp - press.At <= wait
+            && Math.Abs(where.X - press.Where.X) <= 4 && Math.Abs(where.Y - press.Where.Y) <= 4;
+        press = (again ? press.Count % 3 + 1 : 1, point.Timestamp, where);
+        return press.Count;
+    }
+
     private DispatcherQueueTimer? dragScroll;
     private double dragY;
 
@@ -584,7 +597,10 @@ public sealed partial class PreviewWindow
         selectionTurn++;
         selection = null;
         DrawMarks();
-        regionSelection = Held(VirtualKey.Menu);
+        int presses = Presses(args.GetCurrentPoint(Viewport));
+        selectionMode = Held(VirtualKey.Menu) ? PreviewWireSelectionMode.Region
+            : presses == 2 ? PreviewWireSelectionMode.Word
+            : presses == 3 ? PreviewWireSelectionMode.Line : PreviewWireSelectionMode.Text;
         if (!Strip.CapturePointer(args.Pointer))
             return;
         selectionOrigin = PointOnPaper(args);
@@ -636,16 +652,17 @@ public sealed partial class PreviewWindow
             return;
         CancelDrag();
         Strip.ReleasePointerCapture(args.Pointer);
-        var to = PointOnPaper(args, regionSelection ? from.Page : null);
+        var to = PointOnPaper(args, selectionMode is PreviewWireSelectionMode.Region ? from.Page : null);
         int selectedTurn = selectionTurn;
-        bool region = regionSelection;
+        var mode = selectionMode;
+        bool clicked = mode is PreviewWireSelectionMode.Word or PreviewWireSelectionMode.Line;
         args.Handled = true;
         try
         {
             selection = null;
-            if (from.Page != to.Page || Math.Abs(from.X - to.X) + Math.Abs(from.Y - to.Y) >= 3000)
+            if (clicked || from.Page != to.Page || Math.Abs(from.X - to.X) + Math.Abs(from.Y - to.Y) >= 3000)
             {
-                var selected = await engine.Select(opened.Doc, from, to, region, lifetime.Token);
+                var selected = await engine.Select(opened.Doc, from, to, mode, lifetime.Token);
                 if (selectedTurn != selectionTurn || lifetime.IsCancellationRequested)
                     return;
                 selection = selected;
@@ -730,34 +747,66 @@ public sealed partial class PreviewWindow
 
     private void SelectionContext(object sender, ContextRequestedEventArgs args)
     {
-        if (selection is null)
+        if (document is null || commands.Length == 0)
             return;
         var menu = new MenuFlyout();
-        Add("preview-copy", "copy");
-        if (CanCite)
+        bool passage = false;
+        foreach (var command in commands)
         {
-            Add("preview-copy-with-citation", "copy-with-citation");
-            Add("preview-cite-selection", "cite-selection");
+            bool selects = command.Needs is PreviewWireCommandNeeds.Selection or PreviewWireCommandNeeds.Text;
+            if (command.Needs is PreviewWireCommandNeeds.Zotero && document is not { Zotero: true })
+                continue;
+            if (passage && !selects)
+                menu.Items.Add(new MenuFlyoutSeparator());
+            passage = selects;
+            var item = new MenuFlyoutItem
+            {
+                Text = command.Title,
+                IsEnabled = (!command.Cites || CanCite) && (!selects || selection is not null)
+                    && (command.Needs is not PreviewWireCommandNeeds.Text || selection is { Text.Length: > 0 }),
+            };
+            item.Click += (_, _) => _ = command.Action is PreviewWireAction.Print ? Print()
+                : RunAction(PreviewWireActionConverter.Wire(command.Action));
+            menu.Items.Add(item);
         }
-        Add("preview-highlight", "highlight");
-        Add("preview-share", "share");
         if (args.TryGetPosition(Strip, out var point))
             menu.ShowAt(Strip, point);
         else
             menu.ShowAt(Strip);
         args.Handled = true;
-
-        void Add(string label, string action)
-        {
-            var item = new MenuFlyoutItem { Text = Word(label) };
-            item.Click += (_, _) => _ = RunAction(action);
-            menu.Items.Add(item);
-        }
     }
 
     private Task Share() => RunAction("share");
 
-    private async Task RunAction(string action, uint? fromPage = null, uint? toPage = null, bool quiet = false)
+    /// Shows the page numbers an answer changed, in the page, footer and sidebar.
+    private void Relabel(PreviewWirePageReply[] pages, string? selected)
+    {
+        if (selected is not null && selection is { } current)
+            selection = current with { Pages = selected };
+        var rows = SidebarMode.SelectedIndex == 1 ? SidebarItems.ItemsSource as PreviewNavigationRow[] : null;
+        foreach (var refreshed in pages.Select(PreviewEngine.Page))
+        {
+            uint number = refreshed.Page;
+            // A page only the sidebar has read is laid out once the document reaches it.
+            if (pageInfo.ContainsKey(number))
+                pageInfo[number] = refreshed;
+            if (page?.Page == number)
+            {
+                page = refreshed;
+                UpdateIndicator(refreshed.Indicator);
+            }
+            if (visiblePages.TryGetValue(number, out var displayed))
+            {
+                AutomationProperties.SetName(displayed.Paper, refreshed.Indicator);
+                AutomationProperties.SetHelpText(displayed.Paper, refreshed.Description);
+            }
+            if (rows is not null && number <= rows.Length)
+                rows[number - 1].Update(refreshed.Indicator, rows[number - 1].Thumbnail);
+        }
+    }
+
+    /// `asShown` cites the pages on a button, whatever the field says.
+    private async Task RunAction(string action, bool quiet = false, bool asShown = false)
     {
         if (document is not { Doc: > 0 } opened || cancelPageField is not null)
             return;
@@ -768,47 +817,24 @@ public sealed partial class PreviewWindow
                 await ReviewPassage(opened, selected.Id, null);
                 return;
             }
-            int revision = openRequests.Revision;
-            uint physical = toPage ?? place.Page;
-            ulong? selectionId = action is "copy" or "copy-with-citation" or "cite-selection" or "share" ? selection?.Id : null;
-            var answer = await engine.Act(opened.Doc, action, physical, fromPage, selectionId, lifetime.Token);
-            if (lifetime.IsCancellationRequested || !ReferenceEquals(document, opened))
+            uint physical = place.Page;
+            ulong? selectionId = action is "copy" or "copy-with-citation" or "cite" or "share" ? selection?.Id : null;
+            var reply = await engine.ActionReply(opened.Doc, action, physical, asShown ? null : new(pages.Text, filledPages), selectionId, lifetime.Token);
+            if (lifetime.IsCancellationRequested || !opened.SameHandle(document))
                 return;
-            var asked = new HashSet<uint>();
-            while (answer is PreviewWireEffectAsk ask && ask.Page <= uint.MaxValue && asked.Add((uint)ask.Page))
+            if (reply is PreviewWireReplyLinked linked && linked.Doc == opened.Doc)
             {
-                if (revision != openRequests.Revision)
-                    return;
-                uint unknown = (uint)ask.Page;
-                if (place.Page != unknown)
-                    await Navigate(new(unknown), jump: false);
-                if (revision != openRequests.Revision)
-                    return;
-                var question = Phrase("preview-print-page", ("page", Number(unknown)));
-                if (await AskPageField(question, Word("preview-use-printed-page")) is not { } printed ||
-                    revision != openRequests.Revision)
-                    return;
-                await engine.Place(opened.Doc, place.Page == unknown ? place : new(unknown), printed, lifetime.Token);
-                if (revision != openRequests.Revision)
-                    return;
-                if (page?.Page == unknown)
-                {
-                    var refreshed = await engine.Page(opened.Doc, unknown, lifetime.Token);
-                    if (revision != openRequests.Revision)
-                        return;
-                    page = refreshed;
-                    UpdateIndicator(page.Indicator);
-                    pageInfo[unknown] = page;
-                    if (visiblePages.TryGetValue(unknown, out var displayed))
-                    {
-                        AutomationProperties.SetName(displayed.Paper, page.Indicator);
-                        AutomationProperties.SetHelpText(displayed.Paper, page.Description);
-                    }
-                }
-                answer = await engine.Act(opened.Doc, action, physical, fromPage, selectionId, lifetime.Token);
-                if (lifetime.IsCancellationRequested || !ReferenceEquals(document, opened))
-                    return;
+                ApplyLink(opened, linked);
+                return;
             }
+            if (reply is PreviewWireReplyLink proposal && proposal.Value.Doc == opened.Doc)
+            {
+                await LinkToReference(opened, proposal.Value);
+                return;
+            }
+            if (reply is not PreviewWireReplyEffect { Value: { } answer } first)
+                throw new IOException(Word("invalidFrame"));
+            Relabel(first.Relabeled, first.Selected);
             switch (answer)
             {
                 case PreviewWireEffectCopy shared when action == "share":
@@ -824,6 +850,9 @@ public sealed partial class PreviewWindow
                     Clipboard.SetContent(data);
                     Clipboard.Flush();
                     SetNotice(Word("preview-copied"));
+                    break;
+                case PreviewWireEffectPage { Problem: var wanted }:
+                    AskPages(wanted);
                     break;
                 case PreviewWireEffectAdded:
                     refreshPicker?.Invoke();
@@ -859,7 +888,7 @@ public sealed partial class PreviewWindow
                         };
                         if (passages.Pages.Length > 0)
                             dialog.PrimaryButtonText = Word("preview-export-passages");
-                        if (await ShowDialog(dialog) == ContentDialogResult.Primary && ReferenceEquals(document, opened))
+                        if (await ShowDialog(dialog) == ContentDialogResult.Primary && opened.SameHandle(document))
                             await RunAction("export-passages");
                     }
                     break;
@@ -872,7 +901,7 @@ public sealed partial class PreviewWindow
                     UpdateActions();
                     SetNotice(Word("preview-error-unavailable"));
                     break;
-                case PreviewWireEffectNone or PreviewWireEffectAsk or PreviewWireEffectCopy:
+                case PreviewWireEffectNone or PreviewWireEffectCopy:
                     break;
                 default:
                     ShowProblem(Word("requestFailed"));
@@ -907,15 +936,19 @@ public sealed partial class PreviewWindow
             body.Children.Add(field);
         }
         body.Children.Add(note);
-        if (await ShowDialog(dialog) != ContentDialogResult.Primary || !ReferenceEquals(document, opened))
+        if (await ShowDialog(dialog) != ContentDialogResult.Primary || !opened.SameHandle(document))
             return;
         PreviewWireReview? range = field is null ? null : new(Start: (ulong)field.SelectionStart,
             End: (ulong)(field.SelectionStart + field.SelectionLength), Correction: review!.Scanned ? field.Text : null);
-        if (await engine.Act(opened.Doc, "highlight", null, null, id, lifetime.Token, note.Text, range)
-            is PreviewWireEffectPassages result && ReferenceEquals(document, opened))
+        if (await engine.ActionReply(opened.Doc, "highlight", null, null, id, lifetime.Token, note.Text, range)
+            is PreviewWireReplyEffect result && opened.SameHandle(document))
         {
-            savedMarks = result.Pages;
-            DrawMarks();
+            Relabel(result.Relabeled, result.Selected);
+            if (result.Value is PreviewWireEffectPassages passages)
+            {
+                savedMarks = passages.Pages;
+                DrawMarks();
+            }
         }
     }
 

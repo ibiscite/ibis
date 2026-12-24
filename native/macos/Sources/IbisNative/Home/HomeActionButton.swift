@@ -4,19 +4,17 @@ struct HomeActionButton: View {
     @ObservedObject var store: HomeStore
     let action: HomeAction
     var finding: Int?
-    var compact = true
     var symbol: String?
 
     var body: some View {
         Button(action: perform) {
             if let symbol {
-                Label(action.shortLabel, systemImage: symbol)
+                Label(action.label, systemImage: symbol)
             } else {
-                Text(compact ? action.shortLabel : action.label)
+                Text(action.label)
             }
         }
         .accessibilityIdentifier(action.labelId)
-        .accessibilityLabel(action.accessibleName)
         .accessibilityHint(action.help)
         .help(action.help)
         .disabled(store.busy)
@@ -33,11 +31,10 @@ struct HomeActionButton: View {
 struct HomeActionList: View {
     @ObservedObject var store: HomeStore
     let actions: [HomeAction]
-    var compact = true
 
     var body: some View {
         ForEach(actions, id: \.labelId) { action in
-            HomeActionButton(store: store, action: action, compact: compact)
+            HomeActionButton(store: store, action: action)
         }
     }
 }

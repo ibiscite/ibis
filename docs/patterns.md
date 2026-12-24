@@ -7,7 +7,7 @@ and clipboard managers solved these problems long ago. Follow their tried
 patterns instead of inventing new ones. Each row names the usual way on each
 system and what Ibis does today.
 
-| Concern | macOS 26 | Windows 11 | GNOME 50 | Ibis today |
+| Concern | macOS | Windows 11 | GNOME 50 | Ibis today |
 | --- | --- | --- | --- | --- |
 | Start at login | `SMAppService.mainApp`; the user can switch it off in System Settings > Login Items | Packaged: `StartupTask`; unpackaged: `HKCU\...\Run` with a launch argument so the app knows it started at login | Background portal `RequestBackground` with `autostart` | All three, on by default |
 | Global shortcut | Carbon hot key or a key-equivalent monitor; the user changes it in the app | `RegisterHotKey`; refuse keys Windows owns | GlobalShortcuts portal (GNOME 48 and later): the system asks once and owns the binding | All three |
@@ -162,7 +162,7 @@ essential lives only in a tooltip.
 
 #### By system
 
-| Kind | macOS 26 | Windows 11 | GNOME 50 |
+| Kind | macOS | Windows 11 | GNOME 50 |
 | --- | --- | --- | --- |
 | Receipt | Glass HUD pill under the menu bar when the panel closed; a line in the action row while it is open | A line in the action row; an app notification when the picker is put away | A line in the action row (`Receipt`); `AdwToast` in normal windows; a notification when put away |
 | Undo receipt | Receipt line with an Undo button; Edit > Undo | `InfoBar` (Success) with Undo, or the action-row line | Action-row line with Undo; `AdwToast` with Undo in windows |
@@ -199,7 +199,7 @@ essential lives only in a tooltip.
 
 ### Files
 
-| Action | macOS 26 | Windows 11 | GNOME 50 |
+| Action | macOS | Windows 11 | GNOME 50 |
 | --- | --- | --- | --- |
 | Show a file | "Show in Finder" (`NSWorkspace.activateFileViewerSelecting`) | "Show in File Explorer" (`explorer /select,`) | "Show in Folder" (`GtkFileLauncher.open_containing_folder`) |
 | Open a file | Default app (`NSWorkspace.open`) | Default app (`Launcher.LaunchFileAsync`) | Default app (`GtkFileLauncher.launch`) |
@@ -216,7 +216,7 @@ essential lives only in a tooltip.
 
 ### Settings
 
-| Part | macOS 26 | Windows 11 | GNOME 50 |
+| Part | macOS | Windows 11 | GNOME 50 |
 | --- | --- | --- | --- |
 | Window | Sidebar of panes, SwiftUI `Form` (grouped) | `NavigationView` Auto with `SettingsCard`s | `AdwPreferencesDialog` or a split view of `AdwPreferencesPage`s |
 | A group | `Section` with a header | BodyStrong header over cards | `AdwPreferencesGroup` |
@@ -247,7 +247,7 @@ essential lives only in a tooltip.
 
 ### Status icon
 
-| macOS 26 | Windows 11 | GNOME 50 |
+| macOS | Windows 11 | GNOME 50 |
 | --- | --- | --- |
 | `MenuBarExtra` with a monochrome template image | Notification-area icon; left click opens the picker, right click shows the menu | No tray in stock GNOME; Ubuntu ships the AppIndicator extension, so the icon is a bonus, never the only way in |
 
@@ -299,14 +299,14 @@ Sources: [GNOME HIG toasts](https://developer.gnome.org/hig/patterns/feedback/to
 
 A proportion system, so sizes come from rules and each system's own scale
 instead of one-off numbers. Every value below is the system's default, measured
-or taken from its guideline: AppKit and the HIG on macOS 26, the WinUI 3 theme
+or taken from its guideline: AppKit and the HIG on macOS 26 (check against 27 when you use a value), the WinUI 3 theme
 resources and Fluent 2 on Windows 11, the libadwaita 1.9 stylesheet (Ubuntu's
 Yaru build) on GNOME 50. Shared window sizes stay in the generated layout tokens
 ([layout.md](design/layout.md)); this section says how each app fills them.
 
 ### The scale
 
-| Rule | macOS 26 | Windows 11 | GNOME 50 |
+| Rule | macOS | Windows 11 | GNOME 50 |
 | --- | --- | --- | --- |
 | Spacing steps | 4 pt grid: 4, 8, 12, 16, 24 | 4 epx grid: 4, 8, 12, 16, 24, 32 | 6 px rhythm: 6, 12, 18, 24 |
 | Body text | 13 pt SF Pro | 14 epx Segoe UI Variable (Body) | 11 pt Adwaita Sans (`.body`) |

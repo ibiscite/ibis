@@ -112,17 +112,19 @@ pub(crate) enum Format {
     Ris,
     Csv,
     Endnote,
+    Tagged,
 }
 
 /// Each format with the file names it goes by: the one place a format is named.
 /// Front ends take their chooser and drop lists from here. EndNote online saves
 /// RIS as `.txt`, but that name alone does not say a file is a library.
-const NAMES: [(Format, &[&str]); 5] = [
+const NAMES: [(Format, &[&str]); 6] = [
     (Format::Bibtex, &["bib", "bibtex", "biblatex"]),
     (Format::CslJson, &["json", "csljson"]),
     (Format::Ris, &["ris", "txt"]),
     (Format::Csv, &["csv"]),
     (Format::Endnote, &["xml"]),
+    (Format::Tagged, &["enw"]),
 ];
 
 impl Format {
@@ -135,6 +137,7 @@ impl Format {
     ) -> Result<crate::ParsedLibrary, SourceError> {
         Ok(match self {
             Self::CslJson => csl_json::load_str(library, text)?,
+            Self::Tagged => exported::ris::tagged(library, text, previous)?,
             Self::Ris => exported::ris::load(library, text, previous)?,
             Self::Csv => exported::csv::load(library, text, previous)?,
             Self::Endnote => crate::endnote::load_xml(library, text)?,
@@ -174,8 +177,8 @@ impl Format {
                 OriginalEntries,
             ],
             Self::CslJson => &[BibliographicRecords, NativeCitationKeys, AttachmentText],
-            // Decision 0043: no citation keys and no attachments.
-            Self::Ris | Self::Csv | Self::Endnote => &[BibliographicRecords],
+            // No citation keys and no attachments.
+            Self::Tagged | Self::Ris | Self::Csv | Self::Endnote => &[BibliographicRecords],
         }
     }
 
@@ -277,7 +280,7 @@ fn watched_path(path: &Path) -> std::io::Result<PathBuf> {
 }
 
 /// The exact bytes and source identity seen by a completed load. Pass this to
-/// `SourceWatch::with_snapshot` to avoid parsing an unchanged source again.
+/// `SourceWatch::with_library` to avoid parsing an unchanged source again.
 #[derive(Clone, PartialEq, Eq)]
 pub struct SourceSnapshot {
     source: PathBuf,
@@ -288,6 +291,11 @@ pub struct SourceSnapshot {
 impl SourceSnapshot {
     pub(crate) fn text(&self) -> Arc<String> {
         self.text.clone()
+    }
+
+    /// The bytes read.
+    pub fn size(&self) -> usize {
+        self.text.len()
     }
 
     /// What two observations compare, without keeping the text alive.
@@ -742,7 +750,7 @@ pub fn load_text(
                 crate::SourceCapability::BibliographicRecords,
                 crate::SourceCapability::NativeCitationKeys,
             ],
-            Format::Ris | Format::Csv | Format::Endnote => crate::SourceCapability::SNAPSHOT,
+            Format::Tagged | Format::Ris | Format::Csv | Format::Endnote => crate::SourceCapability::SNAPSHOT,
         },
         snapshot: Snapshot::new(objects).map_err(|_| SourceError::InvalidData)?,
         warnings: parsed.warnings,
@@ -786,27 +794,10 @@ pub fn attachment_files(
     outside_library: bool,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<Vec<(String, Result<Option<PathBuf>, SourceError>)>>, SourceError> {
-    let observation = SourceSnapshot::read_with(path, || {}, &io::Scope::new(cancelled))?;
-    let (source, library, _, parsed) = parse_format(
-        &observation.source,
-        &observation.text,
-        bibtex::Budget::for_input(observation.text.len()),
-        None,
-    )?;
+    let (source, library, objects, located) = located(path, cancelled)?;
     if parents.iter().any(|(parent, _)| library != parent.library) {
         return Err(SourceError::Changing);
     }
-    let mut objects: Vec<_> = parsed.records.into_iter().map(LibraryObject::Record).collect();
-    let references = attachments::append(parsed.attachments, &mut objects, &mut Vec::new());
-    let located: Vec<_> = references
-        .into_iter()
-        .filter_map(|(index, location)| match &objects[index] {
-            LibraryObject::Attachment(attachment) => {
-                Some((attachment.parent.clone()?, attachment.id.key.clone(), location))
-            }
-            _ => None,
-        })
-        .collect();
     let snapshot = Snapshot::new(objects).map_err(|_| SourceError::InvalidData)?;
     if parents.iter().any(|(parent, full)| {
         snapshot
@@ -821,15 +812,96 @@ pub fn attachment_files(
         .iter()
         .map(|(parent, _)| {
             located
-                .iter()
-                .filter(|(owner, _, _)| owner == *parent)
-                .map(|(_, key, location)| {
+                .get(parent)
+                .into_iter()
+                .flatten()
+                .map(|(key, location)| {
                     let found = within(base, Path::new(location), outside_library, || {
                         storage.get_or_init(crate::zotero_source::storage_folders)
                     });
                     (key.clone(), found)
                 })
                 .collect()
+        })
+        .collect())
+}
+
+/// The library file at `path` as it is now: its own path, its library, what it
+/// holds, and for each reference its attachments' keys and locations.
+#[allow(clippy::type_complexity, reason = "Read by its two callers right here.")]
+fn located(
+    path: &Path,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<
+    (
+        PathBuf,
+        ibis_core::contract::LibraryId,
+        Vec<LibraryObject>,
+        HashMap<ibis_core::contract::ItemRef, Vec<(String, String)>>,
+    ),
+    SourceError,
+> {
+    let observation = SourceSnapshot::read_with(path, || {}, &io::Scope::new(cancelled))?;
+    let (source, library, _, parsed) = parse_format(
+        &observation.source,
+        &observation.text,
+        bibtex::Budget::for_input(observation.text.len()),
+        None,
+    )?;
+    let mut objects: Vec<_> = parsed.records.into_iter().map(LibraryObject::Record).collect();
+    let mut located = HashMap::<_, Vec<_>>::new();
+    for (index, location) in attachments::append(parsed.attachments, &mut objects, &mut Vec::new()) {
+        if let LibraryObject::Attachment(attachment) = &objects[index]
+            && let Some(parent) = &attachment.parent
+        {
+            let found = (attachment.id.key.clone(), location);
+            located.entry(parent.clone()).or_default().push(found);
+        }
+    }
+    Ok((source.to_path_buf(), library, objects, located))
+}
+
+/// The references in the library file at `path` that have `file` attached,
+/// each with its full fingerprint in the file as it is now.
+/// Only an attachment with the file's own name is looked for on the disk.
+pub fn attachment_parents(
+    path: &Path,
+    file: &Path,
+    outside_library: bool,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<(ibis_core::contract::ItemRef, Fingerprint)>, SourceError> {
+    let (source, _, objects, located) = located(path, cancelled)?;
+    let base = source.parent().ok_or(SourceError::Unavailable)?;
+    let name = |path: &Path| {
+        use unicode_normalization::UnicodeNormalization;
+        Some(path.file_name()?.to_str()?.nfc().collect::<String>().to_lowercase())
+    };
+    let real = |path: PathBuf| io::bounded(move || canonical_attachment_path(&path).map_err(file_io_error));
+    let (wanted, wanted_name) = (real(file.to_path_buf())?, name(file));
+    let storage = std::cell::OnceCell::new();
+    let mut parents: Vec<_> = located
+        .into_iter()
+        .filter(|(_, files)| {
+            files.iter().any(|(_, location)| {
+                let location = Path::new(location);
+                name(location) == wanted_name
+                    && within(base, location, outside_library, || {
+                        storage.get_or_init(crate::zotero_source::storage_folders)
+                    })
+                    .ok()
+                    .flatten()
+                    .is_some_and(|found| real(found).is_ok_and(|found| found == wanted))
+            })
+        })
+        .map(|(parent, _)| parent)
+        .collect();
+    parents.sort();
+    let snapshot = Snapshot::new(objects).map_err(|_| SourceError::InvalidData)?;
+    Ok(parents
+        .into_iter()
+        .filter_map(|parent| {
+            let full = snapshot.get(&parent)?.fingerprints.full.clone();
+            Some((parent, full))
         })
         .collect())
 }
@@ -990,7 +1062,7 @@ fn plain_path(path: &Path) -> PathBuf {
 }
 
 #[cfg(windows)]
-pub(crate) fn plain_disk(path: &Path) -> PathBuf {
+pub fn plain_disk(path: &Path) -> PathBuf {
     use std::path::{Component, Prefix};
     let mut parts = path.components();
     if let Some(Component::Prefix(prefix)) = parts.next()
@@ -1006,7 +1078,7 @@ pub(crate) fn plain_disk(path: &Path) -> PathBuf {
 }
 
 #[cfg(not(windows))]
-pub(crate) fn plain_disk(path: &Path) -> PathBuf {
+pub fn plain_disk(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
@@ -1039,20 +1111,8 @@ impl SourceWatch {
         })
     }
 
-    /// Check once after registration, but publish only if the source differs
-    /// from the completed load. Ordinary notifications reload after two identical reads.
-    pub fn with_snapshot(
-        path: &Path,
-        snapshot: SourceSnapshot,
-        mut changed: impl FnMut(Result<LoadedLibrary, SourceError>) + Send + 'static,
-    ) -> Result<Self, SourceError> {
-        Self::start(path, Some(snapshot), None, move |candidate| {
-            changed(candidate.map(|(loaded, _)| loaded));
-            None
-        })
-    }
-
-    /// Seed parsing with the already loaded model. The callback gets its exact
+    /// Check once after registration, but publish only if the source differs from
+    /// `observation`. Seed parsing with the already loaded model. The callback gets its exact
     /// source revision and returns the installed model, or None on rejection.
     pub fn with_library(
         path: &Path,

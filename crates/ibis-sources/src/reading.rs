@@ -1,5 +1,5 @@
-//! A reference's attachments and their text, as a source knows them (decision
-//! 0055). Locations stay in the source: what leaves it is a key the source
+//! A reference's attachments and their text, as a source knows them.
+//! Locations stay in the source: what leaves it is a key the source
 //! gave, a title and a media type, and text held in memory for one call.
 use ibis_core::contract::Fingerprint;
 
@@ -200,7 +200,7 @@ pub fn text_of(
     }
 }
 
-pub(crate) fn has_searchable_text(text: &str) -> bool {
+pub fn has_searchable_text(text: &str) -> bool {
     text.chars().any(char::is_alphanumeric)
 }
 

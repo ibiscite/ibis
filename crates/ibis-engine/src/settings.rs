@@ -4,8 +4,8 @@
 //! before the old file is replaced, and keeps the previous file as a backup,
 //! so a crash, a power cut or a bad edit never loses the last working
 //! settings. Fields this build does not know are kept on save, so builds
-//! that add fields within one format do not erase each other's (ADR 0022).
-//! Other format versions are refused, without migration (ADR 0016).
+//! that add fields within one format do not erase each other's.
+//! Other format versions are refused, without migration.
 //!
 //! The file is meant to work on another computer too (#1561): bibliography
 //! files in the home folder are written as `~/…`, and the opening shortcut is
@@ -344,12 +344,10 @@ macro_rules! preference_default {
 macro_rules! defaults {
     ($($variant:ident $field:ident: $type:ident $control:tt $row:tt,)*) => {
         pub struct Defaults {
-            pub menu_bar: bool,
             $(pub $field: $type,)*
         }
 
         pub const DEFAULTS: Defaults = Defaults {
-            menu_bar: true,
             $($field: preference_default!($field: $type $control),)*
         };
     };
@@ -359,8 +357,6 @@ ibis_core::preference_table!(defaults);
 pub const fn paste_default(linux: bool) -> bool {
     DEFAULTS.paste && !linux
 }
-
-pub const SHOW_ITEM_TYPE_DEFAULT: bool = DEFAULTS.show_item_type;
 
 /// A choice as the file stores it: nothing when it is the default.
 pub fn unless_default<T: PartialEq>(value: T, default: T) -> Option<T> {
@@ -394,36 +390,15 @@ macro_rules! resolved {
     };
 }
 
-/// Picker content size in logical pixels and optional top-left position as
-/// fractions of the display's usable width and height. Keys are native stable
-/// display IDs.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct PickerWindow {
-    pub width: u32,
-    pub height: u32,
-    pub custom_size: bool,
-    #[serde(default)]
-    pub position: Option<(f64, f64)>,
-}
-
 /// Quiet, device-local feedback. No reference text or library paths are stored.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct Delights {
-    pub first_run: [i32; 3],
     pub paste_count: u32,
-    pub paste_tip: bool,
-    pub welcome: bool,
-    pub libraries: BTreeMap<String, u8>,
-    pub fact_index: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub citation_milestone: Option<u32>,
     #[serde(skip_serializing_if = "is_default")]
     pub library_milestone: usize,
-    /// The first screen with the person's own library offered its one
-    /// practice paste (maintainer, 2026-11-18); it is never offered again.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub practice_offered: bool,
 }
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
@@ -478,8 +453,8 @@ macro_rules! portable {
             /// anything but text reads as no choice, so the rest of the file is kept.
             #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "text_or_none")]
             pub output: Option<String>,
-            /// Your format in Markdown, LaTeX and Typst apps: a key output's id
-            /// (decision 0042). `output` is your format everywhere else.
+            /// Your format in Markdown, LaTeX and Typst apps: a key output's id.
+            /// `output` is your format everywhere else.
             #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "text_or_none")]
             pub key_output: Option<String>,
             #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -494,9 +469,6 @@ macro_rules! portable {
             /// leaves in a backup or in diagnostics.
             #[serde(skip_serializing_if = "Option::is_none")]
             pub unpaywall_email: Option<String>,
-            /// The menu bar item; absent means shown.
-            #[serde(skip_serializing_if = "Option::is_none")]
-            pub menu_bar: Option<bool>,
             $(
                 #[serde(skip_serializing_if = "Option::is_none")]
                 pub $field: Option<<$type as native::Saved>::As>,
@@ -514,7 +486,6 @@ macro_rules! portable {
                     key_output: None,
                     pinned_styles: Vec::new(),
                     citation_locale: None,
-                    menu_bar: None,
                     online_services: None,
                     unpaywall_email: None,
                     $($field: None,)*
@@ -523,7 +494,6 @@ macro_rules! portable {
         }
 
         impl Portable {
-            pub fn menu_bar(&self) -> bool { self.menu_bar.unwrap_or(DEFAULTS.menu_bar) }
             $(resolved!($field: $type);)*
         }
     };
@@ -565,7 +535,7 @@ pub struct Device {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub writing_apps: BTreeMap<String, String>,
     /// The format chosen for each app, the most recently chosen last, at most
-    /// [`MAX_APP_OUTPUTS`]. It stays on this computer (decision 0040).
+    /// [`MAX_APP_OUTPUTS`]. It stays on this computer.
     #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "site_names_only")]
     pub app_outputs: Vec<AppOutput>,
     /// The Zotero profile read while Zotero is closed, by its safe name;
@@ -578,10 +548,10 @@ pub struct Device {
     /// read one file (`crate::kept`); absent means none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kept_bib: Option<std::path::PathBuf>,
-    /// The editor endpoint; absent means off (decision 0008).
+    /// The editor endpoint; absent means off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub editor_endpoint: Option<EditorEndpoint>,
-    /// Whether Ibis checks GitHub for updates (ADR 0019). On the Mac `None`
+    /// Whether Ibis checks GitHub for updates. On the Mac `None`
     /// means Sparkle has not asked yet. Windows and Linux follow the row's
     /// default, on: Ibis says when a new version is out and installs nothing
     /// until the person presses Install.
@@ -591,13 +561,10 @@ pub struct Device {
     /// channel this build came from.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub update_channel: Option<ibis_core::contract::settings::UpdateChannel>,
-    /// Frames explicitly dragged by the person, indexed by display.
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub picker_windows: BTreeMap<String, PickerWindow>,
     /// Libraries whose attachment text AI apps may read through `ibis mcp`,
     /// stored as the complete opaque library ids from `ibis libraries --json`.
-    /// A library not listed stays closed to them (decision 0055). It is a
-    /// grant, so it stays on this computer, as paste approvals do (decision 0031).
+    /// A library not listed stays closed to them. It is a
+    /// grant, so it stays on this computer, as paste approvals do.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachment_text: Vec<ibis_core::contract::LibraryId>,
     /// Allow attachment text tools (CLI and MCP) to read files outside the
@@ -868,9 +835,6 @@ macro_rules! interface_preferences {
             pub output: Option<String>,
             pub key_output: Option<String>,
             $(pub $field: Option<<$type as native::Saved>::As>,)*
-            pub menu_bar: Option<bool>,
-            pub delights: Option<Delights>,
-            pub picker_windows: BTreeMap<String, PickerWindow>,
         }
         impl From<&Settings> for Interface {
             fn from(settings: &Settings) -> Self {
@@ -881,15 +845,11 @@ macro_rules! interface_preferences {
                     output: crate::format::documents(settings).id,
                     key_output: portable.key_output.clone(),
                     $($field: portable.$field.clone(),)*
-                    menu_bar: portable.menu_bar,
-                    delights: settings.device.delights.clone(),
-                    picker_windows: settings.device.picker_windows.clone(),
                 }
             }
         }
 
         impl Interface {
-            pub fn menu_bar(&self) -> bool { self.menu_bar.unwrap_or(DEFAULTS.menu_bar) }
             $(resolved!($field: $type);)*
         }
     };
@@ -1575,7 +1535,7 @@ mod tests {
                 started.send(()).unwrap_or_else(|error| panic!("{error}"));
                 held.recv_timeout(Duration::from_secs(5))
                     .unwrap_or_else(|error| panic!("{error}"));
-                settings.portable.menu_bar = Some(false);
+                settings.portable.monochrome_menu_bar = Some(false);
             })
         });
         holding.recv_timeout(Duration::from_secs(5))?;
@@ -1605,7 +1565,10 @@ mod tests {
         let reopened = load(&path);
         assert!(reopened.problem.is_none(), "{:?}", reopened.problem);
         assert_eq!(reopened.settings, expected);
-        assert_eq!(load(&backup_path(&path)).settings.portable.menu_bar, Some(false));
+        assert_eq!(
+            load(&backup_path(&path)).settings.portable.monochrome_menu_bar,
+            Some(false)
+        );
         Ok(())
     }
 

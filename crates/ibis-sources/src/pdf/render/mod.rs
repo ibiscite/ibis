@@ -2,6 +2,7 @@
 mod model;
 mod process;
 pub use model::*;
+pub(super) use process::library;
 pub use process::{OPEN_TIME, Output, Renderer};
 
 use serde::{Deserialize, Serialize};
@@ -31,6 +32,8 @@ pub enum RenderError {
 pub enum Request {
     Open,
     Page(u32),
+    /// The label of every page, as `Page` gives it.
+    Labels,
     Outline,
     Text(u32),
     Objects(u32),
@@ -43,7 +46,7 @@ impl Request {
         let valid = |n: &u32| (1..=count).contains(n);
         match self {
             Self::Open => count == 0,
-            Self::Outline => count != 0,
+            Self::Outline | Self::Labels => count != 0,
             Self::Page(n) | Self::Objects(n) | Self::Text(n) => valid(n),
             Self::Tile(tile) => {
                 valid(&tile.page)
@@ -62,6 +65,7 @@ impl Request {
 pub enum Reply {
     Opened { pages: u32 },
     Page(PageInfo),
+    Labels(Vec<Option<String>>),
     Outline(Vec<Bookmark>),
     Text(PageText),
     Objects(Vec<ObjectBounds>),

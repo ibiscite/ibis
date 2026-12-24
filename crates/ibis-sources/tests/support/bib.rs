@@ -92,10 +92,6 @@ pub fn date_parts(loaded: &LoadedLibrary, key: &str, field: &str) -> Value {
         .unwrap_or(Value::Null)
 }
 
-pub fn all_field(loaded: &LoadedLibrary) -> bool {
-    loaded.warnings.iter().all(|warning| warning.code == WarningCode::Field)
-}
-
 pub fn warned_at(loaded: &LoadedLibrary, code: WarningCode, line: usize) -> usize {
     loaded
         .warnings

@@ -171,11 +171,17 @@ impl crate::preview_client::Client {
     pub async fn request_preview_find(&self, params: &<PreviewFind as ShellRow>::Params, current: impl Fn() -> bool) -> io::Result<<PreviewFind as ShellRow>::Result> {
         self.request::<PreviewFind>(params, current).await
     }
+    pub async fn request_preview_go_to(&self, params: &<PreviewGoTo as ShellRow>::Params, current: impl Fn() -> bool) -> io::Result<<PreviewGoTo as ShellRow>::Result> {
+        self.request::<PreviewGoTo>(params, current).await
+    }
     pub async fn request_preview_select(&self, params: &<PreviewSelect as ShellRow>::Params, current: impl Fn() -> bool) -> io::Result<<PreviewSelect as ShellRow>::Result> {
         self.request::<PreviewSelect>(params, current).await
     }
     pub async fn request_preview_act(&self, params: &<PreviewAct as ShellRow>::Params, current: impl Fn() -> bool) -> io::Result<<PreviewAct as ShellRow>::Result> {
         self.request::<PreviewAct>(params, current).await
+    }
+    pub async fn request_preview_link(&self, params: &<PreviewLink as ShellRow>::Params, current: impl Fn() -> bool) -> io::Result<<PreviewLink as ShellRow>::Result> {
+        self.request::<PreviewLink>(params, current).await
     }
     pub async fn request_preview_place(&self, params: &<PreviewPlace as ShellRow>::Params, current: impl Fn() -> bool) -> io::Result<<PreviewPlace as ShellRow>::Result> {
         self.request::<PreviewPlace>(params, current).await

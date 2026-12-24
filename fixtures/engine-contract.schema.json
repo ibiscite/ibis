@@ -666,7 +666,7 @@
       ]
     },
     "CitationResult": {
-      "description": "Results, unlike requests, accept fields they do not know, so a client keeps\nworking when a newer engine adds one (decision 0028).",
+      "description": "Results, unlike requests, accept fields they do not know, so a client keeps\nworking when a newer engine adds one.",
       "type": "object",
       "properties": {
         "content_hash": {
@@ -1613,7 +1613,7 @@
       ]
     },
     "FormatFrom": {
-      "description": "Which level chose a citation's format (decision 0042); the engine decides.",
+      "description": "Which level chose a citation's format; the engine decides.",
       "oneOf": [
         {
           "description": "The format an editor asked for when opening the picker.",
@@ -2011,8 +2011,7 @@
     "NoRecoveryReason": {
       "type": "string",
       "enum": [
-        "cancelled",
-        "in-progress"
+        "cancelled"
       ]
     },
     "Note": {

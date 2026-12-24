@@ -1,4 +1,4 @@
-//! The text Zotero indexed for an attachment (decision 0055).
+//! The text Zotero indexed for an attachment.
 //!
 //! Zotero keeps it in `.zotero-ft-cache` in the attachment's storage folder and
 //! records how many pages it indexed. While Zotero runs, its local API answers
@@ -272,6 +272,18 @@ fn visit_children(
     }
 }
 
+/// The item that the attachment `key` belongs to.
+pub fn parent_of(transport: &mut impl Transport, library: Library, key: &str) -> Option<String> {
+    let response = api::request(transport, library, &format!("{}/items/{key}", prefix(library))).ok()?;
+    let row: Value = serde_json::from_slice(&response.body).ok()?;
+    let data = row.get("data")?;
+    (data.get("itemType")? == "attachment" && data.get("key")? == key)
+        .then(|| data.get("parentItem")?.as_str())
+        .flatten()
+        .filter(|parent| valid_key(parent))
+        .map(str::to_owned)
+}
+
 /// The attachments of `parent`, from Zotero's local API, in Zotero's order.
 pub fn attachments(
     transport: &mut impl Transport,
@@ -492,6 +504,12 @@ mod tests {
         )]);
         let found = attachments(&mut fake, Library::Group(7), "SYNTH001").unwrap();
         assert_eq!(found.len(), 2);
+        for (row, parent) in [(0, Some("SYNTH001")), (3, None)] {
+            let key = rows[row]["key"].as_str().unwrap();
+            let path = ["groups/7/items/PDF00001", "groups/7/items/NOTE0001"][row / 3];
+            let mut fake = Fake(vec![(path, 200, rows[row].to_string())]);
+            assert_eq!(parent_of(&mut fake, Library::Group(7), key).as_deref(), parent);
+        }
         assert_eq!(found[0].title, "Invented PDF");
         assert!(!found[0].link_only && found[1].link_only);
         assert_eq!(

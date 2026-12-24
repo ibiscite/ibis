@@ -200,7 +200,7 @@ final class PickerTests: XCTestCase {
             }
             XCTAssertEqual(store.screen?.deliveryPlan.reason, reason)
             if decision == IbisCopyOnly {
-                XCTAssertEqual(store.engineNotice?.placement, .banner)
+                XCTAssertEqual(store.engineNotice?.kind, .problem)
             } else {
                 XCTAssertEqual(store.engineNotice?.text, store.screen?.deliveryPlan.recovery)
             }
@@ -232,7 +232,7 @@ final class PickerTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: TestDefaults())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
         defer { panel.dismiss() }
@@ -389,7 +389,10 @@ final class PickerTests: XCTestCase {
         pdf.endPDFPage()
         pdf.closePDF()
 
-        XCTAssertTrue(store.dropFile(file))
+        guard case let .lookUpPdf(path) = try await fixture.client().dropped([file], on: .picker) else {
+            return XCTFail("a dropped PDF is looked up")
+        }
+        XCTAssertTrue(store.beginLookup(.lookupPdf(path: path)))
         try await eventually { store.settled && store.screen?.addition?.existing != nil }
         XCTAssertEqual(store.query, file.lastPathComponent)
         XCTAssertNotEqual(store.engineNotice?.command, .enableOnlineLookup)
@@ -407,7 +410,7 @@ final class PickerTests: XCTestCase {
         let engine = fixture.client()
         let store = PickerStore(engine: engine)
         var choseLibrary = false
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in choseLibrary = true }, useLibrary: { _ in }, defaults: TestDefaults())
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in choseLibrary = true }, defaults: TestDefaults())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
         defer { panel.dismiss() }
@@ -446,7 +449,7 @@ final class PickerTests: XCTestCase {
         store.useSavedLibrary()
         try await eventually { store.settled && store.rows.contains { $0.title == "Invented replacement" } }
         XCTAssertEqual(store.query, "invented", "A new library file keeps the search")
-        XCTAssertEqual(store.rows.count, 3, "joins the references already in the Library")
+        XCTAssertEqual(store.rows.count, 1, "replaces the references of the file before it")
         XCTAssertEqual(store.added.count, 1, "and keeps the citation being built.")
         XCTAssertTrue(store.canRun(.deliver), store.state?.screen.notice?.text ?? "The new citation should be ready.")
     }
@@ -650,7 +653,7 @@ final class PickerTests: XCTestCase {
         let store = PickerStore(engine: fixture.client(), file: fixture.library) { _, _, preserving in
             preserving ? IbisSelectionNotShown : IbisPasted
         }
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: TestDefaults())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
         defer { panel.dismiss() }
@@ -696,7 +699,7 @@ final class PickerTests: XCTestCase {
         try JSONSerialization.data(withJSONObject: records).write(to: fixture.library)
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: TestDefaults())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         let owner = NSWorkspace.shared.menuBarOwningApplication?.processIdentifier
         panel.summon()
@@ -710,7 +713,7 @@ final class PickerTests: XCTestCase {
             panel.isVisible && panel.searchField?.hasFocus == true
         }
         try await eventually {
-            store.settled && abs(panel.frame.height - ceil(store.contentHeight)) <= 1
+            store.settled && abs(panel.frame.height - store.heightLimit) <= 1
         }
         let openingFrame = panel.frame
         let resultsHeight = store.heightLimit
@@ -763,11 +766,11 @@ final class PickerTests: XCTestCase {
         try send("\u{7f}", key: 51, to: panel)
         try await eventually { store.settled && store.added.isEmpty }
         XCTAssertEqual(store.engineNotice?.kind, .removal, "The notice says what left and how to undo it.")
-        try await eventually { panel.frame.height < resultsHeight - 1 }
+        try await eventually { store.anchors[.status] != nil }
         sampler.cancel()
-        XCTAssertTrue(frames.contains { $0.0.height > openingFrame.height + 1 })
+        XCTAssertFalse(frames.isEmpty)
         for (frame, position) in frames {
-            XCTAssertEqual(frame.maxY, openingFrame.maxY, accuracy: 0.5)
+            XCTAssertEqual(frame, openingFrame)
             XCTAssertEqual(position.x, openingSearch.x, accuracy: 0.5)
             XCTAssertEqual(position.y, openingSearch.y, accuracy: 0.5)
         }
@@ -824,7 +827,7 @@ final class PickerTests: XCTestCase {
         // Fit two complete rows with the Larger footer while still capping the picker below its normal height.
         let shortHeight: CGFloat = 376
         let short = CGRect(x: visible.minX, y: visible.maxY - shortHeight, width: visible.width, height: shortHeight)
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in },
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in },
                                 defaults: TestDefaults(), visibleFrame: { _ in short })
         panel.pinned = ("com.apple.TextEdit", "TextEdit", display)
         defer { panel.dismiss(forDelivery: true) }
@@ -890,7 +893,7 @@ final class PickerTests: XCTestCase {
             XCTFail("Return on a chosen reference edits its details.")
             return 0
         })
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: TestDefaults())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
         defer { panel.dismiss(forDelivery: true) }
@@ -950,7 +953,7 @@ final class PickerTests: XCTestCase {
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
         store.pinnedDestination = ("TextEdit", IbisPasted)
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: TestDefaults())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
         defer { panel.dismiss() }
@@ -1094,7 +1097,7 @@ final class PickerTests: XCTestCase {
             return 0
         })
         store.pinnedDestination = ("TextEdit", IbisPasted)
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: TestDefaults())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
         defer { panel.dismiss() }
@@ -1110,13 +1113,13 @@ final class PickerTests: XCTestCase {
                                            kind: .library, occurrence: nil, subject: nil, text: "The library could not be refreshed.")
                 store.actOnNotice(PickerNotice(action: .fix, actionLabel: PickerWords.text(.reload), assistantOutput: nil,
                                                command: .reload, dismissible: false, id: 1, kind: .problem,
-                                               opening: 0, placement: .banner, prompt: nil, remainingMs: nil,
+                                               opening: 0, prompt: nil, remainingMs: nil,
                                                status: problem, text: problem.text))
             }),
         ]
         for (control, start) in reload {
             try await panel.focus(control)
-            try await eventually { abs(panel.frame.height - ceil(store.contentHeight)) < 1 }
+            try await eventually { abs(panel.frame.height - store.heightLimit) < 1 }
             let prior = panel.frame
             let delivery = store.deliveryTitle
             let query = try XCTUnwrap(store.anchors[.query])
@@ -1129,7 +1132,7 @@ final class PickerTests: XCTestCase {
             XCTAssertFalse(store.canRun(.format))
             XCTAssertFalse(store.canRun(.deliver))
             try await eventually {
-                store.settled && store.canRun(.deliver) && abs(panel.frame.height - ceil(store.contentHeight)) < 1
+                store.settled && store.canRun(.deliver) && abs(panel.frame.height - store.heightLimit) < 1
             }
             XCTAssertEqual(panel.frame.maxY, prior.maxY, accuracy: 1)
             XCTAssertEqual(try XCTUnwrap(store.anchors[.query]).minY, query.minY, accuracy: 0.5)
@@ -1149,7 +1152,7 @@ final class PickerTests: XCTestCase {
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
         store.pinnedDestination = ("TextEdit", IbisPasted)
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: TestDefaults())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
         defer { panel.dismiss() }
@@ -1196,7 +1199,7 @@ final class PickerTests: XCTestCase {
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
         store.pinnedDestination = ("TextEdit", IbisPasted)
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: TestDefaults())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
         defer { panel.dismiss() }
@@ -1242,7 +1245,7 @@ final class PickerTests: XCTestCase {
             store.pinnedDestination = ("TextEdit", IbisPasted)
             store.performNoticeOffer = { _ in }
             store.offerNotices([.restartToUpdate], completedDeliveries: 3)
-            let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
+            let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: TestDefaults())
             panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
             panel.summon()
             defer { panel.dismiss() }
@@ -1264,14 +1267,14 @@ final class PickerTests: XCTestCase {
                 // while focus sits elsewhere.
                 store.run(command)
             } else {
-                // Tab in a typed search adds, so the walk starts at the citation.
+                // Tab in a typed search adds, so the walk starts at the citation. The message is above it.
                 try await panel.waitForFocus("search has focus before Tab") { search.hasFocus }
                 try await panel.focus(.citation)
-                var order: [PickerControl] = [.notice(.respondToNotice)]
-                if command == .dismissNotice { order.append(.notice(.dismissNotice)) }
+                var order: [PickerControl] = [.notice(.dismissNotice)]
+                if command == .respondToNotice { order.append(.notice(.respondToNotice)) }
                 for control in order {
-                    try send("\t", key: UInt16(kVK_Tab), to: panel)
-                    try await panel.waitForFocus("Tab reaches \(control)") {
+                    try send("\u{19}", key: UInt16(kVK_Tab), flags: .shift, to: panel)
+                    try await panel.waitForFocus("Shift+Tab reaches \(control)") {
                         panel.keyboardFocus?.wrappedValue == control && !search.hasFocus
                     }
                 }

@@ -4,6 +4,7 @@ mod compositor;
 mod delivery;
 mod desktop_focus;
 mod details;
+mod drops;
 mod engine;
 mod format;
 mod google_docs;
@@ -138,6 +139,30 @@ fn preferred_languages(variable: impl Fn(&str) -> Option<String>) -> Vec<String>
     listed.unwrap_or_else(|| locale.into_iter().collect())
 }
 
+#[derive(Default)]
+struct PreviewOptions {
+    library: Option<String>,
+    page: Option<String>,
+    find: Option<String>,
+}
+
+fn preview_options(args: &[std::ffi::OsString]) -> Option<PreviewOptions> {
+    let mut options = PreviewOptions::default();
+    let (switches, remainder) = args.as_chunks::<2>();
+    for [flag, value] in switches {
+        let field = match flag.to_str()? {
+            "--file" => &mut options.library,
+            "--page" => &mut options.page,
+            "--find" => &mut options.find,
+            _ => return None,
+        };
+        if field.replace(value.to_str()?.to_owned()).is_some() {
+            return None;
+        }
+    }
+    remainder.is_empty().then_some(options)
+}
+
 fn main() -> ExitCode {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     if arguments.len() == 1 && arguments[0] == "--application-id" {
@@ -191,7 +216,7 @@ fn main() -> ExitCode {
         picker,
         move |app| {
             // GTK took its direction from the system's locale when it started;
-            // lay out in the interface language's (decision 0080).
+            // lay out in the interface language's.
             gtk::Widget::set_default_direction(match catalogue::direction() {
                 Direction::LeftToRight => gtk::TextDirection::Ltr,
                 Direction::RightToLeft => gtk::TextDirection::Rtl,
@@ -236,22 +261,9 @@ fn main() -> ExitCode {
                 let Some(target) = args.get(1).and_then(|target| target.to_str()) else {
                     return glib::ExitCode::FAILURE;
                 };
-                let mut page = None;
-                let mut find = None;
-                let (switches, remainder) = args[2..].as_chunks::<2>();
-                for pair in switches {
-                    let (Some(flag), Some(value)) = (pair[0].to_str(), pair[1].to_str()) else {
-                        return glib::ExitCode::FAILURE;
-                    };
-                    match flag {
-                        "--page" if page.is_none() => page = Some(value.to_owned()),
-                        "--find" if find.is_none() => find = Some(value.to_owned()),
-                        _ => return glib::ExitCode::FAILURE,
-                    }
-                }
-                if !remainder.is_empty() {
+                let Some(PreviewOptions { library, page, find }) = preview_options(&args[2..]) else {
                     return glib::ExitCode::FAILURE;
-                }
+                };
                 let path = std::path::Path::new(target);
                 let path = command
                     .cwd()
@@ -269,7 +281,7 @@ fn main() -> ExitCode {
                         key: target.to_string(),
                     }
                 };
-                picker.open_preview_target(app.upcast_ref(), target, None, page, find);
+                picker.open_preview_target(app.upcast_ref(), target, library, page, find);
             } else if let [file] = args {
                 if let Some(url) = file.to_str().filter(|s| is_picker_scheme(s)) {
                     let Some(query) = ibis_engine::picker_link(url) else {
@@ -710,6 +722,29 @@ impl PickerApplication {
             ));
             app.add_action(&window);
         }
+        let document = gio::SimpleAction::new("open-document", Some(glib::VariantTy::STRING));
+        document.connect_activate(glib::clone!(
+            #[weak]
+            app,
+            #[weak(rename_to = state)]
+            self,
+            move |_, path| {
+                let Some(path) = path.and_then(glib::Variant::get) else {
+                    return;
+                };
+                let shown = state.window.borrow().clone();
+                if let Some(shown) = shown
+                    && shown.window.is_visible()
+                {
+                    shown.picker.step_aside(&shown.window);
+                }
+                state.show_ibis_window(&app, Vec::new(), None);
+                if let Some(window) = state.ibis_window.borrow().as_ref() {
+                    window.open_document(path);
+                }
+            }
+        ));
+        app.add_action(&document);
         // Cited Since Opening and Add Reference: the picker steps aside for the Ibis window, as on the Mac and Windows.
         for (name, add) in [("cited-since-opening", false), ("add-reference", true)] {
             let action = gio::SimpleAction::new(name, None);
@@ -1079,8 +1114,7 @@ impl PickerApplication {
     fn home_hooks(self: &Rc<Self>, app: &adw::Application) -> ibis_window::Hooks {
         let (state, application) = (Rc::downgrade(self), app.downgrade());
         let (opener, picker_app) = (state.clone(), application.clone());
-        let lookup = state.clone();
-        let library = state.clone();
+        let (library, lookup) = (state.clone(), state.clone());
         let (preview_owner, preview_app) = (state.clone(), application.clone());
         ibis_window::Hooks {
             preview_reference: Box::new(move |item, file| {
@@ -1093,11 +1127,11 @@ impl PickerApplication {
                     state.show(&app, None, None, false);
                 }
             }),
-            look_up_reference: Box::new(move |text, file| {
+            look_up: Box::new(move |clue, file| {
                 if let (Some(state), Some(app)) = (lookup.upgrade(), application.upgrade()) {
                     state.show(&app, file, None, false);
                     if let Some(window) = state.window.borrow().as_ref() {
-                        window.picker.enqueue(Input::Edit(PickerIntent::LookupText { text }));
+                        window.picker.enqueue(Input::Edit(clue));
                     }
                 }
             }),
@@ -1198,6 +1232,7 @@ impl PickerApplication {
                     .focus
                     .watch(self.kwin.get().and_then(Option::as_ref));
                 window.set_shortcut_status(self.shortcut_status.borrow().as_deref());
+                window.picker.accept_files(&window.window);
                 let picker = Rc::clone(&window.picker);
                 let state = Rc::downgrade(self);
                 window.window.connect_close_request(move |window| {
@@ -1593,7 +1628,6 @@ struct Picker {
     details_selection: Cell<usize>,
     /// Where the shelf rests while closed: after the notice line.
     shelf_home: gtk::Box,
-    shelf_after: gtk::Widget,
     details_open: RefCell<Option<gtk::Widget>>,
     /// The open citation lists its references, so the list follows each change.
     references_shown: Cell<bool>,
@@ -1720,8 +1754,6 @@ struct Picker {
     closed: Cell<bool>,
     /// A lost connection was started again and has not opened yet.
     restarted: Cell<bool>,
-    /// The frame's step: 232 when fresh and empty, 432 once results or a draft show.
-    tall: Cell<bool>,
     /// Alt held alone for a moment: the visible rows show the Alt+number that delivers them.
     numbers: RefCell<Option<glib::SourceId>>,
     numbering: Cell<bool>,
@@ -1936,8 +1968,6 @@ impl Picker {
         hint.set_margin_top(design::GAP_RELATED);
         hint.set_margin_bottom(design::GAP_RELATED);
         let suggestion = suggestion::SuggestionRow::new();
-        content.append(&suggestion.row);
-        content.append(&divider(suggestion.row.upcast_ref()));
         // Opening the citation shows its references where the results were, under the shelf, so the
         // list opens downward from the citation on every system.
         let details_page = gtk::Box::builder()
@@ -1973,7 +2003,7 @@ impl Picker {
         let peek_pane = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
             .width_request(280)
-            .min_content_height(layout_tokens::PICKER_EMPTY_HEIGHT as i32)
+            .min_content_height(layout_tokens::PICKER_MIN_HEIGHT as i32)
             .can_focus(false)
             .visible(false)
             .build();
@@ -1987,8 +2017,6 @@ impl Picker {
         result_stack.add_named(&results_page, Some("results"));
         result_stack.add_named(&details_page, Some("details"));
         result_stack.add_named(&format.page, Some("format"));
-        content.append(&result_stack);
-        content.append(&hint);
         status.set_hexpand(true);
         let notice_fix = gtk::Button::builder().valign(gtk::Align::Center).visible(false).build();
         let dismiss = word("picker-native-notice-dismiss");
@@ -2014,17 +2042,38 @@ impl Picker {
             .build();
         notice_line.append(&notice_fix);
         notice_line.append(&notice_dismiss);
-        content.append(&notice_line);
-        content.append(&details_button);
-        content.append(&divider(delivery.upcast_ref()));
-        content.append(&delivery);
-        content.append(&divider(format.footer.upcast_ref()));
-        content.append(&format.footer);
+        use ibis_engine::picker::layout::{PICKER_FOOTER, PickerFooterBand};
+        let shelf_home = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        shelf_home.append(&details_button);
+        content.append(&suggestion.row);
+        content.append(&divider(suggestion.row.upcast_ref()));
+        content.append(&hint);
+        content.append(&result_stack);
+        for band in PICKER_FOOTER {
+            match band {
+                PickerFooterBand::Notice => content.append(&notice_line),
+                PickerFooterBand::Citation => content.append(&shelf_home),
+                PickerFooterBand::Actions => {
+                    content.append(&divider(delivery.upcast_ref()));
+                    content.append(&delivery);
+                    content.append(&divider(format.footer.upcast_ref()));
+                    content.append(&format.footer);
+                }
+            }
+        }
         // Standing state is no notice: the shortcut's status lives in Settings and Welcome.
         let shortcut_status = gtk::Label::builder().visible(false).build();
 
         let header = adw::HeaderBar::new();
         header.add_css_class("ibis-header");
+        // A launcher has only Close, on the side this desktop puts it.
+        if let Some(settings) = gtk::Settings::default() {
+            settings
+                .bind_property("gtk-decoration-layout", &header, "decoration-layout")
+                .transform_to(|_, layout: Option<&str>| Some(only_close(layout.unwrap_or_default())))
+                .sync_create()
+                .build();
+        }
         let format_mark = gtk::Label::builder()
             .label("Aa")
             .accessible_role(gtk::AccessibleRole::Presentation)
@@ -2093,7 +2142,7 @@ impl Picker {
             })
             .content(&toolbar)
             .width_request(layout_tokens::PICKER_MIN_WIDTH as i32)
-            .height_request(layout_tokens::PICKER_EMPTY_HEIGHT as i32)
+            .height_request(layout_tokens::PICKER_MIN_HEIGHT as i32)
             .build();
         // Tools are duplicates of named Commands. Collapse their container,
         // leaving the live eligibility and focus state of each button alone.
@@ -2165,8 +2214,7 @@ impl Picker {
             details_order,
             details_order_check,
             details_selection: Cell::new(0),
-            shelf_home: content.clone(),
-            shelf_after: notice_line.clone().upcast(),
+            shelf_home,
             details_open: RefCell::default(),
             references_shown: Cell::new(false),
             shelf: RefCell::default(),
@@ -2259,7 +2307,6 @@ impl Picker {
             row_menu_open: Cell::default(),
             share: RefCell::default(),
             restarted: Cell::new(false),
-            tall: Cell::new(false),
             numbers: RefCell::default(),
             numbering: Cell::default(),
             picker_size: Cell::new(PickerSize::default()),
@@ -4016,10 +4063,6 @@ impl Picker {
             .replace(opened.libraries.first().and_then(|library| library.file.clone()));
         picker.restarted.set(false);
         let new_connection = picker.new_connection.replace(false);
-        // A fresh summon starts at the short step; content grows it again.
-        if summoning {
-            picker.tall.set(false);
-        }
         let needs_library = !loading
             && opened
                 .libraries
@@ -5012,9 +5055,7 @@ impl Picker {
             .empty
             .as_ref()
             .and_then(|empty| empty.detail.as_deref())
-            .filter(|detail| notice.as_deref() != Some(*detail))
-            // The short frame holds the heading, a hint and a notice; the detail waits for room.
-            .filter(|_| state.screen.expanded || hint.is_none() || notice.as_deref().is_none_or(str::is_empty));
+            .filter(|detail| notice.as_deref() != Some(*detail));
         self.empty_detail.set_text(detail.unwrap_or_default());
         self.empty_detail.set_visible(detail.is_some());
         self.empty_detail.set_tooltip_text(detail);
@@ -5073,7 +5114,6 @@ impl Picker {
         self.details_copy.set_sensitive(copy.is_some_and(|copy| copy.enabled));
         self.footer_shown.set(bar || self.practice.get() && !palette);
         self.update_footer();
-        self.tall.set(state.screen.expanded);
         let offered = state.suggestion.as_ref().filter(|_| !self.practice.get());
         self.suggestion.update(offered);
         self.fit_frame();
@@ -5371,7 +5411,7 @@ impl Picker {
             return;
         }
         self.row_menu_open.set(true);
-        name_row_menu_items(popover.upcast_ref());
+        name_menu_items(popover.upcast_ref());
     }
 
     /// The one executor for what a reply asks: run a command, copy what a row command
@@ -5964,6 +6004,38 @@ impl Picker {
         );
     }
 
+    fn accept_files(self: &Rc<Self>, window: &adw::ApplicationWindow) {
+        use ibis_core::contract::system_actions::{DropPlace, DroppedFiles};
+        let (place, used) = (Rc::downgrade(self), Rc::downgrade(self));
+        drops::accept(
+            window,
+            move || {
+                let picker = place.upgrade()?;
+                (!picker.practice.get() && !picker.editor_delivering.get()).then_some((DropPlace::Picker, ()))
+            },
+            move |(), answer| {
+                let Some(picker) = used.upgrade().filter(|picker| !picker.closed.get()) else {
+                    return;
+                };
+                match answer {
+                    Ok(DroppedFiles::OpenLibrary { path }) => picker.choose_source(path),
+                    Ok(DroppedFiles::LookUpPdf { path }) => {
+                        picker.enqueue(Input::Edit(PickerIntent::LookupPdf { path }));
+                    }
+                    Ok(DroppedFiles::OpenDocument { path }) => {
+                        let _ = picker
+                            .search
+                            .activate_action("app.open-document", Some(&path.to_variant()));
+                    }
+                    Ok(DroppedFiles::Refused { text }) => picker.set_status(&text),
+                    Ok(DroppedFiles::Import { .. }) | Err(_) => {
+                        picker.set_status(&word("picker-native-request-failed"));
+                    }
+                }
+            },
+        );
+    }
+
     fn open_file_chooser(self: &Rc<Self>, file: Option<&str>) {
         let Some(window) = self.search.root().and_downcast::<gtk::Window>() else {
             return;
@@ -6015,32 +6087,17 @@ impl Picker {
         }
     }
 
-    /// Opening hints for the current state and size preference.
+    /// Only a change of preset should reset a manual resize.
     fn fit_frame(&self) {
-        use layout_tokens as layout;
         let Some(window) = self.search.root().and_downcast::<adw::ApplicationWindow>() else {
             return;
         };
         let preset = self.screen_size.get().unwrap_or_else(|| self.picker_size.get());
-        let width = match preset {
-            PickerSize::Compact => layout::PICKER_COMPACT_DESKTOP_WIDTH,
-            PickerSize::Standard => layout::PICKER_DESKTOP_WIDTH,
-            PickerSize::Large => layout::PICKER_LARGE_WIDTH,
-        };
-        let height = match preset {
-            PickerSize::Large => layout::PICKER_LARGE_HEIGHT,
-            _ if self.tall.get() => layout::PICKER_RESULTS_HEIGHT,
-            // A notice or a problem card keeps its buttons in view, at any text size.
-            _ => window
-                .content()
-                .map_or(0, |content| {
-                    content.measure(gtk::Orientation::Vertical, width as i32).1 as u32
-                })
-                .clamp(layout::PICKER_EMPTY_HEIGHT, layout::PICKER_RESULTS_HEIGHT),
-        };
+        let frame =
+            ibis_engine::picker::layout::picker_frame(ibis_engine::settings::declaration::Platform::Linux, preset);
         // A preference is an opening size. Let the compositor constrain it
         // and preserve a manual resize while the results change.
-        let size = (width as i32, height as i32);
+        let size = (frame.width as i32, frame.height as i32);
         if self.frame.replace(Some(size)) != Some(size) {
             window.set_default_size(size.0, size.1);
         }
@@ -6355,8 +6412,7 @@ impl Picker {
         self.update_footer();
         self.details_page.remove(&child);
         self.details_header.remove(&self.details_button);
-        self.shelf_home
-            .insert_child_after(&self.details_button, Some(&self.shelf_after));
+        self.shelf_home.append(&self.details_button);
         self.result_stack.set_visible_child_name("results");
         self.shelf_chevron.set_icon_name(Some("pan-down-symbolic"));
         self.details_button
@@ -6594,7 +6650,7 @@ impl Picker {
 
 /// On popup GTK relates each item to a presentation-only label. AT-SPI
 /// cannot read that target, and the relation takes precedence over Label.
-fn name_row_menu_items(widget: &gtk::Widget) {
+fn name_menu_items(widget: &gtk::Widget) {
     let mut children = std::iter::successors(widget.first_child(), |child| child.next_sibling());
     if widget.accessible_role() == gtk::AccessibleRole::MenuItem {
         if let Some(label) = children.find_map(|child| child.downcast::<gtk::Label>().ok()) {
@@ -6603,7 +6659,7 @@ fn name_row_menu_items(widget: &gtk::Widget) {
         }
     } else {
         for child in children {
-            name_row_menu_items(&child);
+            name_menu_items(&child);
         }
     }
 }
@@ -6920,6 +6976,16 @@ fn runs_from_empty(id: PickerActionId) -> bool {
 
 /// Repeated works have distinct occurrences. If the selection was removed, focus
 /// the row that took its place or the preceding row at the end of the list.
+/// The desktop's title bar buttons without Minimize and Maximize.
+fn only_close(layout: &str) -> &'static str {
+    let left = layout.split(':').next().unwrap_or_default();
+    if left.split(',').any(|button| button == "close") {
+        "close:"
+    } else {
+        ":close"
+    }
+}
+
 fn restored_selection(previous: &[PickerEntry], entries: &[PickerEntry], index: usize) -> usize {
     previous
         .get(index)
@@ -6936,6 +7002,22 @@ fn restored_selection(previous: &[PickerEntry], entries: &[PickerEntry], index: 
 mod tests {
     use super::*;
     use ibis_core::contract::citation::{DisplayNode, DisplayRun};
+
+    #[test]
+    fn the_launcher_keeps_close_on_the_side_the_desktop_chose() {
+        assert_eq!(only_close("close,minimize,maximize:appmenu"), "close:");
+        assert_eq!(only_close("appmenu:minimize,maximize,close"), ":close");
+        assert_eq!(only_close(""), ":close");
+    }
+
+    #[test]
+    fn preview_keeps_the_explicit_library_with_the_page() {
+        let args = ["--file", "/tmp/invented.bib", "--page", "xiv"].map(std::ffi::OsString::from);
+        let options = preview_options(&args).unwrap();
+        assert_eq!(options.library.as_deref(), Some("/tmp/invented.bib"));
+        assert_eq!(options.page.as_deref(), Some("xiv"));
+        assert!(preview_options(&args[..3]).is_none());
+    }
 
     #[test]
     fn held_return_consumes_the_target_on_the_first_library_completion() {

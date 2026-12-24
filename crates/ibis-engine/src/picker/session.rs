@@ -1,5 +1,5 @@
 //! The picker session: one per picker connection, owning everything a shell
-//! would otherwise keep a copy of (decision 0066). A shell sends intents and
+//! would otherwise keep a copy of. A shell sends intents and
 //! draws the state each reply carries; it keeps only windows, focus and keys.
 use super::{DRAFT_KEPT_FOR, PickerDraft, PickerResume, PickerSearchResult, preview, problem_status, search};
 use crate::catalogue;
@@ -137,7 +137,6 @@ pub struct PickerSession {
     dismissed_at: Option<SystemTime>,
     resumed: Option<String>,
     sort: PickerSort,
-    expanded: bool,
     notice_opening: NoticeOpening,
     notice_memory: NoticeMemory,
     notice_offers: Vec<NoticePrompt>,
@@ -182,14 +181,14 @@ impl PickerSession {
         &mut self,
         engine: &Engine,
         item: &ItemRef,
-        locator: Locator,
+        locator: Option<Locator>,
     ) -> Result<(), EngineError> {
         if !self.opening.ready() {
             return Err(ErrorCode::SourceUnavailable.into());
         }
         if let Some(index) = self.added_index(item, None) {
             self.save_undo();
-            self.added[index].details.locator = Some(locator);
+            self.added[index].details.locator = locator;
         } else {
             let row = self
                 .prepare_output_insert(engine, std::slice::from_ref(item))?
@@ -197,7 +196,7 @@ impl PickerSession {
                 .ok_or(ErrorCode::NotFound)?;
             self.save_undo();
             let mut details = self.typed_details(item);
-            details.locator = Some(locator);
+            details.locator = locator;
             self.stage(row, details);
         }
         self.rendered = None;
@@ -627,7 +626,6 @@ impl PickerSession {
         self.dismissed_at = None;
         self.resumed = None;
         self.notices.clear_draft();
-        self.expanded = false;
         self.palette_from_key = false;
         self.online.reset();
     }
@@ -2045,11 +2043,7 @@ impl PickerSession {
                 .iter()
                 .find(|status| status.cause == cause)
                 .cloned()
-                .map(|status| {
-                    let mut notice = notice::problem(status);
-                    notice.placement = PickerNoticePlacement::Banner;
-                    notice
-                })
+                .map(notice::problem)
         };
         // A Library that opened keeps its references when their file is gone.
         let reload = library_notice(PickerProblemKind::LibraryRefreshFailed)
@@ -2116,7 +2110,7 @@ impl PickerSession {
                 let (_, id, command) = notice::TIPS.iter().find(|(tip, ..)| *tip == prompt)?;
                 Some((
                     prompt,
-                    notice::card(crate::catalogue::say(language, id, &[]), prompt, *command),
+                    notice::tip(crate::catalogue::say(language, id, &[]), prompt, *command),
                 ))
             });
         let online = self.offered_online(engine);
@@ -2353,9 +2347,6 @@ impl PickerSession {
                 })
                 .collect();
         }
-        // Once rows or commands show, the window stays tall until the picker is put away.
-        self.expanded |= !self.added.is_empty() || (!sections.is_empty() && (palette.is_some() || !search_empty));
-        screen.expanded = self.expanded;
         if palette.is_none() {
             screen.addition = self.online.addition(language, &screen.actions);
             if !self.opening.ready() && self.online.has_lookup() {
@@ -2532,11 +2523,14 @@ fn bound_format_preview(line: &mut PickerPeekText) {
 }
 
 fn moved(rows: &[ItemRef], highlight: Option<&ItemRef>, step: i32) -> Option<ItemRef> {
-    let last = rows.len().checked_sub(1)? as i64;
-    let current = highlight
-        .and_then(|id| rows.iter().position(|row| row == id))
-        .map_or(if step > 0 { -1 } else { 0 }, |index| index as i64);
-    rows.get((current + i64::from(step)).clamp(0, last) as usize).cloned()
+    let current = highlight.and_then(|id| rows.iter().position(|row| row == id));
+    moved_index(rows.len(), current, step).map(|i| rows[i].clone())
+}
+
+pub(crate) fn moved_index(count: usize, current: Option<usize>, step: i32) -> Option<usize> {
+    let last = count.checked_sub(1)? as i64;
+    let current = current.map_or(if step > 0 { -1 } else { 0 }, |index| index as i64);
+    Some((current + i64::from(step)).clamp(0, last) as usize)
 }
 
 pub(super) const QUERY_LIMIT: usize = 64 * 1024;

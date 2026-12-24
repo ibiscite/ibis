@@ -1,4 +1,4 @@
-/* Ibis tokens, the same names and values as the canvas (docs/design/foundations.md, "Tokens").
+/* Ibis tokens, the website's own values (docs/design/foundations.md, "Tokens").
    Three layers, each value declared once:
      1 Primitives  raw values, named by what they are.
      2 Semantic    what a value is for, set per mode.
@@ -55,19 +55,19 @@
   --status-short: 6rem;
   /* Measured from NSSwitch on macOS 26: a wide capsule with a pill thumb. */
   --switch-w: 54px; --switch-h: 24px; --switch-thumb-w: 32px; --switch-thumb-h: 20px;
-  /* [C3] From a row's content edge: where its title starts, and the inset that
+  /* From a row's content edge: where its title starts, and the inset that
      centres a mark of width W on the tile column is (--tile - W) / 2. Bands
      (ui/Band) hold the same two columns, so no part computes them. */
   --title-start: calc(var(--tile) + var(--row-gap));
   /* The label column from the window's leading edge, for words that are not in a band. */
   --label-start: calc(var(--row-start) + var(--title-start));
-  /* [C20] The reader: a page at Fit Width and its thumbnail. Paper is drawn as the
+  /* The reader: a page at Fit Width and its thumbnail. Paper is drawn as the
      PDF draws it, white in either mode, with ink to match. */
   --page-w: 34rem; --thumb-w: 4rem;
   --paper: #ffffff; --paper-ink: #2b2b2b; --paper-ink-secondary: #6e6e73;
 
   /* Corners: three steps from --radius, plus the window's (the Mac's own, matching
-     the native mask [C15]), a capsule and the app icon's. Nested shapes are
+     the native mask), a capsule and the app icon's. Nested shapes are
      concentric: a shape --space-2 inside a --r-large one takes --r-control, a mark
      a few pixels inside a control takes --r-small.
        window 16 -8-> row, field, control 8 -2-> token, key cap 6
@@ -173,7 +173,7 @@
 @media (pointer: coarse) { :root { --hit: var(--touch-target); } }
 :root[data-system="macos"] { --titlebar-height: var(--touch-target); }
 
-/* The canvas's light and dark values. */
+/* Light and dark values. */
 @supports (color: light-dark(white, black)) {
   :root {
     --scarlet: light-dark(var(--ibis), var(--ibis-dark));
@@ -308,7 +308,7 @@
   --footer-h: calc(var(--control-small-h) + 2 * var(--inset));
   /* The delivery bar keeps this much for its citation before it folds its words to keys. */
   --bar-citation-min: 10rem;
-  /* [C24] Layer roles: every surface is one of three, each with one fill, one edge
+  /* Layer roles: every surface is one of three, each with one fill, one edge
      and one material, which the colours above answer for light, dark, Increase
      Contrast and forced colours. A part names its role, never a colour.
      base: the window itself, its bands and the drawer that rises from the bar.
@@ -318,9 +318,9 @@
   --layer-base: var(--surface);
   --layer-overlay: var(--surface-overlay); --layer-overlay-edge: var(--shadow-overlay); --layer-overlay-material: var(--blur);
   --layer-view: transparent;
-  /* [C24] The list's heading line, where a notice stands in for the heading (ui/Frame). */
+  /* The list's heading line, where a notice stands in for the heading. */
   --notice-line-h: calc(var(--control-small-h) + var(--space-2));
-  /* What floats stays --inset inside the window on every side ([D15]). */
+  /* What floats stays --inset inside the window on every side. */
   --overlay-max-inline: calc(100vw - 2 * var(--inset)); --overlay-max-block: calc(100vh - 2 * var(--inset));
   /* Where a row's icon column starts: the window inset, then the row's own padding. */
   --row-start: calc(var(--inset) + var(--row-pad));

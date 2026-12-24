@@ -1,5 +1,5 @@
 //! A BibTeX library's PDF attachments, read through the real `ibis`
-//! executable: the extractor runs as its child process (decision 0055).
+//! executable: the extractor runs as its child process.
 #![cfg(test)]
 
 use ibis_engine::test_support::TestHome;
@@ -32,7 +32,7 @@ impl Library {
         let home = TestHome::new().unwrap();
         let root = home.path().to_path_buf();
         std::fs::create_dir_all(root.join("papers")).unwrap();
-        let pdf = ibis_sources::pdf::read::invented_pdf(
+        let pdf = ibis_sources::pdf::invented::invented_pdf(
             &[
                 "Invented preface.",
                 "Invented chapter opening.",
@@ -235,7 +235,7 @@ fn a_linked_pdf_is_never_followed() {
 #[test]
 fn contradicting_pdf_labels_give_no_cite_pages_in_outline_read_or_find_in() {
     let library = Library::new();
-    let pdf = ibis_sources::pdf::read::invented_pdf(
+    let pdf = ibis_sources::pdf::invented::invented_pdf(
         &["Invented preface.\niv", "78\nAn invented brass lantern."],
         Some(&[(0, Some("r"), "", 5), (1, Some("D"), "", 79)]),
     );
@@ -261,7 +261,7 @@ fn quote_uses_a_verified_printed_label_or_a_page_supplied_by_the_reader() {
         "Invented text: A brass  lan-\ntern shines.",
     ];
     let labels = &[(0, None, "Cover", 1), (1, Some("D"), "", 417)];
-    std::fs::write(&path, ibis_sources::pdf::read::invented_pdf(&pages, Some(labels))).unwrap();
+    std::fs::write(&path, ibis_sources::pdf::invented::invented_pdf(&pages, Some(labels))).unwrap();
     let outline = || {
         library.json(&["attachments", "atlas2026"])["data"]["attachments"][0]["id"]
             .as_str()
@@ -293,7 +293,7 @@ fn quote_uses_a_verified_printed_label_or_a_page_supplied_by_the_reader() {
     assert_eq!(result["data"]["pdf_page"], 2);
     assert_eq!(result["data"]["cite_page"], "417");
 
-    std::fs::write(&path, ibis_sources::pdf::read::invented_pdf(&pages, None)).unwrap();
+    std::fs::write(&path, ibis_sources::pdf::invented::invented_pdf(&pages, None)).unwrap();
     let (status, _, _) = library.run(&["quote", &id, words]);
     assert_ne!(status, 0, "a replaced PDF retires the previous attachment id");
     let id = outline();
@@ -302,13 +302,13 @@ fn quote_uses_a_verified_printed_label_or_a_page_supplied_by_the_reader() {
     assert!(unknown["data"]["text"].is_null());
     assert_eq!(
         unknown["data"]["notice"],
-        "Found on PDF page 2. Check the printed page before citing."
+        "Found on PDF page 2. The PDF doesn’t say which printed page that is, so add it by hand."
     );
     let (status, stdout, stderr) = library.run(&["quote", &id, words]);
     assert_eq!(status, 0, "{stderr}");
     assert_eq!(stdout, "“A brass lantern”\n");
     assert!(
-        stderr.contains("Found on PDF page 2. Check the printed page before citing."),
+        stderr.contains("Found on PDF page 2. The PDF doesn’t say which printed page that is, so add it by hand."),
         "{stderr}"
     );
     let (status, stdout, stderr) = library.run(&["quote", &id, words, "--page", "419"]);
@@ -327,7 +327,7 @@ fn image_only_pdfs_say_they_have_no_text_to_search() {
     let library = library.without_page_helper();
     std::fs::write(
         library.root.join("papers/atlas.pdf"),
-        ibis_sources::pdf::read::invented_scan(),
+        ibis_sources::pdf::invented::invented_scan(),
     )
     .unwrap();
     let outline = library.json(&["attachments", "atlas2026"]);
@@ -468,4 +468,25 @@ fn page_images_need_the_platform_helper_and_a_current_attachment() {
         assert_ne!(status, 0);
         assert!(stderr.contains("Page images are unavailable here"), "{stderr}");
     }
+}
+
+/// Windows documents its text recognition for packaged apps only, but it reads
+/// for the setup file's copy too, so scans must not depend on the package.
+#[cfg(windows)]
+#[test]
+fn a_page_is_read_without_a_windows_package() {
+    use std::io::Write;
+    let mut helper = std::process::Command::new(env!("CARGO_BIN_EXE_IbisOCR"))
+        .arg("1")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pdf = ibis_sources::pdf::invented::invented_pdf(&["An invented brass lantern"], None);
+    helper.stdin.take().unwrap().write_all(&pdf).unwrap();
+    let output = helper.wait_with_output().unwrap();
+    assert!(output.status.success());
+    let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let text = answer["read"]["text"][0].as_str().unwrap_or_default();
+    assert!(text.contains("brass lantern"), "{answer}");
 }

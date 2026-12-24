@@ -4,7 +4,7 @@
 use super::*;
 use crate::library::{
     identity::random_id,
-    merge::{self, Base},
+    merge::{self, Base, Offer},
     store::{LocalLibrary, read_objects, unavailable},
 };
 use ibis_core::identifier::record_doi;
@@ -46,7 +46,12 @@ impl LibraryWatch {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum LibraryView {
     App,
+    /// Import Files. What it brings in is the person's own, whatever is connected.
+    Import,
     Document,
+    /// Read-only picker with local IDs for exact links and provider IDs
+    /// for everything else. Opening a loose PDF never imports a library.
+    Reader,
     Command,
     Granted,
     Explicit,
@@ -61,13 +66,69 @@ impl LibraryView {
         if granted { Self::Granted } else { Self::Command }
     }
 
-    fn source_ids(self) -> bool {
-        matches!(self, Self::Command | Self::Granted)
+    fn read_only(self) -> bool {
+        matches!(self, Self::Command | Self::Granted | Self::Reader)
     }
 }
 
-fn review(reason: ErrorReason) -> EngineError {
-    EngineError::because(ErrorCode::BadInput, reason)
+/// One entry as its source gives it now.
+struct Entry<'a> {
+    observed: &'a Record,
+    incoming: Base,
+    encoded: String,
+    digest: String,
+    doi: Option<String>,
+}
+
+/// How an entry is recognized as a reference Ibis already has, surest first.
+/// Every entry tries one way before any tries the next, and a reference is
+/// recognized once, so a guess never takes what a surer entry holds.
+#[derive(Clone, Copy)]
+enum Recognized {
+    /// The same key and contents as last time.
+    Unchanged,
+    /// The same contents under another key in this source.
+    Renamed,
+    /// The same key.
+    Linked,
+    /// The same key and contents in a file that has moved.
+    Moved,
+    /// Two files can cite one work by two keys, so a reference from another
+    /// file is only this one if it goes by the same key there.
+    Doi,
+}
+
+/// The key now names another work: neither its DOI nor its title is the same.
+/// A citation must not follow the key to it.
+fn replaced(base: &Base, record: &Record, entry: &Entry) -> bool {
+    let new = entry.incoming.doi();
+    let changed = |old: Option<String>| {
+        old.zip(new.as_ref())
+            .is_some_and(|(old, new)| !old.eq_ignore_ascii_case(new))
+    };
+    changed(base.doi()) && changed(doi(record)) && base.title() != entry.incoming.title()
+}
+
+/// The name a `.bib` entry goes by, from the identity its reader gives it.
+fn entry_name(external: &str) -> &str {
+    external.strip_prefix("record:").unwrap_or(external)
+}
+
+/// The name the library remembers a chosen source by.
+fn connected(source: &crate::settings::LibrarySetting) -> String {
+    match source {
+        crate::settings::LibrarySetting::Bibtex(path) => {
+            let path = ibis_sources::folder::library_file(path);
+            // A file that is gone keeps its name: its folder may be a link, as `/tmp` is on a Mac.
+            let gone = || {
+                let mut folders = path.ancestors().skip(1);
+                folders.find_map(|folder| Some(folder.canonicalize().ok()?.join(path.strip_prefix(folder).ok()?)))
+            };
+            let path = path.canonicalize().ok().or_else(gone).unwrap_or(path);
+            ibis_sources::library_id(&path).as_str().to_owned()
+        }
+        _ => merge::ZOTERO.to_owned(),
+    }
 }
 
 fn doi(record: &Record) -> Option<String> {
@@ -78,8 +139,15 @@ impl LocalLibrary {
     /// A repeated or moved import is a refresh. Detaching stops observation
     /// and leaves both the record and the evidence needed to recognize it.
     pub fn import(&mut self, source: &LoadedLibrary, cancel: &Cancellation) -> Result<(), EngineError> {
-        self.ingest(source, LibraryView::App, cancel)?;
+        self.ingest(source, LibraryView::Import, cancel)?;
         self.publish(merge::committed(&self.db, &self.id)?)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn connected(&mut self, source: &LoadedLibrary) -> Result<Snapshot, EngineError> {
+        Ok(self
+            .ingest(source, LibraryView::App, &Cancellation::default())?
+            .snapshot)
     }
 
     fn ingest(
@@ -89,55 +157,53 @@ impl LocalLibrary {
         cancel: &Cancellation,
     ) -> Result<Imported, EngineError> {
         cancel.check()?;
-        // Saving a partial read would retire the entries it skipped. A command
-        // saves nothing, so it answers from the rest and warns as for any file.
-        if !view.source_ids() {
-            if source.cut_short || !source.damaged_keys.is_empty() {
-                return Err(review(ErrorReason::DamagedEntry));
-            }
-            if !source.duplicate_keys.is_empty() {
-                return Err(review(ErrorReason::DuplicateKey));
-            }
-        }
         let file = (!matches!(source.kind, LibraryKind::Zotero | LibraryKind::ZoteroWeb)).then_some(&source.library);
-        self.apply(&source.snapshot, file, view, cancel)
+        // An entry that cannot be read now is still in the file, so what it
+        // last said answers for it. One past the reader's limit may be there.
+        let unread = |external: &str| {
+            let name = entry_name(external);
+            source.cut_short || source.damaged_keys.contains_key(name) || source.duplicate_keys.contains_key(name)
+        };
+        self.apply(&source.snapshot, file, view, unread, cancel)
     }
 
-    /// Only the app commits an observation. Commands keep the source IDs and children.
+    /// Only the app commits an observation. Read-only views include unimported rows.
     fn apply(
         &mut self,
         source: &Snapshot,
         file: Option<&LibraryId>,
         view: LibraryView,
+        unread: impl Fn(&str) -> bool,
         cancel: &Cancellation,
     ) -> Result<Imported, EngineError> {
         let private = file.is_none();
-        let keep = view == LibraryView::App;
-        let source_ids = view.source_ids();
-        let behavior = if source_ids {
+        let keep = matches!(view, LibraryView::App | LibraryView::Import);
+        let read_only = view.read_only();
+        let behavior = if read_only {
             TransactionBehavior::Deferred
         } else {
             TransactionBehavior::Immediate
         };
         let tx = self.db.transaction_with_behavior(behavior).map_err(unavailable)?;
         let mut objects = read_objects(&tx, &self.id)?;
+        let review = merge::Review::collect(&tx, &objects)?;
         let mut ids = HashMap::new();
-        let mut dois = HashMap::new();
+        let mut dois: HashMap<String, Vec<usize>> = HashMap::new();
         let mut keys = crate::write::ImportKeys::default();
-        let mut projections = HashSet::new();
         for (index, object) in objects.iter().enumerate() {
             if let Some(record) = object.as_record() {
                 ids.insert(record.id.key.clone(), index);
                 if let Some(doi) = doi(record) {
-                    dois.entry(doi).and_modify(|found| *found = None).or_insert(Some(index));
+                    dois.entry(doi).or_default().push(index);
                 }
-                keys.reserve(record);
             }
         }
         let mut links = HashMap::new();
         let mut prior = HashMap::new();
         let mut moved = HashMap::new();
-        let mut bases = HashMap::new();
+        let mut bases: HashMap<usize, String> = HashMap::new();
+        let mut names: HashMap<usize, HashSet<String>> = HashMap::new();
+        let mut projections = HashSet::new();
         {
             let mut stmt = tx
                 .prepare("SELECT source, external, item, base, projection IS NOT NULL FROM source_links")
@@ -150,8 +216,10 @@ impl LocalLibrary {
                 let index = *ids.get(&id).ok_or(ErrorCode::SourceUnavailable)?;
                 let base: String = row.get(3).map_err(unavailable)?;
                 let projection: bool = row.get(4).map_err(unavailable)?;
-                if private && projection || file.is_some_and(|scope| scope.as_str() == bound) {
-                    bases.insert(index, serde_json::from_str::<Base>(&base).map_err(unavailable)?);
+                if (private || view == LibraryView::Reader) && projection
+                    || file.is_some_and(|scope| scope.as_str() == bound)
+                {
+                    bases.insert(index, base.clone());
                     links.insert(
                         ItemRef {
                             library: LibraryId::new(&bound).map_err(unavailable)?,
@@ -170,17 +238,15 @@ impl LocalLibrary {
                 if private {
                     continue;
                 }
-                let digest = Fingerprint::of_bytes(base.as_bytes());
+                names.entry(index).or_default().insert(entry_name(&key).to_owned());
+                let digest = Fingerprint::of_bytes(base.as_bytes()).as_str().to_owned();
                 if file.is_none_or(|scope| scope.as_str() != bound) {
                     let previous = moved.entry((index, key.clone())).or_insert_with(|| Some(base.clone()));
                     if previous.as_ref() != Some(&base) {
                         *previous = None;
                     }
                 }
-                for identity in [
-                    (true, bound, digest.as_str().to_owned()),
-                    (false, key, digest.as_str().to_owned()),
-                ] {
+                for identity in [(true, bound, digest.clone()), (false, key, digest)] {
                     let entry = prior.entry(identity).or_insert(Some(index));
                     if *entry != Some(index) {
                         *entry = None;
@@ -188,29 +254,22 @@ impl LocalLibrary {
                 }
             }
         }
-        dois.retain(|_, owner| !owner.is_some_and(|i| projections.contains(&i)));
-        // An outbound copy remains Ibis-owned. Reimport supplies a
-        // provider handle only, never a replacement for the original.
-        let mut copies = HashMap::new();
-        if private {
-            let mut stmt = tx.prepare("SELECT source,external,item FROM zotero_jobs JOIN zotero_scopes USING(target) WHERE external IS NOT NULL").map_err(unavailable)?;
-            let mut rows = stmt.query([]).map_err(unavailable)?;
-            while let Some(row) = rows.next().map_err(unavailable)? {
-                let item: String = row.get(2).map_err(unavailable)?;
-                if let Some(index) = ids.get(&item) {
-                    let source: String = row.get(0).map_err(unavailable)?;
-                    copies.insert(
-                        ItemRef {
-                            library: LibraryId::new(&source).map_err(unavailable)?,
-                            key: row.get(1).map_err(unavailable)?,
-                        },
-                        *index,
-                    );
-                }
+        // A reference from another source is away, so its keys are free here.
+        let borrowed: HashMap<String, bool> = tx
+            .prepare("SELECT item, gone FROM source_items")
+            .and_then(|mut rows| rows.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect())
+            .map_err(unavailable)?;
+        for (index, record) in objects
+            .iter()
+            .enumerate()
+            .filter_map(|(i, o)| Some((i, o.as_record()?)))
+        {
+            if bases.contains_key(&index) || !borrowed.contains_key(&record.id.key) {
+                keys.reserve(record);
             }
         }
         let mut linked = HashMap::new();
-        let mut command = CommandView::default();
+        let mut entries = Vec::new();
         for row in source.objects() {
             cancel.check()?;
             let Some(observed) = row.object.as_record() else {
@@ -220,112 +279,117 @@ impl LocalLibrary {
                 return Err(ErrorCode::BadInput.into());
             }
             // A grant covers this exact source link, never a match inferred
-            // from a DOI, a relocated file or an outbound copy.
-            if view == LibraryView::Granted && !links.contains_key(&observed.id) {
+            // from a DOI or a relocated file.
+            if matches!(view, LibraryView::Granted | LibraryView::Reader) && !links.contains_key(&observed.id) {
                 continue;
             }
-            if let Some(&index) = copies.get(&observed.id) {
-                if links.get(&observed.id).is_some_and(|prior| *prior != index) {
-                    return Err(review(ErrorReason::AdditionDuplicate));
-                }
-                linked.insert(index, observed.id.clone());
-                continue;
-            }
-            let scope = observed.id.library.as_str();
-            let external = &observed.id.key;
             let incoming = Base::of(observed);
             let encoded = serde_json::to_string(&incoming).map_err(unavailable)?;
-            let direct = links.get(&observed.id);
-            let identifier = (!private).then(|| doi(observed)).flatten();
-            let by_doi = identifier.as_ref().and_then(|key| dois.get(key));
-            let mut matched = direct.copied();
-            let mut consider = |candidate: &Option<usize>| -> Result<(), EngineError> {
-                let index = candidate.ok_or_else(|| review(ErrorReason::AdditionDuplicate))?;
-                if matched.replace(index).is_some_and(|old| old != index) {
-                    return Err(review(ErrorReason::AdditionDuplicate));
-                }
-                Ok(())
-            };
-            if let Some(candidate) = by_doi {
-                consider(candidate)?;
-            }
-            if let Some(&direct) = direct
-                && !private
-            {
-                // Entries that exchanged keys: a citation must not follow the key to another work.
-                let digest = Fingerprint::of_bytes(encoded.as_bytes());
-                if prior
-                    .get(&(true, scope.to_owned(), digest.as_str().to_owned()))
-                    .is_some_and(|owner| owner.is_some_and(|owner| owner != direct))
-                {
-                    return Err(review(ErrorReason::AdditionDuplicate));
-                }
-            } else if !private {
-                let digest = Fingerprint::of_bytes(encoded.as_bytes());
-                for (same_scope, name) in [(true, scope), (false, external.as_str())] {
-                    if let Some(candidate) = prior.get(&(same_scope, name.to_owned(), digest.as_str().to_owned())) {
-                        consider(candidate)?;
+            entries.push(Entry {
+                observed,
+                incoming,
+                digest: Fingerprint::of_bytes(encoded.as_bytes()).as_str().to_owned(),
+                encoded,
+                doi: (!private && view != LibraryView::Reader)
+                    .then(|| doi(observed))
+                    .flatten(),
+            });
+        }
+        let mut matched: Vec<Option<usize>> = vec![None; entries.len()];
+        for way in [
+            Recognized::Unchanged,
+            Recognized::Renamed,
+            Recognized::Linked,
+            Recognized::Moved,
+            Recognized::Doi,
+        ] {
+            cancel.check()?;
+            for (entry, matched) in entries.iter().zip(&mut matched).filter(|(_, index)| index.is_none()) {
+                let id = &entry.observed.id;
+                let direct = links.get(id).copied();
+                let known = |same_source: bool, name: &str| {
+                    let contents = (same_source, name.to_owned(), entry.digest.clone());
+                    prior.get(&contents).copied().flatten()
+                };
+                let found = match way {
+                    Recognized::Unchanged => direct.filter(|index| bases.get(index) == Some(&entry.encoded)),
+                    Recognized::Renamed => known(true, id.library.as_str()),
+                    Recognized::Linked => match direct {
+                        Some(index) if !private => {
+                            let base = serde_json::from_str(&bases[&index]).map_err(unavailable)?;
+                            let record = objects[index].as_record().ok_or(ErrorCode::SourceUnavailable)?;
+                            (!replaced(&base, record, entry)).then_some(index)
+                        }
+                        direct => direct,
+                    },
+                    Recognized::Moved => known(false, &id.key),
+                    Recognized::Doi => {
+                        let mut owners: Vec<_> = entry.doi.iter().filter_map(|doi| dois.get(doi)).flatten().collect();
+                        owners.retain(|index| {
+                            !linked.contains_key(*index)
+                                && !projections.contains(*index)
+                                && (bases.contains_key(*index)
+                                    || !borrowed.contains_key(&objects[**index].id().key)
+                                    || names
+                                        .get(*index)
+                                        .is_some_and(|names| names.contains(entry_name(&id.key))))
+                                && !review.set_aside(objects[**index].id())
+                        });
+                        if owners.len() > 1 {
+                            owners.retain(|index| !review.away.contains(objects[**index].id()));
+                        }
+                        (owners.len() == 1).then(|| *owners[0])
                     }
+                };
+                if let Some(index) = found.filter(|index| !linked.contains_key(index)) {
+                    linked.insert(index, id.clone());
+                    *matched = Some(index);
                 }
             }
-            if source_ids && matched.is_none() {
-                continue;
-            }
-            let index = matched.unwrap_or(objects.len());
-            if linked.insert(index, observed.id.clone()).is_some() {
-                return Err(review(ErrorReason::AdditionDuplicate));
-            }
-
+        }
+        let mut fresh = Vec::new();
+        for (entry, matched) in entries.into_iter().zip(matched) {
+            cancel.check()?;
+            let Entry {
+                observed,
+                incoming,
+                encoded,
+                ..
+            } = entry;
+            let mut unchanged = false;
             let mut record = if let Some(index) = matched {
                 let mut record = objects[index].as_record().ok_or(ErrorCode::SourceUnavailable)?.clone();
-                // A local correction doesn't change the identity of an exact link.
-                // Compare the incoming DOI with what this source last supplied.
-                if let Some(incoming) = &identifier
-                    && doi(&record).is_some_and(|local| &local != incoming)
-                    && !direct
-                        .and_then(|i| bases.get(i))
-                        .and_then(Base::doi)
-                        .is_some_and(|old| old.eq_ignore_ascii_case(incoming))
-                {
-                    return Err(review(ErrorReason::AdditionDuplicate));
+                let base = bases.remove(&index);
+                // In the Trash, merged or waiting for a choice. Its news is
+                // taken up once that is undone.
+                if review.set_aside(&record.id) {
+                    continue;
                 }
-                let mut base = bases.remove(&index);
-                if base.is_none()
-                    && by_doi.is_some()
-                    && let Some(previous) = moved.remove(&(index, external.clone()))
-                {
-                    let previous = previous.ok_or_else(|| review(ErrorReason::AdditionChanged))?;
-                    base = Some(serde_json::from_str(&previous).map_err(unavailable)?);
-                }
-                if let Some(base) = base {
-                    let saved = source_ids.then(|| record.clone());
-                    match (incoming.apply(&mut record, Some(&base)), saved) {
-                        // One field awaiting review in the app costs a command
-                        // only that record's news, never every other edit.
-                        (Err(error), Some(saved)) if error.reason == Some(ErrorReason::AdditionChanged) => {
-                            record = saved;
-                            command.warning = Some(error);
-                        }
-                        (applied, _) => applied?,
-                    }
+                unchanged = !private && base.as_ref() == Some(&encoded) && links.get(&observed.id) == Some(&index);
+                if let Some(base) = base.or_else(|| moved.remove(&(index, observed.id.key.clone())).flatten()) {
+                    incoming.apply(&mut record, &serde_json::from_str(&base).map_err(unavailable)?);
                 }
                 record
+            } else if read_only {
+                continue;
             } else {
                 let mut record = observed.clone();
                 record.id = ItemRef {
                     library: self.id.clone(),
                     key: random_id()?,
                 };
-                incoming.apply(&mut record, None)?;
+                record.csl = incoming.into_csl();
                 record.citation_keys.clear();
                 record.aliases.clear();
                 record
             };
-            keys.assign(&mut record, observed, private)?;
-            if let Some(doi) = identifier {
-                dois.insert(doi, Some(index));
+            if private {
+                keys.assign_shared(&mut record, observed)?;
+            } else {
+                keys.assign(&mut record, observed, matched.and_then(|index| names.get(&index)))?;
             }
-            if source_ids {
+            let index = matched.unwrap_or(objects.len());
+            if read_only {
                 objects[index] = LibraryObject::Record(record);
                 continue;
             }
@@ -345,16 +409,33 @@ impl LocalLibrary {
                 if matched.is_some() {
                     objects[index] = object;
                 } else {
+                    if view == LibraryView::App {
+                        tx.execute("INSERT INTO source_items VALUES (?1, 0)", [&id])
+                            .map_err(unavailable)?;
+                    }
+                    linked.insert(index, observed.id.clone());
                     objects.push(object);
                 }
             } else if private {
                 continue;
             }
+            if unchanged {
+                continue;
+            }
+            fresh.push((&observed.id, id, encoded, projection));
+        }
+        // Two entries can trade keys, so every old link goes before a new one.
+        for (external, item, ..) in &fresh {
             tx.execute(
-                "INSERT INTO source_links(source, external, item, base, projection) VALUES (?1, ?2, ?3, ?4, ?5)
-                ON CONFLICT(source,item) DO UPDATE SET external=excluded.external,base=excluded.base,projection=excluded.projection
-                WHERE external<>excluded.external OR base<>excluded.base OR projection IS NOT excluded.projection",
-                params![scope, external, id, encoded, projection],
+                "DELETE FROM source_links WHERE source=?1 AND (external=?2 OR item=?3)",
+                params![external.library.as_str(), external.key, item],
+            )
+            .map_err(unavailable)?;
+        }
+        for (external, item, base, projection) in &fresh {
+            tx.execute(
+                "INSERT INTO source_links(source, external, item, base, projection) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![external.library.as_str(), external.key, item, base, projection],
             )
             .map_err(unavailable)?;
         }
@@ -362,12 +443,66 @@ impl LocalLibrary {
             .into_iter()
             .map(|(i, external)| (objects[i].id().clone(), external))
             .collect();
-        // Gone from the source, or outside the libraries chosen now: Ibis
-        // keeps the record for documents that cite it, and stops offering it.
-        let mut index = 0..;
-        objects.retain(|_| !index.next().is_some_and(|index| bases.contains_key(&index)));
-        let mut snapshot = merge::snapshot(&tx, objects)?;
-        if source_ids {
+        let review = if view == LibraryView::Import {
+            for id in refs.keys() {
+                merge::own(&tx, &id.key)?;
+            }
+            merge::Review::collect(&tx, &objects)?
+        } else {
+            // Only the app remembers what left, so a command works it out again
+            // from this read. An unread entry stands as it did.
+            let held: HashSet<_> = links
+                .iter()
+                .filter(|(external, _)| unread(&external.key))
+                .map(|(_, &index)| objects[index].id().key.as_str())
+                .collect();
+            let lost: HashSet<_> = bases.keys().map(|&index| objects[index].id().key.as_str()).collect();
+            let mut away = BTreeSet::new();
+            for (item, before) in borrowed {
+                let id = ItemRef {
+                    library: self.id.clone(),
+                    key: item,
+                };
+                let key = id.key.as_str();
+                let (here, held) = (refs.contains_key(&id), held.contains(key));
+                let gone = !here && (before || lost.contains(key) && !held);
+                if keep && gone != before {
+                    tx.execute("UPDATE source_items SET gone=?2 WHERE item=?1", params![key, gone])
+                        .map_err(unavailable)?;
+                }
+                if gone || !here && !held {
+                    away.insert(id);
+                }
+            }
+            if keep {
+                merge::connect(&tx, Some(file.map_or(merge::ZOTERO, LibraryId::as_str)))?;
+            }
+            // Again, because a saved entry changes who answers to a key.
+            merge::Review::reviewed(&tx, &objects, away)?
+        };
+        let mut command = CommandView::default();
+        let mut snapshot = merge::offered(
+            review,
+            objects,
+            if view == LibraryView::Document {
+                Offer::Document
+            } else {
+                Offer::Library
+            },
+        )?;
+        if view == LibraryView::Reader {
+            // Keep reviewed local redirects and the exact provider mapping.
+            let active: HashSet<_> = refs.values().collect();
+            let rows = source
+                .objects()
+                .iter()
+                .filter(|row| !active.contains(row.object.id()))
+                .map(|row| row.object.clone())
+                .collect();
+            snapshot = snapshot
+                .merged(&Snapshot::new(rows).map_err(unavailable)?, |_| true)
+                .map_err(unavailable)?;
+        } else if read_only {
             snapshot = command.project(source, &snapshot, &refs, view)?;
         }
         cancel.check()?;
@@ -413,7 +548,6 @@ struct Imported {
 #[derive(Default)]
 struct CommandView {
     originals: HashMap<String, Weak<SnapshotObject>>,
-    warning: Option<EngineError>,
 }
 
 impl CommandView {
@@ -545,6 +679,14 @@ impl Engine {
         Some(self.state().ok()?.desktop_refs.get(query)?.opaque_reference())
     }
 
+    /// How many keys in the open files name entries Ibis has to leave out.
+    pub(crate) fn unread_entries(&self) -> usize {
+        self.state().map_or(0, |state| {
+            let keys = |library: &LibraryInfo| library.duplicate_keys.len() + library.damaged_keys.len();
+            state.libraries.values().map(keys).sum()
+        })
+    }
+
     /// Ibis's own ID for a reference that a process without this link, such as
     /// an assistant's, names by its source's.
     pub(crate) fn linked_reference(&self, id: &ItemRef) -> ItemRef {
@@ -582,41 +724,22 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<Option<EngineError>, EngineError> {
         let read = source.map(|source| crate::picker::open_library(self, source, false, profile, cancel));
-        let read_alone = read == Some(Ok(()));
-        match self.finish_chosen(settings, view, read, cancel) {
-            // A source the Library can't take yet still opens alone, so its
-            // problems can be seen and checked.
-            Err(error) if read_alone && error.code == ErrorCode::BadInput => Ok(Some(error)),
-            opened => opened,
-        }
-    }
-
-    /// A rejected import leaves the standalone file available for diagnostics.
-    /// Only a selection from My Library needs the committed view instead.
-    pub(crate) fn restore_selection(
-        &self,
-        settings: &Path,
-        items: &[ItemRef],
-        cancel: &Cancellation,
-    ) -> Result<(), EngineError> {
-        if !items.is_empty() {
-            let local = LocalLibrary::connect(&crate::settings::library_root(settings)?)?;
-            if items.iter().all(|id| id.library == local.id) {
-                self.finish_chosen(settings, LibraryView::App, None, cancel)?;
-            }
-        }
-        Ok(())
+        self.finish_chosen(settings, view, read, cancel)
     }
 
     /// Take up what the Library saved since a picker read its source, so one
     /// record answers in both. The new publication retires a source read that
     /// began before it. `seen` is the last save this picker took up.
-    pub(crate) fn refresh_committed(&self, settings: &Path, seen: &mut Option<u64>) -> Result<(), EngineError> {
+    pub(crate) fn refresh_committed(&self, settings: &Path) -> Result<(), EngineError> {
         let root = crate::settings::library_root(settings)?;
-        let saved = self.shared.sources.recover_lock().watch.current(&root)?;
-        if saved.is_none() || saved == *seen {
-            return Ok(());
-        }
+        let saved = {
+            let mut registry = self.shared.sources.recover_lock();
+            let saved = registry.watch.current(&root)?;
+            if saved.is_none() || saved == registry.refreshed {
+                return Ok(());
+            }
+            saved
+        };
         let local = LocalLibrary::connect(&root)?;
         if let Some(shown) = self.state()?.libraries.get(&local.id) {
             let snapshot = merge::committed(&local.db, &local.id)?;
@@ -624,7 +747,7 @@ impl Engine {
                 self.publish_committed(&local.id, &snapshot, None, crate::sync::folder::health(&local.db)?)?;
             }
         }
-        *seen = saved;
+        self.shared.sources.recover_lock().refreshed = saved;
         Ok(())
     }
 
@@ -645,6 +768,10 @@ impl Engine {
         let mut registry = self.shared.sources.recover_lock();
         let saved = registry.watch.current(&root)?;
         let failure = read.transpose().err();
+        if view == Reader && saved.is_none() {
+            cancel.check()?;
+            return Ok(failure);
+        }
         if let Some(error) = failure
             && (view == Granted || error.code == ErrorCode::Cancelled || saved.is_none())
         {
@@ -658,16 +785,26 @@ impl Engine {
             && seen.stamp == stamp
             && seen.index.ptr_eq(&Arc::downgrade(&state.index))
         {
-            return Ok(failure.or(seen.command.warning));
+            return Ok(failure);
         }
         let slot = registry.slots.values().next();
         let mut command = CommandView::default();
-        let next = if offline {
+        let next = if offline && view != Reader {
             if view == Granted {
                 return Err(ErrorCode::NotFound.into());
             }
             let local = LocalLibrary::connect(&root)?;
-            let snapshot = merge::committed(&local.db, &local.id)?;
+            let source = crate::settings::load(settings);
+            let source = source.cites().ok().and_then(|saved| saved.chosen()).map(connected);
+            if view == App {
+                merge::connect(&local.db, source.as_deref())?;
+            }
+            let offer = if view == Document {
+                Offer::Document
+            } else {
+                Offer::Library
+            };
+            let snapshot = merge::unread(&local.db, &local.id, source.as_deref(), offer)?;
             if let Some(error) = failure
                 && !snapshot.objects().iter().any(|o| o.object.as_record().is_some())
             {
@@ -693,23 +830,25 @@ impl Engine {
             let mut local = LocalLibrary::connect(&root)?;
             let imported = match slot {
                 Some(slot) => local.ingest(&slot.loaded, view, cancel)?,
-                None => local.apply(&provider(&state)?, None, view, cancel)?,
+                None => local.apply(&provider(&state)?, None, view, |_| false, cancel)?,
             };
             command = imported.command;
             let mut snapshot = imported.snapshot;
             let refs = imported.refs;
             let mut next = (*state).clone();
-            if matches!(view, App | Document) {
+            if matches!(view, App | Document | Reader) {
                 next.bind_desktop_refs(&refs);
             }
             if view == App {
                 let children = Snapshot::new(children(state.index.snapshot(), &refs)).map_err(unavailable)?;
+                snapshot = snapshot.merged(&children, |_| true).map_err(unavailable)?;
+            }
+            if matches!(view, App | Reader) {
                 next.manager = Arc::new(
                     refs.into_iter()
                         .flat_map(|(a, b)| [(a.clone(), b.clone()), (b, a)])
                         .collect(),
                 );
-                snapshot = snapshot.merged(&children, |_| true).map_err(unavailable)?;
             }
             next.libraries.remove(&local.id);
             for (id, library) in snapshot_libraries(&snapshot) {
@@ -722,7 +861,6 @@ impl Engine {
             next.index = Arc::new(SnapshotIndex::updated(Arc::new(snapshot), &state.index));
             next
         };
-        let warning = failure.or(command.warning);
         registry.observed = Some(Observation {
             index: Arc::downgrade(&next.index),
             stamp,
@@ -730,7 +868,7 @@ impl Engine {
         });
         *self.shared.state.write().map_err(unavailable)? = Arc::new(next);
         self.shared.notify()?;
-        Ok(warning)
+        Ok(failure)
     }
 
     pub(crate) fn accept_source(&self, settings: &Path) -> Result<(), EngineError> {
@@ -756,6 +894,24 @@ impl Engine {
             .map_or(Cow::Borrowed(parent), Cow::Owned)
     }
 
+    /// What the connected file lists for each of its references, by Library id.
+    pub(crate) fn listed_attachments(&self) -> BTreeMap<ItemRef, Vec<Attachment>> {
+        let registry = self.shared.sources.recover_lock();
+        let (Some(binding), Some(slot)) = (&registry.binding, registry.slots.values().next()) else {
+            return BTreeMap::new();
+        };
+        let local: HashMap<_, _> = binding.refs.iter().map(|(item, external)| (external, item)).collect();
+        let mut found = BTreeMap::<_, Vec<_>>::new();
+        for object in slot.loaded.snapshot.objects() {
+            if let LibraryObject::Attachment(file) = &object.object
+                && let Some(item) = file.parent.as_ref().and_then(|parent| local.get(parent))
+            {
+                found.entry((*item).clone()).or_default().push(file.clone());
+            }
+        }
+        found
+    }
+
     pub(crate) fn linked_file(&self, item: &ItemRef) -> Option<(PathBuf, SnapshotObject)> {
         let registry = self.shared.sources.recover_lock();
         let external = registry.binding.as_ref()?.refs.get(item)?;
@@ -770,7 +926,7 @@ mod tests {
     use crate::test_support::TestHome;
 
     #[test]
-    fn refresh_merges_independent_edits_and_rolls_back_conflicts_and_alias_collisions() {
+    fn refresh_merges_independent_edits_and_takes_every_entry() {
         let home = TestHome::new().unwrap();
         let file = home.path().join("export.bib");
         let mut library = LocalLibrary::open_in(&home.config_dir()).unwrap();
@@ -783,10 +939,7 @@ mod tests {
             ibis_sources::load_file(&file).unwrap()
         };
         let cancel = &Cancellation::default();
-        library
-            .import(&read("first", "Invented Tide", 2020, ""), cancel)
-            .unwrap();
-        let before = library.engine().snapshot().unwrap();
+        let before = library.connected(&read("first", "Invented Tide", 2020, "")).unwrap();
         let row = &before.objects()[0];
         let id = row.object.id();
         let mut fields = row.object.as_record().unwrap().csl.clone();
@@ -796,10 +949,7 @@ mod tests {
             .unwrap()
             .published
             .unwrap();
-        library
-            .import(&read("second", "Invented Tide", 2026, ""), cancel)
-            .unwrap();
-        let current = library.engine().snapshot().unwrap();
+        let current = library.connected(&read("second", "Invented Tide", 2026, "")).unwrap();
         for key in ["first", "mine", "second"] {
             assert_eq!(current.unique_key_owner(key), Some(id));
         }
@@ -814,29 +964,87 @@ mod tests {
             let id = shown.unique_key_owner(key).unwrap();
             assert_eq!(shown.get(id).unwrap().object.as_record().unwrap().csl["title"], title);
         }
-        for (observation, reason) in [
-            (
-                read("second", "Different", 2026, "@book{a,title={Rollback}}"),
-                ErrorReason::AdditionChanged,
-            ),
-            (
-                read("second", "Invented Tide", 2027, "@book{FIRST,title={Unrelated}}"),
-                ErrorReason::DuplicateKey,
-            ),
-            (
-                read(
-                    "second",
-                    "Invented Tide",
-                    2027,
-                    "@book{z,title={Other},doi={10.1234/TIDE}}",
-                ),
-                ErrorReason::AdditionDuplicate,
-            ),
-        ] {
-            assert_eq!(library.import(&observation, cancel).unwrap_err().reason, Some(reason));
-            library.refresh().unwrap();
-            assert_eq!(library.engine().snapshot().unwrap(), current);
+        library.connected(&clash).unwrap();
+        let mut offered = |year: u16, extra: &str| {
+            let shown = library
+                .connected(&read("second", "Invented Tide", year, extra))
+                .unwrap();
+            assert_eq!(
+                shown.get(id).unwrap().object.as_record().unwrap().csl["title"],
+                "An edited tide"
+            );
+            shown
+        };
+        // Another entry now goes by the first one's old key.
+        let shown = offered(2027, "@book{FIRST,title={Unrelated}}");
+        assert_ne!(shown.unique_key_owner("FIRST"), Some(id));
+        assert!(shown.unique_key_owner("FIRST").is_some() && !shown.has_key("first"));
+        // Two entries with one DOI are two references, however often they are read.
+        for year in [2027, 2028] {
+            let shown = offered(year, "@book{z,title={Other},doi={10.1234/TIDE}}");
+            assert_eq!(shown.objects().len(), 2);
+            assert_ne!(shown.unique_key_owner("z"), Some(id));
         }
+    }
+
+    #[test]
+    fn an_entry_that_cannot_be_read_costs_nothing_else_and_keeps_what_it_last_said() {
+        let home = TestHome::new().unwrap();
+        let path = home.path().join("invented.bib");
+        let mut library = LocalLibrary::open_in(&home.config_dir()).unwrap();
+        let mut read = |text: &str| {
+            std::fs::write(&path, text).unwrap();
+            let file = ibis_sources::load_file(&path).unwrap();
+            let cancel = &Cancellation::default();
+            // A command says the same before the app has seen the change.
+            let command = library.ingest(&file, LibraryView::Command, cancel).unwrap().snapshot;
+            let shown = library.connected(&file).unwrap();
+            let keys = |snapshot: &Snapshot| ["tide", "lantern"].map(|key| snapshot.unique_key_owner(key).is_some());
+            assert_eq!(keys(&command), keys(&shown));
+            (shown.objects().len(), shown.unique_key_owner("tide").cloned())
+        };
+        let lantern = "@book{lantern,title={Invented Lantern}}\n";
+        let good = format!("{lantern}@book{{tide,title={{Invented Tide}}}}\n");
+        for bad in [
+            format!("{good}@book{{tide,title={{Another Tide}}}}\n"),
+            format!("{lantern}@book{{tide,title={{Invented Tide}}, = }}\n"),
+            format!("{lantern}@book{{tide,title={{Invented Tide}}"),
+        ] {
+            assert_eq!(read(lantern), (1, None));
+            assert_eq!(read(&bad), (1, None), "{bad}");
+            let known = read(&good);
+            assert!(known.0 == 2 && known.1.is_some());
+            // It is still in the file, so what it last said stays.
+            assert_eq!(read(&bad), known, "{bad}");
+            assert_eq!(read(&good), known);
+        }
+        assert_eq!(read(lantern), (1, None));
+    }
+
+    #[test]
+    fn what_a_person_imports_is_theirs_whatever_the_file_or_the_source_says_later() {
+        let home = TestHome::new().unwrap();
+        let mut library = LocalLibrary::open_in(&home.config_dir()).unwrap();
+        let file = |name: &str, text: &str| {
+            let path = home.path().join(name);
+            std::fs::write(&path, text).unwrap();
+            ibis_sources::load_file(&path).unwrap()
+        };
+        let source = file("source.bib", "@book{tide,title={Tide}}");
+        let tide = library.connected(&source).unwrap().objects()[0].object.id().clone();
+        let cancel = &Cancellation::default();
+        library
+            .import(&file("sent.bib", "@book{lamp,title={Lamp}}"), cancel)
+            .unwrap();
+        // Bringing in a file says nothing about the source that is connected.
+        assert_eq!(
+            library.engine().snapshot().unwrap().unique_key_owner("tide"),
+            Some(&tide)
+        );
+        let emptied = file("sent.bib", "@book{shore,title={Shore}}");
+        library.import(&emptied, cancel).unwrap();
+        let shown = library.connected(&source).unwrap();
+        assert!(["tide", "lamp", "shore"].iter().all(|key| shown.has_key(key)));
     }
 
     #[test]
@@ -860,26 +1068,36 @@ mod tests {
         let cited = observe(2024);
         let corrected = observe(2025);
         assert_ne!(cited, corrected);
-        let kept = merge::committed(&library.db, &library.id).unwrap();
-        assert!(kept.get(&cited).is_some() && kept.get(&corrected).is_some());
+        let kept = read_objects(&library.db, &library.id).unwrap();
+        assert!([&cited, &corrected].iter().all(|id| kept.iter().any(|o| o.id() == *id)));
+        // Without its file too, only the corrected one is offered.
+        let offline = merge::committed(&library.db, &library.id).unwrap();
+        assert!(offline.listed(&cited).is_none() && offline.listed(&corrected).is_some());
     }
 
     #[test]
-    fn entries_that_exchange_keys_never_exchange_their_citations() {
+    fn a_reference_goes_by_its_key_in_the_file_and_never_follows_it_to_another_work() {
         let home = TestHome::new().unwrap();
         let mut library = LocalLibrary::open_in(&home.config_dir()).unwrap();
         let path = home.path().join("invented.bib");
         let mut import = |first: &str, second: &str| {
-            let text = format!("@book{{one,title={{{first}}}}}\n@book{{two,title={{{second}}}}}");
+            let text = format!("@book{{{first},title={{Tides}}}}\n@book{{{second},title={{Lanterns}}}}");
             std::fs::write(&path, text).unwrap();
-            library.import(&ibis_sources::load_file(&path).unwrap(), &Cancellation::default())
+            library
+                .import(&ibis_sources::load_file(&path).unwrap(), &Cancellation::default())
+                .unwrap();
+            let shown = library.engine().snapshot().unwrap();
+            [first, second].map(|key| {
+                let id = shown.unique_key_owner(key).unwrap();
+                let record = shown.get(id).unwrap().object.as_record().unwrap();
+                assert_eq!(record.citation_key(), Ok(Some(key)));
+                id.clone()
+            })
         };
-        import("Tides", "Lanterns").unwrap();
-        assert_eq!(
-            import("Lanterns", "Tides").unwrap_err().reason,
-            Some(ErrorReason::AdditionDuplicate)
-        );
-        import("Tides", "Lanterns, revised").unwrap();
+        let first = import("one", "two");
+        assert_eq!(import("two", "one"), first);
+        assert_eq!(import("three", "one"), first);
+        assert_eq!(import("one", "two"), first);
     }
 
     #[test]
@@ -959,7 +1177,7 @@ mod tests {
         let mut read = |objects: Vec<LibraryObject>| {
             let seen = Snapshot::new(objects).unwrap();
             let library = library
-                .apply(&seen, None, LibraryView::App, &Cancellation::default())
+                .apply(&seen, None, LibraryView::App, |_| false, &Cancellation::default())
                 .unwrap();
             library.snapshot
         };

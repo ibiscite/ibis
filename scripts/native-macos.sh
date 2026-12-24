@@ -103,7 +103,7 @@ if [[ -z "${DEVELOPER_DIR:-}" ]] && ! swift --version 2>/dev/null | grep -Eq 'Sw
     exit 1
   fi
 fi
-# The oldest macOS the app runs on (decision 0074).
+# The oldest macOS the app runs on.
 deployment=27.0
 export MACOSX_DEPLOYMENT_TARGET=$deployment
 # SwiftPM records the deployment target as the SDK version. Record the SDK the
@@ -187,16 +187,15 @@ if [[ "$mode" == test ]]; then
     cargo test --locked -p ibis --test daemon shell_replies
   fi
   hang_log="$(dirname "$app")/test-hang.txt"
-  # The native CI evidence step uploads this directory even on failure.
-  if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
-    hang_log="$root/screenshots/native-macos-test-hang.txt"
-  fi
   test_snapshot=$(mktemp -d "${TMPDIR:-/tmp}/ibis-native-tests.XXXXXXXX")
   trap 'rm -rf "$test_snapshot"' EXIT
   if [[ "$replay_shell_replies" == false ]]; then
     # Keep this run's engine even if another build replaces Cargo's output.
     export IBIS_TEST_CLI="$test_snapshot/ibis"
     cp -p "$rust_bin/ibis" "$IBIS_TEST_CLI"
+    # It reads PDFs with the PDFium beside it, as the installed app does.
+    "${PYTHON:-python3}" scripts/pdfium.py "mac-${arch/x86_64/x64}" --output "$test_snapshot"
+    codesign --force --sign - "$test_snapshot/libpdfium.dylib"
   fi
   preferences="${CFFIXED_USER_HOME:-$HOME}/Library/Preferences"
   snapshot_preferences() {
@@ -248,8 +247,8 @@ cp "$root/brand/exports/png/"ibis-mark{,-on-dark}-512.png "$app/Contents/Resourc
 cp -R "$root/brand/exports/macos-picker" "$app/Contents/Resources/"
 
 # What macOS shows for Ibis outside its windows (Shortcuts, Spotlight, Siri,
-# the control), as a strings file per localization the app lists
-# (decision 0080). The generated SystemWords.json holds every language.
+# the control), as a strings file per localization the app lists.
+# The generated SystemWords.json holds every language.
 system_words() {
   local resources=$1 count index localization table
   count=$(plutil -extract CFBundleLocalizations raw -o - "$package/Info.plist")
@@ -481,6 +480,10 @@ if [[ "$mode" == shots ]]; then
             cp "$root/fixtures/check-library.bib" "$profile/check-library.bib"
             IBIS_CONFIG_DIR="$profile" "$bundle/Contents/MacOS/ibis" settings set online_actions false >/dev/null
             args+=(--file "$profile/check-library.bib")
+            ;;
+          reviewChanges)
+            cp "$root/fixtures/review-changes.bib" "$profile/Field Notes.bib"
+            args+=(--file "$profile/Field Notes.bib")
             ;;
           none) ;;
           missing) args+=(--file "$config/Missing.csljson");;

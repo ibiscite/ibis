@@ -1,198 +1,163 @@
 # Picker
 
-Search, results, preview and actions share one engine screen. The [Inspector and Reader](inspector-and-reader.md) and [delivery rules](delivery.md) describe what happens outside the picker.
-
-## Native macOS app
-
-`PickerScreen` gives the shell the body, preview, Enter action, action-row visibility and the single notice with its placement. The engine revises these together. See 0066.
-
-- The Mac uses the structural [layout tokens](../../crates/ibis-engine/src/picker/layout.rs) for widths and height caps. Standard is 640 wide and fits content up to 432 high. Large caps at 760 × 600. A short display takes room from the list first and keeps a 16 pt margin. The picker holds its top edge as content grows and shrinks. Commands offers **Larger Picker**.
-- **Search references** uses a frameless system search field on Mac. Its larger search text shares a leading edge with the result titles. On Mac the search mark, row and card symbols and the citation's beak share one icon column, and the query, titles, card words, hints and the citation share one text column; Clear, row actions and dismiss buttons share a trailing column. Symbols take their line's text style and centre on its capitals. Buttons inside cards and notices are a size below the footer's, except on a card that owns the panel. Text Size changes all of these and scales their columns and spacing. The native Clear button appears with text and leaves the draft intact. **Search from Screen** and **Settings** are in Commands with their keys. While Search is empty, small tools sit inside it at its trailing end (on Linux, Search from Screen as the field's end icon) and go once typing starts, so Search never changes width.
-- Rows use native title and byline styles, with the date in the byline. Density adjusts the row spacing. Hover or selection exposes small Add or Remove and Peek buttons. Single-click highlights. Double-click delivers the preview when enabled. Holding ⌘ for half a second shows control and row-action keycaps, plus ⌘1–9 for fully visible results. ⌘-click toggles a reference. Picker settings also control the item-type symbol, citation key, DOI and tags. Date Added uses source dates where available. Year sorts newest first.
-- Ordinary typing searches creators, titles, venues, dates, collections, tags, identifiers and reference types. A row can show the field that matched when it helps explain the result. Ranking uses local citation history when **Learn from what I cite** is on. Search retains typed locators, citation keys, semicolon-separated references and the optional [shared query syntax](../cli.md#commands). `author:`, `year:`, `type:` and `in:` terms appear as removable chips on Mac. `in:` uses collection names or keys supplied by the source. The last `in:`, `#` or `lib:` token offers completions from the current library. Tab reaches a suggestion and Return inserts it. Search **sort** in Commands for Relevance, Year and Date Added.
-- Click the citation shelf, press ⌘I, or Tab to it and press Return to open Citation Details. Arrows reach each reference. Return expands a reference’s fields in the same popover. A single reference opens with its fields visible. Option+Left or Right reorders and Delete removes. In an empty search, ⌫ removes the last added reference. ⇧↩ adds or removes the highlighted reference and selects the search text. In a search with pending references, Tab adds them together and clears the search. Return then delivers the shelf. Down selects the first visible result. ⌘L opens details for the locator, Before, After and Show as. Undo remains available.
-- The Ibis beak leads the formatted citation in the Liquid Glass shelf above the footer. A count beside the disclosure says how many references the citation holds. The shelf stays in secondary ink while search catches up. A chosen draft remains through no matches. Drag the beak to drop the whole draft in the same plain and rich representations as Enter. Drag a result for that reference alone. Early Enter waits for an unambiguous match or a row already chosen or shown for that query. A closest match, typo or tie stays visible for confirmation. See [#2459](https://github.com/ibiscite/ibis/issues/2459).
-- The action row puts the **Format** button at the leading edge and **Commands** beside the trailing delivery button. **Paste into…** is prominent. Option+Return copies the citation. The command list and blocking library screens hide the action row.
-- On Mac, right-click or Shift+F10 opens reference actions. Drop a library file to open it or a PDF to look up its reference. The engine supplies copy actions, reference links and local PDF actions. **Add Reference** takes text from the picker search or the entry sheet opened from the Ibis window, menu bar and Welcome. The picker shows the citation and reviews what will be saved. Switching a library in the picker offers Undo.
-- **Format** or ⇧⌘F opens format mode in the picker. The same search field filters the list on the left, one line per format with long names cut at the end, and the selected format renders the citation and bibliography on the right under its whole name. The list ends on a whole line. Filtering keeps the selected format while it still matches. Return chooses Use Once. The footer has Remember for this app and Format Options. Escape restores the reference query at the same top edge.
-- On Mac, **Commands**, ⌘K and a leading `>` (when enabled) open the same searchable list. Arrows highlight a command, Enter runs it, and Escape restores the reference query. Commands can use the previously highlighted reference. For a Zotero reference with one PDF, `>open at page 42` opens that page. ⌘/ opens the grouped keyboard guide in two columns, cut only between whole groups so each area shows once; while it is open the picker may grow to the Large height so every shortcut shows without scrolling. Command keycaps and the guide use the engine's effective bindings.
-- A missing, unreadable or unchosen library owns the body and offers its primary recovery. A failed refresh with usable results shows a banner below search that offers **Try Again**, and names Zotero when Zotero closed. A library file gone since it was read says so and offers **Find File…**, as its references can no longer be cited. A citation refusal or unexpected copy fallback gets a line by the preview. **No matches** keeps its heading. Pasting off and an unavailable global shortcut are standing settings. A draft resumes without a notice unless its destination app changed, when the picker briefly offers **Start Over**. A copy receipt names the paste key for three seconds. A removal offers Undo for six seconds, paused during interaction.
-- Search takes focus on open. Tab reaches the visible controls. Click-away keeps the draft for ten minutes. **Keep Picker Open** in Commands leaves the panel visible as you work in the document and reopens it without taking focus after a successful delivery. Selected text in the destination can seed a fresh search and is preserved when resuming a draft. Peek follows the highlighted result or the work just added to the shelf. It keeps showing that work while you browse Commands.
-
-## Review scenarios
-
-The [review list](../../fixtures/review-scenarios.json) defines ten states, the shared format, and the path to one [invented library](../../native/macos/Review.csljson). On Mac, `bash scripts/native-macos.sh shots` captures them in light and dark. `--only STATE` selects a state and `--all` includes the additional Mac cases. The capture measures geometry and checks text contrast, with [documented allowances for system controls](../design.md#where-ibis-departs-from-macos).
-
-Windows qualification can read the same JSON with `Get-Content -Raw fixtures/review-scenarios.json | ConvertFrom-Json`. The GTK harness can read it with Python's `json` module. Resolve `fixture` from the repository root, then drive the `scenarios` in order using the named library condition and each query. An `add` list gives the searches to confirm before the final query. A `queries` list gives successive searches in the same opening. `formatQuery` and `actionQuery` go to their respective search fields. The existing Windows and GTK qualification scripts retain their platform-specific journeys.
-
-### Adaptive rows
-
-The maintainer chose this on 2026-12-01 for every picker (Mac, GTK, WinUI and
-the picker). The engine's shared picker screen model decides it, not each shell
-([#2417](https://github.com/ibiscite/ibis/issues/2417)).
-
-- **One line by default:** the authors, the year and the title.
-- **A second line only when it helps:** the container (the journal, book or
-  site: the byline's middle part in [the table below](#rows-by-reference-type))
-  and a mark when a PDF or attachment exists. It shows on the selected row, and
-  on rows that would otherwise look the same.
-- **The engine decides:** it says for each row whether the second line shows
-  and what it holds; shells only draw it.
-- **Still open, settled in #2417:** how the selected row's second line keeps the
-  search, the first row and the bar still ([Nothing jumps](../design.md#principles),
-  principle 16), the order of the first line's parts, and where the match
-  reason goes.
-
-### Rows by reference type
-
-The title leads every row; the search already matches authors, and the hint line
-says how the query was read. The byline's middle part and the year column change
-with the type. The maintainer chose this from A/B mock-ups on 2026-11-29; the
-Windows and Linux pickers use the same row.
-
-| Type | Byline | Year column | Locator it takes |
-| --- | --- | --- | --- |
-| Journal article | Authors · journal volume(issue) | Year | Page, figure, table |
-| Book | Authors or editors · publisher · edition | Year | Page, chapter |
-| Book chapter | Chapter authors · in Editor (ed.), book title | Year | Page |
-| Thesis | Author · degree, institution | Year | Page, chapter |
-| Report | Institution or authors · series and number | Year | Page, section |
-| Web page | Site or author · host name | Date, or “read” date | Paragraph, section |
-| Video | Creator · platform host · length | Year | Time, such as 12:34 |
-| Podcast or audio | Show or host · episode · length | Year | Time |
-| Preprint | Authors · server, with the word “Preprint” | Year | Page |
-| Dataset or software | Authors · “dataset” or “software” · version | Year | Version |
-| Legal and other | The style's own short form | Year or date | The type's own |
-
-The engine reads journal volume and issue from the library. It uses a web
-page’s publication date when present and labels the access date as “read”
-otherwise. A year stays a year, and a month stays a month. Missing values are
-left out of the full byline. Native clients can use that byline or lay out
-the display date separately.
-
-## Native Linux app
-
-The GTK results list uses the height of its rows up to a limit. The citation
-preview and Copy Citation sit just below a short list. Longer lists scroll.
-The window can be resized while the arrow keys move the selection in Search.
-
-The sections below describe the web picker and its design targets.
+Search, results, the citation and actions share one engine screen
+(`PickerScreen`). It gives each app the body, the citation, what Return does,
+whether the action row shows, and the one message with its place, all revised
+together. The parts and their order are in [Layout](layout.md#picker).
+[Delivery](delivery.md) covers what happens after Return, and
+[Citation details, Peek and Preview](inspector-and-reader.md) what opens beside
+the list.
 
 ## Search bar
 
-- **Search from Screen** in Actions (⇧⌘S on Mac, Ctrl+Shift+S on Windows and Linux) reads a drawn box on the device and puts the title or DOI in the editable search field. On Linux, GNOME's screenshot portal takes the whole screen, Ibis shows it full screen for the person to drag over the text (Escape cancels), removes the screenshot file the portal saved, and Tesseract reads the box. On every system the engine searches the box's likeliest title: lines that continue one another count as one, and the run with the most title-like words wins over labels such as "Notes:" and full sentences. Colons on screen are dropped, so they never read as search syntax. On Mac, Ibis hides its windows while you draw and restores them before reading. Escape cancels reading. While Screen Recording access is unavailable, copy a screenshot with Control-Shift-Command-4, then choose Search from Screen and **Use Copied Screenshot**.
-- Order: the bird in the lead column, the query on the title column, the format pop-up ending on the trailing edge. No clear button: Esc clears, as in Spotlight and Raycast, and every search field (the picker's and a view's) is the same frameless field. The header is its tallest control plus 2S, with a divider below [C2]. Its controls take the field's height, so the gap above and beside them is S and their corners nest in the window's (`--r-control`).
-- `#tag`, `y:2019-2022` and `a:name` plus a space become removable chips; Backspace in an empty box removes the last.
-  Remaining (F9): expose the engine tokenizer's filter identities and spans to
-  the picker, then use them for chips and the shared empty-Backspace path.
-- **Keep Window Open** [C6] (⇧⌘P, or in More): a choice for this session, so it has no button of its own in the header (control placement, maintainer 2026-11-10). While it is on, a pressed pin sits beside More in the bar, and a click on it turns it off. Esc never unpins.
-- The format pop-up names the format alone ("APA", "Pandoc"): where the citation goes is the bar's action, and whose format it is (this app's, a project's, this paste's, your default) is the palette's heading and the pop-up's spoken status. An editor request shows its own format as plain words. One output has one name everywhere, the engine's. Hidden until a library is chosen. It opens the **format palette**: the way back first when the format isn't yours, recent formats, the app's own choices, New project… (once offered: [delivery](delivery.md#copying-and-pasting)), then the catalogue (key formats, citation styles, and the ways to share references, which hold for one copy: [delivery](delivery.md#copying-and-pasting)), also found by typing; More's Change Format… is found by "share", "export", "BibTeX" and "DOI" too. Highlighting a choice previews the current citation in that format. With an empty draft the preview uses the highlighted reference. The engine renders the preview while Enter keeps its current citation. Projects directly in the list remain the decision's target.
+- Search takes the keyboard on open. Text typed while Ibis opens is kept.
+- While Search is empty, small tools sit at its trailing end, such as **Search from Screen** and choosing a library. They go once typing starts, so Search never changes width. The Clear button leaves the draft alone.
+- Finished filters such as `author:`, `year:`, `type:` and `in:` show as removable chips on the Mac. There the last `in:`, `#` or `lib:` word offers completions from the library: Tab reaches one and Return inserts it. The syntax is in [the command line guide](../cli.md#commands).
+- **Search from Screen** reads a drawn box on this device and puts the title or DOI in the search. It picks the likeliest title: lines that continue one another count as one, and the most title-like run wins over labels such as "Notes:". Colons on screen are dropped, so they never read as search syntax. On the Mac, Ibis hides its windows while you draw; without Screen Recording access, take a screenshot to the clipboard and choose **Use Copied Screenshot**. On Linux, the screenshot portal takes the whole screen, the person drags over the text, and Ibis deletes the portal's file. Escape cancels.
+- **Selected words start the search** on the Mac: a short selection in an app that can receive a paste opens as the search, all selected, so typing replaces it. It never replaces a resumed draft ([delivery](delivery.md#copying-and-pasting)).
 
 ## Results
 
-- **List and row** [C4]. The kind glyph, title and byline share the header and bar’s columns. Compact is the default, with 32 pt rows and a fixed byline column beside the title. Comfortable uses 44 pt rows and puts the byline directly below the title. Highlights paint the same row bounds in both densities. The second line follows [adaptive rows](#adaptive-rows).
-- **One record summary** (#1675): the row, `ibis search`, `ibis show` and agents read a record's title, authors, year and container from the engine's one summary, so a record shows the same year everywhere. The year is the date's year (also when a source writes it as text, "2016"), else the source's own date text cut to 20 characters ("circa spring 1890s"), else "No date". A year written as text is found by searching for it.
-- **One work in several libraries** (0073 point 4, [#2423](https://github.com/ibiscite/ibis/issues/2423)): when libraries are searched together, records with exactly the same DOI share one row, with a small mark listing their libraries ("Zotero · Lab group"). The person chooses which library to cite from; how the choice is made, and what Enter does before it, is still open and settled in #2423. Records are never merged, and nothing groups on titles, authors or near matches, so records without a DOI keep their own rows. The engine groups them, so every app and `ibis search` show the same rows.
-- **Kind and citation membership**. The type glyph stays in place through hover and selection. A reference in the citation has a check at the trailing edge. Add a reference with ⇧↩, ⌘-click or More.
-- **Byline**. The engine sends ordered alternatives so the row can fit whole parts. It starts with one or two full names, or the first surname and “et al.” for three or more. It drops the container, tries surnames and shortens the author part at word boundaries. The year or “No date” stays whole. The drawer and Peek show the full byline, and assistive text includes every full name, kind and citation key.
-- **Peek** (⌘Y, as Quick Look by keyboard; Space types a space in the search): the highlighted row's whole record in the drawer above the bar, which takes its room from the list's end, so it covers no row and the row stays in view: title, every author's full name, the full container or publisher, year, type and citation key. It earns its place beside the opened row: the row cuts its title to a line and never shows the type or key. It never takes focus, so typing carries on; ⌘Y again, Esc, or a new highlight closes it.
-- **Words win** (maintainer, 2026-11-18): when the words as typed match a title, key or number in the library whole, they stay search text and nothing is read from them, so a title's number ("Room 22", "Nineteen Eighty-Four 1984") never silently becomes a page and a title opening with see, compare or contra ("See You Later") keeps it. One notice line says so ("Kept as words. For a page, add a comma: “room, 22”."). A comma asks for the page: "room, 22". The engine decides (`kept_words` in its search answer).
-- **A title's words with a page** (#2453): a page typed after a title leaves the title whole. "See You Later 22" is page 22 with no signal, "Room p53, 22" is page 22 of "Room p53", and a title's own comma ("Essays, 2") never asks for a page.
-- **Typed with the search** (#1762): a signal before the words ("see", "cf.", "see also") and a locator after them ("vale 417", "vale ch 2", "vale pp. 417-419") become the reference's prefix and locator when it is added, shown as one token beside the query ("see · p. 417"); × on the token searches as typed. A bare page after a space needs two digits or a range and never follows a label word, so "modern art 3" and years stay words. The engine reads it (`ibis_core::shorthand`), so `ibis search --shorthand` and the MCP search tool's `shorthand` read the same. When a person reaches for a token's details by hand (focusing a token, or opening details a second time in an opening), one line in the notice slot teaches it with a word that finds the first cited reference, the person's own ("“aster 417” for a page, …"), never a sample word, at most three times on a computer. It belongs to that opening: closing the picker retires even a pending hint reply.
-- **Drag the citation**: the bar's beak is the citation's proxy, as a Mac window's title icon is its document's: drag it into any app to drop exactly what Enter pastes (plain text, and rich text when the citation has italics, small capitals or links, so a plain one takes the font at the cursor). It drags only what Enter would deliver: not while the citation is being made or is out of date, and never a refused one.
-- **Hover** [C5] only tints a row under a moving pointer; a click selects, so reaching across rows for Copy never changes what is copied. Double-click delivers.
-- **List scrolling**: only keyboard navigation reveals the highlight; pointer hover never scrolls. Rows sliding beneath a still pointer during scrolling do not change the highlight until the pointer moves. A clicked result stays under the pointer and only that row consumes the click, even if results re-render first. Arrow keys take back ownership. The native Mac picker scrolls only as far as needed to show the entire selected row, using the space left after the search, notice and footer. Moving to an already visible row keeps the scroll position.
-- **Empty search** [C11]. A new library centres “Type to find a reference” and its search hint. The empty search otherwise shows up to three works in **Cited here recently**, followed by as many ordinary **Recently added** rows as fit, up to twelve. When there is space left, one quiet search hint sits in its centre.
-- In the native Mac picker, **Paste Reference List** appears in More and as a compact row at the end of the empty search. The row says how many references and where ("The 3 references you cited in Word since Ibis opened"). Choosing it puts the available references in the bar's citation as entries in the style's bibliography order and delivers them as Enter does. **Copy Reference List** appears when the app only copies. The engine counts each reference once per captured app after it acknowledges a successful citation delivery. Hiding the picker keeps the list for this run, and relaunching Ibis starts it empty. With citation keys (LaTeX, Typst, Pandoc and other key formats) the row offers the BibTeX of those references instead, **Copy BibTeX of Cited References**, for the project's .bib, as Overleaf's free plan cannot link a reference manager; Undo restores the format. The action is absent with an unknown destination or an empty list. Turning Recent citations off clears the list and stops recording. Forget Recent Citations also clears it. governs the history. (Maintainer, 2026-11-16.)
-- **Typing keeps the picker still**: rows, headings and the bar stay until the next reply; nothing blanks. A click on a row from an earlier query does nothing.
-- No matches: "No matching references", "Try a surname, year or fewer words.", then Clear Search, and beside it, quiet, the library itself (**Open thesis.bib ⌘O**, **Open Zotero**) to add what is missing: a miss always has a next step. When something else is the obstacle the screen names it, with its one fix: a filter (**Remove Filter** keeps the plain words) or "Not in your libraries" for a pasted citation. Left-out Zotero libraries are where else to look, not the obstacle: the title stays "No matching references", the line says some Zotero libraries are left out, and the fix is **Search All Zotero Libraries**. A source failure and an empty library keep their own screens. When nothing matches every word, closest matches show under **Closest matches** and keep a "Closest match" pill on the citation.
+- **Rows.** Title first, then one byline: people, venue, date and why it matched. The engine sends the people and venue as ordered alternatives, so a row fits whole parts: up to two names, or the first surname and "et al." from three. The tooltip and screen readers get every name, the kind and the citation key. The type icon stays in place through hover and selection; a reference in the citation shows a check. Settings › Citing › Result Details chooses which parts show. Density changes the rows only.
+- **One record summary.** Rows, `ibis search`, `ibis show` and agents read a record's title, authors, year and container from one engine summary, so a record shows the same year everywhere. The year is the date's year, else the source's own date text ("circa spring 1890s").
+- **Why it matched** shows when it helps: "Closest match", "Spelling match" or the field that matched. A match in the title or authors needs no reason.
+- **Marks.** A retraction, correction, expression of concern or dead link shows a mark on the row.
+- **Hover** only tints a row and shows its buttons. A click highlights, so reaching across rows never changes what is copied. Double-click delivers what the citation shows, when that is on in Settings.
+- **List scrolling.** Only the keyboard scrolls the highlight into view, and only as far as needed to show the whole row. Hover never scrolls. A clicked result stays under the pointer.
+- **Typing keeps the picker still.** Rows, headings and the citation stay until the next reply. A click on a row from an earlier query does nothing.
+- **Empty search** shows **Cited here recently**, then **Recently added**, up to twelve in all.
+- **No matches** always offers a next step: Look Up Online or Add Reference, and Clear Search. When nothing matches every word, the nearest results show as closest matches. A closest match, a spelling match or a tie waits for the person to confirm it.
+- **Dragging.** Drag a row to drop that reference in the app's format, or drag the citation to drop all of it: the same plain and rich text that Return delivers. A refused citation cannot be dragged. On the Mac a row's paperclip drags its PDF.
+- **Sorting** by relevance, year (newest first) or date added is in Commands.
+
+### Rows by reference type
+
+What the engine sends today:
+
+| Type | Byline after the people | Date |
+| --- | --- | --- |
+| Journal article | Journal volume(issue) | Year |
+| Web page | Site and host, in place of people | Publication date, else "read" and the access date |
+| Everything else | The book, publisher or other container | Year |
+
+A missing part is left out. The Mac adds the kind for a dataset or software.
+
+Planned, chosen by the maintainer from mock-ups: the byline's middle part follows
+the type. Books show publisher and edition; chapters "in" the editor and book;
+theses the degree and institution; reports the series and number; video and
+audio the host and length; preprints the server and the word "Preprint";
+software its version.
+
+### Adaptive rows
+
+Planned for all three systems
+([#2417](https://github.com/ibiscite/ibis/issues/2417)). The engine decides for
+each row, and the apps only draw it.
+
+- One line by default: the authors, the year and the title.
+- A second line only when it helps: the container and a mark for a PDF, on the selected row and on rows that would otherwise look the same.
+- Still open: keeping the search, first row and action row still ([Nothing jumps](../design.md#principles)), the order of the first line, and where the match reason goes.
+
+### One work in several libraries
+
+Planned ([#2423](https://github.com/ibiscite/ibis/issues/2423)): when libraries
+are searched together, records with exactly the same DOI share one row that lists
+their libraries, and the person chooses which to cite from. Records are never
+merged, and nothing groups on titles, authors or near matches. What Return does
+before that choice is still open.
 
 ## Search rules
 
-Built in `ibis-core` so every front end shares them (#1204).
+Built in `ibis-core`, so every client shares them.
 
-- Any word order; case, accents and letter variants folded (`mueller` finds Müller); "et al." and "and" ignored; every word must match.
-- Per word: whole word, then word start, then inside a word (three or more characters, or CJK), then one typo in words of five or more letters. Numbers, years, identifiers and tags are never guessed.
-- Field hints: `a:` people, `t:` title, `j:` journal, `k:` key, `#` tag, `y:` year or range; quotes keep a phrase. An exact citation key always matches.
-- Ranking: exact key, exact title, matches as typed, then typos, then abstracts; field weight; newest year; stable order.
-- **Pasted lists** (#1326): keys in any supported citation syntax, or identifiers, in paste order under "Pasted list"; missing ones under "Not in your library: …". Up to 1,000 entries or 64 KiB; otherwise ordinary search.
+- Words match in any order. Case, accents and letter variants fold (`mueller` finds Müller), and "et al." is ignored. Every word must match.
+- A word matches whole, then from its start, then inside a word. One or two letters match only a word's start. One typo is forgiven in words of five or more letters. Numbers, years, identifiers and tags are never guessed.
+- `a:` people, `t:` title, `j:` journal, `k:` key, `#` tag, `y:` year or range, `type:`, `in:` collection, `has:`, `lib:` library, `sort:`. A closed range or a decade ("1990s") is a date without a prefix. Quotes keep a phrase.
+- An exact key comes first, then an exact title, then matches as typed, then typos, then notes, abstracts and attachment text. **Learn from what I cite** orders equally good matches by your own citations.
+- **Pasted lists** of keys, citations or identifiers stay in paste order, up to 1,000 entries, and name the ones Ibis could not find. References separated by `;` add several at once.
+- **Typed with the search**: a signal before the words ("see", "cf.") and a locator after them ("vale 417", "vale ch 2", "vale pp. 417-419") become the reference's prefix and locator when it is added. `ibis search --shorthand` and the MCP search read the same.
+- **A title keeps its own words.** "See You Later 22" is page 22 with no signal, and "Room p53, 22" is page 22 of "Room p53".
 
-## Delivery bar
+## Building a citation
 
-- **One band** [C7] [C8]. The bar sits under a hairline on the window’s surface. The beak aligns with the kind glyphs, and the citation starts on the title column. A library button precedes the delivery action and the fixed More ⌘K column. The healthy library uses its glyph with the source in its tooltip and menu. A library needing attention uses words. The action and More use the same borderless controls and keycaps.
-- **Said once**: the header's pop-up names the format; the action names where the citation goes and what Enter does, never the format and never a mode word beside it. Every outcome of Enter has its words, from one function (`features/picker/enterLabel.ts`, which a test walks for every outcome and destination): "Paste into Word ↵", "Copy ↵" ("Copy 2 Citations"; "Copy Entry" and "Paste 2 Entries into Word" for a numbered style), "Send to Editor" for an editor's request, "Open PDF, or show item in Zotero" in Find mode, "Paste Here to Try" for the first screen's practice, "Change Citation" for the last one pasted; "· your order" follows when the person's order is kept. A paste that needs the system's permission is still a paste: Enter tries it, and the copy it falls back to says what to allow.
-- **Refused**: a citation Ibis must not deliver (a key that names a different work in the bibliography keeps its action's words with the action off: dimmed, its ↵ cap without the accent, still focusable and spoken, described by its reason. The reason is a line of the bar above the citation, in plain words with its mark in the tile column and its fixes (Retry, Locate Bibliography…) at its end; that line takes its room from the list's end. Enter then delivers nothing, and a screen reader hears the reason again. Nothing else shows the refusal.
-- **Tokens**: the line is exactly what Enter pastes, and each reference is a token of its own words in that output, on a soft fill, with a small quiet × that appears on hover or keyboard focus and removes it (with the named Undo). The brackets and separators the output adds stay plain, quieter text between tokens ("(" [Okafor & Lin, 2019 ×] "; " [see Vale, 2021, p. 417 ×] ")"; Pandoc's "[" [@vale2021, p. 417 ×] "]"). A token whose words do not name its reference (`1` in IEEE) adds its handle beside them, the first author and year ("1 · Aster 2026"); a token longer than a third of the line, as a note style's sentence is, ends in "…", with its words in full in its tooltip and details. Neither the × nor the fill is pasted. When the line does not fit, it scrolls sideways and keeps the focused token in view; there is no second copy of the text.
-- **Keys on the line**: ⌘↓ in Search goes to the last token; ← → walk the tokens; ⇧← ⇧→ move the focused reference one place; ⌫ or ⌦ removes it, with Undo that puts it back in its place with every field and keeps later edits to other references; ↓, Space or a click opens its details; ↑ or Esc returns to Search. Enter pastes, wherever focus is. The citation itself is never a focus stop while it has tokens. A focused token shows the ring every button has; the token whose details are open keeps the pressed fill.
-- **Order** (#1762): the line always shows what Enter pastes, in the order Enter pastes it. Moving a token turns **Keep My Order** on, so the move shows even in a style that sorts; the bar's action then says so ("Paste into Word · your order"). Keep My Order is in More, and at the foot of the details when the style sorts. Keys outputs always keep the order. `ibis cite --keep-order` and MCP `keep_order` match.
-- **Motion** (shared motion tokens): a token settles in when added and slides when the order changes, the details grow from their token, and the line updates in place without a flicker. Reduce Motion cross-fades. No motion delays Enter, a paste or a key.
-- On copy a closing beak mirrors the opening one and a "Copied" capsule draws its check; Reduce Motion shows the end state. Each copy is confirmed once, in one place.
-- The line holds one line in its own box: an output written on several lines (BibTeX) reads as one, its words in full in each token's tooltip, and the slot clips anything taller, so the bar never grows. A token's details say only what is about that reference: the output's note and that reference's own warnings (its closest match, a field the output cannot show, a key missing from the writing's bibliography). Each warning carries the reference it is about from the engine, so none shows under another token; the citation's warning count keeps them all together and stays put while details are open.
-- Pending output dims, then "Formatting…"; Enter waits. A failed format says why and offers another style; refusals stay visible until corrected. Every preview ends in a result or a stated failure: an engine stop is asked again once (after the destination read, when one is running), and a second stop says the citation could not be prepared, so Copy is never left waiting on "Formatting…".
-- The bar keeps the last citation through a running search and when the next search finds nothing.
-  The picker session owns that offer independently of result rows, including its
-  prepared result. Enter waits for a running search; a no-match reply cancels
-  that queued Enter. Fresh Enter can copy the retained offer. A failed search, missing pasted list or
-  changed library snapshot cannot revive an earlier offer.
+- ⇧↩ or ⌘-click adds or removes the highlighted reference. In a search with matches ready to add, Tab adds them and clears the search. In an empty search, ⌫ removes the last one added.
+- The card shows exactly what Return delivers, and a count when it holds several. It stays, in secondary ink, while a search catches up, and it survives a search with no matches.
+- An early Return waits for the results and runs once.
+- **Keep My Order** turns on when a person moves a reference in a style that sorts, and is in Commands. Keys always keep the order. `ibis cite --keep-order` matches.
+- Undo and Redo step through changes to the citation.
 
-### The library in the bar
+## Commands and formats
 
-- **Library** [C8]: healthy, the library asks nothing of the person, so the bar shows its glyph alone, between the citation and the action, its name in the tooltip and the spoken status; the library menu opens from it as before (Reload, Search in, the Zotero profile, Choose Library…). When it needs the person (checking, none chosen, entries skipped, a problem) its words show there instead, with a status dot in its colour only for look and stop, and its fix beside them. With no citation it starts on the leading edge, the glyph in the tile column.
-- **Going back**: Esc goes back from palettes and sheets, and closes the Inspector. Empty Backspace goes back only in palettes, after the key is released and pressed again; in sheets and the Inspector it only edits. ⌘ on macOS, Alt+Left elsewhere and mouse Back return from all three, keeping sheet drafts. IME composition and pop-ups take precedence. Every return restores the parent's search, selection, scroll and focus; reopening a form restores its draft and place. Tab keeps its existing palette and sheet behaviour.
-- **More** (⌘K) opens the **actions palette**, the one list of the picker's commands: every action, grouped by what it acts on (the library, this citation, Ibis), each with its key, and found by its name, a common word for it ("preferences" finds Settings) or its key's description in the keys sheet ("open settings"). It is the third door to every action (control placement). The search field has no command mode: whatever is typed there, ">" included, searches the library.
-- **More never moves**: it has the last column of its own, so nothing about the action moves it: not a longer label, not Alt, not the action being absent. A click aimed at More can never land on Copy. The action sits against it and grows toward the status. The status always keeps room for its fix ("Find thesis.bib…"), so the fix never wraps onto the action, and the citation keeps `--bar-citation-min` before anything folds; a failure line under them spans the bar.
-- Every hint is label first, then keys, on one baseline. When the bar does not fit, shorten the status, but never below about a word (`--status-short`, so never "Z…"); then truncate the action's label with "…", its keys and full name kept; and only by the window's width drop hint labels to keys, which happens before the status would be cut further (`canvas/geometry.ts`). The action's own width never decides that fold. With ⌥ held, its two actions cannot both truncate on one line, so their labels fold to keys when their full names do not fit; More keeps its label either way.
-- **Quiet bands**: nothing in the bar is a filled button but a refusal's fixes. The main action reads as Raycast's: its words in the text colour at medium weight and the bar's one accent on its ↵ cap, so the eye rests on the results, not on the bottom edge. The library status, the source action, More, the reference count, notes and Details are quiet.
-- Never show an action twice on one screen. With ⌥ held on macOS, or Shift held over the bar on Windows and Linux: "Add to citation ⇧↵", the Esc step, then More. Shift in Search keeps typing capitals without changing the bar. Source opening is ⌘O / ⌥⌘O on macOS and Ctrl+O / Ctrl+Shift+O elsewhere ([
-- **One place for each status**: library state lives only in the bar's library status; a citation refusal only in the bar's reason line; settings notices, failed actions and anything passing stand in for the list's heading line (see [Notices](delivery.md#notices)).
-- **Delivery agrees**: the header's format, the bar's action and the keys sheet read one delivery answer (`citationDelivery`, `enterAction`). An editor request shows its own format as plain words, with **Send to Editor** in the bar; format and project choices, including their commands and keys, stay hidden or inactive until that request ends.
-- **One reading of a library's health**: the dot, the hover text and the library menu all draw from `libraryCondition`. A problem in words is never a green dot: anything the menu reports makes the dot at least Look.
-
-| Case | The bar's library status |
-| --- | --- |
-| Starting, first run | "Checking library…", "No library chosen" |
-| Loaded | The library glyph; "Zotero" or "thesis.bib" in its tooltip; the count is in the library menu's heading |
-| Changed while open | The glyph alone; the update time stays in the detail |
-| Reloading | The glyph alone while healthy; the detail says "reloading…"; rows and the citation stay until it ends |
-| Entries skipped or to check | "damaged.bib · 4 entries skipped · 1 to check", look dot; the hover text and the library menu's heading say why and where: "4 entries skipped: 2 use the key good1 (lines 3 and 9), 2 could not be read (lines 21 and 25). Check line 15." |
-| Problem, old copy kept | Warning dot, never the stop red, since the old copy is still searched; "Zotero not updated · 2 h", then one fix button with its key ("Open Zotero ⌘O", "Find thesis.bib…") |
-
-- Counts include bibliographic records only. Background work shows a small progress ring before the words.
-- **Failed refresh with a last-good copy** (planned, maintainer, 2026-11-04): keep a coherent snapshot of the same established source searchable and citable. The persistent source status clearly says that refreshing failed and gives the last successful read time; it clears after a successful refresh. Enter keeps the action the bar promises, without a repeated confirmation or a forced switch from paste to copy. This does not permit a citation whose source identity is uncertain or whose selected work or key binding is known to have changed.
-- The status opens the **library menu** above its selector (`top end`), spanning it and ending where it ends, with a clear gap so it never covers the selector: a heading with the library, its count and age, then a separator; with several Zotero profiles and Zotero not running, a **Zotero Profile** heading with one checked row each; with several Zotero libraries, a **Search in** heading, All Libraries, then one checked row per library; a library that could not load stays dimmed with "Couldn’t load"; then, after a separator, Choose Library… ⇧⌘O, Use Zotero for a file, and Reload Library.
-- With sharing off, setup and the library menu offer the profile with a validated saved copy. Choosing it opens that saved personal library and shows the last read time.
-- **Open the source** (⌘O): the words always name the target. While opening Zotero is the fix, ⌘O opens Zotero, so the fix button and More both read "Open Zotero ⌘O". **Show in Zotero** selects the reference in Zotero (starting it if closed); **Open thesis.bib** opens the file; **Open Zotero** only when Zotero is the source and not running. ⌥ turns "Open thesis.bib" into "Show in Finder". Library-level reveal exists only for a file: Zotero offers no Finder action or Option variant in the bar, and ⌥⌘O leaves the view alone. Never reveal Zotero's data folder. If the source cannot open, offer Choose Library… or Find….
+- **Commands**, ⌘K, or a leading `>` in Search open one searchable list in the same window: every action, grouped by its job, with its key. It is found by its name or a common word for it ("preferences" finds Settings). Commands can act on the reference highlighted before. `>open at page 42` opens a PDF at that page.
+- **Format** turns Search into the format search. The highlighted format shows the current citation, or the highlighted reference when the draft is empty. Filtering keeps the selected format while it still matches. Escape restores the search as it was.
+- A right click or Shift+F10 opens a reference's own actions: copy it in several forms, open its link or PDF, or show it in its library.
+- **Open source** names its target: "Open thesis.bib", "Open Zotero". Ibis never reveals Zotero's data folder.
 
 ## Keys
 
+`contract/picker_commands.rs` holds every command and its default keys. All of
+them can be changed in Settings › Shortcuts, and no default takes a key people
+type with, such as Ctrl+Alt on Windows and Linux.
 
-- The shortcut to open Ibis follows the active layout’s letter.
-- Double-clicking a row or the bar's action pastes or copies what the citation shows; success hides an unpinned window. The tile’s + adds to the citation, in order.
-- Numbered-result shortcuts act on the first nine rows wholly in view, renumbered on scroll. Holding the command key for one second writes each row’s key where its type icon was, as plain secondary text ending at the tile column: no cap and no plate, nothing moves, and the year stays. A cited row’s check gives way for the hold too (the bar shows the citation) and returns when the command key is let go. They work only while the result list is shown, not over a palette, sheet or empty state.
-- Escape steps back one layer from any control. See the [shared picker policy](../patterns.md#rules) for the order and click-away behavior.
-- The question-mark shortcut works only outside a field. Typing outside a field goes into search, except in the reader’s pages.
-- ⌘I opens the focused citation token's details, or the last offered token's
-  details from Search. The key registry supplies its binding in More and the
-  shortcut catalogue.
+| Action | Mac | Windows and Linux |
+| --- | --- | --- |
+| Open Ibis | ⇧⌘Y | Ctrl+Shift+Y |
+| Deliver the citation | ↩ | Enter |
+| Copy the citation | ⌥↩ | Ctrl+Shift+C or Alt+Enter |
+| Add or remove the reference | ⇧↩ | Shift+Enter |
+| Deliver a visible row | ⌘1 to ⌘9 | Alt+1 to Alt+9 |
+| Page of the current reference | ⌘L | Ctrl+L |
+| Citation details | ⌘I | In Commands |
+| Peek | ⌘Y | Alt+P or Ctrl+I (F9 on Linux) |
+| Format | ⇧⌘F | Ctrl+Shift+F |
+| Commands | ⌘K | Ctrl+K |
+| Reopen the last citation | ⌘E | Ctrl+E |
+| Undo, Redo | ⌘Z, ⇧⌘Z | Ctrl+Z, Ctrl+Y (Ctrl+Shift+Z on Linux) |
+| Search from Screen | ⇧⌘S | Ctrl+Shift+S |
+| Choose a library | ⇧⌘O | Ctrl+Shift+O |
+| Reload the library | ⌘R | Ctrl+R or F5 |
+| Keyboard guide | ⌘/ | Ctrl+/ (Ctrl+? on Linux) |
+| Settings | ⌘, | Ctrl+, |
+
+- Holding ⌘ or Alt alone for half a second shows the numbers of the first nine rows wholly in view.
+- Escape steps back one layer at a time ([order](../patterns.md#rules)).
+- Typing always goes to Search, except in a field or a PDF. An input method's confirming Return never delivers.
 
 ## Window behaviour
 
-- **Opening**: on the focused window's display (the app being written in), horizontally centred, with the **search row's centre at a quarter of the usable height**, clamped so the whole frame fits. Usable space excludes the menu bar, notch safe area, Dock and taskbar on any edge, using that display's scale. macOS uses the frontmost app's focused window; Windows uses the foreground window's monitor; X11 uses the active window where available. Unknown focus falls back to the pointer's display. On Wayland Ibis requests the same placement and accepts the compositor's choice. Opening has a short fade and focus in search. A search from under a minute ago returns selected, unless Esc or Clear cleared it: an explicit clear sticks. Text typed while opening is kept. The window is current in its first frame.
-- **Where Ibis opens**: Settings › General offers Centre and Top left, Top right, Bottom left and Bottom right. Centre keeps the search anchor above; corners keep 16 logical pixels from the usable edges (less where the whole frame would not fit). A remembered deliberate move on that display wins; Reset Window Position uses the selected placement without changing size. The choice is portable, applies on the next opening, and stays unwritten at Centre.
-- **Dropping a file**: one `.bib`, `.biblatex`, CSL-JSON, `.ris` or `.csv` file dropped on the picker (a `.txt` RIS export only through Choose Library) becomes the library, and the bar's library tooltip names it; its detail keeps the count. Anything else leaves the library alone and says what Ibis accepts until the next good drop or opening.
-- **Moving and resizing**: drag the bird or the header's empty room (never the search field or a control) to remember a position for that display, as fractions of its usable width and height. Display identity is the macOS display UUID, Windows monitor device path or X11 output name, so rearranging screens retains their positions; a changed work area clamps the whole frame into view. Automatic relocation from an unplugged display preserves the destination's remembered spot or default. Old name-and-origin entries are ignored. **Reset Window Position** (also double-clicking the bird or the header's empty room) clears that display's remembered spot and restores the default placement, keeping the current size; Undo restores the spot. The window keeps one size while open; content does not resize it. Deliberate edge drags and window-size choices still set its size. Without stable display identity (including native Wayland), size choices last until quit and are never saved to settings.
-- **Other windows**: a command that hands the screen to another window has one effect however it was reached, and Esc then belongs to that window. Settings always closes the picker, even a pinned one, which would otherwise float above it; the pin stays for the next opening. An opened source hides an unpinned picker; pinned, it stays beside. A file chooser belongs to the picker, which stays behind it.
-- **Clicking outside** hides Ibis and the click reaches its target, unless pinned or a dialog, drag or file chooser is open.
-- Overlays close when the picker hides and do not reopen. Tooltips appear after 600 ms and never take focus.
-- **Never** take keys people type with (so not Ctrl+Space or Ctrl+Alt), open by itself, appear in the Dock, taskbar or Alt+Tab (only Settings and a pinned picker do), or animate past 280 ms. On X11 the first press over a full-screen app is ignored and a second within two seconds opens Ibis.
-- **Platform limits**: macOS a non-activating floating panel, also over full-screen apps; Windows copies instead of typing into elevated apps; Wayland copies and says "Press Ctrl+V" ([compatibility](../compatibility.md#platforms-tested-and-targeted)).
-- Hidden Ibis waits for events; nothing polls while it is hidden.
+- **Opening**: on the display of the window being written in, centred, with the search row a quarter of the way down. Its size and place hold until it closes, unless the person asks for another size. On Wayland the compositor decides.
+- **Moving** (Mac): drag the header to remember a position for that display. **Reset Picker Position** in Commands forgets it. If the saved place no longer fits, or its display is gone, the picker centres. Settings › General can open it in a corner instead.
+- **Clicking away** hides Ibis and keeps the draft for ten minutes: the references, their details and order, and a one-time format. A delivery or Start Over clears it. The stay-open cases are in [the shared rules](../patterns.md#rules).
+- **Keep Window Open** in Commands keeps the picker beside the document. It returns after a delivery without taking the keyboard, and a pin shows in the action row.
+- **Dropping a file** (Mac): a library file opens as the library, and a PDF is looked up.
+- Ibis never opens by itself, and hidden Ibis does no polling.
+- Windows copies instead of typing into apps run as administrator. Other limits are in [compatibility](../compatibility.md#platforms-tested-and-targeted).
 
-## Opening observation
+## Native macOS app
 
-On summon, Rust captures the target and builds one typed `PickerSnapshot` with
-library status, resolved recents, destination and format, and interface
-preferences. The webview applies it synchronously and acknowledges that
-presentation before the native window is revealed. A later presentation replaces
-the whole observation; old rows and previews cannot flash while its query runs.
-Launch follows the same path, retaining the snapshot until the listener exists.
+- Search, titles, card words and hints share one text column. The search mark, row and card symbols and the citation's beak share one icon column. Clear, row actions and dismiss buttons share a trailing column. Text Size scales all of them together.
+- The beak leads the citation in a Liquid Glass card right above the action row, so a message that leaves never moves it. Click it, press ⌘I, or Tab to it and press Return, to open the [citation details](inspector-and-reader.md#citation-details) in place.
+- The format list sits beside its sample at the same picker width, one line per format, ending on a whole line.
+- The keyboard guide has two columns, cut only between groups. It scrolls within the picker.
+- Standard opens 640 by 432 pt, whatever it shows, and keeps a 16 pt margin on the display. A short display takes room from the list first. **Larger Picker** in Commands lasts until the picker hides.
+- Peek follows the highlighted result, or the reference just added.
+
+## Native Linux app
+
+The results list takes the room between Search and the action row, so neither
+moves while the person types. The window can be resized while the
+arrow keys move the selection.
+
+## Review scenarios
+
+The [review list](../../fixtures/review-scenarios.json) defines the states to
+compare on every system, the shared format, and one
+[invented library](../../native/macos/Review.csljson). Resolve `fixture` from the
+repository root and drive the `scenarios` in order. An `add` list gives the
+searches to confirm before the final query. A `queries` list gives successive
+searches in one opening. `formatQuery` and `actionQuery` go to their own search
+fields.
+
+On the Mac, `bash scripts/native-macos.sh shots` captures them in light and dark.
+`--only STATE` selects one and `--all` adds the extra Mac cases. The capture
+measures geometry and checks text contrast.

@@ -1,4 +1,6 @@
 use super::*;
+use crate::request::BibRequest;
+use crate::write::bibtools::BibResult;
 use ibis_core::contract::events::Event;
 use std::fs;
 use std::sync::mpsc;
@@ -83,6 +85,16 @@ impl Fixture {
         }
     }
 
+    fn overview(&mut self) -> HomeLibraryOverview {
+        let request = HomeOverviewRequest {
+            language: Language::default(),
+            library_file: Some(self.library.to_str().unwrap().into()),
+        };
+        self.jobs
+            .overview(request, Self::engine().unwrap(), self.settings.clone())
+            .unwrap()
+    }
+
     fn report(&mut self, work: HomeWork) -> HomeReport {
         let job = self.run(work);
         let Some(HomeResult::Report { report }) = job.result else {
@@ -91,9 +103,38 @@ impl Fixture {
         report
     }
 
+    /// What the engine remembers under the action an app would send back.
+    fn target(&self, action: &HomeAction) -> Target {
+        self.jobs
+            .state
+            .recover_lock()
+            .memory
+            .find(offer(action))
+            .expect("the action is not remembered")
+            .1
+            .clone()
+    }
+
     fn path(&self, name: &str) -> String {
         self.library.with_file_name(name).to_str().unwrap().to_owned()
     }
+}
+
+fn offer(action: &HomeAction) -> HomeOffer {
+    match action.target {
+        HomeTarget::Run { offer, .. } | HomeTarget::Change { offer, .. } => offer,
+        _ => panic!("{} is not an offer", action.label),
+    }
+}
+
+/// The first finding's action that names something to do.
+fn fix(report: &HomeReport) -> &HomeAction {
+    report
+        .findings
+        .iter()
+        .filter_map(|finding| finding.action.as_ref())
+        .find(|action| matches!(action.target, HomeTarget::Run { .. } | HomeTarget::Change { .. }))
+        .expect("no fix is offered")
 }
 
 #[test]
@@ -103,7 +144,7 @@ fn cancelled_and_superseded_workers_cannot_publish_a_late_document() {
     // Hold a check at its first progress notification. Finish it explicitly
     // after each transition, independent of the OS scheduler.
     let changes = fixture.changes.clone();
-    let pending = |id| Job::new(id, Words(Language::default()), changes.clone(), true);
+    let pending = |id| Job::new(id, Words(Language::default()), changes.clone(), true, false);
     let document = |name: &str| HomeDocument {
         path: name.into(),
         name: name.into(),
@@ -113,13 +154,10 @@ fn cancelled_and_superseded_workers_cannot_publish_a_late_document() {
         worker.phase(|job| job.opened_document = Some(document("stale.md")));
         assert!(changes.drain().is_empty(), "an invalidated worker published progress");
         worker.finish(
-            Ok((
-                HomeResult::Document {
-                    document: document("stale.md"),
-                },
-                None,
-            )),
-            |_| {},
+            Ok(HomeResult::Document {
+                document: document("stale.md"),
+            }),
+            |_, _| {},
         );
     };
     session.next = 1;
@@ -236,15 +274,6 @@ fn opening_checks_offline_even_when_online_actions_are_enabled() {
     };
     assert_eq!(report.note, Some(Words(Language::default()).get("home-local-check")));
     assert_eq!(report.citations[0].works, ["An Invented Lantern"]);
-    assert!(
-        fixture
-            .run(HomeWork::ArchiveLink {
-                revision: opened.id,
-                url: "https://example.org/not-offered".into()
-            })
-            .result
-            .is_none()
-    );
 }
 
 #[test]
@@ -711,10 +740,21 @@ fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_re
         "{}",
         report.findings[0].text
     );
-    assert_eq!(report.fixes_file.as_deref(), fixture.library.to_str());
-    assert_eq!(report.fixes.len(), 1);
-    assert_eq!(report.fixes[0].key, "fen2025");
-    assert_eq!(report.fixes[0].doi.as_deref(), Some("10.5555/Bridges"));
+    let offer = report.fixes.unwrap();
+    // Reading the overview again must not end the review the check opened.
+    fixture.overview();
+    let change = fixture.jobs.change(HomeChange::Offered { offer, apply: None }).unwrap();
+    let BibRequest::Fix { path, set, .. } = change.request else {
+        panic!("expected corrections")
+    };
+    assert_eq!(path, fixture.library);
+    let [entry] = set.as_slice() else {
+        panic!("expected one correction")
+    };
+    assert_eq!(
+        (entry.key.as_str(), entry.doi.as_deref()),
+        ("fen2025", Some("10.5555/Bridges"))
+    );
     let words = Words(Language::default());
     assert_eq!(report.note.unwrap(), words.get("review-offline"));
 }
@@ -723,8 +763,6 @@ fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_re
 fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib() {
     use crate::method::ShellMethod;
     use crate::picker::connection::{Access, Checks, Connection, Histories, Services, Turned};
-    use crate::request::{BibRequest, CitedAs, ItemSelector};
-    use crate::write::bibtools::BibResult;
     use serde_json::json;
 
     let fixture = Fixture::new();
@@ -800,51 +838,25 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
         .findings
         .iter()
         .filter_map(|finding| finding.action.as_ref())
-        .find(|action| matches!(action.target, HomeTarget::Add { .. }))
+        .find(|action| matches!(&action.target, HomeTarget::Change { recheck: Some(again), .. } if *again == path))
         .expect("Expected Add");
-    let HomeTarget::Add { file, entries, .. } = &action.target else {
-        unreachable!()
-    };
-    assert_eq!(Path::new(file), Path::new(&refs));
-    let [entry] = entries.as_slice() else {
-        panic!("Expected one entry")
-    };
-    let (key, item) = (&entry.key, &entry.item);
-    assert_eq!(key, "vale2026lantern");
-    assert!(item.key.ends_with("lantern2026"));
+    assert_eq!(crate::catalogue::unmarked(&action.label), "Add to refs.bib");
     // A follow-up job can run while the document report remains visible.
-    assert!(matches!(
-        run(HomeWork::ReviewBibliography {
-            items: vec![item.clone()],
-            style: None,
-        }),
-        HomeResult::Bibliography { .. }
-    ));
+    assert!(matches!(run(HomeWork::Cited {}), HomeResult::Cited { .. }));
 
-    let mut add = |apply| {
-        serde_json::from_value(turn(
-            &mut connection,
-            ShellMethod::Bib,
-            json!(BibRequest::Add {
-                path: file.into(),
-                entries: vec![CitedAs {
-                    key: key.clone(),
-                    item: ItemSelector::Id(item.clone()),
-                }],
-                apply,
-                revision: Some(action.revision),
-            }),
-        ))
-        .unwrap()
-    };
-    let BibResult::Preview(preview) = add(None) else {
+    let mut change =
+        |request: HomeChange| serde_json::from_value(turn(&mut connection, ShellMethod::Bib, json!(request))).unwrap();
+    let HomeChangeResult::Preview { changes, apply } = change(HomeChange::Offered {
+        offer: offer(action),
+        apply: None,
+    }) else {
         panic!("Expected an Add preview");
     };
     assert_eq!(
-        preview.changes.presentation,
+        changes.presentation,
         ibis_core::contract::change::ChangePresentation::Inline
     );
-    assert_eq!(preview.changes.entries[0].key, *key);
+    assert_eq!(changes.entries[0].key, "vale2026lantern");
     assert_eq!(fs::read_to_string(&refs).unwrap(), existing);
     assert_eq!(fs::read_to_string(&path).unwrap(), manuscript);
     assert_eq!(fs::read_to_string(&fixture.library).unwrap(), LIBRARY);
@@ -852,11 +864,34 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
     // An edit in the source library cannot replace the reference in the preview.
     let edited_library = LIBRARY.replace("An Invented Lantern", "A Different Work");
     fs::write(&fixture.library, &edited_library).unwrap();
-    assert!(matches!(add(Some(preview.changes.confirm)), BibResult::Applied(_)));
+    let HomeChangeResult::Applied { undo: Some(undo), .. } = change(apply.clone()) else {
+        panic!("Expected the reviewed addition");
+    };
     let after = fs::read_to_string(&refs).unwrap();
     assert!(after.starts_with(existing), "{after}");
     assert!(after.contains("{vale2026lantern,"), "{after}");
     assert!(after.contains("An Invented Lantern"), "{after}");
+    // The reply's own requests make the change, refuse it twice and take it back.
+    let refused = |result| match result {
+        HomeChangeResult::Refused { message } => message,
+        _ => panic!("Expected a refusal"),
+    };
+    let words = Words(Language::default());
+    assert_eq!(
+        refused(change(apply.clone())),
+        "Another entry now uses this citation key; nothing was written."
+    );
+    // A damaged file names the line to mend.
+    let whole = fs::read_to_string(&refs).unwrap();
+    fs::write(&refs, format!("{whole}@book{{broken, title={{Unclosed\n")).unwrap();
+    let line = whole.lines().count() + 1;
+    assert_eq!(
+        refused(change(apply)),
+        words.with("home-bib-damaged-at", &[("line", &line.to_string())])
+    );
+    fs::write(&refs, whole).unwrap();
+    assert!(matches!(change(undo), HomeChangeResult::Undone {}));
+    assert_eq!(fs::read_to_string(&refs).unwrap(), existing);
     assert_eq!(fs::read_to_string(&path).unwrap(), manuscript);
     assert_eq!(fs::read_to_string(&fixture.library).unwrap(), edited_library);
 
@@ -890,8 +925,6 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
 
 #[test]
 fn multiple_missing_keys_offer_one_batch_for_the_manuscripts_file() {
-    use crate::request::CitedAs;
-    use crate::write::bibtools::BibResult;
     use ibis_core::contract::change::ChangePresentation;
 
     let mut fixture = Fixture::new();
@@ -910,31 +943,25 @@ fn multiple_missing_keys_offer_one_batch_for_the_manuscripts_file() {
     .unwrap();
     let report = fixture.report(HomeWork::CheckDocumentLocal { path });
     let batch = report.batch.unwrap();
-    let HomeTarget::Add { file, entries, .. } = batch.target else {
+    let Target::Add { entries, .. } = fixture.target(&batch) else {
         panic!("no batch")
     };
-    assert_eq!(file, refs);
-    assert_eq!(entries.len(), 2);
-    assert_ne!(entries[0].key, entries[1].key);
+    let shown = batch.batch.as_ref().unwrap();
+    assert_eq!((shown.path.as_str(), shown.name.as_str()), (refs.as_str(), "refs.bib"));
+    assert_eq!(shown.entries, "vale2026lantern, fen2024bridges");
 
+    let ask = HomeChange::Offered {
+        offer: offer(&batch),
+        apply: None,
+    };
+    let change = fixture.jobs.change(ask.clone()).unwrap();
+    let engine = change.engine.unwrap();
     let add = |apply| BibRequest::Add {
         path: refs.clone().into(),
-        revision: Some(batch.revision),
-        entries: entries
-            .iter()
-            .map(|entry| CitedAs {
-                key: entry.key.clone(),
-                item: ItemSelector::Id(entry.item.clone()),
-            })
-            .collect(),
+        entries: entries.clone(),
         apply,
     };
-    let mut reversed = add(None);
-    if let BibRequest::Add { entries, .. } = &mut reversed {
-        entries.reverse();
-    }
-    assert!(fixture.jobs.addition_engine(&reversed).is_err());
-    let engine = fixture.jobs.addition_engine(&add(None)).unwrap().unwrap();
+    assert_eq!(change.request, add(None));
     let run = |request| engine.bib(&request, &Cancellation::default()).unwrap();
     let BibResult::Preview(preview) = run(add(None)) else {
         panic!("expected a batch preview")
@@ -972,7 +999,52 @@ fn multiple_missing_keys_offer_one_batch_for_the_manuscripts_file() {
     let other = fixture.path("missing.md");
     let replaced = fixture.run(HomeWork::OpenDocument { path: other.clone() });
     assert_eq!(replaced.opened_document.unwrap().path, other);
-    assert!(fixture.jobs.addition_engine(&add(None)).is_err());
+    assert!(fixture.jobs.change(ask).is_err());
+}
+
+#[test]
+fn only_what_the_newest_report_or_overview_offers_can_be_done() {
+    let mut fixture = Fixture::new();
+    let path = fixture.path("draft.md");
+    let original = "See [@lantern2025].\n";
+    fs::write(&path, original).unwrap();
+    let report = fixture.report(HomeWork::OpenDocument { path: path.clone() });
+    let rename = offer(fix(&report));
+    let overview = fixture.overview();
+    let tidy = overview
+        .actions
+        .iter()
+        .find(|action| action.label_id == "home-tidy-file")
+        .unwrap();
+    let ask = |offer| HomeChange::Offered { offer, apply: None };
+
+    // Neither a job nor a change can be asked for in the other's place, or by another number.
+    let refused = Words(Language::default()).get("home-report-changed");
+    let beyond = HomeOffer {
+        number: usize::MAX,
+        ..rename
+    };
+    for offer in [offer(tidy), beyond] {
+        assert_eq!(fixture.run(HomeWork::Offered { offer }).status, refused);
+    }
+    assert!(fixture.jobs.change(ask(rename)).is_err());
+    assert!(fixture.jobs.change(ask(beyond)).is_err());
+
+    // Every connection starts anew: an earlier window's offer is not one of its own.
+    assert!(Session::default().change(ask(offer(tidy))).is_err());
+
+    // The same overview keeps its offers, so an open review survives it. Another library ends them.
+    assert_eq!(fixture.overview().actions, overview.actions);
+    assert!(fixture.jobs.change(ask(offer(tidy))).is_ok());
+    fixture.library = fixture.path("other.bib").into();
+    fs::write(&fixture.library, LIBRARY).unwrap();
+    fixture.overview();
+    assert!(fixture.jobs.change(ask(offer(tidy))).is_err());
+
+    // Only a newer report ends the document's offers.
+    fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    assert_eq!(fixture.run(HomeWork::Offered { offer: rename }).status, refused);
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
 }
 
 #[test]
@@ -991,17 +1063,9 @@ fn a_typo_whose_words_name_the_same_reference_is_still_fixed() {
     };
     // The key's words point to the very reference the typo is near.
     assert!(finding.text.contains("Okafor (2019)"), "{}", finding.text);
-    let Some(HomeAction {
-        label,
-        target: HomeTarget::Rename { to, .. },
-        ..
-    }) = &finding.action
-    else {
-        panic!("No key change offered: {}", finding.text);
-    };
     assert_eq!(
-        (crate::catalogue::unmarked(label).as_str(), to.as_str()),
-        ("Use okafor2019", "okafor2019")
+        crate::catalogue::unmarked(&finding.action.as_ref().unwrap().label),
+        "Use okafor2019"
     );
 }
 
@@ -1012,55 +1076,29 @@ fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
     let original = "Intro.\n\nAs shown [@lantern2025, p. 4].\n";
     fs::write(&path, original).unwrap();
     let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
-    let action = report
-        .findings
-        .iter()
-        .filter_map(|finding| finding.action.as_ref())
-        .find(|action| matches!(action.target, HomeTarget::Rename { .. }))
-        .unwrap();
-    let HomeTarget::Rename {
-        line,
-        from,
-        to,
-        before,
-        after,
-        ..
-    } = &action.target
-    else {
-        unreachable!()
-    };
-    let label = &action.label;
-    assert_eq!(crate::catalogue::unmarked(label), "Use lantern2026");
-    assert_eq!((*line, from.as_str(), to.as_str()), (3, "lantern2025", "lantern2026"));
-    assert_eq!(before, "As shown [@lantern2025, p. 4].");
-    assert_eq!(after, "As shown [@lantern2026, p. 4].");
+    let action = fix(&report);
+    assert!(matches!(
+        action.target,
+        HomeTarget::Run {
+            clears_report: true,
+            ..
+        }
+    ));
+    assert_eq!(crate::catalogue::unmarked(&action.label), "Use lantern2026");
+    let line = action.line.as_ref().unwrap();
+    assert_eq!(line.before, "As shown [@lantern2025, p. 4].");
+    assert_eq!(line.after, "As shown [@lantern2026, p. 4].");
 
-    let denied = fixture.run(HomeWork::RenameKey {
-        revision: action.revision,
-        path: path.clone(),
-        line: *line,
-        from: from.clone(),
-        to: "other".into(),
-    });
-    assert!(denied.result.is_none());
-    assert_eq!(fs::read_to_string(&path).unwrap(), original);
-
-    let fixed = fixture.report(HomeWork::RenameKey {
-        revision: action.revision,
-        path: path.clone(),
-        line: *line,
-        from: from.clone(),
-        to: to.clone(),
-    });
+    let fixed = fixture.report(HomeWork::Offered { offer: offer(action) });
     assert_eq!(
         fs::read_to_string(&path).unwrap(),
         "Intro.\n\nAs shown [@lantern2026, p. 4].\n"
     );
     assert!(
-        fixed.findings.iter().all(|finding| !matches!(
-            finding.action.as_ref().map(|a| &a.target),
-            Some(HomeTarget::Rename { .. })
-        )),
+        fixed
+            .findings
+            .iter()
+            .all(|finding| finding.action.as_ref().is_none_or(|action| action.line.is_none())),
         "{:?}",
         fixed.message
     );
@@ -1070,26 +1108,13 @@ fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
         "draft.md now cites lantern2026."
     );
 
-    // A second rename of the same line finds nothing to change.
-    let job = fixture.run(HomeWork::RenameKey {
-        revision: action.revision,
-        path: path.clone(),
-        line: 3,
-        from: "lantern2025".into(),
-        to: "lantern2026".into(),
-    });
-    assert!(job.result.is_none(), "{}", job.status);
-
     let undone = fixture.report(HomeWork::UndoRename {
         path: undo.path.clone(),
         token: undo.token.clone(),
     });
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
     assert!(undone.undo.is_none());
-    assert!(undone.findings.iter().any(|finding| matches!(
-        finding.action.as_ref().map(|a| &a.target),
-        Some(HomeTarget::Rename { .. })
-    )));
+    assert!(matches!(fixture.target(fix(&undone)), Target::Rename(_)));
     // The undo is spent once the file is back.
     let job = fixture.run(HomeWork::UndoRename {
         path: undo.path,
@@ -1152,8 +1177,8 @@ fn stale_rename_cannot_change_a_switched_or_edited_manuscript() {
         let path = fixture.path("first.md");
         let original = "See [@lantern2025].\n";
         fs::write(&path, original).unwrap();
-        let first = fixture.run(HomeWork::OpenDocument { path: path.clone() });
-        assert!(first.result.is_some());
+        let first = fixture.report(HomeWork::OpenDocument { path: path.clone() });
+        let offer = offer(fix(&first));
         if switch {
             let other = fixture.path("second.md");
             fs::write(&other, original).unwrap();
@@ -1162,13 +1187,7 @@ fn stale_rename_cannot_change_a_switched_or_edited_manuscript() {
             fs::write(&path, "Different text [@lantern2025].\n").unwrap();
         }
         let changed = fs::read_to_string(&path).unwrap();
-        let denied = fixture.run(HomeWork::RenameKey {
-            revision: first.id,
-            path: path.clone(),
-            line: 1,
-            from: "lantern2025".into(),
-            to: "lantern2026".into(),
-        });
+        let denied = fixture.run(HomeWork::Offered { offer });
         assert!(denied.result.is_none());
         assert_eq!(fs::read_to_string(path).unwrap(), changed);
     }
@@ -1370,10 +1389,9 @@ fn a_reference_from_the_chosen_file_opens_the_pdf_beside_it_even_after_a_key_rep
             panic!("{}", state.status)
         };
         let item = report.tools.unwrap().items[0].clone();
-        let opened = fixture.run_from(None, HomeWork::OpenReference { item });
-        let uri = String::from(url::Url::from_file_path(&pdf).unwrap());
+        let opened = fixture.run_from(None, HomeWork::OpenReference { item: item.clone() });
         assert!(
-            matches!(opened.result, Some(HomeResult::Open { uri: found }) if found == uri),
+            matches!(opened.result, Some(HomeResult::Read { item: found }) if found == item),
             "{}",
             opened.status
         );
@@ -1387,44 +1405,43 @@ fn a_reference_from_the_chosen_file_opens_the_pdf_beside_it_even_after_a_key_rep
 }
 
 #[test]
-fn edited_source_rejected_import_still_exports_a_local_selection() {
+fn a_change_saved_as_cancel_arrives_is_reported_as_saved() {
     let mut fixture = Fixture::new();
-    fs::write(
-        &fixture.settings,
-        serde_json::json!({"library":{"bibtex":fixture.library}}).to_string(),
-    )
-    .unwrap();
-    let engine = Fixture::engine().unwrap();
-    let source = settings::LibrarySetting::Bibtex(fixture.library.clone());
-    engine
-        .open_chosen(
-            &fixture.settings,
-            Some(&source),
-            None,
-            LibraryView::App,
-            &Default::default(),
-        )
-        .unwrap();
-    let item = engine
-        .snapshot()
-        .unwrap()
-        .unique_key_owner("lantern2026")
-        .unwrap()
-        .clone();
-    fs::write(&fixture.library, format!("{LIBRARY}{LIBRARY}")).unwrap();
-    let destination = fixture.path("saved.bib");
-    let job = fixture.run_from(
-        None,
-        HomeWork::ExportReferences {
-            items: vec![item],
-            format: HomeExportFormat::Bibtex,
-            style: None,
-            destination: destination.clone(),
-        },
+    let changes = fixture.changes.clone();
+    let session = &mut fixture.jobs;
+    let mut finish = |id, saved: Result<HomeResult, String>| {
+        let work = HomeWork::LibraryChange {
+            change: HomeLibraryChange::Undo {},
+        };
+        session.next = id;
+        session.state.recover_lock().last = Some(Job::new(
+            id,
+            Words(Language::default()),
+            changes.clone(),
+            false,
+            writes(&work),
+        ));
+        let worker = Progress {
+            id,
+            session: Arc::downgrade(&session.state),
+        };
+        session.cancel(id).unwrap();
+        worker.finish(saved, |_, _| {});
+        let state = session.state.recover_lock().last.as_ref().unwrap().state.clone();
+        assert!(!state.running);
+        state
+    };
+    let state = finish(
+        1,
+        Ok(HomeResult::LibraryChanged {
+            message: "Undo".into(),
+            item: None,
+        }),
     );
-    assert!(
-        fs::read_to_string(destination).is_ok_and(|text| text.contains("Invented Lantern")),
-        "{}",
-        job.status
-    );
+    assert_ne!(state.status, "Canceled.");
+    assert!(matches!(state.result, Some(HomeResult::LibraryChanged { .. })));
+    // Stopped in time: nothing was saved.
+    let state = finish(2, Err("An invented problem".into()));
+    assert_eq!(state.status, "Canceled.");
+    assert!(state.result.is_none());
 }

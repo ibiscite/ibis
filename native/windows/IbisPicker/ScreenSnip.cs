@@ -53,8 +53,6 @@ internal static class ScreenSnip
 
     internal static async Task<string[]> ReadCopiedAsync(CancellationToken cancellation)
     {
-        if (!Identified())
-            throw new UnavailableException("ocrIdentity");
         try
         {
             uint sequence = GetClipboardSequenceNumber();

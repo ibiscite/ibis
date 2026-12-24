@@ -1,7 +1,7 @@
 use super::*;
 use crate::{Cancellation, test_support::TestHome};
-use ibis_core::contract::LibraryKind;
-use ibis_sources::pdf::read::invented_pdf;
+use ibis_core::contract::{ItemRef, LibraryKind, Note};
+use ibis_sources::pdf::invented::invented_pdf;
 use serde_json::{Value, json};
 use std::io::Cursor;
 
@@ -13,7 +13,7 @@ fn device(local: &LocalLibrary) -> String {
 }
 
 #[test]
-fn readable_copies_require_review_and_restore_never_installs_an_unverified_pdf() {
+fn a_backup_reads_back_whole_and_never_installs_an_unverified_pdf() {
     let home = TestHome::new().unwrap();
     let mut local = LocalLibrary::open_in(&home.config_dir()).unwrap();
     let pdf = invented_pdf(&["The invented shore"], None);
@@ -25,12 +25,21 @@ fn readable_copies_require_review_and_restore_never_installs_an_unverified_pdf()
         )
         .unwrap();
     saved.published.unwrap();
-    let note = local.add_note(&saved.item, "# North\n".into()).unwrap();
+    let note = ItemRef {
+        library: saved.item.library.clone(),
+        key: random_id().unwrap(),
+    };
+    let written = LibraryObject::Note(Note {
+        id: note.clone(),
+        parent: Some(saved.item.clone()),
+        text: "# North\n".into(),
+    });
+    local.replay(&[History::new(&written).unwrap()]).unwrap();
     let archive = local.backup(Cursor::new(vec![])).unwrap().into_inner();
     let mut zip = ZipArchive::new(Cursor::new(&archive)).unwrap();
     let name = format!("items/{}.json", saved.item.key);
     let raw = entry(&mut zip, &name, MAX_COPY).unwrap();
-    let mut item: Value = serde_json::from_slice(&raw).unwrap();
+    let item: Value = serde_json::from_slice(&raw).unwrap();
     assert_eq!(item["data"]["csl"], json!({"title":"Shore","type":"book"}));
     assert_eq!(
         entry(&mut zip, &format!("notes/{}.md", note.key), MAX_COPY).unwrap(),
@@ -63,7 +72,7 @@ fn readable_copies_require_review_and_restore_never_installs_an_unverified_pdf()
     restored.restore(Cursor::new(&archive)).unwrap();
     assert!(restored.restore(Cursor::new(&archive)).is_err());
     drop(restored);
-    let mut restored = LocalLibrary::open_in(&folder).unwrap();
+    let restored = LocalLibrary::open_in(&folder).unwrap();
     assert_ne!(device(&restored), device(&local));
     assert_ne!(device(&restored), initial);
     let view = restored.engine().snapshot().unwrap();
@@ -74,24 +83,6 @@ fn readable_copies_require_review_and_restore_never_installs_an_unverified_pdf()
         .find(|o| matches!(o.object, LibraryObject::Attachment(_)))
         .unwrap();
     assert_eq!(restored.pdf(file.object.id()).unwrap(), pdf);
-    item["data"]["csl"]["title"] = json!("Harbour");
-    let review = restored
-        .preview_copy(&saved.item, &serde_json::to_vec(&item).unwrap())
-        .unwrap();
-    assert_ne!(review.changes().0, review.changes().1);
-    assert_eq!(restored.engine().snapshot().unwrap(), view);
-    restored.accept_copy(review).unwrap();
-    let stale = restored.preview_copy(&note, b"# East").unwrap();
-    let chosen = restored.preview_copy(&note, b"# South").unwrap();
-    restored.accept_copy(chosen).unwrap();
-    assert!(restored.accept_copy(stale).is_err());
-    local.replay(&restored.histories().unwrap()).unwrap();
-    let now = local.engine().snapshot().unwrap();
-    assert_eq!(
-        now.get(&saved.item).unwrap().object.as_record().unwrap().csl["title"],
-        "Harbour"
-    );
-    assert!(matches!(&now.get(&note).unwrap().object,LibraryObject::Note(n) if n.text=="# South"));
 }
 
 #[test]
@@ -115,6 +106,56 @@ fn manager_payload_and_private_claims_never_enter_history_or_plain_files() {
         zip.by_index(i).unwrap().read_to_string(&mut text).unwrap();
         assert!(!text.contains("PrivateTitle") && !text.contains("SecretKey") && !text.contains("invented.bib"));
     }
+}
+
+/// Restored on a new computer, and then the sources are connected again.
+#[test]
+fn a_restored_reference_from_a_source_waits_for_it_and_is_recognized() {
+    let home = TestHome::new().unwrap();
+    let mut local = LocalLibrary::open_in(&home.config_dir()).unwrap();
+    let [file, zotero] = ["papers.bib", "zotero.bib"].map(|name| {
+        let path = home.path().join(name);
+        std::fs::write(&path, "@book{tide,title={Tide}}\n@book{lamp,title={Lamp}}").unwrap();
+        let mut source = ibis_sources::load_file(&path).unwrap();
+        if name == "zotero.bib" {
+            source.kind = LibraryKind::Zotero;
+        }
+        source
+    });
+    let ids = |library: &mut LocalLibrary| {
+        [&file, &zotero].map(|source| {
+            let shown = library.connected(source).unwrap();
+            ["tide", "lamp"].map(|key| {
+                let id = shown.unique_key_owner(key).unwrap();
+                assert!(
+                    shown
+                        .get(id)
+                        .unwrap()
+                        .object
+                        .as_record()
+                        .unwrap()
+                        .csl
+                        .contains_key("title")
+                );
+                id.clone()
+            })
+        })
+    };
+    let before = ids(&mut local);
+    let river = local
+        .add(
+            serde_json::from_value(json!({"title":"River","type":"book"})).unwrap(),
+            Some("river"),
+            None,
+        )
+        .unwrap();
+    let archive = local.backup(Cursor::new(vec![])).unwrap();
+    let mut restored = LocalLibrary::open_in(&home.path().join("elsewhere")).unwrap();
+    restored.restore(archive).unwrap();
+    let shown = restored.engine().snapshot().unwrap();
+    assert_eq!(shown.objects().len(), 1);
+    assert!(shown.get(&river.item).is_some());
+    assert_eq!(ids(&mut restored), before);
 }
 
 #[test]

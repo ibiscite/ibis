@@ -1,4 +1,4 @@
-//! What a PDF says about itself (decision 0061): its Info dictionary, its XMP
+//! What a PDF says about itself: its Info dictionary, its XMP
 //! packet and the identifiers on its first pages, read in the extractor's child and
 //! checked here before anything uses them.
 //!
@@ -116,9 +116,11 @@ pub struct PdfDetails {
     /// names none. Unverified: it may be a cited work's, so it is never the
     /// file's DOI until a person confirms it.
     pub page_doi: Option<String>,
-    /// An arXiv identifier stated in the document metadata or uniquely marked
-    /// on its first pages.
+    /// The arXiv identifier the document metadata states.
     pub arxiv: Option<String>,
+    /// The only arXiv identifier marked on the first pages, when the metadata
+    /// states none. Unverified, like `page_doi`.
+    pub page_arxiv: Option<String>,
 }
 
 /// The child's answer once it is within every bound, reduced to what the
@@ -178,7 +180,8 @@ pub fn checked_details(said: Said) -> Result<PdfDetails, Refusal> {
         issued: first(|b| &b.date).as_deref().and_then(date),
         doi: named_doi(&said),
         page_doi: page_doi(&said),
-        arxiv: arxiv(&said),
+        arxiv: named_arxiv(&said),
+        page_arxiv: page_arxiv(&said),
     })
 }
 
@@ -343,16 +346,19 @@ fn identifier(value: &str) -> Option<String> {
     }
 }
 
-fn arxiv(said: &Said) -> Option<String> {
-    if let Some(id) = said
-        .xmp
+fn named_arxiv(said: &Said) -> Option<String> {
+    said.xmp
         .identifiers
         .iter()
         .chain(&said.info.identifiers)
         .filter_map(|value| parse_query(value))
         .find(|id| id.kind == "arxiv")
-    {
-        return Some(id.value);
+        .map(|id| id.value)
+}
+
+fn page_arxiv(said: &Said) -> Option<String> {
+    if named_arxiv(said).is_some() {
+        return None;
     }
     let mut ids = said.text.iter().flat_map(|page| arxiv_ids_in(page));
     let first = ids.next()?;

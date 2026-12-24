@@ -95,6 +95,62 @@ pub struct PreviewShortcut {
     pub label: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+#[schemars(rename = "PreviewWireAction")]
+pub enum PreviewAction {
+    RestoreLink,
+    LinkReference,
+    /// The selection's pages, or this page.
+    Cite,
+    /// From the page cited last through this one.
+    CiteThrough,
+    /// Goes on with the citation that waited for a linked reference.
+    Resume,
+    Copy,
+    CopyWithCitation,
+    Share,
+    Print,
+    ReadPage,
+    Highlight,
+    Passages,
+    ExportPassages,
+    Open,
+    Zotero,
+}
+
+impl PreviewAction {
+    /// Whether it ends in a citation, which needs a linked reference.
+    pub fn cites(self) -> bool {
+        matches!(self, Self::Cite | Self::CiteThrough | Self::CopyWithCitation)
+    }
+}
+
+/// One row of the Reader's command menu, in the order every system shows it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[schemars(rename = "PreviewWireCommand")]
+pub struct PreviewCommand {
+    pub action: PreviewAction,
+    pub title: String,
+    pub needs: PreviewCommandNeeds,
+    /// Only for a PDF that belongs to a reference.
+    pub cites: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+#[schemars(rename = "PreviewWireCommandNeeds")]
+pub enum PreviewCommandNeeds {
+    /// Always there.
+    Page,
+    /// Words or an area.
+    Selection,
+    /// Selected words.
+    Text,
+    /// A reference that came from Zotero.
+    Zotero,
+}
+
 #[derive(Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[schemars(rename = "PreviewWirePageReply")]
 pub struct PreviewPageReply {
@@ -103,6 +159,8 @@ pub struct PreviewPageReply {
     pub height: i32,
     pub rotation: u16,
     pub label: Option<String>,
+    /// From where the last citation began through this page.
+    pub through: Option<String>,
     pub indicator: String,
     pub description: String,
 }
@@ -144,12 +202,42 @@ pub struct PreviewDocument {
     pub authors: Option<String>,
     pub year: Option<String>,
     pub reference: Option<ItemRef>,
+    pub link_label: Option<String>,
+    pub cite_enabled: bool,
     pub pages: u32,
     pub first: Option<PreviewPageReply>,
-    pub requested_missing: Option<String>,
+    /// What to show when the requested printed page is not one page.
+    pub choose: Option<PreviewPageChoices>,
     pub anchor: PreviewAnchor,
     pub peek_open_label: Option<String>,
     pub zotero: bool,
+}
+
+/// Where the number printed on a page leads.
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+#[schemars(rename = "PreviewWireGoTo")]
+pub enum PreviewGoTo {
+    Page { page: u32 },
+    Choose { value: PreviewPageChoices },
+}
+
+/// No page or several pages have the number asked for. A window shows the
+/// message and one button for each choice, if there are any.
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWirePageChoices")]
+pub struct PreviewPageChoices {
+    pub message: String,
+    pub choices: Vec<PreviewPageChoice>,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWirePageChoice")]
+pub struct PreviewPageChoice {
+    pub page: u32,
+    pub label: String,
 }
 
 #[derive(Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
@@ -188,9 +276,8 @@ pub struct PreviewSelection {
     pub id: u64,
     pub text: String,
     pub rects_by_page: Vec<PreviewSelectionPage>,
-    pub from: Option<String>,
-    pub to: Option<String>,
-    pub unknown_page: Option<u32>,
+    /// The printed pages it is on. Empty when one has no number.
+    pub pages: String,
 }
 
 #[derive(Clone, Deserialize, Serialize, JsonSchema)]
@@ -223,10 +310,43 @@ pub enum PreviewEffect {
     Uri {
         uri: String,
     },
-    Ask {
-        page: u32,
+    /// The page field needs another value before this can be cited.
+    Page {
+        problem: String,
     },
     None {},
+}
+
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireLinkRow")]
+pub struct PreviewLinkRow {
+    pub title: String,
+    pub byline: String,
+    pub source: String,
+    pub reason: Option<String>,
+}
+
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireLinkDialog")]
+pub struct PreviewLinkDialog {
+    pub doc: u64,
+    pub turn: u64,
+    pub title: String,
+    pub search_label: String,
+    pub query: String,
+    pub count_label: String,
+    pub rows: Vec<PreviewLinkRow>,
+    pub chosen: Option<u32>,
+    pub empty: Option<String>,
+    pub notice: Option<String>,
+    pub create_label: String,
+    pub create_enabled: bool,
+    pub create_selected: bool,
+    pub confirm_label: String,
+    pub confirm_enabled: bool,
+    pub cancel_label: String,
 }
 
 #[derive(Clone, Deserialize, Serialize, JsonSchema)]
@@ -244,6 +364,19 @@ pub enum PreviewReply {
         recovery_uri: Option<String>,
         retry: bool,
     },
+    Link {
+        value: Box<PreviewLinkDialog>,
+    },
+    Linked {
+        doc: u64,
+        reference: ItemRef,
+        title: String,
+        authors: Option<String>,
+        year: Option<String>,
+        zotero: bool,
+        /// A citation waited for this link. `resume` goes on with it.
+        resume: bool,
+    },
     Open {
         value: Box<PreviewDocument>,
     },
@@ -259,6 +392,9 @@ pub enum PreviewReply {
     Hits {
         value: PreviewHits,
     },
+    GoTo {
+        value: PreviewGoTo,
+    },
     Text {
         value: PageText,
     },
@@ -267,9 +403,14 @@ pub enum PreviewReply {
     },
     Effect {
         value: PreviewEffect,
+        /// Every page already sent whose printed number an answer changed.
+        relabeled: Vec<PreviewPageReply>,
+        /// The printed pages of the selection, when they changed.
+        selected: Option<String>,
     },
     Keys {
         shortcuts: Vec<PreviewShortcut>,
+        commands: Vec<PreviewCommand>,
     },
     Words {
         words: Vec<PreviewCatalogueWord>,

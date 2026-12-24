@@ -1,18 +1,19 @@
-//! What a PDF says about itself, for `ibis __extract-pdf --details`
-//! (decision 0061): the Info dictionary, the XMP packet and the text of the
-//! first pages, reported as the file states them. The parent bounds, checks
-//! and chooses (`super::checked_details`); this side only reads.
+//! What a PDF says about itself, for `ibis __extract-pdf --details`:
+//! the Info dictionary and the XMP packet, reported as the file states them.
+//! PDFium gives the pages' text but has no way to the XMP packet, so `lopdf`
+//! reads these two. The parent bounds, checks and chooses
+//! (`super::checked_details`); this side only reads.
 //!
 //! XMP is XML: a document type, an entity or anything past the size, depth and
-//! work bounds ends the XMP read, and the Info dictionary and page text are
-//! still answered.
+//! work bounds ends the XMP read, and the Info dictionary is still answered.
 
-use super::read::{load, page_text};
-use super::{DETAIL_PAGES, MAX_LIST, MAX_PAGE_TEXT_BYTES, MAX_VALUE_CHARS, Refusal, Said, Stated};
-use lopdf::{Document, Object};
+use super::{MAX_FILE_BYTES, MAX_LIST, MAX_VALUE_CHARS, Stated};
+use lopdf::{Document, LoadOptions, Object};
 use quick_xml::{Reader, events::Event};
 use std::collections::BTreeMap;
 
+/// The most one stream may inflate to.
+const MAX_STREAM_BYTES: usize = 64 * 1024 * 1024;
 /// The largest XMP packet read, once inflated.
 const MAX_XMP_BYTES: usize = 1024 * 1024;
 const MAX_DEPTH: usize = 64;
@@ -21,27 +22,27 @@ const MAX_ATTRIBUTES: usize = 128;
 /// Bytes of one value kept here; the parent keeps far fewer characters.
 const MAX_VALUE_BYTES: usize = 4 * MAX_VALUE_CHARS;
 
-/// What the PDF in `bytes` says about itself.
-pub fn details(bytes: &[u8]) -> Result<Said, Refusal> {
-    let (document, pages) = load(bytes)?;
-    let count = u32::try_from(pages.len()).map_err(|_| Refusal::TooLarge)?;
-    let text = pages
-        .iter()
-        .take(DETAIL_PAGES)
-        .map(|page| truncated(page_text(&document, *page), MAX_PAGE_TEXT_BYTES))
-        .collect();
-    Ok(Said {
-        pages: count,
-        info: info(&document),
-        xmp: metadata_stream(&document)
-            .map(|packet| xmp(&packet))
-            .unwrap_or_default(),
-        text,
-    })
+/// What the PDF in `bytes` says in its Info dictionary and in its XMP packet.
+/// A file `lopdf` cannot follow says nothing here.
+pub fn stated(bytes: &[u8]) -> (Stated, Stated) {
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Default::default();
+    }
+    let options = LoadOptions {
+        max_decompressed_size: Some(MAX_STREAM_BYTES),
+        ..LoadOptions::default()
+    };
+    let Ok(document) = Document::load_mem_with_options(bytes, options) else {
+        return Default::default();
+    };
+    let xmp = metadata_stream(&document)
+        .map(|packet| xmp(&packet))
+        .unwrap_or_default();
+    (info(&document), xmp)
 }
 
 /// `text` cut to at most `limit` bytes, on a character boundary.
-fn truncated(mut text: String, limit: usize) -> String {
+pub fn truncated(mut text: String, limit: usize) -> String {
     if text.len() > limit {
         let mut end = limit;
         while !text.is_char_boundary(end) {
@@ -325,39 +326,6 @@ fn keep(found: &mut BTreeMap<&'static str, Vec<String>>, property: &'static str,
     if !value.is_empty() && values.len() < MAX_LIST {
         values.push(truncated(value.to_owned(), MAX_VALUE_BYTES));
     }
-}
-
-/// An invented PDF for tests and fuzz seeds: [`invented_pdf`]'s pages with an
-/// Info dictionary of `info` text strings and, when given, `xmp` as its
-/// metadata stream. Never a real document.
-///
-/// [`invented_pdf`]: super::read::invented_pdf
-#[doc(hidden)]
-pub fn invented_pdf_with_details(pages: &[&str], info: &[(&str, &str)], xmp: Option<&str>) -> Vec<u8> {
-    let bytes = super::read::invented_pdf(pages, None);
-    let Ok(mut document) = Document::load_mem(&bytes) else {
-        return bytes;
-    };
-    if !info.is_empty() {
-        let mut dictionary = lopdf::Dictionary::new();
-        for (key, value) in info {
-            dictionary.set(key.as_bytes().to_vec(), lopdf::text_string(value));
-        }
-        let id = document.add_object(dictionary);
-        document.trailer.set("Info", id);
-    }
-    if let Some(xmp) = xmp {
-        let mut dictionary = lopdf::Dictionary::new();
-        dictionary.set("Type", Object::Name(b"Metadata".to_vec()));
-        dictionary.set("Subtype", Object::Name(b"XML".to_vec()));
-        let id = document.add_object(lopdf::Stream::new(dictionary, xmp.as_bytes().to_vec()));
-        if let Ok(catalog) = document.catalog_mut() {
-            catalog.set("Metadata", id);
-        }
-    }
-    let mut bytes = Vec::new();
-    let _ = document.save_to(&mut bytes);
-    bytes
 }
 
 #[cfg(test)]

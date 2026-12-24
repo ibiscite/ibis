@@ -34,13 +34,18 @@ const LANGUAGES = {
 // Each language's words, every one in English where a translation lacks it.
 const WORDS = {
   "ar": {
+    "addAnother": "أضف آخر",
     "addTo": "أضف إلى \u2068{library}\u2069",
     "addUndone": "أُزيل \u2068{key}\u2069 مجددًا.",
     "addWhere": "\u200fIbis: لإضافة مرجع، سمِّ ملف \u200e.bib تحت «ملفات المكتبة»، أو فعّل Zotero، في إعدادات هذا المكوّن الإضافي.",
     "added": "أُضيف \u2068{key}\u2069 إلى \u2068{library}\u2069.",
     "after": "بعده",
     "afterExample": "التشديد مضاف",
+    "author": "المؤلف",
+    "authorBrackets": "بين قوسين",
     "authorLeftOut": "المؤلف محذوف",
+    "authorNone": "محذوف",
+    "authorSentence": "في الجملة",
     "baseAll": "كل المراجع",
     "baseByType": "حسب النوع",
     "baseKey": "المفتاح",
@@ -96,24 +101,27 @@ const WORDS = {
     "folderNotNote": "\u200fIbis: \u2068{path}\u2069 مجلد، وليس ملاحظة.",
     "inThisNote": "في هذه الملاحظة",
     "inUse": "قيد الاستخدام",
+    "insert": "أدرج",
     "insertCitation": "أدرج استشهادًا",
     "insertList": "أدرج قائمة المراجع",
     "insertListText": "أدرج قائمة المراجع كنص",
     "insertLiveList": "أدرج قائمة مراجع حية",
     "insertRow": "أدرج \u2068{citation}\u2069",
-    "inserts": "يُدرج \u2068{citation}\u2069",
     "keyAdd": "أضف آخر",
+    "keyBack": "العودة إلى البحث",
     "keyCancel": "إلغاء",
     "keyChanged": "استُبدل \u2068{old}\u2069 بـ \u2068{new}\u2069 في هذه الملاحظة.",
+    "keyDifferently": "استشهد بطريقة مختلفة",
     "keyInsert": "أدرج",
-    "keyLink": "اربط ملاحظته",
-    "keyNarrative": "المؤلف في الجملة",
+    "keyKeep": "احتفظ وواصل البحث",
+    "keyOpen": "افتح الورقة",
     "keyUpdate": "حدّث",
     "languagePreview": "نسخة تجريبية مترجمة آليًا.",
     "libraryFiles": "ملفات المكتبة",
     "libraryFilesAbout": "ملف \u200e.bib أو CSL-JSON أو RIS للبحث فيه، مسار واحد في كل سطر: مسار كامل، أو مسار يبدأ بـ ~/، أو ملف في هذا المخزن مثل References/library.bib. اتركه فارغًا لاستخدام المكتبات المختارة في تطبيق Ibis.",
     "libraryGone": "\u200fIbis: لم يُعثر على أحد ملفات المكتبة. راجع «ملفات المكتبة» في إعدادات هذه الإضافة.",
     "libraryNotFound": "\u200fIbis: لم يُعثر على \u2068{path}\u2069، لذا استُبعد. راجع «ملفات المكتبة» في إعدادات هذه الإضافة.",
+    "linkNote": "اربط بملاحظته",
     "listCopied": "\u200fIbis: نُسخت قائمة المراجع.",
     "locatorTerms": [
       [
@@ -251,7 +259,6 @@ const WORDS = {
     "missingKeys": "ليس في مكتباتك: \u2068{keys}\u2069.",
     "moveEarlier": "انقل إلى الأمام",
     "moveLater": "انقل إلى الخلف",
-    "narrative": "المؤلف في الجملة",
     "noCitation": "\u200fIbis: لا استشهاد لهذا المرجع",
     "noKey": "لا مفتاح استشهاد",
     "noKeyToCite": "\u200fIbis: لا مفتاح استشهاد لهذا المرجع للاستشهاد به.",
@@ -293,6 +300,7 @@ const WORDS = {
       },
       "rules": "ar"
     },
+    "placeKind": "نوع الموضع",
     "putCursor": "\u200fIbis: ضع المؤشر داخل استشهاد مثل [@key, p. 4] لتعديله.",
     "quoteFromPdf": "اقتبس من ملف PDF لمرجع",
     "quoteNoPdf": "\u200fIbis: لا يوجد لـ \u2068{key}\u2069 ملف PDF يستطيع Ibis قراءة نصه.",
@@ -326,7 +334,6 @@ const WORDS = {
     "styleSet": "\u200fIbis: تستخدم هذه الملاحظة الآن نمط \u2068{style}\u2069 للاستشهاد.",
     "suggest": "اقترح المراجع أثناء الكتابة",
     "suggestAbout": "كتابة المحفّز في ملاحظة تسرد المراجع المطابقة، الأكثر استشهادًا مؤخرًا أولًا؛ يكتب Enter الرمز @ ومفتاح الاستشهاد. اختر [@ أو @@ إن كان مكوّن إضافي آخر يستجيب أيضًا لـ @.",
-    "suppress": "احذف المؤلف",
     "template": "القالب",
     "templateAbout": "ملاحظة في هذه الخزنة تبدأ منها كل ملاحظة مرجع، باستخدام أيٍّ من \u2068{fields}\u2069. اتركه فارغًا لقالب Ibis نفسه.",
     "templateNotFound": "\u200fIbis: لم يُعثر على القالب \u2068{path}\u2069.",
@@ -336,9 +343,9 @@ const WORDS = {
     "undo": "تراجع",
     "untitled": "بلا عنوان",
     "unwritten": "لا يستطيع Ibis كتابة هذا المرجع بهذا النمط. قد يكون سجله ناقصًا، كقائمة مؤلفين تنتهي بـ «وآخرون».",
+    "update": "حدّث",
     "updateIbis": "\u200fIbis: يحتاج هذا إلى أمر ibis أحدث. حدّث Ibis، ثم حاول مجددًا.",
     "updateRow": "حدّث إلى \u2068{citation}\u2069",
-    "updates": "يحدّث إلى \u2068{citation}\u2069",
     "useKey": "استخدم \u2068{key}\u2069",
     "view": "المراجع",
     "writtenInFull": "مكتوب كاملًا.",
@@ -346,13 +353,18 @@ const WORDS = {
     "zoteroFailed": "\u200fIbis: تعذّر على Zotero فتح \u2068{key}\u2069."
   },
   "en-US": {
+    "addAnother": "Add Another",
     "addTo": "Add to \u2068{library}\u2069",
     "addUndone": "Removed \u2068{key}\u2069 again.",
     "addWhere": "Ibis: to add a reference, name a .bib file under Library files, or turn on Zotero, in this plugin’s settings.",
     "added": "Added \u2068{key}\u2069 to \u2068{library}\u2069.",
     "after": "After",
     "afterExample": "emphasis added",
+    "author": "Author",
+    "authorBrackets": "In brackets",
     "authorLeftOut": "author left out",
+    "authorNone": "Left out",
+    "authorSentence": "In the sentence",
     "baseAll": "All references",
     "baseByType": "By type",
     "baseKey": "Key",
@@ -400,24 +412,27 @@ const WORDS = {
     "folderNotNote": "Ibis: \u2068{path}\u2069 is a folder, not a note.",
     "inThisNote": "in this note",
     "inUse": "in use",
+    "insert": "Insert",
     "insertCitation": "Insert citation",
     "insertList": "Insert reference list",
     "insertListText": "Insert reference list as text",
     "insertLiveList": "Insert live reference list",
     "insertRow": "Insert \u2068{citation}\u2069",
-    "inserts": "Inserts \u2068{citation}\u2069",
     "keyAdd": "add another",
+    "keyBack": "back to search",
     "keyCancel": "cancel",
     "keyChanged": "Changed \u2068{old}\u2069 to \u2068{new}\u2069 in this note.",
+    "keyDifferently": "cite differently",
     "keyInsert": "insert",
-    "keyLink": "link its note",
-    "keyNarrative": "author in the sentence",
+    "keyKeep": "keep and search",
+    "keyOpen": "open the paper",
     "keyUpdate": "update",
     "languagePreview": "",
     "libraryFiles": "Library files",
     "libraryFilesAbout": "A .bib, CSL-JSON or RIS file to search, one path per line: a full path, one starting with ~/, or one in this vault, such as References/library.bib. Leave empty to use the libraries chosen in the Ibis app.",
     "libraryGone": "Ibis: a library file wasn’t found. Check Library files in this plugin’s settings.",
     "libraryNotFound": "Ibis: \u2068{path}\u2069 wasn’t found, so it is left out. Check Library files in this plugin’s settings.",
+    "linkNote": "Link to Its Note",
     "listCopied": "Ibis: reference list copied.",
     "locatorTerms": [
       [
@@ -551,7 +566,6 @@ const WORDS = {
     "missingKeys": "Not in your libraries: \u2068{keys}\u2069.",
     "moveEarlier": "Move Earlier",
     "moveLater": "Move Later",
-    "narrative": "Author in the sentence",
     "noCitation": "Ibis: no citation for this reference",
     "noKey": "no citation key",
     "noKeyToCite": "Ibis: this reference has no citation key to cite with.",
@@ -589,6 +603,7 @@ const WORDS = {
       },
       "rules": "en-US"
     },
+    "placeKind": "Kind of place",
     "putCursor": "Ibis: put the cursor in a citation such as [@key, p. 4] to edit it.",
     "quoteFromPdf": "Quote from a reference’s PDF",
     "quoteNoPdf": "Ibis: \u2068{key}\u2069 has no PDF whose text Ibis can read.",
@@ -622,7 +637,6 @@ const WORDS = {
     "styleSet": "Ibis: this note now cites in \u2068{style}\u2069.",
     "suggest": "Suggest references as you type",
     "suggestAbout": "Typing the trigger in a note lists matching references, most cited lately first; Enter writes @ and the citation key. Choose [@ or @@ if another plugin also answers @.",
-    "suppress": "Leave out the author",
     "template": "Template",
     "templateAbout": "A note in this vault to start each reference note from, using any of \u2068{fields}\u2069. Leave empty for Ibis’s own.",
     "templateNotFound": "Ibis: the template \u2068{path}\u2069 wasn’t found.",
@@ -632,9 +646,9 @@ const WORDS = {
     "undo": "Undo",
     "untitled": "Untitled",
     "unwritten": "Ibis can’t write this reference in the style. Its record may be incomplete, such as an author list that ends in “and others”.",
+    "update": "Update",
     "updateIbis": "Ibis: this needs a newer ibis command. Update Ibis, then try again.",
     "updateRow": "Update to \u2068{citation}\u2069",
-    "updates": "Updates to \u2068{citation}\u2069",
     "useKey": "Use \u2068{key}\u2069",
     "view": "References",
     "writtenInFull": "Written out in full.",
@@ -642,13 +656,18 @@ const WORDS = {
     "zoteroFailed": "Ibis: Zotero couldn’t open \u2068{key}\u2069."
   },
   "es": {
+    "addAnother": "Añadir otra",
     "addTo": "Añadir a \u2068{library}\u2069",
     "addUndone": "Se quitó \u2068{key}\u2069 de nuevo.",
     "addWhere": "Ibis: para añadir una referencia, indica un archivo .bib en «Archivos de biblioteca» o activa Zotero en los ajustes del complemento.",
     "added": "Se añadió \u2068{key}\u2069 a \u2068{library}\u2069.",
     "after": "Después",
     "afterExample": "énfasis añadido",
+    "author": "Autor",
+    "authorBrackets": "Entre paréntesis",
     "authorLeftOut": "autor omitido",
+    "authorNone": "Omitido",
+    "authorSentence": "En la frase",
     "baseAll": "Todas las referencias",
     "baseByType": "Por tipo",
     "baseKey": "Clave",
@@ -696,24 +715,27 @@ const WORDS = {
     "folderNotNote": "Ibis: \u2068{path}\u2069 es una carpeta, no una nota.",
     "inThisNote": "en esta nota",
     "inUse": "en uso",
+    "insert": "Insertar",
     "insertCitation": "Insertar cita",
     "insertList": "Insertar lista de referencias",
     "insertListText": "Insertar lista de referencias como texto",
     "insertLiveList": "Insertar lista de referencias que se actualiza automáticamente",
     "insertRow": "Insertar \u2068{citation}\u2069",
-    "inserts": "Inserta \u2068{citation}\u2069",
     "keyAdd": "añadir otra referencia",
+    "keyBack": "volver a la búsqueda",
     "keyCancel": "cancelar",
     "keyChanged": "Se cambió \u2068{old}\u2069 por \u2068{new}\u2069 en esta nota.",
+    "keyDifferently": "citar de otra forma",
     "keyInsert": "insertar",
-    "keyLink": "enlazar su nota",
-    "keyNarrative": "nombre en la frase",
+    "keyKeep": "conservar y seguir buscando",
+    "keyOpen": "abrir el artículo",
     "keyUpdate": "actualizar",
     "languagePreview": "Versión preliminar con traducción automática.",
     "libraryFiles": "Archivos de biblioteca",
     "libraryFilesAbout": "Indica una ruta por línea para cada archivo .bib, CSL-JSON o RIS en el que quieras buscar. Usa una ruta absoluta, una que empiece por ~/ o una relativa a esta bóveda, como References/library.bib. Deja el campo vacío para usar las bibliotecas elegidas en Ibis.",
     "libraryGone": "Ibis: no se ha encontrado un archivo de biblioteca. Revisa «Archivos de biblioteca» en los ajustes del complemento.",
     "libraryNotFound": "Ibis: se ha omitido \u2068{path}\u2069 porque no se ha encontrado. Revisa «Archivos de biblioteca» en los ajustes del complemento.",
+    "linkNote": "Enlazar su nota",
     "listCopied": "Ibis: lista de referencias copiada.",
     "locatorTerms": [
       [
@@ -847,7 +869,6 @@ const WORDS = {
     "missingKeys": "Faltan en tus bibliotecas: \u2068{keys}\u2069.",
     "moveEarlier": "Mover a una posición anterior",
     "moveLater": "Mover a una posición posterior",
-    "narrative": "Nombre en la frase",
     "noCitation": "Ibis: no hay cita para esta referencia",
     "noKey": "sin clave de cita",
     "noKeyToCite": "Ibis: esta referencia no tiene clave de cita y no se puede citar por clave.",
@@ -885,6 +906,7 @@ const WORDS = {
       },
       "rules": "es"
     },
+    "placeKind": "Tipo de localizador",
     "putCursor": "Ibis: coloca el cursor dentro de una cita como [@key, p. 4] para editarla.",
     "quoteFromPdf": "Citar un fragmento del PDF de una referencia",
     "quoteNoPdf": "Ibis: \u2068{key}\u2069 no tiene ningún PDF cuyo texto Ibis pueda leer.",
@@ -918,7 +940,6 @@ const WORDS = {
     "styleSet": "Ibis: esta nota ahora usa el estilo \u2068{style}\u2069.",
     "suggest": "Sugerir referencias mientras escribes",
     "suggestAbout": "Al escribir la secuencia de activación en una nota, se muestran las referencias que coinciden, empezando por las más citadas últimamente. Pulsa Intro para insertar @ y la clave de cita. Elige [@ o @@ si otro complemento también usa @.",
-    "suppress": "Omitir autor",
     "template": "Plantilla",
     "templateAbout": "Elige una nota de esta bóveda como plantilla para las notas de referencia. Puedes usar cualquiera de estos campos: \u2068{fields}\u2069. Deja el campo vacío para usar la plantilla de Ibis.",
     "templateNotFound": "Ibis: no se encontró la plantilla \u2068{path}\u2069.",
@@ -928,9 +949,9 @@ const WORDS = {
     "undo": "Deshacer",
     "untitled": "Sin título",
     "unwritten": "Ibis no puede dar formato a esta referencia con el estilo elegido. Puede que falten datos, por ejemplo, si la lista de autores termina con «y otros».",
+    "update": "Actualizar",
     "updateIbis": "Ibis: esta función necesita una versión más reciente del comando ibis. Actualiza Ibis y vuelve a intentarlo.",
     "updateRow": "Actualizar a \u2068{citation}\u2069",
-    "updates": "Cambia la cita a \u2068{citation}\u2069",
     "useKey": "Usar \u2068{key}\u2069",
     "view": "Referencias",
     "writtenInFull": "Se ha generado la lista completa.",
@@ -938,13 +959,18 @@ const WORDS = {
     "zoteroFailed": "Ibis: Zotero no pudo abrir \u2068{key}\u2069."
   },
   "ja": {
+    "addAnother": "もう1件追加",
     "addTo": "\u2068{library}\u2069 に追加",
     "addUndone": "追加した \u2068{key}\u2069 を削除しました。",
     "addWhere": "Ibis：参考文献を追加するには、このプラグインの設定で「ライブラリファイル」に .bibファイルを指定するか、Zoteroをオンにしてください。",
     "added": "\u2068{key}\u2069 を \u2068{library}\u2069 に追加しました。",
     "after": "後ろに付けるテキスト",
     "afterExample": "強調は引用者",
+    "author": "著者",
+    "authorBrackets": "括弧内",
     "authorLeftOut": "著者名を省略",
+    "authorNone": "省略",
+    "authorSentence": "文中",
     "baseAll": "すべての参考文献",
     "baseByType": "種類別",
     "baseKey": "キー",
@@ -990,24 +1016,27 @@ const WORDS = {
     "folderNotNote": "Ibis：\u2068{path}\u2069 はフォルダです。ノートを指定してください。",
     "inThisNote": "このノート内",
     "inUse": "使用中",
+    "insert": "挿入",
     "insertCitation": "引用を挿入",
     "insertList": "文献リストを挿入",
     "insertListText": "文献リストをテキストとして挿入",
     "insertLiveList": "自動更新する文献リストを挿入",
     "insertRow": "\u2068{citation}\u2069 を挿入",
-    "inserts": "\u2068{citation}\u2069を挿入します。",
     "keyAdd": "もう1件追加",
+    "keyBack": "検索に戻る",
     "keyCancel": "キャンセル",
     "keyChanged": "このノートの \u2068{old}\u2069 を \u2068{new}\u2069 に変更しました。",
+    "keyDifferently": "別の形で引用",
     "keyInsert": "挿入",
-    "keyLink": "ノートにリンク",
-    "keyNarrative": "著者名を文中に表示",
+    "keyKeep": "保持して検索を続ける",
+    "keyOpen": "論文を開く",
     "keyUpdate": "更新",
     "languagePreview": "機械翻訳によるプレビュー版です。",
     "libraryFiles": "ライブラリファイル",
     "libraryFilesAbout": "検索する .bib、CSL-JSON、RISファイルを1行に1パスずつ指定します。絶対パス、~/ から始まるパス、この保管庫内のパス（例：References/library.bib）が使えます。空欄の場合は、Ibisアプリで選んだライブラリを使います。",
     "libraryGone": "Ibis：ライブラリファイルが見つかりませんでした。このプラグインの設定で「ライブラリファイル」を確認してください。",
     "libraryNotFound": "Ibis：\u2068{path}\u2069 が見つからなかったため、読み込みをスキップしました。このプラグインの設定で「ライブラリファイル」を確認してください。",
+    "linkNote": "ノートにリンク",
     "listCopied": "Ibis：文献リストをコピーしました。",
     "locatorTerms": [
       [
@@ -1140,7 +1169,6 @@ const WORDS = {
     "missingKeys": "ライブラリにありません：\u2068{keys}\u2069。",
     "moveEarlier": "前に移動",
     "moveLater": "後ろに移動",
-    "narrative": "著者名を文中に表示",
     "noCitation": "Ibis：この参考文献の引用を作成できませんでした。",
     "noKey": "引用キーなし",
     "noKeyToCite": "Ibis：この参考文献に引用キーがありません。",
@@ -1177,6 +1205,7 @@ const WORDS = {
       },
       "rules": "ja"
     },
+    "placeKind": "場所の種類",
     "putCursor": "Ibis：編集するには、[@key, p. 4] のような引用にカーソルを置いてください。",
     "quoteFromPdf": "参考文献のPDFから引用",
     "quoteNoPdf": "Ibis：\u2068{key}\u2069 に、Ibisがテキストを読み込めるPDFがありません。",
@@ -1210,7 +1239,6 @@ const WORDS = {
     "styleSet": "Ibis：このノートの引用スタイルを \u2068{style}\u2069 に変更しました。",
     "suggest": "入力中に参考文献を表示",
     "suggestAbout": "ノートに起動文字を入力すると、一致する参考文献が最近よく引用された順に表示されます。Enterキーを押すと、@ と引用キーが挿入されます。別のプラグインも @ に反応する場合は、[@ または @@ を選んでください。",
-    "suppress": "著者名を省略",
     "template": "テンプレート",
     "templateAbout": "各参考文献ノートのひな型にする、この保管庫内のノートです。\u2068{fields}\u2069 を使用できます。空欄の場合はIbisのひな型を使用します。",
     "templateNotFound": "Ibis：テンプレート \u2068{path}\u2069 が見つかりませんでした。",
@@ -1220,9 +1248,9 @@ const WORDS = {
     "undo": "取り消す",
     "untitled": "名称未設定",
     "unwritten": "Ibisはこの参考文献に指定のスタイルを適用できません。著者名が「ほか」で終わるなど、文献情報が不足している可能性があります。",
+    "update": "更新",
     "updateIbis": "Ibis：新しいバージョンの ibisコマンドが必要です。Ibisをアップデートしてから、もう一度お試しください。",
     "updateRow": "\u2068{citation}\u2069 に更新",
-    "updates": "\u2068{citation}\u2069に更新します。",
     "useKey": "\u2068{key}\u2069 を使う",
     "view": "参考文献",
     "writtenInFull": "省略せずに記載しています。",
@@ -1230,13 +1258,18 @@ const WORDS = {
     "zoteroFailed": "Ibis：Zoteroで \u2068{key}\u2069 を開けませんでした。"
   },
   "zh-Hans": {
+    "addAnother": "再添加一条",
     "addTo": "添加到 \u2068{library}\u2069",
     "addUndone": "已移除刚添加的 \u2068{key}\u2069。",
     "addWhere": "Ibis：若要添加参考文献，请在此插件的设置中，在“文献库文件”下指定一个 .bib 文件，或打开 Zotero。",
     "added": "已将 \u2068{key}\u2069 添加到 \u2068{library}\u2069。",
     "after": "后置",
     "afterExample": "着重号为引者所加",
+    "author": "作者",
+    "authorBrackets": "括号内",
     "authorLeftOut": "已省略作者",
+    "authorNone": "省略",
+    "authorSentence": "句中",
     "baseAll": "所有参考文献",
     "baseByType": "按类型",
     "baseKey": "键",
@@ -1282,24 +1315,27 @@ const WORDS = {
     "folderNotNote": "Ibis：\u2068{path}\u2069 是文件夹，不是笔记。",
     "inThisNote": "在此笔记中",
     "inUse": "正在使用",
+    "insert": "插入",
     "insertCitation": "插入引用",
     "insertList": "插入参考文献列表",
     "insertListText": "以文本形式插入参考文献列表",
     "insertLiveList": "插入实时参考文献列表",
     "insertRow": "插入 \u2068{citation}\u2069",
-    "inserts": "将插入 \u2068{citation}\u2069",
     "keyAdd": "再添加一条",
+    "keyBack": "返回搜索",
     "keyCancel": "取消",
     "keyChanged": "已将此笔记中的 \u2068{old}\u2069 改为 \u2068{new}\u2069。",
+    "keyDifferently": "换种方式引用",
     "keyInsert": "插入",
-    "keyLink": "链接其笔记",
-    "keyNarrative": "作者在句中",
+    "keyKeep": "保留并继续搜索",
+    "keyOpen": "打开论文",
     "keyUpdate": "更新",
     "languagePreview": "此预览版采用机器翻译。",
     "libraryFiles": "文献库文件",
     "libraryFilesAbout": "要搜索的 .bib、CSL-JSON 或 RIS 文件，每行一个路径：完整路径、以 ~/ 开头的路径，或此仓库中的文件，例如 References/library.bib。留空则使用 Ibis 应用中选择的文献库。",
     "libraryGone": "Ibis：有一个文献库文件未找到。请检查此插件设置中的“文献库文件”。",
     "libraryNotFound": "Ibis：未找到 \u2068{path}\u2069，已将其略过。请检查此插件设置中的“文献库文件”。",
+    "linkNote": "链接其笔记",
     "listCopied": "Ibis：已拷贝参考文献列表。",
     "locatorTerms": [
       [
@@ -1432,7 +1468,6 @@ const WORDS = {
     "missingKeys": "不在你的文献库中：\u2068{keys}\u2069。",
     "moveEarlier": "前移",
     "moveLater": "后移",
-    "narrative": "作者在句中",
     "noCitation": "Ibis：此参考文献没有引用",
     "noKey": "无引用键",
     "noKeyToCite": "Ibis：此参考文献没有可用于引用的引用键。",
@@ -1469,6 +1504,7 @@ const WORDS = {
       },
       "rules": "zh-Hans"
     },
+    "placeKind": "位置类型",
     "putCursor": "Ibis：请将光标放在 [@key, p. 4] 这样的引用中以进行编辑。",
     "quoteFromPdf": "从参考文献的 PDF 中引用",
     "quoteNoPdf": "Ibis：\u2068{key}\u2069 没有 Ibis 能读取文本的 PDF。",
@@ -1502,7 +1538,6 @@ const WORDS = {
     "styleSet": "Ibis：此笔记现在使用 \u2068{style}\u2069 样式引用。",
     "suggest": "输入时建议参考文献",
     "suggestAbout": "在笔记中输入触发符会列出匹配的参考文献，最近引用最多的排在前面；按 Enter 会写入 @ 和引用键。如果其他插件也响应 @，请选择 [@ 或 @@。",
-    "suppress": "省略作者",
     "template": "模板",
     "templateAbout": "此仓库中用作每条参考文献笔记起点的笔记，可使用 \u2068{fields}\u2069 中的任意字段。留空则使用 Ibis 自带的模板。",
     "templateNotFound": "Ibis：找不到模板 \u2068{path}\u2069。",
@@ -1512,9 +1547,9 @@ const WORDS = {
     "undo": "撤销",
     "untitled": "无标题",
     "unwritten": "Ibis 无法用此样式写出这条参考文献。其记录可能不完整，例如作者列表以“等”结尾。",
+    "update": "更新",
     "updateIbis": "Ibis：这需要更新版本的 ibis 命令。请更新 Ibis 后重试。",
     "updateRow": "更新为 \u2068{citation}\u2069",
-    "updates": "将更新为 \u2068{citation}\u2069",
     "useKey": "使用 \u2068{key}\u2069",
     "view": "参考文献",
     "writtenInFull": "已完整写出。",
@@ -1539,7 +1574,7 @@ function word(name, values = {}) {
   return text.replace(/\{(\w+)\}/g, (whole, key) => (key in values ? String(values[key]) : whole));
 }
 
-/** A word written into a note, without the marks that isolate its values on screen (decision 0080). */
+/** A word written into a note, without the marks that isolate its values on screen. */
 function noteWord(name, values = {}) {
   return word(name, values).replace(/[\u2068\u2069]/g, "");
 }
@@ -1617,6 +1652,7 @@ function host(command, args) {
   return FLATPAK ? ["flatpak-spawn", ["--host", command, ...args]] : [command, args];
 }
 const MOD = PLATFORM === "darwin" ? "⌘" : "ctrl";
+const ALT = PLATFORM === "darwin" ? "⌥" : "alt";
 const UPDATE_IBIS = word("updateIbis");
 // In the sandbox, the likelier cause is that Obsidian may not reach the computer.
 const NOT_INSTALLED = word(FLATPAK ? "flatpakNoHost" : "notInstalled");
@@ -1699,9 +1735,14 @@ async function openFiles(plugin, ask) {
   const files = libraryFiles(plugin);
   const found = [];
   const gone = [];
+  // Which file each library came from, to open its papers in Ibis.
+  const fileOf = {};
+  let before = [];
   for (const path of files) {
     try {
-      await ask("libraries", { action: "open-file", path });
+      const { libraries: opened } = await ask("libraries", { action: "open-file", path });
+      for (const { id, kind } of opened) if (kind === "file" && !before.includes(id)) fileOf[id] = path;
+      before = opened.map(({ id }) => id);
       found.push(path);
     } catch (error) {
       if (error.data?.reason !== "missing-file") throw error;
@@ -1713,6 +1754,7 @@ async function openFiles(plugin, ask) {
   if (missing && plugin.missingFiles !== missing) new Notice(word(none ? "noLibrary" : "libraryNotFound", { path: missing }));
   plugin.missingFiles = missing;
   plugin.opened = found;
+  plugin.fileOf = fileOf;
   if (none) throw new Error(word("noLibrary", { path: missing }));
 }
 
@@ -1860,9 +1902,19 @@ function byline(csl, translate = word) {
   return [authors, year].filter(Boolean).join(", ");
 }
 
+/**
+ * A record as Ibis answers it, with its title as Ibis shows it: a title can
+ * hold formatting marks (`<i>`, a protected capital), and the plugin shows text.
+ */
+function plain(item, title) {
+  const data = item.object.data;
+  if (title) data.csl = { ...data.csl, title };
+  return data;
+}
+
 /** One search hit as the modal shows it, with what Ibis read off the query's ends. */
 function reference(hit, shorthand) {
-  const data = hit.item.object.data;
+  const data = plain(hit.item, hit.title);
   const csl = data.csl || {};
   return {
     id: data.id,
@@ -2005,8 +2057,11 @@ function noteTarget(plugin, editor, view) {
   return { from, to, text, check };
 }
 
-/** Opens the picker on the citation at the cursor, to change it in place. */
-async function editCitation(plugin, editor, view) {
+/**
+ * Opens the picker on the citation at the cursor, to change it in place, with
+ * the details of `key` open when it is given.
+ */
+async function editCitation(plugin, editor, view, key = null) {
   try {
     const target = noteTarget(plugin, editor, view);
     const lines = target.text.split("\n");
@@ -2017,6 +2072,8 @@ async function editCitation(plugin, editor, view) {
     const original = lines[found.from.line].slice(found.from.ch, found.to.ch);
     const modal = new CiteModal(plugin, editor, view, { ...target, original, from: found.from, to: found.to }, picks);
     modal.open();
+    const pick = key && picks.find((one) => one.key === key);
+    if (pick) modal.differently(pick);
   } catch (error) {
     new Notice(error.message);
   }
@@ -2216,13 +2273,6 @@ class CiteModal extends SuggestModal {
     this.limit = 30;
     this.setPlaceholder(word(this.editing ? "editPlaceholder" : "searchPlaceholder"));
     this.emptyStateText = NO_MATCHES;
-    this.setInstructions?.([
-      { command: "↵", purpose: word(this.editing ? "keyUpdate" : "keyInsert") },
-      { command: "shift ↵", purpose: word("keyAdd") },
-      { command: `${MOD} ↵`, purpose: word("keyNarrative") },
-      { command: "alt ↵", purpose: word("keyLink") },
-      { command: "esc", purpose: word("keyCancel") },
-    ]);
     // The references cited lately, ready before the empty search asks.
     recent(plugin).catch(() => {});
     this.modalEl?.addClass?.("ibis-picker");
@@ -2231,16 +2281,20 @@ class CiteModal extends SuggestModal {
     this.modalEl?.addEventListener("keydown", (event) => {
       if (compositionKey(event)) event.stopPropagation();
     }, true);
-    const key = (modifiers, name, act) =>
-      this.scope?.register?.(modifiers, name, (event) => {
-        if (compositionKey(event) || !this.typing()) return true;
+    // Enter with a modifier acts on the row, or on the reference whose details have the focus.
+    const enter = (modifier, onRow, onDetails) =>
+      this.scope?.register?.([modifier], "Enter", (event) => {
+        const inDetails = !this.typing();
+        if (compositionKey(event) || (inDetails && this.openChip < 0)) return true;
         event.preventDefault();
-        act();
+        if (event.repeat) return false;
+        if (inDetails) onDetails(this.picks[this.openChip]);
+        else onRow(this.selected());
         return false;
       });
-    key(["Shift"], "Enter", () => this.add(this.selected()));
-    key(["Mod"], "Enter", () => this.choose(this.selected(), { narrative: true }));
-    key(["Alt"], "Enter", () => this.link(this.selected()));
+    enter("Shift", (item) => this.add(item), () => this.search());
+    enter("Mod", (item) => openPaper(plugin, item), (pick) => openPaper(plugin, pick));
+    enter("Alt", (item) => this.differently(item), () => this.search());
     // Backspace in an empty search takes back the last reference chosen.
     this.scope?.register?.([], "Backspace", (event) => {
       if (compositionKey(event) || !this.typing() || this.inputEl.value || !this.picks.length) return true;
@@ -2269,10 +2323,39 @@ class CiteModal extends SuggestModal {
     this.changed();
   }
 
-  /** The same reference at the same place is already chosen. */
-  repeats(item) {
+  /**
+   * Chooses a reference and opens its details at the page, so a page typed
+   * and Enter cite it. The first row, or one already chosen, only opens them.
+   */
+  differently(item) {
+    if (!item || (!item.chosen && !this.place(item) && !this.usable(item))) return;
+    const at = item.chosen ? this.picks.length : this.place(item) || this.picks.push({ ...item, recent: false });
+    this.openChip = at - 1;
+    this.changed();
+    this.pageEl?.select?.();
+  }
+
+  /** Obsidian's own Escape closes the window; from the details it goes back to the search first. */
+  onEscapeKey(event) {
+    if (this.openChip >= 0 && !this.typing()) this.search();
+    else super.onEscapeKey(event);
+  }
+
+  /** Closes the details, which keep what was typed, and goes on searching. */
+  search() {
+    this.openChip = -1;
+    this.show();
+    this.inputEl.focus?.();
+  }
+
+  /** Where the same reference at the same place is chosen, from 1; 0 when it is not. */
+  place(item) {
     const place = (one) => JSON.stringify(one.locator || null);
-    return this.picks.some((pick) => pick.key === item.key && place(pick) === place(item));
+    return this.picks.findIndex((pick) => pick.key === item.key && place(pick) === place(item)) + 1;
+  }
+
+  repeats(item) {
+    return this.place(item) > 0;
   }
 
   remove(index, focusChip = false) {
@@ -2300,123 +2383,153 @@ class CiteModal extends SuggestModal {
 
   show() {
     this.chipButtons = [];
+    this.pageEl = null;
+    const open = this.openChip >= 0;
+    // The details take the place of the search and its results.
+    this.modalEl?.toggleClass?.("has-details", open);
+    this.setInstructions?.([
+      { command: "↵", purpose: word(this.editing ? "keyUpdate" : "keyInsert") },
+      { command: "shift ↵", purpose: word(open ? "keyKeep" : "keyAdd") },
+      { command: `${MOD} ↵`, purpose: word("keyOpen") },
+      ...(open ? [] : [{ command: `${ALT} ↵`, purpose: word("keyDifferently") }]),
+      { command: "esc", purpose: word(open ? "keyBack" : "keyCancel") },
+    ]);
     const head = this.headEl;
     if (!head) return;
     head.empty();
-    if (!this.picks.length) {
-      head.toggleClass?.("is-empty", true);
-      return;
-    }
-    head.toggleClass?.("is-empty", false);
+    head.toggleClass?.("is-empty", !this.picks.length);
+    if (!this.picks.length) return;
+    // One reference needs no chip above its own details.
+    if (!open || this.picks.length > 1) this.chips(head);
+    if (open) this.details(head.createDiv({ cls: "ibis-details" }), this.picks[this.openChip]);
+    this.preview();
+  }
+
+  /** The references chosen, in citation order. */
+  chips(head) {
     const chips = head.createDiv({ cls: "ibis-chips" });
     this.picks.forEach((pick, index) => {
       const chip = chips.createDiv({ cls: `ibis-chip${index === this.openChip ? " is-open" : ""}` });
       const edit = chip.createEl("button", {
         cls: "ibis-chip-text",
         text: picked(pick),
-        attr: { type: "button", "aria-label": word("chip", { title: pick.title }), "aria-expanded": String(index === this.openChip) },
+        // Open, its title is in the details, so no tooltip repeats it over them.
+        attr: { type: "button", "aria-expanded": String(index === this.openChip), ...(index === this.openChip ? {} : { "aria-label": word("chip", { title: pick.title }) }) },
       });
       this.chipButtons.push(edit);
       edit.addEventListener("click", () => {
-        this.openChip = this.openChip === index ? -1 : index;
+        if (this.openChip === index) return this.search();
+        this.openChip = index;
         this.show();
-        this.chipButtons[index].focus();
+        this.pageEl?.focus();
       });
       const button = (name, icon, move) =>
         iconButton(chip, "ibis-chip-action clickable-icon", icon, word(name), () => this.moveChip(index, index + move));
-      if (index > 0) button("moveEarlier", "chevron-up", -1);
-      if (index + 1 < this.picks.length) button("moveLater", "chevron-down", 1);
+      if (index > 0) button("moveEarlier", "chevron-left", -1);
+      if (index + 1 < this.picks.length) button("moveLater", "chevron-right", 1);
       iconButton(chip, "ibis-chip-action clickable-icon", "x", word("removeWork", { title: pick.title }), () => this.remove(index, true));
     });
-    if (this.openChip >= 0) this.details(head.createDiv({ cls: "ibis-chip-details" }), this.picks[this.openChip]);
-    this.previewEl = head.createDiv({ cls: "ibis-preview" });
-    this.preview();
   }
 
-  /** The fields of one chosen reference: page, words before and after, the author. */
+  /** One chosen reference: its page, the words around it, how the author shows, and the citation it makes. */
   details(el, pick) {
-    el.createDiv({ cls: "ibis-chip-title", text: pick.title });
     const refresh = () => {
       this.chipButtons[this.openChip]?.setText(picked(pick));
       this.preview();
     };
-    let currentTerm = pick.locator?.term || "page";
-    const location = new Setting(el).setName(word("pageOrPlace"));
-    location.addDropdown((dropdown) => dropdown
-      .addOptions(LOCATOR_LABELS)
-      .setValue(currentTerm)
-      .onChange((term) => {
-        currentTerm = term;
-        if (pick.locator) pick.locator.term = term;
+    const top = el.createDiv({ cls: "ibis-row" });
+    const main = top.createDiv({ cls: "ibis-row-main" });
+    main.createDiv({ cls: "ibis-row-title", text: pick.title });
+    this.byline(main, pick);
+    top.createDiv({ cls: "ibis-row-side" }).createSpan({ cls: "ibis-key", text: pick.key });
+
+    const fields = el.createDiv({ cls: "ibis-fields" });
+    const field = (label, value, example, change) => {
+      const box = fields.createDiv({ cls: "ibis-field" });
+      box.createSpan({ cls: "ibis-label", text: label });
+      const line = box.createDiv({ cls: "ibis-field-line" });
+      const input = line.createEl("input", { type: "text", value, placeholder: example, attr: { "aria-label": label, spellcheck: "false" } });
+      input.addEventListener("input", () => {
+        change(input.value.trim());
         refresh();
-      }));
-    location.addText((text) => text
-      .setValue(pick.locator?.value || "")
-      .onChange((value) => {
-        pick.locator = value.trim() ? { term: currentTerm, value: value.trim() } : null;
+      });
+      return { line, input };
+    };
+    let term = pick.locator?.term || "page";
+    const page = field(word("pageOrPlace"), pick.locator?.value || "", "", (value) => {
+      pick.locator = value ? { term, value } : null;
+    });
+    this.pageEl = page.input;
+    const terms = page.line.createEl("select", { cls: "dropdown", attr: { "aria-label": word("placeKind") } });
+    for (const [value, text] of Object.entries(LOCATOR_LABELS)) terms.createEl("option", { value, text });
+    terms.value = term;
+    page.line.prepend?.(terms);
+    terms.addEventListener("change", () => {
+      term = terms.value;
+      if (pick.locator) pick.locator.term = term;
+      refresh();
+      page.input.focus();
+    });
+    field(word("before"), pick.prefix || "", word("beforeExample"), (value) => (pick.prefix = value));
+    field(word("after"), pick.suffix || "", word("afterExample"), (value) => (pick.suffix = value));
+
+    // The author is in the brackets, in the sentence or left out: one of three.
+    const author = el.createDiv({ cls: "ibis-field", attr: { role: "radiogroup", "aria-label": word("author") } });
+    author.createSpan({ cls: "ibis-label", text: word("author") });
+    const choices = author.createDiv({ cls: "ibis-choices" });
+    const form = pick.suppress ? "suppress" : pick.narrative ? "narrative" : "";
+    for (const [value, label] of [["", "authorBrackets"], ["narrative", "authorSentence"], ["suppress", "authorNone"]]) {
+      const choice = choices.createEl("label", { cls: "ibis-choice" });
+      const radio = choice.createEl("input", { type: "radio", value, attr: { name: "ibis-author" } });
+      radio.checked = value === form;
+      radio.addEventListener("change", () => {
+        pick.narrative = value === "narrative";
+        pick.suppress = value === "suppress";
         refresh();
-      }));
-    const affix = (label, example, name) => new Setting(el).setName(word(label)).addText((text) => text
-      .setPlaceholder(word(example))
-      .setValue(pick[name] || "")
-      .onChange((value) => {
-        pick[name] = value.trim();
-        refresh();
-      }));
-    affix("before", "beforeExample", "prefix");
-    affix("after", "afterExample", "suffix");
-    const toggle = (label, name) => new Setting(el).setName(word(label)).addToggle((control) => control
-      .setValue(!!pick[name])
-      .onChange((checked) => {
-        pick[name] = checked;
-        refresh();
-      }));
-    toggle("narrative", "narrative");
-    toggle("suppress", "suppress");
-    if (this.picks.length > 1) {
-      const actions = el.createDiv({ cls: "ibis-chip-actions" });
-      const move = (direction, label) => {
-        const to = this.openChip + direction;
-        const button = actions.createEl("button", { text: label, attr: { type: "button" } });
-        button.disabled = to < 0 || to >= this.picks.length;
-        button.addEventListener("click", () => this.moveChip(this.openChip, to));
-      };
-      move(-1, word("moveEarlier"));
-      move(1, word("moveLater"));
+      });
+      choice.createSpan({ text: word(label) });
     }
+
+    const end = el.createDiv({ cls: "ibis-details-end" });
+    this.previewEl = end.createDiv({ cls: "ibis-preview" });
+    const button = (label, act, cls = "") =>
+      end.createEl("button", { cls, text: word(label), attr: { type: "button" } }).addEventListener("click", act);
+    if (this.picks.length === 1) button("linkNote", () => this.link(pick));
+    button("addAnother", () => this.search());
+    button(this.editing ? "update" : "insert", () => this.choose(), "mod-cta");
+  }
+
+  /** A reference's author, year and where it appeared. */
+  byline(el, item) {
+    const meta = el.createDiv({ cls: "ibis-row-meta" });
+    if (item.details) meta.createSpan({ text: item.details });
+    if (item.container) meta.createSpan({ cls: "ibis-row-container", text: item.container });
   }
 
   /** The first row's words with references chosen. */
-  label() {
-    return word(this.editing ? "updateRow" : "insertRow", { citation: this.picks.map(picked).join("; ") });
+  label(citation = this.picks.map(picked).join("; ")) {
+    return word(this.editing ? "updateRow" : "insertRow", { citation });
   }
 
   unchanged() {
     return this.editing && this.originalPicks === JSON.stringify(this.picks);
   }
 
-  /** Shows the citation as it will be written, in the format Ibis uses here. */
+  /** Shows the citation as it will be written, in the format Ibis uses here: in the first row, and in the details. */
   preview() {
-    this.insertEl?.setText?.(this.label());
-    window.clearTimeout(this.previewing);
-    const el = this.previewEl;
-    if (!el) return;
-    if (this.unchanged()) {
-      el.setText(word("updates", { citation: this.target.original }));
-      el.removeClass?.("is-error");
-      return;
-    }
     const picks = this.picks.slice();
+    const tell = (citation, problem = "") => {
+      this.written = { picks: JSON.stringify(picks), citation, problem };
+      this.insertEl?.setText?.(problem || this.label(citation));
+      this.previewEl?.setText(problem || citation);
+      for (const el of [this.insertEl, this.previewEl]) el?.toggleClass?.("is-error", !!problem);
+    };
+    window.clearTimeout(this.previewing);
+    if (this.unchanged()) return tell(this.target.original);
     this.previewing = window.setTimeout(async () => {
-      try {
-        const text = await cite(this.plugin, picks);
-        if (el.isConnected === false) return;
-        el.setText(word(this.editing ? "updates" : "inserts", { citation: text }));
-        el.removeClass?.("is-error");
-      } catch (error) {
-        el.setText(error.message);
-        el.addClass?.("is-error");
-      }
+      const current = JSON.stringify(picks);
+      const [citation, problem] = await cite(this.plugin, picks).then((text) => [text, ""], (error) => ["", error.message]);
+      if (current === JSON.stringify(this.picks)) tell(citation, problem);
     }, PAUSE_MS);
   }
 
@@ -2484,15 +2597,14 @@ class CiteModal extends SuggestModal {
     }
     if (item.chosen) {
       el.addClass?.("ibis-row-insert");
-      this.insertEl = el.createDiv({ cls: "ibis-row-title", text: this.label() });
+      const known = this.written?.picks === JSON.stringify(this.picks) ? this.written : null;
+      this.insertEl = el.createDiv({ cls: "ibis-row-title", text: known?.problem || this.label(known?.citation) });
       el.createDiv({ cls: "ibis-row-meta", text: word("pickedCount", { count: this.picks.length }) });
       return;
     }
     const main = el.createDiv({ cls: "ibis-row-main" });
     main.createDiv({ cls: "ibis-row-title", text: item.title });
-    const meta = main.createDiv({ cls: "ibis-row-meta" });
-    if (item.details) meta.createSpan({ text: item.details });
-    if (item.container) meta.createSpan({ cls: "ibis-row-container", text: item.container });
+    this.byline(main, item);
     const side = el.createDiv({ cls: "ibis-row-side" });
     side.createSpan({ cls: "ibis-key", text: item.key || word("noKey") });
     const shape = [item.prefix, item.suppress ? word("authorLeftOut") : "", item.locator ? typed(item.locator) : item.typed].filter(Boolean).join(" · ");
@@ -2504,11 +2616,12 @@ class CiteModal extends SuggestModal {
   }
 
   selectSuggestion(item, event) {
-    if (compositionKey(event)) return;
+    if (compositionKey(event) || event?.repeat) return;
     if (event?.key && !this.typing()) {
-      // Obsidian takes Enter for the list first, so a focused button never gets it.
+      // Obsidian takes Enter for the list first, so a focused button or field never gets it.
       const active = this.inputEl.ownerDocument.activeElement;
       if (active.tagName === "BUTTON") active.click();
+      else if (active.tagName === "INPUT") return this.choose();
       return;
     }
     return super.selectSuggestion(item, event);
@@ -2524,12 +2637,12 @@ class CiteModal extends SuggestModal {
   }
 
   /** Writes the chosen references, with this one last, and closes. */
-  async choose(item, how = {}) {
+  async choose(item) {
     if (this.choosing) return;
     if (item?.lookup) return this.lookUp(item.lookup);
     if (item && !item.chosen && !this.repeats(item) && !this.usable(item)) return;
     const fresh = item && !item.chosen && !this.repeats(item);
-    const picks = fresh ? [...this.picks, { ...item, ...how }] : this.picks;
+    const picks = fresh ? [...this.picks, item] : this.picks;
     if (!picks.length) return;
     if (!fresh && this.unchanged()) {
       this.close();
@@ -2705,6 +2818,23 @@ class KeySuggest extends EditorSuggest {
     this.asked = 0;
     this.ticket = {};
     this.limit = 12;
+    // Obsidian handles Enter alone.
+    for (const modifier of ["Shift", "Mod", "Alt"]) {
+      this.scope?.register?.([modifier], "Enter", (event) => {
+        if (compositionKey(event)) return true;
+        if (event.repeat) return false;
+        this.pressed = modifier;
+        this.suggestions?.useSelectedItem?.(event);
+        this.pressed = null;
+        return false;
+      });
+    }
+    this.setInstructions?.([
+      { command: "↵", purpose: word("keyInsert") },
+      { command: "shift ↵", purpose: word("keyAdd") },
+      { command: `${MOD} ↵`, purpose: word("keyOpen") },
+      { command: `${ALT} ↵`, purpose: word("keyDifferently") },
+    ]);
   }
 
   onTrigger(cursor, editor) {
@@ -2727,17 +2857,19 @@ class KeySuggest extends EditorSuggest {
     // Obsidian closes the list on any empty answer, even one for words since
     // replaced, so every answer is the newest search's.
     const asked = ++this.asked;
+    const open = openCitation(context.editor.getLine(context.start.line), context.start.ch, context.end.ch);
     // A replaced answer waits for its replacement's, which may itself wait for a newer one.
-    const answer = this.find(context.query, asked, context.editor).then((found) => (asked === this.asked ? found : this.newest));
+    const answer = this.find(context, asked, open).then((found) => (asked === this.asked ? found : this.newest));
     this.newest = answer;
     return answer;
   }
 
-  async find(query, asked, editor) {
+  async find({ query, editor }, asked, open) {
     if (this.ticket.id) this.plugin.engine.cancel(this.ticket.id);
     this.ticket = {};
     try {
-      if (!query) return (await offered(this.plugin, editor?.getValue?.() || "")).slice(0, this.limit);
+      // Before anything is typed, the works this citation already holds are not offered again.
+      if (!query) return (await offered(this.plugin, editor.getValue?.() || "")).filter((item) => !open?.keys.includes(item.key)).slice(0, this.limit);
       await new Promise((resolve) => window.setTimeout(resolve, PAUSE_MS));
       if (asked !== this.asked) return [];
       return (await search(this.plugin, query, this.ticket, this.limit)).filter((item) => item.key);
@@ -2755,16 +2887,49 @@ class KeySuggest extends EditorSuggest {
     el.createDiv({ cls: "ibis-row-side" }).createSpan({ cls: "ibis-key", text: item.key });
   }
 
+  /**
+   * Enter writes the key where the trigger was typed. Shift+Enter puts it in
+   * brackets with a trigger after it, which asks for the next reference.
+   * Cmd+Enter opens the paper and writes nothing. Alt+Enter writes the key and
+   * opens its details.
+   */
   selectSuggestion(item, event) {
     const context = this.context;
     if (!context || !item.key || context.editor.cm?.composing || compositionKey(event)) return;
-    const text = `@${item.key}`;
-    context.editor.replaceRange(text, context.start, context.end);
-    const end = { line: context.start.line, ch: context.start.ch + text.length };
-    context.editor.setCursor(end);
-    this.chosen = { ...end, text: context.editor.getLine(end.line).slice(0, end.ch) };
+    if (this.pressed === "Mod") return void openPaper(this.plugin, item);
+    const { editor, start } = context;
+    const adding = this.pressed === "Shift";
+    const differently = this.pressed === "Alt";
+    const end = { ...context.end };
+    let text = `@${item.key}`;
+    const open = openCitation(editor.getLine(start.line), start.ch, end.ch);
+    if (adding) {
+      // What the citation already holds after the cursor stays before the next one.
+      text = `${open ? "" : "["}${text}${open?.rest || ""}; ${this.plugin.settings.trigger === "@@" ? "@@" : "@"}`;
+      if (open?.closed) end.ch += open.rest.length + 1;
+    }
+    // Details are read from a whole citation, so one still open is closed.
+    editor.replaceRange(adding || (differently && open && !open.closed) ? `${text}]` : text, start, end);
+    const cursor = { line: start.line, ch: start.ch + text.length };
+    editor.setCursor(cursor);
+    this.chosen = adding ? null : { ...cursor, text: editor.getLine(cursor.line).slice(0, cursor.ch) };
     remember(this.plugin, [item]).catch(() => {});
+    if (differently) editCitation(this.plugin, editor, this.plugin.app.workspace.getActiveViewOfType(MarkdownView), item.key);
   }
+}
+
+/**
+ * The square brackets around `from` on this line, or null outside any: the
+ * keys they hold, their text after `to`, and whether they close. A `[[` link
+ * is not one.
+ */
+function openCitation(line, from, to) {
+  const opening = /(?:^|[^[])\[([^[\]]*)$/u.exec(line.slice(0, from));
+  if (!opening) return null;
+  const closing = /^([^[\]]*)\]/u.exec(line.slice(to));
+  const rest = closing ? closing[1] : "";
+  const keys = [opening[1], rest].flatMap((text) => [...text.matchAll(/@/gu)].map(({ index }) => keyAt(text, index)?.key));
+  return { keys, rest, closed: !!closing };
 }
 
 /**
@@ -2901,7 +3066,8 @@ function changeKey(editor, from, to) {
 async function lookUp(plugin, key, whole = false) {
   try {
     const shown = await plugin.engine.call("show", { item: { by: "key", value: key } });
-    return whole ? shown : shown.object.data;
+    const data = plain(shown, shown.title);
+    return whole ? shown : data;
   } catch (error) {
     if (error.data?.code === "not-found") return null;
     throw error;
@@ -3023,6 +3189,18 @@ function runsInto(el, runs) {
 async function zoteroLibraries(plugin) {
   const answer = await plugin.engine.call("libraries", { action: "list" });
   return new Set(answer.libraries.filter((library) => library.kind === "zotero").map((library) => library.id));
+}
+
+/** Opens the paper in Ibis, at the page typed for it. */
+async function openPaper(plugin, item) {
+  if (!item?.key) return;
+  const file = plugin.fileOf?.[item.id?.library];
+  const page = item.locator?.term === "page" ? ["--page", item.locator.value] : [];
+  try {
+    await run(plugin, ["preview", item.key, ...page, ...(file ? ["--file", file] : [])]);
+  } catch (error) {
+    new Notice(error.message);
+  }
 }
 
 /** Opens the reference's PDF in Zotero, or selects the reference when it has none. */
@@ -3984,7 +4162,7 @@ class NoteModal extends SuggestModal {
     if (asked !== this.asked) return [];
     try {
       const answer = await this.plugin.engine.call("search", { query, limit: 20 });
-      return asked === this.asked ? answer.hits.map((hit) => ({ ...reference(hit), csl: hit.item.object.data.csl || {} })) : [];
+      return asked === this.asked ? answer.hits.map((hit) => ({ ...reference(hit), csl: plain(hit.item, hit.title).csl || {} })) : [];
     } catch (error) {
       if (asked === this.asked) this.emptyStateText = error.message === NOT_INSTALLED ? NOT_INSTALLED : word("failed", { reason: error.message });
       return [];

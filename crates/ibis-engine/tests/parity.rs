@@ -18,6 +18,19 @@ const SYSTEMS: [(System, Platform, &str); 3] = [
     (System::Linux, Platform::Linux, "gnome"),
 ];
 
+#[test]
+fn the_picker_opens_as_tall_on_every_system() {
+    use ibis_core::contract::settings::PickerSize;
+    use ibis_engine::picker::layout::picker_frame;
+    for size in [PickerSize::Compact, PickerSize::Standard, PickerSize::Large] {
+        let frames = SYSTEMS.map(|(_, platform, _)| picker_frame(platform, size));
+        for frame in frames {
+            assert_eq!(frame.height, frames[0].height);
+            assert!(frame.width >= frame.height);
+        }
+    }
+}
+
 fn name<T: serde::Serialize>(value: T) -> String {
     serde_json::to_value(value).unwrap().as_str().unwrap().to_owned()
 }
@@ -128,29 +141,30 @@ fn the_last_exemption_must_be_removed_when_the_gap_closes() {
     assert!(ledger_errors(&empty, &empty, Some(&base)).is_empty());
 }
 
-/// The native apps' own source, without generated files.
-fn shell_sources() -> Vec<std::path::PathBuf> {
-    fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                // Windows shell projects copy SDK assets into their build outputs.
-                if (dir.ends_with("native/windows/IbisPicker") || dir.ends_with("native/windows/IbisPalette"))
-                    && matches!(entry.file_name().to_str(), Some("obj" | "bin"))
-                {
-                    continue;
-                }
-                walk(&path, out);
-            } else if path.extension().is_some_and(|ext| {
-                ["swift", "cs", "rs", "xaml", "mjs", "js", "html", "py"].contains(&&*ext.to_string_lossy())
-            }) {
-                out.push(path);
+fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            // Windows shell projects copy SDK assets into their build outputs.
+            if (dir.ends_with("native/windows/IbisPicker") || dir.ends_with("native/windows/IbisPalette"))
+                && matches!(entry.file_name().to_str(), Some("obj" | "bin"))
+            {
+                continue;
             }
+            walk(&path, out);
+        } else if path.extension().is_some_and(|ext| {
+            ["swift", "cs", "rs", "xaml", "mjs", "js", "html", "py"].contains(&&*ext.to_string_lossy())
+        }) {
+            out.push(path);
         }
     }
+}
+
+/// The native apps' own source, without generated files.
+fn shell_sources() -> Vec<std::path::PathBuf> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files = Vec::new();
     // Only files shipped in the sidebar, excluding the connectivity spike.
@@ -164,12 +178,13 @@ fn shell_sources() -> Vec<std::path::PathBuf> {
         "native/linux/src",
         "plugins/word",
         "plugins/obsidian",
-        "plugins/libreoffice",
+        "plugins/libreoffice/extension",
     ] {
         walk(&root.join(dir), &mut files);
     }
-    for file in ["sidebar.html", "sidebar.mjs", "gdocs.mjs", "Code.js"] {
-        files.push(root.join("plugins/google-docs").join(file));
+    // The other files beside the add-on only drive its tests.
+    for file in ["writer.mjs", "writer.py"] {
+        files.push(root.join("plugins/libreoffice").join(file));
     }
     files.retain(|path| {
         let name = path.file_name().unwrap().to_string_lossy();
@@ -351,7 +366,8 @@ fn shell_literals() -> BTreeSet<String> {
             if code.starts_with("#[cfg(test)]") || code.starts_with("mod tests") {
                 break;
             }
-            if code.starts_with("//") || code.starts_with('*') || (relative.ends_with(".py") && code.starts_with('#')) {
+            let python_comment = relative.ends_with(".py") && (code.starts_with('#') || code.starts_with("\"\"\""));
+            if code.starts_with("//") || code.starts_with('*') || python_comment {
                 continue;
             }
             for capture in copy.literal.captures_iter(line) {
@@ -387,6 +403,151 @@ fn shell_literals() -> BTreeSet<String> {
         }
     }
     found
+}
+
+/// Messages whose id is put together while Ibis runs, by the start of the id.
+/// A plugin gets every message under its prefix; the others end in a code.
+const BUILT_IDS: [&str; 16] = [
+    "ai-add-",
+    "app-project-error-",
+    "app-settings-error-",
+    "google-docs-",
+    "intent-",
+    "language-name-",
+    "libreoffice-addon-",
+    "locator-",
+    "maintenance-",
+    "mcp-error-",
+    "obsidian-",
+    "output-name-",
+    "preview-",
+    "settings-online-service-",
+    "settings-word-",
+    "word-pane-",
+];
+
+/// What the engine, the command line and the shells ship, without inline tests.
+fn shipped_sources() -> Vec<(std::path::PathBuf, String)> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut files = shell_sources();
+    for entry in std::fs::read_dir(root.join("crates")).unwrap().flatten() {
+        walk(&entry.path().join("src"), &mut files);
+    }
+    let inline_tests = regex::Regex::new(r"\n#\[cfg\(test\)\]\nmod \w+ \{").unwrap();
+    files
+        .into_iter()
+        .map(|path| {
+            let mut source = std::fs::read_to_string(&path).unwrap();
+            if let Some(tests) = inline_tests.find(&source) {
+                source.truncate(tests.start());
+            }
+            (path, source)
+        })
+        .collect()
+}
+
+/// The ids nothing asks for: no code outside tests names them, no message
+/// another part shows refers to them, and no code builds them.
+fn unused_messages() -> Vec<String> {
+    let id = regex::Regex::new(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)+|[a-z][a-z0-9]+").unwrap();
+    let mut asked = BTreeSet::new();
+    for (_, source) in shipped_sources() {
+        for line in source.lines().filter(|line| !line.trim_start().starts_with("//")) {
+            asked.extend(id.find_iter(line).map(|found| found.as_str().to_owned()));
+        }
+    }
+    // A message lasts from its id to the next line that starts a new entry.
+    let mut messages: std::collections::BTreeMap<&str, String> = std::collections::BTreeMap::new();
+    let mut current = None;
+    for line in ibis_engine::catalogue::SOURCE.lines() {
+        if line.starts_with(|first: char| first.is_ascii_alphabetic() || first == '-') {
+            current = line.split_once(" =").map(|(id, _)| id);
+        } else if line.starts_with('#') {
+            current = None;
+        }
+        if let Some(id) = current {
+            messages
+                .entry(id)
+                .or_default()
+                .push_str(line.split_once(" =").map_or(line, |(_, text)| text));
+        }
+    }
+    let built = |id: &str| {
+        BUILT_IDS.iter().any(|start| id.starts_with(start))
+            || ibis_engine::catalogue::GROUPS
+                .iter()
+                .any(|group| id.starts_with(&format!("{group}-")))
+    };
+    let reference = regex::Regex::new(r"\{\s*(-?[a-z][a-zA-Z0-9-]*)").unwrap();
+    let mut shown: BTreeSet<&str> = messages
+        .keys()
+        .copied()
+        .filter(|id| built(id) || asked.contains(*id))
+        .collect();
+    let mut next: Vec<&str> = shown.iter().copied().collect();
+    while let Some(id) = next.pop() {
+        for found in reference.captures_iter(&messages[id]) {
+            if let Some((&id, _)) = messages.get_key_value(&found[1])
+                && shown.insert(id)
+            {
+                next.push(id);
+            }
+        }
+    }
+    messages
+        .into_keys()
+        .filter(|id| !shown.contains(id))
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn every_message_is_asked_for() {
+    let unused = unused_messages();
+    assert!(
+        unused.is_empty(),
+        "Nothing shows these messages. Delete them from every file in locales/:\n{}",
+        unused.join("\n")
+    );
+}
+
+/// A missing message shows its raw id. The Mac's picker asks through a
+/// generated enum, so its compiler checks this already.
+#[test]
+fn every_message_asked_for_by_name_exists() {
+    let messages: BTreeSet<&str> = ibis_engine::catalogue::SOURCE
+        .lines()
+        .filter_map(|line| line.split_once(" =").map(|(id, _)| id))
+        .collect();
+    let ask = regex::Regex::new(
+        r#"(?:\b(?:say|word|word_with|counted|count_in|pack_word|cli|Word|Text)|words?\.get|[^.\w]w|\.button|Page::new)\(\s*(?:[\w.&]+,\s*)?"([a-z][a-z0-9]*(?:-[a-z0-9]+)+)""#,
+    )
+    .unwrap();
+    let mut asked = 0;
+    let mut missing = BTreeSet::new();
+    for (path, source) in shipped_sources() {
+        for found in ask.captures_iter(&source) {
+            asked += 1;
+            // The Mac's reader and Peek ask for its words without their shared start.
+            let id = if path.ends_with("Preview/PreviewWindow.swift") || path.ends_with("Picker/PeekPanel.swift") {
+                format!("preview-{}", &found[1])
+            } else {
+                found[1].to_owned()
+            };
+            if !messages.contains(id.as_str()) {
+                missing.insert(format!("{}: {id}", path.display()));
+            }
+        }
+    }
+    assert!(
+        asked > 1000,
+        "The check found only {asked} requests, so it no longer reads them"
+    );
+    assert!(
+        missing.is_empty(),
+        "locales/en-US.ftl lacks these, so people would see the raw id:\n{}",
+        missing.into_iter().collect::<Vec<_>>().join("\n")
+    );
 }
 
 #[test]
@@ -478,7 +639,7 @@ fn missing_windows_runners(source: &str) -> Vec<PickerActionId> {
     }
     // A bound command travels through one typed runner. Only native commands need a case.
     missing_runners(System::Windows, |command| {
-        if keys::engine_command(command) {
+        if ibis_engine::test_support::engine_runs(command) {
             return execute.contains("SubmitAct(intent,");
         }
         let variant = format!("{command:?}");
@@ -521,7 +682,7 @@ fn gnome_runs_every_available_picker_command() {
         runners.insert("Actions".into());
     }
     let missing = missing_runners(System::Linux, |command| {
-        if keys::engine_command(command) {
+        if ibis_engine::test_support::engine_runs(command) {
             return commands.contains("Input::Command(command)") && GNOME_PICKER.contains("action.intent.as_deref()");
         }
         runners.contains(&format!("{command:?}"))
@@ -540,7 +701,7 @@ fn mac_runs_every_available_picker_command() {
         .map(|variant| variant.trim().trim_start_matches('.').to_owned())
         .collect();
     let missing = missing_runners(System::Macos, |command| {
-        if keys::engine_command(command) {
+        if ibis_engine::test_support::engine_runs(command) {
             return run.contains("action(command)?.intent") && run.contains("send(intent)");
         }
         if command == PickerActionId::RespondToNotice {

@@ -1,19 +1,24 @@
 //! The one network connection Ibis makes: to Zotero on this computer.
 //!
-//! Requests go to `127.0.0.1` only, as plain HTTP/1.1 written by hand. A
-//! general HTTP client is deliberately not used: it would bring proxy
-//! settings, redirects, TLS and connection pooling, none of which this may
-//! use. Requests carry no browser `Origin` and no browser User-Agent (Zotero
-//! refuses browser-like requests), follow no redirects and give up quickly.
-//! The rules of the conversation are in [`api`].
+//! Requests go to `127.0.0.1` only, whatever address they name: the client
+//! looks nothing up and has no proxy and no TLS. They carry no browser
+//! `Origin` and no browser User-Agent (Zotero refuses browser-like requests),
+//! follow no redirects and give up quickly. The rules of the conversation are
+//! in [`api`].
 //!
 //! Whatever listens on the port is believed to be Zotero, as with any client
 //! of Zotero's local API; requests carry nothing secret, and answers are
 //! checked for `Zotero-API-Version: 3` and bounded in size and time.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpStream};
-use std::time::{Duration, Instant, SystemTime};
+use std::io::Read;
+use std::net::Ipv4Addr;
+use std::sync::LazyLock;
+use std::time::{Duration, SystemTime};
+
+use ureq::config::Config;
+use ureq::http::Uri;
+use ureq::unversioned::resolver::{ResolvedSocketAddrs, Resolver};
+use ureq::unversioned::transport::{NextTimeout, TcpConnector};
 
 use api::{Response, Transport, TransportError};
 
@@ -213,7 +218,7 @@ impl LocalZotero {
         self
     }
 
-    /// Limit the bytes read across all responses, including HTTP framing.
+    /// Limit the bytes read across the bodies of all responses.
     pub(crate) fn with_byte_budget(mut self, bytes: u64) -> Self {
         self.bytes_left = Some(bytes);
         self
@@ -229,198 +234,111 @@ impl Transport for LocalZotero {
         if !path.bytes().all(|b| b.is_ascii_graphic()) || path.starts_with('/') {
             return Err(TransportError::Malformed);
         }
-        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, self.port));
-        // A refused connection can also time out (Windows retries it), so
-        // both mean Zotero is not there.
-        let mut stream =
-            TcpStream::connect_timeout(&address, CONNECT_TIMEOUT).map_err(|_| TransportError::Unreachable)?;
-        stream
-            .set_read_timeout(Some(IO_TIMEOUT))
-            .map_err(|_| TransportError::Unreachable)?;
-        stream
-            .set_write_timeout(Some(IO_TIMEOUT))
-            .map_err(|_| TransportError::Unreachable)?;
-        let request = format!(
-            "GET /api/{path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nUser-Agent: Ibis/{}\r\n\
-             Zotero-API-Version: 3\r\nAccept: application/json\r\nAccept-Encoding: identity\r\n\
-             Connection: close\r\n\r\n",
-            self.port,
-            env!("CARGO_PKG_VERSION")
-        );
-        stream.write_all(request.as_bytes()).map_err(io_error)?;
-        read_response(ResponseReader {
-            stream,
-            until: Instant::now() + self.deadline,
-            bytes_left: self.bytes_left.as_mut(),
-        })
+        let request = AGENT
+            .get(format!("http://127.0.0.1:{}/api/{path}", self.port))
+            .header("Zotero-API-Version", "3")
+            .config()
+            .timeout_global(Some(self.deadline))
+            .build();
+        read_response(request.call()?, self.bytes_left.as_mut())
     }
 }
 
-/// Bounds socket reads before buffering or parsing the HTTP response.
-struct ResponseReader<'a> {
-    stream: TcpStream,
-    until: Instant,
-    bytes_left: Option<&'a mut u64>,
-}
+/// The client for Zotero's port. Each request is its own connection.
+static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
+    let config = ureq::Agent::config_builder()
+        .proxy(None)
+        .max_redirects(0)
+        .http_status_as_error(false)
+        .max_idle_connections(0)
+        .max_response_header_size(MAX_HEADER_BYTES)
+        .timeout_connect(Some(CONNECT_TIMEOUT))
+        .timeout_per_read(Some(IO_TIMEOUT))
+        .timeout_per_write(Some(IO_TIMEOUT))
+        .user_agent(concat!("Ibis/", env!("CARGO_PKG_VERSION")))
+        .accept("application/json")
+        .accept_encoding("identity")
+        .build();
+    ureq::Agent::with_parts(config, TcpConnector::default(), Loopback)
+});
 
-impl Read for ResponseReader<'_> {
-    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-        let left = self.until.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(std::io::ErrorKind::TimedOut.into());
-        }
-        self.stream.set_read_timeout(Some(left.min(IO_TIMEOUT)))?;
-        if let Some(bytes_left) = self.bytes_left.as_deref_mut() {
-            let cap = buffer.len().min(usize::try_from(*bytes_left).unwrap_or(usize::MAX));
-            if cap == 0 && !buffer.is_empty() {
-                return Err(std::io::ErrorKind::FileTooLarge.into());
-            }
-            let count = self.stream.read(&mut buffer[..cap])?;
-            *bytes_left -= count as u64;
-            Ok(count)
-        } else {
-            self.stream.read(buffer)
-        }
-    }
-}
+/// Every address is this computer.
+#[derive(Debug)]
+struct Loopback;
 
-fn io_error(error: std::io::Error) -> TransportError {
-    match error.kind() {
-        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => TransportError::TimedOut,
-        std::io::ErrorKind::InvalidData | std::io::ErrorKind::UnexpectedEof => TransportError::Malformed,
-        std::io::ErrorKind::FileTooLarge => TransportError::TooLarge,
-        _ => TransportError::Unreachable,
+impl Resolver for Loopback {
+    fn resolve(&self, uri: &Uri, _: &Config, _: NextTimeout) -> Result<ResolvedSocketAddrs, ureq::Error> {
+        let port = uri.port_u16().ok_or(ureq::Error::HostNotFound)?;
+        let mut addresses = self.empty();
+        addresses.push((Ipv4Addr::LOCALHOST, port).into());
+        Ok(addresses)
     }
 }
 
-fn read_response(stream: impl Read) -> Result<Response, TransportError> {
-    let mut reader = BufReader::new(stream.take(MAX_RESPONSE_BYTES + MAX_HEADER_BYTES as u64));
-    let mut header_bytes = 0;
-    let mut line = || -> Result<String, TransportError> {
-        let mut buffer = Vec::new();
-        let read = reader
-            .by_ref()
-            .take((MAX_HEADER_BYTES - header_bytes) as u64)
-            .read_until(b'\n', &mut buffer)
-            .map_err(io_error)?;
-        header_bytes += read;
-        if !buffer.ends_with(b"\n") {
-            return Err(if header_bytes >= MAX_HEADER_BYTES {
-                TransportError::TooLarge
-            } else {
-                TransportError::Malformed
-            });
+impl From<ureq::Error> for TransportError {
+    fn from(error: ureq::Error) -> Self {
+        use std::io::ErrorKind;
+        match error {
+            // A refused connection can also time out (Windows retries it), so
+            // both mean Zotero is not there.
+            ureq::Error::Timeout(ureq::Timeout::Connect) => Self::Unreachable,
+            ureq::Error::Timeout(_) => Self::TimedOut,
+            ureq::Error::LargeResponseHeader(..) | ureq::Error::BodyExceedsLimit(_) => Self::TooLarge,
+            ureq::Error::Io(error) => match error.kind() {
+                ErrorKind::TimedOut | ErrorKind::WouldBlock => Self::TimedOut,
+                ErrorKind::InvalidData | ErrorKind::UnexpectedEof => Self::Malformed,
+                _ => Self::Unreachable,
+            },
+            _ => Self::Malformed,
         }
-        let text = String::from_utf8(buffer).map_err(|_| TransportError::Malformed)?;
-        Ok(text.trim_end_matches(['\r', '\n']).to_string())
-    };
+    }
+}
 
-    let status_line = line()?;
-    let mut parts = status_line.splitn(3, ' ');
-    let (Some(version), Some(code)) = (parts.next(), parts.next()) else {
-        return Err(TransportError::Malformed);
-    };
-    if !version.starts_with("HTTP/1.") || code.len() != 3 {
-        return Err(TransportError::Malformed);
-    }
-    let status = digits(code)
-        .and_then(|code| u16::try_from(code).ok())
-        .ok_or(TransportError::Malformed)?;
-    let mut headers = Vec::new();
-    loop {
-        let header = line()?;
-        if header.is_empty() {
-            break;
-        }
-        let (name, value) = header.split_once(':').ok_or(TransportError::Malformed)?;
-        headers.push((name.trim().to_string(), value.trim().to_string()));
-    }
-    let find = |name: &str| {
-        headers
-            .iter()
-            .find(|(n, _)| n.eq_ignore_ascii_case(name))
-            .map(|(_, v)| v.as_str())
-    };
-    // Only plain chunked framing is understood; anything else could be
-    // misread as the body.
-    let chunked = match find("Transfer-Encoding") {
-        None => false,
-        Some(v) if v.eq_ignore_ascii_case("chunked") => true,
-        Some(_) => return Err(TransportError::Malformed),
-    };
-    let mut lengths = headers
-        .iter()
-        .filter(|(n, _)| n.eq_ignore_ascii_case("Content-Length"))
-        .map(|(_, v)| digits(v).ok_or(TransportError::Malformed));
-    let length = lengths.next().transpose()?;
-    if lengths.any(|other| other != length.ok_or(TransportError::Malformed)) {
-        return Err(TransportError::Malformed);
-    }
-    let mut reader = reader.take(MAX_RESPONSE_BYTES + 1);
-    let body = if chunked {
-        read_chunked(&mut reader)?
-    } else if let Some(length) = length {
-        if length > MAX_RESPONSE_BYTES {
-            return Err(TransportError::TooLarge);
-        }
-        let mut body = Vec::new();
-        reader.by_ref().take(length).read_to_end(&mut body).map_err(io_error)?;
-        if body.len() as u64 != length {
-            return Err(TransportError::Malformed);
-        }
-        body
+/// Read a whole answer, within `bytes_left` when several share a budget.
+fn read_response(
+    response: ureq::http::Response<ureq::Body>,
+    bytes_left: Option<&mut u64>,
+) -> Result<Response, TransportError> {
+    let (head, body) = response.into_parts();
+    let limit = bytes_left
+        .as_deref()
+        .copied()
+        .unwrap_or(MAX_RESPONSE_BYTES)
+        .min(MAX_RESPONSE_BYTES);
+    let mut bytes = Vec::new();
+    let read = if body.content_length().is_some_and(|length| length > limit) {
+        Err(TransportError::TooLarge)
     } else {
-        let mut body = Vec::new();
-        reader.read_to_end(&mut body).map_err(io_error)?;
-        body
+        match body.into_reader().take(limit + 1).read_to_end(&mut bytes) {
+            Ok(read) if read as u64 > limit => Err(TransportError::TooLarge),
+            Ok(_) => Ok(()),
+            Err(error) => Err(ureq::Error::from(error).into()),
+        }
     };
-    if body.len() as u64 > MAX_RESPONSE_BYTES {
-        return Err(TransportError::TooLarge);
+    if let Some(left) = bytes_left {
+        *left = match read {
+            Err(TransportError::TooLarge) => 0,
+            _ => left.saturating_sub(bytes.len() as u64),
+        };
     }
-    Ok(Response { status, headers, body })
-}
-
-/// A decimal number written with digits only (no sign or spaces).
-fn digits(text: &str) -> Option<u64> {
-    (!text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()))
-        .then(|| text.parse().ok())
-        .flatten()
-}
-
-fn read_chunked(reader: &mut impl BufRead) -> Result<Vec<u8>, TransportError> {
-    let mut body = Vec::new();
-    loop {
-        let mut size_line = String::new();
-        reader.by_ref().take(1024).read_line(&mut size_line).map_err(io_error)?;
-        let size_text = size_line.split(';').next().unwrap_or_default().trim();
-        if size_text.is_empty() || !size_text.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(TransportError::Malformed);
-        }
-        let size = u64::from_str_radix(size_text, 16).map_err(|_| TransportError::TooLarge)?;
-        if size == 0 {
-            return Ok(body);
-        }
-        if size > MAX_RESPONSE_BYTES - body.len() as u64 {
-            return Err(TransportError::TooLarge);
-        }
-        let before = body.len();
-        reader.by_ref().take(size).read_to_end(&mut body).map_err(io_error)?;
-        if (body.len() - before) as u64 != size {
-            return Err(TransportError::Malformed);
-        }
-        let mut end = [0u8; 2];
-        reader.read_exact(&mut end).map_err(io_error)?;
-        if &end != b"\r\n" {
-            return Err(TransportError::Malformed);
-        }
-    }
+    read?;
+    Ok(Response {
+        status: head.status.as_u16(),
+        headers: head
+            .headers
+            .iter()
+            .filter_map(|(name, value)| Some((name.to_string(), value.to_str().ok()?.to_owned())))
+            .collect(),
+        body: bytes,
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use std::io::Read;
+    use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
     use std::thread;
+    use std::time::Instant;
 
     use super::*;
 
@@ -459,11 +377,13 @@ mod tests {
         assert_eq!(response.body, b"[]");
         let request = request_of(server);
         assert!(request.starts_with("GET /api/users/0/items?limit=1 HTTP/1.1\r\n"));
-        assert!(request.contains("\r\nHost: 127.0.0.1:"));
-        assert!(request.contains("\r\nZotero-API-Version: 3\r\n"));
-        assert!(request.contains("\r\nUser-Agent: Ibis/"));
-        assert!(!request.to_ascii_lowercase().contains("origin:"));
-        assert!(!request.contains("Mozilla"));
+        // Zotero reads header names in any case.
+        let request = request.to_ascii_lowercase();
+        assert!(request.contains("\r\nhost: 127.0.0.1:"));
+        assert!(request.contains("\r\nzotero-api-version: 3\r\n"));
+        assert!(request.contains("\r\nuser-agent: ibis/"));
+        assert!(!request.contains("origin:"));
+        assert!(!request.contains("mozilla"));
     }
 
     #[test]
@@ -531,7 +451,7 @@ mod tests {
         });
         let mut zotero = LocalZotero::on_port(port)
             .with_deadline(Duration::from_secs(1))
-            .with_byte_budget((FIRST.len() + SECOND.len()) as u64);
+            .with_byte_budget(3);
         assert_eq!(zotero.get("users/0/items").unwrap().body, b"[]");
         let second = zotero.get("groups/7/items");
         done.send(()).unwrap();
@@ -554,13 +474,10 @@ mod tests {
                 }
             }
         });
-        let stream = TcpStream::connect(address).unwrap_or_else(|e| panic!("{e}"));
         let started = Instant::now();
-        let outcome = read_response(ResponseReader {
-            stream,
-            until: Instant::now() + Duration::from_millis(300),
-            bytes_left: None,
-        });
+        let outcome = LocalZotero::on_port(address.port())
+            .with_deadline(Duration::from_millis(300))
+            .get("users/0/items");
         assert_eq!(outcome.err(), Some(TransportError::TimedOut));
         assert!(started.elapsed() < Duration::from_secs(2));
         let _ = server.join();

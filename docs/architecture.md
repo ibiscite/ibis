@@ -6,9 +6,8 @@ This page describes this checkout. Plans live in the roadmap.
 
 ## Layers
 
-Each layer uses only the ones below it and is usable without the ones above;
-`engine_boundary.rs` in `ibis-engine` checks the crate graph and that core
-does no I/O. Each library crate's documentation opens with an example that
+Each layer uses only the ones below it and is usable without the ones above.
+Core does no I/O. Each library crate's documentation opens with an example that
 uses it alone, and `cargo test` runs it.
 
 | Layer | Crates | Usable alone as |
@@ -23,8 +22,7 @@ uses it alone, and `cargo test` runs it.
 the layers share (private atomic writes, bounded filesystem work, contained
 parser and worker panics, the `ibis` command's place on the system), so core stays pure.
 The versioned surface is the contract's JSON ([the CLI reference](cli.md#output-for-scripts-and-agents));
-the Rust crates are not published and their APIs may change before 1.0
-.
+the Rust crates are not published and their APIs may change before 1.0.
 
 ## Crates and clients
 
@@ -43,8 +41,7 @@ the Rust crates are not published and their APIs may change before 1.0
 | `native/linux` | The GTK 4 and libadwaita picker and Settings. Starts `ibis __picker_daemon`, which relays to the warm engine, and sends and reads its turns with the core and engine types (`src/engine.rs`). |
 
 Documents are parsed in `ibis __document`. Those readers are behind the
-`documents` feature, enabled by the CLI
-. See the
+`documents` feature, enabled by the CLI. See the
 [CLI reference](cli.md) for CLI, JSON-RPC and MCP contracts.
 Library results carry `source_health` from the state they read; later refresh
 failures cannot change it.
@@ -123,7 +120,7 @@ The last waiting shell's departure closes the listener.
   write. It sends the change once.
 - The engine stays warm while a client is connected and exits after 60
   seconds without clients. That interval covers short terminal workflows and
-  keeps residency bounded under 0032.
+  bounds how long it stays in memory.
   On Unix the parser supervisor uses a pipe to end the process group even
   after a hard crash.
   Windows uses the existing kill-on-close Job Objects.
@@ -230,10 +227,24 @@ wraps these failures at the IPC boundary and tests every generated error schema.
 The Library inspector and editor use the same field list from the engine. On save, the engine checks the revision and patches the original record so unfamiliar fields and name parts survive edits.
 
 The app, picker, document add-ins and commands open the chosen source together
-with My Library. A file edit made in My Library wins until the file changes
-the same field, which needs review. Ibis never rewrites the source. Zotero
-supplies its fields and Ibis supplies the citation key. Only the app saves
-source changes. If the source is unavailable, saved records can still answer.
+with My Library. A correction made in My Library stays, and the file supplies
+every other field. Ibis never rewrites the source. Zotero supplies its fields
+and Ibis supplies the citation key. A file supplies the key too, unless a person
+chose another. Only the app saves source changes. If the source is unavailable,
+saved records can still answer.
+No entry can stop the others from being read. One that is broken or shares its
+key is left out, and a reference it was known by keeps what it last said. Two
+entries with one DOI are two references. An entry is matched to a reference by
+its contents, then its key, then its DOI, and a key whose DOI and title both
+change names a new reference.
+My Library is what a person added, plus the one connected source. A reference
+its source no longer has, or whose source is not connected, is kept for the
+documents that cite it and offered nowhere. It comes back with its source, its
+edits and its collections. Until then its citation key is free. One a person
+made, imported, merged or took out of the Trash is theirs and never leaves.
+Two files can cite one work by two keys, so references are never joined across
+files by DOI alone. Merging two references hands the PDFs, notes, collections
+and tags to the one that is kept, and Undo hands them back.
 AI apps and desktop search see edits only on records linked to the granted
 source, under its original IDs and attachment permissions.
 
@@ -529,14 +540,14 @@ file lock that keeps a replacement daemon from starting while the native
 effect is in flight. The initial acknowledgement is due within the delivery
 budget. A held Word insertion has its own deadline through the receipt reply. The C ABI writes the engine's plain text, HTML and RTF in the app
 with the Accessibility grant. It then uses the existing focus, clipboard and
-timing proofs in 0029 to paste after the
-panel hides. A lost delivery reply is never replayed. Nor is a picker intent:
+timing checks to paste after the panel hides. A lost delivery reply is never
+replayed. Nor is a picker intent:
 a reconnect starts a new, empty session, so the shell refuses the intent and
 opens again rather than change a citation the engine no longer holds.
 
 The native bundle has its own settings profile and Accessibility grant.
-The Reader remains planned as a separate, isolated web view under
-0036.
+The Reader draws PDF pages with each system's own views
+([Citation details, Peek and Preview](design/inspector-and-reader.md)).
 
 ### Ibis window jobs
 

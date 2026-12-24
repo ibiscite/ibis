@@ -290,7 +290,7 @@ export function swiftWords(languages, directions = {}) {
     "",
     "enum PickerWords {",
     "    /// The localization macOS picked for the app, from the system's languages",
-    "    /// and the one picked for Ibis in System Settings (decision 0080), so",
+    "    /// and the one picked for Ibis in System Settings, so",
     "    /// Ibis's windows match what macOS words from the app's .lproj folders.",
     "    /// A build without them, such as the tests, asks the engine instead.",
     "    static let language = language(in: .main) ?? negotiate(Locale.preferredLanguages)",

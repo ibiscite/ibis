@@ -213,7 +213,7 @@ pub(super) fn run(
         "insert" | "bibliography" | "refresh" => edit(engine, matches, args, defaults, json, input, output),
         "serve" => {
             // The pane is interface, so it speaks the app's language; the
-            // rest of the command line stays English (decision 0080).
+            // rest of the command line stays English.
             if let Some(tag) = action.get_one::<String>("language") {
                 ibis_engine::catalogue::use_language(ibis_core::contract::Language::negotiate([tag.as_str()]));
             }

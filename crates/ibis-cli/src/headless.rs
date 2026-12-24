@@ -60,7 +60,7 @@ fn engine_with_pdf(pdf: Option<ibis_sources::pdf::PdfReader>) -> Result<Engine, 
         engine = engine.with_online_settings(path);
     }
     if let Some(pdf) = pdf {
-        engine = engine.with_pdf_index(pdf);
+        engine = engine.with_pdf_reader(pdf);
     }
     Ok(match std::env::current_exe() {
         Ok(program) => engine
@@ -648,7 +648,7 @@ impl<'a> Backend<'a> {
                 .reply(Method::Show, &encode(request)?, &Cancellation::default())?
                 .data
             {
-                Reply::Show(result) => Ok(result.value),
+                Reply::Show(result) => Ok(result.value.item),
                 _ => Err(EngineError::new(ErrorCode::Internal)),
             },
         }

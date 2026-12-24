@@ -178,7 +178,7 @@ macro_rules! declared_choice {
 }
 
 /// An online service Ibis can reach while Online actions is on. Each has its
-/// own switch, off until the person turns it on (decision 0008).
+/// own switch, off until the person turns it on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum OnlineService {
@@ -564,6 +564,8 @@ pub struct SettingsAiApp {
     pub search_grant: Option<SettingsGrantAttribution>,
     pub outputs_grant: Option<SettingsGrantAttribution>,
     pub outputs_enabled: bool,
+    pub highlights_grant: Option<SettingsGrantAttribution>,
+    pub highlights_enabled: bool,
     pub libraries: Vec<SettingsAiLibrary>,
     pub activity: Vec<SettingsAiActivity>,
     pub id: String,
@@ -589,6 +591,7 @@ pub struct SettingsAiResult {
     pub recent: String,
     pub clear: String,
     pub manual_adding: bool,
+    pub manual_highlights: bool,
     pub log_queries: bool,
     pub paused: bool,
     pub queries: String,
@@ -704,6 +707,11 @@ pub enum SettingsChangeRequest {
         enabled: bool,
     },
     SetAiOutputs {
+        app: String,
+        enabled: bool,
+    },
+    /// Let an app read the person's own highlights and comments.
+    SetAiHighlights {
         app: String,
         enabled: bool,
     },
@@ -1009,6 +1017,19 @@ pub enum UpdatesState {
     Failed,
     /// Downloaded and checked, ready for relaunch.
     Ready,
+}
+
+impl UpdatesState {
+    /// The state's id in the Settings declaration, as on the wire.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Never => "never",
+            Self::Checked => "checked",
+            Self::Available => "available",
+            Self::Failed => "failed",
+            Self::Ready => "ready",
+        }
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]

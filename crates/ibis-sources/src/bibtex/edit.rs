@@ -1,5 +1,5 @@
 //! Changes to a `.bib` file's text that keep every byte outside what they
-//! change (decision 0055). Only a file the key scan reads completely is
+//! change. Only a file the key scan reads completely is
 //! edited: a damaged entry could be anything, including the key a new entry
 //! would take.
 

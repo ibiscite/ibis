@@ -9,7 +9,7 @@ Ibis can read citations made with Zotero. To let Ibis manage them, choose
 **Refresh Citations** in the pane and confirm. Declining leaves the document alone.
 The native CLI and Office pane use the engine's fields
 method. When a citation style uses notes, Ibis creates Word footnotes.
-([The fields method](../../docs/cli.md#citations-in-word-and-libreoffice).)
+([The fields method](../../docs/cli.md#citations-in-word-libreoffice-and-google-docs).)
 
 ## Desktop Word
 

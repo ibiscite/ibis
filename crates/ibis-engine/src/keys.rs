@@ -11,7 +11,7 @@
 //! Shells receive each key as a [`PickerKeyChord`], never as text to split.
 
 pub use crate::picker::commands::COMMANDS;
-use crate::picker::commands::{Run, Section, command};
+use crate::picker::commands::{Section, command};
 use ibis_core::contract::picker::{KeyModifier as Modifier, PickerActionId, PickerKeyChord};
 use ibis_core::destination::System;
 use std::collections::BTreeMap;
@@ -202,11 +202,13 @@ pub(crate) fn preview_shortcuts() -> Vec<crate::preview::contract::PreviewShortc
 
 pub(crate) fn preview_shortcuts_for(system: System) -> Vec<crate::preview::contract::PreviewShortcut> {
     let main = if system == System::Macos { "Command" } else { "Control" };
+    // A Mac keeps F3 for Mission Control.
+    let next = if system == System::Macos { "Command+g" } else { "F3" };
     let rows = [
         ("open-preview", "preview-open", format!("{main}+Return")),
         ("find", "preview-find", format!("{main}+f")),
-        ("next-match", "preview-next-match", "F3".to_owned()),
-        ("previous-match", "preview-previous-match", "Shift+F3".to_owned()),
+        ("next-match", "preview-next-match", next.to_owned()),
+        ("previous-match", "preview-previous-match", format!("Shift+{next}")),
         (
             "go-to-page",
             "preview-go-to-page",
@@ -219,7 +221,7 @@ pub(crate) fn preview_shortcuts_for(system: System) -> Vec<crate::preview::contr
         ("zoom-in", "preview-zoom-in", format!("{main}++")),
         ("zoom-out", "preview-zoom-out", format!("{main}+-")),
         ("zoom-reset", "preview-zoom-reset", format!("{main}+0")),
-        ("cite-page", "preview-cite-page", format!("{main}+Return")),
+        ("cite-page", "preview-cite", format!("{main}+Return")),
         (
             "cite-through-page",
             "preview-cite-through-page",
@@ -234,6 +236,7 @@ pub(crate) fn preview_shortcuts_for(system: System) -> Vec<crate::preview::contr
                 "Control+2".to_owned()
             },
         ),
+        ("print", "preview-print", format!("{main}+p")),
         ("back", "preview-back", "Alt+Left".to_owned()),
         ("forward", "preview-forward", "Alt+Right".to_owned()),
     ];
@@ -283,10 +286,6 @@ pub fn available(id: PickerActionId, system: System) -> bool {
 
 pub fn rebindable(id: PickerActionId, system: System) -> bool {
     command(id).shortcut.is_some() && available(id, system)
-}
-
-pub fn engine_command(id: PickerActionId) -> bool {
-    !matches!(command(id).run, Run::Native | Run::Link(_))
 }
 
 /// Why the engine refuses a custom key.
@@ -584,7 +583,7 @@ mod tests {
                 assert!(row.shortcut.is_some() || SYSTEMS.iter().all(|&s| !defaults(id, s).is_empty()));
             }
             assert_eq!(
-                engine_command(id),
+                crate::test_support::engine_runs(id),
                 row.intent(None, None).is_some() || matches!(row.run, Run::Item(_))
             );
             if matches!(row.run, Run::Item(_)) {

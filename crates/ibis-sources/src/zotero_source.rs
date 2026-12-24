@@ -398,28 +398,6 @@ impl ZoteroSource {
         self.publish_closed(&acquired, Some(&data), &|| cancelled())
     }
 
-    /// Open the saved profile named by an explicit choice.
-    pub fn refresh_saved_profile(
-        &mut self,
-        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
-    ) -> Result<Vec<Arc<LoadedLibrary>>, ZoteroError> {
-        let cache = crate::identity::cache_dir().ok_or(LiveError::NotAllowed)?;
-        self.refresh_saved_discovered(&here()?, &cache, cancelled)
-    }
-
-    /// Open the saved profile against caller-supplied discovery.
-    pub fn refresh_saved_discovered(
-        &mut self,
-        found: &discovery::Discovery,
-        cache: &Path,
-        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
-    ) -> Result<Vec<Arc<LoadedLibrary>>, ZoteroError> {
-        let profile = self.profile_name.as_deref().ok_or(ZoteroError::ProfileNeeded)?;
-        let data = chosen_directory(found, Some(profile))?;
-        self.use_discovery(found);
-        self.publish_committed(&data, closed::ClosedReader::new(cache), cancelled)
-    }
-
     fn publish_committed(
         &mut self,
         data: &Path,
@@ -639,7 +617,7 @@ impl ZoteroSource {
         }
         resume.unwrap_or(start)
     }
-    fn publish_closed(
+    pub(crate) fn publish_closed(
         &mut self,
         snapshot: &closed::ClosedSnapshot,
         data: Option<&Path>,
@@ -1022,8 +1000,8 @@ impl ZoteroSource {
     }
 }
 
-/// The attachments of the published Zotero libraries and their text (decision
-/// 0055): Zotero's local API while it runs, the last closed read and Zotero's
+/// The attachments of the published Zotero libraries and their text:
+/// Zotero's local API while it runs, the last closed read and Zotero's
 /// text cache while it is closed, and the PDF itself through the extractor's
 /// child process when Zotero's index is missing or partial. Nothing is written.
 #[derive(Clone)]
@@ -1307,6 +1285,40 @@ impl ZoteroReading {
             Some(ZoteroMode::Cached { .. }) => return Err(LiveError::NotAllowed.into()),
             None => return Err(ZoteroError::LibraryNotFound),
         })
+    }
+
+    /// The record that holds the file at `path` in Zotero's storage.
+    pub fn stored_parent(
+        &self,
+        transport: &mut impl Transport,
+        path: &Path,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Option<ItemRef> {
+        let key = stored_key(path)?;
+        let parent = self.libraries.iter().find_map(|(id, library)| {
+            if cancelled() {
+                return None;
+            }
+            let parent = match self.mode {
+                Some(ZoteroMode::Live) => fulltext::parent_of(transport, *library, key)?,
+                _ => self
+                    .closed
+                    .as_ref()?
+                    .get(id)?
+                    .iter()
+                    .find(|(_, files)| files.iter().any(|file| file.key == key))
+                    .map(|(parent, _)| parent.clone())?,
+            };
+            Some(ItemRef {
+                library: id.clone(),
+                key: parent,
+            })
+        })?;
+        // A backup or another profile can have a folder of the same name.
+        let files = self.attachments(transport, &parent).ok()?;
+        let file = files.iter().find(|file| file.key == key)?;
+        let stored = self.file(transport, &parent, file, false).ok()??;
+        (stored.canonicalize().ok()? == path.canonicalize().ok()?).then_some(parent)
     }
 
     /// Better BibTeX's own export of `citekeys` from `library`, with the
@@ -1884,6 +1896,14 @@ fn base_folder_of(data: &Path) -> Option<PathBuf> {
         .find(|found| closed::trusted_folder(found.path()) == data)?
         .base_folder()
         .map(closed::trusted_folder)
+}
+
+/// The attachment key of a file in a Zotero storage folder, where every
+/// attachment has a folder named by its key.
+pub fn stored_key(path: &Path) -> Option<&str> {
+    let folder = path.parent()?;
+    let key = folder.file_name()?.to_str().filter(|key| valid_key(key))?;
+    (folder.parent()?.file_name()? == "storage").then_some(key)
 }
 
 /// The storage folders of the Zotero data directories on this computer,
@@ -2835,6 +2855,20 @@ mod tests {
             found.iter().map(|found| found.key.as_str()).collect::<Vec<_>>(),
             ["PDF00001", "PDF00002", "PDF00003"]
         );
+        // A file opened from Zotero's storage says whose it is, once the library was chosen.
+        let place = |folder: &str, name: &str| {
+            let folder = data.path().join(folder);
+            std::fs::create_dir_all(&folder).unwrap();
+            let path = folder.join(name);
+            std::fs::write(&path, b"%PDF-1.7\n").unwrap();
+            path
+        };
+        let mut owner = |path: &Path| reading.stored_parent(unused, path, &|| false);
+        assert_eq!(owner(&place("storage/PDF00002", "PDF00002.pdf")), Some(parent.clone()));
+        // Another file in that folder, another library's, and a copy elsewhere are not it.
+        assert_eq!(owner(&place("storage/PDF00002", "invented.pdf")), None);
+        assert_eq!(owner(&place("storage/GROUP001", "GROUP001.pdf")), None);
+        assert_eq!(owner(&place("copy/storage/PDF00002", "PDF00002.pdf")), None);
         assert!(!reading.retracted(&parent));
         // Zotero's reader times reach search by parent, newest per item.
         assert_eq!(
@@ -3135,10 +3169,6 @@ mod tests {
     /// formats the same way.
     #[test]
     fn golden_items_read_from_a_closed_database_publish_the_local_api_records() {
-        if !cfg!(target_os = "macos") || std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
-            eprintln!("actual-reader goldens require disposable macOS CI; native local check skipped");
-            return;
-        }
         let fixture: Value =
             serde_json::from_str(include_str!("../../../fixtures/formatted/zotero/expected.json")).unwrap();
         let items = fixture["items"].as_array().unwrap().clone();
@@ -3148,7 +3178,7 @@ mod tests {
             &rusqlite::Connection::open(data.path().join("zotero.sqlite")).unwrap(),
             &items,
         );
-        let acquired = closed::ClosedReader::new(cache.path())
+        let acquired = closed::ClosedReader::for_fixture(cache.path())
             .read_selected(data.path(), vec![Library::User], Arc::new(|| false))
             .unwrap();
         let closed = ZoteroSource::default()
@@ -3170,11 +3200,7 @@ mod tests {
 
     #[test]
     #[allow(clippy::disallowed_methods)]
-    fn actual_closed_reader_matches_live_public_records_in_disposable_ci() {
-        if !cfg!(target_os = "macos") || std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
-            eprintln!("actual-reader parity requires disposable macOS CI; native local check skipped");
-            return;
-        }
+    fn a_closed_read_publishes_the_local_api_records() {
         let data = tempfile::tempdir().unwrap();
         let cache = tempfile::tempdir().unwrap();
         let db = rusqlite::Connection::open(data.path().join("zotero.sqlite")).unwrap();
@@ -3190,12 +3216,14 @@ mod tests {
         db.execute_batch("INSERT INTO items VALUES(17,1,'SYNTH002',1,1,'2020-01-01 00:00:00','2020-02-02 00:00:00'); INSERT INTO itemData VALUES(17,1,6);").unwrap();
         drop(db);
         let before = std::fs::read(data.path().join("zotero.sqlite")).unwrap();
-        let acquired = closed::ClosedReader::new(cache.path())
+        let acquired = closed::ClosedReader::for_fixture(cache.path())
             .read_selected(data.path(), vec![Library::User], Arc::new(|| false))
             .unwrap();
         // A completed source load must release its cache lease for another
         // process/reader, rather than retaining it for the app's lifetime.
-        closed::ClosedReader::new(cache.path()).read(data.path()).unwrap();
+        closed::ClosedReader::for_fixture(cache.path())
+            .read(data.path())
+            .unwrap();
         let mut closed = ZoteroSource::default();
         let closed_data = closed.publish_closed(&acquired, None, &|| false).unwrap().remove(0);
         let mut live = ZoteroSource::default();

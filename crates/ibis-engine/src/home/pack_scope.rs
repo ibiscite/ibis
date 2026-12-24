@@ -1,6 +1,7 @@
 //! The invocation fixes the source. Only an explicit draft request can
 //! fall back to the saved draft. A selection never widens to another list.
 use super::*;
+use crate::request::ItemSelector;
 
 impl Job {
     pub(super) fn acknowledge(&mut self, revision: u64, next: &mut Job) -> Option<HomePack> {

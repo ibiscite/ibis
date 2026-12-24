@@ -1075,6 +1075,74 @@ fn host_round_trip_changes_envelopes_even_for_kept_fields() {
 }
 
 #[test]
+fn a_file_going_between_writer_and_word_changes_wrappers_and_nothing_else() {
+    for name in ["apa", "notes"] {
+        let mut request = word_fixture(name);
+        // Zotero's own citation goes along without a question, as nothing in it changes.
+        request.fields[0].code = request.fields[0].code.replace(
+            "urn:ibis:document:item-a",
+            "http://zotero.org/users/local/Invented/items/ABC12345",
+        );
+        request.fields[1].text = "Hand edit".into();
+        let carry = |request: &mut FieldsRequest, app| {
+            let (prefs, edits) = Field::carry(app, request.prefs.as_deref(), &request.fields);
+            assert!(edits.iter().all(|edit| edit.code_only));
+            for (field, edit) in request.fields.iter_mut().zip(&edits) {
+                assert_eq!(
+                    (&field.id, &field.code, &field.text),
+                    (&edit.id, &edit.expect, &edit.text)
+                );
+                field.code.clone_from(&edit.code);
+            }
+            request.prefs = prefs;
+            edits.len()
+        };
+        let codes = |request: &FieldsRequest| -> Vec<String> {
+            request
+                .fields
+                .iter()
+                .map(|field| field.code.trim().to_owned())
+                .collect()
+        };
+        let from_word = codes(&request);
+        assert_eq!(carry(&mut request, FieldsApp::Libreoffice), 3);
+        assert!(request.prefs.as_ref().unwrap().contains("ReferenceMark"));
+        for (field, code) in request.fields.iter().zip(&from_word) {
+            let (kept, mark) = field.code.rsplit_once(" RND").unwrap();
+            assert_eq!(Some(kept), code.strip_prefix("ADDIN "));
+            assert!(!mark.is_empty());
+        }
+        assert_eq!(carry(&mut request, FieldsApp::Libreoffice), 0);
+        assert_eq!(carry(&mut request, FieldsApp::Word), 3);
+        assert_eq!(codes(&request), from_word);
+        assert!(!request.prefs.as_ref().unwrap().contains("ReferenceMark"));
+    }
+}
+
+#[test]
+fn a_word_document_whose_citations_writer_saved_as_text_says_so() {
+    let (engine, _folder) = open(None);
+    let mut request = word_fixture("apa");
+    let from_writer = request
+        .prefs
+        .as_ref()
+        .unwrap()
+        .replace(r#"value="Field""#, r#"value="ReferenceMark""#);
+    request.fields.clear();
+    assert!(!answer(&engine, &request).lost);
+    request.prefs = Some(from_writer);
+    assert!(answer(&engine, &request).lost);
+    let known = request.prefs.clone().unwrap();
+    assert_eq!(answer(&engine, &request).prefs, known, "a refresh keeps saying so");
+    request.prefs = Some(known.replace("styles/apa", "styles/invented-local-style"));
+    assert_ne!(request.prefs.as_ref(), Some(&known));
+    assert!(answer(&engine, &request).lost, "whatever its style");
+    request.prefs = Some(known);
+    request.app = FieldsApp::Libreoffice;
+    assert!(!answer(&engine, &request).lost);
+}
+
+#[test]
 fn malformed_codes_and_ambiguous_preferences_are_refused_before_conversion() {
     let (engine, _folder) = open(None);
     let mut request = word_fixture("apa");

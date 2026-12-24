@@ -40,6 +40,7 @@ public sealed partial class PreviewWindow
     {
         place = new(1);
         page = null;
+        FillPages(true);
         pageInfo.Clear();
         visiblePages.Clear();
         Strip.Children.Clear();
@@ -204,7 +205,7 @@ public sealed partial class PreviewWindow
                 rendering = null;
         }
 
-        bool Current() => turn == renderTurn && !token.IsCancellationRequested && document == opened;
+        bool Current() => turn == renderTurn && !token.IsCancellationRequested && opened.SameHandle(document);
     }
 
     private async Task DrawVisibleTiles(WinPreviewPage info, DisplayedPage view, double logicalViewportHeight,
@@ -276,7 +277,7 @@ public sealed partial class PreviewWindow
     private void DrawPageFailure(uint number)
     {
         var info = pageInfo.GetValueOrDefault(number) ?? new WinPreviewPage(number, estimateWidth,
-            estimateHeight, 0, null, Phrase("preview-pdf-page", ("page", Number(number))), "");
+            estimateHeight, 0, null, null, Phrase("preview-pdf-page", ("page", Number(number))), "");
         var visible = RealizePage(info);
         ClearTiles(visible);
         visible.Failed = true;

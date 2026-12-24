@@ -1,4 +1,4 @@
-//! A folder of PDFs as a library (decision 0061). Its records are the
+//! A folder of PDFs as a library. Its records are the
 //! folder's own `ibis-references.bib`, read like any `.bib`; this module
 //! names that file, lists the folder's PDFs, finds those no entry's `file`
 //! names yet and writes the entry Ibis keeps for one. It never writes:
@@ -58,18 +58,39 @@ pub struct Listing {
     pub cut_short: bool,
 }
 
-/// The PDFs in `folder` and its subfolders, never following a link.
+/// Intake includes bibliographies alongside the PDFs.
+pub fn references(
+    folder: &Path,
+    limit: usize,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(Vec<String>, bool, usize), SourceError> {
+    let found = walk(folder, limit, cancelled, true)?;
+    Ok((found.pdfs, found.cut_short, found.skipped))
+}
+
+pub fn list(folder: &Path, cancelled: &dyn Fn() -> bool) -> Result<Listing, SourceError> {
+    walk(folder, MAX_PDFS, cancelled, false)
+}
+
+/// Bounded enumeration, never following a link.
 #[allow(
     clippy::disallowed_methods,
     reason = "Listing is the folder source's own read, bounded in entries and depth, never following a link."
 )]
-pub fn list(folder: &Path, cancelled: &dyn Fn() -> bool) -> Result<Listing, SourceError> {
+fn walk(folder: &Path, limit: usize, cancelled: &dyn Fn() -> bool, intake: bool) -> Result<Listing, SourceError> {
     let mut listing = Listing::default();
     let mut pending = vec![(folder.to_path_buf(), String::new(), 0usize)];
     let mut seen = 0usize;
     while let Some((dir, prefix, depth)) = pending.pop() {
         if cancelled() {
             return Err(SourceError::Cancelled);
+        }
+        if intake && crate::zotero_local::closed::resident_folder(&dir).is_err() {
+            if depth == 0 {
+                return Err(SourceError::OnlineOnly);
+            }
+            listing.skipped += 1;
+            continue;
         }
         let entries = match std::fs::read_dir(&dir) {
             Ok(entries) => entries,
@@ -82,7 +103,7 @@ pub fn list(folder: &Path, cancelled: &dyn Fn() -> bool) -> Result<Listing, Sour
         };
         for entry in entries {
             seen += 1;
-            if seen > MAX_ENTRIES || listing.pdfs.len() >= MAX_PDFS {
+            if seen > MAX_ENTRIES || listing.pdfs.len() >= limit {
                 listing.cut_short = true;
                 pending.clear();
                 break;
@@ -92,6 +113,13 @@ pub fn list(folder: &Path, cancelled: &dyn Fn() -> bool) -> Result<Listing, Sour
                 continue;
             };
             let name = entry.file_name();
+            if intake
+                && name
+                    .to_str()
+                    .is_some_and(|n| n.starts_with('.') && !n.ends_with(".icloud"))
+            {
+                continue;
+            }
             let Some(name) = name.to_str().filter(|name| plain_name(name)) else {
                 listing.skipped += 1;
                 continue;
@@ -113,7 +141,7 @@ pub fn list(folder: &Path, cancelled: &dyn Fn() -> bool) -> Result<Listing, Sour
                     listing.skipped += 1;
                 }
             } else if kind.is_file() {
-                if is_pdf_name(name) {
+                if is_pdf_name(name) || intake && crate::names_a_library(Path::new(name)) {
                     listing.pdfs.push(relative);
                 }
             } else if kind.is_symlink() && is_pdf_name(name) {

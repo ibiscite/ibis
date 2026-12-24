@@ -1,4 +1,4 @@
-//! The document pipeline (decision 0060): scan → reference set → render →
+//! The document pipeline: scan → reference set → render →
 //! sink. A manuscript is read once, its citations become the set of records
 //! it cites, and that set is checked or written out.
 //!

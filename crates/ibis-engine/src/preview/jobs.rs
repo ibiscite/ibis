@@ -11,7 +11,7 @@ use std::{
 };
 
 const MAX_VIEWS: usize = 16;
-const MAX_JOBS: usize = 32;
+pub(super) const MAX_JOBS: usize = 32;
 const WORKERS: usize = 2;
 static NEXT_VIEW: AtomicU64 = AtomicU64::new(1);
 
@@ -38,6 +38,7 @@ struct View {
 
 // Two views may share every pixel while only one belongs to a reference.
 struct Installed {
+    engine: Engine,
     document: Arc<Document>,
     info: Arc<PreviewDocument>,
 }
@@ -109,6 +110,11 @@ impl PreviewSession {
         self.start_notifying(view, generation, work, |_| {})
     }
 
+    pub(super) fn next_id(&mut self) -> Result<u64, PreviewError> {
+        self.next = self.next.checked_add(1).ok_or(RenderError::Busy)?;
+        Ok(self.next)
+    }
+
     pub(super) fn start_notifying(
         &mut self,
         view: PreviewView,
@@ -116,6 +122,7 @@ impl PreviewSession {
         work: PreviewWork,
         ready: impl FnOnce(u64) + Send + 'static,
     ) -> Result<PreviewJob, PreviewError> {
+        let id = self.next_id()?;
         let current = self.views.get_mut(&view).ok_or(PreviewError::Stale)?;
         let opening = matches!(work, PreviewWork::Open(_) | PreviewWork::OpenConfigured { .. });
         if opening {
@@ -126,18 +133,17 @@ impl PreviewSession {
         } else if current.generation != generation || current.document.is_none() {
             return Err(PreviewError::Stale);
         }
-        self.next = self.next.checked_add(1).ok_or(RenderError::Busy)?;
-        let job = PreviewJob {
-            view,
-            generation,
-            id: self.next,
-        };
+        let job = PreviewJob { view, generation, id };
         let cancel = Cancellation::default();
         let deadline = Instant::now()
             + if opening
                 || matches!(
                     work,
-                    PreviewWork::Print(_) | PreviewWork::Labels | PreviewWork::ReadPage(_)
+                    PreviewWork::Link(_)
+                        | PreviewWork::Print(_)
+                        | PreviewWork::Labels(_)
+                        | PreviewWork::Shown
+                        | PreviewWork::ReadPage(_)
                 )
             {
                 OPEN_TIME
@@ -151,7 +157,11 @@ impl PreviewSession {
             rx,
             _permit: self.queue.reserve()?,
         };
-        let engine = self.engine.clone();
+        let engine = if opening {
+            self.engine.clone()
+        } else {
+            current.document.as_ref().ok_or(PreviewError::Stale)?.engine.clone()
+        };
         let shared = self.shared.clone();
         // Queued jobs must not keep an otherwise closed document alive.
         let document = current
@@ -165,13 +175,17 @@ impl PreviewSession {
         };
         let task = Task {
             priority,
-            revision: if opening {
-                None
-            } else {
-                current.document.as_ref().map(|d| d.info.revision.clone())
+            // Across views, at most one worker may wait for a library.
+            resource: match work {
+                PreviewWork::Link(_) => Some(Resource::Link),
+                _ if opening => None,
+                _ => current
+                    .document
+                    .as_ref()
+                    .map(|d| Resource::Renderer(d.info.revision.clone())),
             },
             cancel: cancel.clone(),
-            run: Box::new(move || {
+            run: Box::new(crate::catalogue::carried(move || {
                 let send = |result| {
                     if tx.send(result).is_ok() {
                         ready(job.id);
@@ -194,8 +208,10 @@ impl PreviewSession {
                             } => (target, printed, quote, library, profile),
                             _ => unreachable!(),
                         };
+                        let file = matches!(target, PreviewTarget::File(_));
                         library
                             .as_ref()
+                            .filter(|_| !file)
                             .map_or(Ok(()), |(path, source, view)| {
                                 engine
                                     .open_chosen(path, source.as_ref(), profile.as_deref(), *view, &cancel)
@@ -208,6 +224,7 @@ impl PreviewSession {
                             .map(|(document, opened)| {
                                 Completion::Opened(Installed {
                                     document,
+                                    engine: engine.clone(),
                                     info: Arc::new(opened),
                                 })
                             })
@@ -218,12 +235,14 @@ impl PreviewSession {
                         .and_then(|doc| doc.run(work, &engine, &cancel, deadline))
                         .map(Completion::PageWork),
                 };
-                send(if Instant::now() >= deadline {
+                // A saved link is reported as saved, however late.
+                let saved = matches!(completion, Ok(Completion::PageWork(PreviewResult::Restored { .. })));
+                send(if Instant::now() >= deadline && !saved {
                     Err(RenderError::Timeout.into())
                 } else {
                     completion
                 });
-            }),
+            })),
         };
         self.queue.push(task)?;
         if opening {
@@ -250,10 +269,7 @@ impl PreviewSession {
             Err(mpsc::RecvTimeoutError::Disconnected) => Err(RenderError::Damaged.into()),
             Ok(result) => result.and_then(|done| match done {
                 Completion::Opened(doc) => {
-                    let source = &doc.info.source;
-                    if let Some(item) = &source.reference
-                        && Some(&self.engine.reader_generation(&item.library)?) != source.library_revision.as_ref()
-                    {
+                    if !doc.info.attachment_current(&doc.engine)? {
                         return Err(PreviewError::Stale);
                     }
                     let result = PreviewResult::Opened(doc.info.clone());
@@ -266,6 +282,10 @@ impl PreviewSession {
         Ok(PreviewResponse { job, result })
     }
 
+    pub(super) fn pending(&self, job: PreviewJob) -> bool {
+        self.jobs.contains_key(&job)
+    }
+
     pub fn cancel(&mut self, job: PreviewJob) -> bool {
         self.jobs.remove(&job).is_some()
     }
@@ -276,9 +296,15 @@ impl PreviewSession {
     }
 }
 
+#[derive(Clone, PartialEq)]
+enum Resource {
+    Renderer(Fingerprint),
+    Link,
+}
+
 struct Task {
     priority: u8,
-    revision: Option<Fingerprint>,
+    resource: Option<Resource>,
     cancel: Cancellation,
     run: Box<dyn FnOnce() + Send>,
 }
@@ -287,7 +313,7 @@ struct Task {
 struct Workers {
     waiting: VecDeque<Task>,
     active: usize,
-    busy: Vec<Fingerprint>,
+    busy: Vec<Resource>,
     outstanding: usize,
 }
 
@@ -342,23 +368,62 @@ impl Queue {
                 let next = workers
                     .waiting
                     .iter()
-                    .position(|item| item.revision.as_ref().is_none_or(|r| !workers.busy.contains(r)));
+                    .position(|item| item.resource.as_ref().is_none_or(|r| !workers.busy.contains(r)));
                 let Some(task) = next.and_then(|index| workers.waiting.remove(index)) else {
                     workers.active -= 1;
                     return;
                 };
-                if let Some(revision) = &task.revision {
-                    workers.busy.push(revision.clone());
+                if let Some(resource) = &task.resource {
+                    workers.busy.push(resource.clone());
                 }
                 task
             };
             if !task.cancel.is_cancelled() {
                 (task.run)();
             }
-            if let Some(revision) = task.revision {
-                self.0.recover_lock().busy.retain(|r| *r != revision);
+            if let Some(resource) = task.resource {
+                self.0.recover_lock().busy.retain(|r| *r != resource);
             }
         }
+    }
+}
+
+#[cfg(test)]
+impl PreviewSession {
+    // Keep link work queued so a test can verify it leaves the renderer free.
+    pub(super) fn hold_links(&self) {
+        self.queue.0.recover_lock().active = WORKERS;
+    }
+
+    pub(super) fn run_links(&self) {
+        let mut workers = self.queue.0.recover_lock();
+        assert_eq!(workers.waiting.len(), 1);
+        assert!(matches!(workers.waiting[0].resource, Some(Resource::Link)));
+        workers.active = 1;
+        drop(workers);
+        self.queue.drain();
+    }
+
+    pub(super) fn install_test_document(
+        &mut self,
+        view: PreviewView,
+        generation: u64,
+        info: Arc<PreviewDocument>,
+        bytes: Vec<u8>,
+    ) {
+        let document = Arc::new(Document {
+            revision: info.revision.clone(),
+            snapshot: Arc::new(bytes),
+            cache: self.shared.cache.clone(),
+            renderer: Mutex::default(),
+        });
+        let current = self.views.get_mut(&view).unwrap();
+        current.generation = generation;
+        current.document = Some(Installed {
+            engine: self.engine.clone(),
+            document,
+            info,
+        });
     }
 }
 
@@ -378,7 +443,7 @@ mod tests {
     #[test]
     fn visible_work_overtakes_prefetch_and_cancelled_work_is_skipped() {
         let queue = Queue::default();
-        let busy = Fingerprint::of_bytes(b"busy");
+        let busy = Resource::Renderer(Fingerprint::of_bytes(b"busy"));
         // Keep drain under test control until all the requests are queued.
         {
             let mut workers = queue.0.recover_lock();
@@ -386,13 +451,13 @@ mod tests {
             workers.busy.push(busy.clone());
         }
         let (tx, rx) = mpsc::channel();
-        let push = |priority, name, revision| {
+        let push = |priority, name, resource| {
             let cancel = Cancellation::default();
             let send = tx.clone();
             queue
                 .push(Task {
                     priority,
-                    revision,
+                    resource,
                     cancel: cancel.clone(),
                     run: Box::new(move || send.send(name).unwrap()),
                 })

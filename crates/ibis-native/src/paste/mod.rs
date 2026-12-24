@@ -4,7 +4,7 @@
 //! Ctrl+V (Windows, #1133), only to the captured process, once that app is in
 //! front again and the clipboard still holds the citation.
 //! `ibis_core::destination::decide` says when it must only copy, and the
-//! notice says why. The citation stays on the clipboard either way (ADR 0009).
+//! notice says why. The citation stays on the clipboard either way.
 
 use std::sync::{
     Arc, Mutex,

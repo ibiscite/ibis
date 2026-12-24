@@ -1,4 +1,4 @@
-//! What the native picker and the engine say to each other (decision 0066).
+//! What the native picker and the engine say to each other.
 //! Shells decode these replies and send these requests; the engine answers
 //! them. Each type reads back what it writes.
 use super::settings::{Appearance, Density, OpeningPlacement, PickerSize, SearchIcon, TextSize, ZoteroPresence};
@@ -375,7 +375,6 @@ pub enum PickerProblemKind {
     LibraryRefreshFailed,
     LibraryWarnings,
     UnmatchedReference,
-    ProjectBibliographyRequired,
     FormatUnavailable,
     InvalidLocator,
     InvalidCitation,
@@ -848,7 +847,6 @@ pub struct PickerScreen {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_typed_add: Option<PickerKeyChord>,
     pub show_action_row: bool,
-    pub expanded: bool,
     pub keys: Vec<PickerKey>,
     pub format_context: Option<String>,
     pub format_owner: Option<String>,
@@ -1598,7 +1596,6 @@ pub struct PickerNotice {
     pub remaining_ms: Option<u32>,
     pub text: String,
     pub kind: PickerNoticeKind,
-    pub placement: PickerNoticePlacement,
     pub action: Option<PickerNoticeAction>,
     /// The words on the notice's one button.
     pub action_label: Option<String>,
@@ -1639,15 +1636,6 @@ pub enum PickerOutputKind {
 pub enum PickerOutputDecision {
     Review,
     Reject,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerNoticePlacement {
-    Banner,
-    Preview,
-    /// A card in the picker's body before anything is typed, such as the day's tip.
-    Card,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

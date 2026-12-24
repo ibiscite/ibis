@@ -1,9 +1,3 @@
-## Ibis in Simplified Chinese, drafted by machine translation and not yet
-## reviewed by a fluent speaker (decision 0080). A message missing here is
-## shown in English. zh-Hans.from.json records the English each message was
-## made from: `node scripts/translations.mjs stale zh-Hans` lists the ones
-## English has changed since.
-
 ## Errors
 
 error-not-found = 没有找到匹配项。
@@ -189,32 +183,6 @@ cause-unknown-field = 某个字段不属于该格式，因此已省略
     .field = { $field } 不是该格式的字段，因此已省略
 cause-value = 某个值无法按原样读取
     .field = 无法按原样读取 { $field }
-operation-failures-recent-history = 无法清除最近的引用。请重试。
-operation-failures-project = 无法更改用于核对的 .bib 文件。请重试。
-operation-failures-row-context = 无法打开行菜单。按 Enter 拷贝，按 Shift+Enter 添加。
-operation-failures-status = Ibis 无法检查你的文献库。请重新选择文件。
-operation-failures-shortcut = 无法检查快捷键。请从菜单栏或托盘打开 Ibis。
-operation-failures-choose = 文件选择器没有打开。请重试。
-operation-failures-drop-refused = 一次只能拖放一个 { -library-formats } 文件。
-operation-failures-zotero = Ibis 无法开始读取 Zotero。请重试。
-operation-failures-samples = Ibis 无法更改示例文献库。请重试。
-operation-failures-zotero-groups = Ibis 无法列出你的 Zotero 群组。请确认 Zotero 已打开，然后重试。
-operation-failures-reload = Ibis 无法重新载入你的文献库。请重新选择文件。
-operation-failures-hide = Ibis 无法隐藏此窗口。请重试。
-operation-failures-pin = Ibis 无法更改固定状态。请重试。
-operation-failures-preferences = 无法保存你的选取器选项。它们在重新启动前有效。
-operation-failures-window-size = Ibis 无法保存窗口大小。在你退出前会保持此大小。
-operation-failures-quit = Ibis 无法退出。请重试。
-operation-failures-update-events = 无法显示更新进度。
-operation-failures-picker-events = Ibis 无法聚焦搜索框。请重新启动 Ibis 后重试。
-operation-failures-library-events = 你的文献库可能不会自动更新。请使用“重新载入”，或重新启动 Ibis。
-operation-failures-find-sources = Ibis 无法在此处查找文献库。请改为选择文件。
-operation-failures-open-found = 无法打开该文件。请从新列表中重新选择。
-operation-failures-settings = 无法打开设置。请重试。
-operation-failures-app-choices = 应用选项已损坏。请重新选择“粘贴”或“仅拷贝”。
-operation-failures-app-read = Ibis 无法判断这是哪个应用。将使用你的默认设置。
-operation-failures-app-choice = Ibis 无法保存此应用的选择。请重试。
-operation-failures-app-delivery = Ibis 已保存格式，但未保存“粘贴”或“仅拷贝”。请重新选择。
 
 ## Shortcuts and Siri
 
@@ -246,13 +214,11 @@ picker-native-open = 打开 Ibis
 picker-native-quit = 退出 Ibis
 picker-native-panel = Ibis，引用选取器
 keys-shortcut = 快捷键
-picker-native-settings-libraries = 文献库
 picker-native-settings-paste-access = 粘贴权限
 picker-native-settings-give-back = 粘贴后恢复剪贴板
 picker-native-settings-give-back-description = 粘贴一秒后，如果 macOS 允许 Ibis 无需询问即可读取剪贴板，Ibis 会恢复你之前拷贝的内容。密码、应用标记为私密的拷贝以及在 Ibis 中拷贝的文本不会被恢复。读取粘贴内容较慢的应用可能会得到你之前拷贝的内容。
 picker-native-settings-give-back-words = 剪贴板 恢复 之前 历史 管理器
 picker-native-settings-library-description = 选择 Ibis 搜索的文献库。
-picker-native-settings-picker = 选取器
 picker-native-edit-menu = 编辑
 picker-native-redo = 重做
 picker-native-cut = 剪切
@@ -275,26 +241,12 @@ picker-native-settings-give-back-line = 粘贴一秒后恢复你之前拷贝的�
 picker-key-origin = { $key } · { $sources }
 picker-checked-documents = 引用此条目的已检查文档
 picker-order-kept = 保持你的顺序
-picker-your-order = 你的顺序
-picker-choose-project = 对照 .bib 文件核对…
-picker-choose-other-project = 对照其他参考文献表核对…
 picker-open-zotero = 打开 Zotero
-picker-show-in-zotero = 在 Zotero 中显示
-picker-source-changed = 文献库已更改；请重新选择参考文献。
 picker-search-placeholder = 搜索参考文献…
-picker-drag-search-bar = 拖动搜索栏边缘以移动选取器
-picker-search-error = Ibis 无法搜索你的文献库。请使用“重新载入”，然后重试。
-picker-copy-error = 没有拷贝任何内容。请重试，或使用“重新载入”。
-picker-snapshot-changed = 文献库已更改。请重新搜索并重新选择参考文献，然后再拷贝。
-picker-shared-key = 有多条参考文献使用键 { $key }，因此无法按键引用。请在 Zotero 或 .bib 文件中为其中一条设置不同的键。
-picker-using-shorthand = 使用 { $value }
 picker-apply = 应用
-picker-shorthand-hint = “{ $word } 417”表示页码，“see { $word }”表示“参见”。
 picker-tip-page = 下次可按 { $key } 编辑页码。
 picker-tip-add = 下次可按 { $key } 添加参考文献。
 picker-tip-actions = 下次可按 { $key } 打开“{ -commands-name }”。
-picker-tip-commands = 输入 > 查找命令。
-picker-tip-card-title = 你知道吗？
 picker-tip-card-commands = 在搜索框中输入 > 可运行任何命令。
 picker-tip-card-peek = “速览”会在选取器旁显示参考文献的详细信息和 PDF。
 picker-tip-card-details = 点按引用可添加页码或前后文字。
@@ -303,194 +255,48 @@ picker-tip-card-drag = 将引用旁的鸟喙拖入你的文稿。
 picker-tip-card-bibliography = “命令”中的“拷贝参考文献表”会拷贝参考文献列表。
 picker-tip-card-verify = “{ verify-command }”会对照你的文献库检查拷贝的引用。
 picker-tip-card-fields = 输入 a:Vale 或 y:2021 可只搜索一位作者或一个年份。
-picker-kept-words = 已作为文字保留。若要表示页码，请加逗号：“room, 22”。
-picker-practice-offer = 先在这里试一次粘贴：按 Enter。
-picker-practice-pasted = 已在此处粘贴 { $citation }。接下来，按 Enter 会粘贴到你的应用中。
-picker-search-as-typed = 按输入内容搜索
-picker-apply-locator = 将定位信息应用于 { $key }
 picker-key-formats = 键格式
 picker-formatted-styles = 引用样式
 picker-format-active-project = 项目 · { $name }
 picker-share-formats = 共享参考文献
 picker-formats-more = 更多
-picker-filter-formats = 筛选格式
-picker-format-for-app = { $format } · { $app }
-picker-format-this-paste = { $format } · 仅本次粘贴
 picker-format-remembered = 已为 { $app } 记住。
 picker-format-suggested = 为 { $app } 建议。
-picker-format-app-default = { $app } 没有记住的格式，因此使用你的默认格式。
-picker-format-no-app = Ibis 无法判断这是用于哪个应用，因此使用你的默认格式。
 picker-format-held = { $format } 仅用于本次粘贴。
-picker-pick-replaces = 你的选择会替换它。
-picker-pick-remembered = 你的选择会为此应用记住。
-picker-pick-default = 你的选择将成为默认格式。
-picker-pick-this-paste = 你的选择仅用于本次粘贴。
-picker-pick-to-remember = 选择一种格式，为此应用记住它。
-picker-pick-to-set-default = 选择一种格式，将其设为默认。
-picker-for-app = 用于 { $app }
 picker-pick-heading-default = 默认格式
 picker-pick-heading-this-paste = 仅本次粘贴
-picker-paste-from-now-on = 以后都粘贴到 { $app }
-picker-copy-only = 仅拷贝
-picker-preview = 预览
 picker-citation-details = 引用详细信息
 picker-details = 详细信息
-picker-citation-warnings = 引用警告
-picker-window-reset = 窗口位置已重置。
-picker-notices = 通知
-picker-undo-failed = 无法撤销。请重试。
-picker-preview-pending = 正在格式化…
-picker-preview-error = 无法格式化此引用。请选择其他样式，或拷贝引用键。
-picker-preview-refused = 无法准备此引用。请关闭并重新打开 Ibis 后重试。
-picker-preview-style-error = 无法用 { $style } 格式化。请选择其他样式，或拷贝键。
-picker-entry-only = { $style } 的编号取决于整篇文稿，因此 Ibis 改为拷贝参考文献条目。
-picker-entry-only-short = 参考文献条目
-picker-first-note = 同一文献再次引用时会使用简短注。首次引用的位置取决于整篇文稿，因此 Ibis 会拷贝完整的首次引注。
-picker-first-note-short = 完整引注
-picker-shelf-stale = 文献库已更改。正在重新读取…
 picker-dismiss = 关闭
-picker-dismiss-warnings = 关闭拷贝警告
-picker-copy-warnings = 拷贝警告
-picker-citation-selection = 引用选择
-picker-selected-references = 已选参考文献
 picker-details-add = 添加参考文献
 picker-search-results = 搜索结果
 picker-results = 结果
-picker-no-date = 无日期
 picker-native-read-date = 阅读于 { $date }
-picker-added-to-citation = 已添加到引用
 picker-add-named = 将 { $name } 添加到引用
 picker-remove-named = 从引用中移除 { $name }
 picker-pasted-list = 已粘贴的列表
-picker-paste-into = 粘贴到 { $app } · { $output }
-picker-bar-paste-entries = { $count ->
-   *[other] 将 { $count } 个条目粘贴到 { $app }
-}
-picker-bar-copy = { $count ->
-   *[other] 拷贝 { $count } 条引用
-}
-picker-bar-copy-entries = { $count ->
-   *[other] 拷贝 { $count } 个条目
-}
 picker-bar-send = 发送到编辑器
-picker-bar-change = 更改引用
-picker-bar-practice = 在此粘贴试试
-picker-bar-refused = 未粘贴或拷贝。{ $reason }
-picker-last-outcome = 上次结果。{ $outcome }
 picker-closest-match = 最接近的匹配
 picker-spelling-match = 拼写匹配
-picker-closest-match-warning = “{ $title }”是最接近的匹配：只有部分搜索词匹配。
 picker-no-matches = 没有匹配的参考文献
 picker-no-matches-for = 没有与“{ $query }”匹配的结果
 picker-no-matches-in-library = “{ $name }”中没有匹配项。请在线查询，或减少搜索词。
-picker-filter-obstacle = 使用此筛选条件时没有匹配项
-picker-filter-obstacle-hint = 搜索中的标签、年份或字段排除了所有结果。
-picker-scope-obstacle-hint = 你的部分 Zotero 文献库未包含在此搜索中。
-picker-not-in-libraries = 不在你的文献库中
-picker-not-in-libraries-hint = 请将其添加到文献库，然后重新搜索。
-picker-search-all-libraries = 搜索所有 Zotero 文献库
 picker-more = 更多
 picker-keep-my-order = 保持我的顺序
-picker-change-last-citation = 更改上一条引用
-picker-paste-reference-list = 粘贴参考文献列表
-picker-copy-reference-list = 拷贝参考文献列表
-picker-reference-list-title = 参考文献列表
-picker-reference-list-help = { $count ->
-   *[other] 自 Ibis 打开以来你在 { $app } 中引用的 { $count } 条参考文献
-}
-picker-forget-recent = 清除最近的引用
-picker-change-citation = 更改引用 · { $format }
 picker-keep-open = 保持窗口打开
-picker-keep-open-menu = 保持窗口打开
 picker-change-format = 更改格式…
-picker-drag-citation = 将引用拖入任意应用
-picker-more-title = 更多操作（{ $keys }）
-picker-use-zotero = 使用 Zotero
 picker-library-region = 文献库
-picker-picker-actions = 选取器操作
-picker-library-status = 文献库状态
 picker-reload-library = 重新载入文献库
 picker-try-again = 重试
-picker-choose-zotero-profile = 选择 Zotero 配置文件…
-picker-zotero-profile = Zotero 配置文件
 picker-choose-library-menu = 选择文献库…
 picker-format-label = 引用格式
-picker-quit-label = 退出 Ibis
-picker-settings = 设置…
-picker-zotero-libraries = Zotero 文献库
-picker-search-in = 搜索范围
-picker-all-libraries = 所有文献库
-picker-my-library = 我的文库
 picker-group-library = 群组 { $id }
-picker-keep-one-library = 请至少保持打开一个 Zotero 文献库。
-picker-project-state =
-    { $state ->
-        [in] 在 { $name } 中
-        [missing] { $name } 中缺少
-        [could-not-check] 无法检查 { $name }
-        [repeated] 键出现了不止一次
-       *[may-name-another] 键可能指向另一条参考文献
-    }
-picker-project-lines =
-    { $count ->
-       *[other] 第 { $lines } 行
-    }
-picker-project-reading = 正在读取 { $name }
 picker-project-undo = 撤销对 { $project } 的参考文献追加
 picker-project-undone = 已恢复 { $project } 的参考文献。
-picker-project-damaged = 无法完整读取 { $name }，因此不会将任何条目标记为缺少。
-picker-project-failed = 无法读取 { $name }。
-picker-project-problem-unavailable = 它不存在，或尚未同步到这台电脑。
-picker-project-problem-not-a-file = 它不是文件。
-picker-project-problem-too-large = 它大于 64 MiB。
-picker-project-problem-not-utf8 = 它不是 UTF-8 文本。
-picker-project-problem-changing = 它仍在变化。
-picker-project-problem-not-bibtex = 它必须是 BibTeX 或 BibLaTeX 文件。
-picker-project-checking = 正在对照 { $name } 核对
-picker-project-check-lines =
-    { $count ->
-       *[other] 请检查第 { $lines } 行。
-    }
-picker-stop-project = 停止对照 { $name } 核对
-picker-copy-project-entry = 拷贝用于 { $name } 的条目
-picker-project-entry =
-    { $outcome ->
-        [copied] 已按文件中的原样拷贝 { $key } 的条目，包括任何 file 或 note 字段。请检查后将其添加到 { $name }。
-        [no-original] 此处没有该文献的原始 BibTeX 条目。请在文献管理器中按项目所用的格式导出，并保留引用键。
-        [changed] 文献库或参考文献已更改。请重新搜索，然后重试。
-        [repeated] 文献库文件中此键重复出现，因此 Ibis 无法判断应拷贝哪个条目。
-       *[dependency] 此条目依赖无法随之拷贝的 crossref、xdata 或 @string。请从文献管理器中导出，并保留其键。
-    }
 picker-editor-waiting = 正在以 { $format } 为你的编辑器引用。按 Esc 取消。
-picker-editor-asking = 正在为你的编辑器引用。按 Esc 取消。
-picker-send = 发送 · { $format }
 picker-delivery-editor = 编辑器
-picker-delivery-clipboard = 剪贴板
-picker-delivery-paste = 自动粘贴
-picker-find-source = 查找 { $name }…
 picker-find-source-unnamed = 查找…
-picker-show-source-folder =
-    { $platform ->
-        [macos] 在访达中显示
-       *[other] 在文件夹中显示
-    }
-picker-open-source = 打开 { $name }
 picker-open-library = 打开文献库
-picker-source-open-failed =
-    { $source ->
-        [zotero] 无法打开 Zotero。请重试。
-       *[file] 无法打开来源文件。请重试。
-    }
-picker-warning-count = { $count ->
-   *[other] { $count } 个警告
-}
-picker-copy-citations = { $count ->
-   *[other] 拷贝 { $count } 条引用
-}
-picker-entry-output = { $count ->
-   *[other] { $count } 个 { $style } 条目
-}
-picker-missing-citations = 不在你的文献库中：{ $keys }
 picker-matched-in =
     { $field ->
         [doi] 在 DOI 中匹配
@@ -512,12 +318,6 @@ picker-recent-heading =
         [cited] 最近在此引用
        *[added] 最近添加
     }
-picker-more-references = 另外 { $count } 条
-picker-selection-count = { $count ->
-   *[other] 已选择 { $count } 条参考文献用于引用
-}
-picker-shortcut-not-used = 未使用你的快捷键设置：{ $reason }
-picker-shortcut-unavailable = 快捷键 { $shortcut } 不可用：{ $reason }
 picker-paste-refusal =
     { $reason ->
         [paste-off] “设置”中已关闭粘贴。
@@ -591,14 +391,8 @@ picker-delivery-ctrl-and-v-held = Ibis 已发送粘贴。请按下并松开 Ctrl
 picker-delivery-write-failed = 剪贴板未接受该引用。请重试。
 picker-word-insert-editable = 插入可编辑引用
 picker-word-inserted = 已在 Word 中插入可编辑的引用。
-picker-word-pasted-text = Word 无法插入可编辑引用。请检查粘贴到 Word 中的文本。该文本不会更新。
-picker-word-copied-text = 由于 Word 无法插入可编辑引用，已将引用拷贝为固定文本。请粘贴，或重新打开选取器以重试。
-picker-word-paste-uncertain = Word 无法插入可编辑引用。重试前，请检查文稿中是否已有固定文本形式的引用。
 picker-word-insert-failed = Word 无法插入可编辑引用。请重新打开选取器并选择“拷贝”，以使用纯文本。
 picker-word-field-unconfirmed = Word 未确认插入。重试前请检查引用是否已在文稿中。
-picker-use-usual = 在 { $app } 中再次使用 { $format }
-picker-stop-writing = 在 { $app } 中停止使用 { $name }
-picker-find-open = 打开 PDF，或在 Zotero 中显示条目
 picker-format-suggestion = 在你选择格式之前使用建议格式。
 picker-native-cite = 引用…
 picker-native-review-additions = 审阅…
@@ -651,7 +445,6 @@ picker-open-named-source = 打开 { $name }
 picker-keys-navigation = 导航
 picker-keys-search = 搜索
 picker-keys-deliver = 粘贴与拷贝
-picker-format-title = 格式
 picker-format-pin = 固定格式
 picker-format-unpin = 取消固定格式
 picker-format-remember-app = 为此应用记住
@@ -806,7 +599,6 @@ picker-native-text-reset = 默认文字大小
 picker-native-density = 行密度
 picker-native-search-from-screen = 从屏幕搜索
 picker-native-snip-no-text = 该区域中没有找到文本。
-picker-native-ocr-identity = Windows 需要打包版 Ibis 才能识别图片。请手动输入搜索词。
 picker-native-ocr-language = 请在 Windows 设置中安装适用于你的语言的文字识别功能，或手动输入搜索词。
 picker-native-ocr-unavailable = Windows 无法识别此图片。请手动输入搜索词。
 picker-native-suggest-clipboard = 从剪贴板查找文献
@@ -893,7 +685,6 @@ picker-peek-key = 键
 picker-peek-citation = 引用
 picker-peek-entry = 参考文献表
 picker-peek-choose-format = 选择引用格式以查看预览。
-picker-peek-project = 预览此参考文献前，请先核对项目的参考文献。
 picker-peek-no-entry = 此格式将参考文献表交由你的写作应用处理。
 picker-peek-numbered = 正文引用编号由文稿提供。
 picker-peek-unavailable = 无法准备预览。
@@ -901,7 +692,6 @@ picker-native-paste-short = 粘贴
 picker-native-linux-paste-destination = 上一个应用
 picker-native-remember-format = 为 { $app } 记住
 picker-native-format-project = 项目：{ $name }
-picker-native-format-project-blocked = 请在桌面选取器中打开 { $name }，先核对其参考文献再引用。
 picker-native-use-usual = 再次使用 { $format }
 picker-native-forget-format = 忘记 { $app } 的格式
 picker-assistant-output = { $app } 提议了 { $title }。
@@ -909,20 +699,16 @@ picker-assistant-output-more = { $app } 提议了 { $title } 及另外 { $count 
 picker-assistant-insert = 审阅引用
 picker-assistant-export = 保存导出…
 picker-assistant-export-done = 已保存提议的导出。
-shortcuts-open = 打开 Ibis
 shortcuts-description = 点按快捷键，然后输入新的快捷键。按 Esc 取消。
 shortcuts-record = 输入快捷键…
 shortcuts-use-default = 使用默认
-shortcuts-change = 更改…
 shortcuts-not-assigned = 未指定
 shortcuts-awaiting-approval = 快捷键正在桌面窗口中等待批准。
 shortcuts-open-from-launcher = 请从应用程序启动器打开 Ibis 以设置快捷键。
 shortcuts-parent-unavailable = Ibis 无法打开桌面的快捷键窗口。
 shortcuts-configure-failed = 桌面无法打开其快捷键设置。请重试。
 shortcuts-failed = Ibis 无法更改快捷键。请重试。
-shortcuts-read-failed = Ibis 无法检查快捷键。请尝试重新打开“设置”。
 shortcuts-refusal-invalid = Ibis 无法使用该组合键。请尝试其他快捷键。
-shortcuts-refusal-needs-modifier = 请包含 Control、Alt 或 Command。仅 Shift 不够。
 shortcuts-refusal-app-shortcut = 该快捷键用于应用命令。请再添加一个修饰键。
 shortcuts-refusal-alt-gr = 在 Windows 上，Ctrl+Alt 加输入键用作 AltGr。请尝试其他快捷键。
 shortcuts-refusal-in-use = 其他应用或系统可能正在使用该快捷键。请尝试其他快捷键。
@@ -931,60 +717,8 @@ shortcuts-refusal-unavailable =
         [windows] 其他应用可能正在使用此快捷键。请从“开始”菜单打开 Ibis。
        *[linux] 此桌面不支持全局快捷键。请从应用程序启动器打开 Ibis。
     }
-shortcuts-refusal-not-saved = 快捷键现在可用，但 Ibis 无法将其保存到下次使用。请重试。
-shortcuts-command-format = 更改格式
-shortcuts-command-pin = 保持窗口打开
-shortcuts-command-keys = 键盘快捷键
-shortcuts-command-more = 更多
-shortcuts-command-change-last = 更改上一条引用
-shortcuts-command-source = 打开来源
 shortcuts-command-settings = 设置
-shortcuts-command-quit = 退出 Ibis
-shortcuts-picker-conflict = 该快捷键已用于{ $command }。请尝试其他快捷键。
-shortcuts-region-search = 搜索时
-shortcuts-region-library = 你的文献库
-shortcuts-region-picker = Ibis 中任意位置
-shortcuts-region-menu = 在菜单中
-shortcuts-region-system = 打开 Ibis
-shortcuts-region-citation = 在引用中
-shortcuts-action-change-last = 编辑刚粘贴的引用
-shortcuts-action-source = 打开来源
-shortcuts-action-choose-source = 选择文献库
-shortcuts-action-reveal-source = 在文件夹中显示来源
-shortcuts-action-open = 从任意应用
-shortcuts-action-copy = 粘贴或拷贝引用
-shortcuts-action-paste = 粘贴引用
-shortcuts-action-copy-only = 拷贝引用
-shortcuts-action-add = 再添加一条参考文献
-shortcuts-action-move = 在结果中移动
-shortcuts-action-pick = 按编号粘贴或拷贝结果
-shortcuts-action-peek = 速览高亮的参考文献
-shortcuts-action-escape = 返回或隐藏
-shortcuts-action-format = 更改格式
-shortcuts-action-more = 更多操作
-shortcuts-action-pin = 保持窗口打开
-shortcuts-action-keys = 显示键盘快捷键
-shortcuts-action-settings = 打开设置
-shortcuts-action-quit = 退出 Ibis
-shortcuts-action-undo = 撤销
 shortcuts-action-text-size = 放大或缩小文字
-shortcuts-action-citation-move = 在参考文献之间移动
-shortcuts-action-citation-remove = 移除参考文献
-shortcuts-action-citation-reorder = 移动参考文献
-shortcuts-action-citation-open = 显示其详细信息
-shortcuts-action-citation-focus = 转到引用
-shortcuts-action-inspector = 显示引用详细信息
-shortcuts-action-send = 发送到你的编辑器
-shortcuts-action-menu-move = 在菜单中移动
-shortcuts-action-menu-ends = 转到第一项或最后一项
-shortcuts-action-menu-choose = 选择该项
-shortcuts-action-menu-leave = 离开菜单并返回搜索
-shortcuts-or = 或
-shortcuts-filter = 筛选快捷键
-shortcuts-empty = 没有匹配的操作
-shortcuts-action-find-open = 打开 PDF，或显示条目
-palette-back = 返回
-palette-run = 运行
 palette-recent = 最近
 palette-citation = 此引用
 palette-reference = 此参考文献
@@ -1011,40 +745,9 @@ palette-reveal-in-zotero = 在 Zotero 中显示
 palette-page-example = 选择一条带 PDF 的参考文献，然后输入 >open at page 42。
 palette-search-formats = 搜索格式
 palette-no-formats = 没有匹配的格式
-palette-choose = 选择
-palette-no-matches = 没有匹配项
-palette-use-again = 在 { $app } 中再次使用 { $format }
-palette-use-for-app = 用于 { $app }
-palette-use-default = 在所有地方使用
-palette-use-this-paste = 用于本次粘贴
-palette-style-unavailable = 暂时不可用
-palette-preview-example = 例如
-palette-preview-key = Ibis 粘贴的内容
-palette-preview-more = 及另外 { $count } 项
-palette-preview-unavailable = 此格式没有预览。
-palette-words-source = 打开 文件 文件夹 来源 显示 文献库 open file folder zotero show library
-palette-words-reveal-source = 访达 资源管理器 文件夹 文件 位置 finder explorer folder file location
 palette-words-choose-source = 文献库 文件 切换 更改 打开 library file bib zotero open switch change
-palette-words-project-entry = 参考文献 条目 缺少 拷贝 bibliography bib entry missing copy
-palette-words-project-choose = 参考文献 核对 项目 bibliography bib check project
-palette-words-project-stop = 参考文献 核对 停止 bibliography bib check stop
-palette-words-format = 样式 输出 语法 共享 导出 style output apa pandoc latex syntax share export bibtex doi json
-palette-words-share = 共享 导出 发送 拷贝 参考文献 share export send copy references
 palette-words-peek = 详细信息 预览 快速查看 信息 details preview quick look info
-palette-words-change-last = 编辑 替换 上一条 引用 再次 edit replace previous citation again
-palette-words-reference-list = 参考文献表 参考文献 引用文献 列表 条目 粘贴 拷贝 bibliography references works cited list entries paste copy
-palette-words-citation-focus = 聚焦 标记 参考文献 引用 focus token reference citation
-palette-words-citation-edit = 编辑 页码 定位 详细信息 引用 edit page locator details citation
-palette-words-citation-move-left = 移动 重新排序 上一个 标记 参考文献 引用 move reorder previous token reference citation
-palette-words-citation-move-right = 移动 重新排序 下一个 标记 参考文献 引用 move reorder next token reference citation
-palette-words-citation-remove = 移除 删除 标记 参考文献 引用 remove delete token reference citation
-palette-words-keep-order = 顺序 排序 序列 order sort sequence
-palette-words-session-references = 参考文献表 历史 已引用 列表 参考文献 bibliography history cited list references
-palette-words-forget-recent = 清除 历史 隐私 最近 clear history privacy recents
-palette-words-pin = 固定 浮动 保持 打开 pin float stay keep open
-palette-words-keys = 键盘 快捷键 按键 帮助 热键 keyboard shortcuts keys help hotkeys
 palette-words-settings = 偏好 选项 配置 设置 preferences options configure
-palette-words-quit = 退出 关闭 停止 exit close stop
 
 ## Settings
 
@@ -1071,13 +774,10 @@ look-appearance = 外观
 look-system = 跟随系统
 look-light = 浅色
 look-dark = 深色
-settings-pages = 设置页面
 settings-general = 通用
 settings-shortcuts = 快捷键
-settings-shortcuts-line = 更改选取器中命令的按键。
 settings-startup = 启动
 settings-shortcut-line = 从任意应用打开 Ibis。
-settings-picker-keys = 在选取器中
 settings-key-line = 在选取器打开时有效。
 settings-key-help = 按下新的组合键进行更改，或将其恢复为默认值。如果系统或 Ibis 的其他按键已使用某个组合，Ibis 会拒绝它。
 settings-key-words = 快捷键 按键 键盘 热键 加速键 绑定 shortcut key keyboard hotkey accelerator binding
@@ -1149,7 +849,6 @@ settings-online-service-needs-email = 需要你的电子邮件
 settings-unpaywall-email = 用于 Unpaywall 的电子邮件
 settings-unpaywall-email-line = Unpaywall 需要电子邮件地址，每次检查时只发送给 Unpaywall。
 settings-unpaywall-email-placeholder = you@example.org
-settings-permissions = 隐私与权限
 settings-permission-words = 权限 辅助功能 隐私 安全 允许 访问 permission accessibility privacy security allow access
 settings-ai = AI 与集成
 settings-word-title = Microsoft Word
@@ -1204,8 +903,6 @@ settings-row-year = 显示年份
 settings-row-year-line = 每个结果会在行末显示日期。
 settings-row-venue = 显示期刊或网站
 settings-row-venue-line = 每个结果会列出其发表位置，例如期刊或网站。
-settings-doi-words = 数字对象标识符 digital object identifier DOI
-settings-tags-words = 关键词 标签 行 详细信息 keywords tags row details
 settings-row-details-words = 行 详细信息 作者 年份 日期 期刊 网站 显示 隐藏 row details byline authors year date journal venue website site show hide
 settings-preview-panel = 在选取器旁打开速览
 settings-preview-panel-line = 搜索时显示高亮参考文献的引用和参考文献条目。
@@ -1215,7 +912,6 @@ settings-file-line = 所有设置都保存在一个可以编辑的文本文件�
 settings-file-open = 打开设置文件
 settings-file-unreadable = 此文件修复前 Ibis 无法使用：{ $reason }
 settings-file-unknown = Ibis 不使用这些设置，因此保持原样：{ $names }。
-settings-file-words = 设置 文件 文本 编辑 编辑器 配置 高级 settings file json text edit editor config configuration advanced
 settings-reset-all = 重置所有设置
 settings-reset-all-line = 除你的文献库外，将所有设置恢复为 Ibis 的初始状态。
 settings-reset-all-button = 重置所有设置
@@ -1223,15 +919,8 @@ settings-reset-all-confirm = 要重置所有设置吗？
 settings-reset-all-confirm-line = 你的偏好设置将恢复为默认值。你可以在八秒内撤销重置。
 settings-reset-all-confirm-button = 重置
 settings-reset-all-done = 已重置所有设置。
-settings-reset-all-words = 重置 默认 恢复 清除 重新开始 reset defaults restore clear start over
 settings-density-words = 行 间距 紧凑 舒适 列表 大小 rows spacing compact comfortable list size
-settings-about-description = 版本、更新以及 Ibis 的来源。
-settings-sidebar-using = 使用 Ibis
-settings-sidebar-connections = 连接
-settings-sidebar-control = 控制
 settings-citing = 引用
-settings-integrations = 集成
-settings-online = 在线
 settings-more = 更多选项
 settings-library-source = 来源
 settings-library-reload = 重新载入文献库
@@ -1263,7 +952,6 @@ settings-default-format-line = 设置文稿中引用和参考文献的常用样�
 settings-format-default = 建议格式
 settings-app-formats = 应用格式
 settings-app-formats-line = 管理你为各个应用和网站记住的格式。
-settings-edit-app-formats = 管理格式
 settings-app-formats-empty = 尚未为任何应用或网站记住格式。
 settings-citation-locale = 引用语言
 settings-citation-locale-line = 在格式化引用中，术语、日期和标点使用此语言。
@@ -1296,7 +984,6 @@ settings-remember-search = 记住上次搜索
 settings-remember-search-line = 在 Ibis 运行期间重复使用上次搜索。
 settings-remember-search-words = 重新打开 上次 查询 历史 reopen previous query history
 settings-editor-title = 编辑器
-settings-keys-opening = 打开 Ibis
 settings-keys-citing = 引用
 settings-keys-navigation = 导航
 settings-keys-library = 文献库
@@ -1311,15 +998,11 @@ settings-permission-portal-ready = 快捷键已注册
 settings-permission-portal-needed = 需要桌面批准
 settings-permission-shortcuts = 检查快捷键
 settings-permission-ai-line = 允许已连接的 AI 应用在这台电脑上向 Ibis 发出请求。
-settings-permission-ai-ready = 已连接 AI 应用
 settings-permission-ai-needed = 未连接 AI 应用
-settings-permission-connections = 管理连接
 settings-permission-online-line = 允许所选的查询发送标识符或你的搜索短语。
 settings-permission-online = 检查在线设置
 settings-permission-editor-line = 允许本地编辑器通过 Ibis 请求引用。
-settings-permission-editor-ready = 正在监听本地请求
 settings-permission-editor-unavailable = 已启用 · 监听器不可用
-settings-permission-citing = 检查粘贴设置
 settings-permission-on = 已允许
 settings-permission-off = 关闭
 settings-reset-page = 重置此页
@@ -1328,8 +1011,6 @@ settings-page-reset-done = 已重置此页。
 settings-reset-row = 恢复默认
 settings-library-switched = 已切换文献库。
 settings-changed = 已更改默认值
-settings-settings-files = 设置文件
-settings-troubleshooting = 故障排除
 settings-import = 导入设置
 settings-import-line = 从 Ibis 设置备份中应用可迁移的选项。
 settings-import-button = 导入…
@@ -1366,22 +1047,11 @@ settings-about-version-line = 版本 { $version } · { $channel }
 settings-about-build = 构建版本 { $build }
 settings-about-commit = 提交 { $commit }
 settings-welcome-file = 打开文献库文件…
-settings-welcome-change = 更改…
 settings-welcome-done = 完成
 settings-welcome-setup = 你的文献库已可在这台电脑上使用
-settings-welcome-start = 你的快捷键
-settings-welcome-shortcut-card-done = 已显示快捷键卡片
 settings-practice-done = 已完成练习
-settings-advanced-title = 高级
-settings-reset-words = 重置 默认 恢复 使用默认 reset default restore use default
-settings-look = 外观
-settings-citations = 引用
 settings-results = 搜索结果
-settings-results-count = { $count ->
-   *[other] { $count } 个结果
-}
 settings-read-failed = Ibis 无法读取你的设置；请重新打开“设置”再试。
-settings-forget-failed = Ibis 无法忘记该应用的格式；显示的是已保存的选项。
 settings-open-failed = Ibis 无法打开设置文件。
 settings-choice-failed = Ibis 无法保存此选项；显示的是已保存的值。
 settings-startup-words = 启动 开机 重新启动 登录 startup launch restart login
@@ -1393,22 +1063,14 @@ settings-windows-startup-change-failed = Windows 未更改 Ibis 是否在你登�
 settings-paste-words = 粘贴 拷贝 剪贴板 paste copy clipboard Enter
 settings-app-delivery = 各应用的粘贴与拷贝设置
 settings-app-delivery-line = 选择在每个应用中按 Enter 时的操作。
-settings-app-delivery-help = 选择在每个应用中按 Enter 时的操作。“忘记”会移除该应用已保存的选项。
 settings-app-delivery-copy-only = 仅拷贝
 settings-app-delivery-forget = 忘记
-settings-app-delivery-empty = 你送出引用后，应用会显示在这里。
+settings-app-forget = 忘记此应用
 settings-app-delivery-unknown = 未知应用
 settings-appearance-words = 深色模式 浅色 主题 系统 dark mode light theme system
-settings-shortcut-restored = 已恢复默认快捷键
-settings-newer-title = 来自较新版本的 Ibis
-settings-newer-description = 此设置在此版本的 Ibis 中为只读。
-settings-read-only = 设置文件为只读；显示的是已保存的值。
 settings-surprises-words = 惊喜 彩蛋 趣味 delight easter egg fun
 settings-tips-words = 你知道吗 提示 帮助 学习 did you know hint help learn
 settings-copied-text-words = 回执 已拷贝 剪贴板 确认 receipt copied clipboard confirmation
-settings-open-file = 打开设置文件
-settings-open = 打开
-settings-file-description = 对 settings.json 的编辑会在 Ibis 运行时生效。
 settings-obsidian = Obsidian
 settings-obsidian-footer = Ibis 会将其插件放入你打开的仓库中，并保持最新。
 settings-obsidian-vault-off = 未安装
@@ -1418,18 +1080,7 @@ settings-obsidian-vault-disabled = 已安装 · 已在 Obsidian 的第三方插�
 settings-obsidian-reopen = 请在 Obsidian 中重新打开仓库。如果 Obsidian 询问，请打开第三方插件。
 settings-obsidian-failed = Ibis 无法更改此仓库中的插件。请确认你可以在该仓库的文件夹中保存文件，然后重试。
 settings-obsidian-update = 更新
-settings-welcome-obsidian-more = 更多仓库在“设置”›“{ settings-editor-title }”中。
-settings-welcome-office-button = 添加到 Office
-settings-welcome-recommended = 推荐
-settings-welcome-get-started = 开始使用
-settings-welcome-zotero-found = 在这台 Mac 上找到
-settings-welcome-file-line = 来自文献管理器的 .bib、RIS 或 EndNote 文件
-settings-welcome-create-line = 新建一个空文件，并按 DOI 或标题添加论文
-settings-welcome-sample-line = 用香农、达尔文等人的著名论文试用 Ibis
-settings-welcome-shortcut-change = 现在就在这里更改，或随时在“设置”中更改。
 settings-welcome-library-line = 从“我的文献库”开始，打开文件或试用示例文献。你可以从“帮助”重新打开本指南。
-settings-welcome-library-footer = 你之后可以在“设置”中更改。
-settings-welcome-office-footer = 你的 Mac 会询问一次密码。然后重新打开 Word、PowerPoint 或 Excel，并在“开始”选项卡上选择 Ibis。
 settings-welcome-paste-sentence = 这项研究改变了我们衡量信息的方式
 settings-welcome-writing-title = 你在哪里写作？
 settings-welcome-writing-line = 可任选多项。你选择的第一个引用键格式将成为默认格式。
@@ -1445,10 +1096,6 @@ settings-privacy = 隐私
 settings-monochrome-menu-bar = 单色菜单栏图标
 settings-monochrome-menu-bar-line = 以单色显示 Ibis 图标，与系统自带图标一致。
 settings-monochrome-menu-bar-words = 菜单栏 托盘 图标 颜色 单色 黑白 模板 menu bar tray icon colour color monochrome black white template
-settings-use-default = 为“{ $setting }”使用默认值
-settings-default-restored = 已为“{ $setting }”恢复默认值
-settings-undo-default = 为“{ $setting }”恢复默认值
-settings-details = 详细信息…
 settings-shortcut-words = 键盘 热键 按键绑定 keyboard hotkey keybinding
 settings-backup-no-settings = 这台电脑上还没有设置；请先打开 Ibis 并做一些选择。
 settings-backup-current-newer = { $reason }；请先更新 Ibis 再重试。
@@ -1483,9 +1130,7 @@ settings-error-backup-invalid = settings.json.bak 无效
 settings-error-backup-unreadable = 无法读取 settings.json.bak
 settings-ai-apps = AI 应用
 settings-libraries = 文献库
-settings-connections = 连接
 settings-connection-writing = 写作应用
-settings-connection-services = 助手和在线服务
 settings-connection-open = 打开详细信息
 settings-google-docs = Google 文档
 settings-google-docs-line = 在 Google 文档的 Ibis 边栏中插入和更新引用。
@@ -1509,12 +1154,6 @@ google-docs-service = 在这台电脑上提供 Google 文档边栏
 google-docs-start-failed = Ibis 无法启动与 Google 文档的连接。请检查边栏来源和端口 37478。
 settings-libreoffice = LibreOffice
 settings-libreoffice-line = 通过选取器和 Ibis 菜单在 Writer 中插入可更新的引用。
-settings-doi = DOI 和 PubMed 查询
-settings-doi-line = 在你请求时查询 DOI 或 PubMed 标识符。
-settings-retractions = Crossref
-settings-retractions-line = 在你请求时通过 Crossref 检查撤稿。
-settings-links = 链接检查和 Wayback Machine
-settings-links-line = 在你请求时检查链接，或向 Wayback Machine 请求存档副本。
 settings-accent = 强调色
 settings-accent-line = 选择选取器的强调色。
 settings-accent-ibis = Ibis
@@ -1583,9 +1222,6 @@ settings-cancel = 取消
 settings-reset-page-confirm = 要将此页恢复为默认值吗？
 settings-licence-no-text = 此软件包未附带许可证文本。
 settings-licence-see-notices = 请参阅随附的许可证声明。
-settings-welcome-create = 从头开始…
-settings-welcome-practice-prompt = 搜索“shannon”
-settings-welcome-filename = references.bib
 settings-tool-installed = 命令行工具已安装。
 settings-install-cli-failed = Ibis 无法创建链接。请选择一个可写且没有现有 ibis 命令的文件夹。
 settings-app-remembered-format = { $value }，已为此应用或网站记住。
@@ -1607,69 +1243,13 @@ settings-doi-enable = 请在“设置”中允许在线查询，以便按 DOI �
 settings-project-append = 允许向此项目的参考文献文件添加内容
 settings-library-include = 包含在选取器搜索中
 settings-library-include-line = 打开 Ibis 时搜索此已保存的文献库。
-setup-sources-title = 你的参考文献存放在哪里？
-setup-sources-line =
-    { $platform ->
-        [linux] Ibis 会查找参考文献并拷贝其引用，供你粘贴到正在输入的地方。它只读取你的文献库，绝不更改。
-       *[other] Ibis 会查找参考文献，并将其引用粘贴到你正在输入的地方。它只读取你的文献库，绝不更改。
-    }
-setup-return-hint = 之后，在任意应用中按 { $shortcut } 即可打开 Ibis。
-setup-shortcut-unavailable = 快捷键不可用。请从菜单栏或托盘打开 Ibis。
-setup-no-shortcut = 未设置快捷键。
 setup-open-without-shortcut = 请从菜单栏或托盘打开 Ibis。
-setup-opening-line = 正在读取你的文献库。Zotero 可以保持关闭。
 setup-samples = 试用示例参考文献
-setup-sample-label = 示例
 setup-sample-title = 示例参考文献
 setup-own-library = 使用你自己的文献库
-setup-own-library-help = 选择 Zotero 或文献库文件，而不是示例
 setup-empty-line = 请向其中添加参考文献，或选择其他文献库。
-setup-zotero = Zotero
-setup-find-libraries = 在这台电脑上查找
-setup-found-in = 在 { $folder } 中找到
-setup-choose-found = 选择找到的文献库
-setup-found-title = 在这台电脑上找到的文献库
-setup-find-help = 查找本机的 Zotero 文献库和 .bib 文件
-setup-look-again = 再次查找
-setup-looking = 正在查找 Zotero 和 .bib 文件…
-setup-cut-short = 有些文件夹太大，无法完整搜索。如果没有列出，请自行选择文件。
-setup-nothing-found = 附近没有找到 Zotero 或 .bib 文件。请自行选择文件。
-setup-missing-title = 找不到 { $name }
-setup-missing-line = 它可能已被移动，或其所在的磁盘已断开连接。
-setup-find = 查找 { $name }
-setup-find-file-help = 选择它现在所在的位置
-setup-unreadable-title = 无法读取 { $name }
-setup-zotero-closed-title = 打开 Zotero 以读取你的文献库
-setup-zotero-closed-line = Ibis 通常可在 Zotero 关闭时读取，但这次不行。
-setup-zotero-missing-title = Ibis 找不到 Zotero 的文献库
-setup-zotero-missing-line = 如果尚未安装 Zotero，请安装并打开一次。Ibis 会自动继续。
-setup-zotero-access-off-title = Zotero 未共享你的文献库
-setup-zotero-access-off-waiting = 打开后，Ibis 会自动继续。
-setup-open-zotero-help = Zotero 打开后，Ibis 会自动继续
 setup-open-file-help = 在对应的应用中打开此文件
-setup-add-references-help = 在那里添加参考文献
-setup-zotero-profiles-title = 使用哪个 Zotero 配置文件？
-setup-zotero-profiles-line = Zotero 已关闭。请选择要读取的配置文件。
-setup-zotero-profiles-failed = Ibis 无法列出你的 Zotero 配置文件。请打开 Zotero，Ibis 会自动继续。
-setup-zotero-saved-copy = 选择一个配置文件，以搜索其保存的个人文献库。
-setup-other-title = 无法打开 { $name }
-setup-the-library = 文献库
 setup-try-again = 重试
-setup-try-again-help = 重新读取文献库
-setup-another = 使用其他文献库
-setup-another-help = Zotero 或其他文献库文件
-setup-found-on =
-    { $platform ->
-        [macos] 在这台 Mac 上找到
-        [windows] 在这台电脑上找到
-       *[other] 在这台电脑上找到
-    }
-setup-zotero-access-off = 若要读取你的参考文献，请在 Zotero ›“设置”›“高级”中打开“允许此电脑上的其他应用程序与 Zotero 通信”。
-setup-zotero-open = Zotero 已打开。
-setup-zotero-installed = 这台电脑上装有 Zotero。
-setup-bib-found = { $count ->
-   *[other] 找到 { $count } 个 .bib 文件。
-}
 general-login-description = 重新启动后，快捷键仍可随时使用。
 general-login-when =
     { $platform ->
@@ -1680,7 +1260,6 @@ general-login-unsupported = 此系统无法在你{ general-login-when }时启动
 general-login-needs-approval = macOS 正在等待你的批准。请在{ general-login-place }中打开 { $name }。
 general-login-refused = 系统不允许 { $name } 更改此项。你可以在{ general-login-place }中更改。
 general-login-unreadable = { $name } 无法检查自己是否会在你{ general-login-when }时启动。请在{ general-login-place }中查看。
-general-menu-bar-label = 在菜单栏中显示
 general-placement = Ibis 的打开位置
 general-placement-description = 在你正在使用的显示器上，除非你已将 Ibis 移到那里。
 general-placement-words = 位置 屏幕 显示器 角落 中央 打开 position screen display corner centre center opens
@@ -1689,9 +1268,7 @@ general-placement-top-left = 左上角
 general-placement-top-right = 右上角
 general-placement-bottom-left = 左下角
 general-placement-bottom-right = 右下角
-general-menu-bar-description = 如果隐藏，请从“应用程序”中打开 Ibis 以返回此处。
 general-paste-title = 粘贴
-general-behavior-title = 行为
 general-paste-label = 粘贴到你来自的应用
 general-paste-key =
     { $platform ->
@@ -1699,28 +1276,11 @@ general-paste-key =
        *[other] Ctrl+V
     }
 general-paste-description = 否则 Ibis 会拷贝，由你按 { general-paste-key }。
-general-paste-allowed = 已在“隐私与安全性”›“{ $list }”中允许
-general-paste-allowed-note = Ibis 只会在你打开它的应用中按一次 ⌘V。
-general-paste-guide-title = 允许 Ibis 为你粘贴
 general-paste-guide-why =
     { $platform ->
         [macos] 为了安全地粘贴，Ibis 需要辅助功能权限来检查哪个窗口正在接收键盘输入，并需要按 ⌘V 的权限。它绝不会读取你输入的内容。
        *[other] 为了直接粘贴，Ibis 会检查哪个窗口正在接收键盘输入并按 Ctrl+V。它绝不会读取你输入的内容。
     }
-general-paste-step-open = 点按“打开系统设置”。
-general-paste-step-allow = 在“隐私与安全性”›“{ $list }”中，打开 { $name }。
-general-paste-step-return = 请返回你的文稿并再次打开 Ibis。按 Enter 重试。
-general-paste-pane = “隐私与安全性”›“{ $list }”
-general-paste-drag = 将 { $name } 拖到“{ $list }”
-general-paste-drag-keyboard = 按下以打开“系统设置”。
-general-paste-drag-fallback = 如果列表中没有 Ibis，请将它拖进去。
-general-paste-drag-failed = 无法拖动此 Ibis 副本。请使用“系统设置”中的 + 按钮添加。
-general-paste-waiting = 正在等待你的许可…
-general-paste-unreadable = Ibis 无法读取此权限，因此在能够读取之前粘贴保持关闭。
-general-paste-granted = 粘贴已打开。
-general-paste-return-failed = 无法返回你的引用。请用快捷键打开 Ibis 以继续。
-general-paste-stale = 已打开但仍在等待？请在“系统设置”中从列表移除 { $name }，再次添加此副本，然后将其打开。
-general-rows = 行
 general-rows-description = 舒适行为每条参考文献显示两行；紧凑行只显示一行，可容纳更多。
 general-density-compact = 紧凑
 general-density-comfortable = 舒适
@@ -1736,40 +1296,7 @@ onboarding-title = 欢迎使用 Ibis
 onboarding-progress = 第 { $value } 步，共 { $count } 步
 onboarding-back = 返回
 onboarding-next = 继续
-onboarding-done = 完成
-onboarding-paste-title =
-    { $platform ->
-        [macos] 让 Ibis 为你粘贴
-        [windows] Ibis 为你粘贴
-        [linux] 让 Ibis 为你粘贴
-       *[other] 你用 Ctrl+V 粘贴
-    }
-onboarding-paste-line =
-    { $platform ->
-        [macos] macOS 会请你允许一次。在此之前，或关闭粘贴时，Ibis 会拷贝引用，由你按 ⌘V。
-        [windows] 按 Enter 会将引用粘贴到你来自的应用。按 Alt+Enter 则改为拷贝。
-        [linux] 在 Wayland 上，你的桌面会请你允许一次。在此之前，或关闭粘贴时，Ibis 会拷贝引用，由你按 Ctrl+V。
-       *[other] Ibis 会拷贝引用，由你在输入处按 Ctrl+V。
-    }
-onboarding-shortcut-title = 从任意应用打开 Ibis
-onboarding-shortcut-line =
-    { $platform ->
-        [linux] 在你写作的任何地方按下快捷键。你可以在系统设置中更改它。
-       *[other] 在你写作的任何地方按下快捷键。如果某个应用已在使用它，请另选一个。
-    }
-onboarding-try-title =
-    { $platform ->
-        [macos] 在你写作的地方试试
-       *[other] 试一试
-    }
 onboarding-try-shortcut = 在任意应用中按 { $value }。
-onboarding-try-line =
-    { $platform ->
-        [macos] 切换到你写作的应用。一张浮动卡片会告诉你在那里用哪些键打开 Ibis。
-       *[other] 输入标题或作者中的几个词，然后按 Enter。
-    }
-onboarding-try-label = 搜索你的文献库
-onboarding-try-help = 打开选取器，让你试一次搜索。
 onboarding-card-title = 按 { $value } 打开 Ibis
 onboarding-card-line = Ibis 打开后，这张卡片会关闭。
 onboarding-card-taken = 另一个应用正在使用 { $value }。
@@ -1777,22 +1304,6 @@ onboarding-card-change = 更改快捷键
 onboarding-card-close = 关闭
 look-text-size-line = 选取器和“设置”中文字的大小。
 look-appearance-description = 跟随系统，或为 Ibis 选择浅色或深色。
-look-accent = 强调色
-look-accent-description = 选中项和按钮的颜色：Mac 的强调色，或 Ibis 猩红色。
-look-accent-system =
-    { $platform ->
-        [macos] 跟随 Mac
-       *[other] 跟随系统
-    }
-look-accent-ibis = Ibis 猩红色
-look-accent-words = 颜色 猩红 红色 colour color scarlet red
-look-window-size = 窗口大小
-look-window-size-description = 选取器打开时的大小。
-look-window-small = 小
-look-window-medium = 中
-look-window-large = 大
-look-window-custom = 自定
-look-window-custom-note = 拖动选取器的边缘即可设置你自己的大小。Ibis 会在每台显示器上记住它。
 look-text-size = 文字大小
 look-text-size-description =
     { $platform ->
@@ -1802,33 +1313,20 @@ look-text-size-description =
 look-text-smaller = 较小
 look-default-text = 默认
 look-larger-text = 较大
-about-automatic = 自动检查更新
-about-automatic-description = 每天从 GitHub 读取几次小型更新文件。
-about-check = 检查更新
-about-check-label = 检查更新
-about-check-description = 查看是否有更新版本的 Ibis 可以安装。
-about-checking = 正在检查…
-about-check-failed = Ibis 无法检查更新。请重试。
-about-check-newest = 你使用的是最新版本。
-about-check-busy = Ibis 已在检查，或有更新正在等待你的答复。
-about-copied = 已拷贝
 about-copy-version = 拷贝版本
 about-version-copied = 已拷贝版本。
-about-copy-failed = 无法拷贝版本。
 about-mission = 一个快捷键，在任意应用中从你的文献库引用。
 about-fact-thoth = 在古埃及，朱鹭象征着书写之神托特。
 about-fact-scarlet = 美洲红鹮的颜色来自它吃的虾和蟹。
 about-fact-bill = 朱鹭靠触觉觅食，用长而弯的喙探入泥中。
 about-fact-flight = 朱鹭排成 V 字形飞行，轮流领飞。
 about-fact-label = 朱鹭小知识
-about-updates = 更新
 about-links = 链接
 about-website = 网站
 about-source = 源代码
 about-problem = 报告问题
 about-licences = 许可证
 about-free = 基于 AGPL 3.0 的自由软件
-about-unavailable = 此副本不会自行更新。更新来自你安装它的地方，例如 Microsoft Store。
 
 ## The Word pane and Obsidian
 
@@ -1888,6 +1386,7 @@ word-pane-in-citation = 此引用中
 word-pane-remove = 移除 { $title }
 word-pane-citations = 引用
 word-pane-no-citations = 尚无引用。
+word-pane-citations-lost = 如果此文稿原本包含引用，LibreOffice 已将其保存为纯文本。请在 Writer 中打开原文稿，然后选择“Ibis”›“为 Word 保存副本”。
 word-pane-empty-citation = 空引用
 word-pane-manual = 已手动编辑
 word-pane-missing = 缺少参考文献详细信息
@@ -1995,8 +1494,11 @@ obsidian-edit-placeholder = 添加参考文献，或按 Enter 更新引用
 obsidian-key-insert = 插入
 obsidian-key-update = 更新
 obsidian-key-add = 再添加一条
-obsidian-key-narrative = 作者在句中
-obsidian-key-link = 链接其笔记
+obsidian-key-open = 打开论文
+obsidian-key-differently = 换种方式引用
+obsidian-link-note = 链接其笔记
+obsidian-key-keep = 保留并继续搜索
+obsidian-key-back = 返回搜索
 obsidian-key-cancel = 取消
 obsidian-chip = { $title }。点按以更改页码或措辞。
 obsidian-remove = 移除
@@ -2005,12 +1507,16 @@ obsidian-before = 前置
 obsidian-before-example = 参见
 obsidian-after = 后置
 obsidian-after-example = 着重号为引者所加
-obsidian-narrative = 作者在句中
-obsidian-suppress = 省略作者
+obsidian-place-kind = 位置类型
+obsidian-author = 作者
+obsidian-author-brackets = 括号内
+obsidian-author-sentence = 句中
+obsidian-author-none = 省略
+obsidian-add-another = 再添加一条
+obsidian-insert = 插入
+obsidian-update = 更新
 obsidian-insert-row = 插入 { $citation }
 obsidian-update-row = 更新为 { $citation }
-obsidian-inserts = 将插入 { $citation }
-obsidian-updates = 将更新为 { $citation }
 obsidian-no-key-to-cite = Ibis：此参考文献没有可用于引用的引用键。
 obsidian-missing-details = Ibis：此结果缺少引用详细信息。请重新搜索。
 obsidian-no-key = 无引用键
@@ -2130,7 +1636,11 @@ home-document = 此文稿
 home-cited = 已引用
 home-choose-document = 选择文稿…
 home-drop-document = 将 Word、OpenDocument、Markdown、LaTeX 或 Quarto 文件拖放到这里。
+drop-one-file = 一次只能拖放一个文件。
+drop-unsupported = Ibis 无法使用此文件。请拖放文档、PDF 或文献库文件：{ -library-formats }。
+drop-on-library = 要添加这些文献，请打开文献库并将文件拖放到那里。
 home-report-changed = 此报告已过时。请重新检查文档。
+home-bib-damaged-at = 无法读取第 { $line } 行的条目，Ibis 未更改文件。请修复后重试。
 home-check-document-help = 检查本文档的引文并查找问题。
 home-reveal-file-help = 在所在文件夹中选中文档。
 home-open-link-help = 在浏览器中打开链接。
@@ -2278,68 +1788,19 @@ home-copied = 已拷贝引用。
 home-no-draft = 请在选取器中开始一条引用，然后选择“共享这些参考文献”。
 home-library-created = 已创建参考文献文件。
 home-reference-library = 请为你的参考文献选择一个 .bib 文件名。
-library-live-updates-off = 实时更新不可用。编辑文献库后请重新载入。
-library-opening = 正在打开 { $name }…
-library-opening-unnamed = 正在打开文献库…
-library-reloading = 正在重新载入 { $name }…
 library-reloading-unnamed = 正在重新载入文献库…
 library-reloaded = 已重新载入 { $name }
-library-zotero-not-read = 无法读取 { $name }。{ $reason }
-library-open-zotero-then-reload = 请打开 Zotero，然后重新载入。
-library-file-not-opened = 无法打开文献库：{ $name }。{ $reason } 请重新选择它，或重新连接磁盘。
-library-the-chosen-file = 所选文件
 library-empty-title = { $name } 中没有参考文献
-library-empty-title-unnamed = 此文献库中没有参考文献
 library-checking = 正在检查文献库…
-library-details-unavailable = 文献库详细信息不可用
 library-none-chosen = Ibis 文献库
-library-not-opened = 未打开
-library-moved = 已移动
-library-not-updated = 未更新
-library-no-references = 没有参考文献
 library-references = { $count ->
    *[other] { $count } 条参考文献
 }
 library-skipped = { $count ->
    *[other] 跳过了 { $count } 个条目
 }
-library-to-check = { $count } 个待检查
-library-age-opening = 正在打开…
-library-age-reloading = 正在重新载入…
-library-updated = { $ago }更新
-library-checked-at = { $ago }检查，{ $time }
-library-last-read-at = 上次读取于{ $ago }，{ $time }
-library-zotero-unreachable = 无法连接到 Zotero
-library-file-unreadable = 无法读取该文件
-library-where = （{ $lines }）
-library-key-users = { $count } 个条目使用键 { $key }
-library-others-share = { $count ->
-   *[other] 另有 { $count } 个条目共用一个键
-}
-library-could-not-read =
-    { $skipped ->
-        [1] 无法读取它
-       *[other] 有 { $count } 个无法读取
-    }
-library-skipped-because = { $skipped ->
-   *[other] 跳过了 { $skipped } 个条目：{ $reasons }。
-}
-library-check = 请检查{ $lines }。
-library-check-library = 请检查文献库。
-library-line = 第 { $line } 行
-library-line-why = 第 { $line } 行：{ $why }
-library-and-more = 及另外 { $count } 项
-library-lines = 第 { $lines } 行和第 { $last } 行
-library-lines-and-others = 第 { $lines } 行、第 { $last } 行及其他
-library-work-limit = 文献库太大，无法完整读取。
-library-cloud-synced = 它位于云同步文件夹中，因此更改可能会延迟到达。
-library-zotero-newer = Zotero 的版本比此版本 Ibis 测试过的更新。结果看起来正确，但请在方便时更新 Ibis。
-library-keys-unavailable = 无法读取 Better BibTeX 键，因此 Zotero 中没有“Citation Key”字段的条目没有键。
 library-entries-to-check = { $count ->
    *[other] { $count } 个条目待检查
-}
-library-more-not-listed = { $count ->
-   *[other] 另有 { $count } 个未列出。
 }
 locator-act = 法案
 locator-appendix = 附录
@@ -2400,15 +1861,11 @@ locator-short-title-locator = 标题
 locator-short-version = 版
 locator-short-act = 法案
 reader-show = 显示 PDF
-reader-hide = 隐藏 PDF
 reader-cite = 引用此页
 reader-page-in-view = 当前页
 reader-thumbnails = 页面
 reader-pages = PDF 的页面
 reader-region = { $title } 的页面
-reader-unknown = PDF 第 { $index } 页，共 { $count } 页 · 无印刷页码
-reader-ask = PDF 第 { $index } 页上印的页码是多少？
-reader-use-nearby = 用于附近页面
 reader-page-of = PDF 第 { $index } 页，共 { $count } 页
 reader-page-unavailable = 无法显示 PDF 第 { $index } 页。
 reader-find = 在 PDF 中查找
@@ -2433,7 +1890,6 @@ reader-recently-cited = 最近引用于
 reader-open-in-zotero = 在 Zotero 中打开
 reader-open-in-zotero-tip = 在 Zotero 中打开此页
 reader-indicator = 第 { $printed } 页 · PDF 第 { $index } 页，共 { $count } 页
-reader-pdf-page = PDF { $index }
 verify-command = 检查引用
 verify-unsupported-file = 请选择受支持的稿件文件。
 verify-in-library = 已在文献库中找到
@@ -2459,46 +1915,8 @@ verify-cited-by = OpenAlex 列出的施引文献
 verify-empty = 没有找到引用
 verify-empty-clipboard = 剪贴板中没有可检查的文本
 verify-incomplete = 有些引用无法读取或检查
-writing-title = 项目
-writing-loading = 正在载入项目…
-writing-saving = 正在保存项目…
-writing-menu = 新建项目…
-writing-about = 项目会将其引用格式和可选的参考文献文件放在一起。你的选择会为此应用记住；更改会应用到你使用此项目的所有地方。Ibis 不会识别具体文稿。
-writing-session-only = Ibis 无法识别此应用，因此此项目仅在 Ibis 退出前有效。
-writing-close = 关闭
-writing-none = 无项目
-writing-empty = 尚无项目。在你选择项目之前，使用应用的格式。
-writing-use = 使用 { $name }
-writing-selected = 所选项目
-writing-selected-label = 已选择
-writing-format = 格式：{ $name }
-writing-bibliography = 参考文献文件：{ $name }
-writing-no-bibliography = 未选择参考文献文件。
-writing-choose-bibliography = 选择参考文献文件…
-writing-remove-bibliography = 移除参考文献文件
-writing-create = 新建项目…
-writing-confirm-create = 创建项目
-writing-starts-with = 以 { $format } 开始。创建项目后可在格式菜单中更改。
-writing-name = 项目名称
-writing-rename = 重命名项目…
-writing-save-name = 保存名称
-writing-remove = 移除项目…
-writing-confirm-remove = 移除项目
 writing-cancel = 取消
-writing-unsupported = 此应用版本无法使用此项目的格式。
-writing-not-read = 无法读取项目。请关闭此面板后重试。
-writing-not-saved = 无法保存项目。你之前的选择仍然有效。请重试。
-writing-bibliography-not-saved = 无法保存参考文献文件的选择。请重试。
-writing-pick = 你的选择会更改此项目的格式。
-writing-remove-question = 要从 Ibis 中移除 { $name } 吗？其参考文献文件会保留在原处。
-writing-remembered = 已为 { $name } 保存。
-citations-default = 默认格式
-citations-default-description = 当应用没有记住的格式时，用于文字处理器、邮件和浏览器。
-citations-recent = 最近的引用
-citations-recent-description = 显示你最近在各个应用中引用的内容。关闭后会将其清除。
-citations-recent-words = 历史 最近 在此引用 忘记 隐私 history recents cited here forget privacy
 citations-editor = 从编辑器引用
-citations-editor-line = 允许已配置的编辑器打开 Ibis，并接收你选择的引用。
 citations-editor-description = 允许这台电脑上的编辑器通过 Better BibTeX 的“Cite as You Write”打开选取器，并接收你选择的引用。网页无法使用它，也不会有任何内容离开这台电脑。
 citations-editor-words = 边写边引 编辑器 端点 端口 网址 cayw cite as you write vs code vscode better bibtex zotero endpoint port url editor
 citations-editor-address = 编辑器地址
@@ -2508,16 +1926,6 @@ citations-editor-copied = 已拷贝
 citations-editor-port-in-use = Ibis 无法打开编辑器端口，因此开关已关闭。
 citations-editor-bad-setting = 无法使用已保存的端点。请关闭再打开以生成新地址。
 citations-editor-unavailable = 编辑器地址不可用。请尝试重新打开 Ibis。
-citations-editor-not-saved = 无法更改端点。请重试。
-citations-key-formats = 引用键
-citations-style-formats = 引用样式
-citations-filter-formats = 筛选格式
-citations-documents = 在 Word、LibreOffice 和其他文稿中
-citations-keys = 在 LaTeX、Markdown 和 Obsidian 中
-citations-keys-description = 用于你书写引用键的地方，以及 Ibis 不认识的应用。
-citations-apps = 为应用记住的格式
-citations-forget = 忘记
-citations-writings = 项目
 citations-unlisted = 自定格式
 macos-usage-apple-events = Ibis 会把引注作为可更新的域插入 Word 文档，与 Zotero 的做法相同。
 macos-usage-screen-capture = Ibis 会读取你框选区域中的文字，在本机上搜索你的文献库。
@@ -2571,72 +1979,26 @@ intent-phrase-look-up = 用 { $applicationName } 查询标识符
 intent-phrase-add = 向 { $applicationName } 添加参考文献
 intent-phrase-check = 用 { $applicationName } 检查文稿
 intent-phrase-mcp = 拷贝 { $applicationName } MCP 设置
-key-enter = Enter
-key-escape = Esc
-key-home = Home
-key-end = End
-key-tab = Tab
-key-space = 空格键
-key-backspace = Backspace
-key-delete = Delete
-key-plus = 加号
-key-minus = 减号
-key-ctrl = Ctrl
-key-alt = Alt
-key-shift = Shift
-key-super = Super
-key-click = 点按
-key-click-held = 点按
 key-source-bibtex = BibTeX 文件
 key-source-csl-json = CSL-JSON 文件
 key-source-zotero = Zotero 引用键字段
 key-source-zotero-extra = Zotero“其他”字段
 key-source-better-bibtex = Better BibTeX
-key-move-left = 左移
-key-move-right = 右移
-key-edit-citation = 显示引用详细信息
-key-go-to-citation = 转到引用
 picker-order-style = 按样式排序
-key-title = 键盘快捷键
-key-close = 关闭
-key-footer = 按键
 key-copy = 拷贝
-key-copy-as = 拷贝为 { $format }
-key-copy-several-as = 将 { $count } 项拷贝为 { $format }
 key-add-to-citation = 添加到引用
 key-remove-from-citation = 从引用中移除
-key-close-menu = 关闭菜单
-key-clear-search = 清除搜索
-key-hide = 隐藏 Ibis
-key-copy-entries = { $count ->
-   *[other] 拷贝 { $count } 个 { $style } 条目
-}
-delight-ibis = Ibis
-delight-tip = 按 { $keys } 可在引用之间保持 Ibis 打开。
 delight-library100 = 100 条参考文献。良好的开端。
 delight-library1000 = 1,000 条参考文献。扎实的文献库。
 delight-library10000 = 10,000 条参考文献。了不起的文献库。
-delight-empty = 请选择要粘贴的参考文献。
 delight-loading = 你的文献库仍在打开中。
-delight-no-library = 请打开文献库以粘贴参考文献。
-delight-zoom = { $percent }%
 delight-citation = { $count ->
     [1] 第一次引用
    *[other] 第 { $count } 次引用
     }
-delight-anniversary = 今天是你使用 Ibis 一周年。
-delight-about-words = 朱鹭 版本 关于 托特 ibis version about thoth
-delight-name = 得名于古埃及人与书写之神、记录守护者托特联系在一起的鸟。
-delight-fact-touch = 美洲白鹮在泥中探寻时靠触觉觅食。
-delight-fact-scarlet = 美洲红鹮的颜色来自它所吃贝类中的色素。
-delight-fact-mummies = 古埃及人将朱鹭制成木乃伊，作为献给托特的祭品。
-delight-fact-national = 美洲红鹮是特立尼达和多巴哥的国鸟之一。
-delight-fact-flight = 隐鹮会轮流领飞它们的 V 字队形。
 ai-apps-group = 这台电脑上的应用
-ai-apps-command-line = 命令行
 ai-apps-description = 将 Ibis 连接到这台电脑上的 AI 应用。
 ai-apps-words = 代理 连接 断开 移除 手动设置 agents MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AI apps connect disconnect remove manual setup
-ai-apps-checking = 正在检查 AI 应用…
 ai-apps-empty = 这台电脑上没有找到受支持的 AI 应用。
 ai-apps-refresh = 刷新
 ai-apps-not-connected = 未连接
@@ -2663,10 +2025,6 @@ ai-apps-copy = 拷贝手动设置
 ai-apps-manual-setup = 手动设置
 ai-apps-setup-description = 将 Ibis 服务器条目粘贴到其他 MCP 应用的设置中。
 ai-apps-setup-unavailable = 请将 Ibis 安装在固定位置并重新打开，以拷贝设置。
-ai-apps-copied = 已拷贝设置。
-ai-apps-copy-failed = 无法拷贝设置。请重试。
-ai-apps-read-failed = 无法检查 AI 应用连接。请刷新后重试。
-ai-apps-change-failed = 无法确认连接更改。
 ai-apps-failed-detail = 无法更改 AI 应用连接。{ $detail }
 ai-apps-previous-restored = 无法替换 { $app } 中的 Ibis 连接，因此 Ibis 已恢复之前的连接。{ $detail }
 ai-apps-previous-lost = 无法替换 { $app } 中的 Ibis 连接，Ibis 也无法恢复之前的连接。副本已保存在 { $copy }。若要重新添加，请在终端中运行 { $command }。{ $detail }
@@ -2677,7 +2035,6 @@ ai-apps-cause-in-use = 另一个程序正在使用它
 ai-apps-cause-full = 磁盘已满
 ai-apps-cause-unsafe-disk = 此磁盘无法安全保存它
 ai-apps-cause-system = 系统错误 { $code }
-ai-apps-kept = 其他服务器和设置都会保留。每个被更改的文件旁都会保留一份备份，与在终端中使用 ibis agents 相同。
 ai-apps-reveal-config = 显示配置
 ai-apps-search-and-cite = 搜索和引用
 ai-add-setting = 添加参考文献
@@ -2726,92 +2083,26 @@ ai-apps-failed = 无法更改 AI 应用连接。请检查该应用的设置和�
 app-share-page-title = 阅读清单
 app-share-page-import = References.bib 可将这些参考文献载入 Zotero、EndNote 或其他任何文献管理器。
 app-share-page-ris = References.ris 可将它们载入能读取 RIS 的文献管理器。
-app-file-dialog-title = 选择文献库
-app-file-dialog-formats = { -library-formats }
 app-window-picker = Ibis 选取器
 app-window-settings = Ibis 设置
-app-window-notice = Ibis 通知
 app-open-link-title = 打开链接
-app-open-link-copied = Ibis 无法打开你的浏览器。链接已拷贝：请将其粘贴到浏览器中。
-app-open-link-failed = Ibis 无法打开你的浏览器。请在浏览器中打开此链接：
-app-paste-list-before-27 = 辅助功能
-app-paste-list-since-27 = 设备控制与数据访问
-app-update-question-title = 要自动检查更新吗？
-app-update-question = Ibis 每天可以在 GitHub 上检查几次是否有新版本。它会向 GitHub 请求一个小文件；GitHub 会看到你的 IP 地址和 Ibis 版本。不会发送你文献库中的任何内容，更新也只会在你同意后安装。
-app-update-check-automatically = 自动检查
-app-update-not-now = 以后再说
 app-update-offer-title = 有可用的更新
-app-update-offer = Ibis { $version } 现已推出；你使用的是 { $current }。
-app-update-offer-steps = Ibis 会下载更新、检查其签名、安装并重新启动。
-app-update-offer-question = 要安装此更新并重新启动 Ibis 吗？
-app-update-later = 稍后
-app-update-install = 安装并重新启动
-app-update-cancel = 取消
-app-update-install-failed = 无法安装更新。请稍后重试。如果 Ibis 无法再打开，请从 GitHub 下载并重新安装最新版本。
-app-updates-title = 更新
 app-loss = 此输出无法完整显示{ $what }。
     .named = 此输出无法完整显示 { $reference } 的{ $what }。
-app-project-warning =
-    { $state ->
-        [missing] { $name } 中缺少 { $key }。
-        [repeated] { $key } 在 { $name } 中出现了不止一次。
-        [may-name-another] { $key } 在 { $name } 中可能指向另一条参考文献。
-       *[could-not-check] 无法对照 { $name } 检查 { $key }。
-    }
 app-tray-open = 打开 Ibis
 app-tray-open-shortcut = 打开 Ibis（{ $shortcut }）
-app-key-control = Control
-app-key-option = Option
-app-key-shift = Shift
-app-key-command = Command
-app-tray-choose = 选择文件…
-app-tray-zotero = Zotero
 app-tray-retry = 重试
 app-tray-update = 检查更新…
 app-tray-help = 帮助
-app-tray-quit = 退出 { $name }
 app-tray-shortcuts = 键盘快捷键
 app-tray-whats-new = 新功能
 app-tray-problem = 报告问题…
 app-tray-idea = 提出建议…
-app-tray-reset = 重置窗口位置
-app-tray-fix-library = 在 Ibis 中修复…
 app-tray-open-file = 打开 { $name }
 app-service-needs-passage = 请选择一小段文字来搜索参考文献。
 app-service-needs-doi = 请选择一个要查询的 DOI。
 app-tray-library = 文献库
-app-tray-no-library = 尚无文献库
-app-tray-opening = 正在打开 { $name }…
-app-tray-reading = 正在读取 { $name }…
-app-tray-count = { $name } · { $count } 条参考文献
-app-tray-count-one = { $name } · 1 条参考文献
-app-tray-zotero-newer = Zotero 需要更新版本的 Ibis
-app-tray-file-missing = { $name } 已被移动或不可用
-app-tray-file-unreadable = 无法读取 { $name }
-app-tray-file-format = { $name } 不是受支持的文献库文件
-app-tray-file-csv = { $name } 需要使用 Ibis CSV 模板
-app-tray-file-too-large = { $name } 大于 64 MiB
-app-tray-file-invalid = { $name } 不包含有效的参考文献
-app-tray-zotero-sharing = Zotero 未共享你的文献库
-app-tray-zotero-profile = 请选择要读取的 Zotero 配置文件
-app-tray-zotero-missing = 没有找到 Zotero 文献库
-app-tray-zotero-closed = 打开 Zotero 以读取你的文献库
-app-tray-zotero-no-space = 请释放一些空间或打开 Zotero 以读取你的文献库
-app-tray-zotero-group-missing = 找不到所选的 Zotero 群组文献库
-app-tray-zotero-work-limit = 读取 Zotero 耗时过长
-app-tray-not-updated = 无法更新 { $name }
-app-tray-not-opened = 无法打开 { $name }
 app-tray-version-copy-failed = 无法拷贝版本。请重试。
-app-tray-fix-problem = 修复 1 个问题…
-app-tray-fix-problems = 修复 { $count } 个问题…
-app-tray-fix-failed = 无法打开文献库进行编辑。请从选取器中打开它后重试。
-app-tray-spoken-reading = Ibis，正在读取 { $name }
-app-tray-spoken-problem = Ibis，{ $problem }
-app-tray-spoken-empty = Ibis，尚无文献库
-app-tray-spoken-ready = Ibis，已就绪
-app-saved-title = 保存打开以来引用的参考文献
-app-saved-file = 打开以来的引用
-app-saved-page = 打开以来引用的参考文献
 app-library-file-unavailable = 无法读取文献库文件
 app-library-file-online-only = 文献库文件仅存储在云端；请先将其下载到这台电脑
 app-library-file-changing = 文献库文件仍在保存中；保存完成后请重试
@@ -2833,42 +2124,11 @@ app-library-zotero-work-limit = 读取 Zotero 超出了工作量上限
 app-library-zotero-newer = 此 Zotero 数据库的版本比 Ibis 能读取的更新
 app-library-zotero-group-not-found = 找不到所选的 Zotero 群组文献库；请确认你仍是其成员
 app-library-zotero-try-again = 暂时无法读取 Zotero；请重试
-app-library-not-local = 所选文件不在这台电脑上
-app-library-stopped = 载入文献库意外停止
-app-library-kept = { $error }；保留上次载入的参考文献
-app-library-retained-not-updated = 无法更新保留的文献库 { $name }：{ $error }
 app-library-not-refreshed = 无法刷新文献库；保留上次载入的参考文献。
-app-library-retained-not-refreshed = 无法刷新保留的文献库；保留上次载入的参考文献。
-app-library-not-saved = 文献库已打开，但无法保存以供下次使用：{ $error }
 app-command-snapshot-changed = 文献库已更改。请重新搜索。
-app-command-library-loading = 文献库正在载入
-app-command-cancelled = 已取消
 app-command-shared-citation-key = 引用键 `{ $key }` 属于多条参考文献
 app-command-citation-too-large = 此引用的文本太多。请缩短其字段或移除参考文献。
-app-command-not-prepared = 无法准备引用。请重试。
-app-command-source-not-opened = 无法打开来源。请重试。
-app-newer-installed = 已安装更新版本的 Ibis。请退出并重新打开以使用它。
-app-failure-cli-status = 无法读取命令行设置。
-app-failure-set-cli-installed = 无法更改命令行设置。
-app-failure-copy-cli-profile = 无法拷贝 shell 设置。
-app-failure-hide-picker = 无法关闭选取器。
-app-failure-copy-editor-endpoint = 无法拷贝编辑器地址。
-app-failure-copy-version = 无法拷贝版本。
-app-failure-set-window-size = 无法保存窗口大小。
-app-failure-undo-window-position = 无法恢复窗口位置。
-app-failure-copy-project-entry = 无法拷贝参考文献条目。
-app-failure-finish-paste-guide = 无法完成粘贴设置。
-app-failure-row-context = 无法读取参考文献详细信息。
 app-failure-find-zotero = 无法检查 Zotero。
-app-failure-find-sources = 找不到文献库。
-app-failure-open-found-library = 无法打开此文献库。
-app-failure-configure-shortcuts = 无法打开键盘快捷键设置。
-app-failure-use-sample-library = 无法打开示例参考文献。
-app-failure-use-zotero-libraries = 请至少选择一个 Zotero 文献库，且不要重复。
-app-failure-recent-references = 无法读取最近的参考文献。
-app-failure-search = 无法完成搜索。
-app-failure-drag-paste-app = 无法拖动 Ibis 应用。
-app-command-no-library = 请选择要搜索的文献库。
 app-project-error-invalid-name = 请为项目设置 1 到 80 个字符的名称，且不含控制字符。
 app-project-error-duplicate-name = 已有项目使用该名称。请选择其他名称。
 app-project-error-not-found = 该项目已不可用。请重新选择项目。
@@ -2880,8 +2140,6 @@ app-project-error-output = 此项目的格式在选取器中不可用。请选�
 app-settings-error-unreadable = 无法读取或保存设置文件。
 app-settings-error-newer = 设置由较新版本的 Ibis 写入。更改前请先更新 Ibis。
 app-settings-error-read-only = 设置为只读。请先让设置文件可写，然后重试。
-app-command-output-not-saved = 无法保存格式选择。
-app-command-delivery-not-saved = 格式已保存，但无法保存粘贴选择。
 app-command-page-missing = 参考文献 { $number }：{ $label } 需要页码或范围。请在标签后输入，或清除 { $label }。
 app-command-page-invalid = 参考文献 { $number }：{ $label } 后需要有效的页码或范围。请更正，或清除 { $label }。
 app-command-locator-missing = 参考文献 { $number }：{ $label } 需要一个值。请在标签后输入，或清除定位。
@@ -2889,13 +2147,6 @@ app-command-locator-invalid = 参考文献 { $number }：{ $label } 需要有效
 app-reference-number = 参考文献 { $number }
 app-command-locator-conflict = 参考文献 { $number }：输入的定位和捕获的定位不能合并。
 app-command-bibliography-unsupported = 此样式无法写出这些参考文献：{ $references }。请从列表中移除它们以继续。
-app-bibliography-unavailable = 无法准备参考文献表。请重试。
-app-bibliography-not-saved = 无法保存参考文献表。请重试。
-app-bibliography-name-taken = 该位置已有同名文件。请选择其他名称。
-app-bibliography-format = 请将其存储为 .rtf、.html 或 .txt。
-app-clipboard-unavailable = 无法写入剪贴板。请重试。
-app-recent-history-not-saved = 无法清除最近的引用。请重试。
-app-project-citation-conflict = 引用键 { $keys } 在参考文献中指向不同的作品。拷贝前请检查参考文献。
 app-settings-error-changed = 保存时设置发生了变化。请重试。
 app-settings-error-busy = 另一个 Ibis 正在保存设置。请等待其完成后重试。
 app-settings-error-still-saving = 设置仍在保存中。请稍后再检查。
@@ -2904,36 +2155,8 @@ app-settings-error-key-format = 请为 LaTeX、Markdown 和 Obsidian 选择键�
 app-project-error-context-unavailable = 无法读取文稿的参考文献和引用样式。请重试。
 app-project-error-invalid-context = 请在文稿中以纯值形式指定一个参考文献文件和一个 CSL 样式。
 app-project-error-ambiguous-context = 有多个项目匹配此参考文献和引用样式。请按名称选择项目。
-app-failure-open-settings-file = 无法打开设置文件。请重试。
-app-failure-agent-apps = { ai-apps-failed }
-app-failure-connect-agent-app = { ai-apps-failed }
-app-failure-disconnect-agent-app = { ai-apps-failed }
-session-menu = 打开以来的引用…
-session-title = 打开以来的引用
-session-about = 自 Ibis 打开或你重置此列表以来，你在所有应用中用 Ibis 拷贝的内容。Ibis 看不到你的文稿，因此请与文稿进行核对。
-session-empty = 尚无内容。你拷贝的参考文献会显示在这里。
-session-close = 返回
 session-remove = 移除
-session-reset = 重置列表
-session-undo-reset = 撤销重置列表
-session-full = 此列表已满，因此后续的参考文献未被添加。
 session-copy = 拷贝参考文献表
-session-save = 保存…
-session-copied = 已拷贝参考文献表。
-session-changed = 列表已更改。请检查后重试。
-session-not-read = 无法读取参考文献。请重试。
-session-not-formatted = 这些参考文献无法写成参考文献表。请尝试其他样式。
-session-not-copied = 无法拷贝参考文献表。请重试。
-session-not-saved = 无法保存参考文献表。请重试。
-session-remove-named = 移除 { $name }
-session-undo-remove = 撤销移除
-session-undo-remove-named = 撤销移除 { $name }
-session-absent = { $count ->
-   *[other] 有 { $count } 条参考文献不在打开的文献库中，因此已省略。
-}
-session-left-out = 由于此样式无法写出而省略：{ $names }。
-session-bibliography-in = 以 { $style } 格式的参考文献表
-session-saved = 已保存 { $name }。
 problem-empty-selection = 没有可引用的内容。
 problem-too-many-items = 一条引用最多可包含 { $count } 条参考文献。
 problem-invalid-locator = 请更正此参考文献的页码或位置。
@@ -2985,25 +2208,9 @@ problem-missing-doi = 所选参考文献中有一条没有可用的 DOI。
     .named = { $reference } 没有可用的 DOI。
     .app = 请在引用格式菜单中选择 BibTeX。
 citation-details-locator-type = 定位类型
-citation-details-add-prefix = 前置文本
-citation-details-add-suffix = 后置文本
-citation-token-remove = 移除 { $reference }
-citation-details-locator-filter = 查找类型
-citation-details-locator-placeholder = 添加值
 citation-details-prefix = 前置文本
 citation-details-suffix = 后置文本
-citation-details-none = 无
-citation-details-page-placeholder = 添加页码
-citation-details-page-hint = 按印刷页码填写一页、一个范围或多个
 citation-details-form = 显示为
-citation-details-examples-unavailable = 示例不可用
-citation-details-unavailable-entries = 参考文献条目没有姓名形式。请选择其他样式。
-citation-details-unavailable-keys-only = “仅键”没有姓名形式。请选择其他输出。
-citation-details-unavailable-textcite = 不适用于 \textcite
-citation-details-unavailable-cited-alone = 仅在单独引用时可用
-citation-details-unavailable-output = 不适用于此输出
-citation-details-edit = 编辑 { $reference }
-citation-details-details = { $reference } 的引用详细信息
 output-name-pandoc-bare = 不带方括号的 Pandoc
 output-name-keys = 仅键
 output-name-doi-links = DOI 链接
@@ -3013,26 +2220,6 @@ output-name-chicago-notes-bibliography = 芝加哥（注释）
 output-name-gb-numeric = GB/T 7714（顺序编码制）
 output-name-gb-author-date = GB/T 7714（著者-出版年制）
 output-name-gb-note = GB/T 7714（注释）
-output-description-apa = APA（第 7 版）
-output-description-chicago-notes-bibliography = 芝加哥（注释和参考书目）
-output-description-mla = MLA（第 9 版）
-output-description-gb-numeric = GB/T 7714-2025（顺序编码制）
-output-description-gb-author-date = GB/T 7714-2025（著者-出版年制）
-output-description-gb-note = GB/T 7714-2025（注释）
-command-install = 安装 ibis 命令
-command-install-button = 安装
-command-install-description = 在终端中使用相同的文献库和设置进行搜索和引用。
-command-remove = 移除命令
-command-checking = 正在检查 ibis 命令…
-command-missing = 未安装
-command-matching = ibis { $version } — 与此应用一致
-command-different = ibis { $version } — 与此应用版本不同
-command-foreign = 使用的是另一个 ibis：{ $path }。版本不可用。
-command-profile = 将此行添加到你的 shell 配置文件中，然后重新打开终端。Ibis 会检查应用可用的 PATH。
-command-copy = 拷贝
-command-copied = 已拷贝
-command-failed = 无法更改 ibis 命令。请检查文件夹权限后重试。
-command-words = 命令行 终端 command line terminal shell PATH agents MCP
 import-preflight-title = 检查导入文件
 import-preflight-help = 查看 Ibis 可以从 BibTeX、RIS 或 EndNote XML 文件中导入哪些条目。
 import-preflight-choose = 选择导入文件
@@ -3075,33 +2262,9 @@ source-warning-field = 有一个字段无法完整转换；请检查此条目。
 source-warning-work-limit = 文献库太大，无法完整读取。
 source-warning-invalid-attachment = 有一个附件链接无效。
 source-warning-pdfs-not-kept = 此文件夹中有 Ibis 尚未保存的 PDF。
-attachment-text-title = 附件文本
-attachment-text-label = 允许 AI 应用读取附件文本
-attachment-text-words = 附件 全文 attachment full text PDF
-attachment-text-empty = 没有打开的文献库。
-attachment-text-loading = 正在读取文献库选项…
-restore-label = 恢复设置
-restore-description = 在此使用备份中的设置。Ibis 会先显示将更改的内容，并将当前设置保留为 settings.json.bak。
-restore-button = 恢复…
-restore-from = 来自 { $system } 的备份，由 Ibis { $version } 创建
-restore-same = 这台电脑已经使用这些设置。
-restore-confirm = 恢复并重新启动
-restore-cancel = 取消
-restore-restarting = 正在使用恢复的设置重新启动 Ibis…
 choice-use-zotero = 使用 Zotero
 choice-zotero-help = 你的 Zotero 文献库，无论 Zotero 是否打开
 choice-library-file = 选择文献库文件…
-choice-library-file-help = { -library-formats }
-choice-drop-file = 或将 { -library-formats } 文件拖入此窗口。
-choice-use-file = 使用 { $name }
-choice-back = 选择其他来源
-copied-notice-title = 已拷贝
-copied-notice-plugin-note = 如果此文稿使用了文献管理器的插件（Zotero、Mendeley、EndNote、Citavi、Paperpile 等），请通过该插件插入。
-copied-notice-source = Ibis
-copied-notice-notice-failed = 无法显示“已拷贝”通知。
-copied-notice-suggested = 已以 { $format } 粘贴
-copied-notice-suggestion = 建议使用 { $format }
-copied-notice-change = 更改
 bib-change-apply = { $count ->
    *[other] 应用 { $count } 处更改
 }
@@ -3136,52 +2299,24 @@ notice-reference-entry = 这是完整的参考文献条目。
 notice-full-first-note = 这是首次注释使用的完整形式；同一作品的后续注释通常较短。
 notice-year-suffix-withheld = 其中两部作品的作者和年份相同。请在文稿中添加年份字母（例如 2026a 和 2026b），因为它们取决于整个参考文献列表。
 notice-input-language-unsupported = Ibis 无法识别这种语言的定位词。请用英文给出页码或位置，例如“p. 12”。
-undo-action = 撤销{ $action }
-undo-remove = 移除 { $reference }
-undo-reset-window = 重置窗口位置
-undo-shortcut = 恢复默认快捷键
 undo-removed = 已移除 { $reference }
-peek-label = { $title } 的详细信息
-peek-container = 发表于
-peek-year = 年份
 peek-type = 类型
-peek-key = 引用键
 error-usage = 命令无效。
 error-bad-input = 请检查输入内容后重试。
 error-timed-out = Ibis 未能及时响应。
 error-already-delivered = Ibis 已发送此引用以供插入。再次发送前，请先检查文稿。
 error-resource-limit = 请求或其结果太大。
 error-newer-format = 此数据由较新版本的 Ibis 写入。请更新 Ibis。
-update-title = 正在更新 Ibis
-update-downloading = 正在下载
-update-installing = 正在检查并安装
-update-failed = 未安装更新。请使用“设置”›“关于”中的“检查更新”。
 quote-found-printed-page = 在 PDF 第 { $page } 页找到，印刷页码为 { $label }。
-quote-found-unknown-page = 在 PDF 第 { $page } 页找到。引用前请检查印刷页码。
+quote-found-unknown-page = 在 PDF 第 { $page } 页找到。此 PDF 未注明对应的印刷页码，请手动添加。
 quote-found-supplied-page = 在 PDF 第 { $page } 页找到。印刷页码未知。按提供的页码 { $label } 引用。
 quote-found-across-pages = 跨 PDF 第 { $page } 页和第 { $next } 页找到，印刷页码为 { $label }。
-canvas-hovered = 悬停
-canvas-pressed = 按下
-canvas-focused = 键盘焦点
-keys-title = 键盘快捷键
-keys-close = 返回
-keys-action = 操作
-time-just-now = 刚刚
-time-on = { $date }
-time-short =
-    { $unit ->
-        [now] 现在
-        [minute] { $n } 分钟
-        [hour] { $n } 小时
-       *[day] { $n } 天
-    }
 pdf-index-queued = PDF · { $queued } 个已排队，{ $known } 个已排队或已建立索引，{ $unavailable } 个不可用。
 pdf-index-status = PDF 索引 · { $waiting } 个等待中，{ $ready } 个已就绪，{ $failed } 个失败。
 pdf-index-ocr = 当前 PDF 已识别 { $total } 页中的 { $page } 页。
 warning-source-field = { $reference } 的一个字段无法完整转换。请在文献库中检查。
 warning-sentence-case-expected = APA 要求 { $reference } 的标题使用句首大写。其大小写按存储内容保留，请在文稿中检查。
 project-check-retry = 重试
-project-check-locate = 查找参考文献文件…
 row-item-type =
     { $type ->
         [article] 文章
@@ -3208,37 +2343,6 @@ row-item-type =
         [webpage] 网页
        *[other] {""}
     }
-backup-words = 备份 恢复 导出 导入 迁移 新电脑 同步 backup restore export import move migrate new computer sync iCloud OneDrive
-backup-label = 备份设置
-backup-description =
-    { $platform ->
-        [linux] 一个可在另一台电脑上恢复的文件。窗口位置会保留在这台电脑上。
-       *[other] 一个可在另一台电脑上恢复的文件。你允许 Ibis 粘贴的应用以及窗口位置会保留在这台电脑上。
-    }
-backup-button = 备份…
-backup-saved = 已保存到 { $file }。
-backup-change = { $setting }：{ $from } → { $to }
-backup-note-library = 备份中的参考文献文件不在这台电脑上。它会被保留，文件出现后 Ibis 就会找到它。
-backup-note-shortcut = 备份中没有此系统的打开快捷键，因此保留这台电脑上的快捷键。
-backup-note-repairs = 这台电脑上的设置文件已损坏或缺失。恢复会重新写入它，并将任何损坏的文件保留在旁边。
-backup-setting-library = 文献库
-backup-setting-shortcut = { $system } 上的打开快捷键
-backup-value-default = 默认
-backup-value-on = 开
-backup-value-off = 关
-backup-value-zotero = Zotero，我的文库
-backup-value-zotero-many = { $count } 个 Zotero 文献库
-backup-value-zotero-group = Zotero 群组 { $id }
-backup-problem-not-downloaded = 备份尚未下载到这台电脑。请让云文件夹下载它，然后重试。
-backup-problem-unreadable = Ibis 无法读取该文件。没有做任何更改。
-backup-problem-not-a-backup = 该文件不是 Ibis 设置备份。没有做任何更改。
-backup-problem-settings-file = 这是 Ibis 自己的设置文件，不是备份。请改为选择备份文件。
-backup-problem-newer = 该备份来自较新版本的 Ibis。请更新 Ibis 后重试。
-backup-problem-invalid = 该备份已损坏。没有做任何更改。
-backup-problem-settings-unusable = Ibis 无法按原样使用其设置文件。没有做任何更改。
-backup-problem-busy = 另一个 Ibis 正在保存设置。请等待其完成后重试。没有做任何更改。
-backup-problem-changed = 显示备份后设置发生了变化。请重新选择。
-backup-problem-not-saved = Ibis 无法保存。没有做任何更改。
 
 ## The Demo's way in. Its scenes follow once the Demo settles.
 
@@ -3293,8 +2397,6 @@ settings-zotero-web-syncing = 正在与 zotero.org 同步…
 settings-zotero-web-never = 尚未同步
 settings-zotero-web-row-line = 无需 Zotero 应用即可使用你在 zotero.org 上的文献库。
 settings-zotero-web-set-up = 设置…
-settings-zotero-web-welcome = 使用 zotero.org…
-settings-zotero-web-welcome-line = 无需 Zotero 应用即可使用你的在线 Zotero 文献库
 choice-use-zotero-web = 使用 zotero.org…
 
 -proposal-choose-library = 使用 `additions` 查看已打开且可写入的文献库，或请用户打开一个。
@@ -3307,6 +2409,9 @@ ai-add-mcp-added = Ibis 已添加参考文献。
 ai-add-mcp-rejected = 请求已关闭，未添加文献。
 ai-add-mcp-removed = 用户已在 Ibis 中移除所添加的文献。
 ai-apps-attachments = 读取文件
+ai-apps-highlights = 读取你的高亮和批注
+ai-apps-highlights-line = 你在 Ibis 和 Zotero 的 PDF 中标记和写下的内容。仅在已开启“读取文件”的文献库中有效。
+ai-apps-highlights-manual = 允许手动配置的应用读取你的高亮和批注
 ai-apps-attachment-defaults = 默认文件访问权限
 app-share-page-pdfs = 随附文件位于 Attachments 文件夹中。
 app-tray-update-ready = 更新到 Ibis { $value }…
@@ -3337,6 +2442,7 @@ libreoffice-addon-add-bibliography = 添加参考文献表
 libreoffice-addon-refresh = 刷新引用
 libreoffice-addon-restyle = 更改文稿样式…
 libreoffice-addon-locator = 编辑引用…
+libreoffice-addon-save-for-word = 为 Word 保存副本…
 libreoffice-addon-step-insert = 添加引用
 libreoffice-addon-step-bibliography = 添加参考文献表
 libreoffice-addon-step-refresh = 刷新引用
@@ -3346,6 +2452,8 @@ libreoffice-addon-no-ibis = Ibis 尚未安装，或此扩展找不到它。请�
 libreoffice-addon-no-picker = 无法打开 Ibis 选取器。请打开 Ibis，然后按下快捷键。
 libreoffice-addon-failed = Ibis 未能完成操作。未做任何更改。
 libreoffice-addon-selection = 请将光标放在正文或脚注中，然后重试。
+libreoffice-addon-word-plain = Ibis 未能让引用保持可更新状态，因此 Word 文件中的引用是纯文本。请在关闭文稿前重新保存。
+libreoffice-addon-format-plain = 此文件格式无法保存可更新的引用，因此文件中的引用是纯文本。要让引用保持可更新，请将文稿另存一份 .odt 或 .docx。
 libreoffice-addon-on-clipboard = 引用已拷贝到剪贴板，你可以改为粘贴引用。
 
 home-check-library = 检查文献库
@@ -3379,13 +2487,15 @@ home-fix-renamed = { $document } 现在引用了 { $key }。
 home-check-trial = 试验编号 { $number } 可能少了一位数字。此注册平台使用 { $digits } 位编号
 home-rename-files = 重新命名附件…
 home-free-pdfs = 获取免费 PDF…
-home-pack-omissions = 部分附件已略过，或某些参考文献无法写入所有格式。
 home-library-kind-zotero = Zotero 文献库
 home-library-kind-file = 文献库文件
 home-library-checked-never = 尚未检查
 home-library-checked-today = 今天已检查
 home-library-references = { $count ->
    *[other] { $count } 条参考文献
+}
+home-library-unread = { $count ->
+   *[other] { $count } 个条目无法读取
 }
 home-library-checked-days = { $count ->
    *[other] { $count } 天前已检查
@@ -3417,9 +2527,6 @@ maintenance-step-ai-remove = 从 { $target } 中移除 Ibis
 maintenance-step-ai-repair = 更新 { $target } 中的 Ibis
 maintenance-step-cache-remove = 删除 Ibis 可重新获取的已下载数据
 maintenance-step-failed = { $step }：未完成。{ $detail }
-onboarding-part-set-up = 设置
-onboarding-part-practice = 练习
-onboarding-part-yours = 个性化
 picker-flag-zotero-line = Zotero 将此作品标记为已撤稿。引用前请阅读通知。
 picker-online-free-copy = 查找免费副本
 picker-online-held = 已在 { $library } 中
@@ -3453,22 +2560,10 @@ picker-native-reference-bibtex-detail = { $count ->
 reason-upload-sign-in = 服务拒绝了登录令牌。请按 Ibis 指定的权限范围创建新令牌并重新添加。
 reason-attachment-outside-library = 此附件位于文献库和 Zotero 文件夹之外。如要读取或打包，请在 Ibis 的“设置”›“文献库”中打开“读取文献库文件夹外的附件”。你仍可自行打开该文件。
 reason-settings-invalid = Ibis 无法读取设置文件。请打开“设置”查看问题或还原设置。文献库未更改。
-recommended-title = 推荐设置
-recommended-line = 适合大多数用户。现在或以后都可以在“设置”中更改。
-recommended-extras = 大多数用户无需启用
-recommended-why-online = 仅查询你添加的标识符或标题，并检查新 DOI 对应的作品是否已撤稿。
-recommended-why-recent = 优先显示常引用的文献。数据保存在本机。
-recommended-why-learn = 根据搜索记录优化结果排序。不会发送任何数据。
-recommended-why-login = 登录后即可使用快捷键。
-recommended-why-services = Unpaywall 需要你的电子邮件地址，检查链接会访问每个链接指向的网站，Wayback 会公开链接。
-recommended-why-rows = 每条结果显示更多信息，行内内容更密集。
-recommended-why-remember = 打开时显示上次搜索的内容。
-recommended-why-preview = 加宽选取器，在列表旁显示每条文献的详情。
 shortcuts-hyprland = 将此行粘贴到 Hyprland 的 Lua 设置中，即可按 Super+I 打开 Ibis。
     { $binding }
 shortcuts-hyprland-copy = 拷贝 Hyprland 快捷键
 shortcuts-hyprland-manual = 在 Hyprland 中设置
-updates-available-title = Ibis { $value } 可供下载
 updates-available-body = 打开“设置”进行安装。
 verify-not-checked = 未检查
 verify-author = 第一作者不同
@@ -3508,7 +2603,6 @@ home-library-checked = { $changes ->
 settings-library-details-description = 每个文献库的内容，以及如何修复 Ibis 无法读取的文献库。
 settings-online-services-help = 启用服务前不会向其发送任何内容。打开“在线操作”后，Ibis 会在软件或媒体链接的来源网站查询：PyPI、npm、CRAN、GitHub、Zenodo、YouTube、Vimeo、Spotify 或 Apple Podcasts。
 settings-permissions-access = 访问权限
-settings-permissions-history = 历史记录
 settings-word-refresh-blocked = 需要更新 Word 加载项 · macOS 不允许 Ibis 访问 Word 文件夹。点按“显示文件”打开两个文件夹，将新的 ibis-word.xml 拖到旧文件上，选择“替换”，然后重新启动 Word。
 settings-word-show-files = 显示文件
 settings-updates-managed = { $value } 负责更新 Ibis。请像更新其他 { $value } 软件包一样更新 Ibis。
@@ -3537,7 +2631,6 @@ settings-keys-more-footer = 没有快捷键的命令始终可以在“{ -command
 settings-state-on = 开
 settings-state-off = 关
 settings-state-paused = 已暂停
-settings-state-customised = 已自定
 settings-backup = 设置备份
 settings-source-status = Ibis 搜索的数据源状态。
 settings-library-sync = 文献库同步
@@ -3582,7 +2675,6 @@ settings-backup-folder-waiting = 有更新的设置待处理
 settings-backup-folder-choose = 选取文件夹…
 settings-backup-folder-change = 更改文件夹…
 settings-backup-folder-stop = 停止
-settings-backup-folder-button = 设置…
 settings-backup-folder-slow = 备份文件夹没有响应。Ibis 稍后会重试。
 settings-backup-folder-words = 同步 云 iCloud Dropbox OneDrive 另一台电脑 副本
 settings-backup-from-macos = 来自 Mac 的更新设置
@@ -3614,15 +2706,12 @@ settings-kept-bib-stop-line = 文件保留在原位，Ibis 将停止重写。
 settings-obsidian-help = 打开仓库开关以安装并启用 Ibis 插件，然后在 Obsidian 中重新打开仓库。关闭开关会移除插件并保留设置。Ibis 只检查 Obsidian 列出的仓库。
 settings-obsidian-words = Obsidian 仓库 插件 Markdown 笔记 社区插件
 settings-obsidian-none = Ibis 找不到可打开的仓库。请在 Obsidian 中打开或创建仓库，然后回到这里为其启用 Ibis。
-settings-welcome-zotero-found-here = 在本机上找到
-settings-welcome-zotero-opening = 正在打开你的 Zotero 文献库…
 settings-found-in = 在 { $app } 中打开
 settings-manager-endnote = EndNote
 settings-manager-jabref = JabRef
 settings-manager-mendeley = Mendeley
 settings-use-found = 使用
 settings-found-title = 在本机上找到
-settings-welcome-hello-found = Ibis 找到了你的 Zotero 文献库。
 settings-welcome-try-title = 试试首次引用
 settings-welcome-try-line = 搜索“Shannon”。按 Tab 添加另一篇论文，再按 Enter 在此处插入引用。练习不会更改剪贴板或文档。
 settings-welcome-try-again = 重试
@@ -3632,34 +2721,15 @@ settings-welcome-tip-peek = 速览
 settings-welcome-tip-peek-line = 查看完整文献信息并打开 PDF。
 settings-welcome-tip-format = 更改格式
 settings-welcome-tip-format-line = APA、Chicago、LaTeX 引用键等多种格式，实时显示示例。
-settings-welcome-tip-again = 再次引用
-settings-welcome-tip-again-line = 调出上次的引用进行修改。
 settings-welcome-tip-commands = 命令
 settings-welcome-tip-commands-line = 按名称查找 Ibis 的其他功能。
 settings-welcome-home-mac = Ibis 在菜单栏中等候。在任意应用中按快捷键，或点按小鸟图标。
 settings-welcome-home-windows = Ibis 在通知区域中等候。在任意应用中按快捷键，或单击小鸟图标。
 settings-welcome-home-linux = Ibis 在后台等候。在任意应用中按快捷键，或从“活动”打开 Ibis。
 settings-welcome-finish = 开始引用
-settings-welcome-fact-library = 直接使用现有文献库
-settings-welcome-fact-library-line = 在 Ibis 中添加参考文献并离线引用。也可以连接 Zotero 或文献库文件。
-settings-welcome-fact-anywhere = 一个快捷键，适用于所有应用
-settings-welcome-fact-anywhere-line = Word、LaTeX、Markdown、浏览器或任意文本框。
-settings-welcome-fact-local = 数据留在本机
-settings-welcome-fact-local-line = 文献库始终保留在本机。在线查询只发送你要查询的内容。
-settings-welcome-try-step-open = 按 { $value }
 settings-welcome-try-open = 粘贴到此处试试
-settings-welcome-try-step-button = 点按“试一试”
-settings-welcome-try-step-type = 输入“shannon”
-settings-welcome-try-step-return = 按回车键引用
 settings-welcome-skip-practice = 跳过练习
-settings-welcome-moves-title = 再学几招
-settings-welcome-moves-line = 在练习选取器中试一试。在你的文献库中也可以进行相同的操作。
-settings-welcome-settings-title = 你的设置
-settings-welcome-settings-line = 一个开关即可启用适合大多数用户的设置，每项都有用途说明。其他选项可在“设置”中调整。
-settings-welcome-ready-title = 一切就绪
-settings-welcome-ready-line = 只需记住三个键。
-settings-welcome-ready-help = 你随时可以从“帮助”重新打开“欢迎使用”。
-settings-libreoffice-help = “添加到 LibreOffice”会在 LibreOffice 中打开 Ibis 扩展，安装前会要求确认。然后请重新启动 LibreOffice。在 Writer 中，选取器可插入能随时更新的引用，Ibis 菜单可添加参考文献表并刷新全部引用。引用的存储方式与 Zotero 相同。
+settings-libreoffice-help = “添加到 LibreOffice”会在 LibreOffice 中打开 Ibis 扩展，安装前会要求确认。然后请重新启动 LibreOffice。在 Writer 中，选取器可插入能随时更新的引用，Ibis 菜单可添加参考文献表并刷新全部引用。要与使用 Word 的人共享文稿，请在该菜单中选择“为 Word 保存副本”。引用的存储方式与 Zotero 相同。
 settings-libreoffice-words = LibreOffice Writer ODT 加载项 扩展 引用 参考文献表 Zotero
 settings-libreoffice-ready = 已添加。在 Writer 中打开选取器或使用 Ibis 菜单。
 settings-libreoffice-needed = 尚未添加
@@ -3799,8 +2869,6 @@ demo-text-markdown = # 信息笔记
 
 mcp-strict-help = 如有损失、拒绝或来源问题则拒绝处理。
 mcp-citation-hidden = 此引用包含隐藏字符，无法原样返回。请让用户修正来源或选择其他输出。
-mcp-citation-source-failed = 一个来源无法刷新，此引用使用其上次有效副本。回执记录了上次成功读取的时间。
-mcp-citation-source-warnings = 所引来源有警告，回执记录了警告数量。
 mcp-add-instructions = 使用 add_reference 提议添加新文献。每次添加都需要用户在 Ibis 中确认。
 mcp-add-description = 通过 DOI、arXiv ID、ISBN、PubMed ID 或 CSL-JSON 字段提议添加新文献。即使在目录中找到匹配项，也要等待用户在 Ibis 中确认。已有文献不会更改。
 mcp-append-description = 提议将文献追加到已保存且允许追加的项目的 .bib 文件中。请使用准确的项目名称和搜索结果中的 ref。用户在 Ibis 中确认。
@@ -3838,6 +2906,7 @@ mcp-error-quotation-lost = 第 { $number } 项是直接引文，当前格式或�
 mcp-error-number-minimum = { $name } 必须是非负整数。
 mcp-error-stale-reference = 此文献在搜索后已更改。请重新搜索，确认是你要找的文献。
 mcp-error-attachment-text = 此文献库的文件读取权限已关闭。请在设置 → AI 应用中检查此应用对此文献库的读取文件权限。
+mcp-error-highlights = 读取用户的高亮和批注已关闭。请在“设置”→“AI 应用”→“读取你的高亮和批注”中检查此应用的权限。
 mcp-error-no-library = 未打开文献库。请让用户在 Ibis 中选择文献库，或用 --file 或 --zotero 启动 `ibis mcp`，然后开始新会话。
 mcp-error-writes = { reason-ai-adding-disabled }
 mcp-error-strict = { mcp-strict-help }
@@ -3850,8 +2919,6 @@ mcp-error-busy = Ibis 正忙。请稍后重试此工具调用。
 mcp-startup-failed = 会话开始时无法打开文献库。{ $error } 请解决问题，然后开始新的 MCP 会话。
 mcp-error-citation-format = 此格式导出记录或 Zotero 标记。请选择引用格式。
 mcp-proposed-output = 提案正在 Ibis 选取器中等待用户审阅。
-mcp-paused = AI 访问已暂停。请在 Ibis 设置中恢复。
-mcp-search-disabled = 此助手的“搜索和引用”已关闭。
 mcp-error-paused = AI 访问已暂停。请在 Ibis 设置中恢复。
 mcp-error-search-disabled = 此助手的“搜索和引用”已关闭。
 mcp-error-keep-order = keep_order 必须为 true 或 false。
@@ -3896,7 +2963,6 @@ cli-attachment-not-found = 已打开的文献库中没有该附件，或其文�
 cli-find-in-words = 请输入要查找的文字，最多 200 个字符。
 cli-records-too-large = 标准输入中的记录超过 1 MiB。请分批发送。
 cli-bibliography-needs-style = --bibliography 需要样式。请用 --style 或可指定样式的 --format。
-cli-project-too-many-keys = 一次最多可检查 1000 个键。
 cli-styles-limit = --limit 必须在 1 到 20000 之间。
 cli-request-help = 标准输入须为单个 CitationRequest JSON 对象。详见 ibis schema cite
 cli-request-app-output = 使用 --for-app 选择格式时，请省略 JSON 请求中的 output。
@@ -3936,7 +3002,6 @@ cli-app-settings-newer = 设置由更新版本的 Ibis 写入（格式 { $versio
 cli-settings-no-folder = 此电脑没有应用设置文件夹（未设置 HOME 或 APPDATA）。
 cli-settings-action-needed = 请选择 export 或 import。详见 ibis settings --help
 cli-settings-backup-needed = 请指定要恢复的备份文件。
-cli-settings-folder-timeout = 设置文件夹响应超时。请重试。
 cli-settings-backup-made = Ibis { $version } 在 { $system } 上创建的备份
 cli-settings-unchanged = { $app } 已有 { $backup } 中的设置。未做更改。
 cli-settings-would-restore = 恢复 { $backup } 将更改 { $app } 的设置：
@@ -3953,7 +3018,6 @@ cli-writing-folder-unavailable = 当前文件夹不可用。请提供参考文�
 cli-writing-action-needed = 请选择 list、create、rename、update 或 remove。
 cli-writings-empty = 暂无项目。创建项目：ibis projects create NAME --format pandoc
 cli-writing-format-needed = 请选择 --format 或 --style。
-cli-writing-citation-unavailable = 项目引用不可用。
 cli-no-library = 未打开文献库。请添加 --file <library> 或 --zotero。
 cli-search-no-match-terminal = 没有匹配的文献。请缩短搜索词。
 cli-search-no-match = 未找到参考文献。
@@ -4212,7 +3276,6 @@ cli-export-bib-written = { $count ->
    *[other] 已将 { $count } 个条目写入 { $path }。
 }
 
-
 preview-window = 预览
 preview-open = 打开预览
 open-preview = 打开预览
@@ -4240,9 +3303,23 @@ preview-zoom-in = 放大
 preview-zoom-out = 缩小
 preview-zoom-reset = 重置缩放
 preview-go-to-page = 前往页面
+preview-link = 关联参考文献
+preview-link-search = 搜索参考文献
+preview-link-create = 根据“{ $title }”在 Ibis 中新建参考文献
+preview-link-confirm = 关联
+preview-link-create-confirm = 新建并关联
+preview-link-cancel = 取消
+preview-link-empty = 没有匹配的参考文献
+preview-link-missing = 此 PDF 曾关联到《{ $title }》，但 Ibis 现在找不到这条文献了。
+preview-link-changed = 此 PDF 曾关联到《{ $title }》，但该文献的条目已更改。
+preview-link-unavailable = 所选文献库不可用。你仍可使用保存在 Ibis 中的参考文献。
+preview-link-id = 标识符匹配
+preview-link-title = 标题匹配
+preview-link-local = Ibis 文献库
 preview-cite = 引用
 preview-cite-page = 引用此页
 preview-cite-through-page = 引用至此页
+preview-since-cited = 从上次引用处到此页
 preview-cite-selection = 引用所选内容
 preview-copy-selection = 复制
 preview-copy = 复制
@@ -4268,12 +3345,9 @@ preview-page-loading = 正在绘制页面…
 preview-page-failed = 无法绘制此页
 preview-page-thumbnail = 页面缩略图
 preview-print = 打印…
-preview-print-page = PDF 第 { $page } 页上印的页码是多少？
-preview-enter-printed-page = PDF 第 { $page } 页上印的页码是多少？
-preview-use-printed-page = 用于相邻页面
-preview-use-page = 用于相邻页面
 preview-page-indicator = 第 { $label } 页 · PDF 第 { $page } 页，共 { $count } 页
 preview-page-unknown = PDF 第 { $page } 页，共 { $count } 页 · 无印刷页码
+preview-page-not-citable = 请输入页码或范围，例如 12、12–15 或 xii。
 preview-page-uncitable = PDF 第 { $page } 页，共 { $count } 页 · “{ $label }” · 无印刷页码
 preview-page-duplicate = { " · " }也在 PDF 第 { $page } 页
 preview-page-pdf-label = 来自 PDF 页码标签
@@ -4292,11 +3366,11 @@ preview-inferred = 推断值
 preview-choose-file = 选择 PDF…
 preview-copied = 已复制
 preview-no-printed-page = 此 PDF 中没有印刷页码为 { $page } 的页面
+preview-several-printed-pages = 有多个页面的印刷页码为 { $page }
 preview-go-to-pdf-page = 前往 PDF 第 { $page } 页
 preview-shortcuts = 在预览中
 preview-zoom = 缩放
 preview-pdf-page = PDF 第 { $page } 页
-preview-printed-not-found = 此 PDF 中没有印刷页码为 { $page } 的页面
 
 home-my-library = 我的文献库
 home-local-save = 保存
@@ -4401,3 +3475,25 @@ record-invalid-doi = 请输入完整的 DOI，例如 10.1234/river。
 record-invalid-key = 请输入有效的引用键。
 record-duplicate-key = 其他文献已使用此引用键。请选择另一个。
 record-length = 请缩短文本并删除空字符。
+
+intake-review = 检查参考文献
+intake-folder = 选择文件夹…
+intake-changed = 文件或文献库已更改，Ibis 已重新读取。请在保存前检查更新后的列表。
+intake-no-title = 此参考文献没有标题。
+intake-folder-empty = Ibis 在此文件夹中找不到可读取的参考文献或 PDF。
+intake-unreadable = Ibis 无法读取此条目。请检查格式和标点。
+intake-limit = Ibis 无法读取全部内容。请减少文件数量或使用较小的文件。
+intake-repeat = 在此列表中出现两次，详情不同
+intake-key = 另一参考文献已使用此引用键，因此将为其分配新键
+intake-summary = 新：{ $new }。文献库中已有：{ $held }。无法读取：{ $unread }。
+intake-conflict = 文献库中已有此条目，但详情不同
+intake-existing = 文献库中已有此条目
+intake-fill = 添加缺失的详情和文件
+intake-both = 另存为新参考文献
+intake-new = 新参考文献
+intake-saved = 已保存的参考文献数：{ $count }
+intake-attach = 附加 PDF…
+intake-prefer = 优先打开
+intake-replace = 替换 PDF…
+intake-unlink = 移除 PDF
+intake-skipped = Ibis 已跳过无法在本地读取的文件或文件夹。

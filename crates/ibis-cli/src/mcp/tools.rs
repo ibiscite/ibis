@@ -337,6 +337,7 @@ fn permissions<'a>(
     use std::cell::LazyCell;
     let search = LazyCell::new(move || session.search_enabled());
     let reading = LazyCell::new(move || reading::offered(engine, session));
+    let highlights = LazyCell::new(move || session.can_read_highlights());
     let adding = LazyCell::new(move || session.can_add());
     let output = LazyCell::new(move || session.can_propose_output());
     let online = LazyCell::new(move || engine.check_online_actions(cancel));
@@ -369,9 +370,12 @@ fn permissions<'a>(
         };
         match access {
             AgentAccess::Search if !*search => return Err(Refusal::bad(ToolProblem::SearchDisabled, &[])),
-            AgentAccess::Attachments if !*reading => return Err(Refusal::bad(ToolProblem::AttachmentText, &[])),
+            AgentAccess::Attachments | AgentAccess::Highlights if !*reading => {
+                return Err(Refusal::bad(ToolProblem::AttachmentText, &[]));
+            }
+            AgentAccess::Highlights if !*highlights => return Err(Refusal::bad(ToolProblem::Highlights, &[])),
             AgentAccess::Online => (*online)?,
-            AgentAccess::Search | AgentAccess::Attachments | AgentAccess::IndexStatus => {}
+            AgentAccess::Search | AgentAccess::Attachments | AgentAccess::Highlights | AgentAccess::IndexStatus => {}
         }
         Ok(true)
     }
@@ -938,10 +942,13 @@ fn selected(
     let snapshot = engine.snapshot()?;
     let (item, check) = view::parse(reference, &snapshot, cancel)?;
     let found = engine.call::<methods::Show>(ShowRequest { item }, cancel)?.data;
-    if check.is_some_and(|check| !found.value.fingerprints.cite.as_str().starts_with(check)) {
+    if check.is_some_and(|check| !found.value.item.fingerprints.cite.as_str().starts_with(check)) {
         return Err(Refusal::bad(ToolProblem::StaleReference, &[]));
     }
-    Ok(found)
+    Ok(Checked {
+        value: found.value.item,
+        source_health: found.source_health,
+    })
 }
 
 fn cite_input() -> Value {
@@ -1049,7 +1056,7 @@ fn cite(
                 .as_str()
                 .filter(|app| !app.is_empty())
                 .ok_or_else(|| Refusal::bad(ToolProblem::App, &[]))?;
-            // The app's own settings decide, as in the picker (decision 0042);
+            // The app's own settings decide, as in the picker;
             // a format or style named here stands in for your usual one.
             let settings = match formats {
                 Formats::File(path) => {

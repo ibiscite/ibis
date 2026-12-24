@@ -576,14 +576,14 @@ fn library(saved: &SettingsResult, better_bibtex: &BetterBibtex) -> Page {
     Page::new("settings-library-details", rows)
 }
 
-/// Whether Better BibTeX rewrites the library file at `file` (0079).
+/// Whether Better BibTeX rewrites the library file at `file`.
 #[allow(clippy::disallowed_methods)]
 fn kept(better_bibtex: &BetterBibtex, file: &Path) -> bool {
     std::fs::canonicalize(file).is_ok_and(|file| better_bibtex.keeps(&file))
 }
 
 /// How a Zotero user keeps a `.bib` current: with Better BibTeX's automatic
-/// export, which Ibis explains and never sets up (0079).
+/// export, which Ibis explains and never sets up.
 fn auto_export(better_bibtex: &BetterBibtex) -> Row {
     let row = Row::new(
         "auto-export",
@@ -980,7 +980,7 @@ fn remembered(saved: &SettingsResult, target: Option<AppId>) -> Result<Page, Eng
             );
         }
         rows.push(
-            Row::new("forget", crate::catalogue::say(None, "format-forget", &[])).button(
+            Row::new("forget", crate::catalogue::say(None, "settings-app-forget", &[])).button(
                 "settings-app-delivery-forget",
                 Effect::Change {
                     request: Change::ForgetApp { app },
@@ -1060,6 +1060,13 @@ fn assistant_list(result: SettingsAiResult, grants_only: bool) -> Page {
                         .value([app.name.as_str(), library.name.as_str()].join(" · ")),
                 );
             }
+            if app.highlights_enabled {
+                rows.push(row(
+                    "highlights",
+                    &crate::catalogue::say(None, "ai-apps-highlights", &[]),
+                    app.highlights_grant,
+                ));
+            }
         } else {
             let button = if app.preview.is_some() {
                 "ai-apps-connect"
@@ -1100,6 +1107,22 @@ fn assistant_list(result: SettingsAiResult, grants_only: bool) -> Page {
                         })
                     }),
                 ),
+        );
+        rows.push(
+            Row::new(
+                "manual-highlights",
+                crate::catalogue::say(None, "ai-apps-highlights-manual", &[]),
+            )
+            .help(crate::catalogue::say(None, "ai-apps-highlights-line", &[]))
+            .toggle(
+                result.manual_highlights,
+                (!result.paused).then(|| {
+                    change(Change::SetAiHighlights {
+                        app: crate::settings::agent_access::MANUAL.into(),
+                        enabled: !result.manual_highlights,
+                    })
+                }),
+            ),
         );
         rows.push(
             Row::new("refresh", crate::catalogue::say(None, "ai-apps-description", &[]))
@@ -1320,6 +1343,21 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
             app.libraries
                 .iter()
                 .map(|library| attachment_row(&result, library, Some(id), app.managed)),
+        );
+        rows.push(
+            Row::new("highlights", crate::catalogue::say(None, "ai-apps-highlights", &[]))
+                .help(crate::catalogue::say(None, "ai-apps-highlights-line", &[]))
+                .grant(app.highlights_grant)
+                .key(&format!("ai_grants.{id}.highlights"))
+                .toggle(
+                    app.highlights_enabled,
+                    (app.managed && !result.paused).then(|| {
+                        change(Change::SetAiHighlights {
+                            app: id.to_owned(),
+                            enabled: !app.highlights_enabled,
+                        })
+                    }),
+                ),
         );
         page.groups.push(Group { title: None, rows });
     }

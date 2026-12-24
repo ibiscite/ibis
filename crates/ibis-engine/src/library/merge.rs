@@ -6,8 +6,8 @@ use super::{
     store::{LocalLibrary, read_objects, unavailable},
 };
 use ibis_core::contract::{
-    CitationItem, CitationKey, CitationKeySource, EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, LibraryId,
-    LibraryObject, Record, Snapshot, SnapshotObject, usable_citation_key,
+    CitationItem, CitationKey, CitationKeySource, Collection, EngineError, ErrorCode, ErrorReason, Fingerprint,
+    ItemRef, LibraryId, LibraryObject, Record, Snapshot, SnapshotObject, Tag, usable_citation_key,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
@@ -349,6 +349,12 @@ pub struct Review {
     pub redirects: BTreeMap<ItemRef, ItemRef>,
     pub versions: BTreeSet<(ItemRef, ItemRef)>,
     pub trashed: BTreeSet<ItemRef>,
+    /// Gone from their source, or from one that is not connected. Ibis keeps
+    /// them for the documents that cite them, and offers them nowhere.
+    pub(crate) away: BTreeSet<ItemRef>,
+    /// Who answers to a key that others also carry, as an old name or while
+    /// they are away.
+    owners: BTreeMap<String, ItemRef>,
     blocked: BTreeSet<ItemRef>,
     revisions: BTreeMap<ItemRef, Fingerprint>,
 }
@@ -358,15 +364,36 @@ impl Review {
         self.revisions.get(item)
     }
 
+    /// In the Trash, merged into another or waiting for a choice, so no source
+    /// changes it.
+    pub(crate) fn set_aside(&self, item: &ItemRef) -> bool {
+        self.trashed.contains(item) || self.blocked.contains(item) || self.redirects.contains_key(item)
+    }
+
     pub fn resolve(&self, item: &ItemRef) -> Option<&ItemRef> {
         self.redirects
             .get(item)
             .or_else(|| self.revisions.get_key_value(item).map(|(id, _)| id))
-            .filter(|id| !self.blocked.contains(*id) && !self.trashed.contains(*id))
+            .filter(|id| !self.blocked.contains(*id) && !self.trashed.contains(*id) && !self.away.contains(*id))
     }
 
-    fn collect(db: &Connection, objects: &[LibraryObject]) -> Result<Self> {
-        let mut review = Self::default();
+    pub(crate) fn collect(db: &Connection, objects: &[LibraryObject]) -> Result<Self> {
+        Self::beside(db, connected(db)?.as_deref(), objects)
+    }
+
+    /// Reviewed as if `source` were connected.
+    fn beside(db: &Connection, source: Option<&str>, objects: &[LibraryObject]) -> Result<Self> {
+        let away = away(db, source)?;
+        let ids = objects.iter().map(LibraryObject::id);
+        Self::reviewed(db, objects, ids.filter(|id| away.contains(&id.key)).cloned().collect())
+    }
+
+    /// Reviewed with what a read has just found to be away.
+    pub(crate) fn reviewed(db: &Connection, objects: &[LibraryObject], away: BTreeSet<ItemRef>) -> Result<Self> {
+        let mut review = Self {
+            away,
+            ..Self::default()
+        };
         let mut edges = BTreeMap::new();
         let mut statement = db
             .prepare("SELECT history FROM objects WHERE unusual ORDER BY id")
@@ -454,15 +481,34 @@ impl Review {
                 }
             }
         }
-        let mut claims: BTreeMap<String, BTreeSet<ItemRef>> = BTreeMap::new();
+        let mut claims: BTreeMap<String, (BTreeSet<ItemRef>, BTreeSet<ItemRef>)> = BTreeMap::new();
         for record in objects.iter().filter_map(LibraryObject::as_record) {
+            if review.trashed.contains(&record.id) {
+                continue;
+            }
             let id = review.redirects.get(&record.id).unwrap_or(&record.id);
             for key in record.lookup_keys() {
-                claims.entry(key.to_ascii_lowercase()).or_default().insert(id.clone());
+                let (owners, current) = claims.entry(key.to_ascii_lowercase()).or_default();
+                owners.insert(id.clone());
+                if id == &record.id && record.citation_keys.iter().any(|own| own.value == key) {
+                    current.insert(id.clone());
+                }
             }
         }
-        for (key, owners) in claims {
-            if owners.len() > 1 {
+        for (key, (mut owners, mut current)) in claims {
+            if owners.len() < 2 {
+                continue;
+            }
+            // One that is away keeps its name while nothing here goes by it.
+            for ids in [&mut owners, &mut current] {
+                if ids.iter().any(|id| !review.away.contains(id)) {
+                    ids.retain(|id| !review.away.contains(id));
+                }
+            }
+            let sole = [&owners, &current].into_iter().find(|ids| ids.len() == 1);
+            if let Some(owner) = sole.and_then(BTreeSet::first) {
+                review.owners.insert(key, owner.clone());
+            } else if owners.is_disjoint(&review.away) {
                 review.conflicts.push(Conflict::Key {
                     key,
                     owners: owners.into_iter().collect(),
@@ -471,6 +517,70 @@ impl Review {
         }
         Ok(review)
     }
+
+    /// What belonged to a merged reference belongs to the one that was kept.
+    pub(crate) fn follow(&self, objects: &mut [LibraryObject]) {
+        let kept = |id: &mut ItemRef| {
+            if let Some(target) = self.redirects.get(id) {
+                *id = target.clone();
+            }
+        };
+        for object in objects {
+            match object {
+                LibraryObject::Attachment(file) => file.parent.iter_mut().for_each(kept),
+                LibraryObject::Note(note) => note.parent.iter_mut().for_each(kept),
+                LibraryObject::Collection(Collection { items, .. }) | LibraryObject::Tag(Tag { items, .. }) => {
+                    items.iter_mut().for_each(kept);
+                    let mut seen = BTreeSet::new();
+                    items.retain(|id| seen.insert(id.clone()));
+                }
+                LibraryObject::Record(_) | LibraryObject::Annotation(_) => {}
+            }
+        }
+    }
+}
+
+/// The connected source is a file, by its library, or Zotero as a whole.
+pub(crate) const ZOTERO: &str = "zotero";
+
+/// Remember which source is connected. What came from another leaves the
+/// Library until that one is connected again.
+pub(crate) fn connect(db: &Connection, source: Option<&str>) -> Result<()> {
+    if connected(db)?.as_deref() == source {
+        return Ok(());
+    }
+    db.execute("DELETE FROM connected", []).map_err(unavailable)?;
+    if let Some(source) = source {
+        db.execute("INSERT INTO connected VALUES (1, ?1)", [source])
+            .map_err(unavailable)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn connected(db: &Connection) -> Result<Option<String>> {
+    db.query_row("SELECT source FROM connected", [], |row| row.get(0))
+        .optional()
+        .map_err(unavailable)
+}
+
+/// References that came from a source and that `source` does not have now. One
+/// a person made or claimed is theirs, so it is never away.
+fn away(db: &Connection, source: Option<&str>) -> Result<BTreeSet<String>> {
+    let mut rows = db
+        .prepare(
+            "SELECT item FROM source_items WHERE gone OR item NOT IN
+             (SELECT item FROM source_links WHERE iif(projection IS NULL, source, ?2) = ?1)",
+        )
+        .map_err(unavailable)?;
+    let rows = rows.query_map(params![source.unwrap_or_default(), ZOTERO], |row| row.get(0));
+    rows.and_then(Iterator::collect).map_err(unavailable)
+}
+
+/// A person claimed it, so no source takes it away.
+pub(crate) fn own(db: &Connection, item: &str) -> Result<()> {
+    db.execute("DELETE FROM source_items WHERE item=?1", [item])
+        .map_err(unavailable)?;
+    Ok(())
 }
 
 pub(crate) fn committed(db: &Connection, id: &LibraryId) -> Result<Snapshot> {
@@ -478,8 +588,27 @@ pub(crate) fn committed(db: &Connection, id: &LibraryId) -> Result<Snapshot> {
     snapshot(&tx, read_objects(&tx, id)?)
 }
 
-pub(crate) fn snapshot(db: &Connection, mut objects: Vec<LibraryObject>) -> Result<Snapshot> {
-    let review = Review::collect(db, &objects)?;
+/// What the saved records answer when `source` is chosen and can't be read.
+pub(crate) fn unread(db: &Connection, id: &LibraryId, source: Option<&str>, offer: Offer) -> Result<Snapshot> {
+    let tx = db.unchecked_transaction().map_err(unavailable)?;
+    let objects = read_objects(&tx, id)?;
+    offered(Review::beside(&tx, source, &objects)?, objects, offer)
+}
+
+pub(crate) fn snapshot(db: &Connection, objects: Vec<LibraryObject>) -> Result<Snapshot> {
+    offered(Review::collect(db, &objects)?, objects, Offer::Library)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Offer {
+    /// What the picker, the Library window, commands and AI apps show. What is
+    /// away answers only to its ID, for a citation being built.
+    Library,
+    /// What is away answers to its key too, for the citations a document has.
+    Document,
+}
+
+pub(crate) fn offered(review: Review, mut objects: Vec<LibraryObject>, offer: Offer) -> Result<Snapshot> {
     let mut aliases: BTreeMap<&ItemRef, BTreeSet<String>> = BTreeMap::new();
     let mut disputed = BTreeSet::new();
     for issue in &review.conflicts {
@@ -496,8 +625,10 @@ pub(crate) fn snapshot(db: &Connection, mut objects: Vec<LibraryObject>) -> Resu
         }
     }
     objects.retain(|o| {
-        !review.blocked.contains(o.id()) && !review.trashed.contains(o.id()) && !review.redirects.contains_key(o.id())
+        let id = o.id();
+        !review.blocked.contains(id) && !review.trashed.contains(id) && !review.redirects.contains_key(id)
     });
+    review.follow(&mut objects);
     for object in &mut objects {
         if let LibraryObject::Record(r) = object {
             for key in aliases.remove(&r.id).unwrap_or_default() {
@@ -506,12 +637,29 @@ pub(crate) fn snapshot(db: &Connection, mut objects: Vec<LibraryObject>) -> Resu
                 }
             }
             r.aliases.sort_unstable();
-            r.citation_keys
-                .retain(|k| !disputed.contains(&k.value.to_ascii_lowercase()));
-            r.aliases.retain(|k| !disputed.contains(&k.to_ascii_lowercase()));
+            let id = &r.id;
+            let theirs = |key: &str| {
+                let key = key.to_ascii_lowercase();
+                !disputed.contains(&key) && review.owners.get(&key).is_none_or(|owner| owner == id)
+            };
+            r.citation_keys.retain(|key| theirs(&key.value));
+            r.aliases.retain(|key| theirs(key));
         }
     }
+    let mut away = Vec::new();
+    if offer == Offer::Library {
+        (away, objects) = objects.into_iter().partition(|object| {
+            let parent = match object {
+                LibraryObject::Attachment(file) => file.parent.as_ref(),
+                LibraryObject::Note(note) => note.parent.as_ref(),
+                _ => None,
+            };
+            review.away.contains(parent.unwrap_or(object.id()))
+        });
+    }
     Ok(Snapshot::new(objects)
+        .map_err(unavailable)?
+        .with_away(away)
         .map_err(unavailable)?
         .with_redirects(review.redirects))
 }
@@ -743,7 +891,7 @@ impl LocalLibrary {
 
 /// The observation stored with a source link is local to this device. Exclude
 /// the provider key so a rename can still match an unchanged import.
-#[derive(Serialize, Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Base {
     csl: ibis_core::contract::Csl,
     warnings: Vec<ibis_core::contract::CitationWarningCode>,
@@ -769,41 +917,38 @@ impl Base {
         }
     }
 
-    pub(crate) fn apply(self, record: &mut Record, base: Option<&Self>) -> Result<()> {
-        fn merge<T: PartialEq>(local: &mut T, base: &T, incoming: T) -> Result<()> {
-            if base != &incoming && local != &incoming {
-                if local != base {
-                    return Err(stale());
-                }
+    pub(crate) fn title(&self) -> Option<String> {
+        self.csl.get("title")?.as_str().map(str::to_lowercase)
+    }
+
+    pub(crate) fn into_csl(self) -> ibis_core::contract::Csl {
+        self.csl
+    }
+
+    /// Take up what the source changed since `base`. A field the person
+    /// corrected in Ibis stays theirs.
+    pub(crate) fn apply(self, record: &mut Record, base: &Self) {
+        fn merge<T: PartialEq>(local: &mut T, base: &T, incoming: T) {
+            if local == base {
                 *local = incoming;
             }
-            Ok(())
         }
-        let Some(base) = base else {
-            record.csl = self.csl;
-            return Ok(());
-        };
-        merge(&mut record.warnings, &base.warnings, self.warnings)?;
-        merge(&mut record.identifiers, &base.identifiers, self.identifiers)?;
+        merge(&mut record.warnings, &base.warnings, self.warnings);
+        merge(&mut record.identifiers, &base.identifiers, self.identifiers);
         // A second export can omit the original provider's import date.
         if self.added_at.is_some() {
-            merge(&mut record.added_at, &base.added_at, self.added_at)?;
+            merge(&mut record.added_at, &base.added_at, self.added_at);
         }
         for key in base.csl.keys().chain(self.csl.keys()) {
-            let (before, after) = (base.csl.get(key), self.csl.get(key));
-            if before == after || record.csl.get(key) == after {
+            if record.csl.get(key) != base.csl.get(key) {
                 continue;
             }
-            if record.csl.get(key) != before {
-                return Err(stale());
-            }
-            if let Some(value) = after {
+            if let Some(value) = self.csl.get(key) {
                 record.csl.insert(key.clone(), value.clone());
             } else {
                 record.csl.remove(key);
             }
         }
-        Ok(())
     }
 }
 

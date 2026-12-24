@@ -242,7 +242,7 @@ pub enum Native {
     UpdateChannel,
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 #[schemars(rename = "SettingsAction")]
 pub enum StatusEffect {
@@ -296,13 +296,15 @@ const CHECK_NOW: StatusAction = StatusAction {
     label: "settings-updates-check-now",
 };
 
+const NEVER_CHECKED: StatusState = StatusState {
+    id: "never",
+    text: "settings-updates-never",
+    action: Some(CHECK_NOW),
+};
+
 /// The updater as the shell finds it.
 const UPDATES: &[StatusState] = &[
-    StatusState {
-        id: "never",
-        text: "settings-updates-never",
-        action: Some(CHECK_NOW),
-    },
+    NEVER_CHECKED,
     StatusState {
         id: "checked",
         text: "settings-updates-checked",
@@ -340,6 +342,12 @@ const UPDATES: &[StatusState] = &[
         }),
     },
 ];
+
+/// The words and button of one state of the updater. A test keeps every
+/// state declared; one that is not could only offer to check.
+pub fn update_state(id: &str) -> &'static StatusState {
+    UPDATES.iter().find(|state| state.id == id).unwrap_or(&NEVER_CHECKED)
+}
 
 /// A preference's label in the catalogue.
 pub fn label_id(preference: Preference) -> &'static str {
@@ -1127,8 +1135,8 @@ fn shortcut_groups(platform: Platform) -> Vec<Group> {
     groups
 }
 
-/// The Mac takes Ibis's language from System Settings, as it does every app's
-/// (decision 0080), so its row opens that page; elsewhere the row chooses.
+/// The Mac takes Ibis's language from System Settings, as it does every app's,
+/// so its row opens that page; elsewhere the row chooses.
 fn language_row(platform: Platform) -> Row {
     match platform {
         Platform::MacOS => action(

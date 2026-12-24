@@ -1,12 +1,65 @@
 //! Private homes for engine and CLI tests.
 
 use crate::agent_apps::Home;
+use ibis_core::contract::{ItemRef, picker::PickerActionId};
+use ibis_core::destination::{AppId, AppPaste, System};
 use std::ffi::OsStr;
 use std::io;
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use tempfile::TempDir;
+
+/// Whether a test can use an outside tool. On GitHub a missing tool fails the
+/// test, so a check never passes there without checking anything.
+pub fn usable(tool: &str, found: bool) -> bool {
+    assert!(found || std::env::var_os("CI").is_none(), "{tool} is missing on GitHub");
+    if !found {
+        eprintln!("{tool} is missing; this check is skipped");
+    }
+    found
+}
+
+/// Whether `program` runs here, by the rule of [`usable`].
+pub fn has_program(program: &str) -> bool {
+    let run = std::process::Command::new(program).arg("--version").output();
+    usable(program, run.is_ok_and(|output| output.status.success()))
+}
+
+/// The pinned PDFium library, by the rule of [`usable`].
+pub fn has_pdfium() -> bool {
+    usable("PDFium (IBIS_PDFIUM)", std::env::var_os("IBIS_PDFIUM").is_some())
+}
+
+/// Choose how Ibis delivers into `app` as a person does: Ibis meets the app at
+/// a delivery, then Settings changes its row.
+pub fn choose_delivery(
+    grants: &crate::grants::Grants,
+    app: &AppId,
+    paste: AppPaste,
+    identity: Option<&str>,
+) -> io::Result<()> {
+    // Linux lists an app only by the name its capture gave.
+    let name = (app.system == System::Linux).then_some("Invented Editor");
+    grants.remember(app, identity, name);
+    grants.edit_delivery(app, Some(paste))
+}
+
+/// Count `items` as cited in `app`, as a delivery from the picker does.
+pub fn cited_in(settings: &Path, app: &AppId, items: &[ItemRef]) -> io::Result<()> {
+    use crate::recents::learning;
+    let context = learning::Context {
+        app: Some(app),
+        ..Default::default()
+    };
+    learning::record(settings, context, items)
+}
+
+/// Whether the engine runs a picker command, rather than the app itself.
+pub fn engine_runs(id: PickerActionId) -> bool {
+    use crate::picker::commands::{Run, command};
+    !matches!(command(id).run, Run::Native | Run::Link(_))
+}
 
 /// A scratch folder under its real path: macOS links /var, and Ibis never
 /// follows a link to a library or an attachment.

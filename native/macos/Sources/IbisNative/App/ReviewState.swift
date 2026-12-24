@@ -94,6 +94,7 @@ enum ReviewState: String, CaseIterable {
     case opening
     case settingsObsidian = "settings-obsidian"
     case settingsShortcutConflict = "settings-shortcut-conflict"
+    case previewLink = "preview-link"
 
     private struct ScenarioList: Decodable {
         var format: String
@@ -136,7 +137,7 @@ enum ReviewState: String, CaseIterable {
     }
 
     private enum Fixture: String {
-        case library, pdf, none, missing, unreadable, blockedProfile, checkLibrary
+        case library, pdf, none, missing, unreadable, blockedProfile, checkLibrary, reviewChanges
     }
 
     private enum Display: String {
@@ -190,8 +191,9 @@ enum ReviewState: String, CaseIterable {
              .demoNotes, .demoReveal: return .none
         case .missingLibrary: return .missing
         case .unreadableLibrary: return .unreadable
-        case .peekPdf, .peekPdfFind, .homeAdd, .home: return .pdf
+        case .previewLink, .peekPdf, .peekPdfFind, .homeAdd, .home: return .pdf
         case .homeCheckLibrary: return .checkLibrary
+        case .homeReviewChanges: return .reviewChanges
         case .settingsEngineFailure: return .blockedProfile
         default: return .library
         }
@@ -299,29 +301,6 @@ enum ReviewState: String, CaseIterable {
     """
 
     /// A small invented `.bib` with a journal spelled two ways, unprotected capitals and loose keys.
-    private static let inventedBib = """
-    @article{shore,
-      title = {Shorelines in Motion on the North Sea},
-      author = {Okafor, Adaeze and Lin, Wei},
-      journal = {Journal of Imaginary Coasts},
-      year = {2019}
-    }
-
-    @article{tides,
-      title = {Tide Tables for an Invented Estuary},
-      author = {Aster, Juno},
-      journal = {J. Imaginary Coasts},
-      year = {2026}
-    }
-
-    @book{vale2021,
-      title = {Reading the tide line},
-      author = {Vale, Mira},
-      publisher = {Harbour Press},
-      year = {2021}
-    }
-    """
-
     /// Review uses only invented replies. It never requests vault access.
     private func showIntegrationsForReview() {
         guard self == .settingsObsidian else { return }
@@ -429,7 +408,6 @@ enum ReviewState: String, CaseIterable {
             }
             if self == .homeAdd {
                 store.openAddReference("@book{invented2026, title={Notes from an Imaginary Estuary}, author={Lee, Ada}, year={2026}}")
-                await waitFor("the selected library") { store.referenceTarget != nil }
                 await waitFor("the Add Reference sheet") {
                     window.attachedSheet?.isVisible == true && store.reviewSheet[.systemButton] != nil
                 }
@@ -478,9 +456,9 @@ enum ReviewState: String, CaseIterable {
                     report("\(window.windowNumber)")
                     return
                 } else {
-                    guard let file = Self.inventedFile("Field Notes.bib", Self.inventedBib) else { exit(1) }
-                    store.preview { .fix(apply: $0, capitals: true, documents: nil, files: nil, journals: true, keys: .authorYear,
-                                         path: file.path, pdfs: nil, set: nil, sort: true) }
+                    let tidy = { store.overview?.actions.first { $0.labelId == "home-tidy-file" } }
+                    await waitFor("the library tools") { tidy() != nil && !store.busy }
+                    if let action = tidy() { store.perform(action) }
                 }
                 await waitFor("the Review Changes sheet") {
                     window.attachedSheet?.isVisible == true && store.reviewSheet[.systemButton] != nil
@@ -751,9 +729,8 @@ enum ReviewState: String, CaseIterable {
             let priorFrame = panel.frame
             store.type(queries[1])
             await settle(store)
-            await waitFor("a compact no matches view at the same top edge") {
-                store.screen?.empty?.kind == .noMatches && panel.frame.height < priorFrame.height
-                    && abs(panel.frame.maxY - priorFrame.maxY) <= 1 && store.anchors[.delivery] == nil
+            await waitFor("no matches in the same frame") {
+                store.screen?.empty?.kind == .noMatches && panel.frame == priorFrame && store.anchors[.delivery] == nil
             }
         case .practice:
             store.startReviewPractice()
@@ -798,6 +775,28 @@ enum ReviewState: String, CaseIterable {
                     $0 is PeekPanel && $0.isVisible && $0.accessibilityLabel() == "\(row.title), \(rendered.heading)"
                 }
             }
+        case .previewLink:
+            guard let file = CommandLine.arguments.firstIndex(of: "--file") else { exit(1) }
+            panel.orderOut(nil)
+            let library = CommandLine.arguments[file + 1]
+            let pdf = URL(fileURLWithPath: library).deletingLastPathComponent().appendingPathComponent("tidal-notebook.pdf")
+            let reader = PreviewReader(client: PreviewClient(engine: engine),
+                request: PreviewOpenRequest(target: .file(pdf), libraryFile: library))
+            let controller = PreviewWindow(reader: reader, closed: {})
+            controller.showWindow(nil)
+            await waitFor("the loose PDF") { reader.isReady }
+            await waitFor("the reference sheet") {
+                if reader.linking == nil { reader.act(.linkReference) }
+                return reader.linking != nil
+            }
+            reader.linking?.send(.search(query: "tidal"))
+            await waitFor("the invented reference") {
+                reader.linking?.dialog.query == "tidal" && reader.linking?.dialog.rows.isEmpty == false
+                    && controller.window?.attachedSheet != nil
+            }
+            let windows = await readyWindows { [controller.window, controller.window?.attachedSheet].compactMap { $0 } }
+            if let capture = area(of: windows) { report(capture) }
+            return
         case .peekPdf, .peekPdfFind:
             let query = "tidal notebook"
             store.type(query)
@@ -851,7 +850,7 @@ enum ReviewState: String, CaseIterable {
         await settle(store)
         await waitFor("picker layout") { resultsFit(panel) }
         if scenario != nil {
-            await waitFor("the picker fitting its content") { expectedFrame(panel) }
+            await waitFor("the opening picker frame") { expectedFrame(panel) }
         }
         if self == .reloading {
             await waitFor("focused footer") {
@@ -886,7 +885,7 @@ enum ReviewState: String, CaseIterable {
             if self == .keyHelp, store.anchors[.emptyBody] == nil { return [] }
             if self == .details || self == .citationDetails {
                 guard store.citationDetailsOpen, store.anchors[.citation] != nil, expectedFrame(panel) else { return [] }
-                // The detail fields settle their heights a moment after opening; take the shot once the panel stops growing.
+                // Wait for the detail fields to finish laying out.
                 let polls = Self.detailsFrame?.frame == panel.frame ? (Self.detailsFrame?.polls ?? 0) + 1 : 0
                 Self.detailsFrame = (panel.frame, polls)
                 if polls < 10 { return [] }
@@ -1277,9 +1276,8 @@ enum ReviewState: String, CaseIterable {
 
     private func expectedFrame(_ panel: PickerPanel) -> Bool {
         let store = panel.store
-        let height = max(MacLayout.initialHeight, ceil(store.contentHeight))
-        return abs(panel.frame.width - CGFloat(LayoutTokens.pickerMacWidth)) <= 1
-            && abs(panel.frame.height - height) <= 1 && panel.frame.height <= store.heightLimit + 1
+        let preferred = LayoutTokens.pickerFrame(store.effectiveSize)
+        return abs(panel.frame.width - preferred.width) <= 1 && abs(panel.frame.height - store.heightLimit) <= 1
     }
 
     private func checkContentSizing(_ panel: PickerPanel, search: String) async {
@@ -1292,7 +1290,7 @@ enum ReviewState: String, CaseIterable {
         func searchStayedInPlace() -> Bool {
             guard let queryOrigin, let origin = store.anchors[.query]?.origin else { return false }
             return abs(origin.x - queryOrigin.x) <= 0.5 && abs(origin.y - queryOrigin.y) <= 0.5
-                && abs(panel.frame.maxY - openingFrame.maxY) <= 1
+                && panel.frame == openingFrame
         }
         reportGeometry("opening", panel: panel)
         for (query, count) in [("clockmaker", 1), (search, 3), ("the", 9), ("zzqxv", 0)] {
@@ -1353,10 +1351,9 @@ enum ReviewState: String, CaseIterable {
               controls.allSatisfy({ anchors[$0].map { bounds.contains($0) } == true }) else {
             return false
         }
-        if let notice = store.engineNotice {
-            guard let status = anchors[.status] else { return false }
-            if notice.placement == .banner && status.maxY > results.minY + 0.5 { return false }
-            if notice.placement == .preview && results.maxY > status.minY + 0.5 { return false }
+        if store.engineNotice != nil {
+            guard let status = anchors[.status], results.maxY <= status.minY + 0.5 else { return false }
+            if let actions = anchors[.actions], status.maxY > actions.minY + 0.5 { return false }
         }
         return true
     }

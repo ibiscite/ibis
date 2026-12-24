@@ -77,7 +77,7 @@ fn summary_reply(
         return None;
     };
     match reply {
-        Reply::Show(data) => match &data.value.object {
+        Reply::Show(data) => match &data.value.item.object {
             LibraryObject::Record(record) => Some(record::reference(&projection::row(record, false, false))),
             _ => None,
         },
@@ -1280,7 +1280,7 @@ pub(super) fn file_failure(path: &Path, error: EngineError) -> String {
 
 /// Why a library file did not open, without naming it.
 pub(super) fn file_reason(path: &Path, error: EngineError) -> String {
-    // A folder of PDFs has a library only once someone keeps it (decision 0061).
+    // A folder of PDFs has a library only once someone keeps it.
     let probed = path.to_owned();
     let unkept = crate::bounded(move || {
         probed.is_dir() && std::fs::symlink_metadata(probed.join(ibis_sources::folder::LIBRARY_FILE)).is_err()
@@ -1466,6 +1466,7 @@ mod terminal_tests {
         };
         ibis_engine::SearchHit {
             item: SnapshotObject::new(LibraryObject::Record(record)).unwrap(),
+            title: Some(title.into()),
             score: 1,
             display: None,
             matched: vec![],

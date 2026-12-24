@@ -30,9 +30,10 @@ toml_edit = "0.25.17"
 thiserror = "2.0.21"
 unicode-bidi = { version = "0.3.18", default-features = false, features = ["hardcoded-data"] }
 unicode-normalization = "0.1.26"
+unicode-segmentation = "1.13.3"
 ibis-sources = { path = "../ibis-sources" }
 ibis-csl = { path = "../ibis-csl" }
-# Edits to settings.json apply while Ibis runs (decision 0042).
+# Edits to settings.json apply while Ibis runs.
 notify = "8.2.0"
 # Words every front end shows, from the one catalogue at locales/ (#1675).
 fluent-bundle = "0.16.0"
@@ -78,6 +79,8 @@ winsafe = { version = "0.0.29", default-features = false, features = ["advapi", 
 serde_json = "1.0.154"
 
 [dev-dependencies]
+# The test programs share the helpers in src/test_support.rs.
+ibis-engine = { path = ".", features = ["test-support"] }
 # Property tests over invented library entries.
 proptest = "1.12.0"
 # Document tests read in process; the engine itself only starts the child.

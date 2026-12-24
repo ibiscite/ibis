@@ -1,6 +1,5 @@
 //! The website in front in a browser, reduced to its site name so a
-//! format can be remembered for Overleaf apart from Google Docs (decision
-//! 0031).
+//! format can be remembered for Overleaf apart from Google Docs.
 //!
 //! It is read once per picker opening, before the panel shows, and only when
 //! the app in front is a browser the destination table lists. It uses only
@@ -16,8 +15,7 @@ use std::time::{Duration, Instant};
 
 use ibis_core::destination::{AppId, is_browser, site};
 
-/// The longest the read may hold the picker's opening, as one paste query
-/// (decision 0029).
+/// The longest the read may hold the picker's opening, as one paste query.
 pub const LIMIT: Duration = Duration::from_millis(50);
 
 /// What was in front when the picker opened.

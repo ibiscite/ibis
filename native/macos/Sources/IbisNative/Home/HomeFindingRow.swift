@@ -12,7 +12,7 @@ struct HomeFindingRow: View {
         LabeledContent {
             if let action = finding.action, store.inlineReview(at: index) == nil {
                 if primary {
-                    HomeActionButton(store: store, action: action, finding: index, compact: false)
+                    HomeActionButton(store: store, action: action, finding: index)
                         .buttonStyle(.borderedProminent)
                 } else {
                     HomeActionButton(store: store, action: action, finding: index)
@@ -21,10 +21,10 @@ struct HomeFindingRow: View {
         } label: {
             Label {
                 Text(finding.text).textSelection(.enabled)
-                if case let .rename(after, before, _, _, _, _)? = finding.action?.target {
+                if let line = finding.action?.line {
                     // The one change, before and after, as a two-line diff.
-                    Text("− " + before).font(.callout.monospaced()).foregroundStyle(supportingInk)
-                    Text("+ " + after).font(.callout.monospaced())
+                    Text("− " + line.before).font(.callout.monospaced()).foregroundStyle(supportingInk)
+                    Text("+ " + line.after).font(.callout.monospaced())
                 }
                 if let location = finding.location {
                     Text(location).foregroundStyle(supportingInk)

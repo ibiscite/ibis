@@ -1,11 +1,10 @@
-//! A PDF's text and printed page labels, read by a short-lived child process
-//! (decisions 0036 and 0055).
+//! A PDF's text and printed page labels, read by a short-lived child process.
 //!
 //! The parent opens the file under the reader's rules: a regular file on a
 //! local disk, never a link, network or cloud placeholder file, at most
 //! 256 MiB, with `%PDF-` in its first 1,024 bytes. The opened file becomes the
-//! child's standard input; the child gets no other handle, no environment and
-//! no path, parses the bytes and answers with JSON on standard output. It is
+//! child's standard input; the child gets no other handle, no path and no
+//! environment but where to find PDFium, parses the bytes and answers with JSON on standard output. It is
 //! stopped at its time or memory limit. Its answer is untrusted: page counts,
 //! text size and every label are checked again here. The background index
 //! can keep the checked answer in a private cache.
@@ -36,11 +35,12 @@ pub(crate) mod inheritance;
 
 #[path = "pdf/details.rs"]
 mod details;
-/// The child's side: a PDF's bytes parsed into text, labels and what it says
-/// about itself. Only the `pdf-reader` feature builds it.
 #[cfg(feature = "pdf-reader")]
-#[path = "pdf/read.rs"]
-pub mod read;
+#[doc(hidden)]
+#[path = "pdf/invented.rs"]
+pub mod invented;
+/// The child's side: what a PDF's own metadata says. Only the `pdf-reader`
+/// feature builds it.
 #[cfg(feature = "pdf-reader")]
 #[path = "pdf/read_details.rs"]
 pub mod read_details;
@@ -53,7 +53,7 @@ pub const CHILD_ARGUMENT: &str = "__extract-pdf";
 /// After [`CHILD_ARGUMENT`]: give page labels and the page count, not text.
 pub const LABELS_ONLY: &str = "--labels-only";
 /// After [`CHILD_ARGUMENT`]: give what the file says about itself and the
-/// text of its first pages (decision 0061).
+/// text of its first pages.
 pub const DETAILS: &str = "--details";
 /// The largest file read.
 pub const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
@@ -70,7 +70,7 @@ const OCR_DEADLINE: Duration = Duration::from_secs(180);
 pub const MAX_MEMORY_BYTES: u64 = crate::child::MAX_MEMORY_BYTES;
 /// `%PDF-` must start within this many bytes.
 pub const MARK_WITHIN: usize = 1024;
-/// The most characters in a citable page label (decision 0036).
+/// The most characters in a citable page label.
 const MAX_LABEL_CHARS: usize = 16;
 // Text JSON-escaped, at most twice its size once control characters are gone,
 // and room for labels.
@@ -187,6 +187,8 @@ fn child_refusal(refusal: Refusal) -> Refusal {
 #[derive(Clone)]
 pub struct PdfReader {
     program: PathBuf,
+    /// Another PDFium than the one beside `program`, for a build without one.
+    library: Option<std::ffi::OsString>,
     deadline: Duration,
     memory: u64,
     index: Option<PdfIndex>,
@@ -210,6 +212,7 @@ impl PdfReader {
     pub fn new(program: PathBuf) -> Self {
         Self {
             program,
+            library: render::library(),
             deadline: DEADLINE,
             memory: MAX_MEMORY_BYTES,
             index: None,
@@ -319,6 +322,14 @@ impl PdfReader {
         self.recognize(PdfInput::Snapshot(bytes), page, stop)
     }
 
+    pub fn snapshot_details(&self, bytes: Arc<Vec<u8>>, stop: &dyn Fn() -> bool) -> Result<PdfDetails, Refusal> {
+        match self.run(PdfInput::Snapshot(bytes), Ask::Details, Instant::now(), stop)? {
+            Answer::Details(said) => checked_details(*said),
+            Answer::Read(_) => Err(Refusal::Damaged),
+            Answer::Refused(refusal) => Err(child_refusal(refusal)),
+        }
+    }
+
     pub fn snapshot_labels(&self, bytes: Arc<Vec<u8>>, stop: &dyn Fn() -> bool) -> Result<PdfDocument, Refusal> {
         let reply = self.run(PdfInput::Snapshot(bytes), Ask::Labels, Instant::now(), stop)?;
         Self::checked_read(reply, "", true)
@@ -425,7 +436,7 @@ impl PdfReader {
         .ok_or(Refusal::Missing)?
     }
 
-    /// What the PDF at `path` says about itself (decision 0061).
+    /// What the PDF at `path` says about itself.
     pub fn details(&self, path: &Path, cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> Result<PdfDetails, Refusal> {
         let (answer, before) = self.exchange(path, Ask::Details, cancelled)?;
         let mut details = match answer {
@@ -529,6 +540,9 @@ impl PdfReader {
         // No environment: the child needs none of the person's settings,
         // tokens or paths. Windows needs its system folder to start a process.
         command.env_clear();
+        if let Some(library) = &self.library {
+            command.env("IBIS_PDFIUM", library);
+        }
         #[cfg(target_os = "linux")]
         if matches!(ask, Ask::Ocr(_)) {
             command.env("IBIS_OCR_LANGUAGE", &self.ocr_language);
@@ -854,7 +868,7 @@ pub fn checked(extracted: Extracted, labels_only: bool) -> Result<PdfDocument, R
 }
 
 /// Labels a citation may carry: each must be citable, and a label two pages
-/// share names neither (decision 0036 asks rather than choose).
+/// share names neither (Ibis asks rather than chooses).
 fn citable_labels(labels: Vec<Option<String>>) -> Vec<Option<String>> {
     let labels: Vec<Option<String>> = labels
         .into_iter()
@@ -876,7 +890,7 @@ fn citable_labels(labels: Vec<Option<String>>) -> Vec<Option<String>> {
 }
 
 /// `label` in NFC when a citation may carry it: 1 to 16 letters, digits,
-/// `-` or `.` (decision 0036). Anything else is unknown.
+/// `-` or `.`. Anything else is unknown.
 pub fn citable_label(label: &str) -> Option<String> {
     use unicode_normalization::UnicodeNormalization;
     let label: String = label.nfc().collect();
@@ -1109,20 +1123,20 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_pdf_child_cannot_read_an_inheritable_descriptor_from_the_caller() {
-        use nix::fcntl::{FcntlArg, FdFlag, fcntl};
-        use std::os::{fd::AsRawFd, unix::fs::PermissionsExt};
+        use nix::fcntl::{FcntlArg, fcntl};
+        use std::os::unix::fs::PermissionsExt;
         let folder = tempfile::tempdir().unwrap();
         let root = crate::zotero_local::closed::trusted_folder(folder.path());
-        let private = tempfile::tempfile().unwrap();
         // Simulate a descriptor a native caller opened without close-on-exec.
-        fcntl(&private, FcntlArg::F_SETFD(FdFlag::empty())).unwrap();
+        // Its high number is never the one sh reads its own script from.
+        let private = fcntl(tempfile::tempfile().unwrap(), FcntlArg::F_DUPFD(100)).unwrap();
         let program = root.join("isolated-ibis");
         std::fs::write(
             &program,
             format!(
                 "#!/bin/sh\nif [ -r /dev/fd/{} ]; then text=leaked; else text=isolated; fi\n\
                  printf '{{\"read\":{{\"pages\":1,\"labels\":null,\"text\":[\"%s\"]}}}}' \"$text\"\n",
-                private.as_raw_fd()
+                private
             ),
         )
         .unwrap();
@@ -1131,5 +1145,6 @@ mod tests {
         std::fs::write(&file, "%PDF-1.7\n").unwrap();
         let document = PdfReader::new(program).read(&file, false, Arc::new(|| false)).unwrap();
         assert_eq!(document.text, Some(vec!["isolated".into()]));
+        nix::unistd::close(private).unwrap();
     }
 }

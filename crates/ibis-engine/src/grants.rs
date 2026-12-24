@@ -1,5 +1,4 @@
-//! What each app may receive: the per-app paste choices (decision 0031,
-//! docs/decisions/0031-what-ibis-remembers-per-app.md), shared by every Ibis
+//! What each app may receive: the per-app paste choices, shared by every Ibis
 //! process that delivers.
 //!
 //! `apps.json`, beside `settings.json`, holds at most [`MAX_APPS`] app IDs,
@@ -250,40 +249,6 @@ impl Grants {
         let lock = open_private(&self.path.with_extension("json.delivery.lock"))?;
         lock_within(&lock, wait)?;
         Ok(lock)
-    }
-
-    /// Remember how to deliver into `app`. An unlisted app approved for Paste
-    /// must name the program, and an app Ibis refuses cannot be approved.
-    pub fn set_choice(&self, app: &AppId, paste: AppPaste, identity: Option<String>) -> io::Result<()> {
-        let app = normalized(app);
-        if paste == AppPaste::Paste && !can_approve(&app, identity.as_deref()) {
-            return Err(io::Error::other("this app cannot be approved for automatic paste"));
-        }
-        let identity = (paste == AppPaste::Paste && lookup(&app).is_none())
-            .then_some(identity)
-            .flatten();
-        if !valid_app(&app) || !identity.as_deref().is_none_or(valid_identity) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "not an app Ibis can remember",
-            ));
-        }
-        self.change(|file| {
-            let apps = &mut file.apps;
-            let previous = apps
-                .iter()
-                .position(|entry| entry.app == app)
-                .map(|index| apps.remove(index));
-            let noted = previous.as_ref().is_some_and(|entry| entry.noted);
-            apps.push(Remembered {
-                app,
-                name: previous.and_then(|entry| entry.name),
-                paste: Some(paste),
-                identity,
-                noted,
-            });
-            Ok(())
-        })
     }
 
     /// The saved file, or an empty one that needs recovery when what is saved

@@ -160,9 +160,6 @@ public sealed partial class PickerWindow
         // NativePaste retains the previous capture when the picker itself is in front.
         if (foreground != Handle)
             targetWindow = foreground;
-        // A fresh open starts at the empty height, or the full one when a draft is still waiting.
-        expanded = shownState?.Citation.Any(entry => entry.Added) == true;
-        Resize();
         PlacePopup(foreground);
         AppWindow.IsShownInSwitchers = true;
         AppWindow.Show();
@@ -321,6 +318,12 @@ public sealed partial class PickerWindow
         var work = info.Work;
         int width = work.Right - work.Left;
         int height = work.Bottom - work.Top;
+        if (!AppWindow.IsVisible)
+        {
+            // The frame is fitted to the display the picker is on: go there first.
+            AppWindow.Move(new PointInt32(work.Left, work.Top));
+            Resize();
+        }
         var popup = AppWindow.Size;
         // Centred across the target app's display, with the search field's midpoint a quarter of the way down.
         int search = Pixels(Math.Max(SearchArea.ActualHeight, SearchArea.MinHeight) / 2, DisplayScale) + (popup.Height - AppWindow.ClientSize.Height);
@@ -470,7 +473,7 @@ public sealed partial class PickerWindow
                 if (source == libraryRevision && !AppWindow.IsVisible)
                 {
                     ApplyPin(state.Screen.KeepOpen);
-                    ApplyHeightStep(state.Screen);
+                    ApplyFrame(state.Screen.Size);
                 }
             });
         }

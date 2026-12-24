@@ -254,8 +254,7 @@ pub struct BetterBibtex {
     /// A profile holds the plugin, switched on or not.
     pub installed: bool,
     /// Files its automatic exports rewrite. Another writer's changes to such
-    /// a file are lost at the next export
-    /// ([0079](../../../docs/decisions/0079-established-tools.md)).
+    /// a file are lost at the next export.
     pub exports: Vec<PathBuf>,
     /// The exports among `exports` whose jobs are recursive.
     pub recursive: Vec<RecursiveExport>,

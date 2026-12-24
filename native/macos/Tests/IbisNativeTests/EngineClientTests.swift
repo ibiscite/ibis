@@ -70,17 +70,28 @@ final class EngineClientTests: XCTestCase {
               case "$request" in *'"job":7'*) touch cancelled ;; *) exit 2 ;; esac
               result='{"kind":"empty"}' ;;
             *atlas.pdf*)
-              result='{"kind":"open","value":{"doc":1,"identity":"atlas","handle_key":"first","pages":9,"title":"Atlas","zotero":false,"anchor":{"place":{"page":7,"y":0},"revision":"spring"}}}' ;;
-            *'"preview/place"'*)
-              case "$request" in *'"printed":"xiv"'*) touch remembered ;; *) exit 4 ;; esac
-              result='{"kind":"empty"}' ;;
+              result='{"kind":"open","value":{"doc":1,"identity":"atlas","handle_key":"first","cite_enabled":true,"pages":9,"title":"Atlas","zotero":false,"anchor":{"place":{"page":7,"y":0},"revision":"spring"}}}' ;;
             *'"preview/page"'*)
               [ -e remembered ] || exit 5
               result='{"kind":"page","value":{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","indicator":"xiv","description":"Page xiv"}}' ;;
+            *'"preview/words"'*|*'"preview/keys"'*|*'"preview/outline"'*)
+              result='{"kind":"empty"}' ;;
+            *loose.pdf*)
+              result='{"kind":"open","value":{"doc":2,"identity":"loose","handle_key":"loose","cite_enabled":true,"link_label":"Link","pages":9,"title":"loose.pdf","zotero":false,"anchor":{"place":{"page":7,"y":0},"revision":"spring"}}}' ;;
+            *'"preview/link"'*)
+              result='{"kind":"linked","doc":2,"reference":{"library":"atlas","key":"tides"},"resume":true,"title":"Tides","zotero":false}' ;;
             *'"preview/act"'*)
-              case "$request" in *'"action":"cite"'*) ;; *) exit 6 ;; esac
               case "$request" in *'"page":7'*) ;; *) exit 7 ;; esac
-              result='{"kind":"effect","value":{"kind":"added"}}' ;;
+              case "$request" in
+                *'"action":"passages"'*) result='{"kind":"effect","relabeled":[],"value":{"kind":"passages","pages":[],"text":""}}' ;;
+                *'"action":"resume"'*) result='{"kind":"effect","relabeled":[],"value":{"kind":"added"}}' ;;
+                *'"doc":2'*) result='{"kind":"link","value":{"cancel_label":"Cancel","confirm_enabled":true,"confirm_label":"Link","count_label":"","create_enabled":true,"create_label":"Create","create_selected":true,"doc":2,"empty":"","query":"","rows":[],"search_label":"Find","title":"Link","turn":1}}' ;;
+                *'"text":"xiv"'*)
+                  touch remembered
+                  result='{"kind":"effect","relabeled":[{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","indicator":"xiv","description":"Page xiv"}],"value":{"kind":"added"}}' ;;
+                *'"text":"chap."'*) result='{"kind":"effect","relabeled":[],"value":{"kind":"page","problem":"Not a page number"}}' ;;
+                *) exit 6 ;;
+              esac ;;
             *cancel.pdf*)
               result='{"kind":"started","job":7}'
               touch started ;;
@@ -102,21 +113,54 @@ final class EngineClientTests: XCTestCase {
     }
 
     @MainActor
-    func testPreviewConfirmationSurvivesAlertDismissal() async throws {
+    func testTheCitationGoesOnOnceItsPDFIsLinked() async throws {
         let fixture = try Fixture()
         let client = try previewClient(fixture)
-        let request = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("atlas.pdf")), pendingCitation: 7)
+        let request = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("loose.pdf")))
         var added = 0
         let reader = PreviewReader(client: client, request: request, connectedPicker: { true }, citeAdded: { added += 1 })
         reader.setDocument(try await client.open(request), compact: true)
-        reader.applyOpen(reader.takeOpenRequest(), find: nil, reopening: false)
-        reader.printed = "xiv"
-        reader.confirmPage()
-        reader.cancelPage()
-        reader.confirmPage()
+        reader.applyOpen(reader.request, find: nil, reopening: false)
+        reader.act(.cite)
+        try await eventually(observed: reader.status) { reader.linking != nil }
+        reader.linking?.send(.confirm, visibleTurn: 1)
+        try await eventually(observed: reader.status) { reader.linking == nil }
+        XCTAssertEqual(reader.document?.title, "Tides")
+        XCTAssertEqual(added, 0)
+        reader.linkClosed()
         try await eventually(observed: reader.status) { added == 1 }
-        XCTAssertEqual(reader.pageInfo[7]?.label, "xiv")
-        XCTAssertNil(reader.askedPage)
+        reader.linkClosed()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(added, 1)
+    }
+
+    @MainActor
+    func testThePageFieldKeepsWhatIsTypedAndTakesTheNumberOnceKnown() async throws {
+        let fixture = try Fixture()
+        let client = try previewClient(fixture)
+        let request = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("atlas.pdf")))
+        var added = 0
+        let reader = PreviewReader(client: client, request: request, connectedPicker: { true }, citeAdded: { added += 1 })
+        reader.setDocument(try await client.open(request), compact: true)
+        XCTAssertEqual(reader.pages, "")
+        reader.pages = "chap."
+        reader.cite()
+        try await eventually(observed: reader.status) { reader.pagesWanted == 1 }
+        XCTAssertEqual(reader.status, "Not a page number")
+        XCTAssertEqual(reader.pages, "chap.")
+        reader.pages = "xiv"
+        reader.cite()
+        try await eventually(observed: reader.status) { added == 1 && reader.pageInfo[7]?.label == "xiv" }
+        XCTAssertEqual(reader.pages, "xiv")
+        // Typed text goes away with its page.
+        reader.pages = "xiv-xv"
+        reader.move(to: PreviewPlace(page: 8))
+        XCTAssertEqual(reader.pages, "")
+        // Quick Look opens a page without a number here: it asks, and cites nothing yet.
+        reader.applyOpen(PreviewOpenRequest(target: request.target, asksPage: true), find: nil, reopening: true)
+        XCTAssertEqual(reader.pagesWanted, 2)
+        XCTAssertEqual(reader.status, PickerWords.text(.readerPrintedTip))
+        XCTAssertEqual(added, 1)
     }
 
     @MainActor

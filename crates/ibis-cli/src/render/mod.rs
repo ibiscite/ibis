@@ -28,7 +28,7 @@ fn limits() -> nix::Result<()> {
     Ok(())
 }
 
-fn library() -> Option<PathBuf> {
+pub(crate) fn library() -> Option<PathBuf> {
     let name = Pdfium::pdfium_platform_library_name();
     if let Some(path) = std::env::var_os("IBIS_PDFIUM") {
         let path = PathBuf::from(path);
@@ -39,6 +39,10 @@ fn library() -> Option<PathBuf> {
         return Some(if path.is_dir() { path.join(name) } else { path });
     }
     let exe = std::env::current_exe().ok()?;
+    // Homebrew and Nix put a link to `ibis` on the PATH, which the Mac reports
+    // as the program itself. The library sits beside the real one.
+    #[cfg(unix)]
+    let exe = exe.canonicalize().ok()?;
     let dir = exe.parent()?;
     #[cfg(target_os = "macos")]
     if dir.ends_with("Contents/MacOS") {
@@ -47,7 +51,7 @@ fn library() -> Option<PathBuf> {
     Some(dir.join(name))
 }
 
-fn open<'a>(pdfium: &'a Pdfium, bytes: &'a [u8]) -> Result<PdfDocument<'a>, RenderError> {
+pub(crate) fn open<'a>(pdfium: &'a Pdfium, bytes: &'a [u8]) -> Result<PdfDocument<'a>, RenderError> {
     let document = pdfium.load_pdf_from_byte_slice(bytes, None).map_err(|err| match err {
         PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::PasswordError) => RenderError::Password,
         _ => RenderError::Damaged,
@@ -105,6 +109,13 @@ fn answer(pdfium: &Pdfium, doc: &PdfDocument, request: Request) -> Result<(Reply
     let reply = match request {
         Request::Open => return Err(RenderError::Damaged),
         Request::Page(n) => Reply::Page(Page::load(doc, n)?.info),
+        // A page that cannot be read has no label to show either.
+        Request::Labels => Reply::Labels(
+            doc.pages()
+                .as_range()
+                .map(|n| page::label(&doc.pages().get(n).ok()?))
+                .collect(),
+        ),
         Request::Text(n) => Reply::Text(Page::load(doc, n)?.text()?),
         Request::Objects(n) => Reply::Objects(Page::load(doc, n)?.objects()?),
         Request::Outline => Reply::Outline(page::outline(doc)?),

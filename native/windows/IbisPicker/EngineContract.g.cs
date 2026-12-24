@@ -18,7 +18,7 @@ internal sealed class EngineMethod<TParams, TReply>(string name, bool resend, in
 }
 
 [JsonConverter(typeof(ActionIdConverter))]
-public enum ActionId { Libraries, Search, Show, ZoteroLink, Cite, Lookup, Add, Undo, RetractionCheck, DeadLinkCheck, ArchiveLink, OpenAccess, CheckIdentifiers, SuggestNames, Records, Project, Bib, Authorities, Trials, Check, Verify, ImportPreview, Format, ReferenceSet, Entry, Attachments, Read, Find, Index, IndexStatus, Quote, Highlights, PageImage, Pack, ExportBib, Fields, Clues, Styles, Outputs, LibraryOpen, PickerPracticeOpen, PickerPractice, PickerFormat, PickerFormatMenu, PickerFormatPreview, PickerWhyFormat, PickerPeek, PickerDrag, PreviewOpen, PreviewPage, PreviewOutline, PreviewText, PreviewFind, PreviewSelect, PreviewAct, PreviewPlace, PreviewClose, PickerChangeFormat, PickerForms, PickerDeliver, BibRun, PickerProjectUndo, SettingsRead, SettingsChange, SettingsAi, SettingsAiChange, SystemAction, SystemReferenceChange, SystemSpotlightChange, SystemIntegration, SystemMaintenance, SettingsSearch, SettingsDetail, SettingsFile, AppUpdates, SettingsLicences, SettingsImport, SettingsExport, WelcomeLookup, DiagnosticsReport, AppFeedback, HomeModel, HomeRecord, HomeBrowse, HomeOverview, HomeStart }
+public enum ActionId { Libraries, Search, Show, ZoteroLink, Cite, Lookup, Add, Undo, RetractionCheck, DeadLinkCheck, ArchiveLink, OpenAccess, CheckIdentifiers, SuggestNames, Records, Project, Bib, Authorities, Trials, Check, Verify, ImportPreview, Format, ReferenceSet, Entry, Attachments, Read, Find, Index, IndexStatus, Quote, Highlights, PageImage, Pack, ExportBib, Fields, Clues, Styles, Outputs, LibraryOpen, PickerPracticeOpen, PickerPractice, PickerFormat, PickerFormatMenu, PickerFormatPreview, PickerWhyFormat, PickerPeek, PickerDrag, PreviewOpen, PreviewPage, PreviewOutline, PreviewText, PreviewFind, PreviewGoTo, PreviewSelect, PreviewAct, PreviewPlace, PreviewClose, PickerChangeFormat, PickerForms, PickerDeliver, BibRun, PickerProjectUndo, SettingsRead, SettingsChange, SettingsAi, SettingsAiChange, SystemAction, SystemReferenceChange, SystemSpotlightChange, SystemIntegration, SystemMaintenance, SettingsSearch, SettingsDetail, SettingsFile, AppUpdates, SettingsLicences, SettingsImport, SettingsExport, WelcomeLookup, DiagnosticsReport, AppFeedback, HomeModel, HomeRecord, HomeBrowse, HomeOverview, HomeStart }
 
 internal sealed class ActionIdConverter : JsonConverter<ActionId>
 {
@@ -77,6 +77,7 @@ internal sealed class ActionIdConverter : JsonConverter<ActionId>
         "preview/outline" => ActionId.PreviewOutline,
         "preview/text" => ActionId.PreviewText,
         "preview/find" => ActionId.PreviewFind,
+        "preview/go-to" => ActionId.PreviewGoTo,
         "preview/select" => ActionId.PreviewSelect,
         "preview/act" => ActionId.PreviewAct,
         "preview/place" => ActionId.PreviewPlace,
@@ -168,6 +169,7 @@ internal sealed class ActionIdConverter : JsonConverter<ActionId>
         ActionId.PreviewOutline => "preview/outline",
         ActionId.PreviewText => "preview/text",
         ActionId.PreviewFind => "preview/find",
+        ActionId.PreviewGoTo => "preview/go-to",
         ActionId.PreviewSelect => "preview/select",
         ActionId.PreviewAct => "preview/act",
         ActionId.PreviewPlace => "preview/place",
@@ -276,12 +278,18 @@ internal static class EngineMethods
     /// <summary>Find matches in the next batch of pages.</summary>
     internal static EngineMethod<PreviewWireFindRequest, PreviewWireReply> PreviewFind { get; } =
         new(ActionIdConverter.Wire(ActionId.PreviewFind), false, 10000, EngineContractJson.Default.PreviewWireFindRequest, EngineReader.For<PreviewWireReply>());
+    /// <summary>Find where a printed page number leads.</summary>
+    internal static EngineMethod<PreviewWireGoToRequest, PreviewWireReply> PreviewGoTo { get; } =
+        new(ActionIdConverter.Wire(ActionId.PreviewGoTo), false, 10000, EngineContractJson.Default.PreviewWireGoToRequest, EngineReader.For<PreviewWireReply>());
     /// <summary>Select text or a region between two page points.</summary>
     internal static EngineMethod<PreviewWireSelectRequest, PreviewWireReply> PreviewSelect { get; } =
         new(ActionIdConverter.Wire(ActionId.PreviewSelect), false, 10000, EngineContractJson.Default.PreviewWireSelectRequest, EngineReader.For<PreviewWireReply>());
     /// <summary>Cite, copy or open the current page or selection.</summary>
     internal static EngineMethod<PreviewWireActRequest, PreviewWireReply> PreviewAct { get; } =
         new(ActionIdConverter.Wire(ActionId.PreviewAct), false, 10000, EngineContractJson.Default.PreviewWireActRequest, EngineReader.For<PreviewWireReply>());
+    /// <summary>Review or confirm the reference for a loose PDF.</summary>
+    internal static EngineMethod<PreviewWireLinkRequest, PreviewWireReply> PreviewLink { get; } =
+        new("preview/link", false, 10000, EngineContractJson.Default.PreviewWireLinkRequest, EngineReader.For<PreviewWireReply>());
     /// <summary>Remember the current place or confirm a printed label.</summary>
     internal static EngineMethod<PreviewWirePlaceRequest, PreviewWireReply> PreviewPlace { get; } =
         new(ActionIdConverter.Wire(ActionId.PreviewPlace), false, 10000, EngineContractJson.Default.PreviewWirePlaceRequest, EngineReader.For<PreviewWireReply>());
@@ -312,9 +320,9 @@ internal static class EngineMethods
     /// <summary>The receipt for the native effect, in the picker's words.</summary>
     internal static EngineMethod<PickerDeliveryReceiptRequest, DeliveryReceipt> PickerDeliveryReceipt { get; } =
         new("picker/delivery-receipt", false, 30000, EngineContractJson.Default.PickerDeliveryReceiptRequest, EngineReader.For<DeliveryReceipt>());
-    /// <summary>Check, tidy, merge, add to or extract a .bib file: each write is previewed as one change set, applied when confirmed and undone exactly.</summary>
-    internal static EngineMethod<BibRequest, BibResult> BibRun { get; } =
-        new(ActionIdConverter.Wire(ActionId.BibRun), false, 20000, EngineContractJson.Default.BibRequest, EngineReader.For<BibResult>());
+    /// <summary>Change a .bib file as a report or the overview offers: shown as one change set, applied when confirmed and undone exactly.</summary>
+    internal static EngineMethod<HomeChange, HomeChangeResult> BibRun { get; } =
+        new(ActionIdConverter.Wire(ActionId.BibRun), false, 20000, EngineContractJson.Default.HomeChange, EngineReader.For<HomeChangeResult>());
     /// <summary>Undo the latest unchanged append to a saved project's bibliography.</summary>
     internal static EngineMethod<ProjectUndoRequest, ProjectUndoResult> PickerProjectUndo { get; } =
         new(ActionIdConverter.Wire(ActionId.PickerProjectUndo), false, 20000, EngineContractJson.Default.ProjectUndoRequest, EngineReader.For<ProjectUndoResult>());
@@ -400,7 +408,7 @@ internal static class EngineMethods
     internal static EngineMethod<HomeJobRequest, HomeJobState> HomeCancel { get; } =
         new("home/cancel", false, 20000, EngineContractJson.Default.HomeJobRequest, EngineReader.For<HomeJobState>());
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/select", "preview/act", "preview/place", "preview/close", "preview/cancel", "preview/keys", "preview/words", "picker/change-format", "picker/forms", "picker/deliver", "write/lookup", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/record", "home/browse", "home/overview", "home/start", "home/cancel"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/go-to", "preview/select", "preview/act", "preview/link", "preview/place", "preview/close", "preview/cancel", "preview/keys", "preview/words", "picker/change-format", "picker/forms", "picker/deliver", "write/lookup", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/record", "home/browse", "home/overview", "home/start", "home/cancel"];
 }
 
 internal static class EngineRequests
@@ -441,7 +449,7 @@ internal static class EngineRequests
         client.CallAsync(EngineMethods.WriteLookup, request, cancellation);
     internal static Task<DeliveryReceipt> PickerDeliveryReceiptAsync(this PickerEngine client, PickerDeliveryReceiptRequest request, CancellationToken cancellation) =>
         client.CallAsync(EngineMethods.PickerDeliveryReceipt, request, cancellation);
-    internal static Task<BibResult> BibRunAsync(this PickerEngine client, BibRequest request, CancellationToken cancellation) =>
+    internal static Task<HomeChangeResult> BibRunAsync(this PickerEngine client, HomeChange request, CancellationToken cancellation) =>
         client.CallAsync(EngineMethods.BibRun, request, cancellation);
     internal static Task<ProjectUndoResult> PickerProjectUndoAsync(this PickerEngine client, ProjectUndoRequest request, CancellationToken cancellation) =>
         client.CallAsync(EngineMethods.PickerProjectUndo, request, cancellation);
@@ -518,10 +526,14 @@ internal abstract class PreviewRequests
         Call(EngineMethods.PreviewText, request, token);
     protected Task<PreviewWireReply> PreviewFindAsync(PreviewWireFindRequest request, CancellationToken token) =>
         Call(EngineMethods.PreviewFind, request, token);
+    protected Task<PreviewWireReply> PreviewGoToAsync(PreviewWireGoToRequest request, CancellationToken token) =>
+        Call(EngineMethods.PreviewGoTo, request, token);
     protected Task<PreviewWireReply> PreviewSelectAsync(PreviewWireSelectRequest request, CancellationToken token) =>
         Call(EngineMethods.PreviewSelect, request, token);
     protected Task<PreviewWireReply> PreviewActAsync(PreviewWireActRequest request, CancellationToken token) =>
         Call(EngineMethods.PreviewAct, request, token);
+    protected Task<PreviewWireReply> PreviewLinkAsync(PreviewWireLinkRequest request, CancellationToken token) =>
+        Call(EngineMethods.PreviewLink, request, token);
     protected Task<PreviewWireReply> PreviewPlaceAsync(PreviewWirePlaceRequest request, CancellationToken token) =>
         Call(EngineMethods.PreviewPlace, request, token);
     protected Task<PreviewWireReply> PreviewCloseAsync(PreviewWireDocRequest request, CancellationToken token) =>
@@ -560,8 +572,6 @@ public sealed partial record DeliveryReceipt
 
 // Computed members that shells add in partial records never reach the wire.
 [JsonSourceGenerationOptions(DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, IgnoreReadOnlyProperties = true)]
-[JsonSerializable(typeof(BibRequest))]
-[JsonSerializable(typeof(BibResult))]
 [JsonSerializable(typeof(ChangeSnapshot))]
 [JsonSerializable(typeof(DeliveryAck))]
 [JsonSerializable(typeof(DeliveryReceipt))]
@@ -571,6 +581,8 @@ public sealed partial record DeliveryReceipt
 [JsonSerializable(typeof(FeedbackRequest))]
 [JsonSerializable(typeof(FormDetails))]
 [JsonSerializable(typeof(HomeBrowseRequest))]
+[JsonSerializable(typeof(HomeChange))]
+[JsonSerializable(typeof(HomeChangeResult))]
 [JsonSerializable(typeof(HomeJobRequest))]
 [JsonSerializable(typeof(HomeJobState))]
 [JsonSerializable(typeof(HomeLibraryOverview))]
@@ -616,7 +628,9 @@ public sealed partial record DeliveryReceipt
 [JsonSerializable(typeof(PreviewWireCatalogueRequest))]
 [JsonSerializable(typeof(PreviewWireDocRequest))]
 [JsonSerializable(typeof(PreviewWireFindRequest))]
+[JsonSerializable(typeof(PreviewWireGoToRequest))]
 [JsonSerializable(typeof(PreviewWireJobRequest))]
+[JsonSerializable(typeof(PreviewWireLinkRequest))]
 [JsonSerializable(typeof(PreviewWireOpenRequest))]
 [JsonSerializable(typeof(PreviewWirePageRequest))]
 [JsonSerializable(typeof(PreviewWirePlaceRequest))]
@@ -673,11 +687,12 @@ internal static class EngineReader
         Converters =
         {
             new Tagged<AiAdditionDecision>(EngineContractJson.Default.AiAdditionDecision),
-            new Tagged<BibRequest>(EngineContractJson.Default.BibRequest),
-            new Tagged<BibResult>(EngineContractJson.Default.BibResult),
             new Tagged<DeliveryEffect>(EngineContractJson.Default.DeliveryEffect),
             new Tagged<DeliveryIntent>(EngineContractJson.Default.DeliveryIntent),
+            new Tagged<DroppedFiles>(EngineContractJson.Default.DroppedFiles),
             new Tagged<Event>(EngineContractJson.Default.Event),
+            new Tagged<HomeChange>(EngineContractJson.Default.HomeChange),
+            new Tagged<HomeChangeResult>(EngineContractJson.Default.HomeChangeResult),
             new Tagged<HomeLibraryChange>(EngineContractJson.Default.HomeLibraryChange),
             new Tagged<HomePackSource>(EngineContractJson.Default.HomePackSource),
             new Tagged<HomeResult>(EngineContractJson.Default.HomeResult),
@@ -691,6 +706,8 @@ internal static class EngineReader
             new Tagged<PickerPracticeRequest>(EngineContractJson.Default.PickerPracticeRequest),
             new Tagged<PickerShelf>(EngineContractJson.Default.PickerShelf),
             new Tagged<PreviewWireEffect>(EngineContractJson.Default.PreviewWireEffect),
+            new Tagged<PreviewWireGoTo>(EngineContractJson.Default.PreviewWireGoTo),
+            new Tagged<PreviewWireLinkCommand>(EngineContractJson.Default.PreviewWireLinkCommand),
             new Tagged<PreviewWireReply>(EngineContractJson.Default.PreviewWireReply),
             new Tagged<PreviewWireTargetRequest>(EngineContractJson.Default.PreviewWireTargetRequest),
             new Tagged<RecordName>(EngineContractJson.Default.RecordName),
@@ -938,100 +955,6 @@ internal sealed class AppearanceConverter : JsonConverter<Appearance>
     public override void Write(Utf8JsonWriter writer, Appearance value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
-
-public sealed partial record BibChange(
-    [property: JsonPropertyName("changes"), JsonRequired] ChangeSet Changes,
-    [property: JsonPropertyName("duplicates")] Duplicate[]? Duplicates = null,
-    [property: JsonPropertyName("files")] RenamedFile[]? Files = null,
-    [property: JsonPropertyName("free_pdfs")] FreePdf[]? FreePdfs = null,
-    [property: JsonPropertyName("kept")] string[]? Kept = null,
-    [property: JsonPropertyName("missing")] string[]? Missing = null,
-    [property: JsonPropertyName("not_saved")] string[]? NotSaved = null,
-    [property: JsonPropertyName("renamed")] RenamedKey[]? Renamed = null,
-    [property: JsonPropertyName("skipped")] Skipped[]? Skipped = null,
-    [property: JsonPropertyName("undo")] string? Undo = null);
-
-[JsonPolymorphic(TypeDiscriminatorPropertyName = "action", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
-[JsonDerivedType(typeof(BibRequestCheck), "check")]
-[JsonDerivedType(typeof(BibRequestFix), "fix")]
-[JsonDerivedType(typeof(BibRequestReplace), "replace")]
-[JsonDerivedType(typeof(BibRequestMerge), "merge")]
-[JsonDerivedType(typeof(BibRequestAdd), "add")]
-[JsonDerivedType(typeof(BibRequestExtract), "extract")]
-[JsonDerivedType(typeof(BibRequestUndo), "undo")]
-public abstract partial record BibRequest;
-public sealed partial record BibRequestCheck(
-    [property: JsonPropertyName("path"), JsonRequired] string Path) : BibRequest;
-public sealed partial record BibRequestFix(
-    [property: JsonPropertyName("path"), JsonRequired] string Path,
-    [property: JsonPropertyName("apply")] string? Apply = null,
-    [property: JsonPropertyName("capitals")] bool? Capitals = null,
-    [property: JsonPropertyName("documents")] string[]? Documents = null,
-    [property: JsonPropertyName("files")] bool? Files = null,
-    [property: JsonPropertyName("journals")] bool? Journals = null,
-    [property: JsonPropertyName("keys")] KeyPattern? Keys = null,
-    [property: JsonPropertyName("pdfs")] bool? Pdfs = null,
-    [property: JsonPropertyName("set")] EntryFields[]? Set = null,
-    [property: JsonPropertyName("sort")] bool? Sort = null) : BibRequest;
-public sealed partial record BibRequestReplace(
-    [property: JsonPropertyName("fields"), JsonRequired] string[] Fields,
-    [property: JsonPropertyName("find"), JsonRequired] string Find,
-    [property: JsonPropertyName("path"), JsonRequired] string Path,
-    [property: JsonPropertyName("replace"), JsonRequired] string Replace,
-    [property: JsonPropertyName("apply")] string? Apply = null) : BibRequest;
-public sealed partial record BibRequestMerge(
-    [property: JsonPropertyName("other"), JsonRequired] string Other,
-    [property: JsonPropertyName("path"), JsonRequired] string Path,
-    [property: JsonPropertyName("apply")] string? Apply = null) : BibRequest;
-public sealed partial record BibRequestAdd(
-    [property: JsonPropertyName("entries"), JsonRequired] CitedAs[] Entries,
-    [property: JsonPropertyName("path"), JsonRequired] string Path,
-    [property: JsonPropertyName("apply")] string? Apply = null,
-    [property: JsonPropertyName("revision")] ulong? Revision = null) : BibRequest;
-public sealed partial record BibRequestExtract(
-    [property: JsonPropertyName("document"), JsonRequired] string Document,
-    [property: JsonPropertyName("path"), JsonRequired] string Path,
-    [property: JsonPropertyName("to"), JsonRequired] string To,
-    [property: JsonPropertyName("apply")] string? Apply = null) : BibRequest;
-public sealed partial record BibRequestUndo(
-    [property: JsonPropertyName("path"), JsonRequired] string Path,
-    [property: JsonPropertyName("token"), JsonRequired] string Token) : BibRequest;
-
-[JsonPolymorphic(TypeDiscriminatorPropertyName = "outcome", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
-[JsonDerivedType(typeof(BibResultChecked), "checked")]
-[JsonDerivedType(typeof(BibResultPreview), "preview")]
-[JsonDerivedType(typeof(BibResultApplied), "applied")]
-[JsonDerivedType(typeof(BibResultUndone), "undone")]
-[JsonDerivedType(typeof(BibResultRefused), "refused")]
-public abstract partial record BibResult;
-public sealed partial record BibResultChecked(
-    [property: JsonPropertyName("findings"), JsonRequired] Finding[] Findings) : BibResult;
-public sealed partial record BibResultPreview(
-    [property: JsonPropertyName("changes"), JsonRequired] ChangeSet Changes,
-    [property: JsonPropertyName("duplicates")] Duplicate[]? Duplicates = null,
-    [property: JsonPropertyName("files")] RenamedFile[]? Files = null,
-    [property: JsonPropertyName("free_pdfs")] FreePdf[]? FreePdfs = null,
-    [property: JsonPropertyName("kept")] string[]? Kept = null,
-    [property: JsonPropertyName("missing")] string[]? Missing = null,
-    [property: JsonPropertyName("not_saved")] string[]? NotSaved = null,
-    [property: JsonPropertyName("renamed")] RenamedKey[]? Renamed = null,
-    [property: JsonPropertyName("skipped")] Skipped[]? Skipped = null,
-    [property: JsonPropertyName("undo")] string? Undo = null) : BibResult;
-public sealed partial record BibResultApplied(
-    [property: JsonPropertyName("changes"), JsonRequired] ChangeSet Changes,
-    [property: JsonPropertyName("duplicates")] Duplicate[]? Duplicates = null,
-    [property: JsonPropertyName("files")] RenamedFile[]? Files = null,
-    [property: JsonPropertyName("free_pdfs")] FreePdf[]? FreePdfs = null,
-    [property: JsonPropertyName("kept")] string[]? Kept = null,
-    [property: JsonPropertyName("missing")] string[]? Missing = null,
-    [property: JsonPropertyName("not_saved")] string[]? NotSaved = null,
-    [property: JsonPropertyName("renamed")] RenamedKey[]? Renamed = null,
-    [property: JsonPropertyName("skipped")] Skipped[]? Skipped = null,
-    [property: JsonPropertyName("undo")] string? Undo = null) : BibResult;
-public sealed partial record BibResultUndone : BibResult;
-public sealed partial record BibResultRefused(
-    [property: JsonPropertyName("refusal"), JsonRequired] WriteProblem Refusal,
-    [property: JsonPropertyName("line")] ulong? Line = null) : BibResult;
 
 [JsonConverter(typeof(BibliographyFormatConverter))]
 public enum BibliographyFormat { RichText, PlainText }
@@ -1341,10 +1264,6 @@ internal sealed class CitationReviewStatusConverter : JsonConverter<CitationRevi
         writer.WriteStringValue(Wire(value));
 }
 
-public sealed partial record CitedAs(
-    [property: JsonPropertyName("item"), JsonRequired] ItemSelector Item,
-    [property: JsonPropertyName("key"), JsonRequired] string Key);
-
 [JsonConverter(typeof(CloudServiceConverter))]
 public enum CloudService { IcloudDrive, Dropbox, GoogleDrive, Onedrive, Box, Other }
 
@@ -1376,34 +1295,6 @@ internal sealed class CloudServiceConverter : JsonConverter<CloudService>
         (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown CloudService");
 
     public override void Write(Utf8JsonWriter writer, CloudService value, JsonSerializerOptions options) =>
-        writer.WriteStringValue(Wire(value));
-}
-
-[JsonConverter(typeof(ConfirmationConverter))]
-public enum Confirmation { Direct, Review, Held }
-
-internal sealed class ConfirmationConverter : JsonConverter<Confirmation>
-{
-    internal static Confirmation? Parse(string? wire) => wire switch
-    {
-        "direct" => Confirmation.Direct,
-        "review" => Confirmation.Review,
-        "held" => Confirmation.Held,
-        _ => null,
-    };
-
-    internal static string Wire(Confirmation value) => value switch
-    {
-        Confirmation.Direct => "direct",
-        Confirmation.Review => "review",
-        Confirmation.Held => "held",
-        _ => throw new JsonException($"Unknown Confirmation {value}"),
-    };
-
-    public override Confirmation Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown Confirmation");
-
-    public override void Write(Utf8JsonWriter writer, Confirmation value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
 
@@ -1764,9 +1655,51 @@ public sealed partial record DisplayRun(
 public sealed partial record DisplayTree(
     [property: JsonPropertyName("nodes"), JsonRequired] DisplayNode[] Nodes);
 
-public sealed partial record Duplicate(
-    [property: JsonPropertyName("existing"), JsonRequired] string Existing,
-    [property: JsonPropertyName("key"), JsonRequired] string Key);
+[JsonConverter(typeof(DropPlaceConverter))]
+public enum DropPlace { Picker, Library, Window }
+
+internal sealed class DropPlaceConverter : JsonConverter<DropPlace>
+{
+    internal static DropPlace? Parse(string? wire) => wire switch
+    {
+        "picker" => DropPlace.Picker,
+        "library" => DropPlace.Library,
+        "window" => DropPlace.Window,
+        _ => null,
+    };
+
+    internal static string Wire(DropPlace value) => value switch
+    {
+        DropPlace.Picker => "picker",
+        DropPlace.Library => "library",
+        DropPlace.Window => "window",
+        _ => throw new JsonException($"Unknown DropPlace {value}"),
+    };
+
+    public override DropPlace Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown DropPlace");
+
+    public override void Write(Utf8JsonWriter writer, DropPlace value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "use", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(DroppedFilesOpenLibrary), "open-library")]
+[JsonDerivedType(typeof(DroppedFilesLookUpPdf), "look-up-pdf")]
+[JsonDerivedType(typeof(DroppedFilesOpenDocument), "open-document")]
+[JsonDerivedType(typeof(DroppedFilesImport), "import")]
+[JsonDerivedType(typeof(DroppedFilesRefused), "refused")]
+public abstract partial record DroppedFiles;
+public sealed partial record DroppedFilesOpenLibrary(
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : DroppedFiles;
+public sealed partial record DroppedFilesLookUpPdf(
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : DroppedFiles;
+public sealed partial record DroppedFilesOpenDocument(
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : DroppedFiles;
+public sealed partial record DroppedFilesImport(
+    [property: JsonPropertyName("paths"), JsonRequired] string[] Paths) : DroppedFiles;
+public sealed partial record DroppedFilesRefused(
+    [property: JsonPropertyName("text"), JsonRequired] string Text) : DroppedFiles;
 
 public sealed partial record EntryChange(
     [property: JsonPropertyName("change"), JsonRequired] EntryChangeKind Change,
@@ -1805,14 +1738,6 @@ internal sealed class EntryChangeKindConverter : JsonConverter<EntryChangeKind>
     public override void Write(Utf8JsonWriter writer, EntryChangeKind value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
-
-public sealed partial record EntryFields(
-    [property: JsonPropertyName("key"), JsonRequired] string Key,
-    [property: JsonPropertyName("DOI")] string? DOI = null,
-    [property: JsonPropertyName("ISBN")] string? ISBN = null,
-    [property: JsonPropertyName("URL")] string? URL = null,
-    [property: JsonPropertyName("author")] PersonName[]? Author = null,
-    [property: JsonPropertyName("editor")] PersonName[]? Editor = null);
 
 [JsonConverter(typeof(ErrorCodeConverter))]
 public enum ErrorCode { Usage, BadInput, NotFound, SourceUnavailable, ResourceLimit, NewerFormat, Internal, Cancelled, TimedOut, AlreadyDelivered }
@@ -2126,54 +2051,8 @@ public sealed partial record FieldChange(
     [property: JsonPropertyName("after")] string? After = null,
     [property: JsonPropertyName("before")] string? Before = null);
 
-public sealed partial record Finding(
-    [property: JsonPropertyName("code"), JsonRequired] FindingCode Code,
-    [property: JsonPropertyName("field")] string? Field = null,
-    [property: JsonPropertyName("key")] string? Key = null,
-    [property: JsonPropertyName("line")] ulong? Line = null,
-    [property: JsonPropertyName("with")] string[]? With = null);
-
-[JsonConverter(typeof(FindingCodeConverter))]
-public enum FindingCode { DuplicateKey, DuplicateDoi, MissingField, NotUtf8, Malformed, DuplicateTitle, UnprotectedCapitals, KeyPattern }
-
-internal sealed class FindingCodeConverter : JsonConverter<FindingCode>
-{
-    internal static FindingCode? Parse(string? wire) => wire switch
-    {
-        "duplicate-key" => FindingCode.DuplicateKey,
-        "duplicate-doi" => FindingCode.DuplicateDoi,
-        "missing-field" => FindingCode.MissingField,
-        "not-utf8" => FindingCode.NotUtf8,
-        "malformed" => FindingCode.Malformed,
-        "duplicate-title" => FindingCode.DuplicateTitle,
-        "unprotected-capitals" => FindingCode.UnprotectedCapitals,
-        "key-pattern" => FindingCode.KeyPattern,
-        _ => null,
-    };
-
-    internal static string Wire(FindingCode value) => value switch
-    {
-        FindingCode.DuplicateKey => "duplicate-key",
-        FindingCode.DuplicateDoi => "duplicate-doi",
-        FindingCode.MissingField => "missing-field",
-        FindingCode.NotUtf8 => "not-utf8",
-        FindingCode.Malformed => "malformed",
-        FindingCode.DuplicateTitle => "duplicate-title",
-        FindingCode.UnprotectedCapitals => "unprotected-capitals",
-        FindingCode.KeyPattern => "key-pattern",
-        _ => throw new JsonException($"Unknown FindingCode {value}"),
-    };
-
-    public override FindingCode Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown FindingCode");
-
-    public override void Write(Utf8JsonWriter writer, FindingCode value, JsonSerializerOptions options) =>
-        writer.WriteStringValue(Wire(value));
-}
-
 public sealed partial record FormDetails(
-    [property: JsonPropertyName("forms"), JsonRequired] FormOption[] Forms,
-    [property: JsonPropertyName("current_form")] CitationForm? CurrentForm = null);
+    [property: JsonPropertyName("forms"), JsonRequired] FormOption[] Forms);
 
 public sealed partial record FormOption(
     [property: JsonPropertyName("form"), JsonRequired] CitationForm Form,
@@ -2275,34 +2154,50 @@ public sealed partial record FoundLibrary(
     [property: JsonPropertyName("found_in"), JsonRequired] string FoundIn,
     [property: JsonPropertyName("name"), JsonRequired] string Name);
 
-public sealed partial record FreePdf(
-    [property: JsonPropertyName("key"), JsonRequired] string Key,
-    [property: JsonPropertyName("to"), JsonRequired] string To,
-    [property: JsonPropertyName("url"), JsonRequired] string Url,
-    [property: JsonPropertyName("license")] string? License = null,
-    [property: JsonPropertyName("version")] string? Version = null);
-
 public sealed partial record HomeAction(
-    [property: JsonPropertyName("accessible_name"), JsonRequired] string AccessibleName,
-    [property: JsonPropertyName("accessible_name_id"), JsonRequired] string AccessibleNameId,
-    [property: JsonPropertyName("consent"), JsonRequired] Confirmation Consent,
     [property: JsonPropertyName("help"), JsonRequired] string Help,
-    [property: JsonPropertyName("help_id"), JsonRequired] string HelpId,
     [property: JsonPropertyName("label"), JsonRequired] string Label,
     [property: JsonPropertyName("label_id"), JsonRequired] string LabelId,
-    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
-    [property: JsonPropertyName("short_label"), JsonRequired] string ShortLabel,
-    [property: JsonPropertyName("short_label_id"), JsonRequired] string ShortLabelId,
-    [property: JsonPropertyName("target"), JsonRequired] HomeTarget Target);
+    [property: JsonPropertyName("target"), JsonRequired] HomeTarget Target,
+    [property: JsonPropertyName("batch")] HomeBatch? Batch = null,
+    [property: JsonPropertyName("line")] HomeLineChange? Line = null);
 
-public sealed partial record HomeAddition(
-    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
-    [property: JsonPropertyName("key"), JsonRequired] string Key);
+public sealed partial record HomeBatch(
+    [property: JsonPropertyName("entries"), JsonRequired] string Entries,
+    [property: JsonPropertyName("name"), JsonRequired] string Name,
+    [property: JsonPropertyName("path"), JsonRequired] string Path);
 
 public sealed partial record HomeBrowseRequest(
     [property: JsonPropertyName("language"), JsonRequired] Language Language,
     [property: JsonPropertyName("query"), JsonRequired] HomeLibraryQuery Query,
     [property: JsonPropertyName("select_all")] bool? SelectAll = null);
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "action", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(HomeChangeOffered), "offered")]
+[JsonDerivedType(typeof(HomeChangeUndo), "undo")]
+public abstract partial record HomeChange;
+public sealed partial record HomeChangeOffered(
+    [property: JsonPropertyName("offer"), JsonRequired] HomeOffer Offer,
+    [property: JsonPropertyName("apply")] string? Apply = null) : HomeChange;
+public sealed partial record HomeChangeUndo(
+    [property: JsonPropertyName("path"), JsonRequired] string Path,
+    [property: JsonPropertyName("token"), JsonRequired] string Token) : HomeChange;
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "outcome", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(HomeChangeResultPreview), "preview")]
+[JsonDerivedType(typeof(HomeChangeResultApplied), "applied")]
+[JsonDerivedType(typeof(HomeChangeResultUndone), "undone")]
+[JsonDerivedType(typeof(HomeChangeResultRefused), "refused")]
+public abstract partial record HomeChangeResult;
+public sealed partial record HomeChangeResultPreview(
+    [property: JsonPropertyName("apply"), JsonRequired] HomeChange Apply,
+    [property: JsonPropertyName("changes"), JsonRequired] ChangeSet Changes) : HomeChangeResult;
+public sealed partial record HomeChangeResultApplied(
+    [property: JsonPropertyName("changes"), JsonRequired] ChangeSet Changes,
+    [property: JsonPropertyName("undo")] HomeChange? Undo = null) : HomeChangeResult;
+public sealed partial record HomeChangeResultUndone : HomeChangeResult;
+public sealed partial record HomeChangeResultRefused(
+    [property: JsonPropertyName("message"), JsonRequired] string Message) : HomeChangeResult;
 
 public sealed partial record HomeCitation(
     [property: JsonPropertyName("items"), JsonRequired] ItemRef[] Items,
@@ -2458,7 +2353,11 @@ public sealed partial record HomeJobState(
 [JsonDerivedType(typeof(HomeLibraryChangeAddToCollection), "add-to-collection")]
 [JsonDerivedType(typeof(HomeLibraryChangeRemoveFromCollection), "remove-from-collection")]
 [JsonDerivedType(typeof(HomeLibraryChangeSaveSearch), "save-search")]
-[JsonDerivedType(typeof(HomeLibraryChangeImportFiles), "import-files")]
+[JsonDerivedType(typeof(HomeLibraryChangePreferPdf), "prefer-pdf")]
+[JsonDerivedType(typeof(HomeLibraryChangeUnlinkPdf), "unlink-pdf")]
+[JsonDerivedType(typeof(HomeLibraryChangeReadIntake), "read-intake")]
+[JsonDerivedType(typeof(HomeLibraryChangeLookUpIntake), "look-up-intake")]
+[JsonDerivedType(typeof(HomeLibraryChangeSaveIntake), "save-intake")]
 public abstract partial record HomeLibraryChange;
 public sealed partial record HomeLibraryChangeSave(
     [property: JsonPropertyName("draft"), JsonRequired] RecordDraft Draft) : HomeLibraryChange;
@@ -2494,8 +2393,20 @@ public sealed partial record HomeLibraryChangeRemoveFromCollection(
 public sealed partial record HomeLibraryChangeSaveSearch(
     [property: JsonPropertyName("name"), JsonRequired] string Name,
     [property: JsonPropertyName("query"), JsonRequired] HomeLibraryQuery Query) : HomeLibraryChange;
-public sealed partial record HomeLibraryChangeImportFiles(
-    [property: JsonPropertyName("paths"), JsonRequired] string[] Paths) : HomeLibraryChange;
+public sealed partial record HomeLibraryChangePreferPdf(
+    [property: JsonPropertyName("file"), JsonRequired] HomeLibraryItem File) : HomeLibraryChange;
+public sealed partial record HomeLibraryChangeUnlinkPdf(
+    [property: JsonPropertyName("file"), JsonRequired] HomeLibraryItem File) : HomeLibraryChange;
+public sealed partial record HomeLibraryChangeReadIntake(
+    [property: JsonPropertyName("paths"), JsonRequired] string[] Paths,
+    [property: JsonPropertyName("text"), JsonRequired] string Text,
+    [property: JsonPropertyName("target")] HomeLibraryItem? Target = null) : HomeLibraryChange;
+public sealed partial record HomeLibraryChangeLookUpIntake(
+    [property: JsonPropertyName("picks"), JsonRequired] IntakePick[] Picks,
+    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision) : HomeLibraryChange;
+public sealed partial record HomeLibraryChangeSaveIntake(
+    [property: JsonPropertyName("picks"), JsonRequired] IntakePick[] Picks,
+    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision) : HomeLibraryChange;
 
 public sealed partial record HomeLibraryChoice(
     [property: JsonPropertyName("id"), JsonRequired] string Id,
@@ -2511,6 +2422,7 @@ public sealed partial record HomeLibraryOverview(
     [property: JsonPropertyName("checked"), JsonRequired] string Checked,
     [property: JsonPropertyName("kind"), JsonRequired] string Kind,
     [property: JsonPropertyName("name"), JsonRequired] string Name,
+    [property: JsonPropertyName("bibliography")] string? Bibliography = null,
     [property: JsonPropertyName("path")] string? Path = null,
     [property: JsonPropertyName("problem")] string? Problem = null,
     [property: JsonPropertyName("references")] string? References = null);
@@ -2561,6 +2473,7 @@ public sealed partial record HomeLibraryRow(
     [property: JsonPropertyName("has_pdf"), JsonRequired] bool HasPdf,
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
     [property: JsonPropertyName("key"), JsonRequired] string Key,
+    [property: JsonPropertyName("pdf_actions"), JsonRequired] LibraryPdfAction[] PdfActions,
     [property: JsonPropertyName("revision"), JsonRequired] string Revision,
     [property: JsonPropertyName("sources"), JsonRequired] string[] Sources,
     [property: JsonPropertyName("title"), JsonRequired] string Title,
@@ -2673,6 +2586,10 @@ public sealed partial record HomeLibraryWords(
     [property: JsonPropertyName("without_pdf"), JsonRequired] string WithoutPdf,
     [property: JsonPropertyName("year"), JsonRequired] string Year);
 
+public sealed partial record HomeLineChange(
+    [property: JsonPropertyName("after"), JsonRequired] string After,
+    [property: JsonPropertyName("before"), JsonRequired] string Before);
+
 public sealed partial record HomeModel(
     [property: JsonPropertyName("cloud_folders"), JsonRequired] HomeCloudFolder[] CloudFolders,
     [property: JsonPropertyName("document_extensions"), JsonRequired] string[] DocumentExtensions,
@@ -2682,6 +2599,10 @@ public sealed partial record HomeModel(
     [property: JsonPropertyName("sections"), JsonRequired] HomeSectionRow[] Sections,
     [property: JsonPropertyName("styles"), JsonRequired] SettingsCatalogueOption[] Styles,
     [property: JsonPropertyName("words"), JsonRequired] HomeWords Words);
+
+public sealed partial record HomeOffer(
+    [property: JsonPropertyName("number"), JsonRequired] ulong Number,
+    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision);
 
 public sealed partial record HomeOverviewRequest(
     [property: JsonPropertyName("language"), JsonRequired] Language Language,
@@ -2734,8 +2655,7 @@ public sealed partial record HomeReport(
     [property: JsonPropertyName("actions")] HomeAction[]? Actions = null,
     [property: JsonPropertyName("batch")] HomeAction? Batch = null,
     [property: JsonPropertyName("citations")] HomeCitation[]? Citations = null,
-    [property: JsonPropertyName("fixes")] EntryFields[]? Fixes = null,
-    [property: JsonPropertyName("fixes_file")] string? FixesFile = null,
+    [property: JsonPropertyName("fixes")] HomeOffer? Fixes = null,
     [property: JsonPropertyName("link")] string? Link = null,
     [property: JsonPropertyName("note")] string? Note = null,
     [property: JsonPropertyName("project_append")] ProjectAppendUndo? ProjectAppend = null,
@@ -2751,7 +2671,9 @@ public sealed partial record HomeReport(
 [JsonDerivedType(typeof(HomeResultCopied), "copied")]
 [JsonDerivedType(typeof(HomeResultBibliography), "bibliography")]
 [JsonDerivedType(typeof(HomeResultOpen), "open")]
+[JsonDerivedType(typeof(HomeResultRead), "read")]
 [JsonDerivedType(typeof(HomeResultLibrary), "library")]
+[JsonDerivedType(typeof(HomeResultIntake), "intake")]
 [JsonDerivedType(typeof(HomeResultRecordProblems), "record-problems")]
 [JsonDerivedType(typeof(HomeResultLibraryChanged), "library-changed")]
 public abstract partial record HomeResult;
@@ -2776,9 +2698,13 @@ public sealed partial record HomeResultBibliography(
     [property: JsonPropertyName("rtf")] string? Rtf = null) : HomeResult;
 public sealed partial record HomeResultOpen(
     [property: JsonPropertyName("uri"), JsonRequired] string Uri) : HomeResult;
+public sealed partial record HomeResultRead(
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : HomeResult;
 public sealed partial record HomeResultLibrary(
     [property: JsonPropertyName("message"), JsonRequired] string Message,
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeResult;
+public sealed partial record HomeResultIntake(
+    [property: JsonPropertyName("review"), JsonRequired] IntakeReview Review) : HomeResult;
 public sealed partial record HomeResultRecordProblems(
     [property: JsonPropertyName("form"), JsonRequired] RecordForm Form) : HomeResult;
 public sealed partial record HomeResultLibraryChanged(
@@ -2834,51 +2760,28 @@ public sealed partial record HomeStartRequest(
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "command", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(HomeTargetCheckDocument), "check-document")]
+[JsonDerivedType(typeof(HomeTargetCheckLibrary), "check-library")]
 [JsonDerivedType(typeof(HomeTargetOpenDocument), "open-document")]
 [JsonDerivedType(typeof(HomeTargetReveal), "reveal")]
 [JsonDerivedType(typeof(HomeTargetOpenLink), "open-link")]
-[JsonDerivedType(typeof(HomeTargetZoteroCollection), "zotero-collection")]
-[JsonDerivedType(typeof(HomeTargetArchive), "archive")]
-[JsonDerivedType(typeof(HomeTargetAdd), "add")]
-[JsonDerivedType(typeof(HomeTargetRename), "rename")]
-[JsonDerivedType(typeof(HomeTargetCheckLibrary), "check-library")]
-[JsonDerivedType(typeof(HomeTargetTidyFile), "tidy-file")]
-[JsonDerivedType(typeof(HomeTargetRenameFiles), "rename-files")]
-[JsonDerivedType(typeof(HomeTargetFreePdfs), "free-pdfs")]
+[JsonDerivedType(typeof(HomeTargetRun), "run")]
+[JsonDerivedType(typeof(HomeTargetChange), "change")]
 public abstract partial record HomeTarget;
 public sealed partial record HomeTargetCheckDocument(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
+public sealed partial record HomeTargetCheckLibrary : HomeTarget;
 public sealed partial record HomeTargetOpenDocument(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
 public sealed partial record HomeTargetReveal(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
 public sealed partial record HomeTargetOpenLink(
     [property: JsonPropertyName("url"), JsonRequired] string Url) : HomeTarget;
-public sealed partial record HomeTargetZoteroCollection(
-    [property: JsonPropertyName("library"), JsonRequired] string Library,
-    [property: JsonPropertyName("name"), JsonRequired] string Name,
-    [property: JsonPropertyName("path"), JsonRequired] string Path,
-    [property: JsonPropertyName("confirm")] string? Confirm = null) : HomeTarget;
-public sealed partial record HomeTargetArchive(
-    [property: JsonPropertyName("url"), JsonRequired] string Url) : HomeTarget;
-public sealed partial record HomeTargetAdd(
-    [property: JsonPropertyName("entries"), JsonRequired] HomeAddition[] Entries,
-    [property: JsonPropertyName("file"), JsonRequired] string File,
-    [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
-public sealed partial record HomeTargetRename(
-    [property: JsonPropertyName("after"), JsonRequired] string After,
-    [property: JsonPropertyName("before"), JsonRequired] string Before,
-    [property: JsonPropertyName("from"), JsonRequired] string From,
-    [property: JsonPropertyName("line"), JsonRequired] ulong Line,
-    [property: JsonPropertyName("path"), JsonRequired] string Path,
-    [property: JsonPropertyName("to"), JsonRequired] string To) : HomeTarget;
-public sealed partial record HomeTargetCheckLibrary : HomeTarget;
-public sealed partial record HomeTargetTidyFile(
-    [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
-public sealed partial record HomeTargetRenameFiles(
-    [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
-public sealed partial record HomeTargetFreePdfs(
-    [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
+public sealed partial record HomeTargetRun(
+    [property: JsonPropertyName("clears_report"), JsonRequired] bool ClearsReport,
+    [property: JsonPropertyName("offer"), JsonRequired] HomeOffer Offer) : HomeTarget;
+public sealed partial record HomeTargetChange(
+    [property: JsonPropertyName("offer"), JsonRequired] HomeOffer Offer,
+    [property: JsonPropertyName("recheck")] string? Recheck = null) : HomeTarget;
 
 public sealed partial record HomeUndo(
     [property: JsonPropertyName("path"), JsonRequired] string Path,
@@ -2902,6 +2805,7 @@ public sealed partial record HomeWords(
     [property: JsonPropertyName("change_removed"), JsonRequired] string ChangeRemoved,
     [property: JsonPropertyName("change_selection"), JsonRequired] string ChangeSelection,
     [property: JsonPropertyName("choose_document"), JsonRequired] string ChooseDocument,
+    [property: JsonPropertyName("choose_folder"), JsonRequired] string ChooseFolder,
     [property: JsonPropertyName("choose_references"), JsonRequired] string ChooseReferences,
     [property: JsonPropertyName("chosen_references"), JsonRequired] string ChosenReferences,
     [property: JsonPropertyName("citation_style"), JsonRequired] string CitationStyle,
@@ -2939,13 +2843,13 @@ public sealed partial record HomeWords(
     [property: JsonPropertyName("pack_numbered"), JsonRequired] string PackNumbered,
     [property: JsonPropertyName("pack_zip"), JsonRequired] string PackZip,
     [property: JsonPropertyName("paste_to_add"), JsonRequired] string PasteToAdd,
-    [property: JsonPropertyName("reading_list"), JsonRequired] string ReadingList,
     [property: JsonPropertyName("recopy"), JsonRequired] string Recopy,
     [property: JsonPropertyName("reference_input"), JsonRequired] string ReferenceInput,
     [property: JsonPropertyName("references_filename"), JsonRequired] string ReferencesFilename,
     [property: JsonPropertyName("refresh"), JsonRequired] string Refresh,
     [property: JsonPropertyName("reveal_file"), JsonRequired] string RevealFile,
     [property: JsonPropertyName("review_changes"), JsonRequired] string ReviewChanges,
+    [property: JsonPropertyName("review_intake"), JsonRequired] string ReviewIntake,
     [property: JsonPropertyName("review_pack"), JsonRequired] string ReviewPack,
     [property: JsonPropertyName("save_bibliography"), JsonRequired] string SaveBibliography,
     [property: JsonPropertyName("save_pack"), JsonRequired] string SavePack,
@@ -2975,12 +2879,10 @@ public sealed partial record HomeWords(
 [JsonDerivedType(typeof(HomeWorkShare), "share")]
 [JsonDerivedType(typeof(HomeWorkAcknowledgePack), "acknowledge-pack")]
 [JsonDerivedType(typeof(HomeWorkUpload), "upload")]
-[JsonDerivedType(typeof(HomeWorkZoteroCollection), "zotero-collection")]
-[JsonDerivedType(typeof(HomeWorkArchiveLink), "archive-link")]
+[JsonDerivedType(typeof(HomeWorkOffered), "offered")]
 [JsonDerivedType(typeof(HomeWorkStartReferences), "start-references")]
 [JsonDerivedType(typeof(HomeWorkCheckLibrary), "check-library")]
 [JsonDerivedType(typeof(HomeWorkLibraryChange), "library-change")]
-[JsonDerivedType(typeof(HomeWorkRenameKey), "rename-key")]
 [JsonDerivedType(typeof(HomeWorkUndoRename), "undo-rename")]
 public abstract partial record HomeWork;
 public sealed partial record HomeWorkChooseDocument(
@@ -3022,28 +2924,92 @@ public sealed partial record HomeWorkAcknowledgePack(
     [property: JsonPropertyName("revision"), JsonRequired] ulong Revision) : HomeWork;
 public sealed partial record HomeWorkUpload(
     [property: JsonPropertyName("confirmation"), JsonRequired] string Confirmation) : HomeWork;
-public sealed partial record HomeWorkZoteroCollection(
-    [property: JsonPropertyName("library"), JsonRequired] string Library,
-    [property: JsonPropertyName("path"), JsonRequired] string Path,
-    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
-    [property: JsonPropertyName("confirm")] string? Confirm = null) : HomeWork;
-public sealed partial record HomeWorkArchiveLink(
-    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
-    [property: JsonPropertyName("url"), JsonRequired] string Url) : HomeWork;
+public sealed partial record HomeWorkOffered(
+    [property: JsonPropertyName("offer"), JsonRequired] HomeOffer Offer) : HomeWork;
 public sealed partial record HomeWorkStartReferences(
     [property: JsonPropertyName("destination"), JsonRequired] string Destination) : HomeWork;
 public sealed partial record HomeWorkCheckLibrary : HomeWork;
 public sealed partial record HomeWorkLibraryChange(
     [property: JsonPropertyName("change"), JsonRequired] HomeLibraryChange Change) : HomeWork;
-public sealed partial record HomeWorkRenameKey(
-    [property: JsonPropertyName("from"), JsonRequired] string From,
-    [property: JsonPropertyName("line"), JsonRequired] ulong Line,
-    [property: JsonPropertyName("path"), JsonRequired] string Path,
-    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
-    [property: JsonPropertyName("to"), JsonRequired] string To) : HomeWork;
 public sealed partial record HomeWorkUndoRename(
     [property: JsonPropertyName("path"), JsonRequired] string Path,
     [property: JsonPropertyName("token"), JsonRequired] string Token) : HomeWork;
+
+[JsonConverter(typeof(IntakeChoiceConverter))]
+public enum IntakeChoice { Fill, Both }
+
+internal sealed class IntakeChoiceConverter : JsonConverter<IntakeChoice>
+{
+    internal static IntakeChoice? Parse(string? wire) => wire switch
+    {
+        "fill" => IntakeChoice.Fill,
+        "both" => IntakeChoice.Both,
+        _ => null,
+    };
+
+    internal static string Wire(IntakeChoice value) => value switch
+    {
+        IntakeChoice.Fill => "fill",
+        IntakeChoice.Both => "both",
+        _ => throw new JsonException($"Unknown IntakeChoice {value}"),
+    };
+
+    public override IntakeChoice Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown IntakeChoice");
+
+    public override void Write(Utf8JsonWriter writer, IntakeChoice value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+public sealed partial record IntakeOption(
+    [property: JsonPropertyName("choice"), JsonRequired] IntakeChoice Choice,
+    [property: JsonPropertyName("label"), JsonRequired] string Label);
+
+public sealed partial record IntakePick(
+    [property: JsonPropertyName("index"), JsonRequired] ulong Index,
+    [property: JsonPropertyName("choice")] IntakeChoice? Choice = null);
+
+public sealed partial record IntakeReview(
+    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
+    [property: JsonPropertyName("rows"), JsonRequired] IntakeRow[] Rows,
+    [property: JsonPropertyName("save"), JsonRequired] string Save,
+    [property: JsonPropertyName("look_up")] string? LookUp = null,
+    [property: JsonPropertyName("message")] string? Message = null);
+
+public sealed partial record IntakeRow(
+    [property: JsonPropertyName("choices"), JsonRequired] IntakeOption[] Choices,
+    [property: JsonPropertyName("details"), JsonRequired] RecordProperty[] Details,
+    [property: JsonPropertyName("reason"), JsonRequired] string Reason,
+    [property: JsonPropertyName("state"), JsonRequired] IntakeState State,
+    [property: JsonPropertyName("title"), JsonRequired] string Title);
+
+[JsonConverter(typeof(IntakeStateConverter))]
+public enum IntakeState { Unreadable, Selected, Available }
+
+internal sealed class IntakeStateConverter : JsonConverter<IntakeState>
+{
+    internal static IntakeState? Parse(string? wire) => wire switch
+    {
+        "unreadable" => IntakeState.Unreadable,
+        "selected" => IntakeState.Selected,
+        "available" => IntakeState.Available,
+        _ => null,
+    };
+
+    internal static string Wire(IntakeState value) => value switch
+    {
+        IntakeState.Unreadable => "unreadable",
+        IntakeState.Selected => "selected",
+        IntakeState.Available => "available",
+        _ => throw new JsonException($"Unknown IntakeState {value}"),
+    };
+
+    public override IntakeState Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown IntakeState");
+
+    public override void Write(Utf8JsonWriter writer, IntakeState value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "action", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(IntegrationActionWordStatus), "word-status")]
@@ -3179,38 +3145,6 @@ internal sealed class KeyModifierConverter : JsonConverter<KeyModifier>
         writer.WriteStringValue(Wire(value));
 }
 
-[JsonConverter(typeof(KeyPatternConverter))]
-public enum KeyPattern { AuthorYearWord, AuthorYearTitle, AuthorTitleYear, AuthorYear, AuthorColonYear }
-
-internal sealed class KeyPatternConverter : JsonConverter<KeyPattern>
-{
-    internal static KeyPattern? Parse(string? wire) => wire switch
-    {
-        "author-year-word" => KeyPattern.AuthorYearWord,
-        "author-year-title" => KeyPattern.AuthorYearTitle,
-        "author-title-year" => KeyPattern.AuthorTitleYear,
-        "author-year" => KeyPattern.AuthorYear,
-        "author-colon-year" => KeyPattern.AuthorColonYear,
-        _ => null,
-    };
-
-    internal static string Wire(KeyPattern value) => value switch
-    {
-        KeyPattern.AuthorYearWord => "author-year-word",
-        KeyPattern.AuthorYearTitle => "author-year-title",
-        KeyPattern.AuthorTitleYear => "author-title-year",
-        KeyPattern.AuthorYear => "author-year",
-        KeyPattern.AuthorColonYear => "author-colon-year",
-        _ => throw new JsonException($"Unknown KeyPattern {value}"),
-    };
-
-    public override KeyPattern Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown KeyPattern");
-
-    public override void Write(Utf8JsonWriter writer, KeyPattern value, JsonSerializerOptions options) =>
-        writer.WriteStringValue(Wire(value));
-}
-
 [JsonConverter(typeof(LanguageConverter))]
 public enum Language { EnUS, Ar, ZhHans, Es, Ja }
 
@@ -3276,6 +3210,39 @@ internal sealed class LibraryKindConverter : JsonConverter<LibraryKind>
         (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown LibraryKind");
 
     public override void Write(Utf8JsonWriter writer, LibraryKind value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+public sealed partial record LibraryPdfAction(
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("operation"), JsonRequired] LibraryPdfOperation Operation,
+    [property: JsonPropertyName("target"), JsonRequired] HomeLibraryItem Target);
+
+[JsonConverter(typeof(LibraryPdfOperationConverter))]
+public enum LibraryPdfOperation { Choose, Prefer, Unlink }
+
+internal sealed class LibraryPdfOperationConverter : JsonConverter<LibraryPdfOperation>
+{
+    internal static LibraryPdfOperation? Parse(string? wire) => wire switch
+    {
+        "choose" => LibraryPdfOperation.Choose,
+        "prefer" => LibraryPdfOperation.Prefer,
+        "unlink" => LibraryPdfOperation.Unlink,
+        _ => null,
+    };
+
+    internal static string Wire(LibraryPdfOperation value) => value switch
+    {
+        LibraryPdfOperation.Choose => "choose",
+        LibraryPdfOperation.Prefer => "prefer",
+        LibraryPdfOperation.Unlink => "unlink",
+        _ => throw new JsonException($"Unknown LibraryPdfOperation {value}"),
+    };
+
+    public override LibraryPdfOperation Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown LibraryPdfOperation");
+
+    public override void Write(Utf8JsonWriter writer, LibraryPdfOperation value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
 
@@ -3707,14 +3674,6 @@ public sealed partial record PdfRenderPreviewRun(
     [property: JsonPropertyName("end"), JsonRequired] ulong End,
     [property: JsonPropertyName("rect"), JsonRequired] PdfRenderPreviewRect Rect,
     [property: JsonPropertyName("start"), JsonRequired] ulong Start);
-
-public sealed partial record PersonName(
-    [property: JsonPropertyName("dropping-particle")] string? DroppingParticle = null,
-    [property: JsonPropertyName("family")] string? Family = null,
-    [property: JsonPropertyName("given")] string? Given = null,
-    [property: JsonPropertyName("literal")] string? Literal = null,
-    [property: JsonPropertyName("non-dropping-particle")] string? NonDroppingParticle = null,
-    [property: JsonPropertyName("suffix")] string? Suffix = null);
 
 public sealed partial record PickerAction(
     [property: JsonPropertyName("accessible_name"), JsonRequired] string AccessibleName,
@@ -4497,7 +4456,6 @@ public sealed partial record PickerNotice(
     [property: JsonPropertyName("id"), JsonRequired] ulong Id,
     [property: JsonPropertyName("kind"), JsonRequired] PickerNoticeKind Kind,
     [property: JsonPropertyName("opening"), JsonRequired] ulong Opening,
-    [property: JsonPropertyName("placement"), JsonRequired] PickerNoticePlacement Placement,
     [property: JsonPropertyName("text"), JsonRequired] string Text,
     [property: JsonPropertyName("action")] PickerNoticeAction? Action = null,
     [property: JsonPropertyName("action_label")] string? ActionLabel = null,
@@ -4570,34 +4528,6 @@ internal sealed class PickerNoticeKindConverter : JsonConverter<PickerNoticeKind
         (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown PickerNoticeKind");
 
     public override void Write(Utf8JsonWriter writer, PickerNoticeKind value, JsonSerializerOptions options) =>
-        writer.WriteStringValue(Wire(value));
-}
-
-[JsonConverter(typeof(PickerNoticePlacementConverter))]
-public enum PickerNoticePlacement { Banner, Preview, Card }
-
-internal sealed class PickerNoticePlacementConverter : JsonConverter<PickerNoticePlacement>
-{
-    internal static PickerNoticePlacement? Parse(string? wire) => wire switch
-    {
-        "banner" => PickerNoticePlacement.Banner,
-        "preview" => PickerNoticePlacement.Preview,
-        "card" => PickerNoticePlacement.Card,
-        _ => null,
-    };
-
-    internal static string Wire(PickerNoticePlacement value) => value switch
-    {
-        PickerNoticePlacement.Banner => "banner",
-        PickerNoticePlacement.Preview => "preview",
-        PickerNoticePlacement.Card => "card",
-        _ => throw new JsonException($"Unknown PickerNoticePlacement {value}"),
-    };
-
-    public override PickerNoticePlacement Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown PickerNoticePlacement");
-
-    public override void Write(Utf8JsonWriter writer, PickerNoticePlacement value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
 
@@ -4764,7 +4694,7 @@ public sealed partial record PickerPreviewResult(
     [property: JsonPropertyName("rtf")] string? Rtf = null);
 
 [JsonConverter(typeof(PickerProblemKindConverter))]
-public enum PickerProblemKind { NoLibrary, LibraryMissing, LibraryUnreadable, LibraryRefreshFailed, LibraryWarnings, UnmatchedReference, ProjectBibliographyRequired, FormatUnavailable, InvalidLocator, InvalidCitation, NoSelection, OrderUnavailable, NothingToUndo, NothingToRedo, NoDraft, NoMissingFile, TextSizeLimit, NoSearch, NoScreenText, NoNotice, PasteNotAllowed, SettingsUnreadable }
+public enum PickerProblemKind { NoLibrary, LibraryMissing, LibraryUnreadable, LibraryRefreshFailed, LibraryWarnings, UnmatchedReference, FormatUnavailable, InvalidLocator, InvalidCitation, NoSelection, OrderUnavailable, NothingToUndo, NothingToRedo, NoDraft, NoMissingFile, TextSizeLimit, NoSearch, NoScreenText, NoNotice, PasteNotAllowed, SettingsUnreadable }
 
 internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKind>
 {
@@ -4776,7 +4706,6 @@ internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKi
         "library-refresh-failed" => PickerProblemKind.LibraryRefreshFailed,
         "library-warnings" => PickerProblemKind.LibraryWarnings,
         "unmatched-reference" => PickerProblemKind.UnmatchedReference,
-        "project-bibliography-required" => PickerProblemKind.ProjectBibliographyRequired,
         "format-unavailable" => PickerProblemKind.FormatUnavailable,
         "invalid-locator" => PickerProblemKind.InvalidLocator,
         "invalid-citation" => PickerProblemKind.InvalidCitation,
@@ -4803,7 +4732,6 @@ internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKi
         PickerProblemKind.LibraryRefreshFailed => "library-refresh-failed",
         PickerProblemKind.LibraryWarnings => "library-warnings",
         PickerProblemKind.UnmatchedReference => "unmatched-reference",
-        PickerProblemKind.ProjectBibliographyRequired => "project-bibliography-required",
         PickerProblemKind.FormatUnavailable => "format-unavailable",
         PickerProblemKind.InvalidLocator => "invalid-locator",
         PickerProblemKind.InvalidCitation => "invalid-citation",
@@ -5016,7 +4944,6 @@ public sealed partial record PickerScreen(
     [property: JsonPropertyName("actions"), JsonRequired] PickerAction[] Actions,
     [property: JsonPropertyName("delivery_plan"), JsonRequired] DeliveryPlan DeliveryPlan,
     [property: JsonPropertyName("escape_steps"), JsonRequired] PickerEscapeStep[] EscapeSteps,
-    [property: JsonPropertyName("expanded"), JsonRequired] bool Expanded,
     [property: JsonPropertyName("filters"), JsonRequired] PickerFilter[] Filters,
     [property: JsonPropertyName("format_accessibility_label"), JsonRequired] string FormatAccessibilityLabel,
     [property: JsonPropertyName("format_name"), JsonRequired] string FormatName,
@@ -5370,24 +5297,24 @@ internal sealed class PreferenceValueConverter : JsonConverter<PreferenceValue>
 public sealed partial record PreviewWireActRequest(
     [property: JsonPropertyName("action"), JsonRequired] PreviewWireAction Action,
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
-    [property: JsonPropertyName("from_page")] ulong? FromPage = null,
     [property: JsonPropertyName("note")] string? Note = null,
     [property: JsonPropertyName("page")] ulong? Page = null,
+    [property: JsonPropertyName("pages")] PreviewWirePageField? Pages = null,
     [property: JsonPropertyName("print_pages")] ulong[]? PrintPages = null,
     [property: JsonPropertyName("review")] PreviewWireReview? Review = null,
     [property: JsonPropertyName("selection")] ulong? Selection = null);
 
 [JsonConverter(typeof(PreviewWireActionConverter))]
-public enum PreviewWireAction { Cite, Copy, CopyWithCitation, CiteSelection, Share, Print, ReadPage, Highlight, Passages, ExportPassages, Open, Zotero }
+public enum PreviewWireAction { RestoreLink, LinkReference, Copy, CopyWithCitation, Share, Print, ReadPage, Highlight, Passages, ExportPassages, Open, Zotero, Cite, CiteThrough, Resume }
 
 internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireAction>
 {
     internal static PreviewWireAction? Parse(string? wire) => wire switch
     {
-        "cite" => PreviewWireAction.Cite,
+        "restore-link" => PreviewWireAction.RestoreLink,
+        "link-reference" => PreviewWireAction.LinkReference,
         "copy" => PreviewWireAction.Copy,
         "copy-with-citation" => PreviewWireAction.CopyWithCitation,
-        "cite-selection" => PreviewWireAction.CiteSelection,
         "share" => PreviewWireAction.Share,
         "print" => PreviewWireAction.Print,
         "read-page" => PreviewWireAction.ReadPage,
@@ -5396,15 +5323,18 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
         "export-passages" => PreviewWireAction.ExportPassages,
         "open" => PreviewWireAction.Open,
         "zotero" => PreviewWireAction.Zotero,
+        "cite" => PreviewWireAction.Cite,
+        "cite-through" => PreviewWireAction.CiteThrough,
+        "resume" => PreviewWireAction.Resume,
         _ => null,
     };
 
     internal static string Wire(PreviewWireAction value) => value switch
     {
-        PreviewWireAction.Cite => "cite",
+        PreviewWireAction.RestoreLink => "restore-link",
+        PreviewWireAction.LinkReference => "link-reference",
         PreviewWireAction.Copy => "copy",
         PreviewWireAction.CopyWithCitation => "copy-with-citation",
-        PreviewWireAction.CiteSelection => "cite-selection",
         PreviewWireAction.Share => "share",
         PreviewWireAction.Print => "print",
         PreviewWireAction.ReadPage => "read-page",
@@ -5413,6 +5343,9 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
         PreviewWireAction.ExportPassages => "export-passages",
         PreviewWireAction.Open => "open",
         PreviewWireAction.Zotero => "zotero",
+        PreviewWireAction.Cite => "cite",
+        PreviewWireAction.CiteThrough => "cite-through",
+        PreviewWireAction.Resume => "resume",
         _ => throw new JsonException($"Unknown PreviewWireAction {value}"),
     };
 
@@ -5435,11 +5368,48 @@ public sealed partial record PreviewWireCatalogueWord(
     [property: JsonPropertyName("id"), JsonRequired] string Id,
     [property: JsonPropertyName("text"), JsonRequired] string Text);
 
+public sealed partial record PreviewWireCommand(
+    [property: JsonPropertyName("action"), JsonRequired] PreviewWireAction Action,
+    [property: JsonPropertyName("cites"), JsonRequired] bool Cites,
+    [property: JsonPropertyName("needs"), JsonRequired] PreviewWireCommandNeeds Needs,
+    [property: JsonPropertyName("title"), JsonRequired] string Title);
+
+[JsonConverter(typeof(PreviewWireCommandNeedsConverter))]
+public enum PreviewWireCommandNeeds { Page, Selection, Text, Zotero }
+
+internal sealed class PreviewWireCommandNeedsConverter : JsonConverter<PreviewWireCommandNeeds>
+{
+    internal static PreviewWireCommandNeeds? Parse(string? wire) => wire switch
+    {
+        "page" => PreviewWireCommandNeeds.Page,
+        "selection" => PreviewWireCommandNeeds.Selection,
+        "text" => PreviewWireCommandNeeds.Text,
+        "zotero" => PreviewWireCommandNeeds.Zotero,
+        _ => null,
+    };
+
+    internal static string Wire(PreviewWireCommandNeeds value) => value switch
+    {
+        PreviewWireCommandNeeds.Page => "page",
+        PreviewWireCommandNeeds.Selection => "selection",
+        PreviewWireCommandNeeds.Text => "text",
+        PreviewWireCommandNeeds.Zotero => "zotero",
+        _ => throw new JsonException($"Unknown PreviewWireCommandNeeds {value}"),
+    };
+
+    public override PreviewWireCommandNeeds Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown PreviewWireCommandNeeds");
+
+    public override void Write(Utf8JsonWriter writer, PreviewWireCommandNeeds value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
 public sealed partial record PreviewWireDocRequest(
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc);
 
 public sealed partial record PreviewWireDocument(
     [property: JsonPropertyName("anchor"), JsonRequired] PreviewWireAnchor Anchor,
+    [property: JsonPropertyName("cite_enabled"), JsonRequired] bool CiteEnabled,
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
     [property: JsonPropertyName("handle_key"), JsonRequired] string HandleKey,
     [property: JsonPropertyName("identity"), JsonRequired] string Identity,
@@ -5447,10 +5417,11 @@ public sealed partial record PreviewWireDocument(
     [property: JsonPropertyName("title"), JsonRequired] string Title,
     [property: JsonPropertyName("zotero"), JsonRequired] bool Zotero,
     [property: JsonPropertyName("authors")] string? Authors = null,
+    [property: JsonPropertyName("choose")] PreviewWirePageChoices? Choose = null,
     [property: JsonPropertyName("first")] PreviewWirePageReply? First = null,
+    [property: JsonPropertyName("link_label")] string? LinkLabel = null,
     [property: JsonPropertyName("peek_open_label")] string? PeekOpenLabel = null,
     [property: JsonPropertyName("reference")] ItemRef? Reference = null,
-    [property: JsonPropertyName("requested_missing")] string? RequestedMissing = null,
     [property: JsonPropertyName("year")] string? Year = null);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
@@ -5461,7 +5432,7 @@ public sealed partial record PreviewWireDocument(
 [JsonDerivedType(typeof(PreviewWireEffectPassages), "passages")]
 [JsonDerivedType(typeof(PreviewWireEffectFile), "file")]
 [JsonDerivedType(typeof(PreviewWireEffectUri), "uri")]
-[JsonDerivedType(typeof(PreviewWireEffectAsk), "ask")]
+[JsonDerivedType(typeof(PreviewWireEffectPage), "page")]
 [JsonDerivedType(typeof(PreviewWireEffectNone), "none")]
 public abstract partial record PreviewWireEffect;
 public sealed partial record PreviewWireEffectCopy(
@@ -5484,41 +5455,27 @@ public sealed partial record PreviewWireEffectFile(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : PreviewWireEffect;
 public sealed partial record PreviewWireEffectUri(
     [property: JsonPropertyName("uri"), JsonRequired] string Uri) : PreviewWireEffect;
-public sealed partial record PreviewWireEffectAsk(
-    [property: JsonPropertyName("page"), JsonRequired] ulong Page) : PreviewWireEffect;
+public sealed partial record PreviewWireEffectPage(
+    [property: JsonPropertyName("problem"), JsonRequired] string Problem) : PreviewWireEffect;
 public sealed partial record PreviewWireEffectNone : PreviewWireEffect;
-
-[JsonConverter(typeof(PreviewWireFindModeConverter))]
-public enum PreviewWireFindMode { Text, PrintedPage }
-
-internal sealed class PreviewWireFindModeConverter : JsonConverter<PreviewWireFindMode>
-{
-    internal static PreviewWireFindMode? Parse(string? wire) => wire switch
-    {
-        "text" => PreviewWireFindMode.Text,
-        "printed-page" => PreviewWireFindMode.PrintedPage,
-        _ => null,
-    };
-
-    internal static string Wire(PreviewWireFindMode value) => value switch
-    {
-        PreviewWireFindMode.Text => "text",
-        PreviewWireFindMode.PrintedPage => "printed-page",
-        _ => throw new JsonException($"Unknown PreviewWireFindMode {value}"),
-    };
-
-    public override PreviewWireFindMode Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown PreviewWireFindMode");
-
-    public override void Write(Utf8JsonWriter writer, PreviewWireFindMode value, JsonSerializerOptions options) =>
-        writer.WriteStringValue(Wire(value));
-}
 
 public sealed partial record PreviewWireFindRequest(
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
-    [property: JsonPropertyName("mode"), JsonRequired] PreviewWireFindMode Mode,
     [property: JsonPropertyName("query"), JsonRequired] string Query,
     [property: JsonPropertyName("from")] ulong? From = null);
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(PreviewWireGoToPage), "page")]
+[JsonDerivedType(typeof(PreviewWireGoToChoose), "choose")]
+public abstract partial record PreviewWireGoTo;
+public sealed partial record PreviewWireGoToPage(
+    [property: JsonPropertyName("page"), JsonRequired] ulong Page) : PreviewWireGoTo;
+public sealed partial record PreviewWireGoToChoose(
+    [property: JsonPropertyName("value"), JsonRequired] PreviewWirePageChoices Value) : PreviewWireGoTo;
+
+public sealed partial record PreviewWireGoToRequest(
+    [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
+    [property: JsonPropertyName("printed"), JsonRequired] string Printed);
 
 public sealed partial record PreviewWireHit(
     [property: JsonPropertyName("place"), JsonRequired] PdfRenderPreviewPlace Place,
@@ -5533,6 +5490,54 @@ public sealed partial record PreviewWireHits(
 public sealed partial record PreviewWireJobRequest(
     [property: JsonPropertyName("job"), JsonRequired] ulong Job);
 
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(PreviewWireLinkCommandSearch), "search")]
+[JsonDerivedType(typeof(PreviewWireLinkCommandChoose), "choose")]
+[JsonDerivedType(typeof(PreviewWireLinkCommandPrevious), "previous")]
+[JsonDerivedType(typeof(PreviewWireLinkCommandNext), "next")]
+[JsonDerivedType(typeof(PreviewWireLinkCommandCreate), "create")]
+[JsonDerivedType(typeof(PreviewWireLinkCommandConfirm), "confirm")]
+[JsonDerivedType(typeof(PreviewWireLinkCommandCancel), "cancel")]
+public abstract partial record PreviewWireLinkCommand;
+public sealed partial record PreviewWireLinkCommandSearch(
+    [property: JsonPropertyName("query"), JsonRequired] string Query) : PreviewWireLinkCommand;
+public sealed partial record PreviewWireLinkCommandChoose(
+    [property: JsonPropertyName("row"), JsonRequired] ulong Row) : PreviewWireLinkCommand;
+public sealed partial record PreviewWireLinkCommandPrevious : PreviewWireLinkCommand;
+public sealed partial record PreviewWireLinkCommandNext : PreviewWireLinkCommand;
+public sealed partial record PreviewWireLinkCommandCreate : PreviewWireLinkCommand;
+public sealed partial record PreviewWireLinkCommandConfirm : PreviewWireLinkCommand;
+public sealed partial record PreviewWireLinkCommandCancel : PreviewWireLinkCommand;
+
+public sealed partial record PreviewWireLinkDialog(
+    [property: JsonPropertyName("cancel_label"), JsonRequired] string CancelLabel,
+    [property: JsonPropertyName("confirm_enabled"), JsonRequired] bool ConfirmEnabled,
+    [property: JsonPropertyName("confirm_label"), JsonRequired] string ConfirmLabel,
+    [property: JsonPropertyName("count_label"), JsonRequired] string CountLabel,
+    [property: JsonPropertyName("create_enabled"), JsonRequired] bool CreateEnabled,
+    [property: JsonPropertyName("create_label"), JsonRequired] string CreateLabel,
+    [property: JsonPropertyName("create_selected"), JsonRequired] bool CreateSelected,
+    [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
+    [property: JsonPropertyName("query"), JsonRequired] string Query,
+    [property: JsonPropertyName("rows"), JsonRequired] PreviewWireLinkRow[] Rows,
+    [property: JsonPropertyName("search_label"), JsonRequired] string SearchLabel,
+    [property: JsonPropertyName("title"), JsonRequired] string Title,
+    [property: JsonPropertyName("turn"), JsonRequired] ulong Turn,
+    [property: JsonPropertyName("chosen")] ulong? Chosen = null,
+    [property: JsonPropertyName("empty")] string? Empty = null,
+    [property: JsonPropertyName("notice")] string? Notice = null);
+
+public sealed partial record PreviewWireLinkRequest(
+    [property: JsonPropertyName("command"), JsonRequired] PreviewWireLinkCommand Command,
+    [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
+    [property: JsonPropertyName("turn"), JsonRequired] ulong Turn);
+
+public sealed partial record PreviewWireLinkRow(
+    [property: JsonPropertyName("byline"), JsonRequired] string Byline,
+    [property: JsonPropertyName("source"), JsonRequired] string Source,
+    [property: JsonPropertyName("title"), JsonRequired] string Title,
+    [property: JsonPropertyName("reason")] string? Reason = null);
+
 public sealed partial record PreviewWireOpenRequest(
     [property: JsonPropertyName("target"), JsonRequired] PreviewWireTargetRequest Target,
     [property: JsonPropertyName("handoff")] PreviewWireAnchor? Handoff = null,
@@ -5544,6 +5549,18 @@ public sealed partial record PreviewWireOutline(
     [property: JsonPropertyName("entries"), JsonRequired] PdfRenderBookmark[] Entries,
     [property: JsonPropertyName("inferred"), JsonRequired] bool Inferred);
 
+public sealed partial record PreviewWirePageChoice(
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("page"), JsonRequired] ulong Page);
+
+public sealed partial record PreviewWirePageChoices(
+    [property: JsonPropertyName("choices"), JsonRequired] PreviewWirePageChoice[] Choices,
+    [property: JsonPropertyName("message"), JsonRequired] string Message);
+
+public sealed partial record PreviewWirePageField(
+    [property: JsonPropertyName("text"), JsonRequired] string Text,
+    [property: JsonPropertyName("filled")] string? Filled = null);
+
 public sealed partial record PreviewWirePageReply(
     [property: JsonPropertyName("description"), JsonRequired] string Description,
     [property: JsonPropertyName("height"), JsonRequired] long Height,
@@ -5551,7 +5568,8 @@ public sealed partial record PreviewWirePageReply(
     [property: JsonPropertyName("page"), JsonRequired] ulong Page,
     [property: JsonPropertyName("rotation"), JsonRequired] ulong Rotation,
     [property: JsonPropertyName("width"), JsonRequired] long Width,
-    [property: JsonPropertyName("label")] string? Label = null);
+    [property: JsonPropertyName("label")] string? Label = null,
+    [property: JsonPropertyName("through")] string? Through = null);
 
 public sealed partial record PreviewWirePageRequest(
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
@@ -5560,7 +5578,6 @@ public sealed partial record PreviewWirePageRequest(
 public sealed partial record PreviewWirePlaceRequest(
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
     [property: JsonPropertyName("page"), JsonRequired] ulong Page,
-    [property: JsonPropertyName("printed")] string? Printed = null,
     [property: JsonPropertyName("y")] long? Y = null);
 
 public sealed partial record PreviewWirePoint(
@@ -5577,17 +5594,60 @@ public sealed partial record PreviewWireReleaseRequest(
 [JsonDerivedType(typeof(PreviewWireReplyCancelled), "cancelled")]
 [JsonDerivedType(typeof(PreviewWireReplyEmpty), "empty")]
 [JsonDerivedType(typeof(PreviewWireReplyFailure), "failure")]
+[JsonDerivedType(typeof(PreviewWireReplyLink), "link")]
+[JsonDerivedType(typeof(PreviewWireReplyLinked), "linked")]
 [JsonDerivedType(typeof(PreviewWireReplyOpen), "open")]
 [JsonDerivedType(typeof(PreviewWireReplyPage), "page")]
 [JsonDerivedType(typeof(PreviewWireReplyTile), "tile")]
 [JsonDerivedType(typeof(PreviewWireReplyOutline), "outline")]
 [JsonDerivedType(typeof(PreviewWireReplyHits), "hits")]
+[JsonDerivedType(typeof(PreviewWireReplyGoTo), "go-to")]
 [JsonDerivedType(typeof(PreviewWireReplyText), "text")]
 [JsonDerivedType(typeof(PreviewWireReplySelection), "selection")]
 [JsonDerivedType(typeof(PreviewWireReplyEffect), "effect")]
 [JsonDerivedType(typeof(PreviewWireReplyKeys), "keys")]
 [JsonDerivedType(typeof(PreviewWireReplyWords), "words")]
-public abstract partial record PreviewWireReply;
+public abstract partial record PreviewWireReply
+{
+    public T Match<T>(
+        Func<PreviewWireReplyStarted, T> onStarted,
+        Func<PreviewWireReplyCancelled, T> onCancelled,
+        Func<PreviewWireReplyEmpty, T> onEmpty,
+        Func<PreviewWireReplyFailure, T> onFailure,
+        Func<PreviewWireReplyLink, T> onLink,
+        Func<PreviewWireReplyLinked, T> onLinked,
+        Func<PreviewWireReplyOpen, T> onOpen,
+        Func<PreviewWireReplyPage, T> onPage,
+        Func<PreviewWireReplyTile, T> onTile,
+        Func<PreviewWireReplyOutline, T> onOutline,
+        Func<PreviewWireReplyHits, T> onHits,
+        Func<PreviewWireReplyGoTo, T> onGoTo,
+        Func<PreviewWireReplyText, T> onText,
+        Func<PreviewWireReplySelection, T> onSelection,
+        Func<PreviewWireReplyEffect, T> onEffect,
+        Func<PreviewWireReplyKeys, T> onKeys,
+        Func<PreviewWireReplyWords, T> onWords) => this switch
+    {
+        PreviewWireReplyStarted value => onStarted(value),
+        PreviewWireReplyCancelled value => onCancelled(value),
+        PreviewWireReplyEmpty value => onEmpty(value),
+        PreviewWireReplyFailure value => onFailure(value),
+        PreviewWireReplyLink value => onLink(value),
+        PreviewWireReplyLinked value => onLinked(value),
+        PreviewWireReplyOpen value => onOpen(value),
+        PreviewWireReplyPage value => onPage(value),
+        PreviewWireReplyTile value => onTile(value),
+        PreviewWireReplyOutline value => onOutline(value),
+        PreviewWireReplyHits value => onHits(value),
+        PreviewWireReplyGoTo value => onGoTo(value),
+        PreviewWireReplyText value => onText(value),
+        PreviewWireReplySelection value => onSelection(value),
+        PreviewWireReplyEffect value => onEffect(value),
+        PreviewWireReplyKeys value => onKeys(value),
+        PreviewWireReplyWords value => onWords(value),
+        _ => throw new JsonException(),
+    };
+}
 public sealed partial record PreviewWireReplyStarted(
     [property: JsonPropertyName("job"), JsonRequired] ulong Job) : PreviewWireReply;
 public sealed partial record PreviewWireReplyCancelled : PreviewWireReply;
@@ -5597,6 +5657,16 @@ public sealed partial record PreviewWireReplyFailure(
     [property: JsonPropertyName("retry"), JsonRequired] bool Retry,
     [property: JsonPropertyName("title"), JsonRequired] string Title,
     [property: JsonPropertyName("recovery_uri")] string? RecoveryUri = null) : PreviewWireReply;
+public sealed partial record PreviewWireReplyLink(
+    [property: JsonPropertyName("value"), JsonRequired] PreviewWireLinkDialog Value) : PreviewWireReply;
+public sealed partial record PreviewWireReplyLinked(
+    [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
+    [property: JsonPropertyName("reference"), JsonRequired] ItemRef Reference,
+    [property: JsonPropertyName("resume"), JsonRequired] bool Resume,
+    [property: JsonPropertyName("title"), JsonRequired] string Title,
+    [property: JsonPropertyName("zotero"), JsonRequired] bool Zotero,
+    [property: JsonPropertyName("authors")] string? Authors = null,
+    [property: JsonPropertyName("year")] string? Year = null) : PreviewWireReply;
 public sealed partial record PreviewWireReplyOpen(
     [property: JsonPropertyName("value"), JsonRequired] PreviewWireDocument Value) : PreviewWireReply;
 public sealed partial record PreviewWireReplyPage(
@@ -5607,13 +5677,18 @@ public sealed partial record PreviewWireReplyOutline(
     [property: JsonPropertyName("value"), JsonRequired] PreviewWireOutline Value) : PreviewWireReply;
 public sealed partial record PreviewWireReplyHits(
     [property: JsonPropertyName("value"), JsonRequired] PreviewWireHits Value) : PreviewWireReply;
+public sealed partial record PreviewWireReplyGoTo(
+    [property: JsonPropertyName("value"), JsonRequired] PreviewWireGoTo Value) : PreviewWireReply;
 public sealed partial record PreviewWireReplyText(
     [property: JsonPropertyName("value"), JsonRequired] PdfRenderPageText Value) : PreviewWireReply;
 public sealed partial record PreviewWireReplySelection(
     [property: JsonPropertyName("value"), JsonRequired] PreviewWireSelection Value) : PreviewWireReply;
 public sealed partial record PreviewWireReplyEffect(
-    [property: JsonPropertyName("value"), JsonRequired] PreviewWireEffect Value) : PreviewWireReply;
+    [property: JsonPropertyName("relabeled"), JsonRequired] PreviewWirePageReply[] Relabeled,
+    [property: JsonPropertyName("value"), JsonRequired] PreviewWireEffect Value,
+    [property: JsonPropertyName("selected")] string? Selected = null) : PreviewWireReply;
 public sealed partial record PreviewWireReplyKeys(
+    [property: JsonPropertyName("commands"), JsonRequired] PreviewWireCommand[] Commands,
     [property: JsonPropertyName("shortcuts"), JsonRequired] PreviewWireShortcut[] Shortcuts) : PreviewWireReply;
 public sealed partial record PreviewWireReplyWords(
     [property: JsonPropertyName("words"), JsonRequired] PreviewWireCatalogueWord[] Words) : PreviewWireReply;
@@ -5631,28 +5706,30 @@ public sealed partial record PreviewWireSelectRequest(
 
 public sealed partial record PreviewWireSelection(
     [property: JsonPropertyName("id"), JsonRequired] ulong Id,
+    [property: JsonPropertyName("pages"), JsonRequired] string Pages,
     [property: JsonPropertyName("rects_by_page"), JsonRequired] PreviewWireSelectionPage[] RectsByPage,
-    [property: JsonPropertyName("text"), JsonRequired] string Text,
-    [property: JsonPropertyName("from")] string? From = null,
-    [property: JsonPropertyName("to")] string? To = null,
-    [property: JsonPropertyName("unknown_page")] ulong? UnknownPage = null);
+    [property: JsonPropertyName("text"), JsonRequired] string Text);
 
 [JsonConverter(typeof(PreviewWireSelectionModeConverter))]
-public enum PreviewWireSelectionMode { Text, Region }
+public enum PreviewWireSelectionMode { Text, Line, Region, Word }
 
 internal sealed class PreviewWireSelectionModeConverter : JsonConverter<PreviewWireSelectionMode>
 {
     internal static PreviewWireSelectionMode? Parse(string? wire) => wire switch
     {
         "text" => PreviewWireSelectionMode.Text,
+        "line" => PreviewWireSelectionMode.Line,
         "region" => PreviewWireSelectionMode.Region,
+        "word" => PreviewWireSelectionMode.Word,
         _ => null,
     };
 
     internal static string Wire(PreviewWireSelectionMode value) => value switch
     {
         PreviewWireSelectionMode.Text => "text",
+        PreviewWireSelectionMode.Line => "line",
         PreviewWireSelectionMode.Region => "region",
+        PreviewWireSelectionMode.Word => "word",
         _ => throw new JsonException($"Unknown PreviewWireSelectionMode {value}"),
     };
 
@@ -5895,16 +5972,6 @@ public sealed partial record RecordWords(
     [property: JsonPropertyName("save"), JsonRequired] string Save,
     [property: JsonPropertyName("up"), JsonRequired] string Up);
 
-public sealed partial record RenamedFile(
-    [property: JsonPropertyName("from"), JsonRequired] string From,
-    [property: JsonPropertyName("key"), JsonRequired] string Key,
-    [property: JsonPropertyName("to"), JsonRequired] string To);
-
-public sealed partial record RenamedKey(
-    [property: JsonPropertyName("cited_in"), JsonRequired] string[] CitedIn,
-    [property: JsonPropertyName("key"), JsonRequired] string Key,
-    [property: JsonPropertyName("new_key"), JsonRequired] string NewKey);
-
 public sealed partial record ReviewAction(
     [property: JsonPropertyName("kind"), JsonRequired] ReviewKind Kind,
     [property: JsonPropertyName("label"), JsonRequired] string Label);
@@ -6019,6 +6086,7 @@ public sealed partial record SettingsAiApp(
     [property: JsonPropertyName("activity"), JsonRequired] SettingsAiActivity[] Activity,
     [property: JsonPropertyName("adding_enabled"), JsonRequired] bool AddingEnabled,
     [property: JsonPropertyName("connected"), JsonRequired] bool Connected,
+    [property: JsonPropertyName("highlights_enabled"), JsonRequired] bool HighlightsEnabled,
     [property: JsonPropertyName("id"), JsonRequired] string Id,
     [property: JsonPropertyName("libraries"), JsonRequired] SettingsAiLibrary[] Libraries,
     [property: JsonPropertyName("managed"), JsonRequired] bool Managed,
@@ -6028,6 +6096,7 @@ public sealed partial record SettingsAiApp(
     [property: JsonPropertyName("status"), JsonRequired] string Status,
     [property: JsonPropertyName("action")] SettingsAiAction? Action = null,
     [property: JsonPropertyName("config")] string? Config = null,
+    [property: JsonPropertyName("highlights_grant")] SettingsGrantAttribution? HighlightsGrant = null,
     [property: JsonPropertyName("outputs_grant")] SettingsGrantAttribution? OutputsGrant = null,
     [property: JsonPropertyName("preview")] string? Preview = null,
     [property: JsonPropertyName("search_grant")] SettingsGrantAttribution? SearchGrant = null);
@@ -6081,6 +6150,7 @@ public sealed partial record SettingsAiResult(
     [property: JsonPropertyName("libraries"), JsonRequired] SettingsAiLibrary[] Libraries,
     [property: JsonPropertyName("log_queries"), JsonRequired] bool LogQueries,
     [property: JsonPropertyName("manual_adding"), JsonRequired] bool ManualAdding,
+    [property: JsonPropertyName("manual_highlights"), JsonRequired] bool ManualHighlights,
     [property: JsonPropertyName("off"), JsonRequired] string Off,
     [property: JsonPropertyName("online"), JsonRequired] string Online,
     [property: JsonPropertyName("paused"), JsonRequired] bool Paused,
@@ -6181,6 +6251,7 @@ public sealed partial record SettingsCatalogueResult(
 [JsonDerivedType(typeof(SettingsChangeRequestPauseAi), "pause-ai")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetAiSearch), "set-ai-search")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetAiOutputs), "set-ai-outputs")]
+[JsonDerivedType(typeof(SettingsChangeRequestSetAiHighlights), "set-ai-highlights")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetAiAdding), "set-ai-adding")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetProjectAppend), "set-project-append")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetAttachmentText), "set-attachment-text")]
@@ -6253,6 +6324,9 @@ public sealed partial record SettingsChangeRequestSetAiSearch(
     [property: JsonPropertyName("app"), JsonRequired] string App,
     [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSetAiOutputs(
+    [property: JsonPropertyName("app"), JsonRequired] string App,
+    [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled) : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestSetAiHighlights(
     [property: JsonPropertyName("app"), JsonRequired] string App,
     [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSetAiAdding(
@@ -7275,10 +7349,6 @@ internal sealed class ShellSystemConverter : JsonConverter<ShellSystem>
         writer.WriteStringValue(Wire(value));
 }
 
-public sealed partial record Skipped(
-    [property: JsonPropertyName("file"), JsonRequired] string File,
-    [property: JsonPropertyName("line"), JsonRequired] ulong Line);
-
 public sealed partial record SourceDiagnostic(
     [property: JsonPropertyName("kind"), JsonRequired] LibraryKind Kind,
     [property: JsonPropertyName("references"), JsonRequired] ulong References,
@@ -7365,6 +7435,7 @@ internal sealed class SyncProblemConverter : JsonConverter<SyncProblem>
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "action", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(SystemActionPickerLink), "picker-link")]
+[JsonDerivedType(typeof(SystemActionDropFiles), "drop-files")]
 [JsonDerivedType(typeof(SystemActionSearch), "search")]
 [JsonDerivedType(typeof(SystemActionReferences), "references")]
 [JsonDerivedType(typeof(SystemActionCite), "cite")]
@@ -7386,6 +7457,9 @@ internal sealed class SyncProblemConverter : JsonConverter<SyncProblem>
 public abstract partial record SystemAction;
 public sealed partial record SystemActionPickerLink(
     [property: JsonPropertyName("url"), JsonRequired] string Url) : SystemAction;
+public sealed partial record SystemActionDropFiles(
+    [property: JsonPropertyName("paths"), JsonRequired] string[] Paths,
+    [property: JsonPropertyName("place"), JsonRequired] DropPlace Place) : SystemAction;
 public sealed partial record SystemActionSearch(
     [property: JsonPropertyName("query"), JsonRequired] string Query) : SystemAction;
 public sealed partial record SystemActionReferences(
@@ -7439,6 +7513,7 @@ public sealed partial record SystemActionRequest(
 [JsonDerivedType(typeof(SystemActionResultMcpClients), "mcp-clients")]
 [JsonDerivedType(typeof(SystemActionResultAiStatus), "ai-status")]
 [JsonDerivedType(typeof(SystemActionResultAiAdditions), "ai-additions")]
+[JsonDerivedType(typeof(SystemActionResultDroppedFiles), "dropped-files")]
 [JsonDerivedType(typeof(SystemActionResultCitationReview), "citation-review")]
 [JsonDerivedType(typeof(SystemActionResultSpotlightLibraries), "spotlight-libraries")]
 [JsonDerivedType(typeof(SystemActionResultSpotlightPage), "spotlight-page")]
@@ -7460,6 +7535,8 @@ public sealed partial record SystemActionResultAiStatus(
     [property: JsonPropertyName("pdf_index")] string? PdfIndex = null) : SystemActionResult;
 public sealed partial record SystemActionResultAiAdditions(
     [property: JsonPropertyName("state"), JsonRequired] AiAdditionState State) : SystemActionResult;
+public sealed partial record SystemActionResultDroppedFiles(
+    [property: JsonPropertyName("dropped"), JsonRequired] DroppedFiles Dropped) : SystemActionResult;
 public sealed partial record SystemActionResultCitationReview(
     [property: JsonPropertyName("review"), JsonRequired] CitationReview Review) : SystemActionResult;
 public sealed partial record SystemActionResultSpotlightLibraries(
@@ -7756,96 +7833,6 @@ public sealed partial record WriteOutcome(
     [property: JsonPropertyName("target"), JsonRequired] WriteTarget Target,
     [property: JsonPropertyName("effect")] DeliveryEffect? Effect = null,
     [property: JsonPropertyName("undo")] string? Undo = null);
-
-[JsonConverter(typeof(WriteProblemConverter))]
-public enum WriteProblem { UnknownProposal, ProposalUnreadable, StoreUnreadable, NotSaved, TooMany, TooLarge, Decided, Invalid, NoTarget, UnknownLibrary, UnknownReference, LibraryKind, AlreadyInLibrary, NotOpen, Changed, FolderChanged, KeyTaken, NoFreeKey, Damaged, Repeated, Unreadable, BackupFailed, NotWritten, Cancelled, AddingDisabled, ZoteroAuthorization, ZoteroWrite, LookupOff, LookupNotFound, LookupUnavailable, ZoteroReadOnly, StringConflict, KeptByBetterBibtex, NotDownloaded }
-
-internal sealed class WriteProblemConverter : JsonConverter<WriteProblem>
-{
-    internal static WriteProblem? Parse(string? wire) => wire switch
-    {
-        "unknown-proposal" => WriteProblem.UnknownProposal,
-        "proposal-unreadable" => WriteProblem.ProposalUnreadable,
-        "store-unreadable" => WriteProblem.StoreUnreadable,
-        "not-saved" => WriteProblem.NotSaved,
-        "too-many" => WriteProblem.TooMany,
-        "too-large" => WriteProblem.TooLarge,
-        "decided" => WriteProblem.Decided,
-        "invalid" => WriteProblem.Invalid,
-        "no-target" => WriteProblem.NoTarget,
-        "unknown-library" => WriteProblem.UnknownLibrary,
-        "unknown-reference" => WriteProblem.UnknownReference,
-        "library-kind" => WriteProblem.LibraryKind,
-        "already-in-library" => WriteProblem.AlreadyInLibrary,
-        "not-open" => WriteProblem.NotOpen,
-        "changed" => WriteProblem.Changed,
-        "folder-changed" => WriteProblem.FolderChanged,
-        "key-taken" => WriteProblem.KeyTaken,
-        "no-free-key" => WriteProblem.NoFreeKey,
-        "damaged" => WriteProblem.Damaged,
-        "repeated" => WriteProblem.Repeated,
-        "unreadable" => WriteProblem.Unreadable,
-        "backup-failed" => WriteProblem.BackupFailed,
-        "not-written" => WriteProblem.NotWritten,
-        "cancelled" => WriteProblem.Cancelled,
-        "adding-disabled" => WriteProblem.AddingDisabled,
-        "zotero-authorization" => WriteProblem.ZoteroAuthorization,
-        "zotero-write" => WriteProblem.ZoteroWrite,
-        "lookup-off" => WriteProblem.LookupOff,
-        "lookup-not-found" => WriteProblem.LookupNotFound,
-        "lookup-unavailable" => WriteProblem.LookupUnavailable,
-        "zotero-read-only" => WriteProblem.ZoteroReadOnly,
-        "string-conflict" => WriteProblem.StringConflict,
-        "kept-by-better-bibtex" => WriteProblem.KeptByBetterBibtex,
-        "not-downloaded" => WriteProblem.NotDownloaded,
-        _ => null,
-    };
-
-    internal static string Wire(WriteProblem value) => value switch
-    {
-        WriteProblem.UnknownProposal => "unknown-proposal",
-        WriteProblem.ProposalUnreadable => "proposal-unreadable",
-        WriteProblem.StoreUnreadable => "store-unreadable",
-        WriteProblem.NotSaved => "not-saved",
-        WriteProblem.TooMany => "too-many",
-        WriteProblem.TooLarge => "too-large",
-        WriteProblem.Decided => "decided",
-        WriteProblem.Invalid => "invalid",
-        WriteProblem.NoTarget => "no-target",
-        WriteProblem.UnknownLibrary => "unknown-library",
-        WriteProblem.UnknownReference => "unknown-reference",
-        WriteProblem.LibraryKind => "library-kind",
-        WriteProblem.AlreadyInLibrary => "already-in-library",
-        WriteProblem.NotOpen => "not-open",
-        WriteProblem.Changed => "changed",
-        WriteProblem.FolderChanged => "folder-changed",
-        WriteProblem.KeyTaken => "key-taken",
-        WriteProblem.NoFreeKey => "no-free-key",
-        WriteProblem.Damaged => "damaged",
-        WriteProblem.Repeated => "repeated",
-        WriteProblem.Unreadable => "unreadable",
-        WriteProblem.BackupFailed => "backup-failed",
-        WriteProblem.NotWritten => "not-written",
-        WriteProblem.Cancelled => "cancelled",
-        WriteProblem.AddingDisabled => "adding-disabled",
-        WriteProblem.ZoteroAuthorization => "zotero-authorization",
-        WriteProblem.ZoteroWrite => "zotero-write",
-        WriteProblem.LookupOff => "lookup-off",
-        WriteProblem.LookupNotFound => "lookup-not-found",
-        WriteProblem.LookupUnavailable => "lookup-unavailable",
-        WriteProblem.ZoteroReadOnly => "zotero-read-only",
-        WriteProblem.StringConflict => "string-conflict",
-        WriteProblem.KeptByBetterBibtex => "kept-by-better-bibtex",
-        WriteProblem.NotDownloaded => "not-downloaded",
-        _ => throw new JsonException($"Unknown WriteProblem {value}"),
-    };
-
-    public override WriteProblem Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown WriteProblem");
-
-    public override void Write(Utf8JsonWriter writer, WriteProblem value, JsonSerializerOptions options) =>
-        writer.WriteStringValue(Wire(value));
-}
 
 public sealed partial record WriteResolution(
     [property: JsonPropertyName("outcome"), JsonRequired] WriteOutcome Outcome,

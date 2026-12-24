@@ -209,10 +209,10 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                 WritingApp.LibreOffice => IntegrationCards.Card(card, window, label, helpLine, new IntegrationActionLibreOfficeStatus()),
                 WritingApp.GoogleDocs => IntegrationCards.Card(card, window, label, helpLine, new IntegrationActionGoogleDocsStatus()),
             },
-            onStatus: _ =>
+            onStatus: status =>
             {
                 if (row.Binding is SettingsBinding.Native { Key: SettingsNative.Updates })
-                    focus = updates.Status(card, label, helpLine);
+                    focus = updates.Status(card, label, helpLine, status.States);
                 else if (row.Target is { } target)
                     focus = Link(card, target, null, null);
             },

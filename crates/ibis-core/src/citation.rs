@@ -8,7 +8,7 @@ pub struct ItemSupport {
     pub locator: bool,
     pub form: bool,
     /// The output prints bibliographic data, so a record needs a public title,
-    /// author or editor (decision 0061). Key citations and record exports can name a
+    /// author or editor. Key citations and record exports can name a
     /// record without descriptive metadata and do not ask.
     pub details: bool,
 }
@@ -77,7 +77,7 @@ pub fn check<'a>(
             if !support.form {
                 return Err(CitationError::UnsupportedForm);
             }
-            // Nothing to cite it by: never filled in from elsewhere (decision 0061).
+            // Nothing to cite it by: never filled in from elsewhere.
             if support.details && !has_details(record) {
                 return Err(CitationError::MissingDetails);
             }

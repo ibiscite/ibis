@@ -58,7 +58,6 @@ pub enum Recovery {
 #[serde(rename_all = "kebab-case")]
 pub enum NoRecoveryReason {
     Cancelled,
-    InProgress,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

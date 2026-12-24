@@ -40,7 +40,7 @@ On Mac, check packaged locales and App Intents with
 - Have two independent models per language review meaning, variables,
   register, terminology and button length. Record disagreements and outcomes
   in the glossaries and follow up with fluent speakers.
-- Check the picker, Settings, all seven Welcome pages, menu bar or tray,
+- Check the picker, Settings, every Welcome step, menu bar or tray,
   a toast and a change comparison at 200% text on all three systems.
   Check the preview label in the active language, in Word's Document
   Preferences and in Writer's menu. Reinstall the Writer add-on after
@@ -114,7 +114,13 @@ late results. Measure idle CPU before and after.
 - Check the Claude plugin directory listing once the verified organisation
   is ready.
 
-## 9. Ideas
+## 9. Folder sync
+
+The engine's side is in `crates/ibis-engine/src/sync/`. No app shows it yet, so
+`restore_review` and `approve_restore` in `folder.rs`, which wait for a person
+to look at restored changes, have no screen. They get one with folder sync.
+
+## 10. Ideas
 
 - Build a Zotero collection from a manuscript's citations and export Wikipedia
   `{{cite Q}}` from a Wikidata QID.

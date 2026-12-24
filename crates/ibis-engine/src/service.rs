@@ -174,6 +174,9 @@ pub struct ZoteroGroup {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SearchHit {
     pub item: SnapshotObject,
+    /// The title without formatting marks, for a list that shows plain text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     pub score: u32,
     pub matched: Vec<MatchField>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -190,6 +193,18 @@ pub struct SearchHit {
     /// The record's link was dead at the last recent link check.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dead_link: bool,
+}
+/// One reference with its title as every front end shows it.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Shown {
+    #[serde(flatten)]
+    pub item: SnapshotObject,
+    /// The title without formatting marks, for a card that shows plain text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+pub(crate) fn plain_title(item: &SnapshotObject) -> Option<String> {
+    item.object.as_record()?.summary().title
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SearchDisplay {
@@ -290,7 +305,7 @@ impl<T: Serialize> DispatchResult<T> {
 pub enum Reply {
     Libraries(health::Checked<LibrariesResult>),
     Search(Box<SearchResult>),
-    Show(Box<health::Checked<SnapshotObject>>),
+    Show(Box<health::Checked<Shown>>),
     ZoteroLink(health::Checked<ZoteroLinkResult>),
     Citation(Box<health::Checked<CitationResult>>),
     Project(health::Checked<ProjectResult>),
@@ -485,10 +500,27 @@ impl Engine {
 
     pub fn new() -> Result<Self, EngineError> {
         let _ = crate::home::clear_old_packs();
+        Self::empty()
+    }
+
+    fn empty() -> Result<Self, EngineError> {
         Ok(Self::from_snapshot(Arc::new(
             Snapshot::new(vec![]).map_err(|_| error(ErrorCode::Internal))?,
         )))
     }
+
+    /// Keep the host's readers, formatting and immutable file cache. Source
+    /// owners and the publication barrier always belong to just one session.
+    pub(crate) fn isolated(&self) -> Result<Self, EngineError> {
+        let empty = Self::empty()?;
+        Ok(Self {
+            shared: empty.shared,
+            resources: empty.resources,
+            watch_files: false,
+            ..self.clone()
+        })
+    }
+
     /// Choose the local settings profile that controls explicit online requests.
     pub fn with_online_settings(mut self, path: std::path::PathBuf) -> Self {
         self.online_settings = Some(path);
@@ -554,14 +586,9 @@ impl Engine {
         self.watch_files = false;
         self
     }
-    /// Read PDF attachments with `program`, an `ibis` executable started as
-    /// a short-lived child for each file (decision 0055). The desktop app
-    /// never parses a PDF itself.
-    pub fn with_pdf_reader(mut self, program: std::path::PathBuf) -> Self {
-        self.pdf = Some(ibis_sources::pdf::PdfReader::new(program));
-        self
-    }
-    pub fn with_pdf_index(mut self, reader: ibis_sources::pdf::PdfReader) -> Self {
+    /// Read PDF attachments with `reader`, which starts an `ibis` executable as
+    /// a short-lived child for each file. The desktop app never parses a PDF itself.
+    pub fn with_pdf_reader(mut self, reader: ibis_sources::pdf::PdfReader) -> Self {
         self.pdf = Some(reader);
         self
     }
@@ -570,8 +597,8 @@ impl Engine {
         self.pdf.as_ref()
     }
     /// Read documents (manuscripts for `check` and `export`) with `program`,
-    /// an `ibis` executable started as `ibis __document` for each file
-    /// (decision 0060). The engine never parses a document itself.
+    /// an `ibis` executable started as `ibis __document` for each file.
+    /// The engine never parses a document itself.
     pub fn with_document_reader(mut self, program: std::path::PathBuf) -> Self {
         self.documents = Some(ibis_sources::document::DocumentReader::new(program));
         self
@@ -583,7 +610,7 @@ impl Engine {
         self
     }
     /// Serve built-in source adapters with `program`, an `ibis` executable
-    /// started as `ibis __source NAME` for each read (decision 0056).
+    /// started as `ibis __source NAME` for each read.
     pub fn with_built_in_sources(mut self, program: std::path::PathBuf) -> Self {
         self.built_in_sources = Some(program);
         self
@@ -651,10 +678,12 @@ impl Engine {
         }
     }
     /// An isolated IPv4-loopback transport for synthetic clients.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn with_zotero_port(port: u16) -> Result<Self, EngineError> {
         Self::with_zotero_profile(port, b"")
     }
     /// The same, with `profile` standing for a Zotero profile's data directory.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn with_zotero_profile(port: u16, profile: &[u8]) -> Result<Self, EngineError> {
         let mut engine = Self::new()?;
         engine.resources = Arc::new(sources::Owners::on_port(port, profile));
@@ -718,11 +747,6 @@ impl Engine {
         Ok(())
     }
 
-    /// Whether Zotero's references here came from its closed database, the
-    /// only read a profile choice affects.
-    pub fn zotero_read_closed(&self) -> bool {
-        self.resources.read_closed()
-    }
     /// The libraries, by name, whose references answer to this key.
     pub fn key_sources(&self, key: &str) -> Result<Vec<String>, EngineError> {
         let state = self.state()?;
@@ -848,20 +872,12 @@ impl Engine {
         };
         let stop = || cancel.is_cancelled();
         let cancelled = || error(ErrorCode::Cancelled);
-        let parsed = ParsedQuery::parse(&request.query, &stop).ok_or_else(cancelled)?;
-        let jumped = state
-            .index
-            .exact_reference_hits(&request.query, base_scope, &stop)
-            .ok_or_else(cancelled)?;
-        let pasted = if jumped.is_empty() {
-            state
-                .index
-                .pasted_list_within(&request.query, base_scope, &stop)
-                .ok_or_else(cancelled)?
-        } else {
-            None
-        };
-        let filtered = query::filter_items(self, &state, &parsed, base_scope, cancel)?;
+        let query::Reading {
+            parsed,
+            jumped,
+            pasted,
+            allowed: filtered,
+        } = query::read(self, &state, &state.index, &request.query, base_scope, cancel)?;
         let scope = SearchScope {
             items: filtered.as_ref().or(base_scope.items),
             ..base_scope
@@ -1041,6 +1057,7 @@ impl Engine {
                     SearchHit {
                         updates,
                         dead_link,
+                        title: plain_title(hit.item),
                         item: hit.item.clone(),
                         score: hit.score,
                         display: request.display.and_then(|language| {
@@ -1064,28 +1081,6 @@ impl Engine {
         Ok((result, total))
     }
 
-    /// Record references after a local client has confirmed insertion.
-    pub fn record_search_citation(
-        &self,
-        app: &ibis_core::destination::AppId,
-        items: &[ItemRef],
-    ) -> Result<(), EngineError> {
-        if items.len() > crate::MAX_CITATION_ITEMS {
-            return Err(ErrorCode::BadInput.into());
-        }
-        if let Some(settings) = self.online_settings.as_deref() {
-            crate::recents::learning::record(
-                settings,
-                crate::recents::learning::Context {
-                    app: Some(app),
-                    ..Default::default()
-                },
-                items,
-            )
-            .map_err(|_| error(ErrorCode::SourceUnavailable))?;
-        }
-        Ok(())
-    }
     pub fn show(&self, request: &ShowRequest) -> Result<SnapshotObject, EngineError> {
         Ok(self.show_checked(request)?.value)
     }
@@ -1098,13 +1093,6 @@ impl Engine {
             source_health: consulted(&state, &request.item, &selected.object.id().library),
             value: selected.clone(),
         })
-    }
-    pub fn cite_keys(
-        &self,
-        request: &KeyCitationRequest,
-        cancel: &Cancellation,
-    ) -> Result<CitationResult, EngineError> {
-        Ok(self.cite_keys_checked(request, cancel)?.value)
     }
     /// The citation, with the health of every library: finding a key reads them all.
     pub fn cite_keys_checked(
@@ -1511,7 +1499,7 @@ impl State {
         libraries.retain(|id, _| !replaced.contains(id));
         libraries.extend(entries.into_iter().map(|(info, _)| (info.id.clone(), info)));
         let index = if combined.fingerprints().full == old.index.snapshot().fingerprints().full
-            && combined.same_redirects(old.index.snapshot())
+            && combined.same_held(old.index.snapshot())
         {
             old.index.clone()
         } else {

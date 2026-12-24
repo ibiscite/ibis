@@ -15,6 +15,7 @@ semver = "1.0.28"
 # Dynamic binding only in the isolated __render child.
 pdfium-render = { version = "=0.9.7", default-features = false, features = ["thread_safe", "pdfium_8179"] }
 clap = { version = "4.6.7", features = ["string"] }
+clap_complete = "4.6.12"
 ibis-core = { path = "../ibis-core" }
 ibis-os = { path = "../ibis-os" }
 ibis-engine = { path = "../ibis-engine" }
@@ -51,13 +52,14 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 tokio = { version = "1.54.1", features = ["net", "rt-multi-thread", "sync", "time"] }
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_Threading"] }
 # IbisOCR draws and reads PDF pages with Windows' own PDF and OCR.
-windows = { version = "0.62.2", default-features = false, features = ["std", "ApplicationModel", "Data_Pdf", "Foundation", "Foundation_Collections", "Graphics_Imaging", "Media_Ocr", "Storage_Streams", "System"] }
+windows = { version = "0.62.2", default-features = false, features = ["std", "Data_Pdf", "Foundation", "Foundation_Collections", "Graphics_Imaging", "Media_Ocr", "Storage_Streams", "System"] }
 
 [dev-dependencies]
 # Generates the invented preview documents in tests/preview.
 lopdf = { version = "0.47.0", default-features = false }
 rcgen = { version = "0.14.7", default-features = false, features = ["ring", "pem"] }
 ibis-engine = { path = "../ibis-engine", features = ["test-support"] }
+proptest = "1.12.0"
 # Holds Zotero's port closed in the matrices, so no real Zotero can answer.
 socket2 = "0.6.5"
 tempfile = "3.27.0"
@@ -66,7 +68,7 @@ zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2
 # Word certificate tests also run on Linux.
 x509-parser = { version = "=0.18.1", default-features = false }
 
-# Decision 0029 scopes Win32 calls to daemon/windows.rs.
+# Win32 calls stay in daemon/windows.rs.
 [lints.rust]
 unsafe_code = "deny"
 

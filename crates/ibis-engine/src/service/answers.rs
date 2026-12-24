@@ -1,18 +1,16 @@
-//! The engine function behind each row of the method table (decision 0057):
+//! The engine function behind each row of the method table:
 //! written by hand, routed by the table.
 use super::{
     Cancellation, CheckRequest, CheckResult, CluesRequest, CluesResult, DispatchResult, Engine, EntryResult,
     ExportBibRequest, ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult,
     HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, ProjectResult, QuoteResult, ReadResult,
-    ReferenceSetRequest, ReferenceSetResult, Reply, SearchResult, ShareResult, StylesResult, ZoteroLinkResult, error,
-    health,
+    ReferenceSetRequest, ReferenceSetResult, Reply, SearchResult, ShareResult, Shown, StylesResult, ZoteroLinkResult,
+    error, health, plain_title,
 };
 use crate::Method;
 use crate::outputs::OutputsResult;
 use crate::request::*;
-use ibis_core::contract::{
-    CitationRequest, CitationResult, CitationWarningCode, EngineError, ErrorCode, ExitCode, SnapshotObject,
-};
+use ibis_core::contract::{CitationRequest, CitationResult, CitationWarningCode, EngineError, ErrorCode, ExitCode};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -95,8 +93,16 @@ pub(crate) fn search(engine: &Engine, request: SearchRequest, cancel: &Cancellat
     .bounded()
 }
 
-pub(crate) fn show(engine: &Engine, request: ShowRequest, _: &Cancellation) -> Checked<SnapshotObject> {
-    checked(engine.show_checked(&request)?, ExitCode::Ok)
+pub(crate) fn show(engine: &Engine, request: ShowRequest, _: &Cancellation) -> Checked<Shown> {
+    let found = engine.show_checked(&request)?;
+    let shown = health::Checked {
+        source_health: found.source_health,
+        value: Shown {
+            title: plain_title(&found.value),
+            item: found.value,
+        },
+    };
+    checked(shown, ExitCode::Ok)
 }
 
 pub(crate) fn zotero_link(

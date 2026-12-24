@@ -55,20 +55,27 @@ struct PickerShelfRegion: View {
     let focus: FocusState<PickerControl?>.Binding
     let compact: Bool
 
-    private var notice: PickerNotice? { store.engineNotice.flatMap { $0.placement == .preview ? $0 : nil } }
-
     var body: some View {
-        if store.practicing || store.showsFooter || notice != nil {
+        if store.practicing || store.showsFooter || store.hasNotice {
             VStack(spacing: scale.spacing) {
-                if store.practicing {
-                    // Practice has its own footer, laid out as the delivery footer is.
-                    PickerPracticeLine(store: store).pickerSurface()
-                } else {
-                    if store.showsCitationShelf { PickerCitationShelf(store: store, focus: focus) }
-                    if let notice {
-                        PickerNoticeLine(notice: notice, store: store, focus: focus).pickerSurface()
+                ForEach(PickerFooterBand.allCases, id: \.self) { band in
+                    switch band {
+                    case .notice:
+                        // One message at a time: a failure here first, then the engine's again.
+                        if let problem = store.clientProblem {
+                            PickerProblemLine(problem: problem, store: store, focus: focus).pickerSurface()
+                        } else if let notice = store.engineNotice, !store.practicing {
+                            PickerNoticeLine(notice: notice, store: store, focus: focus).pickerSurface()
+                        }
+                    case .citation:
+                        if store.showsCitationShelf { PickerCitationShelf(store: store, focus: focus) }
+                    case .actions:
+                        if store.practicing {
+                            PickerPracticeLine(store: store).pickerSurface()
+                        } else if store.showsFooter {
+                            actions.pickerSurface()
+                        }
                     }
-                    if store.showsFooter { actions.pickerSurface() }
                 }
             }
             .padding(.top, store.showsList ? scale.spacing : 0)

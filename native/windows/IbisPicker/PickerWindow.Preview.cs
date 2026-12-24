@@ -25,7 +25,7 @@ public sealed partial class PickerWindow
 
     internal void OpenPreviewArgument(PickerLaunch request)
     {
-        void Open() => OpenPreviewWindow(WinPreviewTarget.Argument(request.Target), request.Page, request.Find);
+        void Open() => OpenPreviewWindow(WinPreviewTarget.Argument(request.Target), request.Page, request.Find, request.LibraryFile);
         if (savedSettings is not null || !EnsureEngine())
         {
             Open();
@@ -42,13 +42,13 @@ public sealed partial class PickerWindow
         });
     }
 
-    private void OpenPreviewFor(ItemRef item, string? printed = null, bool cite = false,
+    private void OpenPreviewFor(ItemRef item, string? printed = null, bool asksPage = false,
         PreviewWireAnchor? handoff = null, ulong? peek = null) =>
         OpenPreviewWindow(WinPreviewTarget.Reference(item), printed, libraryFile: openedLibrary?.File,
-            fromPicker: AppWindow.IsVisible, cite: cite, handoff: handoff, peek: peek);
+            fromPicker: AppWindow.IsVisible, asksPage: asksPage, handoff: handoff, peek: peek);
 
     private void OpenPreviewWindow(WinPreviewTarget target, string? printed = null, string? find = null,
-        string? libraryFile = null, bool fromPicker = false, bool cite = false,
+        string? libraryFile = null, bool fromPicker = false, bool asksPage = false,
         PreviewWireAnchor? handoff = null, ulong? peek = null)
     {
         if (closing.IsCancellationRequested)
@@ -84,7 +84,7 @@ public sealed partial class PickerWindow
                     if (doc.Reference is { } item)
                         previewRequests.TryAdd((WinPreviewTarget.Reference(item), libraryFile), candidate);
                     return true;
-                }, handoff, peek, cite);
+                }, handoff, peek, asksPage);
             previewWindows.Add(reader);
             previewRequests[request] = reader;
             reader.Closed += (_, _) =>

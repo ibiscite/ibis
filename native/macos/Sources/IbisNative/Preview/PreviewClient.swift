@@ -8,7 +8,15 @@ struct PreviewOpenRequest {
     var libraryFile: String? = nil
     var peek: UInt64? = nil
     var handoff: PreviewWireAnchor? = nil
-    var pendingCitation: Int? = nil
+    /// Quick Look was to cite a page whose number only a person can read.
+    var asksPage = false
+
+    func withLibraryFallback(_ path: String?) -> Self {
+        if case .file = target { return self }
+        var request = self
+        request.libraryFile = libraryFile ?? path
+        return request
+    }
 
     var recent: Self { Self(target: target, libraryFile: libraryFile) }
 }
@@ -27,10 +35,10 @@ struct PreviewDocumentInfo {
     let doc: PreviewDocumentHandle
     let identity: String
     let handleKey: String
-    let title: String
-    let authors: String?
-    let year: String?
-    let reference: ItemRef?
+    var title: String
+    var authors: String?
+    var year: String?
+    var reference: ItemRef?
     let pages: Int
     let first: PreviewPageInfo?
     func matches(_ other: PreviewDocumentInfo) -> Bool {
@@ -38,9 +46,12 @@ struct PreviewDocumentInfo {
     }
 
     var openAt: PreviewPlace { PreviewPlace(anchor.place) }
-    let requestedMissing: String?
+    /// What to offer when the requested printed page is not one page.
+    let choose: PreviewWirePageChoices?
     var anchor: PreviewWireAnchor
     let peekOpenLabel: String?
+    var linkLabel: String?
+    var citeEnabled: Bool
     var zotero: Bool
 
     init(_ value: PreviewWireDocument, generation: UInt64) {
@@ -53,19 +64,34 @@ struct PreviewDocumentInfo {
         year = value.year
         reference = value.reference
         first = value.first.map(PreviewPageInfo.init)
-        requestedMissing = value.requestedMissing
+        choose = value.choose
         anchor = value.anchor
         peekOpenLabel = value.peekOpenLabel
+        linkLabel = value.linkLabel
+        citeEnabled = value.citeEnabled
         zotero = value.zotero
     }
 
+    mutating func applyLink(_ reply: PreviewWireReply, in opened: PreviewDocumentHandle) {
+        guard doc == opened, self.reference == nil,
+              case .linked(let authors, let id, let reference, _, let title, let year, let zotero) = reply,
+              id == doc.id else { return }
+        self.reference = reference
+        self.title = title
+        self.authors = authors
+        self.year = year
+        self.zotero = zotero
+        linkLabel = nil
+    }
 }
 
-struct PreviewPageInfo {
+struct PreviewPageInfo: Equatable {
     let page: Int
     let width: Int
     let height: Int
     let label: String?
+    /// From where the last citation began through this page.
+    let through: String?
     let indicator: String
     let description: String
 
@@ -74,6 +100,7 @@ struct PreviewPageInfo {
         width = Int(page.width)
         height = Int(page.height)
         label = page.label
+        through = page.through
         indicator = page.indicator
         description = page.description
     }
@@ -132,6 +159,7 @@ struct PreviewSelection {
     let id: UInt64
     let text: String
     let rectsByPage: [PreviewWireSelectionPage]
+    var pages: String
 }
 
 typealias PreviewAction = PreviewWireAction
@@ -187,10 +215,10 @@ struct PreviewClient: Sendable {
         return Dictionary(words.map { ($0.id, $0.text) }, uniquingKeysWith: { first, _ in first })
     }
 
-    func shortcuts() async throws -> [Shortcut] {
-        guard case .keys(let shortcuts) = try await requestPreviewKeys(PreviewWireCatalogueRequest(), opening: true)
+    func keys() async throws -> (commands: [PreviewWireCommand], shortcuts: [Shortcut]) {
+        guard case .keys(let commands, let shortcuts) = try await requestPreviewKeys(PreviewWireCatalogueRequest(), opening: true)
         else { throw PreviewClientError.invalidReply }
-        return shortcuts
+        return (commands, shortcuts)
     }
 
     func page(_ number: Int, in doc: PreviewDocumentHandle) async throws -> PreviewPageInfo {
@@ -266,36 +294,49 @@ struct PreviewClient: Sendable {
         }
     }
 
-    func find(_ query: String, from: Int, in doc: PreviewDocumentHandle, mode: PreviewWireFindMode = .text) async throws -> PreviewMatches {
-        let params = PreviewWireFindRequest(doc: doc.id, from: UInt64(from), mode: mode, query: query)
+    func find(_ query: String, from: Int, in doc: PreviewDocumentHandle) async throws -> PreviewMatches {
+        let params = PreviewWireFindRequest(doc: doc.id, from: UInt64(from), query: query)
         guard case .hits(let value) = try await requestPreviewFind(params, document: doc)
         else { throw PreviewClientError.invalidReply }
         return PreviewMatches(hits: value.hits, searchedPages: Int(value.searchedPages), done: value.done)
     }
 
-    func select(_ drag: PreviewCanvasDrag, in doc: PreviewDocumentHandle) async throws -> PreviewSelection {
-        func point(_ value: PreviewCanvasPoint) -> PreviewWirePoint {
-            PreviewWirePoint(page: UInt64(value.page), x: Int64(PreviewPlace.units(value.point.x)),
-                             y: Int64(PreviewPlace.units(value.point.y)))
-        }
-        let params = PreviewWireSelectRequest(doc: doc.id, from: point(drag.from),
-            mode: drag.mode == .text ? .text : .region, to: point(drag.to))
-        guard case .selection(let value) = try await requestPreviewSelect(params, document: doc)
-        else { throw PreviewClientError.invalidReply }
-        return PreviewSelection(id: value.id, text: value.text, rectsByPage: value.rectsByPage)
-    }
-
-    func act(_ action: PreviewAction, page: Int, fromPage: Int? = nil, selection: UInt64?, note: String? = nil,
-             review: PreviewWireReview? = nil, in doc: PreviewDocumentHandle) async throws -> PreviewEffect {
-        let params = PreviewWireActRequest(action: action, doc: doc.id, fromPage: fromPage.map(UInt64.init),
-                                           note: note, page: UInt64(page), printPages: nil, review: review, selection: selection)
-        guard case .effect(let value) = try await requestPreviewAct(params, document: doc)
+    func goTo(_ printed: String, in doc: PreviewDocumentHandle) async throws -> PreviewWireGoTo {
+        guard case .goTo(let value) = try await requestPreviewGoTo(PreviewWireGoToRequest(doc: doc.id, printed: printed), document: doc)
         else { throw PreviewClientError.invalidReply }
         return value
     }
 
-    func remember(_ place: PreviewPlace, printed: String? = nil, in doc: PreviewDocumentHandle) async throws {
-        let params = PreviewWirePlaceRequest(doc: doc.id, page: UInt64(place.page), printed: printed, y: Int64(place.y))
+    /// Nil when a click lands on blank paper.
+    func select(_ drag: PreviewCanvasDrag, in doc: PreviewDocumentHandle) async throws -> PreviewSelection? {
+        func point(_ value: PreviewCanvasPoint) -> PreviewWirePoint {
+            PreviewWirePoint(page: UInt64(value.page), x: Int64(PreviewPlace.units(value.point.x)),
+                             y: Int64(PreviewPlace.units(value.point.y)))
+        }
+        let mode: PreviewWireSelectionMode = switch drag.mode {
+        case .text: .text
+        case .word: .word
+        case .line: .line
+        case .region: .region
+        }
+        let params = PreviewWireSelectRequest(doc: doc.id, from: point(drag.from), mode: mode, to: point(drag.to))
+        switch try await requestPreviewSelect(params, document: doc) {
+        case .selection(let value):
+            return PreviewSelection(id: value.id, text: value.text, rectsByPage: value.rectsByPage, pages: value.pages)
+        case .empty: return nil
+        default: throw PreviewClientError.invalidReply
+        }
+    }
+
+    func act(_ action: PreviewAction, page: Int, field: PreviewWirePageField? = nil, selection: UInt64?, note: String? = nil,
+             review: PreviewWireReview? = nil, in doc: PreviewDocumentHandle) async throws -> PreviewWireReply {
+        let params = PreviewWireActRequest(action: action, doc: doc.id, note: note,
+                                           page: UInt64(page), pages: field, printPages: nil, review: review, selection: selection)
+        return try await requestPreviewAct(params, document: doc)
+    }
+
+    func remember(_ place: PreviewPlace, in doc: PreviewDocumentHandle) async throws {
+        let params = PreviewWirePlaceRequest(doc: doc.id, page: UInt64(place.page), y: Int64(place.y))
         guard case .empty = try await requestPreviewPlace(params, document: doc)
         else { throw PreviewClientError.invalidReply }
     }

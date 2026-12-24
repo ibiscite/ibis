@@ -67,7 +67,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("commands", "picker-commands"),
         ("citationLabel", "picker-peek-citation"),
         ("peekKey", "picker-peek-key"),
-        ("tipTitle", "picker-tip-card-title"),
         ("copied", "picker-copied"),
         ("useOwnLibrary", "picker-use-own-library"),
         ("resetPosition", "picker-native-reset-position"),
@@ -219,7 +218,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("moveLater", "picker-native-move-later"),
         ("searchFromScreen", "picker-native-search-from-screen"),
         ("snipNoText", "picker-native-snip-no-text"),
-        ("ocrIdentity", "picker-native-ocr-identity"),
         ("ocrLanguage", "picker-native-ocr-language"),
         ("ocrUnavailable", "picker-native-ocr-unavailable"),
         ("suggestClipboard", "picker-native-suggest-clipboard"),
@@ -430,8 +428,7 @@ pub enum PluginWord {
     /// A message with `$count`, as the text for each plural category of the
     /// language whose rules format it, `{count}` where the number goes. The
     /// plugin picks one with `Intl.PluralRules` for `rules`, and `other`
-    /// where it finds none, as Apple's stringsdict and Android's plurals do
-    /// (decision 0080).
+    /// where it finds none, as Apple's stringsdict and Android's plurals do.
     Counted {
         /// The language whose plural rules chose these forms: the
         /// interface language, or English where it lacks the message.
@@ -654,7 +651,7 @@ mod tests {
 
     /// A table holds one form of each word, so a shell cannot choose a plural
     /// or any other form by the value it fills in. Words that need one come
-    /// from the engine, as `PickerState::added_label` does (decision 0080).
+    /// from the engine, as `PickerState::added_label` does.
     #[test]
     fn no_shell_word_fills_in_a_value_a_language_selects_on() {
         let filled = with_args()
@@ -693,7 +690,7 @@ mod tests {
 
     /// The plugin fills in each variable as it is, so no translation may
     /// choose a form by one but `$count`, which it gets a form for each
-    /// plural category of (decision 0080).
+    /// plural category of.
     #[test]
     fn no_plugin_word_selects_on_what_the_plugin_fills_in() {
         let selectors = Language::ALL.map(|language| (language, parity::selectors(source(language))));

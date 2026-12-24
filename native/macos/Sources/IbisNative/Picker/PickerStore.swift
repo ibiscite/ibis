@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 
 /// The picker's one store. The engine's session owns the citation: the
 /// results, the highlighted row, the references added and what Return
-/// delivers arrive in `state` (decision 0066). The store keeps only what is
+/// delivers arrive in `state`. The store keeps only what is
 /// the shell's own: the field's text, the window, Peek, the details popover,
 /// focus and the keys.
 @MainActor
@@ -47,7 +47,7 @@ final class PickerStore: ObservableObject {
     private enum Failure {
         case operation(Error)
         case libraryChoice(LibrarySources)
-        case copy(String)
+        case words(String)
         case action
         case screenRecording(offersCopiedScreenshot: Bool)
         /// Settings opened for Screen Recording; macOS may need Ibis restarted.
@@ -57,7 +57,7 @@ final class PickerStore: ObservableObject {
             switch self {
             case .operation(let error): pickerError(error)
             case .libraryChoice(let libraries): libraries.replacementProblem
-            case let .copy(text): text
+            case let .words(text): text
             case .action: PickerWords.text(.requestFailed)
             case .screenRecording: PickerWords.text(.screenRecordingRequired)
             case .screenRecordingRestart: PickerWords.text(.screenRecordingRestart)
@@ -141,7 +141,7 @@ final class PickerStore: ObservableObject {
 
     private(set) var anchors: [Anchor: CGRect] = [:]
     @Published private(set) var measurements = PickerMeasurements()
-    @Published private(set) var heightLimit = CGFloat(LayoutTokens.pickerResultsHeight)
+    @Published private(set) var heightLimit = LayoutTokens.pickerFrame(.standard).height
 
     func limitHeight(to height: CGFloat) {
         if heightLimit != height { heightLimit = height }
@@ -393,6 +393,7 @@ final class PickerStore: ObservableObject {
 
     /// Native failures that cannot be included in an engine reply.
     var clientProblem: String? { failure?.text }
+    func refuse(_ text: String) { failure = .words(text) }
     func reportFailedAction() { failure = .action }
 
     @discardableResult
@@ -561,11 +562,6 @@ final class PickerStore: ObservableObject {
         guard !query.isEmpty, !inPalette, !practicing, let highlight else { return nil }
         return rows.first { $0.id == highlight && $0.flag != nil }
     }
-    /// The day's tip, before anything is typed.
-    var tipNotice: PickerNotice? {
-        guard let notice = engineNotice, notice.placement == .card, query.isEmpty, !inPalette, !practicing else { return nil }
-        return notice
-    }
     var showsCitationShelf: Bool {
         showsFooter && !inPalette && !practicing
             && (screen?.preview != nil || screen?.previewPending == true || !added.isEmpty)
@@ -578,15 +574,8 @@ final class PickerStore: ObservableObject {
         showsCitationShelf && screen?.shelf != nil && !citationShelfPending && !isOpening && !isDelivering
     }
 
-    var resultsHeight: CGFloat {
-        // The enclosing scroll view can reveal the footer below the first result.
-        let first = rows.first.flatMap { measurements.rows[$0.id] }?.maxY ?? 1
-        return min(max(1, measurements.bodyHeight), max(first, heightLimit - measurements.chromeHeight))
-    }
-
-    var contentHeight: CGFloat {
-        min(heightLimit, max(1, measurements.chromeHeight + measurements.bodyHeight))
-    }
+    /// The least the list shows. Past that, the enclosing scroll view reveals the footer.
+    var firstRowHeight: CGFloat { rows.first.flatMap { measurements.rows[$0.id] }?.maxY ?? 1 }
 
     var resultsLayout: PickerResultsLayout { currentLayout() }
 
@@ -1204,7 +1193,7 @@ final class PickerStore: ObservableObject {
                         defer {
                             if !Task.isCancelled {
                                 screenSnip = nil
-                                panel.fitHeight()
+                                panel.fitFrame()
                                 panel.focusSearch()
                             }
                         }
@@ -1806,7 +1795,7 @@ final class PickerStore: ObservableObject {
                 }
                 loginOffer?.recordCitationDelivery(result)
                 if case .writeFailed = result.effect {
-                    failure = .copy(result.text)
+                    failure = .words(result.text)
                     if result.fix == .allowAutomation, !Self.showedAutomation {
                         Self.showedAutomation = true
                         Self.openPrivacy("Privacy_Automation")
@@ -2068,17 +2057,7 @@ final class PickerStore: ObservableObject {
         return provider
     }
 
-
-    /// A library file opens as in the chooser. The engine reads a dropped PDF.
-    func dropFile(_ file: URL) -> Bool {
-        let ext = file.pathExtension.lowercased()
-        if catalog?.libraryExtensions.contains(where: { $0.lowercased() == ext }) == true
-            || file.hasDirectoryPath, let panel {
-            panel.useLibrary(file)
-            return true
-        }
-        return ext == "pdf" && beginLookup(.lookupPdf(path: file.standardizedFileURL.path))
-    }
+    func drop(_ files: [URL]) { panel?.dropped(files) }
 
     var canBeginLookup: Bool { !practicing && !isDelivering && !choosingLibrary && !isCapturingScreen }
 

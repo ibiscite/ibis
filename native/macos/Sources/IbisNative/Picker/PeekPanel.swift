@@ -53,7 +53,7 @@ final class PeekPanel: NSPanel, NSWindowDelegate {
             if modifiers.isEmpty {
                 if event.keyCode == 53 { returnToSearch?(); return }
                 if (event.keyCode == 36 || event.keyCode == 76), (firstResponder as? NSTextView)?.isFieldEditor != true {
-                    if !event.isARepeat { engineReader.act(.cite) }
+                    if !event.isARepeat { engineReader.cite() }
                     return
                 }
             }
@@ -62,10 +62,10 @@ final class PeekPanel: NSPanel, NSWindowDelegate {
         super.sendEvent(event)
     }
 
-    func openReader() {
+    func openReader(asksPage: Bool = false) {
         guard let reader = engineReader, let document = reader.document, document.peekOpenLabel != nil else { return }
         expandPreview?(PreviewOpenRequest(target: reader.request.target, peek: reader.request.peek,
-                                          handoff: document.anchor, pendingCitation: reader.takePage()?.page))
+                                          handoff: document.anchor, asksPage: asksPage))
     }
 
     func hide() {
@@ -115,6 +115,7 @@ final class PeekPanel: NSPanel, NSWindowDelegate {
                     title: row.title, connectedPicker: { true },
                     citeAdded: { [weak store] in store?.refreshAfterPreviewCitation() })
                 next.window = self
+                next.asksInWindow = { [weak self] in self?.openReader(asksPage: true) }
                 self.engineReader = next
                 self.engineReaderObservation = next.$document.combineLatest(next.$error).dropFirst().sink { [weak self] _, _ in
                     DispatchQueue.main.async { [weak self] in self?.previewChanged?() }
@@ -350,20 +351,12 @@ private struct PeekEngineView: View {
                 }
                 VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
                     Text(reader.pageInfo[reader.current.page]?.indicator ?? "").monospacedDigit().lineLimit(1)
-                    if let page = reader.askedPage {
-                        Text(reader.word("print-page", [("page", String(page))]))
-                        HStack {
-                            TextField(reader.word("go-to-page"), text: $reader.printed).onSubmit(reader.confirmPage)
-                            Button(reader.word("use-page"), action: reader.confirmPage)
-                            Button(PickerWords.text(.cancel), action: reader.cancelPage)
-                        }
-                    }
                     if let quote = document.anchor.quote, !quote.isEmpty {
                         Text(quote).font(.callout).textSelection(.enabled)
                     }
                     HStack {
                         if let label = document.peekOpenLabel { Button(label, action: openPreview) }
-                        Button(reader.word("cite-page")) { reader.act(.cite) }.disabled(!reader.canCite)
+                        Button(reader.word("cite-page"), action: reader.cite).disabled(!reader.canCite)
                         Menu(PickerWords.text(.actionsTitle)) {
                             if document.zotero { Button(reader.word("open-zotero")) { reader.act(.zotero) } }
                             Button(reader.word("open-in")) { reader.act(.open) }

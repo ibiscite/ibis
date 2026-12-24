@@ -1,5 +1,5 @@
 //! Exercise the ordinary library, substituting a trap before any store can open.
-#![cfg(windows)]
+#![cfg(all(test, windows))]
 use ibis_os::secrets::{self, SecretError};
 use keyring::credential::{Credential, CredentialBuilderApi};
 use std::process::Command;

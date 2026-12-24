@@ -47,13 +47,20 @@ pub(super) enum Kept {
     History,
     /// A person's own work: every row goes in the backup and comes back.
     Rows,
+    /// Where references came from. The backup keeps it without Zotero's data.
+    Sources,
     /// Belongs to this computer, to a connection or to one undo.
     Here,
 }
 
 /// Every table in the library. Nothing else creates one, so a new table has to
 /// say here whether a backup keeps it.
-pub(super) const TABLES: [(&str, Kept, &str); 12] = [
+pub(super) const TABLES: [(&str, Kept, &str); 13] = [
+    (
+        "preferred_pdfs",
+        Kept::Rows,
+        "parent TEXT PRIMARY KEY, attachment TEXT NOT NULL",
+    ),
     (
         "library",
         Kept::History,
@@ -83,32 +90,34 @@ pub(super) const TABLES: [(&str, Kept, &str); 12] = [
     ),
     (
         "source_links",
-        Kept::Here,
+        Kept::Sources,
         "source TEXT NOT NULL, external TEXT NOT NULL, item TEXT NOT NULL REFERENCES objects(id),
          base TEXT NOT NULL, projection TEXT, PRIMARY KEY(source, external), UNIQUE(source, item)",
     ),
+    // The references that came from a source, and whether it still has them.
+    // One a person made or claimed has no row, so no source can take it away.
     (
-        "zotero_writers",
-        Kept::Here,
-        "target TEXT PRIMARY KEY, data TEXT NOT NULL",
+        "source_items",
+        Kept::Sources,
+        "item TEXT PRIMARY KEY NOT NULL REFERENCES objects(id) ON DELETE CASCADE, gone INTEGER NOT NULL",
     ),
+    // The one source whose references show beside the person's own.
     (
-        "zotero_scopes",
+        "connected",
         Kept::Here,
-        "source TEXT PRIMARY KEY, target TEXT NOT NULL",
-    ),
-    (
-        "zotero_jobs",
-        Kept::Here,
-        "operation TEXT PRIMARY KEY, target TEXT NOT NULL, item TEXT NOT NULL,
-         intent TEXT NOT NULL, state TEXT NOT NULL, external TEXT, version INTEGER,
-         UNIQUE(target,item), UNIQUE(target,external)",
+        "singleton INTEGER PRIMARY KEY CHECK(singleton=1), source TEXT NOT NULL",
     ),
     (
         "zotero_collections",
         Kept::Here,
         "target TEXT NOT NULL, name_hash TEXT NOT NULL, receipt TEXT NOT NULL, pending INTEGER NOT NULL,
          PRIMARY KEY(target,name_hash)",
+    ),
+    (
+        "reader_links",
+        Kept::Here,
+        "attachment TEXT NOT NULL, revision TEXT NOT NULL, item TEXT NOT NULL,
+         PRIMARY KEY(attachment,revision)",
     ),
     (
         "sync_state",
@@ -265,25 +274,13 @@ impl LocalLibrary {
     /// input. A key is a suggestion only when the caller explicitly supplies it.
     pub fn add(&mut self, fields: Csl, key: Option<&str>, pdf: Option<&[u8]>) -> Result<Saved> {
         let hash = pdf.map(|bytes| install_pdf(&self.root, bytes)).transpose()?;
-        self.save(None, fields, key, hash, None)
-    }
-
-    /// Save offline and enqueue the chosen one-time copy in the same commit.
-    pub fn add_for_zotero(
-        &mut self,
-        fields: Csl,
-        key: Option<&str>,
-        pdf: Option<&[u8]>,
-        target: ibis_core::zotero::WebLibrary,
-    ) -> Result<Saved> {
-        let hash = pdf.map(|bytes| install_pdf(&self.root, bytes)).transpose()?;
-        self.save(None, fields, key, hash, Some(target))
+        self.save(None, fields, key, hash)
     }
 
     /// The full fingerprint protects against stale edits by a second writer.
     /// Omitting the key retains the previously assigned one.
     pub fn edit(&mut self, item: &ItemRef, expected: &Fingerprint, fields: Csl, key: Option<&str>) -> Result<Saved> {
-        self.save(Some((item, expected)), fields, key, None, None)
+        self.save(Some((item, expected)), fields, key, None)
     }
 
     fn save(
@@ -292,7 +289,6 @@ impl LocalLibrary {
         fields: Csl,
         key: Option<&str>,
         pdf: Option<Fingerprint>,
-        target: Option<ibis_core::zotero::WebLibrary>,
     ) -> Result<Saved> {
         let tx = self
             .db
@@ -301,10 +297,6 @@ impl LocalLibrary {
         let mut objects = read_objects(&tx, &self.id)?;
         let item = save_in(&tx, &self.id, &mut objects, edit, fields, key, pdf)?;
         let snapshot = merge::snapshot(&tx, objects)?;
-        if let Some(target) = target {
-            let row = snapshot.get(&item).ok_or(ErrorCode::BadInput)?;
-            crate::write::handoff::enqueue(&tx, &item, &row.fingerprints.full, target).map_err(EngineError::from)?;
-        }
         tx.commit().map_err(unavailable)?;
         Ok(Saved {
             item,
@@ -312,9 +304,20 @@ impl LocalLibrary {
         })
     }
 
+    pub(crate) fn preferred_pdf(db: &Connection, item: &ItemRef) -> Result<Option<String>> {
+        db.query_row(
+            "SELECT attachment FROM preferred_pdfs WHERE parent=?",
+            [&item.key],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(unavailable)
+    }
+
     /// Home opens the first readable PDF. Reader and Peek must also match
     /// the specific attachment they listed, even if the source changed since.
-    pub(crate) fn saved_pdf(
+    /// The PDF the Reader opens for a reference: the preferred one, or the first.
+    pub fn saved_pdf(
         settings: &Path,
         item: &ItemRef,
         listed: Option<&ibis_sources::reading::SourceAttachment>,
@@ -332,7 +335,14 @@ impl LocalLibrary {
         if snapshot.get(item).and_then(|row| row.object.as_record()).is_none() {
             return Ok(None);
         }
-        for object in snapshot.objects() {
+        let preferred = Self::preferred_pdf(&local.db, item)?;
+        let mut files = snapshot
+            .objects()
+            .iter()
+            .filter(|o| matches!(&o.object,LibraryObject::Attachment(a) if a.parent.as_ref()==Some(item)))
+            .collect::<Vec<_>>();
+        files.sort_by_key(|o| Some(&o.object.id().key) != preferred.as_ref());
+        for object in files {
             cancel.check()?;
             if let LibraryObject::Attachment(file) = &object.object
                 && file.parent.as_ref() == Some(item)
@@ -429,6 +439,8 @@ pub(crate) fn pdf_path(root: &Path, hash: &Fingerprint) -> Result<PathBuf> {
     Ok(dir.join(format!("{}.pdf", hash.as_str())))
 }
 
+/// Writes the bytes before the row that gives a right to open them. A save
+/// that fails afterwards leaves only a private file the next attempt reuses.
 pub(crate) fn install_pdf(root: &Path, bytes: &[u8]) -> Result<Fingerprint> {
     if bytes.len() as u64 > pdf::MAX_FILE_BYTES || !pdf::has_mark(bytes) {
         return Err(ErrorCode::BadInput.into());

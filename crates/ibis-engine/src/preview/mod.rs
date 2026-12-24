@@ -4,6 +4,7 @@
 mod cache;
 pub mod contract;
 mod jobs;
+mod links;
 pub(crate) mod passages;
 pub(crate) mod shell;
 
@@ -70,7 +71,7 @@ pub struct PreviewSource {
 
 impl PreviewSource {
     pub(crate) fn place_key(&self) -> Fingerprint {
-        if self.reference.is_none() {
+        if self.selected.is_none() {
             // The place store scopes this key to the revision, even when the file moves.
             Fingerprint::of_bytes(b"ibis standalone pdf")
         } else {
@@ -79,6 +80,7 @@ impl PreviewSource {
     }
 }
 
+#[derive(Clone)]
 pub struct PreviewDocument {
     pub source: PreviewSource,
     pub revision: Fingerprint,
@@ -87,6 +89,26 @@ pub struct PreviewDocument {
     pub first: Result<PageInfo, RenderError>,
     pub at: Option<u32>,
     pub hit: Option<contract::PreviewHit>,
+    /// The number each page shows, read when a printed page was asked for.
+    pub shown: Option<Vec<Option<String>>>,
+}
+
+/// The pages that show the number `printed`, whether or not a citation can carry it.
+pub(super) fn pages_shown<'a>(shown: &'a [Option<String>], printed: &str) -> impl Iterator<Item = u32> + 'a {
+    let printed = printed.trim().to_lowercase();
+    (1..)
+        .zip(shown)
+        .filter(move |(_, label)| label.as_ref().is_some_and(|label| label.to_lowercase() == printed))
+        .map(|(page, _)| page)
+}
+
+impl PreviewDocument {
+    fn attachment_current(&self, engine: &Engine) -> Result<bool, EngineError> {
+        let (Some(_), Some(item)) = (&self.source.selected, &self.source.reference) else {
+            return Ok(true);
+        };
+        Ok(self.source.library_revision.as_ref() == Some(&engine.reader_generation(&item.library)?))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -124,9 +146,13 @@ pub enum PreviewWork {
         )>,
         profile: Option<String>,
     },
+    Link(Box<shell::link::Task>),
     Contents,
     ReadPage(u32),
-    Labels,
+    /// The printed page numbers of a PDF with this many pages.
+    Labels(u32),
+    /// The label of every page, whether or not a citation can carry it.
+    Shown,
     Inspect {
         start: u32,
         end: u32,
@@ -145,15 +171,28 @@ pub enum PreviewWork {
 
 pub enum PreviewResult {
     Opened(Arc<PreviewDocument>),
+    NoLink,
+    Restored {
+        doc: Arc<PreviewDocument>,
+        binding: shell::link::Binding,
+    },
+    Link(Box<shell::link::Dialog>),
+    /// The citation, and the page it began on.
+    Cited(Box<contract::PreviewReply>, shell::Made),
     Page(PageInfo),
     Outline(Vec<Bookmark>),
-    Contents { entries: Vec<Bookmark>, inferred: bool },
+    Contents {
+        entries: Vec<Bookmark>,
+        inferred: bool,
+    },
     Text(PageText),
     Objects(Vec<ObjectBounds>),
-    Print(tempfile::NamedTempFile),
+    /// Closed, because Windows refuses to print a file that is still open for writing.
+    Print(tempfile::TempPath),
     Tile(TileLease),
     Reading(PageInfo, Option<PageText>, String),
     Labels(Vec<Option<String>>),
+    Shown(Vec<Option<String>>),
     Inspected(Vec<(PageInfo, Option<PageText>)>),
 }
 
@@ -243,26 +282,14 @@ impl Shared {
         let renderer = guard.as_mut().ok_or(PreviewError::Stale)?;
         let pages = renderer.pages();
         let first = page(renderer, 1, &stopped);
-        let at = printed.and_then(|printed| {
-            // The bounded labels-only child checks the entire number tree,
-            // including duplicates beyond the pages the user has seen.
-            let labels = ibis_sources::pdf::PdfReader::new(self.program.clone())
-                .snapshot_labels(document.snapshot.clone(), &stopped)
-                .ok()?
-                .labels?;
-            if labels.len() != pages as usize {
-                return None;
-            }
-            let mut matches = labels
-                .iter()
-                .enumerate()
-                .filter(|(_, v)| v.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(printed)));
-            let n = matches.next()?.0 as u32 + 1;
-            if matches.next().is_some() {
-                return None;
-            }
-            let display = page(renderer, n, &stopped).ok()?.label?;
-            display.eq_ignore_ascii_case(printed).then_some(n)
+        let shown = printed.and_then(|_| match renderer.call(Request::Labels, &stopped).ok()?.reply {
+            Reply::Labels(labels) => Some(labels),
+            _ => None,
+        });
+        cancel.check()?;
+        let at = printed.zip(shown.as_ref()).and_then(|(printed, shown)| {
+            let mut pages = pages_shown(shown, printed);
+            pages.next().filter(|_| pages.next().is_none())
         });
         let hit = quote.zip(at).and_then(|(quote, n)| {
             let Reply::Text(text) = renderer.call(Request::Text(n), &stopped).ok()?.reply else {
@@ -281,6 +308,7 @@ impl Shared {
                 first,
                 at,
                 hit,
+                shown,
             },
         ))
     }
@@ -294,6 +322,15 @@ fn page(renderer: &mut Renderer, n: u32, stopped: &dyn Fn() -> bool) -> Result<P
 }
 
 impl Document {
+    fn labels(&self, engine: &Engine, pages: u32, stopped: &dyn Fn() -> bool) -> Vec<Option<String>> {
+        engine
+            .pdf_reader()
+            .and_then(|reader| reader.snapshot_labels(self.snapshot.clone(), stopped).ok())
+            .filter(|pdf| pdf.pages == pages)
+            .and_then(|pdf| pdf.labels)
+            .unwrap_or_default()
+    }
+
     fn run(
         &self,
         task: PreviewWork,
@@ -305,28 +342,36 @@ impl Document {
         if matches!(task, PreviewWork::Print(None)) {
             return stage_print(&self.snapshot, cancel);
         }
+        if let PreviewWork::Link(job) = task {
+            let stopped = || cancel.is_cancelled() || Instant::now() >= deadline;
+            let result = job.run(engine, cancel, deadline, || {
+                engine
+                    .pdf_reader()?
+                    .snapshot_details(self.snapshot.clone(), &stopped)
+                    .ok()
+            })?;
+            return Ok(result);
+        }
+        if let PreviewWork::Labels(pages) = task {
+            let labels = self.labels(engine, pages, &|| cancel.is_cancelled() || Instant::now() >= deadline);
+            cancel.check()?;
+            return Ok(PreviewResult::Labels(labels));
+        }
         let mut guard = self.renderer.recover_lock();
         let renderer = guard.as_mut().ok_or(PreviewError::Stale)?;
         cancel.check()?;
         let stopped = || cancel.is_cancelled() || Instant::now() >= deadline;
         let request = match task {
-            PreviewWork::Open(_) | PreviewWork::OpenConfigured { .. } | PreviewWork::Print(None) => {
+            PreviewWork::Link(_)
+            | PreviewWork::Labels(_)
+            | PreviewWork::Open(_)
+            | PreviewWork::OpenConfigured { .. }
+            | PreviewWork::Print(None) => {
                 return Err(PreviewError::Stale);
             }
             PreviewWork::Print(Some(pages)) => {
                 let output = renderer.call(Request::Export(pages), &stopped)?;
                 return stage_print(&output.bytes, cancel);
-            }
-            PreviewWork::Labels => {
-                let n = renderer.pages() as usize;
-                let labels = engine
-                    .pdf_reader()
-                    .and_then(|reader| reader.snapshot_labels(self.snapshot.clone(), &stopped).ok())
-                    .filter(|pdf| pdf.pages as usize == n)
-                    .and_then(|pdf| pdf.labels)
-                    .unwrap_or_default();
-                cancel.check()?;
-                return Ok(PreviewResult::Labels(labels));
             }
             PreviewWork::ReadPage(n) => {
                 let info = page(renderer, n, &stopped)?;
@@ -398,6 +443,7 @@ impl Document {
                 return Ok(PreviewResult::Inspected(pages));
             }
             PreviewWork::Page(n) => Request::Page(n),
+            PreviewWork::Shown => Request::Labels,
             PreviewWork::Outline => Request::Outline,
             PreviewWork::Text(n) => Request::Text(n),
             PreviewWork::Objects(n) => Request::Objects(n),
@@ -424,6 +470,7 @@ impl Document {
         };
         Ok(match renderer.call(request, &stopped)?.reply {
             Reply::Page(info) => PreviewResult::Page(info),
+            Reply::Labels(labels) => PreviewResult::Shown(labels),
             Reply::Outline(outline) => PreviewResult::Outline(outline),
             Reply::Text(text) => PreviewResult::Text(text),
             Reply::Objects(objects) => PreviewResult::Objects(objects),
@@ -443,7 +490,7 @@ fn stage_print(bytes: &[u8], cancel: &Cancellation) -> Result<PreviewResult, Pre
         cancel.check()?;
         file.write_all(chunk).map_err(|_| PreviewError::Cache)?;
     }
-    Ok(PreviewResult::Print(file))
+    Ok(PreviewResult::Print(file.into_temp_path()))
 }
 
 fn inferred_headings(page: u32, words: &PageText, entries: &mut Vec<Bookmark>) {

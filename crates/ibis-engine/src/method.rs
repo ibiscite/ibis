@@ -13,8 +13,8 @@ use crate::service::{
     Cancellation, CheckRequest, CheckResult, CluesRequest, CluesResult, DispatchResult, Engine, EntryResult,
     ExportBibRequest, ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult,
     HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, ProjectResult, QuoteResult, ReadResult,
-    ReferenceSetRequest, ReferenceSetResult, Reply, SearchResult, ShareResult, StylesResult, ZoteroLinkResult, answers,
-    parameters,
+    ReferenceSetRequest, ReferenceSetResult, Reply, SearchResult, ShareResult, Shown, StylesResult, ZoteroLinkResult,
+    answers, parameters,
 };
 use ibis_core::contract::actions::Confirmation;
 use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
@@ -23,7 +23,7 @@ use ibis_core::contract::home::*;
 use ibis_core::contract::picker::*;
 use ibis_core::contract::settings::*;
 use ibis_core::contract::system_actions::*;
-use ibis_core::contract::{CitationRequest, CitationResult, EngineError, ErrorCode, FormDetails, SnapshotObject};
+use ibis_core::contract::{CitationRequest, CitationResult, EngineError, ErrorCode, FormDetails};
 use ibis_sources::SourceCapability;
 use schemars::{JsonSchema, schema_for};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -78,7 +78,7 @@ impl Method {
 
 /// What an open library must offer for a method to have anything to work on.
 /// This is what the library can do, never whether the person allowed it:
-/// a front end adds that (decision 0055) before it offers the method.
+/// a front end adds that before it offers the method.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum Needs {
@@ -105,7 +105,7 @@ impl Needs {
     }
 }
 
-/// Whether answering a method may reach the network, and where (decision 0008).
+/// Whether answering a method may reach the network, and where.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum Network {
@@ -143,7 +143,7 @@ pub enum Selection {
     Attachment,
 }
 
-/// One public method, declared once in the `rows!` table (decision 0057): its wire
+/// One public method, declared once in the `rows!` table: its wire
 /// name, typed parameters and result, one catalogue line, and the engine
 /// function that answers it. Routing and schemas are derived from the row;
 /// the handler stays hand-written.
@@ -463,7 +463,7 @@ rows! {
             facts: [ReadsApp, Repeatable],
         }
         /// One reference, by id or citation key, with what its library holds for it.
-        Show "show": ShowRequest => Checked<SnapshotObject> {
+        Show "show": ShowRequest => Checked<Shown> {
             action: Show Direct,
             agent: Search,
             deadline: Read,
@@ -803,7 +803,7 @@ rows! {
         /// The person's highlights, underlines and notes on a reference's attachments in Ibis and Zotero, each with its page and a citation ready to paste.
         Highlights "highlights": HighlightsRequest => Checked<HighlightsResult> {
             action: Highlights Direct,
-            agent: Attachments,
+            agent: Highlights,
             deadline: Read,
             answer: answers::highlights,
             reply: Reply::Highlights,
@@ -956,10 +956,14 @@ rows! {
         PreviewText "preview/text": PreviewPageRequest => PreviewReply { action: PreviewText Direct, turn: Change, deadline: Read }
         /// Find matches in the next batch of pages.
         PreviewFind "preview/find": PreviewFindRequest => PreviewReply { action: PreviewFind Direct, turn: Change, deadline: Read }
+        /// Find where a printed page number leads.
+        PreviewGoTo "preview/go-to": PreviewGoToRequest => PreviewReply { action: PreviewGoTo Direct, turn: Change, deadline: Read }
         /// Select text or a region between two page points.
         PreviewSelect "preview/select": PreviewSelectRequest => PreviewReply { action: PreviewSelect Direct, turn: Change, deadline: Read }
         /// Cite, copy or open the current page or selection.
         PreviewAct "preview/act": PreviewActRequest => PreviewReply { action: PreviewAct Direct, turn: Change, deadline: Read }
+        /// Review or confirm the reference for a loose PDF.
+        PreviewLink "preview/link": PreviewLinkRequest => PreviewReply { turn: Change, deadline: Read }
         /// Remember the current place or confirm a printed label.
         PreviewPlace "preview/place": PreviewPlaceRequest => PreviewReply { action: PreviewPlace Direct, turn: Change, deadline: Read }
         /// Close a preview and cancel its work.
@@ -980,8 +984,8 @@ rows! {
         WriteLookup "write/lookup": ibis_core::contract::write::WriteLookup => ibis_core::contract::write::WriteResolution { turn: Read, deadline: Read }
         /// The receipt for the native effect, in the picker's words.
         DeliveryReceipt "picker/delivery-receipt": PickerDeliveryReceiptRequest => ibis_core::contract::picker::DeliveryReceipt { turn: Change, deadline: HeldWrite }
-        /// Check, tidy, merge, add to or extract a .bib file: each write is previewed as one change set, applied when confirmed and undone exactly.
-        Bib "bib/run": crate::request::BibRequest => crate::write::bibtools::BibResult { action: RunBib Review, turn: Change, deadline: Change }
+        /// Change a .bib file as a report or the overview offers: shown as one change set, applied when confirmed and undone exactly.
+        Bib "bib/run": HomeChange => HomeChangeResult { action: RunBib Review, turn: Change, deadline: Change }
         /// Undo the latest unchanged append to a saved project's bibliography.
         ProjectUndo "picker/project-undo": ProjectUndoRequest => ProjectUndoResult { action: ProjectUndo Direct, turn: Change, deadline: Change }
         /// The settings, or the libraries Ibis can find.
@@ -1180,7 +1184,7 @@ mod tests {
             let delegates = method == Method::Call;
             assert_eq!(method.network() == Network::AsCalled, delegates, "{}", method.as_str());
             assert_eq!(method.needs() == Needs::AsCalled, delegates, "{}", method.as_str());
-            // Every row that can go online is recorded in PRIVACY.md (decision 0008).
+            // Every row that can go online is recorded in PRIVACY.md.
             use Method::*;
             assert_eq!(
                 method.network() == Network::OptIn,

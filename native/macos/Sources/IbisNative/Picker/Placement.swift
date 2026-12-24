@@ -31,7 +31,6 @@ struct PickerPlacement {
     private var dragAnchor: CGPoint?
     private var defaultTop: CGFloat?
     private var opening = OpeningPlacement.centre
-    private var tallest: CGFloat = 0
     private(set) var display: Display?
 
     init(defaults: PreferenceStore? = nil) {
@@ -39,20 +38,16 @@ struct PickerPlacement {
         saved = defaults?.dictionary(forKey: Self.defaultsKey) as? [String: [Double]] ?? [:]
     }
 
-    /// A corner's top edge allows for `tallest`, the height the picker grows
-    /// to, so a bottom corner keeps the search field still as results arrive.
     mutating func open(on display: Display, size: CGSize, header: CGFloat, restore: Bool = true, inset: CGFloat = 0,
-                       placement: OpeningPlacement = .centre, tallest: CGFloat = 0) -> CGRect {
+                       placement: OpeningPlacement = .centre) -> CGRect {
         self.display = display
         dragAnchor = nil
         opening = placement
-        self.tallest = tallest
         let area = Self.inset(display.visible, by: inset)
         let size = Self.fitted(size, in: area.size)
         defaultTop = switch placement {
         case .centre: min(area.maxY, display.visible.maxY - display.visible.height / 4 + header / 2)
-        default: Self.frame(placement, size: CGSize(width: size.width, height: max(size.height, tallest)),
-                            in: display.visible, margin: inset).maxY
+        default: Self.frame(placement, size: size, in: display.visible, margin: inset).maxY
         }
         if restore, let offset = saved[display.id], offset.count == 2, offset.allSatisfy(\.isFinite) {
             let anchor = CGPoint(x: display.bounds.minX + offset[0], y: display.bounds.maxY - offset[1])
@@ -68,26 +63,19 @@ struct PickerPlacement {
             dragAnchor = anchor
             return Self.anchoredFrame(size, at: anchor, in: area)
         }
-        // Spotlight sits a quarter down the display and grows downward; a corner grows the same way.
+        // Spotlight sits a quarter down the display; a corner keeps its two margins.
         return Self.anchoredFrame(size, at: defaultAnchor(width: size.width, top: defaultTop ?? area.maxY,
                                                           on: display, in: area, margin: inset), in: area)
     }
 
-    /// A corner's top edge follows the tallest the picker may now grow to (Larger
-    /// Picker, the shortcut guide), so a bottom corner still ends at its margin.
-    mutating func allow(tallest height: CGFloat, width: CGFloat, inset: CGFloat = 0) {
-        guard let display, dragAnchor == nil, opening != .centre, height != tallest else { return }
-        tallest = height
-        defaultTop = Self.frame(opening, size: CGSize(width: width, height: height), in: display.visible,
-                                margin: inset).maxY
-    }
-
-    /// Resizing keeps the top edge still as far as the available space allows.
+    /// A new size keeps the top edge, or the margins of the corner it opened in.
     func fit(_ frame: CGRect, size: CGSize, inset: CGFloat = 0) -> CGRect? {
         guard let display else { return nil }
         let area = Self.inset(display.visible, by: inset)
         let size = Self.fitted(size, in: area.size)
-        let anchor = dragAnchor ?? defaultAnchor(width: size.width, top: defaultTop ?? frame.maxY,
+        let top = opening == .centre ? defaultTop ?? frame.maxY
+            : Self.frame(opening, size: size, in: display.visible, margin: inset).maxY
+        let anchor = dragAnchor ?? defaultAnchor(width: size.width, top: top,
                                                  on: display, in: area, margin: inset)
         return Self.anchoredFrame(size, at: anchor, in: area)
     }
@@ -150,7 +138,7 @@ struct PickerPlacement {
         guard let previous = display else { return nil }
         if let current = displays.first(where: { $0.id == previous.id }) {
             guard current != previous else { return nil }
-            return open(on: current, size: size, header: header, inset: inset, placement: opening, tallest: tallest)
+            return open(on: current, size: size, header: header, inset: inset, placement: opening)
         }
         guard let remaining = displays.first else { return nil }
         display = remaining

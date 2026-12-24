@@ -62,11 +62,10 @@ fn session_shares_a_revision_until_last_close_and_disconnect() {
             },
         )
         .unwrap();
-    if std::env::var_os("IBIS_PDFIUM").is_none() {
+    if !ibis_engine::test_support::has_pdfium() {
         for result in [finish(&mut peek, pa), finish(&mut window, pb)] {
             assert_eq!(result.err(), Some(PreviewError::Renderer(RenderError::Unavailable)));
         }
-        eprintln!("PDFium Unavailable");
         return;
     }
     let PreviewResult::Opened(first) = finish(&mut peek, pa).unwrap() else {
@@ -120,20 +119,20 @@ fn session_shares_a_revision_until_last_close_and_disconnect() {
     let PreviewResult::Print(staged) = finish(&mut window, print).unwrap() else {
         panic!("expected the open revision for Print");
     };
-    let staged_bytes = std::fs::read(staged.path()).unwrap();
+    let staged_bytes = std::fs::read(&staged).unwrap();
     assert_eq!(staged_bytes, paper());
     let staged_pdf = lopdf::Document::load_mem(&staged_bytes).unwrap();
     assert_eq!(staged_pdf.get_pages().len(), 5);
     let rotated = staged_pdf.get_dictionary(staged_pdf.get_pages()[&5]).unwrap();
     assert_eq!(rotated.get(b"Rotate").unwrap().as_i64().unwrap(), 90);
-    let staged_path = staged.path().to_owned();
+    let staged_path = staged.to_path_buf();
     drop(staged);
     assert!(!staged_path.exists());
     let range = window.start(b, 1, PreviewWork::Print(Some(vec![2, 5]))).unwrap();
     let PreviewResult::Print(range) = finish(&mut window, range).unwrap() else {
         panic!("expected physical pages 2 and 5");
     };
-    let range_pdf = lopdf::Document::load(range.path()).unwrap();
+    let range_pdf = lopdf::Document::load(&range).unwrap();
     let pages = range_pdf.get_pages();
     assert_eq!(pages.len(), 2);
     assert!(range_pdf.extract_text(&[1]).unwrap().contains("Left tide"));
@@ -152,4 +151,17 @@ fn session_shares_a_revision_until_last_close_and_disconnect() {
     drop(lease);
     drop(window);
     assert!(!path.exists());
+}
+
+#[test]
+fn reader_link_reads_identifiers_from_the_frozen_pdf() {
+    let bytes = ibis_sources::pdf::invented::invented_pdf_with_details(
+        &["Invented winds"],
+        &[("Title", "The Red Kite"), ("doi", "10.5555/Kite")],
+        None,
+    );
+    let reader = ibis_sources::pdf::PdfReader::new(env!("CARGO_BIN_EXE_ibis").into());
+    let details = reader.snapshot_details(bytes.into(), &|| false).unwrap();
+    assert_eq!(details.title.as_deref(), Some("The Red Kite"));
+    assert_eq!(details.doi.as_deref(), Some("10.5555/kite"));
 }

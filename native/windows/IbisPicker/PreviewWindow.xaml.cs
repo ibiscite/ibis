@@ -21,7 +21,7 @@ public sealed partial class PreviewWindow : Window
     private sealed record Incoming(WinPreviewDoc Document, PreviewEngine Engine, PreviewConnection? Connection,
         PickerEngine? Origin, Action? Refresh, WinPreviewTarget Target, string? Library, ulong? Peek,
         Action<WinPreviewDoc>? Settled);
-    private sealed record OpenRequest(string? Printed, string? Find, bool Cite, PreviewWireAnchor? Handoff, Incoming? Incoming);
+    private sealed record OpenRequest(string? Printed, string? Find, bool AsksPage, PreviewWireAnchor? Handoff, Incoming? Incoming);
     private readonly PreviewOpenQueue<OpenRequest> openRequests = new();
     private bool handlingOpen;
     private PreviewEngine engine;
@@ -31,15 +31,43 @@ public sealed partial class PreviewWindow : Window
     private readonly Action? stopWatchingContrast;
     private readonly List<WinPreviewPlace> back = [], forward = [];
     private readonly List<WinPreviewHit> hits = [];
-    private readonly AppBarButton backButton, forwardButton, indicator, findButton, cite, citeThrough, share, original, zotero;
+    private readonly AppBarButton backButton, forwardButton, indicator, findButton, linkReference, cite, citeThrough, share, original, zotero;
     private WinPreviewDoc? document;
     internal string? ActiveTitle => opening ? null : document?.Title;
-    private WinPreviewPage? page;
+    private WinPreviewPage? shownPage;
+    private WinPreviewPage? page
+    {
+        get => shownPage;
+        set
+        {
+            shownPage = value;
+            FillPages(false);
+        }
+    }
     private WinPreviewOutline? outline;
-    private WinPreviewPlace place = new(1);
-    private WinPreviewSelection? selection;
+    private WinPreviewPlace shownPlace = new(1);
+    private WinPreviewPlace place
+    {
+        get => shownPlace;
+        set
+        {
+            bool turned = shownPlace.Page != value.Page;
+            shownPlace = value;
+            FillPages(turned);
+        }
+    }
+    private WinPreviewSelection? marked;
+    private WinPreviewSelection? selection
+    {
+        get => marked;
+        set
+        {
+            bool changed = marked?.Id != value?.Id;
+            marked = value;
+            FillPages(changed);
+        }
+    }
     private WinPreviewPoint? selectionOrigin;
-    private bool regionSelection;
     private int navigationTurn, renderTurn, matchIndex = -1;
     private CancellationTokenSource? navigation, rendering, search, loadOperation;
     private double? rasterScale;
@@ -51,9 +79,9 @@ public sealed partial class PreviewWindow : Window
         Func<Func<PickerEngine, Task>, Task>? pickerTurn = null, Action? refreshPicker = null,
         Action<WinPreviewDoc>? settled = null,
         PickerEngine? origin = null, Func<PreviewWindow, WinPreviewDoc, bool>? registerDocument = null,
-        PreviewWireAnchor? handoff = null, ulong? peek = null, bool citeOnOpen = false)
+        PreviewWireAnchor? handoff = null, ulong? peek = null, bool asksPage = false)
     {
-        if (citeOnOpen)
+        if (asksPage)
             openRequests.Enqueue(new(null, null, true, null, null), false, null);
         this.target = target;
         this.handoff = handoff;
@@ -81,6 +109,9 @@ public sealed partial class PreviewWindow : Window
         forwardButton = Button("preview-forward", Symbol.Forward, () => MoveHistory(forward, back));
         indicator = Button("preview-go-to-page", Symbol.Page, () => _ = GoToPage());
         findButton = Button("preview-find", Symbol.Find, () => ShowFind());
+        linkReference = Button(null, Symbol.Link, () => _ = RunAction("link-reference"));
+        AutomationProperties.SetAutomationId(linkReference, "PreviewLink");
+        AddPages();
         cite = Button("preview-cite", Symbol.Add, () => _ = RunAction("cite"));
         print = Button("preview-print", Symbol.Print, () => _ = Print(), secondary: true);
         share = Button("preview-share", Symbol.Share, () => _ = Share());
@@ -89,7 +120,7 @@ public sealed partial class PreviewWindow : Window
         Button("preview-page-text", Symbol.Page, () => _ = RunAction("read-page"), secondary: true);
         Button("preview-passages", Symbol.Library, () => _ = RunAction("passages"), secondary: true);
         Button("preview-shortcuts", Symbol.Keyboard, () => _ = ShowShortcuts(), secondary: true);
-        citeThrough = Button("preview-cite-through-page", Symbol.Add, () => _ = CiteThrough(), secondary: true);
+        citeThrough = Button("preview-cite-through-page", Symbol.Add, () => _ = RunAction("cite-through"), secondary: true);
         Button("preview-previous-page", Symbol.Previous, () => StepPage(-1), secondary: true);
         Button("preview-next-page", Symbol.Next, () => StepPage(1), secondary: true);
         Button("preview-zoom-in", Symbol.ZoomIn, () => ZoomTo(Viewport.ZoomFactor * 1.25), secondary: true);
@@ -130,9 +161,9 @@ public sealed partial class PreviewWindow : Window
 
     private static string Word(string id) => SettingsDeclaration.Text(id);
 
-    private AppBarButton Button(string key, Symbol symbol, Action clicked, bool secondary = false)
+    private AppBarButton Button(string? key, Symbol symbol, Action clicked, bool secondary = false)
     {
-        var button = new AppBarButton { Label = Word(key), Icon = new SymbolIcon(symbol) };
+        var button = new AppBarButton { Label = key is null ? "" : Word(key), Icon = new SymbolIcon(symbol) };
         button.Click += (_, _) => clicked();
         (secondary ? Toolbar.SecondaryCommands : Toolbar.PrimaryCommands).Add(button);
         return button;
@@ -167,10 +198,7 @@ public sealed partial class PreviewWindow : Window
             document = opened;
             savedMarks = [];
             outline = null;
-            ReferenceTitle.Text = opened.Title;
-            ReferenceByline.Text = string.Join(" · ", new[] { opened.Authors, opened.Year }.Where(s => !string.IsNullOrWhiteSpace(s)));
-            ReferenceByline.Visibility = ReferenceByline.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-            AutomationProperties.SetName(Viewport, opened.Title);
+            ShowReference(opened);
             AutomationProperties.SetLocalizedLandmarkType(Viewport, Word("preview-pages"));
             if (transferred is null && registerDocument?.Invoke(this, opened) == false)
                 return;
@@ -185,16 +213,10 @@ public sealed partial class PreviewWindow : Window
             await Navigate(opened.OpenAt, jump: false);
             if (opened.Anchor.Quote is { Length: > 0 } quote)
                 SetNotice(quote);
-            if (opened.RequestedMissing is { } missing)
-            {
-                SetNotice(Phrase("preview-no-printed-page", ("page", missing)));
-                if (uint.TryParse(missing, out uint physical) && physical > 0 && physical <= opened.Pages)
-                {
-                    var go = new Button { Content = Phrase("preview-go-to-pdf-page", ("page", Number(physical))) };
-                    go.Click += (_, _) => { Notice.IsOpen = false; NavigateTo(new(physical)); };
-                    Notice.ActionButton = go;
-                }
-            }
+            if (opened.Choose is { } found)
+                _ = GoToChoice(found);
+            if (opened.LinkLabel is not null)
+                _ = RestoreLink(opened);
             _ = LoadOutline(opened);
             _ = RunAction("passages", quiet: true);
             ApplyFind(initialFind, handoff);
@@ -230,7 +252,7 @@ public sealed partial class PreviewWindow : Window
     {
         if (lifetime.IsCancellationRequested)
             return null;
-        bool cite = candidate.openRequests.Take()?.Cite == true;
+        bool asksPage = candidate.openRequests.Take()?.AsksPage == true;
         Incoming? incoming = null;
         if (opened.HandleKey != document?.HandleKey || (candidate.origin ?? activePicker) != origin)
         {
@@ -240,12 +262,12 @@ public sealed partial class PreviewWindow : Window
             candidate.document = null;
             candidate.ownConnection = null;
         }
-        else if (!cite && candidate.handoff is null && candidate.peekRevision is null &&
+        else if (!asksPage && candidate.handoff is null && candidate.peekRevision is null &&
             candidate.initialPage is null && candidate.initialFind is null)
             return origin;
 
         DiscardPendingOpen();
-        openRequests.Enqueue(new(candidate.initialPage, candidate.initialFind, cite, candidate.handoff, incoming),
+        openRequests.Enqueue(new(candidate.initialPage, candidate.initialFind, asksPage, candidate.handoff, incoming),
             incoming is not null || candidate.handoff is not null || candidate.peekRevision is not null ||
             candidate.initialPage is not null, cancelPageField);
         if (incoming is not null)
@@ -318,15 +340,15 @@ public sealed partial class PreviewWindow : Window
                 else if (request.Incoming is null && request.Printed is { } printed)
                 {
                     cancelPageField?.Invoke();
-                    if (await ResolvePrintedPage(opened, "preview-go-to-page", printed, allowPhysical: true) is { } destination)
+                    if (await ResolvePrintedPage(opened, printed) is { } destination)
                         await Navigate(destination, jump: true);
                 }
                 if (revision != openRequests.Revision)
                     continue;
                 if (request.Incoming is null)
                     ApplyFind(request.Find, request.Handoff);
-                if (request.Cite)
-                    await RunAction("cite", toPage: request.Handoff is { } source ? PreviewEngine.Place(source.Place).Page : null);
+                if (request.AsksPage)
+                    AskPages(Word("reader-printed-tip"));
             }
         }
         catch (OperationCanceledException) { }
@@ -339,7 +361,7 @@ public sealed partial class PreviewWindow : Window
         try
         {
             var loaded = await engine.Outline(opened.Doc, lifetime.Token);
-            if (!ReferenceEquals(document, opened))
+            if (!opened.SameHandle(document))
                 return;
             outline = loaded;
             if (SidebarMode.SelectedIndex == 0)
@@ -390,7 +412,16 @@ public sealed partial class PreviewWindow : Window
         }
     }
 
-    private bool CanCite => page is not null && document?.Reference is not null;
+    private void ShowReference(WinPreviewDoc opened)
+    {
+        ReferenceTitle.Text = opened.Title;
+        ReferenceByline.Text = string.Join(" · ", new[] { opened.Authors, opened.Year }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        ReferenceByline.Visibility = ReferenceByline.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        AutomationProperties.SetName(Viewport, opened.Title);
+        UpdateActions();
+    }
+
+    private bool CanCite => document?.CiteEnabled == true;
 
     private void UpdateActions()
     {
@@ -398,7 +429,13 @@ public sealed partial class PreviewWindow : Window
         findButton.IsEnabled = document is not null;
         backButton.IsEnabled = back.Count > 0;
         forwardButton.IsEnabled = forward.Count > 0;
-        cite.IsEnabled = citeThrough.IsEnabled = CanCite;
+        cite.IsEnabled = citeThrough.IsEnabled = pages.IsEnabled = since.IsEnabled = CanCite;
+        linkReference.Visibility = document?.LinkLabel is null ? Visibility.Collapsed : Visibility.Visible;
+        if (document?.LinkLabel is { } label)
+        {
+            linkReference.Label = label;
+            AutomationProperties.SetName(linkReference, label);
+        }
         share.IsEnabled = page is not null;
         print.IsEnabled = document is { Pages: > 0 } && !printing;
         original.IsEnabled = page is not null;
@@ -514,7 +551,7 @@ public sealed partial class PreviewWindow : Window
         var where = place;
         try
         {
-            await engine.Place(opened.Doc, where, null, lifetime.Token);
+            await engine.Place(opened.Doc, where, lifetime.Token);
             if (place == where && !lifetime.IsCancellationRequested)
                 settled?.Invoke(opened);
         }
@@ -548,6 +585,13 @@ public sealed partial class PreviewWindow : Window
         {
             if (rendering is null)
                 _ = DrawTiles();
+            return;
+        }
+        // Several pages can fit after zooming out. The page being read stays the page.
+        if (resizing)
+        {
+            resizing = false;
+            _ = DrawTiles();
             return;
         }
 
@@ -591,7 +635,7 @@ public sealed partial class PreviewWindow : Window
         try
         {
             if (document is { Doc: > 0 } opened && page is not null)
-                await engine.Place(opened.Doc, place, null, CancellationToken.None);
+                await engine.Place(opened.Doc, place, CancellationToken.None);
         }
         catch (Exception error) when (PickerWindow.IsEngineError(error)) { }
         finally { await Release(engine, ownConnection, document); }

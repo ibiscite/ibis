@@ -19,6 +19,7 @@ final class HomeWindow: NSWindowController, NSWindowDelegate {
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false
         )
+        window.pasteIntake = { [weak store] in store?.pasteIntake() == true }
         window.selectSection = { [weak store] in store?.select(index: $0) == true }
         window.contentViewController = content
         window.title = PickerWords.text(.app)
@@ -48,9 +49,15 @@ final class HomeWindow: NSWindowController, NSWindowDelegate {
 
 @MainActor
 private final class HomeKeyWindow: NSWindow {
+    var pasteIntake: (() -> Bool)?
     var selectSection: ((Int) -> Bool)?
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if attachedSheet == nil, !(firstResponder is NSTextView),
+           event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
+           event.charactersIgnoringModifiers == "v", pasteIntake?() == true {
+            return true
+        }
         if attachedSheet == nil,
            event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
            let key = event.charactersIgnoringModifiers, let section = Int(key),
@@ -152,7 +159,7 @@ private struct HomeRoot: View {
                         let actions = document.actions.filter { $0 != document.checkAction }
                         if !actions.isEmpty {
                             Divider()
-                            HomeActionList(store: store, actions: actions, compact: false)
+                            HomeActionList(store: store, actions: actions)
                         }
                     } label: {
                         Label(PickerWords.text(.actionsTitle), systemImage: "ellipsis.circle")

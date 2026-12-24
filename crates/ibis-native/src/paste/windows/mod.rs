@@ -933,7 +933,7 @@ mod tests {
     /// The whole Windows path on a real desktop: capture the app in front, see
     /// it is no password field, send one Ctrl+V and read the text it received.
     #[test]
-    #[ignore = "drives Notepad on a desktop session; CI's Windows job runs it"]
+    #[ignore = "drives Notepad on a desktop session; run it by hand on Windows with --ignored"]
     fn one_ctrl_v_pastes_the_clipboard_into_the_app_in_front() {
         let text = "[@synthetic2026]";
         let started = std::time::Instant::now();

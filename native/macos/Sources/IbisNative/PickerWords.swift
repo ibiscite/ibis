@@ -139,7 +139,6 @@ enum PickerWord {
     case noFormats
     case noLibrarySelected
     case noticeRestartAction
-    case ocrIdentity
     case ocrLanguage
     case ocrUnavailable
     case open
@@ -269,7 +268,6 @@ enum PickerWord {
     case syncAlertTitle
     case system
     case timedOut
-    case tipTitle
     case token
     case tryAgain
     case undo
@@ -917,6 +915,16 @@ enum PickerWord {
     case previewGoToPage
     case previewHighlight
     case previewInferred
+    case previewLink
+    case previewLinkCancel
+    case previewLinkConfirm
+    case previewLinkCreateConfirm
+    case previewLinkEmpty
+    case previewLinkId
+    case previewLinkLocal
+    case previewLinkSearch
+    case previewLinkTitle
+    case previewLinkUnavailable
     case previewLoading
     case previewMatches
     case previewNextMatch
@@ -932,6 +940,7 @@ enum PickerWord {
     case previewPageConfirmedLabel
     case previewPageFailed
     case previewPageLoading
+    case previewPageNotCitable
     case previewPagePdfLabel
     case previewPageText
     case previewPageThumbnail
@@ -948,9 +957,8 @@ enum PickerWord {
     case previewShare
     case previewShortcuts
     case previewSidebar
+    case previewSinceCited
     case previewTryAgain
-    case previewUsePage
-    case previewUsePrintedPage
     case previewWindow
     case previewZoom
     case previewZoomIn
@@ -961,7 +969,7 @@ enum PickerWord {
 
 enum PickerWords {
     /// The localization macOS picked for the app, from the system's languages
-    /// and the one picked for Ibis in System Settings (decision 0080), so
+    /// and the one picked for Ibis in System Settings, so
     /// Ibis's windows match what macOS words from the app's .lproj folders.
     /// A build without them, such as the tests, asks the engine instead.
     static let language = language(in: .main) ?? negotiate(Locale.preferredLanguages)
@@ -1163,7 +1171,6 @@ enum PickerWords {
             .noFormats: "لا تنسيقات مطابقة",
             .noLibrarySelected: "مكتبة Ibis",
             .noticeRestartAction: "أعد التشغيل للتحديث",
-            .ocrIdentity: "يحتاج Windows إلى إصدار Ibis المُحزّم لقراءة الصور. اكتب ما تريد البحث عنه.",
             .ocrLanguage: "ثبّت التعرّف على النصوص للغتك في إعدادات Windows أو اكتب ما تريد البحث عنه.",
             .ocrUnavailable: "تعذّرت على Windows قراءة هذه الصورة. اكتب ما تريد البحث عنه.",
             .open: "افتح Ibis",
@@ -1293,7 +1300,6 @@ enum PickerWords {
             .syncAlertTitle: "تحتاج مزامنة المكتبة إلى مراجعة",
             .system: "النظام",
             .timedOut: "لم يردّ Ibis في الوقت المحدد.",
-            .tipTitle: "هل تعلم؟",
             .token: "الاستشهاد: \u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "حاول مجددًا",
             .undo: "تراجع",
@@ -1692,7 +1698,7 @@ enum PickerWords {
             .settingsLibrarySync: "مزامنة المكتبة",
             .settingsLibrarySyncLine: "تحقق من مجلد خاص وراجع ما يمكن للأجهزة الأخرى قراءته.",
             .settingsLibreoffice: "LibreOffice",
-            .settingsLibreofficeHelp: "يفتح «أضف إلى LibreOffice» إضافة Ibis في LibreOffice الذي يطلب موافقتك قبل التثبيت. أعد تشغيل LibreOffice بعد ذلك. في Writer يدرج المنتقي استشهادات قابلة للتحديث، وتضيف قائمة Ibis قائمة المراجع وتحدّث جميع الاستشهادات. تُحفظ الاستشهادات بطريقة Zotero.",
+            .settingsLibreofficeHelp: "يفتح «أضف إلى LibreOffice» إضافة Ibis في LibreOffice الذي يطلب موافقتك قبل التثبيت. أعد تشغيل LibreOffice بعد ذلك. في Writer يدرج المنتقي استشهادات قابلة للتحديث، وتضيف قائمة Ibis قائمة المراجع وتحدّث جميع الاستشهادات. لمشاركة مستند مع من يستخدم Word، اختر «احفظ نسخة لـ Word» من تلك القائمة. تُحفظ الاستشهادات بطريقة Zotero.",
             .settingsLibreofficeLine: "استشهادات قابلة للتحديث في Writer عبر المنتقي وقائمة Ibis.",
             .settingsLibreofficeWords: "\u{200f}LibreOffice Writer ODT إضافة امتداد استشهادات قائمة المراجع Zotero",
             .settingsLicenceNoText: "لم يُرفق نص ترخيص مع هذه الحزمة.",
@@ -1941,6 +1947,16 @@ enum PickerWords {
             .previewGoToPage: "انتقل إلى صفحة",
             .previewHighlight: "حفظ التمييز",
             .previewInferred: "مستنتج",
+            .previewLink: "ربط بمرجع",
+            .previewLinkCancel: "إلغاء",
+            .previewLinkConfirm: "ربط",
+            .previewLinkCreateConfirm: "إنشاء وربط",
+            .previewLinkEmpty: "لا توجد مراجع مطابقة",
+            .previewLinkId: "المعرّف مطابق",
+            .previewLinkLocal: "مكتبة Ibis",
+            .previewLinkSearch: "ابحث في المراجع",
+            .previewLinkTitle: "العنوان مطابق",
+            .previewLinkUnavailable: "المكتبة المحددة غير متاحة. لا يزال بإمكانك استخدام المراجع المحفوظة في Ibis.",
             .previewLoading: "جارٍ فتح ملف PDF…",
             .previewMatches: "النتائج",
             .previewNextMatch: "النتيجة التالية",
@@ -1956,6 +1972,7 @@ enum PickerWords {
             .previewPageConfirmedLabel: "من رقم صفحة مطبوع أكّدته",
             .previewPageFailed: "تعذّر رسم هذه الصفحة",
             .previewPageLoading: "جارٍ رسم الصفحة…",
+            .previewPageNotCitable: "أدخل صفحة أو نطاقًا، مثل 12 أو 12–15 أو xii.",
             .previewPagePdfLabel: "من تسميات صفحات PDF",
             .previewPageText: "نص الصفحة",
             .previewPageThumbnail: "صورة مصغّرة للصفحة",
@@ -1972,9 +1989,8 @@ enum PickerWords {
             .previewShare: "مشاركة",
             .previewShortcuts: "في المعاينة",
             .previewSidebar: "إظهار الشريط الجانبي أو إخفاؤه",
+            .previewSinceCited: "من آخر استشهاد لك حتى هذه الصفحة",
             .previewTryAgain: "حاول مجددًا",
-            .previewUsePage: "استخدم للصفحات المجاورة",
-            .previewUsePrintedPage: "استخدم للصفحات المجاورة",
             .previewWindow: "معاينة",
             .previewZoom: "التكبير والتصغير",
             .previewZoomIn: "تكبير",
@@ -2119,7 +2135,6 @@ enum PickerWords {
             .noFormats: "No matching formats",
             .noLibrarySelected: "Ibis Library",
             .noticeRestartAction: "Restart to Update",
-            .ocrIdentity: "Windows needs the packaged version of Ibis to read images. Type your search instead.",
             .ocrLanguage: "Install text recognition for your language in Windows Settings, or type your search.",
             .ocrUnavailable: "Windows couldn’t read this image. Type your search instead.",
             .open: "Open Ibis",
@@ -2249,7 +2264,6 @@ enum PickerWords {
             .syncAlertTitle: "Library sync needs attention",
             .system: "System",
             .timedOut: "Ibis didn’t answer in time.",
-            .tipTitle: "Did you know?",
             .token: "Citation: \u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "Try Again",
             .undo: "Undo",
@@ -2648,7 +2662,7 @@ enum PickerWords {
             .settingsLibrarySync: "Library sync",
             .settingsLibrarySyncLine: "Check a private folder and review what other devices could read.",
             .settingsLibreoffice: "LibreOffice",
-            .settingsLibreofficeHelp: "Add to LibreOffice opens the Ibis add-on in LibreOffice, which asks before installing it. Then restart LibreOffice. In Writer, the picker inserts citations you can update later, and the Ibis menu adds a bibliography and refreshes every citation. Citations are stored as Zotero stores them.",
+            .settingsLibreofficeHelp: "Add to LibreOffice opens the Ibis add-on in LibreOffice, which asks before installing it. Then restart LibreOffice. In Writer, the picker inserts citations you can update later, and the Ibis menu adds a bibliography and refreshes every citation. To share a document with someone who uses Word, choose Save a Copy for Word in that menu. Citations are stored as Zotero stores them.",
             .settingsLibreofficeLine: "Live citations in Writer, from the picker and an Ibis menu.",
             .settingsLibreofficeWords: "libreoffice writer odt add-on extension citations bibliography zotero",
             .settingsLicenceNoText: "No license text was supplied with this package.",
@@ -2897,6 +2911,16 @@ enum PickerWords {
             .previewGoToPage: "Go to Page",
             .previewHighlight: "Save Highlight",
             .previewInferred: "Inferred",
+            .previewLink: "Link to Reference",
+            .previewLinkCancel: "Cancel",
+            .previewLinkConfirm: "Link",
+            .previewLinkCreateConfirm: "Create and Link",
+            .previewLinkEmpty: "No matching references",
+            .previewLinkId: "Matching identifier",
+            .previewLinkLocal: "Ibis Library",
+            .previewLinkSearch: "Search references",
+            .previewLinkTitle: "Matching title",
+            .previewLinkUnavailable: "The selected library is unavailable. You can still use references saved in Ibis.",
             .previewLoading: "Opening PDF…",
             .previewMatches: "Matches",
             .previewNextMatch: "Next Match",
@@ -2912,8 +2936,9 @@ enum PickerWords {
             .previewPageConfirmedLabel: "From a printed page you confirmed",
             .previewPageFailed: "Couldn’t draw this page",
             .previewPageLoading: "Drawing page…",
+            .previewPageNotCitable: "Enter a page or range, such as 12, 12–15 or xii.",
             .previewPagePdfLabel: "From the PDF’s page labels",
-            .previewPageText: "Page text",
+            .previewPageText: "Page Text",
             .previewPageThumbnail: "Page thumbnail",
             .previewPages: "Pages",
             .previewPassages: "Passages",
@@ -2928,9 +2953,8 @@ enum PickerWords {
             .previewShare: "Share",
             .previewShortcuts: "In Preview",
             .previewSidebar: "Toggle Sidebar",
+            .previewSinceCited: "From your last citation through this page",
             .previewTryAgain: "Try Again",
-            .previewUsePage: "Use for Nearby Pages",
-            .previewUsePrintedPage: "Use for Nearby Pages",
             .previewWindow: "Preview",
             .previewZoom: "Zoom",
             .previewZoomIn: "Zoom In",
@@ -3075,7 +3099,6 @@ enum PickerWords {
             .noFormats: "No hay formatos coincidentes",
             .noLibrarySelected: "Biblioteca de Ibis",
             .noticeRestartAction: "Reiniciar para actualizar",
-            .ocrIdentity: "Para leer imágenes, Windows necesita la versión empaquetada de Ibis. Escribe tu búsqueda.",
             .ocrLanguage: "Instala el reconocimiento de texto para tu idioma en Configuración de Windows o escribe tu búsqueda.",
             .ocrUnavailable: "Windows no pudo leer esta imagen. Escribe tu búsqueda.",
             .open: "Abrir Ibis",
@@ -3205,7 +3228,6 @@ enum PickerWords {
             .syncAlertTitle: "La sincronización necesita atención",
             .system: "Sistema",
             .timedOut: "Ibis no respondió a tiempo.",
-            .tipTitle: "¿Sabías que…?",
             .token: "Cita: \u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "Volver a intentar",
             .undo: "Deshacer",
@@ -3604,7 +3626,7 @@ enum PickerWords {
             .settingsLibrarySync: "Sincronización de biblioteca",
             .settingsLibrarySyncLine: "Comprueba una carpeta privada y revisa qué podrían leer otros dispositivos.",
             .settingsLibreoffice: "LibreOffice",
-            .settingsLibreofficeHelp: "«Añadir a LibreOffice» abre la extensión de Ibis en LibreOffice, que pide confirmación antes de instalarla. Reinicia LibreOffice. En Writer, el selector inserta citas actualizables y el menú de Ibis permite añadir una bibliografía y actualizar todas las citas. Se guardan igual que en Zotero.",
+            .settingsLibreofficeHelp: "«Añadir a LibreOffice» abre la extensión de Ibis en LibreOffice, que pide confirmación antes de instalarla. Reinicia LibreOffice. En Writer, el selector inserta citas actualizables y el menú de Ibis permite añadir una bibliografía y actualizar todas las citas. Para compartir un documento con alguien que usa Word, elige «Guardar una copia para Word» en ese menú. Las citas se guardan igual que en Zotero.",
             .settingsLibreofficeLine: "Citas actualizables en Writer desde el selector y el menú de Ibis.",
             .settingsLibreofficeWords: "LibreOffice Writer ODT complemento extensión citas bibliografía Zotero",
             .settingsLicenceNoText: "No se proporcionó ningún texto de licencia con este paquete.",
@@ -3853,6 +3875,16 @@ enum PickerWords {
             .previewGoToPage: "Ir a la página",
             .previewHighlight: "Guardar resaltado",
             .previewInferred: "Inferido",
+            .previewLink: "Vincular a una referencia",
+            .previewLinkCancel: "Cancelar",
+            .previewLinkConfirm: "Vincular",
+            .previewLinkCreateConfirm: "Crear y vincular",
+            .previewLinkEmpty: "No hay referencias que coincidan",
+            .previewLinkId: "Coincide el identificador",
+            .previewLinkLocal: "Biblioteca de Ibis",
+            .previewLinkSearch: "Buscar referencias",
+            .previewLinkTitle: "Coincide el título",
+            .previewLinkUnavailable: "La biblioteca seleccionada no está disponible. Puedes seguir usando las referencias guardadas en Ibis.",
             .previewLoading: "Abriendo PDF…",
             .previewMatches: "Coincidencias",
             .previewNextMatch: "Coincidencia siguiente",
@@ -3868,6 +3900,7 @@ enum PickerWords {
             .previewPageConfirmedLabel: "De un número de página impreso que confirmaste",
             .previewPageFailed: "No se pudo dibujar esta página",
             .previewPageLoading: "Dibujando página…",
+            .previewPageNotCitable: "Introduce una página o un intervalo, como 12, 12–15 o xii.",
             .previewPagePdfLabel: "De las etiquetas de página del PDF",
             .previewPageText: "Texto de la página",
             .previewPageThumbnail: "Miniatura de página",
@@ -3884,9 +3917,8 @@ enum PickerWords {
             .previewShare: "Compartir",
             .previewShortcuts: "En la vista previa",
             .previewSidebar: "Mostrar u ocultar la barra lateral",
+            .previewSinceCited: "Desde tu última cita hasta esta página",
             .previewTryAgain: "Volver a intentarlo",
-            .previewUsePage: "Usar para páginas cercanas",
-            .previewUsePrintedPage: "Usar para páginas cercanas",
             .previewWindow: "Vista previa",
             .previewZoom: "Zoom",
             .previewZoomIn: "Acercar",
@@ -4031,7 +4063,6 @@ enum PickerWords {
             .noFormats: "該当する形式はありません。",
             .noLibrarySelected: "Ibis ライブラリ",
             .noticeRestartAction: "再起動してアップデート",
-            .ocrIdentity: "画像を読み取るにはパッケージ版の Ibis が必要です。検索語を入力してください。",
             .ocrLanguage: "Windows の設定で言語に対応する文字認識をインストールするか、検索語を入力してください。",
             .ocrUnavailable: "Windows で画像を読み取れませんでした。検索語を入力してください。",
             .open: "Ibisを開く",
@@ -4161,7 +4192,6 @@ enum PickerWords {
             .syncAlertTitle: "ライブラリの同期を確認してください",
             .system: "システム",
             .timedOut: "Ibisから時間内に応答がありませんでした。",
-            .tipTitle: "ヒント",
             .token: "引用：\u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "再試行",
             .undo: "取り消す",
@@ -4560,7 +4590,7 @@ enum PickerWords {
             .settingsLibrarySync: "ライブラリの同期",
             .settingsLibrarySyncLine: "非公開フォルダと他のデバイスから読める内容を確認します。",
             .settingsLibreoffice: "LibreOffice",
-            .settingsLibreofficeHelp: "「LibreOfficeに追加」でIbis拡張機能が開き、インストール前に確認を求められます。その後LibreOfficeを再起動してください。Writerではピッカーから更新可能な引用を挿入し、Ibisメニューで文献リストの追加や全引用の更新ができます。保存形式はZoteroと同じです。",
+            .settingsLibreofficeHelp: "「LibreOfficeに追加」でIbis拡張機能が開き、インストール前に確認を求められます。その後LibreOfficeを再起動してください。Writerではピッカーから更新可能な引用を挿入し、Ibisメニューで文献リストの追加や全引用の更新ができます。Wordを使う人に書類を渡すときは、同じメニューの「Word用にコピーを保存」を選択してください。引用の保存形式はZoteroと同じです。",
             .settingsLibreofficeLine: "ピッカーとIbisメニューからWriterで更新可能な引用を挿入できます。",
             .settingsLibreofficeWords: "LibreOffice Writer ODT アドオン 拡張機能 引用 文献リスト Zotero",
             .settingsLicenceNoText: "このパッケージにはライセンスの本文が付属していません。",
@@ -4809,6 +4839,16 @@ enum PickerWords {
             .previewGoToPage: "ページに移動",
             .previewHighlight: "ハイライトを保存",
             .previewInferred: "推定",
+            .previewLink: "参考文献にリンク",
+            .previewLinkCancel: "キャンセル",
+            .previewLinkConfirm: "リンク",
+            .previewLinkCreateConfirm: "作成してリンク",
+            .previewLinkEmpty: "一致する参考文献はありません",
+            .previewLinkId: "識別子が一致",
+            .previewLinkLocal: "Ibis ライブラリ",
+            .previewLinkSearch: "参考文献を検索",
+            .previewLinkTitle: "タイトルが一致",
+            .previewLinkUnavailable: "選択したライブラリは利用できません。Ibis に保存した参考文献は引き続き使用できます。",
             .previewLoading: "PDFを開いています…",
             .previewMatches: "検索結果",
             .previewNextMatch: "次の検索結果",
@@ -4824,6 +4864,7 @@ enum PickerWords {
             .previewPageConfirmedLabel: "確認した印刷ページ番号に基づく",
             .previewPageFailed: "このページを描画できませんでした",
             .previewPageLoading: "ページを描画しています…",
+            .previewPageNotCitable: "12、12–15、xii のように、ページまたは範囲を入力してください。",
             .previewPagePdfLabel: "PDFのページラベルに基づく",
             .previewPageText: "ページのテキスト",
             .previewPageThumbnail: "ページのサムネイル",
@@ -4840,9 +4881,8 @@ enum PickerWords {
             .previewShare: "共有",
             .previewShortcuts: "プレビュー内",
             .previewSidebar: "サイドバーを表示／非表示",
+            .previewSinceCited: "前回の引用箇所からこのページまで",
             .previewTryAgain: "再試行",
-            .previewUsePage: "前後のページに適用",
-            .previewUsePrintedPage: "前後のページに適用",
             .previewWindow: "プレビュー",
             .previewZoom: "ズーム",
             .previewZoomIn: "拡大",
@@ -4987,7 +5027,6 @@ enum PickerWords {
             .noFormats: "没有匹配的格式",
             .noLibrarySelected: "Ibis 文献库",
             .noticeRestartAction: "重新启动以更新",
-            .ocrIdentity: "Windows 需要打包版 Ibis 才能识别图片。请手动输入搜索词。",
             .ocrLanguage: "请在 Windows 设置中安装适用于你的语言的文字识别功能，或手动输入搜索词。",
             .ocrUnavailable: "Windows 无法识别此图片。请手动输入搜索词。",
             .open: "打开 Ibis",
@@ -5117,7 +5156,6 @@ enum PickerWords {
             .syncAlertTitle: "文献库同步需要处理",
             .system: "跟随系统",
             .timedOut: "Ibis 未能及时响应。",
-            .tipTitle: "你知道吗？",
             .token: "引用：\u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "重试",
             .undo: "撤销",
@@ -5516,7 +5554,7 @@ enum PickerWords {
             .settingsLibrarySync: "文献库同步",
             .settingsLibrarySyncLine: "检查私人文件夹并查看其他设备可以读取哪些内容。",
             .settingsLibreoffice: "LibreOffice",
-            .settingsLibreofficeHelp: "“添加到 LibreOffice”会在 LibreOffice 中打开 Ibis 扩展，安装前会要求确认。然后请重新启动 LibreOffice。在 Writer 中，选取器可插入能随时更新的引用，Ibis 菜单可添加参考文献表并刷新全部引用。引用的存储方式与 Zotero 相同。",
+            .settingsLibreofficeHelp: "“添加到 LibreOffice”会在 LibreOffice 中打开 Ibis 扩展，安装前会要求确认。然后请重新启动 LibreOffice。在 Writer 中，选取器可插入能随时更新的引用，Ibis 菜单可添加参考文献表并刷新全部引用。要与使用 Word 的人共享文稿，请在该菜单中选择“为 Word 保存副本”。引用的存储方式与 Zotero 相同。",
             .settingsLibreofficeLine: "通过选取器和 Ibis 菜单在 Writer 中插入可更新的引用。",
             .settingsLibreofficeWords: "LibreOffice Writer ODT 加载项 扩展 引用 参考文献表 Zotero",
             .settingsLicenceNoText: "此软件包未附带许可证文本。",
@@ -5765,6 +5803,16 @@ enum PickerWords {
             .previewGoToPage: "前往页面",
             .previewHighlight: "保存高亮",
             .previewInferred: "推断值",
+            .previewLink: "关联参考文献",
+            .previewLinkCancel: "取消",
+            .previewLinkConfirm: "关联",
+            .previewLinkCreateConfirm: "新建并关联",
+            .previewLinkEmpty: "没有匹配的参考文献",
+            .previewLinkId: "标识符匹配",
+            .previewLinkLocal: "Ibis 文献库",
+            .previewLinkSearch: "搜索参考文献",
+            .previewLinkTitle: "标题匹配",
+            .previewLinkUnavailable: "所选文献库不可用。你仍可使用保存在 Ibis 中的参考文献。",
             .previewLoading: "正在打开 PDF…",
             .previewMatches: "匹配项",
             .previewNextMatch: "下一个匹配项",
@@ -5780,6 +5828,7 @@ enum PickerWords {
             .previewPageConfirmedLabel: "来自你确认的印刷页码",
             .previewPageFailed: "无法绘制此页",
             .previewPageLoading: "正在绘制页面…",
+            .previewPageNotCitable: "请输入页码或范围，例如 12、12–15 或 xii。",
             .previewPagePdfLabel: "来自 PDF 页码标签",
             .previewPageText: "页面文本",
             .previewPageThumbnail: "页面缩略图",
@@ -5796,9 +5845,8 @@ enum PickerWords {
             .previewShare: "共享",
             .previewShortcuts: "在预览中",
             .previewSidebar: "显示或隐藏边栏",
+            .previewSinceCited: "从上次引用处到此页",
             .previewTryAgain: "重试",
-            .previewUsePage: "用于相邻页面",
-            .previewUsePrintedPage: "用于相邻页面",
             .previewWindow: "预览",
             .previewZoom: "缩放",
             .previewZoomIn: "放大",

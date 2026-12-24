@@ -80,17 +80,17 @@ pub struct PreviewReleaseRequest {
 #[schemars(rename = "PreviewWireFindRequest")]
 pub struct PreviewFindRequest {
     pub doc: u64,
-    pub mode: PreviewFindMode,
     pub query: String,
     pub from: Option<u32>,
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-#[schemars(rename = "PreviewWireFindMode")]
-pub enum PreviewFindMode {
-    Text,
-    PrintedPage,
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireGoToRequest")]
+pub struct PreviewGoToRequest {
+    pub doc: u64,
+    /// The page number a person typed, as printed on the page.
+    pub printed: String,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
@@ -107,6 +107,9 @@ pub struct PreviewPoint {
 #[schemars(rename = "PreviewWireSelectionMode")]
 pub enum PreviewSelectionMode {
     Text,
+    /// Whole words, or whole lines, at both ends. A click names one point twice.
+    Word,
+    Line,
     Region,
 }
 
@@ -120,22 +123,26 @@ pub struct PreviewSelectRequest {
     pub mode: PreviewSelectionMode,
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-#[schemars(rename = "PreviewWireAction")]
-pub enum PreviewAction {
-    Cite,
-    Copy,
-    CopyWithCitation,
-    CiteSelection,
-    Share,
-    Print,
-    ReadPage,
-    Highlight,
-    Passages,
-    ExportPassages,
-    Open,
-    Zotero,
+/// What the page field says, and what it was filled with. The core decides what that means.
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWirePageField")]
+pub struct PreviewPageField {
+    pub text: String,
+    /// Left out until the page has loaded.
+    pub filled: Option<String>,
+}
+
+impl PreviewPageField {
+    /// What a person asked for: `None` is whatever number the page has, and empty is no page.
+    pub(crate) fn typed(&self) -> Option<&str> {
+        let text = self.text.trim();
+        let untouched = match self.filled.as_deref() {
+            None => text.is_empty(),
+            Some(filled) => !text.is_empty() && text == filled,
+        };
+        (!untouched).then_some(text)
+    }
 }
 
 #[derive(Clone, Deserialize, Serialize, JsonSchema)]
@@ -146,10 +153,33 @@ pub struct PreviewActRequest {
     pub action: PreviewAction,
     pub page: Option<u32>,
     pub print_pages: Option<Vec<u32>>,
-    pub from_page: Option<u32>,
+    /// The page field beside Cite, as it stands. A window without one leaves it out.
+    pub pages: Option<PreviewPageField>,
     pub selection: Option<u64>,
     pub note: Option<String>,
     pub review: Option<PreviewReview>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireLinkRequest")]
+pub struct PreviewLinkRequest {
+    pub doc: u64,
+    pub turn: u64,
+    pub command: PreviewLinkCommand,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+#[schemars(rename = "PreviewWireLinkCommand")]
+pub enum PreviewLinkCommand {
+    Search { query: String },
+    Choose { row: u32 },
+    Previous {},
+    Next {},
+    Create {},
+    Confirm {},
+    Cancel {},
 }
 
 impl PreviewActRequest {
@@ -158,7 +188,7 @@ impl PreviewActRequest {
             doc,
             action,
             page: None,
-            from_page: None,
+            pages: None,
             print_pages: None,
             selection: None,
             note: None,
@@ -184,7 +214,6 @@ pub struct PreviewPlaceRequest {
     pub doc: u64,
     pub page: u32,
     pub y: Option<i32>,
-    pub printed: Option<String>,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]

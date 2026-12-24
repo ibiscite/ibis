@@ -1,4 +1,4 @@
-//! The English each translation was made from (decision 0080).
+//! The English each translation was made from.
 //!
 //! `locales/<tag>.from.json` holds a fingerprint of the English for each
 //! message the translation has. When English changes, the fingerprints no

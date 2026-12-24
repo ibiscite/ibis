@@ -6,7 +6,6 @@ pub(crate) mod bib;
 pub mod bibtools;
 mod files;
 mod folder;
-pub mod handoff;
 mod key;
 pub(crate) mod manuscript;
 pub(crate) mod project;
@@ -59,6 +58,20 @@ pub struct Target {
     pub library: LibraryId,
     pub path: PathBuf,
     pub resolved: PathBuf,
+}
+
+impl Target {
+    /// The existing file at `path`. Every way of adding to one starts here:
+    /// Better BibTeX would replace a change to a file it exports.
+    fn of(path: PathBuf) -> Result<Self, WriteError> {
+        let resolved = std::fs::canonicalize(&path).map_err(|_| WriteProblem::Unreadable)?;
+        bib::ours(&resolved)?;
+        Ok(Self {
+            library: ibis_sources::library_id(&resolved),
+            path,
+            resolved,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -400,7 +413,7 @@ impl Engine {
                 let path = saved
                     .and_then(|saved| project_file(saved, &project))
                     .ok_or(WriteProblem::NoTarget)?;
-                let resolved = path.canonicalize().map_err(|_| WriteProblem::Unreadable)?;
+                let file = Target::of(path)?;
                 let snapshot = self.snapshot().map_err(|_| WriteProblem::UnknownReference)?;
                 let record = snapshot
                     .get(&item)
@@ -418,11 +431,7 @@ impl Engine {
                     .and_then(|id| id.public_link());
                 (
                     Destination::Bibtex {
-                        file: Target {
-                            library: ibis_sources::library_id(&resolved),
-                            path,
-                            resolved,
-                        },
+                        file,
                         project: Some(project),
                     },
                     identifier,
@@ -568,12 +577,10 @@ impl Engine {
             });
         }
         let path = self.proposal_path(&info.id).ok_or(WriteProblem::LibraryKind)?;
-        let resolved = path.canonicalize().map_err(|_| WriteProblem::Unreadable)?;
         Ok(Destination::Bibtex {
             file: Target {
                 library: info.id,
-                path,
-                resolved,
+                ..Target::of(path)?
             },
             project: None,
         })
@@ -637,7 +644,7 @@ impl Engine {
                 let client = zotero::connect(settings_path, &self.zotero_root(), route, *zotero)?;
                 let version = client.library_version(*zotero)?;
                 cancelled(cancel)?;
-                if let Some((key, _)) = client.lookup(*zotero, None, &proposal.fields)? {
+                if let Some(key) = client.lookup(*zotero, &proposal.fields)? {
                     let item = ItemRef {
                         library: library.clone(),
                         key,
@@ -688,7 +695,7 @@ impl Engine {
                         return Err(WriteProblem::Invalid.into());
                     };
                     let client = zotero::connect(settings_path, &self.zotero_root(), route, *zotero)?;
-                    let _writer = crate::library::store::LocalLibrary::direct_writer(settings_path, &client, *zotero)?;
+                    let _writer = zotero::DirectWriter::open(settings_path, &client, *zotero)?;
                     client.add(plan, key, attachment.as_deref()).map(Some)
                 }
                 _ => Err(WriteProblem::Invalid.into()),
@@ -950,7 +957,7 @@ fn resolve(
     Ok((fields, Some(reason)))
 }
 
-struct Identity {
+pub(crate) struct Identity {
     ids: Vec<identifier::Identifier>,
     title: String,
     author: Option<String>,
@@ -959,6 +966,10 @@ struct Identity {
 }
 
 impl Identity {
+    pub(crate) fn of(record: &Record) -> Self {
+        Self::read(|field| record.csl.get(field), identifiers(record))
+    }
+
     fn new(fields: &Map<String, Value>) -> Self {
         let mut value = Value::Object(fields.clone());
         value["id"] = Value::String("addition".into());
@@ -1006,7 +1017,7 @@ impl Identity {
         }
     }
 
-    fn matches(&self, other: &Self) -> bool {
+    pub(crate) fn matches(&self, other: &Self) -> bool {
         let title = !self.title.is_empty() && self.title == other.title;
         self.ids.iter().any(|id| {
             authority(id) && (id.kind != "isbn" || self.book && other.book || title) && other.ids.contains(id)
@@ -1041,7 +1052,7 @@ fn existing<'a>(
     for object in objects {
         cancelled(cancel)?;
         if let Some(record) = object.object.as_record()
-            && identity.matches(&Identity::read(|field| record.csl.get(field), identifiers(record)))
+            && identity.matches(&Identity::of(record))
         {
             return Ok(Some(Box::new(record.clone())));
         }
