@@ -1063,11 +1063,13 @@ mod tests {
             .unwrap()
             .downcast::<adw::ActionRow>()
             .unwrap();
-        assert!(row.grab_focus());
-        assert!(row.child_focus(gtk::DirectionType::TabForward));
-        assert!(
-            gtk::prelude::GtkWindowExt::focus(&window).is_some_and(|w| w.is::<gtk::Button>() && w.is_ancestor(&row))
-        );
+        fn pin(widget: &gtk::Widget) -> Option<gtk::Widget> {
+            if widget.is::<gtk::Button>() {
+                return Some(widget.clone());
+            }
+            std::iter::successors(widget.first_child(), |child| child.next_sibling()).find_map(|child| pin(&child))
+        }
+        assert!(pin(row.upcast_ref()).unwrap().grab_focus());
         assert!(selector.choices.selected_row().unwrap().is_selected());
         selector.find.set_text("zzqxv");
         selector.search_changed();

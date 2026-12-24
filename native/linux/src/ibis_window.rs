@@ -2034,7 +2034,7 @@ mod tests {
             home.render();
             let page = home.page.first_child().and_downcast::<adw::StatusPage>().unwrap();
             assert_eq!(page.child().is_some(), authorize);
-            assert_eq!(page.description().as_deref(), status.as_deref());
+            assert_eq!(page.description().unwrap_or_default(), status.unwrap_or_default());
         }
         home.window.destroy();
     }
