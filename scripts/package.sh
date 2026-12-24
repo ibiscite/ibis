@@ -7,6 +7,11 @@ shift
 python=${PYTHON:-python3}
 # Only the Windows signing command needs the Azure credentials.
 export -n AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET
+# A release run, and any package made on GitHub, needs its stamp. Without it the
+# app takes itself for a test build and refuses the person's own library.
+if [[ -n ${IBIS_RELEASE_CHANNEL:-}${GITHUB_ACTIONS:-} && ! ${IBIS_BUNDLE_VERSION:-} =~ ^[0-9]{14}$ ]]; then
+  echo "A release needs its 14-digit stamp in IBIS_BUNDLE_VERSION, not '${IBIS_BUNDLE_VERSION:-}'." >&2; exit 2
+fi
 channel=${IBIS_RELEASE_CHANNEL:-nightly}
 version=${IBIS_RELEASE_VERSION:-}
 if [[ -z $version ]]; then
@@ -102,7 +107,7 @@ esac
 
 # Only a build that refuses the person's own library holds this sentence
 # (crates/ibis-os/src/paths.rs). A release must never refuse it, in any program.
-refusing=$(grep -rlaF 'This is a test build of Ibis' "$app" "$bin/$binary" || true)
+refusing=$(grep -rlaF 'This is a test build of Ibis' "$app" "$bin/$binary") || [[ $? == 1 ]]
 if [[ ${IBIS_BUNDLE_VERSION:-}${IBIS_PACKAGER:-} ]]; then
   [[ -z $refusing ]] || { printf 'These would refuse the person'"'"'s own library:\n%s\n' "$refusing" >&2; exit 1; }
 else

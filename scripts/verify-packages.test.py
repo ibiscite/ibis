@@ -260,7 +260,8 @@ class Packages(unittest.TestCase):
                "IBIS_BUILD_COMMIT": "abc1234", "IBIS_MACOS_TARGET": target, "PYTHON": sys.executable,
                "PATH": str(self.dir) + os.pathsep + os.environ["PATH"]}
         env.pop("IBIS_PACKAGER", None)
-        local = {name: value for name, value in env.items() if name != "IBIS_BUNDLE_VERSION"}
+        named = ("IBIS_BUNDLE_VERSION", "IBIS_RELEASE_CHANNEL", "GITHUB_ACTIONS")
+        local = {name: value for name, value in env.items() if name not in named}
         release = {**env, "IBIS_BUNDLE_VERSION": "20261211120000"}
 
         def package(env, program):
@@ -272,6 +273,10 @@ class Packages(unittest.TestCase):
         refuses = b"invented CLI: This is a test build of Ibis"
         self.assertIn("would refuse the person's own library", package(release, refuses).stderr)
         self.assertIn("must refuse the person's own library", package(local, b"invented CLI").stderr)
+        for stamp in ({}, {"IBIS_BUNDLE_VERSION": ""}, {"IBIS_BUNDLE_VERSION": "nightly"}):
+            for run in ({"IBIS_RELEASE_CHANNEL": "stable"}, {"GITHUB_ACTIONS": "true"}):
+                unstamped = package({**local, **run, **stamp}, refuses)
+                self.assertIn("A release needs its 14-digit stamp", unstamped.stderr)
         made = package(release, b"invented CLI")
         self.assertEqual(made.returncode, 0, made.stderr)
         dist = self.dir / "dist"
