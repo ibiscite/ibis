@@ -3594,6 +3594,7 @@ word-pane-action-engine-invalid-reply = Ibis returned an invalid answer.
 word-pane-action-engine-failed = Ibis failed: { $reason }
 word-pane-action-fields-refused = Ibis refused: { $reason }
 word-pane-action-document-changed = The document changed while Ibis worked. Run it again.
+word-pane-action-halfway = Word stopped partway through the change. Choose Undo until the document is as it was, then try again.
 word-pane-action-citation-changed = The selected citation changed. Read the citations again.
 word-pane-action-placeholder-changed = The document changed after placing the new field. Run it again.
 word-pane-action-style-placement = Choose a style that keeps citations in the same place, in the text or in notes.

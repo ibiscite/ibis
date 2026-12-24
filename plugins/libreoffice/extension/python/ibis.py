@@ -158,6 +158,7 @@ def edit(command, *args):
         "confirm_zotero": lambda: message_box(WORDS["adopt-zotero"], question=True) == YES,
         "selected": writer.selected,
         "dialog": dialog,
+        "places": writer.places,
         "convert": writer.convert,
         "placeholder": writer.placeholder,
         "remove": writer.remove,
@@ -182,6 +183,7 @@ def edit(command, *args):
                 if undo is None and message["action"] in ("placeholder", "convert", "write"):
                     # A late insert gets no actions and leaves Undo alone.
                     manager = document.getUndoManager()
+                    earlier = len(manager.getAllUndoActionTitles())
                     writer.undo_title = WORDS["step-" + command]
                     manager.enterUndoContext(writer.undo_title)
                     undo = manager
@@ -205,9 +207,9 @@ def edit(command, *args):
                 warning = "library-kept" if done.get("outdated") else "embedded-kept" if done.get("unresolved") else None
                 break
         else:
-            failed = failed or "unfinished"
+            failed = failed or "failed"
     except Exception:
-        failed = "unfinished"
+        failed = "failed"
         process.kill()
     finally:
         try:
@@ -215,15 +217,23 @@ def edit(command, *args):
         except OSError:
             pass
         if process.wait() != 0 and failed is None:
-            failed = "unfinished"
+            failed = "failed"
         watchdog.cancel()
         if undo is not None:
             undo.leaveUndoContext()
+            # A change that stopped partway goes back as a whole. Writer keeps
+            # no step for a command that had changed nothing yet.
+            if failed and len(undo.getAllUndoActionTitles()) > earlier:
+                try:
+                    undo.undo()
+                    undo.clearRedo()
+                except Exception:
+                    failed = "unfinished"
     # Nothing waited from the picker: it took its citation back and pasted it.
     if failed in ("no-citation", "cancelled"):
         return
     if failed:
-        say(WORDS.get(failed, WORDS["unfinished"]))
+        say(WORDS.get(failed, WORDS["failed"]))
     elif warning:
         say(WORDS[warning])
 

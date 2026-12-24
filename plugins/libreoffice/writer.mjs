@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { extname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { BIBLIOGRAPHY, WordActionError, desktopArgs, fields, joinPrefs, prefPieces, run } from "../word/client.mjs";
+import { BIBLIOGRAPHY, WordActionError, call, desktopArgs, fields, joinPrefs, prefPieces, run } from "../word/client.mjs";
 
 export function libreOffice() {
   const directory = process.env.LIBREOFFICE_PROGRAM || (process.platform === "win32"
@@ -61,7 +61,8 @@ async function main() {
         const { properties, fields } = await ask("read");
         return { prefs: joinPrefs(properties), fields };
       },
-      convert: (notes, ids) => ask("convert", { notes, ids }),
+      places: (notes, ids) => ask("places", { notes, ids }),
+      convert: (steps) => ask("convert", { steps }),
       placeholder: (code, footnote, heading) => ask("placeholder", { name: code.trim().slice("ADDIN ".length), bibliography: code === BIBLIOGRAPHY, footnote, heading }),
       async apply(snapshot, answer) {
         const prefs = answer.prefs === snapshot.prefs ? null : prefPieces(answer.prefs);

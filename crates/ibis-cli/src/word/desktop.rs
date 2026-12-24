@@ -6,7 +6,7 @@
 #[cfg(any(target_os = "macos", windows))]
 use super::document::{DocField, Document, Edit, Problem, Snapshot};
 #[cfg(any(target_os = "macos", windows))]
-use ibis_engine::{WordInsertion, WordPlacement, WordStep, plan_word_placement};
+use ibis_engine::{CitationPlace, MoveStep, WordInsertion, WordPlacement, WordStep, plan_word_placement};
 
 #[cfg(any(target_os = "macos", windows))]
 fn placement(at: &WordPlacement, code: &str, footnote: bool, heading: Option<&str>) -> Result<Vec<WordStep>, Problem> {
@@ -35,6 +35,145 @@ fn unique() -> String {
     use std::hash::{BuildHasher, RandomState};
     let state = RandomState::new();
     format!("{:016x}{:016x}", state.hash_one(1u8), state.hash_one(2u8))
+}
+
+/// What the Mac's scripts are asked and answer when citations change place.
+/// A note is named `n3` or `e1`, as in the ids of its fields.
+#[cfg(any(target_os = "macos", test))]
+mod moves {
+    use ibis_engine::{CitationPlace, MoveStep};
+
+    /// How many places one script handles within its deadline.
+    #[cfg(target_os = "macos")]
+    pub(super) const AT_ONCE: usize = 10;
+    /// Between the parts of an answer. Word's text can hold the control
+    /// characters alone: they are its special hyphens.
+    pub(super) const UNIT: &str = "\u{1f}ibis\u{1f}";
+    pub(super) const RECORD: &str = "\u{1e}ibis\u{1e}";
+
+    /// Each citation of the text by itself, or a note's together.
+    pub(super) fn by_place(notes: bool, ids: &[String]) -> Vec<Vec<String>> {
+        ids.chunk_by(|a, b| !notes && note(a) == note(b))
+            .map(<[String]>::to_vec)
+            .collect()
+    }
+
+    fn note(id: &str) -> &str {
+        id.split_once('.').map_or(id, |(note, _)| note)
+    }
+
+    fn field(id: &str) -> &str {
+        id.split_once('.').map_or("", |(_, field)| field)
+    }
+
+    /// A place's kind, number and the fields that would leave it.
+    pub(super) fn asked(ids: &[String]) -> [String; 3] {
+        let (kind, number) = ids.first().map_or("", |id| note(id)).split_at(1);
+        let fields: Vec<_> = ids.iter().map(|id| field(id)).collect();
+        [kind.into(), number.into(), fields.join(",")]
+    }
+
+    /// Each place as measured, with what tells whether it is still the same:
+    /// its field's code, or its note's text and codes.
+    pub(super) fn measured(places: &[Vec<String>], reply: &str) -> Option<Vec<(CitationPlace, String)>> {
+        let mut records = reply.split(RECORD);
+        places
+            .iter()
+            .map(|ids| {
+                let mut parts = records.next()?.split(UNIT);
+                let mut place = CitationPlace {
+                    ids: ids.clone(),
+                    before: parts.next()?.into(),
+                    notes_before: parts.next()?.parse().ok()?,
+                    ..CitationPlace::default()
+                };
+                if ids[0].starts_with('b') {
+                    return Some((place, parts.next()?.to_owned()));
+                }
+                let fields = parts.next()?;
+                let objects = parts.next()?;
+                let mut outside = parts.next()?.to_owned();
+                let state = parts.next()?.to_owned();
+                for _ in ids {
+                    // Taking each result out once leaves exactly the characters
+                    // around them, even when the prose repeats a citation.
+                    outside = outside.replacen(parts.next()?, "", 1);
+                }
+                let only_these = fields.parse() == Ok(ids.len()) && objects == "0";
+                place.outside = only_these.then_some(outside);
+                Some((place, state))
+            })
+            .collect()
+    }
+
+    pub(super) fn measured_places(moving: &[(CitationPlace, String)]) -> Vec<CitationPlace> {
+        moving.iter().map(|(place, _)| place.clone()).collect()
+    }
+
+    /// The steps as the script reads them. A citation moves only while its
+    /// place still holds what was measured.
+    pub(super) fn arguments(steps: &[MoveStep], moving: &[(CitationPlace, String)]) -> Option<Vec<String>> {
+        let mut args = Vec::new();
+        let said = |ids: &[String]| {
+            moving
+                .iter()
+                .find(|(place, _)| place.ids == ids)
+                .map(|(_, said)| said.clone())
+        };
+        for step in steps {
+            match step {
+                MoveStep::ToNote { id, remove } => {
+                    let said = said(std::slice::from_ref(id))?;
+                    args.extend(["to-note".into(), id.get(1..)?.to_owned(), remove.clone(), said]);
+                }
+                MoveStep::ToText { citations } => {
+                    let ids: Vec<_> = citations.iter().map(|one| one.id.clone()).collect();
+                    let [kind, number, _] = asked(&ids);
+                    args.extend(["to-text".into(), kind, number, said(&ids)?, ids.len().to_string()]);
+                    for one in citations {
+                        args.extend([one.before.clone(), field(&one.id).to_owned()]);
+                    }
+                }
+            }
+        }
+        Some(args)
+    }
+
+    #[test]
+    fn scripts_measure_each_note_once_and_get_the_engines_steps() {
+        let ids = ["n1.1", "n1.3", "e1.1"].map(str::to_owned);
+        let places = by_place(false, &ids);
+        assert_eq!(places, [vec!["n1.1".to_owned(), "n1.3".into()], vec!["e1.1".into()]]);
+        assert_eq!(asked(&places[0]), ["n", "1", "1,3"]);
+        // A nonbreaking hyphen is one of Word's control characters.
+        let reply = [
+            ["text", "0", "2", "0", "\u{2} (Vale); (Fen)", "state", "(Vale)", "(Fen)"].join(UNIT),
+            ["", "1", "1", "0", "\u{2} See well\u{1e}known (Vale)", "other", "(Vale)"].join(UNIT),
+        ]
+        .map(|record| record + RECORD)
+        .concat();
+        let moving = measured(&places, &reply).unwrap();
+        assert_eq!([moving[0].0.notes_before, moving[1].0.notes_before], [0, 1]);
+        assert_eq!(moving[0].0.outside.as_deref(), Some("\u{2} ; "));
+        assert_eq!(moving[1].0.outside.as_deref(), Some("\u{2} See well\u{1e}known "));
+        let steps = ibis_engine::plan_moves(false, &measured_places(&moving));
+        assert_eq!(
+            arguments(&steps, &moving).unwrap(),
+            ["to-text", "n", "1", "state", "2", " ", "1", " ", "3"]
+        );
+        let body = by_place(true, &["b2".to_owned(), "b3".into()]);
+        let moving = measured(
+            &body,
+            &format!("the way {UNIT}0{UNIT}one{RECORD}(Vale, 2024) {UNIT}2{UNIT}two{RECORD}"),
+        )
+        .unwrap();
+        let steps = ibis_engine::plan_moves(true, &measured_places(&moving));
+        assert_eq!(
+            arguments(&steps, &moving).unwrap(),
+            ["to-note", "3", " ", "two", "to-note", "2", " ", "one"]
+        );
+        assert_eq!(measured(&body, ""), None);
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -74,6 +213,8 @@ mod mac {
         expected_title: String,
         window: Option<String>,
         selection: Option<(String, String, WordPlacement)>,
+        /// The citations a restyle would move, and what their notes said.
+        moving: Vec<(CitationPlace, String)>,
     }
 
     impl Word {
@@ -89,6 +230,7 @@ mod mac {
                 expected_title: title.unwrap_or_default().into(),
                 window: None,
                 selection: None,
+                moving: Vec::new(),
             })
         }
     }
@@ -105,6 +247,15 @@ mod mac {
                     .is_some_and(|id| id.to_string().eq_ignore_ascii_case("com.microsoft.Word"))
             });
             if word { Ok(()) } else { Err(Problem::Switched) }
+        }
+
+        /// Runs a script that starts from [`EDITABLE`] on this document.
+        fn on_document(&self, source: &str, args: &[String], kind: ScriptKind) -> Result<String, Problem> {
+            let name = self.name.as_deref().ok_or(Problem::NoDocument)?;
+            let window = self.window.as_deref().ok_or(Problem::NoDocument)?;
+            let mut all = vec![name, &self.expected_path, window];
+            all.extend(args.iter().map(String::as_str));
+            osascript(source, &all, kind)
         }
     }
 
@@ -366,8 +517,9 @@ on builtinStyle(styleId)
     set builtins to {style normal, style heading1, style heading2, style heading3, style heading4, style heading5, style heading6, style heading7, style heading8, style heading9}
     return item (-(styleId as integer)) of builtins
   end tell
-end builtinStyle
+end builtinStyle"#;
 
+    const INSERT_FIELD: &str = r#"
 on insertField(d, code, inNote)
   tell application "Microsoft Word"
     if inNote is "1" then
@@ -393,6 +545,143 @@ on insertField(d, code, inNote)
     error number -1728
   end tell
 end insertField"#;
+
+    /// The document a change was planned for, still in front and editable.
+    const EDITABLE: &str = r#"
+on editableDocument(argv)
+  set {docName, expectedPath, expectedWindow} to items 1 thru 3 of argv
+  tell application "Microsoft Word"
+    if (count of documents) is 0 then error number -600
+    set d to active document
+    if name of d is not docName or (id of active window as text) is not expectedWindow then error number -128
+    my checkBoundDocument(d, expectedPath)
+    if read only of d or protection type of d is not no document protection then error number -128
+    return d
+  end tell
+end editableDocument
+
+on noteOf(d, kind, j)
+  tell application "Microsoft Word"
+    if kind is "n" then return footnote (j as integer) of d
+    return endnote (j as integer) of d
+  end tell
+end noteOf
+
+-- Notes can read alike, as each "Ibid." does, but no two hold the same codes.
+on noteState(holder)
+  tell application "Microsoft Word"
+    set body to text object of holder
+    set out to my shownText(content of body)
+    repeat with k from 1 to (count of fields of body)
+      set out to out & linefeed & (content of field code of field k of body)
+    end repeat
+    return out
+  end tell
+end noteState"#;
+
+    // Each place is a kind, a number and its fields: `b`, a field of the text
+    // and nothing, or a note and the fields that would leave it.
+    const PLACES: &str = r#"
+on run argv
+  set d to my editableDocument(argv)
+  set {unitSep, recordSep} to items 4 thru 5 of argv
+  set out to ""
+  repeat with i from 6 to (count of argv) by 3
+    set {kind, n, inside} to items i thru (i + 2) of argv
+    set noteFacts to ""
+    tell application "Microsoft Word"
+      if kind is "b" then
+        set code to content of field code of field (n as integer) of d
+        set p to (start of content of field code of field (n as integer) of d) - 1
+        set noteFacts to unitSep & code
+      else
+        set holder to my noteOf(d, kind, n)
+        set p to start of content of note reference of holder
+        set body to text object of holder
+        set noteFacts to unitSep & (count of fields of body) & unitSep & ((count of inline shapes of body) + (count of tables of body)) & unitSep & (my shownText(content of body)) & unitSep & (my noteState(holder))
+        set AppleScript's text item delimiters to ","
+        set wanted to text items of inside
+        repeat with k in wanted
+          set noteFacts to noteFacts & unitSep & (my shownText(content of result range of field (k as integer) of body))
+        end repeat
+      end if
+      set here to start of content of text object of paragraph 1 of (create range d start p end p)
+      set out to out & (my shownText(content of (create range d start here end p))) & unitSep & (count of footnotes of (create range d start 0 end p)) & noteFacts & recordSep
+    end tell
+  end repeat
+  return out
+end run"#;
+
+    // `to-note`, a field of the text and the text to take away before it, or
+    // `to-text`, a note, its state when measured, how many citations leave
+    // it, and each one's text before and field number.
+    const CONVERT: &str = r#"
+on run argv
+  set d to my editableDocument(argv)
+  set i to 4
+  repeat while i <= (count of argv)
+    if item i of argv is "to-note" then
+      my moveToNote(d, item (i + 1) of argv as integer, item (i + 2) of argv, item (i + 3) of argv)
+      set i to i + 4
+    else
+      set {kind, j, said, total} to items (i + 1) thru (i + 4) of argv
+      set lastItem to i + 4 + 2 * (total as integer)
+      my moveToText(d, kind, j, said, items (i + 5) thru lastItem of argv)
+      set i to lastItem + 1
+    end if
+  end repeat
+end run
+
+on moveToNote(d, n, gapText, said)
+  tell application "Microsoft Word"
+    set code to content of field code of field n of d
+    my checkUnchanged(code, said)
+    set shown to my shownText(content of result range of field n of d)
+    set p to (start of content of field code of field n of d) - 1
+    set q to (end of content of result range of field n of d) + 1
+    select (create range d start q end q)
+    set placed to my insertField(d, code, "1")
+    set AppleScript's text item delimiters to "."
+    set j to (text 2 thru -1 of (text item 1 of placed)) as integer
+    set content of result range of field 1 of text object of footnote j of d to shown
+    delete field n of d
+    if gapText is not "" then
+      set gap to create range d start (p - (length of gapText)) end p
+      if content of gap is gapText then set content of gap to ""
+    end if
+  end tell
+end moveToNote
+
+on checkUnchanged(nowText, said)
+  considering case, diacriticals, hyphens, punctuation and white space
+    if nowText is not said then error number -128
+  end considering
+end checkUnchanged
+
+on moveToText(d, kind, j, said, citations)
+  tell application "Microsoft Word"
+    set holder to my noteOf(d, kind, j)
+    my checkUnchanged(my noteState(holder), said)
+    set begun to start of content of note reference of holder
+    repeat with i from 1 to (count of citations) by 2
+      set gapText to item i of citations
+      set n to (item (i + 1) of citations) as integer
+      set code to content of field code of field n of text object of holder
+      set shown to my shownText(content of result range of field n of text object of holder)
+      -- The mark moves on with each citation put in front of it.
+      set p to start of content of note reference of holder
+      select (create range d start p end p)
+      if gapText is not "" then type text selection text gapText
+      set placed to my insertField(d, code, "0")
+      set content of result range of field ((text 2 thru -1 of placed) as integer) of d to shown
+      set holder to my noteOf(d, kind, j)
+    end repeat
+    set p to start of content of note reference of holder
+    -- Text put beside a mark can take on its raised look.
+    set superscript of font object of (create range d start begun end p) to false
+    delete holder
+  end tell
+end moveToText"#;
 
     // Only the placeholder, still empty, goes: a field or note that moved into
     // its place, or that someone wrote in meanwhile, stays.
@@ -638,11 +927,14 @@ on applyFields(d, argv)
                 .collect::<Vec<_>>();
             let mut args = vec![name, self.expected_path.as_str(), window, start.as_str(), end.as_str()];
             args.extend(arguments.iter().map(String::as_str));
-            osascript(&format!("{BOUND_DOCUMENT}{PLACEHOLDER}"), &args, ScriptKind::Change).map_err(|problem| {
-                match problem {
-                    Problem::Word(_) => Problem::ChangeUnconfirmed,
-                    problem => problem,
-                }
+            osascript(
+                &format!("{BOUND_DOCUMENT}{PLACEHOLDER}{INSERT_FIELD}"),
+                &args,
+                ScriptKind::Change,
+            )
+            .map_err(|problem| match problem {
+                Problem::Word(_) => Problem::ChangeUnconfirmed,
+                problem => problem,
             })
         }
 
@@ -731,8 +1023,36 @@ end run"#,
                 .collect()
         }
 
-        fn convert(&mut self, _notes: bool, _ids: &[String]) -> Result<(), Problem> {
-            Err(Problem::Refused("notes-change".to_owned()))
+        fn places(&mut self, notes: bool, ids: &[String]) -> Result<Vec<CitationPlace>, Problem> {
+            self.check_foreground()?;
+            self.moving.clear();
+            for ids in moves::by_place(notes, ids).chunks(moves::AT_ONCE) {
+                let mut args = vec![moves::UNIT.to_owned(), moves::RECORD.to_owned()];
+                args.extend(ids.iter().flat_map(|ids| moves::asked(ids)));
+                let reply = self.on_document(
+                    &format!("{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{PLACES}"),
+                    &args,
+                    ScriptKind::Read,
+                )?;
+                self.moving
+                    .extend(moves::measured(ids, &reply).ok_or(Problem::Changed)?);
+            }
+            Ok(moves::measured_places(&self.moving))
+        }
+
+        fn convert(&mut self, steps: &[MoveStep]) -> Result<(), Problem> {
+            // Apple Events are slow, so a long document goes in parts. The last
+            // places move first, so the rest keep their numbers.
+            for steps in steps.chunks(moves::AT_ONCE) {
+                self.check_foreground()?;
+                let args = moves::arguments(steps, &self.moving).ok_or(Problem::Changed)?;
+                self.on_document(
+                    &format!("{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{CONVERT}{INSERT_FIELD}"),
+                    &args,
+                    ScriptKind::Change,
+                )?;
+            }
+            Ok(())
         }
     }
 
@@ -885,6 +1205,9 @@ mod windows {
             if reply["switched"] == true {
                 return Err(Problem::Switched);
             }
+            if reply["changed"] == true {
+                return Err(Problem::Changed);
+            }
             if reply["nodocument"] == true {
                 return Err(Problem::NoDocument);
             }
@@ -991,8 +1314,13 @@ mod windows {
             Ok(list(&changed).iter().map(text).collect())
         }
 
-        fn convert(&mut self, notes: bool, ids: &[String]) -> Result<(), Problem> {
-            self.ask("convert", json!({ "notes": notes, "ids": ids })).map(|_| ())
+        fn places(&mut self, notes: bool, ids: &[String]) -> Result<Vec<CitationPlace>, Problem> {
+            let places = self.ask("places", json!({ "notes": notes, "ids": ids }))?;
+            serde_json::from_value(places).map_err(|_| Problem::Word(None))
+        }
+
+        fn convert(&mut self, steps: &[MoveStep]) -> Result<(), Problem> {
+            self.ask("convert", json!({ "steps": steps })).map(drop)
         }
 
         fn undo_step(&mut self, open: bool) {

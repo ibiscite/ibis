@@ -27,6 +27,7 @@ fn word_fixture(name: &str) -> FieldsRequest {
         app: FieldsApp::Word,
         prefs: Some(fixture["prefs"].as_str().unwrap().into()),
         style: None,
+        places: None,
         fields: serde_json::from_value(fixture["fields"].clone()).unwrap(),
     }
 }
@@ -51,6 +52,7 @@ fn field(id: &str, note: u32, set: Option<FieldSet>) -> Field {
         code: String::new(),
         text: String::new(),
         note,
+        endnote: false,
         set,
     }
 }
@@ -125,6 +127,7 @@ fn a_new_document_gets_zotero_fields_and_preferences() {
         app: FieldsApp::Word,
         prefs: None,
         style: Some("apa".into()),
+        places: None,
         fields: vec![
             field("one", 0, Some(FieldSet::Citation(vec![cite("vale2024", Some("7"))]))),
             field(
@@ -192,6 +195,7 @@ fn journal_document() -> FieldsRequest {
         app: FieldsApp::Word,
         prefs: None,
         style: Some("apa".into()),
+        places: None,
         fields: vec![
             field(
                 "cite",
@@ -276,6 +280,7 @@ fn a_locator_edit_keeps_the_citation_and_refreshes_its_text() {
         app: FieldsApp::Word,
         prefs: None,
         style: Some("apa".into()),
+        places: None,
         fields: vec![field(
             "one",
             0,
@@ -501,6 +506,7 @@ fn a_new_citation_writes_every_citation_of_its_work_with_the_library_record() {
         app: FieldsApp::Word,
         prefs: None,
         style: Some("apa".into()),
+        places: None,
         fields: vec![field("old", 0, Some(FieldSet::Citation(vec![cite("vale2024", None)])))],
     };
     let first = answer(&engine, &request);
@@ -549,6 +555,7 @@ fn an_unsorted_citation_keeps_its_order() {
         app: FieldsApp::Word,
         prefs: None,
         style: Some("apa".into()),
+        places: None,
         fields: vec![field(
             "c1",
             0,
@@ -562,6 +569,32 @@ fn an_unsorted_citation_keeps_its_order() {
         .code
         .replace(r#""noteIndex":0"#, r#""noteIndex":0,"unsorted":true"#);
     assert_eq!(answer(&engine, &request).edits[0].text, "(Vale, 2024; Fen, 2023)");
+}
+
+#[test]
+fn a_citation_leaves_its_note_only_with_a_note_style() {
+    let (engine, _folder) = open(None);
+    let mut request = word_fixture("apa");
+    let noted: Vec<_> = request
+        .fields
+        .iter()
+        .filter(|f| f.note != 0)
+        .map(|f| f.id.clone())
+        .collect();
+    assert_eq!(noted, ["c2"]);
+    // An explanatory footnote is an ordinary place to cite in an in-text style.
+    assert!(answer(&engine, &request).move_fields.is_empty());
+    request.style = Some("chicago-author-date".into());
+    assert!(answer(&engine, &request).move_fields.is_empty());
+    request.style = Some("chicago-notes-bibliography".into());
+    request.prefs = Some(answer(&engine, &request).prefs);
+    request.style = Some("apa".into());
+    assert_eq!(answer(&engine, &request).move_fields, noted);
+    // A note style Ibis does not carry is known by the document's own mark.
+    request.prefs = request
+        .prefs
+        .map(|prefs| prefs.replace("chicago-notes-bibliography", "invented-notes"));
+    assert_eq!(answer(&engine, &request).move_fields, noted);
 }
 
 #[test]
@@ -598,6 +631,57 @@ fn a_restyle_between_text_and_notes_says_where_citations_go_and_prefs_must_be_zo
 }
 
 #[test]
+fn a_restyle_answers_for_the_document_as_its_moves_leave_it() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request = FieldsRequest {
+        adopt_zotero: false,
+        current_library: false,
+        app: FieldsApp::Word,
+        prefs: None,
+        style: Some("apa".into()),
+        places: None,
+        fields: ["b1", "b2"]
+            .map(|id| field(id, 0, Some(FieldSet::Citation(vec![cite("vale2024", None)]))))
+            .into(),
+    };
+    let first = answer(&engine, &request);
+    apply(&mut request, &first);
+    request.style = Some("chicago-notes-bibliography".into());
+    let place = |id: &str, notes_before| CitationPlace {
+        ids: vec![id.into()],
+        before: "d ".into(),
+        notes_before,
+        outside: None,
+    };
+    request.places = Some(vec![place("b1", 0), place("b2", 1)]);
+    let whole = answer(&engine, &request);
+    assert!(whole.move_fields.is_empty());
+    assert_eq!(whole.steps.len(), 2);
+
+    // The same as asking about the document once the moves are done.
+    let mut moved = request.clone();
+    moved.places = None;
+    (moved.fields[0].note, moved.fields[1].note) = (1, 3);
+    let again = answer(&engine, &moved);
+    assert!(again.steps.is_empty());
+    let shown = |answer: &FieldsAnswer| -> Vec<_> {
+        answer
+            .edits
+            .iter()
+            .map(|edit| {
+                let note = code_json(&edit.code)["properties"]["noteIndex"].clone();
+                (edit.id.clone(), edit.text.clone(), note)
+            })
+            .collect()
+    };
+    assert_eq!(shown(&whole), shown(&again));
+
+    // Places for other citations than the answer named are refused.
+    request.places = Some(vec![place("b1", 0)]);
+    assert!(engine.document_fields(&request, &Cancellation::default()).is_err());
+}
+
+#[test]
 fn too_many_new_references_are_refused_before_any_is_looked_up() {
     let (engine, _folder) = open(None);
     let request = FieldsRequest {
@@ -606,6 +690,7 @@ fn too_many_new_references_are_refused_before_any_is_looked_up() {
         app: FieldsApp::Word,
         prefs: None,
         style: Some("apa".into()),
+        places: None,
         fields: (0..2)
             .map(|index| {
                 let cites = (0..501).map(|_| cite("absent", None)).collect();
@@ -626,6 +711,7 @@ fn a_kept_citation_carries_the_newest_record_too() {
         app: FieldsApp::Word,
         prefs: None,
         style: Some("apa".into()),
+        places: None,
         fields: vec![field("old", 0, Some(FieldSet::Citation(vec![cite("vale2024", None)])))],
     };
     let first = answer(&engine, &request);
@@ -697,6 +783,7 @@ fn the_item_limit_counts_the_citations_already_there() {
         app: FieldsApp::Word,
         prefs: None,
         style: Some("apa".into()),
+        places: None,
         fields: vec![field("old", 0, Some(FieldSet::Citation(vec![cite("vale2024", None)])))],
     };
     let first = answer(&engine, &request);
@@ -727,6 +814,7 @@ fn a_record_the_style_leaves_out_of_its_bibliography_is_still_cited() {
         app: FieldsApp::Word,
         prefs: None,
         style: Some("chicago-notes-bibliography".into()),
+        places: None,
         fields: vec![
             field("one", 1, Some(FieldSet::Citation(vec![cite("tide2020", None)]))),
             field("two", 2, Some(FieldSet::Citation(vec![cite("vale2024", None)]))),
@@ -753,6 +841,7 @@ fn google_docs_named_ranges_refresh_without_word_or_reference_mark_wrappers() {
         app: FieldsApp::GoogleDocs,
         prefs: None,
         style: Some("apa".into()),
+        places: None,
         fields: vec![
             field("one", 0, Some(FieldSet::Citation(vec![cite("vale2024", Some("7"))]))),
             field("bibl", 0, Some(FieldSet::Bibliography)),
@@ -787,6 +876,7 @@ fn a_source_citation_follows_the_active_library_link_without_changing_its_identi
         current_library: false,
         prefs: None,
         style: Some("apa".into()),
+        places: None,
         fields: vec![
             field("one", 0, Some(FieldSet::Citation(vec![cite("vale2024", Some("7"))]))),
             field("bib", 0, Some(FieldSet::Bibliography)),
@@ -1184,6 +1274,7 @@ fn local_fields_follow_restores_and_merges_preserving_manual_text() {
         app: FieldsApp::Word,
         prefs: None,
         style: Some("apa".into()),
+        places: None,
         fields: vec![field(
             "one",
             0,

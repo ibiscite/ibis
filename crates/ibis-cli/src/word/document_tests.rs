@@ -22,6 +22,13 @@ struct Paper {
     /// Headings placed above new bibliographies.
     headings: Vec<String>,
     unconfirmed_write: bool,
+    /// Word stops answering after this many changes, counting each move, each
+    /// field written and the preferences.
+    stops_after: Option<usize>,
+    /// A person changes the document just before the first move.
+    typed_before_moves: bool,
+    /// What a note says beside its citation, by the citation's id.
+    prose: std::collections::BTreeMap<String, String>,
 }
 
 impl Paper {
@@ -43,6 +50,24 @@ impl Paper {
         }
     }
 
+    fn change(&mut self) -> Result<(), Problem> {
+        match &mut self.stops_after {
+            Some(0) => Err(Problem::Word(None)),
+            Some(left) => {
+                *left -= 1;
+                Ok(())
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// A person puts another citation at the end.
+    fn cite_by_hand(&mut self) {
+        self.fields
+            .push((" ADDIN ZOTERO_ITEM CSL_CITATION {} ".to_owned(), "typed".to_owned()));
+        self.noted.push(false);
+    }
+
     fn index(&self, id: &str) -> usize {
         (0..self.fields.len()).find(|index| self.id(*index) == id).unwrap()
     }
@@ -58,9 +83,7 @@ impl Document for Paper {
     fn read(&mut self) -> Result<Snapshot, Problem> {
         self.reads += 1;
         if self.meddle_after.is_some_and(|after| self.reads > after) {
-            self.fields
-                .push((" ADDIN ZOTERO_ITEM CSL_CITATION {} ".to_owned(), "typed".to_owned()));
-            self.noted.push(false);
+            self.cite_by_hand();
             self.meddle_after = None;
         }
         let fields = self
@@ -108,10 +131,12 @@ impl Document for Paper {
             return Err(Problem::ChangeUnconfirmed);
         }
         if let Some(prefs) = prefs {
+            self.change()?;
             self.pieces = prefs.to_vec();
         }
         let mut changed = Vec::new();
         for edit in edits {
+            self.change()?;
             let index = self.index(&edit.id);
             match self.fields.get_mut(index) {
                 Some((code, text)) if *code == edit.expect && *text == edit.old_text => {
@@ -126,10 +151,31 @@ impl Document for Paper {
         Ok(changed)
     }
 
-    fn convert(&mut self, notes: bool, ids: &[String]) -> Result<(), Problem> {
-        let positions: Vec<_> = ids.iter().map(|id| self.index(id)).collect();
-        for index in positions {
-            self.noted[index] = notes;
+    fn places(&mut self, _notes: bool, ids: &[String]) -> Result<Vec<CitationPlace>, Problem> {
+        Ok(ids
+            .iter()
+            .map(|id| CitationPlace {
+                ids: vec![id.clone()],
+                notes_before: (0..self.index(id)).filter(|at| self.noted[*at]).count() as u32,
+                outside: Some(self.prose.get(id).cloned().unwrap_or_default()),
+                ..CitationPlace::default()
+            })
+            .collect())
+    }
+
+    fn convert(&mut self, steps: &[MoveStep]) -> Result<(), Problem> {
+        if std::mem::take(&mut self.typed_before_moves) {
+            self.cite_by_hand();
+            return Err(Problem::Changed);
+        }
+        for step in steps {
+            self.change()?;
+            let (id, noted) = match step {
+                MoveStep::ToNote { id, .. } => (id, true),
+                MoveStep::ToText { citations } => (&citations[0].id, false),
+            };
+            let index = self.index(id);
+            self.noted[index] = noted;
         }
         Ok(())
     }
@@ -374,13 +420,101 @@ fn a_restyle_moves_citations_between_the_text_and_footnotes() {
     )
     .unwrap();
     assert_eq!(paper.noted.iter().filter(|noted| **noted).count(), 2);
+    paper.prose.insert("n2.1".into(), " See , for contrast.".into());
     run(&mut paper, Command::Refresh, Some("apa"), true, &mut ask(&engine)).unwrap();
-    assert!(paper.noted.iter().all(|noted| !noted), "{:?}", paper.noted);
+    // The second note says something of its own, so its citation stays there.
+    assert_eq!(paper.noted, [false, false, true]);
     assert!(
         paper.fields[0].1.contains("(Vale & Øster, 2024)"),
         "{}",
         paper.fields[0].1
     );
+    let noted = paper.noted.clone();
+    paper.prose.clear();
+    run(&mut paper, Command::Refresh, None, false, &mut ask(&engine)).unwrap();
+    assert_eq!(paper.noted, noted, "a refresh in an in-text style leaves notes alone");
+}
+
+/// Two citations and a bibliography in the text, in APA.
+fn cited(engine: &Engine) -> Paper {
+    let mut paper = Paper::new();
+    for command in [
+        Command::Insert(cite("vale2024")),
+        Command::Insert(cite("vale2024")),
+        Command::Bibliography,
+    ] {
+        run(&mut paper, command, Some("apa"), false, &mut ask(engine)).unwrap();
+    }
+    paper
+}
+
+const NOTES: Option<&str> = Some("chicago-notes-bibliography");
+
+#[test]
+fn a_restyle_that_loses_the_engine_leaves_the_document_as_it_was() {
+    let engine = engine();
+    let mut answered = 0;
+    loop {
+        let mut paper = cited(&engine);
+        let before = paper.read().unwrap();
+        let mut left = answered;
+        let mut working = ask(&engine);
+        let result = run(&mut paper, Command::Refresh, NOTES, true, &mut |request| {
+            if left == 0 {
+                return Err(Problem::Engine);
+            }
+            left -= 1;
+            working(request)
+        });
+        if result.is_ok() {
+            assert_eq!(paper.noted, [true, true, false]);
+            break;
+        }
+        assert_eq!(result, Err(Problem::Engine), "after {answered} answers");
+        assert_eq!(paper.read().unwrap(), before, "after {answered} answers");
+        answered += 1;
+    }
+    assert_eq!(answered, 2, "one answer names the moves, the other is the whole change");
+}
+
+#[test]
+fn a_restyle_that_word_stops_halfway_says_how_to_go_back() {
+    let engine = engine();
+    let mut changes = 0;
+    loop {
+        let mut paper = cited(&engine);
+        let before = paper.read().unwrap();
+        paper.stops_after = Some(changes);
+        let result = run(&mut paper, Command::Refresh, NOTES, true, &mut ask(&engine));
+        let same = paper.read().unwrap() == before;
+        match result {
+            Ok(_) => break,
+            Err(problem) => {
+                let said = if same { Problem::Word(None) } else { Problem::Halfway };
+                assert_eq!(problem, said, "after {changes} changes");
+            }
+        }
+        assert_eq!(same, changes == 0);
+        changes += 1;
+    }
+    assert!(changes > 4, "two moves, the preferences and the fields: {changes}");
+    assert!(Problem::Halfway.sentence().contains("Choose Undo"));
+}
+
+#[test]
+fn only_what_ibis_changed_is_taken_back() {
+    let engine = engine();
+    let restyle = |paper: &mut Paper| run(paper, Command::Refresh, NOTES, true, &mut ask(&engine));
+    // Nothing is moved yet: Undo would take back what the person did.
+    let mut paper = cited(&engine);
+    paper.typed_before_moves = true;
+    assert_eq!(restyle(&mut paper), Err(Problem::Changed));
+    assert!(paper.noted.iter().all(|noted| !noted));
+    // Once the citations moved, the person's change stops the rest.
+    let mut paper = cited(&engine);
+    paper.meddle_after = Some(paper.reads + 2);
+    assert_eq!(restyle(&mut paper), Err(Problem::Halfway));
+    assert_eq!(paper.noted, [true, true, false, false]);
 }
 
 #[test]

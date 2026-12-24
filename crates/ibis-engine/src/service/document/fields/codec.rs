@@ -23,6 +23,8 @@ pub(super) struct Prefs {
     pub(super) locale: Option<String>,
     pub(super) options: DocumentOptions,
     pub(super) delay_updates: bool,
+    /// The request takes the document out of a note style, or it had no style.
+    pub(super) left_notes: bool,
 }
 
 impl Read {
@@ -135,6 +137,7 @@ impl Prefs {
             locale: None,
             options: DocumentOptions::default(),
             delay_updates: false,
+            left_notes: true,
         }
     }
 
@@ -148,6 +151,7 @@ impl Prefs {
             locale: None,
             options: DocumentOptions::default(),
             delay_updates: false,
+            left_notes: false,
         };
         let mut depth = 0usize;
         let mut data_end = None;
@@ -271,6 +275,11 @@ impl Prefs {
             }
         }
         if let Some(style) = requested.filter(|s| *s != result.style) {
+            // Only the document can say so for a style Ibis does not carry.
+            result.left_notes = ibis_csl::Formatter::style_writes_notes(&result.style).unwrap_or_else(|_| {
+                note.as_ref()
+                    .is_some_and(|(_, kind)| matches!(kind.as_str(), "1" | "2"))
+            });
             result.style = style.into();
             let notes = ibis_csl::Formatter::style_writes_notes(style).unwrap_or(false);
             if let Some((span, kind)) = note {

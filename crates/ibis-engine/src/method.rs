@@ -12,9 +12,9 @@ use crate::service::verification::{self, Verification, VerifyRequest};
 use crate::service::{
     Cancellation, CheckRequest, CheckResult, CluesRequest, CluesResult, DispatchResult, Engine, EntryResult,
     ExportBibRequest, ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult,
-    HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, ProjectResult, QuoteResult, ReadResult,
-    ReferenceSetRequest, ReferenceSetResult, Reply, SearchResult, ShareResult, StylesResult, ZoteroLinkResult, answers,
-    parameters,
+    HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, PlacementRequest, PlacementResult,
+    ProjectResult, QuoteResult, ReadResult, ReferenceSetRequest, ReferenceSetResult, Reply, SearchResult, ShareResult,
+    StylesResult, ZoteroLinkResult, answers, parameters,
 };
 use ibis_core::contract::actions::Confirmation;
 use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
@@ -857,6 +857,17 @@ rows! {
             network: Offline,
             palette: [],
             facts: [WordPane],
+        }
+        /// Where a new citation or bibliography goes, and how citations move between the text and notes: the steps an editor carries out from what it measured.
+        Placement "placement": PlacementRequest => PlacementResult {
+            action: Placement Direct,
+            deadline: Read,
+            answer: answers::placement,
+            reply: Reply::Placement,
+            needs: Nothing,
+            network: Offline,
+            palette: [],
+            facts: [Repeatable, WordPane],
         }
         /// Ranked local references for typed document clues, with each reference's locator.
         Clues "clues": CluesRequest => CluesResult {

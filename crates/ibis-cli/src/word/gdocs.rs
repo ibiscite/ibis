@@ -455,7 +455,10 @@ mod tests {
                 "insert":{"kind":"citation","code":"invented","footnote":footnote}
             }}))
             .unwrap();
-            assert_eq!(steps[0]["step"], if footnote { "insert-field" } else { "insert-text" });
+            assert_eq!(
+                steps["steps"][0]["step"],
+                if footnote { "insert-field" } else { "insert-text" }
+            );
         }
         for method in [
             "read",

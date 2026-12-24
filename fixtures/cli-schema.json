@@ -30651,6 +30651,43 @@
       "palette": [],
       "params": {
         "$defs": {
+          "CitationPlace": {
+            "additionalProperties": false,
+            "description": "A citation in the text, or all the citations that would leave one note.",
+            "properties": {
+              "before": {
+                "description": "The text before the citation, or before its note's reference mark, in\nthe same paragraph. The last two characters are enough. U+0002 stands\nfor a note's reference mark.",
+                "type": "string"
+              },
+              "ids": {
+                "description": "The fields' ids, in the order they read.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "notes_before": {
+                "description": "How many footnotes stand before it in the document.",
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "outside": {
+                "default": null,
+                "description": "What the note says outside these citations. Absent in the text, and\nfor a note that holds anything but text and these citations, or whose\nown words an editor cannot tell from them: such a note stays.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "ids",
+              "before",
+              "notes_before"
+            ],
+            "type": "object"
+          },
           "Field": {
             "additionalProperties": false,
             "properties": {
@@ -30658,6 +30695,10 @@
                 "default": "",
                 "description": "The field's code as stored; empty for a field just inserted.",
                 "type": "string"
+              },
+              "endnote": {
+                "description": "The note is an endnote.",
+                "type": "boolean"
               },
               "id": {
                 "description": "The client's name for the field, echoed in its edit.",
@@ -31052,6 +31093,16 @@
             "maxItems": 10000,
             "type": "array"
           },
+          "places": {
+            "description": "Where the citations an answer named in `move_fields` stand in this same\ndocument, in document order. The answer then holds the `steps` that move\nthem, and its edits are for the document as those leave it: nothing is\nleft to ask once the document has begun to change.",
+            "items": {
+              "$ref": "#/$defs/CitationPlace"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "prefs": {
             "default": null,
             "description": "The document's Zotero preferences as stored (in Word the custom\nproperties `ZOTERO_PREF_1`, `ZOTERO_PREF_2`, … joined); absent when\nthe document has none.",
@@ -31260,14 +31311,14 @@
                 "type": "array"
               },
               "move_fields": {
-                "description": "On refresh, move only these citations to the placement named by\n`notes`, then read the new field order before applying any edits.",
+                "description": "Citations on the other side of the text than `notes` asks. Before\nwriting anything, measure where they stand and ask again with `places`.",
                 "items": {
                   "type": "string"
                 },
                 "type": "array"
               },
               "notes": {
-                "description": "The style writes notes: put a new citation in the text into a new\nfootnote. A citation on the wrong side after a restyle is moved by the\nclient (into a footnote at its place, or out to its note's reference),\nthen the document is asked again.",
+                "description": "The style writes notes: put a new citation in the text into a new\nfootnote. `move_fields` names those a restyle puts on the other side.",
                 "type": "boolean"
               },
               "outdated": {
@@ -31277,6 +31328,13 @@
               "prefs": {
                 "description": "The preferences to store; in Word, in 255-character pieces\n`ZOTERO_PREF_1`, `ZOTERO_PREF_2`, …, with any later pieces removed.",
                 "type": "string"
+              },
+              "steps": {
+                "description": "Carry these out in order, then write the edits. Last place first, so no\nstep moves a place still to come. The fields keep their order, and a\ncitation no step names stays where it is.",
+                "items": {
+                  "$ref": "#/$defs/MoveStep"
+                },
+                "type": "array"
               },
               "unresolved": {
                 "additionalProperties": {
@@ -31516,6 +31574,52 @@
               }
             ]
           },
+          "MoveStep": {
+            "description": "One move. The field keeps its code and the text it shows; the answer's edits\nthen rewrite it unless a person changed its wording.",
+            "oneOf": [
+              {
+                "description": "Into a new footnote where the citation stands, taking away the text\n`remove` right before it.",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "remove": {
+                    "type": "string"
+                  },
+                  "step": {
+                    "const": "to-note",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "step",
+                  "id",
+                  "remove"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "To where their note's reference mark stands, each after its `before`\ntext. The note and its mark go.",
+                "properties": {
+                  "citations": {
+                    "items": {
+                      "$ref": "#/$defs/SpacedCitation"
+                    },
+                    "type": "array"
+                  },
+                  "step": {
+                    "const": "to-text",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "step",
+                  "citations"
+                ],
+                "type": "object"
+              }
+            ]
+          },
           "Problem": {
             "oneOf": [
               {
@@ -31648,6 +31752,21 @@
               "superscript"
             ],
             "type": "string"
+          },
+          "SpacedCitation": {
+            "properties": {
+              "before": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "before",
+              "id"
+            ],
+            "type": "object"
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -31680,6 +31799,280 @@
           }
         ],
         "title": "FieldsResult"
+      }
+    },
+    {
+      "contract": 1,
+      "method": "placement",
+      "needs": "nothing",
+      "network": "offline",
+      "palette": [],
+      "params": {
+        "$defs": {
+          "WordInsertion": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "footnote": {
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "const": "citation",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "code",
+                  "footnote"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "heading": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "const": "bibliography",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "code",
+                  "heading"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "WordParagraph": {
+            "additionalProperties": false,
+            "properties": {
+              "outline_level": {
+                "default": null,
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "style": {
+                "default": "",
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "type": "object"
+          },
+          "WordPlacement": {
+            "additionalProperties": false,
+            "properties": {
+              "next": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/WordParagraph"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "outline": {
+                "description": "Headings in document order, identified by their outline levels.",
+                "items": {
+                  "$ref": "#/$defs/WordParagraph"
+                },
+                "type": "array"
+              },
+              "paragraph": {
+                "$ref": "#/$defs/WordParagraph"
+              },
+              "preceding": {
+                "description": "Text from the caret paragraph's start to the end of the selection.",
+                "type": "string"
+              },
+              "previous": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/WordParagraph"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "selection": {
+                "$ref": "#/$defs/WordSelection"
+              }
+            },
+            "required": [
+              "selection",
+              "paragraph",
+              "outline",
+              "preceding"
+            ],
+            "type": "object"
+          },
+          "WordSelection": {
+            "enum": [
+              "caret",
+              "range",
+              "other-story"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "What an editor asks before it puts something new at the selection.",
+        "properties": {
+          "at": {
+            "$ref": "#/$defs/WordPlacement"
+          },
+          "insert": {
+            "$ref": "#/$defs/WordInsertion"
+          }
+        },
+        "required": [
+          "at",
+          "insert"
+        ],
+        "title": "PlacementRequest",
+        "type": "object"
+      },
+      "result": {
+        "$defs": {
+          "WordStep": {
+            "oneOf": [
+              {
+                "description": "Insert before the current paragraph, leaving it as the insertion point.",
+                "properties": {
+                  "step": {
+                    "const": "paragraph-before",
+                    "type": "string"
+                  },
+                  "style": {
+                    "format": "int16",
+                    "maximum": 32767,
+                    "minimum": -32768,
+                    "type": "integer"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "step",
+                  "text",
+                  "style"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Create a following paragraph and move the insertion point into it.",
+                "properties": {
+                  "step": {
+                    "const": "paragraph-after",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "step"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "id": {
+                    "format": "int16",
+                    "maximum": 32767,
+                    "minimum": -32768,
+                    "type": "integer"
+                  },
+                  "step": {
+                    "const": "set-style",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "step",
+                  "id"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "step": {
+                    "const": "insert-text",
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "step",
+                  "text"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "footnote": {
+                    "type": "boolean"
+                  },
+                  "step": {
+                    "const": "insert-field",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "step",
+                  "code",
+                  "footnote"
+                ],
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "steps": {
+            "default": null,
+            "description": "Absent when nothing can be put at the selection.",
+            "items": {
+              "$ref": "#/$defs/WordStep"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "title": "PlacementResult",
+        "type": "object"
       }
     },
     {
@@ -32329,6 +32722,7 @@
               "pack",
               "export-bib",
               "fields",
+              "placement",
               "clues",
               "styles",
               "outputs",
@@ -32396,6 +32790,7 @@
               "pack",
               "export-bib",
               "fields",
+              "placement",
               "clues",
               "styles",
               "outputs",
@@ -32589,6 +32984,7 @@
               "pack",
               "export-bib",
               "fields",
+              "placement",
               "clues",
               "styles",
               "outputs",
@@ -35745,14 +36141,14 @@
                 "type": "array"
               },
               "move_fields": {
-                "description": "On refresh, move only these citations to the placement named by\n`notes`, then read the new field order before applying any edits.",
+                "description": "Citations on the other side of the text than `notes` asks. Before\nwriting anything, measure where they stand and ask again with `places`.",
                 "items": {
                   "type": "string"
                 },
                 "type": "array"
               },
               "notes": {
-                "description": "The style writes notes: put a new citation in the text into a new\nfootnote. A citation on the wrong side after a restyle is moved by the\nclient (into a footnote at its place, or out to its note's reference),\nthen the document is asked again.",
+                "description": "The style writes notes: put a new citation in the text into a new\nfootnote. `move_fields` names those a restyle puts on the other side.",
                 "type": "boolean"
               },
               "outdated": {
@@ -35762,6 +36158,13 @@
               "prefs": {
                 "description": "The preferences to store; in Word, in 255-character pieces\n`ZOTERO_PREF_1`, `ZOTERO_PREF_2`, …, with any later pieces removed.",
                 "type": "string"
+              },
+              "steps": {
+                "description": "Carry these out in order, then write the edits. Last place first, so no\nstep moves a place still to come. The fields keep their order, and a\ncitation no step names stays where it is.",
+                "items": {
+                  "$ref": "#/$defs/MoveStep"
+                },
+                "type": "array"
               },
               "unresolved": {
                 "additionalProperties": {
@@ -37778,6 +38181,7 @@
               "pack",
               "export-bib",
               "fields",
+              "placement",
               "clues",
               "styles",
               "outputs",
@@ -37856,6 +38260,52 @@
               }
             },
             "type": "object"
+          },
+          "MoveStep": {
+            "description": "One move. The field keeps its code and the text it shows; the answer's edits\nthen rewrite it unless a person changed its wording.",
+            "oneOf": [
+              {
+                "description": "Into a new footnote where the citation stands, taking away the text\n`remove` right before it.",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "remove": {
+                    "type": "string"
+                  },
+                  "step": {
+                    "const": "to-note",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "step",
+                  "id",
+                  "remove"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "To where their note's reference mark stands, each after its `before`\ntext. The note and its mark go.",
+                "properties": {
+                  "citations": {
+                    "items": {
+                      "$ref": "#/$defs/SpacedCitation"
+                    },
+                    "type": "array"
+                  },
+                  "step": {
+                    "const": "to-text",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "step",
+                  "citations"
+                ],
+                "type": "object"
+              }
+            ]
           },
           "Needs": {
             "description": "What an open library must offer for a method to have anything to work on.\nThis is what the library can do, never whether the person allowed it:\na front end adds that before it offers the method.",
@@ -38501,6 +38951,23 @@
               "line",
               "column"
             ],
+            "type": "object"
+          },
+          "PlacementResult": {
+            "additionalProperties": false,
+            "properties": {
+              "steps": {
+                "default": null,
+                "description": "Absent when nothing can be put at the selection.",
+                "items": {
+                  "$ref": "#/$defs/WordStep"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              }
+            },
             "type": "object"
           },
           "Problem": {
@@ -40165,6 +40632,21 @@
             ],
             "type": "object"
           },
+          "SpacedCitation": {
+            "properties": {
+              "before": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "before",
+              "id"
+            ],
+            "type": "object"
+          },
           "StyleInfo": {
             "properties": {
               "curated": {
@@ -40964,6 +41446,102 @@
             ],
             "type": "string"
           },
+          "WordStep": {
+            "oneOf": [
+              {
+                "description": "Insert before the current paragraph, leaving it as the insertion point.",
+                "properties": {
+                  "step": {
+                    "const": "paragraph-before",
+                    "type": "string"
+                  },
+                  "style": {
+                    "format": "int16",
+                    "maximum": 32767,
+                    "minimum": -32768,
+                    "type": "integer"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "step",
+                  "text",
+                  "style"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Create a following paragraph and move the insertion point into it.",
+                "properties": {
+                  "step": {
+                    "const": "paragraph-after",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "step"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "id": {
+                    "format": "int16",
+                    "maximum": 32767,
+                    "minimum": -32768,
+                    "type": "integer"
+                  },
+                  "step": {
+                    "const": "set-style",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "step",
+                  "id"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "step": {
+                    "const": "insert-text",
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "step",
+                  "text"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "footnote": {
+                    "type": "boolean"
+                  },
+                  "step": {
+                    "const": "insert-field",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "step",
+                  "code",
+                  "footnote"
+                ],
+                "type": "object"
+              }
+            ]
+          },
           "WorkUpdate": {
             "properties": {
               "is_notice": {
@@ -41332,6 +41910,9 @@
           },
           {
             "$ref": "#/$defs/FieldsResult"
+          },
+          {
+            "$ref": "#/$defs/PlacementResult"
           },
           {
             "$ref": "#/$defs/CluesResult"

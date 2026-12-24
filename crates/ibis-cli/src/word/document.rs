@@ -5,7 +5,8 @@
 //! Mac, COM on Windows, and a stand-in in tests.
 use ibis_core::contract::{DisplayRun, Script};
 use ibis_engine::{
-    Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRequest, FieldsResult,
+    CitationPlace, Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRequest,
+    FieldsResult, MoveStep,
 };
 use serde::Serialize;
 
@@ -60,6 +61,28 @@ impl Snapshot {
             return Err(Problem::Changed);
         }
         Ok(())
+    }
+
+    /// The answer to this document in the names its fields have after its steps
+    /// were carried out: a move changes a field's place, never its order.
+    fn follow(&self, moved: &Self, mut answer: FieldsAnswer) -> Result<FieldsAnswer, Problem> {
+        if moved.name != self.name {
+            return Err(Problem::Switched);
+        }
+        let same = moved.prefs == self.prefs
+            && moved.fields.len() == self.fields.len()
+            && (self.fields.iter().zip(&moved.fields))
+                .all(|(before, now)| before.code.trim() == now.code.trim() && before.text == now.text);
+        if !same {
+            return Err(Problem::Changed);
+        }
+        for edit in &mut answer.edits {
+            let at = self.fields.iter().position(|field| field.id == edit.id);
+            let now = &moved.fields[at.ok_or(Problem::Changed)?];
+            edit.id.clone_from(&now.id);
+            edit.expect.clone_from(&now.code);
+        }
+        Ok(answer)
     }
 
     /// What a write must find unchanged: the preferences, and each field's
@@ -181,6 +204,8 @@ pub(crate) enum Problem {
     Changed,
     /// An interrupted mutation may still have reached Word.
     ChangeUnconfirmed,
+    /// A change stopped with only a part of it in the document.
+    Halfway,
     /// The engine refused, with its reason.
     Refused(String),
     /// The engine could not be asked.
@@ -204,15 +229,21 @@ impl Problem {
             Self::Switched => "Another document came to the front; nothing more was changed.".to_owned(),
             Self::Changed => "The document changed while Ibis worked. Try again.".to_owned(),
             Self::ChangeUnconfirmed => "Word didn’t confirm the change. Check the document before retrying.".to_owned(),
+            #[cfg(target_os = "macos")]
+            Self::Halfway => "Word stopped partway through the change. Choose Undo until the document is as it was, \
+                              then try again."
+                .to_owned(),
+            #[cfg(not(target_os = "macos"))]
+            Self::Halfway => "Word stopped partway through the change. Choose Undo once to put the document back, \
+                              then try again."
+                .to_owned(),
             Self::Refused(reason) if reason == "zotero-confirmation" => {
-                ibis_engine::catalogue::text("word-pane-refusal-zotero-confirmation", None, &[]).unwrap_or_else(|| reason.clone())
+                ibis_engine::catalogue::text("word-pane-refusal-zotero-confirmation", None, &[])
+                    .unwrap_or_else(|| reason.clone())
             }
             Self::Refused(reason) if reason == "no-citations" => "This document has no citations yet.".to_owned(),
             Self::Refused(reason) if reason == "no-style" => {
                 "This document has no Ibis citations yet, so there is nothing to update.".to_owned()
-            }
-            Self::Refused(reason) if reason == "notes-change" => {
-                "This style would move existing citations between the main text and footnotes. Choose a style with the same citation placement.".to_owned()
             }
             Self::Refused(reason) => format!("Ibis could not write this citation: {reason}."),
             Self::Engine => "Ibis could not be asked.".to_owned(),
@@ -246,10 +277,11 @@ pub(crate) trait Document {
     /// that still has the code and text it was read with. Returns the ids it
     /// skipped because they changed.
     fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<Vec<String>, Problem>;
-    /// Moves every citation into a footnote at its place when `notes`, or out
-    /// of its note to the note's reference otherwise, as Zotero does when a
-    /// document changes between note and in-text styles. A note left empty goes.
-    fn convert(&mut self, notes: bool, ids: &[String]) -> Result<(), Problem>;
+    /// What stands around the citations `ids`, in document order: each in the
+    /// text when they go into `notes`, or else by the note holding them.
+    fn places(&mut self, notes: bool, ids: &[String]) -> Result<Vec<CitationPlace>, Problem>;
+    /// Carries out the engine's steps in order. Each field keeps its code and text.
+    fn convert(&mut self, steps: &[MoveStep]) -> Result<(), Problem>;
     /// Starts (`true`) or ends one Undo step around a command's writes, where
     /// the app can group them.
     fn undo_step(&mut self, _open: bool) {}
@@ -342,38 +374,42 @@ fn run_steps(
         document.capture_placement(matches!(command, Command::Bibliography))?;
     }
     let style = style.filter(|_| restyle || snapshot.prefs.is_none());
-    let mut ask = |snapshot: &Snapshot, set: Option<(&str, FieldSet)>, adopt_zotero| -> Result<FieldsAnswer, Problem> {
-        let request = FieldsRequest {
-            adopt_zotero,
-            current_library,
-            app,
-            prefs: snapshot.prefs.clone(),
-            style: style.map(str::to_owned),
-            fields: snapshot
-                .fields
-                .iter()
-                .map(|field| Field {
-                    id: field.id.clone(),
-                    code: field.code.clone(),
-                    text: field.text.clone(),
-                    note: field.note,
-                    set: set
-                        .as_ref()
-                        .filter(|(id, _)| *id == field.id)
-                        .map(|(_, set)| set.clone()),
-                })
-                .collect(),
+    let mut ask_with =
+        |snapshot: &Snapshot, set: Option<(&str, FieldSet)>, adopt_zotero, places| -> Result<FieldsAnswer, Problem> {
+            let request = FieldsRequest {
+                adopt_zotero,
+                current_library,
+                app,
+                prefs: snapshot.prefs.clone(),
+                style: style.map(str::to_owned),
+                places,
+                fields: snapshot
+                    .fields
+                    .iter()
+                    .map(|field| Field {
+                        id: field.id.clone(),
+                        code: field.code.clone(),
+                        text: field.text.clone(),
+                        note: field.note,
+                        endnote: field.id.starts_with('e'),
+                        set: set
+                            .as_ref()
+                            .filter(|(id, _)| *id == field.id)
+                            .map(|(_, set)| set.clone()),
+                    })
+                    .collect(),
+            };
+            match fields(&request)? {
+                FieldsResult::Refreshed(answer) => Ok(answer),
+                FieldsResult::Refused(refusal) => Err(Problem::Refused(
+                    serde_json::to_value(&refusal)
+                        .ok()
+                        .and_then(|value| value["reason"].as_str().map(str::to_owned))
+                        .unwrap_or_else(|| "unknown".to_owned()),
+                )),
+            }
         };
-        match fields(&request)? {
-            FieldsResult::Refreshed(answer) => Ok(answer),
-            FieldsResult::Refused(refusal) => Err(Problem::Refused(
-                serde_json::to_value(&refusal)
-                    .ok()
-                    .and_then(|value| value["reason"].as_str().map(str::to_owned))
-                    .unwrap_or_else(|| "unknown".to_owned()),
-            )),
-        }
-    };
+    let mut ask = |snapshot: &Snapshot, set: Option<(&str, FieldSet)>, adopt| ask_with(snapshot, set, adopt, None);
     let (code, set) = match command {
         Command::Revise(original, set) => {
             if !snapshot.fields.contains(&original) {
@@ -398,14 +434,20 @@ fn run_steps(
             // Field numbers are positions. A newly inserted field must never
             // inherit a move intended for the previous occupant.
             snapshot.check(&document.read()?)?;
-            document.convert(answer.notes, &answer.move_fields)?;
-            let moved = document.read()?;
-            if moved.name != snapshot.name {
-                return Err(Problem::Switched);
+            let places = document.places(answer.notes, &answer.move_fields)?;
+            // This answer is whole: the moves, and every field as they leave the
+            // document. So once the document starts to change, only the document
+            // itself can stop it.
+            let answer = ask_with(&snapshot, None, false, Some(places))?;
+            if answer.steps.is_empty() {
+                return store(document, &snapshot, &answer, None);
             }
-            // Note numbers and positions changed, so ask again.
-            let answer = ask(&moved, None, false)?;
-            return store(document, &moved, &answer, None);
+            let written = document.convert(&answer.steps).and_then(|()| {
+                let moved = document.read()?;
+                let answer = snapshot.follow(&moved, answer)?;
+                store(document, &moved, &answer, None)
+            });
+            return written.map_err(|problem| stopped(document, &snapshot, problem));
         }
         Command::Insert(references) => (PLACEHOLDER, FieldSet::Citation(references)),
         Command::InsertResolved(references) => (PLACEHOLDER, FieldSet::ResolvedCitation(references)),
@@ -478,6 +520,24 @@ fn run_steps(
     written
 }
 
+/// What to say when a change failed: `problem` while the document holds nothing
+/// of it, or else that a part of the change is in it.
+fn stopped(document: &mut dyn Document, before: &Snapshot, problem: Problem) -> Problem {
+    let Ok(now) = document.read() else {
+        return Problem::Halfway;
+    };
+    // A person's own change refuses the first move, and none of it is Ibis's.
+    let moved = now.fields.iter().any(|field| {
+        let mut same = before.fields.iter().filter(|old| old.code == field.code).peekable();
+        same.peek().is_some() && same.all(|old| (old.note == 0) != (field.note == 0))
+    });
+    if before.check(&now).is_ok() || problem == Problem::Changed && !moved {
+        problem
+    } else {
+        Problem::Halfway
+    }
+}
+
 /// Writes the answer into the document read as `snapshot`, and only if it
 /// still holds exactly that.
 fn store(
@@ -504,13 +564,11 @@ fn store(
         return Err(Problem::Refused("citation-unavailable".into()));
     }
     let changed = if prefs.is_some() || !edits.is_empty() {
-        document.write(prefs.as_deref(), &edits).map_err(|error| {
-            if inserted.is_some() {
-                Problem::ChangeUnconfirmed
-            } else {
-                error
-            }
-        })?
+        match document.write(prefs.as_deref(), &edits) {
+            Err(_) if inserted.is_some() => return Err(Problem::ChangeUnconfirmed),
+            Err(problem) => return Err(stopped(document, snapshot, problem)),
+            Ok(changed) => changed,
+        }
     } else {
         Vec::new()
     };

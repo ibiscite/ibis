@@ -14,7 +14,7 @@ use crate::{Defaults, Failure};
 use clap::{Arg, ArgMatches, Command};
 use ibis_core::contract::{EngineError, ErrorCode, ExitCode};
 use ibis_engine::libreoffice::{State, Status, status};
-use ibis_engine::{Engine, FieldsApp, libreoffice, protocol};
+use ibis_engine::{CitationPlace, Engine, FieldsApp, MoveStep, libreoffice, protocol};
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 
@@ -305,9 +305,13 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
         Ok(changed)
     }
 
-    fn convert(&mut self, notes: bool, ids: &[String]) -> Result<(), Problem> {
-        self.ask(json!({"action":"convert", "notes":notes, "ids":ids}))
-            .map(drop)
+    fn places(&mut self, notes: bool, ids: &[String]) -> Result<Vec<CitationPlace>, Problem> {
+        let places = self.ask(json!({"action":"places", "notes":notes, "ids":ids}))?;
+        serde_json::from_value(places).map_err(|_| Problem::Word(None))
+    }
+
+    fn convert(&mut self, steps: &[MoveStep]) -> Result<(), Problem> {
+        self.ask(json!({"action":"convert", "steps":steps})).map(drop)
     }
 }
 
@@ -323,10 +327,10 @@ fn sentence(problem: &Problem) -> String {
         {
             reason.clone()
         }
-        Problem::Word(_) | Problem::ChangeUnconfirmed => "unfinished".to_owned(),
         Problem::NoDocument => "open-first".to_owned(),
         Problem::Changed | Problem::Switched => "field-changed".into(),
         Problem::Refused(reason) => format!("refusal-{reason}"),
-        _ => "unfinished".into(),
+        // The add-on takes back whatever a stopped edit had changed.
+        _ => "failed".into(),
     }
 }

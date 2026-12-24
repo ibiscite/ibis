@@ -19,7 +19,7 @@ export class TimedOut extends Error {
  * when the server sent headers or trickles out the JSON one byte at a time. */
 export async function engineCall(method, params, send, unavailable, budget) {
   const name = method === "picker" ? params.frame?.method ?? "picker/deliver"
-    : ["placement", "field-review", "disconnect"].includes(method) ? "fields" : method;
+    : ["field-review", "disconnect"].includes(method) ? "fields" : method;
   const ms = budget ?? deadlineMs[name];
   if (ms === undefined) throw new Error(unavailable);
   if (ms <= 0) throw new TimedOut(unavailable);
@@ -107,16 +107,19 @@ function desktopEdit(edit, oldText) {
 }
 
 /** Ask `ibis call fields` with the given library options. */
-export async function fields(command, options, params) {
+export const fields = (command, options, params) => call(command, options, "fields", params);
+
+/** One engine method through `ibis call`. */
+export async function call(command, options, method, params) {
   // The Office task pane loads this module in a browser.
   const { execFile } = await import("node:child_process");
   const { promisify } = await import("node:util");
   let out;
   try {
-    const request = promisify(execFile)(command, ["call", "fields", "--stdin", "--json", ...options], {
+    const request = promisify(execFile)(command, ["call", method, "--stdin", "--json", ...options], {
       encoding: "utf8",
       maxBuffer: 64 << 20,
-      timeout: deadlineMs.fields,
+      timeout: deadlineMs[method],
       killSignal: "SIGKILL",
     });
     request.child.stdin.on("error", () => {}); // Early exit is reported by execFile.
@@ -367,7 +370,9 @@ function request(app, snapshot, style, set = {}) {
     app,
     prefs: snapshot.prefs,
     ...(style ? { style } : {}),
-    fields: snapshot.fields.map(({ id, code, text, note }) => ({ id, code, text, note, ...(set[id] ? { set: set[id] } : {}) })),
+    fields: snapshot.fields.map(({ id, code, text, note }) => ({
+      id, code, text, note, ...(/^e\d+\./.test(id) ? { endnote: true } : {}), ...(set[id] ? { set: set[id] } : {}),
+    })),
   };
 }
 
@@ -395,10 +400,35 @@ export function checkUnchanged(now, snapshot) {
 // that document: a change anywhere meanwhile leaves everything as it is.
 async function store(doc, snapshot, answer, beginWrite) {
   checkUnchanged(await doc.read(), snapshot);
-  const result = await doc.apply(snapshot, answer, beginWrite);
+  const result = await whole(doc, snapshot, () => doc.apply(snapshot, answer, beginWrite));
   if (answer.unresolved) result.unresolved = answer.unresolved;
   if (answer.outdated) result.outdated = true;
   return result;
+}
+
+// A change that fails after it began: a document that still is as it was gives
+// the reason, and one that holds a part of the change says how to go back.
+// Until it has `begun`, a changed document holds only what a person did.
+async function whole(doc, before, change, begun = false) {
+  try {
+    return await change();
+  } catch (error) {
+    if (!doc.halfway || error?.unconfirmed || !begun && error?.word === "actionDocumentChanged") throw error;
+    const now = await doc.read().catch(() => null);
+    throw now && unchanged(now, before) ? error : new WordActionError(doc.halfway, {}, { cause: error });
+  }
+}
+
+// The answer in the names the fields have once its steps are carried out: a
+// move changes a field's place, never its order.
+function follow(answer, before, moved) {
+  const said = ({ prefs, fields }) => JSON.stringify([prefs, fields.map(({ code, text }) => [code.trim(), text])]);
+  if (said(before) !== said(moved)) throw new WordActionError("actionDocumentChanged");
+  const now = new Map(before.fields.map(({ id }, index) => [id, moved.fields[index]]));
+  return { ...answer, edits: answer.edits.map((edit) => {
+    const { id, code } = now.get(edit.id);
+    return { ...edit, id, expect: code };
+  }) };
 }
 
 // Compose revisions against the engine's proposed writes, then check and
@@ -523,8 +553,9 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
   } else if (command !== "refresh") {
     throw new WordActionError("actionUnknownCommand", { command });
   }
-  const update = (document) => ask(ibis, {
+  const update = (document, more = {}) => ask(ibis, {
     ...request(app, document, style, set),
+    ...more,
     ...(values.currentLibrary ? { current_library: true } : {}),
   });
   let answer;
@@ -539,12 +570,18 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
     return store(doc, snapshot, adopted);
   }
   if (command !== "refresh" || !answer.move_fields?.length) return store(doc, snapshot, answer);
-  // A restyle between note and in-text styles: move the citations, as Zotero
-  // does, then ask again, since note numbers and places changed.
+  // A restyle between note and in-text styles moves the citations, as Zotero
+  // does. The second answer is whole: the moves, and every field as they leave
+  // the document. Nothing is left to ask once the document starts to change.
   if (!doc.convert) throw new WordActionError("actionStylePlacement");
-  await doc.convert(answer.notes, answer.move_fields, snapshot);
-  const moved = await doc.read();
-  return store(doc, moved, await update(moved));
+  const places = await doc.places(answer.notes, answer.move_fields, snapshot);
+  answer = await update(snapshot, { places });
+  if (!answer.steps?.length) return store(doc, snapshot, answer);
+  await whole(doc, snapshot, () => doc.convert(answer.steps, snapshot));
+  return whole(doc, snapshot, async () => {
+    const moved = await doc.read();
+    return store(doc, moved, follow(answer, snapshot, moved));
+  }, true);
 }
 
 /** Turn every citation and bibliography into plain text; returns how many. */

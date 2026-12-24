@@ -266,7 +266,7 @@ export function mountPane(page, office, word, host, platform) {
     : slide;
   const plain = { rows: host === office.HostType.Excel, nowhere: words.nowhere, unsaved: words.unsaved, around };
   const withWord = textOnly ? async (callback) => callback(textDocument(office, plain))
-    : (callback) => word.run((context) => callback(wordDocument(context, (at, insert) => rpc("placement", { at, insert }))));
+    : (callback) => word.run((context) => callback(wordDocument(context, (request) => rpc("placement", request))));
   const fields = (params) => rpc("fields", params);
   const style = get("style");
   const newStyle = () => {

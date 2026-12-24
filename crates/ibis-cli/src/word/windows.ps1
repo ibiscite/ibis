@@ -249,69 +249,74 @@ function Field-Range($field) {
   $range
 }
 
-# A restyle between note and in-text styles moves every citation, as Zotero
-# does: into a new footnote at its place, or out of its note to the note's
-# reference, deleting a note left with nothing else in it. Last first, so the
-# places still to visit do not move.
-function Convert-Notes($doc, $notes, $ids) {
-  $moving = @{}
-  foreach ($id in $ids) { $moving[$id] = $true }
-  if ($notes) {
-    for ($i = $doc.Fields.Count; $i -ge 1; $i--) {
-      if (!$moving["b$i"]) { continue }
-      $field = $doc.Fields.Item($i)
-      $end = $field.Result.End + 1
-      $note = $doc.Footnotes.Add($doc.Range($end, $end))
-      $whole = Field-Range $field
+# What stands around the citations a restyle would move, in document order:
+# each in the text, or those of one note together.
+function Read-Places($doc, $notes, $ids) {
+  $groups = [ordered]@{}
+  foreach ($id in $ids) {
+    $key = if ($notes) { $id } else { $id.Split('.')[0] }
+    $groups[$key] += @($id)
+  }
+  foreach ($group in $groups.Values) {
+    $entries = @(foreach ($id in $group) { Find-Field $doc $id })
+    if ($entries.Count -ne $group.Count) { throw 'A citation is gone.' }
+    $note = $entries[0].note
+    $at = if ($note) { $note.Reference } else { Field-Range $entries[0].field }
+    $outside = $null
+    # A note with another field, such as a cross-reference, stays.
+    if ($note -and $note.Range.Fields.Count -eq $entries.Count) {
+      $outside = ''
+      # Read the ranges between the fields: Word can display field codes, and
+      # the prose can repeat a citation's exact text.
+      $rest = $note.Range.Duplicate
+      $end = $rest.End
+      foreach ($entry in $entries) {
+        $rest.End = $entry.field.Code.Start - 1
+        $outside += [string]$rest.Text
+        $rest.SetRange($entry.field.Result.End + 1, $end)
+      }
+      $outside += [string]$rest.Text
+    }
+    @{
+      ids = @($group)
+      before = [string]$doc.Range($at.Paragraphs.Item(1).Range.Start, $at.Start).Text
+      notes_before = $doc.Range(0, $at.Start).Footnotes.Count
+      outside = $outside
+    }
+  }
+}
+
+# The places and the codes of their fields, to tell whether anything changed.
+function Seen-Places($doc, $places, $ids) {
+  $codes = @(foreach ($id in $ids) { [string](Find-Field $doc $id).field.Code.Text })
+  ConvertTo-Json -InputObject @($places, $codes) -Depth 5 -Compress
+}
+
+# Carries out the engine's steps. A moved field keeps its code, text and formatting.
+function Move-Citations($doc, $steps) {
+  foreach ($step in $steps) {
+    if ($step.step -ceq 'to-note') {
+      $whole = Field-Range (Find-Field $doc $step.id).field
+      $note = $doc.Footnotes.Add($doc.Range($whole.End, $whole.End))
       $note.Range.FormattedText = $whole.FormattedText
-      # "text (Vale, 2024)." becomes "text.1", not "text 1."
-      if ($whole.Start -gt 0 -and $doc.Range($whole.Start - 1, $whole.Start).Text -ceq ' ') {
-        $whole.SetRange($whole.Start - 1, $whole.End)
+      $before = $whole.Start - $step.remove.Length
+      if ($step.remove -and $doc.Range($before, $whole.Start).Text -ceq $step.remove) {
+        $whole.SetRange($before, $whole.End)
       }
       $null = $whole.Delete()
+      continue
     }
-    return
-  }
-  foreach ($kind in 'n', 'e') {
-    if ($kind -eq 'n') { $list = $doc.Footnotes } else { $list = $doc.Endnotes }
-    $nextStart = $null
-    for ($j = $list.Count; $j -ge 1; $j--) {
-      $note = $list.Item($j)
-      $cites = @(for ($i = 1; $i -le $note.Range.Fields.Count; $i++) {
-        if ($moving["$kind$j.$i"]) { $note.Range.Fields.Item($i) }
-      })
-      if (!$cites.Count) { continue }
-      # Inspect only what lies outside the moved fields, even when Word
-      # displays field codes or the prose repeats a citation's exact text.
-      $part = $note.Range.Duplicate
-      $end = $part.End
-      $rest = ''
-      foreach ($field in $cites) {
-        $part.End = $field.Code.Start - 1
-        $rest += [string]$part.Text
-        $part.SetRange(($field.Result.End + 1), $end)
-      }
-      $rest += [string]$part.Text
-      $start = $note.Reference.Start
-      # "text.1" becomes "text (Vale, 2024)."; a note at the start of a paragraph,
-      # or after a space, gets no space of its own before its citation.
-      $before = if ($start -gt 0) { [string]$doc.Range($start - 1, $start).Text } else { '' }
-      $spaced = $before -and $before -notmatch '^[\s\x02-\x0e]$'
-      # Only a deleted mark needs a space in its place before the next citation.
-      $gone = !($rest -replace '[\s\x02.,;]')
-      if ($gone -and $note.Reference.End -eq $nextStart) { $doc.Range($start, $start).InsertBefore(' ') }
-      $nextStart = $start
-      for ($k = $cites.Count - 1; $k -ge 0; $k--) {
-        $target = $doc.Range($start, $start)
-        $target.FormattedText = (Field-Range $cites[$k]).FormattedText
-        if ($k -gt 0 -or $spaced) { $doc.Range($start, $start).InsertBefore(' ') }
-      }
-      if ($gone) {
-        $note.Delete()
-      } else {
-        for ($k = $cites.Count - 1; $k -ge 0; $k--) { $null = (Field-Range $cites[$k]).Delete() }
-      }
+    $citations = @($step.citations)
+    $note = (Find-Field $doc $citations[0].id).note
+    $start = $note.Reference.Start
+    # Last first, each at the place the note's mark had.
+    for ($i = $citations.Count - 1; $i -ge 0; $i--) {
+      $field = (Find-Field $doc $citations[$i].id).field
+      $target = $doc.Range($start, $start)
+      $target.FormattedText = (Field-Range $field).FormattedText
+      if ($citations[$i].before) { $doc.Range($start, $start).InsertBefore($citations[$i].before) }
     }
+    $note.Delete()
   }
 }
 
@@ -320,7 +325,7 @@ function Convert-Notes($doc, $notes, $ids) {
 $identity = $null
 $placement = $null
 $undo = $null
-while ($null -ne ($line = [Console]::In.ReadLine())) {
+:requests while ($null -ne ($line = [Console]::In.ReadLine())) {
   try {
     $request = ConvertFrom-Json -InputObject $line
     # End the record we opened even if the active document has since changed.
@@ -347,7 +352,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       $switched = $switched -or $window.Hwnd -ne $request.window -or
         [Ibis.WordFocus]::GetForegroundWindow().ToInt32() -ne $request.window
     }
-    if ($request.action -in 'placement', 'placeholder', 'convert') {
+    if ($request.action -in 'placement', 'placeholder', 'places', 'convert') {
       $switched = $switched -or $doc.ReadOnly -or $doc.ProtectionType -ne -1
     }
     if ($switched) {
@@ -380,14 +385,27 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         if (!$placement -or ($placement -join ',') -cne (@($window.Hwnd, $range.StoryType, $range.Start, $range.End) -join ',')) {
           [Console]::Out.WriteLine('{"switched":true}')
           [Console]::Out.Flush()
-          continue
+          continue requests # A plain one would only leave the switch.
         }
         $data = Add-Placeholder $doc $range $request
       }
       # Only the answer below may reach standard output: a stray value, such as the count
       # Range.Delete returns, would be read as the answer to this request.
       'remove' { $null = Remove-Placeholder $doc $request }
-      'convert' { $null = Convert-Notes $doc $request.notes $request.ids }
+      'places' {
+        $data = @(Read-Places $doc $request.notes $request.ids)
+        $measured = $request
+        $seen = Seen-Places $doc $data $request.ids
+      }
+      'convert' {
+        $now = @(Read-Places $doc $measured.notes $measured.ids)
+        if ((Seen-Places $doc $now $measured.ids) -cne $seen) {
+          [Console]::Out.WriteLine('{"changed":true}')
+          [Console]::Out.Flush()
+          continue requests
+        }
+        $null = Move-Citations $doc $request.steps
+      }
       'write' {
         if ($null -ne $request.pieces) {
           Write-Preferences $doc $request.pref $request.pieces
