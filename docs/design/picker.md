@@ -14,7 +14,7 @@ the list.
 - While Search is empty, small tools sit at its trailing end, such as **Search from Screen** and choosing a library. They go once typing starts, so Search never changes width. The Clear button leaves the draft alone.
 - Finished filters such as `author:`, `year:`, `type:` and `in:` show as removable chips on the Mac. There the last `in:`, `#` or `lib:` word offers completions from the library: Tab reaches one and Return inserts it. The syntax is in [the command line guide](../cli.md#commands).
 - **Search from Screen** reads a drawn box on this device and puts the title or DOI in the search. It picks the likeliest title: lines that continue one another count as one, and the most title-like run wins over labels such as "Notes:". Colons on screen are dropped, so they never read as search syntax. On the Mac, Ibis hides its windows while you draw; without Screen Recording access, take a screenshot to the clipboard and choose **Use Copied Screenshot**. On Linux, the screenshot portal takes the whole screen, the person drags over the text, and Ibis deletes the portal's file. Escape cancels.
-- **Selected words start the search** on the Mac: a short selection in an app that can receive a paste opens as the search, all selected, so typing replaces it. It never replaces a resumed draft ([delivery](delivery.md#copying-and-pasting)).
+- **Selected words start the search** on the Mac: a short selection in an app that can receive a paste opens as the search, all selected, so typing replaces it. It replaces an older search, never the citation ([delivery](delivery.md#copying-and-pasting)).
 
 ## Results
 
@@ -133,7 +133,7 @@ type with, such as Ctrl+Alt on Windows and Linux.
 
 - **Opening**: on the display of the window being written in, centred, with the search row a quarter of the way down. Its size and place hold until it closes, unless the person asks for another size. On Wayland the compositor decides.
 - **Moving** (Mac): drag the header to remember a position for that display. **Reset Picker Position** in Commands forgets it. If the saved place no longer fits, or its display is gone, the picker centres. Settings › General can open it in a corner instead.
-- **Clicking away** hides Ibis and keeps the draft for ten minutes: the references, their details and order, and a one-time format. A delivery or Start Over clears it. The stay-open cases are in [the shared rules](../patterns.md#rules).
+- **Clicking away or Escape** hides Ibis and keeps the draft for ten minutes: the references, their details and order, and a one-time format. A delivery or **Start Over**, in Commands and the citation’s own menu, clears it, and Undo brings back what Start Over cleared. A citation of several references says how many on the button, so one kept from before is never inserted unseen. The stay-open cases are in [the shared rules](../patterns.md#rules).
 - **Keep Window Open** in Commands keeps the picker beside the document. It returns after a delivery without taking the keyboard, and a pin shows in the action row.
 - **Dropping a file** (Mac): a library file opens as the library, and a PDF is looked up.
 - Ibis never opens by itself, and hidden Ibis does no polling.

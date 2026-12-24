@@ -3535,12 +3535,7 @@ fn picker_announcements_name_citation_edits_once_per_occurrence() {
             .is_none_or(Vec::is_empty)
     );
     let cleared = engine.call("picker/act", json!({"intent":"start-over"}));
-    assert!(
-        cleared["announcement"]["citation"][0]
-            .as_str()
-            .unwrap()
-            .contains("Invented Lantern")
-    );
+    assert_eq!(cleared["announcement"]["notice"], "Citation cleared.");
     engine.close();
 }
 
@@ -5767,6 +5762,25 @@ fn an_unavailable_library_does_not_discard_a_saved_picker_draft_on_retry() {
     let restored = picker.call("library/open", open);
     assert_eq!(restored["state"]["citation"][0]["added"], true);
     assert_eq!(restored["state"]["citation"][0]["note"], "p. 12");
+    picker.close();
+}
+
+#[test]
+fn a_citation_that_could_not_be_saved_is_saved_at_the_next_turn() {
+    let home = Home::new();
+    let library = home.library();
+    let draft = home.config().join(PICKER_PROFILE).join("picker-draft.json");
+    let mut picker = PrivateEngine::start(&home);
+    picker.call(
+        "library/open",
+        json!({"file":library,"language":"en-US","resume":true,"summoned":true}),
+    );
+    std::fs::create_dir_all(draft.join("in-the-way")).unwrap();
+    picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
+    picker.call("picker/act", json!({"intent":"add"}));
+    std::fs::remove_dir_all(&draft).unwrap();
+    picker.call("picker/act", json!({"intent":"refresh-notice"}));
+    assert!(draft.is_file());
     picker.close();
 }
 

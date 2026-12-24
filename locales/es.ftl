@@ -1057,6 +1057,11 @@ picker-pasted-list = lista pegada
 # The delivery bar's one action: what Enter does, naming where the citation goes and never its format.
 picker-bar-paste = Pegar en { $app }
 picker-bar-send = Enviar al editor
+picker-bar-several =
+    { $count ->
+        [one] { $action }: 1 referencia
+       *[other] { $action }: { $count } referencias
+    }
 # The first screen's practice: Enter pastes into Ibis itself, to try it.
 # Said to a screen reader when Enter is pressed on a refused citation. $reason: why, in the engine's words.
 picker-closest-matches = Coincidencias más cercanas
@@ -1868,6 +1873,12 @@ picker-native-format-value = Formato, { $format }
 picker-native-search-hint = Busca en tu biblioteca por cualquier dato de la referencia.
 picker-type-for-actions = Escribe > para buscar acciones
 picker-native-resumed-other-app = Tu borrador está abierto en una app diferente.
+picker-citation-missing =
+    { $count ->
+        [one] 1 artículo no está en la biblioteca abierta.
+        [many] { $count } artículos no están en la biblioteca abierta.
+       *[other] { $count } artículos no están en la biblioteca abierta.
+    }
 picker-chosen-references = Referencias elegidas
 picker-chosen-count = Selección: { $count }
 picker-keyboard-help = Atajos de teclado
@@ -1875,7 +1886,7 @@ picker-key-move = Mover la selección
 picker-key-run-action = Ejecutar acción
 picker-key-next-control = Control siguiente
 picker-key-previous-control = Control anterior
-picker-key-close = Cerrar o borrar
+picker-key-close = Borrar la búsqueda o cerrar
 picker-key-remove-last = Eliminar la última referencia
 picker-key-deliver-by-number = Pegar o copiar por número
 picker-key-move-token = Moverse entre fichas
@@ -1972,7 +1983,7 @@ picker-native-no-citation = Selecciona una referencia para citar.
 picker-native-order-unavailable = Para conservar tu orden, añade al menos dos referencias y elige un estilo de cita.
 picker-native-nothing-to-undo = No hay nada que deshacer.
 picker-native-nothing-to-redo = No hay nada que rehacer.
-picker-native-no-draft = No hay ninguna cita pendiente que puedas retomar.
+picker-native-no-draft = No hay nada que empezar de nuevo.
 picker-native-no-missing-file = No falta ningún archivo de biblioteca por localizar.
 picker-native-text-limit = El texto del selector ya está en el límite de tamaño.
 picker-native-no-notice = No hay ningún aviso que requiera una acción.

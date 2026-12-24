@@ -4136,8 +4136,8 @@ enum PickerEscapeStep: String, Codable, Hashable, Sendable {
     case peek = "peek"
     case palette = "palette"
     case query = "query"
-    case draft = "draft"
     case dismiss = "dismiss"
+    case search = "search"
 }
 
 struct PickerFilter: Codable, Hashable, Sendable {
@@ -4318,6 +4318,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case closePalette
     case removeFilter(query: String, start: UInt64)
     case sort(sort: PickerSort)
+    case selected(text: String)
     case suggest(source: PickerSuggestionKind, text: String)
     case dismissSuggestion
     case screenText(lines: [String])
@@ -4348,7 +4349,6 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case cancelLookupPreview
     case dismissOnlineResult
     case clearSearch
-    case clearDraft
     case setKeepOpen(on: Bool)
     case toggleKeepOpen
     case toggleKeepOrder
@@ -4370,8 +4370,8 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case target = "target"
         case start = "start"
         case sort = "sort"
-        case source = "source"
         case text = "text"
+        case source = "source"
         case lines = "lines"
         case titles = "titles"
         case item = "item"
@@ -4415,6 +4415,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "close-palette": self = .closePalette
         case "remove-filter": self = .removeFilter(query: try container.decode(String.self, forKey: .query), start: try container.decode(UInt64.self, forKey: .start))
         case "sort": self = .sort(sort: try container.decode(PickerSort.self, forKey: .sort))
+        case "selected": self = .selected(text: try container.decode(String.self, forKey: .text))
         case "suggest": self = .suggest(source: try container.decode(PickerSuggestionKind.self, forKey: .source), text: try container.decode(String.self, forKey: .text))
         case "dismiss-suggestion": self = .dismissSuggestion
         case "screen-text": self = .screenText(lines: try container.decode([String].self, forKey: .lines))
@@ -4445,7 +4446,6 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "cancel-lookup-preview": self = .cancelLookupPreview
         case "dismiss-online-result": self = .dismissOnlineResult
         case "clear-search": self = .clearSearch
-        case "clear-draft": self = .clearDraft
         case "set-keep-open": self = .setKeepOpen(on: try container.decode(Bool.self, forKey: .on))
         case "toggle-keep-open": self = .toggleKeepOpen
         case "toggle-keep-order": self = .toggleKeepOrder
@@ -4482,6 +4482,9 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case let .sort(sort):
             try container.encode("sort", forKey: .intent)
             try container.encode(sort, forKey: .sort)
+        case let .selected(text):
+            try container.encode("selected", forKey: .intent)
+            try container.encode(text, forKey: .text)
         case let .suggest(source, text):
             try container.encode("suggest", forKey: .intent)
             try container.encode(source, forKey: .source)
@@ -4577,8 +4580,6 @@ enum PickerIntent: Codable, Hashable, Sendable {
             try container.encode("dismiss-online-result", forKey: .intent)
         case .clearSearch:
             try container.encode("clear-search", forKey: .intent)
-        case .clearDraft:
-            try container.encode("clear-draft", forKey: .intent)
         case let .setKeepOpen(on):
             try container.encode("set-keep-open", forKey: .intent)
             try container.encode(on, forKey: .on)
@@ -5114,7 +5115,6 @@ struct PickerScreen: Codable, Hashable, Sendable {
     let formatContext: String?
     let formatName: String
     let formatOwner: String?
-    let hasDraft: Bool
     let keepOpen: Bool
     let keys: [PickerKey]
     let noMatchActions: [PickerAction]
@@ -5155,7 +5155,6 @@ struct PickerScreen: Codable, Hashable, Sendable {
         case formatContext = "format_context"
         case formatName = "format_name"
         case formatOwner = "format_owner"
-        case hasDraft = "has_draft"
         case keepOpen = "keep_open"
         case keys = "keys"
         case noMatchActions = "no_match_actions"
@@ -5267,8 +5266,10 @@ struct PickerState: Codable, Hashable, Sendable {
     let forms: [CitationForm]
     let highlight: ItemRef?
     let keepOrder: Bool
+    let keptSeconds: UInt64?
     let palette: PickerPalette?
     let query: String
+    let querySelected: Bool
     let readsAs: String?
     let resumed: String?
     let revision: UInt64
@@ -5294,8 +5295,10 @@ struct PickerState: Codable, Hashable, Sendable {
         case forms = "forms"
         case highlight = "highlight"
         case keepOrder = "keep_order"
+        case keptSeconds = "kept_seconds"
         case palette = "palette"
         case query = "query"
+        case querySelected = "query_selected"
         case readsAs = "reads_as"
         case resumed = "resumed"
         case revision = "revision"

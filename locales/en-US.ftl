@@ -1470,6 +1470,12 @@ picker-pasted-list = Pasted list
 # The delivery bar's one action: what Enter does, naming where the citation goes and never its format.
 picker-bar-paste = Paste into { $app }
 picker-bar-send = Send to Editor
+# The button that inserts or copies the citation, when it cites several references. $action is the whole action, for example “Paste into Word”.
+picker-bar-several =
+    { $count ->
+        [one] { $action }: 1 Reference
+       *[other] { $action }: { $count } References
+    }
 # The first screen's practice: Enter pastes into Ibis itself, to try it.
 # Said to a screen reader when Enter is pressed on a refused citation. $reason: why, in the engine's words.
 picker-closest-matches = Closest matches
@@ -2809,6 +2815,11 @@ picker-native-format-value = Format, { $format }
 picker-native-search-hint = Search by anything in your library.
 picker-type-for-actions = Type > for actions
 picker-native-resumed-other-app = Your draft is open in a different app.
+picker-citation-missing =
+    { $count ->
+        [one] 1 paper isn’t in the open library.
+       *[other] { $count } papers aren’t in the open library.
+    }
 picker-chosen-references = Chosen references
 picker-chosen-count = { $count } chosen
 picker-keyboard-help = Keyboard Shortcuts
@@ -2817,7 +2828,7 @@ picker-key-move = Move Highlight
 picker-key-run-action = Run Action
 picker-key-next-control = Next Control
 picker-key-previous-control = Previous Control
-picker-key-close = Close or Clear
+picker-key-close = Clear Search or Close
 picker-key-remove-last = Remove Last Reference
 picker-key-deliver-by-number = Deliver by Number
 picker-key-move-token = Move Between Tokens
@@ -2921,7 +2932,7 @@ picker-native-no-citation = Select a reference to cite.
 picker-native-order-unavailable = Keeping your order requires two added references and a citation style.
 picker-native-nothing-to-undo = There’s nothing to undo.
 picker-native-nothing-to-redo = There’s nothing to redo.
-picker-native-no-draft = There’s no resumed citation.
+picker-native-no-draft = There’s nothing to start over.
 picker-native-no-missing-file = There’s no missing library file to find.
 picker-native-text-limit = The picker is at its text size limit.
 picker-native-no-notice = There’s no notice to act on.

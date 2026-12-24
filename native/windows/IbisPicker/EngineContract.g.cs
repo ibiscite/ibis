@@ -4107,7 +4107,7 @@ public sealed partial record PickerEntry(
     [property: JsonPropertyName("note")] string? Note = null);
 
 [JsonConverter(typeof(PickerEscapeStepConverter))]
-public enum PickerEscapeStep { Popover, Details, Peek, Palette, Query, Draft, Dismiss }
+public enum PickerEscapeStep { Popover, Details, Peek, Palette, Query, Dismiss, Search }
 
 internal sealed class PickerEscapeStepConverter : JsonConverter<PickerEscapeStep>
 {
@@ -4118,8 +4118,8 @@ internal sealed class PickerEscapeStepConverter : JsonConverter<PickerEscapeStep
         "peek" => PickerEscapeStep.Peek,
         "palette" => PickerEscapeStep.Palette,
         "query" => PickerEscapeStep.Query,
-        "draft" => PickerEscapeStep.Draft,
         "dismiss" => PickerEscapeStep.Dismiss,
+        "search" => PickerEscapeStep.Search,
         _ => null,
     };
 
@@ -4130,8 +4130,8 @@ internal sealed class PickerEscapeStepConverter : JsonConverter<PickerEscapeStep
         PickerEscapeStep.Peek => "peek",
         PickerEscapeStep.Palette => "palette",
         PickerEscapeStep.Query => "query",
-        PickerEscapeStep.Draft => "draft",
         PickerEscapeStep.Dismiss => "dismiss",
+        PickerEscapeStep.Search => "search",
         _ => throw new JsonException($"Unknown PickerEscapeStep {value}"),
     };
 
@@ -4282,6 +4282,7 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentClosePalette), "close-palette")]
 [JsonDerivedType(typeof(PickerIntentRemoveFilter), "remove-filter")]
 [JsonDerivedType(typeof(PickerIntentSort), "sort")]
+[JsonDerivedType(typeof(PickerIntentSelected), "selected")]
 [JsonDerivedType(typeof(PickerIntentSuggest), "suggest")]
 [JsonDerivedType(typeof(PickerIntentDismissSuggestion), "dismiss-suggestion")]
 [JsonDerivedType(typeof(PickerIntentScreenText), "screen-text")]
@@ -4312,7 +4313,6 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentCancelLookupPreview), "cancel-lookup-preview")]
 [JsonDerivedType(typeof(PickerIntentDismissOnlineResult), "dismiss-online-result")]
 [JsonDerivedType(typeof(PickerIntentClearSearch), "clear-search")]
-[JsonDerivedType(typeof(PickerIntentClearDraft), "clear-draft")]
 [JsonDerivedType(typeof(PickerIntentSetKeepOpen), "set-keep-open")]
 [JsonDerivedType(typeof(PickerIntentToggleKeepOpen), "toggle-keep-open")]
 [JsonDerivedType(typeof(PickerIntentToggleKeepOrder), "toggle-keep-order")]
@@ -4338,6 +4338,8 @@ public sealed partial record PickerIntentRemoveFilter(
     [property: JsonPropertyName("start"), JsonRequired] ulong Start) : PickerIntent;
 public sealed partial record PickerIntentSort(
     [property: JsonPropertyName("sort"), JsonRequired] PickerSort Sort) : PickerIntent;
+public sealed partial record PickerIntentSelected(
+    [property: JsonPropertyName("text"), JsonRequired] string Text) : PickerIntent;
 public sealed partial record PickerIntentSuggest(
     [property: JsonPropertyName("source"), JsonRequired] PickerSuggestionKind Source,
     [property: JsonPropertyName("text"), JsonRequired] string Text) : PickerIntent;
@@ -4403,7 +4405,6 @@ public sealed partial record PickerIntentConfirmLookup(
 public sealed partial record PickerIntentCancelLookupPreview : PickerIntent;
 public sealed partial record PickerIntentDismissOnlineResult : PickerIntent;
 public sealed partial record PickerIntentClearSearch : PickerIntent;
-public sealed partial record PickerIntentClearDraft : PickerIntent;
 public sealed partial record PickerIntentSetKeepOpen(
     [property: JsonPropertyName("on"), JsonRequired] bool On) : PickerIntent;
 public sealed partial record PickerIntentToggleKeepOpen : PickerIntent;
@@ -4986,7 +4987,6 @@ public sealed partial record PickerScreen(
     [property: JsonPropertyName("filters"), JsonRequired] PickerFilter[] Filters,
     [property: JsonPropertyName("format_accessibility_label"), JsonRequired] string FormatAccessibilityLabel,
     [property: JsonPropertyName("format_name"), JsonRequired] string FormatName,
-    [property: JsonPropertyName("has_draft"), JsonRequired] bool HasDraft,
     [property: JsonPropertyName("keep_open"), JsonRequired] bool KeepOpen,
     [property: JsonPropertyName("keys"), JsonRequired] PickerKey[] Keys,
     [property: JsonPropertyName("no_match_actions"), JsonRequired] PickerAction[] NoMatchActions,
@@ -5142,6 +5142,7 @@ public sealed partial record PickerState(
     [property: JsonPropertyName("forms"), JsonRequired] CitationForm[] Forms,
     [property: JsonPropertyName("keep_order"), JsonRequired] bool KeepOrder,
     [property: JsonPropertyName("query"), JsonRequired] string Query,
+    [property: JsonPropertyName("query_selected"), JsonRequired] bool QuerySelected,
     [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
     [property: JsonPropertyName("screen"), JsonRequired] PickerScreen Screen,
     [property: JsonPropertyName("status"), JsonRequired] PickerStatus[] Status,
@@ -5154,6 +5155,7 @@ public sealed partial record PickerState(
     [property: JsonPropertyName("format")] string? Format = null,
     [property: JsonPropertyName("format_scope")] PickerFormatScope? FormatScope = null,
     [property: JsonPropertyName("highlight")] ItemRef? Highlight = null,
+    [property: JsonPropertyName("kept_seconds")] ulong? KeptSeconds = null,
     [property: JsonPropertyName("palette")] PickerPalette? Palette = null,
     [property: JsonPropertyName("reads_as")] string? ReadsAs = null,
     [property: JsonPropertyName("resumed")] string? Resumed = null,

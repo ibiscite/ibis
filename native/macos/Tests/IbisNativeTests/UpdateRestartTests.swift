@@ -93,7 +93,7 @@ final class UpdateRestartTests: XCTestCase {
                                                 withIntermediateDirectories: true)
         try Data(#"{"schema_version":2,"recent_citations":false}"#.utf8).write(to: fixture.settings)
         try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client(), file: fixture.library, nativePasteDecision: { _, _, _ in IbisCopied })
+        let store = PickerStore(engine: fixture.client(), file: fixture.library, nativePasteDecision: { _, _ in IbisCopied })
         let directory = fixture.root.appendingPathComponent("UpdateFixture.app")
         let contents = directory.appendingPathComponent("Contents")
         try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
@@ -165,7 +165,7 @@ final class UpdateRestartTests: XCTestCase {
                                                 withIntermediateDirectories: true)
         try Data(#"{"schema_version":2,"recent_citations":false}"#.utf8).write(to: fixture.settings)
         try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client(), file: fixture.library, nativePasteDecision: { _, _, _ in IbisCopied })
+        let store = PickerStore(engine: fixture.client(), file: fixture.library, nativePasteDecision: { _, _ in IbisCopied })
 
         XCTAssertTrue(store.canRestartForUpdate)
         store.present(app: nil)
@@ -194,7 +194,7 @@ final class UpdateRestartTests: XCTestCase {
         try fixture.identifyDaemon()
         var clock = Date(timeIntervalSinceReferenceDate: 0)
         let store = PickerStore(engine: fixture.client(), file: fixture.library, now: { clock },
-                                nativePasteDecision: { _, _, _ in IbisCopied })
+                                nativePasteDecision: { _, _ in IbisCopied })
 
         store.present(app: nil)
         try await eventually { store.settled && store.libraryReady }
@@ -202,7 +202,7 @@ final class UpdateRestartTests: XCTestCase {
         store.dismiss()
         try await store.waitForDismissal()
         XCTAssertFalse(store.canRestartForUpdate)
-        let retention = TimeInterval(ibis_native_picker_draft_retention_seconds())
+        let retention: TimeInterval = 10 * 60
         clock += retention - 1
         XCTAssertFalse(store.canRestartForUpdate)
         clock += 1
@@ -231,7 +231,7 @@ final class UpdateRestartTests: XCTestCase {
             let result = try await engine.deliver(request) { _ in 1 }
             XCTAssertEqual(result?.effect, .copied(reason: nil))
         }
-        let store = PickerStore(engine: engine, file: fixture.library, nativePasteDecision: { _, _, _ in IbisCopied })
+        let store = PickerStore(engine: engine, file: fixture.library, nativePasteDecision: { _, _ in IbisCopied })
         store.present(app: fixture.opening.app)
         try await eventually { store.settled && store.rows.count == 2 }
         let selected = try XCTUnwrap(store.rows.last?.id)

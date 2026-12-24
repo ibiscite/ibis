@@ -285,6 +285,9 @@ picker-add-named = 将 { $name } 添加到引用
 picker-remove-named = 从引用中移除 { $name }
 picker-pasted-list = 已粘贴的列表
 picker-bar-send = 发送到编辑器
+picker-bar-several = { $count ->
+   *[other] { $action }：{ $count } 条参考文献
+}
 picker-closest-match = 最接近的匹配
 picker-spelling-match = 拼写匹配
 picker-no-matches = 没有匹配的参考文献
@@ -504,13 +507,17 @@ picker-native-format-value = 格式，{ $format }
 picker-native-search-hint = 可按文献库中的任何内容搜索。
 picker-type-for-actions = 输入 > 查看操作
 picker-native-resumed-other-app = 你的草稿在另一个应用中打开。
+picker-citation-missing =
+    { $count ->
+       *[other] { $count } 篇论文不在打开的文献库中。
+    }
 picker-chosen-references = 已选参考文献
 picker-keyboard-help = 键盘快捷键
 picker-key-move = 移动高亮
 picker-key-run-action = 运行操作
 picker-key-next-control = 下一个控件
 picker-key-previous-control = 上一个控件
-picker-key-close = 关闭或清除
+picker-key-close = 清除搜索或关闭
 picker-key-remove-last = 移除最后一条参考文献
 picker-key-deliver-by-number = 按编号粘贴或拷贝
 picker-key-move-token = 在标记之间移动
@@ -606,7 +613,7 @@ picker-native-no-citation = 请选择要引用的参考文献。
 picker-native-order-unavailable = 保持你的顺序需要添加两条参考文献并选择引用样式。
 picker-native-nothing-to-undo = 没有可撤销的操作。
 picker-native-nothing-to-redo = 没有可重做的操作。
-picker-native-no-draft = 没有可继续的引用。
+picker-native-no-draft = 没有可重新开始的内容。
 picker-native-no-missing-file = 没有需要查找的缺失文献库文件。
 picker-native-text-limit = 选取器已达到文字大小上限。
 picker-native-no-notice = 没有可处理的通知。
