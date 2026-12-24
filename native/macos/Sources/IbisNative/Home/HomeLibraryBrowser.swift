@@ -179,7 +179,7 @@ struct HomeLibraryBrowser: View {
         let ids = items.map(\.item)
         Button(words.selectAll, action: store.selectAllLibraryItems)
             .disabled(!library.canSelectAll)
-        if library.canUndo { Button(words.undo) { store.changeLibrary(.undo) } }
+        if let undo = library.undo { Button(undo.label) { store.changeLibrary(.undo(change: undo.change)) } }
         if let group = library.collections.first(where: { $0.id == library.query.collection }),
            let revision = group.revision {
             Button(words.renameCollection) { editor = .rename(group) }

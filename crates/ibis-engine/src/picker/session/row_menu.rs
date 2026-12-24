@@ -373,6 +373,46 @@ impl PickerSession {
         menus
     }
 
+    /// Where a typed or pasted identifier leads when the library has no row for it.
+    pub(super) fn typed_link(&self) -> Option<String> {
+        ibis_core::identifier::parse_query(self.reference_query())?.public_link()
+    }
+
+    /// Opens the paper: its PDF in Ibis's Reader, else its page on the web or in Zotero.
+    pub(super) fn open_reference(
+        &mut self,
+        engine: &Engine,
+        item: Option<ItemRef>,
+    ) -> Result<PickerState, EngineError> {
+        use PickerRowAction::{OpenPdf, OpenPreview};
+        let cancel = Cancellation::default();
+        let item = item.or_else(|| self.reference_target().map(|row| row.id.clone()));
+        let uri = match &item {
+            None if self.practice || self.palette_input().is_some() => None,
+            None => self.typed_link(),
+            Some(item) => {
+                if engine
+                    .reference_pdf_paths(item, Reach::Open, &cancel)
+                    .is_ok_and(|pdfs| !pdfs.is_empty())
+                {
+                    let action = if self.word_pane() { OpenPdf } else { OpenPreview };
+                    return self.run_row_action(engine, item, action);
+                }
+                let found = self.online.lookup().and_then(|snapshot| snapshot.get(item));
+                match found.map(|found| &found.object) {
+                    Some(LibraryObject::Record(record)) => link(record),
+                    _ => super::palette::Links::for_reference(engine, Some(item), None, &cancel).open,
+                }
+            }
+        };
+        if uri.is_none() && item.is_some() {
+            self.set_remark(crate::catalogue::say(self.language, "home-no-reference-link", &[]));
+        }
+        let mut state = self.state(engine);
+        state.effect = uri.map(|uri| PickerEffect::Open { uri, page: None });
+        Ok(state)
+    }
+
     pub(super) fn run_row_action(
         &mut self,
         engine: &Engine,

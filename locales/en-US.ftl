@@ -102,7 +102,7 @@ reason-ai-adding-disabled = Adding references is off for this AI app in Ibis Set
 reason-addition-duplicate = A matching reference is already in the library or awaiting confirmation.
 reason-addition-changed = The reference or library changed before Ibis could finish.
 reason-upload-sign-in = The service refused the sign-in token. Make a new token with the scope Ibis names, then add it again.
-reason-zotero-add-authorization = Open Zotero 10 and authorize Ibis in Settings › AI Apps. Choose Always Allow in Zotero to enable additions.
+reason-zotero-add-authorization = Ibis doesn’t have permission to add references to Zotero. Open Zotero 10, try again, and choose Always Allow.
 reason-online-bib = Ibis couldn’t change that BibTeX file. Choose a writable .bib file and check that the entry hasn’t changed.
 reason-settings-read-timeout = Reading the Ibis app’s library settings timed out.
 reason-no-library-chosen = No library is chosen in Ibis on this computer.
@@ -162,6 +162,7 @@ reason-quote-needs-pdf = Choose a PDF attachment to quote from.
 reason-quote-multiple-pages = These words appear on more than one PDF page. Choose a PDF page or give more of the quotation.
 reason-page-images-unavailable = Page images are unavailable here. Ibis draws PDF pages only on a Mac with the Ibis app installed.
 reason-destination-exists = Something is already there with that name. Choose another name or place; Ibis never replaces it.
+reason-destination-changed = Someone changed this file after Ibis wrote it, so Ibis left it alone. Move it or choose another name.
 reason-destination-unwritable = Ibis couldn’t write there. Choose a folder that exists and that you can write to, with room left on its disk.
 reason-document-citations = Ibis couldn’t read and resolve all the citation keys. Run ibis check on the manuscript for details.
 reason-no-document-citations = Ibis found no citation markers with keys. Add a citation such as [@key, p. 12] in Markdown or Quarto, or list the keys to share.
@@ -373,7 +374,6 @@ refusal-folder-changed = The PDF folder or its bibliography changed while Ibis w
 refusal-key-taken = Another entry now uses this citation key; nothing was written.
     .cli = { -proposal-ask-again }
     .app = { -proposal-ask-again }
-refusal-no-free-key = All the candidate citation keys are in use in this library.
     .agent = { -proposal-choose-library }
 refusal-damaged = Some entry in the file can’t be read, so Ibis leaves the file alone.
     .cli = Check the library for malformed entries.
@@ -410,7 +410,7 @@ refusal-lookup-not-found = No catalog record matches this identifier.
 refusal-lookup-unavailable = { reason-online-service }
     .agent = Try again later, or send `fields` with a title.
 refusal-zotero-read-only = This Zotero group is read-only for you. Choose My Library or a group you can edit.
-refusal-link-moved = The chosen file is now a link or leads somewhere else, so nothing was written.
+refusal-link-moved = The file you chose has moved, or a link now leads to it, so nothing was written. Choose it again where it is now.
     .cli = Choose the file again, then try again.
     .agent = Ask the person to choose the file again in Ibis. For a project, that is in Settings → { settings-projects }.
     .app = Choose the file again. For a project, do it in Settings → { settings-projects }, or turn additions off and on there.
@@ -529,6 +529,7 @@ app-library-zotero-profile-needed = choose which Zotero profile to read
 app-library-zotero-closed = Zotero’s library can’t be read while it is closed
 app-library-zotero-not-found = no Zotero library was found on this computer
 app-library-zotero-no-space = there isn’t enough free space to read Zotero while it is closed; free some space or open Zotero
+app-library-zotero-online-only = Zotero’s library file is online-only; download it to this computer, or open Zotero
 app-library-zotero-cancelled = reading Zotero was canceled
 app-library-zotero-work-limit = reading Zotero exceeded its work limit
 app-library-zotero-newer = this Zotero database is newer than Ibis can read
@@ -1392,7 +1393,7 @@ demo-step-format-hint = Choose another; Ibis remembers it for this tab.
 demo-step-peek = Peek at a reference
 demo-step-peek-hint = See the whole reference before you cite it.
 demo-step-bibliography = Paste a bibliography entry
-demo-step-bibliography-hint = Press this key instead of Return.
+demo-step-bibliography-hint = Press this key, then choose it in the list.
 demo-step-commands = Open Commands
 demo-step-commands-hint = Every action in one list you can search.
 demo-example = Example
@@ -1639,7 +1640,35 @@ picker-delivery-partial-input = Ibis couldn’t finish sending paste. Check your
 picker-delivery-write-failed = The clipboard didn’t accept the citation. Try again.
 picker-word-insert-editable = Insert Editable Citation
 picker-word-inserted = Inserted an editable citation in Word.
-picker-word-insert-failed = Word couldn’t insert the editable citation. Reopen the picker and choose Copy to use fixed text.
+picker-word-insert-failed = Not inserted. Word couldn’t add the citation. It’s still in the picker.
+# Why nothing was written into Word; $reason is one of the engine's codes.
+picker-word-refused =
+    { $reason ->
+        [automation] Not inserted. macOS doesn’t let Ibis control Word yet. In Privacy & Security → Automation, turn on Microsoft Word under Ibis.
+        [not-in-front] Not inserted. Word was no longer in front. Click in the document and try again.
+        [no-document] Not inserted. No document is open in Word.
+        [changed] Not inserted. The document changed while Ibis was working. Try again.
+        [selection] Not inserted. Ibis can’t add a citation here. Click in the main text and try again.
+        [zotero] Not inserted. Zotero manages the citations in this document. To switch to Ibis, make a copy of the document and choose Refresh Citations there. Your citation is still in the picker.
+        [unreadable] Not inserted. Ibis couldn’t read the citations already in this document.
+        [reference] Not inserted. Ibis couldn’t find a reference in your library.
+        [citation] Not inserted. The document’s citation style can’t format this citation.
+        [locator] Not inserted. The document’s citation style can’t show the page or section you entered.
+        [style] Not inserted. Ibis can’t use this document’s citation style. Choose another style for the document.
+       *[failed] { picker-word-insert-failed }
+    }
+# $count: citations elsewhere in the document whose text changed while Ibis worked.
+picker-word-inserted-changed =
+    { picker-word-inserted } { $count ->
+        [one] 1 other citation wasn’t updated because its text changed.
+       *[other] { $count } other citations weren’t updated because their text changed.
+    }
+# $count: citations elsewhere in the document that the person rewrote by hand.
+picker-word-inserted-edited =
+    { picker-word-inserted } { $count ->
+        [one] 1 other citation keeps the text you gave it.
+       *[other] { $count } other citations keep the text you gave them.
+    }
 picker-word-field-unconfirmed = Word didn’t confirm the insert. Check whether the citation is in the document before retrying.
 library-entries-to-check =
     { $count ->
@@ -1704,7 +1733,11 @@ settings-kept-bib-written = { $references ->
 settings-kept-bib-not-ours = Not written: this .bib wasn’t made by Ibis. Choose a new file.
 settings-kept-bib-open-zotero = Waiting for Zotero: Better BibTeX wrote this file, so open Zotero to update it.
 settings-kept-bib-unwritable = Not written: Ibis can’t write to this folder.
-settings-kept-bib-failed = Not written. Ibis tries again when your libraries change.
+settings-kept-bib-failed = Not written. Ibis tries again while you use the picker.
+settings-kept-bib-changed = Not written: this file was changed outside Ibis.
+settings-kept-bib-review = What Replace File changes
+settings-kept-bib-replace = Replace File
+settings-kept-bib-replace-line = Ibis writes its own version again. The changed file stays next to it under another name.
 settings-kept-bib-stop = Stop Keeping
 settings-kept-bib-stop-line = The file stays where it is; Ibis stops rewriting it.
 import-preflight-title = Check Import File
@@ -1950,10 +1983,10 @@ settings-welcome-writing-google-docs = Google Docs
 settings-welcome-writing-anywhere = Anywhere else
 settings-welcome-writing-anywhere-line = Ibis matches each app
 settings-welcome-try-title = Try your first citation
-settings-welcome-try-line = Search for “Shannon”. Use Tab to add another paper, then press Enter to cite here. Practice leaves your clipboard and documents untouched.
+settings-welcome-try-line = Search for “Shannon”. Press Shift+Enter to add another paper, or Enter to cite here. Practice leaves your clipboard and documents untouched.
 settings-welcome-try-again = Try Again
 settings-welcome-tip-several = Cite several
-settings-welcome-tip-several-line = Type, then Tab adds the highlighted paper. Keep typing for the next.
+settings-welcome-tip-several-line = Adds the highlighted paper and clears the search. Keep typing for the next.
 settings-welcome-tip-peek = Peek
 settings-welcome-tip-peek-line = See the whole reference and open its PDF.
 settings-welcome-tip-format = Change the format
@@ -2762,7 +2795,7 @@ picker-chosen-count = { $count } chosen
 picker-keyboard-help = Keyboard Shortcuts
 picker-key-move = Move Highlight
 picker-key-run-action = Run Action
-picker-key-next-control = Add pending references, otherwise move to the next control
+picker-key-next-control = Next Control
 picker-key-previous-control = Previous Control
 picker-key-close = Close or Clear
 picker-key-remove-last = Remove Last Reference
@@ -2951,7 +2984,6 @@ picker-native-restart-ibis = Restart Ibis
 picker-allow-automation = Open Automation Settings
 # macOS: open Privacy & Security → Files and Folders so Ibis may read the library.
 picker-allow-file-access = Open Files and Folders Settings
-picker-word-automation-denied = In Privacy & Security → Automation, turn on Microsoft Word under Ibis. You can also reopen the picker and choose Copy for fixed text.
 picker-settings-unreadable = Ibis couldn’t read its settings file
 picker-settings-unreadable-hint = Open Settings to see what’s wrong or reset them. Your library is unchanged.
 picker-native-copied-screenshot = From your copied screenshot.
@@ -3238,6 +3270,7 @@ ai-add-lookup-unavailable = Ibis couldn’t verify this reference with the catal
 ai-add-conflicting-title = The catalog returned a different title from the one supplied.
 ai-add-receipt = { $app } added { $reference }
 ai-add-zotero-authorize = Authorize Zotero Additions…
+ai-add-zotero-authorized = Ibis can add references to Zotero.
 ai-add-mcp-pending = Waiting for the user to confirm in Ibis.
 ai-add-mcp-writing = Ibis is checking whether the addition reached the library.
 ai-add-mcp-added = Ibis added the reference.
@@ -3768,6 +3801,8 @@ preview-error-scan = Couldn’t recognize text on this page
 preview-share = Share
 preview-print = Print…
 preview-open-in = Open in…
+preview-open-elsewhere = Open in Another App
+preview-open-library-file = Open Library File
 preview-open-original = Open in…
 preview-open-zotero = Open in Zotero
 preview-save-as = Save As…
@@ -3816,6 +3851,7 @@ home-local-cite = Copy Citation
 home-local-trash = Trash
 home-local-move-to-trash = Move to Trash
 home-local-restore = Restore
+home-local-undo = Undo { $action }
 home-local-collections = Collections
 home-local-new-collection = New Collection
 home-local-add-to-collection = Add to Collection

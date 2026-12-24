@@ -371,6 +371,12 @@ pub fn change_settings(
                 .map_err(EngineError::from)?;
             return result(&saved, owner.path(), opened);
         }
+        SettingsChangeRequest::ReplaceKeptBib { confirm } => {
+            let saved = owner.read();
+            let file = saved.settings.device.kept_bib.clone().ok_or(ErrorCode::BadInput)?;
+            crate::kept::replace(&file, &confirm)?;
+            return read_settings(SettingsReadRequest::Read {}, owner, opened);
+        }
         SettingsChangeRequest::InstallCli { directory } => {
             let mut saved = read_settings(SettingsReadRequest::Read {}, owner, opened)?;
             super::detail::install_cli(directory.as_deref())?;
@@ -2500,6 +2506,7 @@ mod tests {
                 | SettingsChangeRequest::SetZoteroBetterBibtex { .. }
                 | SettingsChangeRequest::SetOutsideFiles { .. }
                 | SettingsChangeRequest::KeepBib { .. }
+                | SettingsChangeRequest::ReplaceKeptBib { .. }
                 | SettingsChangeRequest::ResetAll {}
                 | SettingsChangeRequest::SetBackupFolder { .. }
                 | SettingsChangeRequest::ApplyFolderBackup { .. }

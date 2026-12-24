@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// What every connection of one engine process shares.
 pub struct Services<'a> {
@@ -76,9 +76,13 @@ impl Checks {
     }
 }
 
-/// A check reads a whole Zotero library again at most this often: any
-/// change to a closed Zotero's file costs a full read.
-const FULL_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(120);
+/// Any change to a closed Zotero's file costs a full read. After one, checks
+/// leave the file alone for ten times as long as it took, and at least this
+/// long, so a new reference shows soon and many saves cost little.
+const FULL_CHECK_REST: Duration = Duration::from_secs(10);
+
+/// How soon the Library window asks what a read beside it found.
+const HOME_READ_AGAIN_MS: u32 = 300;
 
 /// The effective choice captured from one settings read. File and Web
 /// choices do not depend on the local Zotero profile or Better BibTeX.
@@ -110,6 +114,16 @@ impl Selection {
 
     fn configure(&self, engine: Engine) -> Engine {
         engine.with_zotero_better_bibtex(self.better_bibtex)
+    }
+
+    /// Another choice may have been saved while this one was read.
+    fn stands(&self, settings: &Path) -> Result<(), EngineError> {
+        let saved = settings::load(settings);
+        let choice = saved.cites().map_err(settings::SettingsError::code)?;
+        if choice.chosen() != Some(&self.source) || Self::new(self.source.clone(), Some(choice)) != *self {
+            return Err(ErrorCode::Cancelled.into());
+        }
+        Ok(())
     }
 }
 
@@ -233,7 +247,8 @@ struct Loading {
     selection: Selection,
     id: Arc<()>,
     cancel: Cancellation,
-    opening: Opening,
+    /// None when the Library window waits, which has no picker to open.
+    opening: Option<Opening>,
     revision: u64,
 }
 
@@ -570,6 +585,10 @@ pub struct Connection<'a> {
     /// A citation formatted by `send_preview`, for the next drain.
     pushed: Option<PickerState>,
     home: crate::home::Session,
+    /// Whose last known references the Library window shows.
+    last_known: Option<Selection>,
+    /// What the window's rows come from changed since its last overview.
+    rows_changed: bool,
     preview: crate::preview::shell::Shell,
     preview_picker_open: bool,
     spotlight: crate::system_actions::Spotlight,
@@ -589,8 +608,8 @@ pub struct Connection<'a> {
     saved: Option<(PickerDraft, Instant)>,
     /// The check an opening started on the open library, still running or done.
     check: Option<(Cancellation, JoinHandle<()>)>,
-    /// The last full Zotero refresh attempted for this selection.
-    last_full: Option<Instant>,
+    /// When a check may next read this whole Zotero selection again.
+    next_full: Option<Instant>,
     /// What the last check found, not yet taken up.
     found: Arc<Mutex<Option<Found>>>,
     /// The library an opening still waits for.
@@ -642,6 +661,8 @@ impl<'a> Connection<'a> {
             rows_first: false,
             pushed: None,
             home: crate::home::Session::default(),
+            last_known: None,
+            rows_changed: false,
             preview: Default::default(),
             preview_picker_open: false,
             spotlight: crate::system_actions::Spotlight::default(),
@@ -650,7 +671,7 @@ impl<'a> Connection<'a> {
             greeted: false,
             saved: None,
             check: None,
-            last_full: None,
+            next_full: None,
             found: Arc::default(),
             loading: None,
             editor: None,
@@ -714,7 +735,7 @@ impl<'a> Connection<'a> {
                     title: String::new(),
                     error: "picker-native-request-failed".into(),
                     retry: false,
-                    recovery_uri: None,
+                    recovery: None,
                 });
             if matches!(reply, PreviewReply::Started { .. }) {
                 continue;
@@ -828,7 +849,7 @@ impl<'a> Connection<'a> {
             cancel.cancel();
         }
         self.found = Arc::default();
-        self.last_full = None;
+        self.next_full = None;
     }
 
     /// Check beside the opening. A stalled read of another selection can use
@@ -859,16 +880,20 @@ impl<'a> Connection<'a> {
         let reads = self.services.checks.reads.clone();
         let source = source.clone();
         let checking = source.clone();
-        let within_budget = self.last_full.is_none_or(|at| at.elapsed() >= FULL_CHECK_EVERY);
+        let settings = self.settings.clone();
+        let within_budget = self.next_full.is_none_or(|at| at <= Instant::now());
         let cancel = Cancellation::default();
         let stop = cancel.clone();
         let worker_cancel = stop.clone();
         let check = crate::catalogue::carried(move || -> Result<Found, EngineError> {
             let started = Instant::now();
             match checking {
-                settings::LibrarySetting::Zotero(_) => cache
-                    .check(&engine, &worker_cancel, whole, within_budget)
-                    .map(|read| Found::Zotero(read, started)),
+                settings::LibrarySetting::Zotero(_) => {
+                    let mut check = cache.check(&engine, &worker_cancel, whole, within_budget)?;
+                    cache.merge(&engine, &mut check, started, &settings, &worker_cancel)?;
+                    let rest = FULL_CHECK_REST.max(started.elapsed() * 10);
+                    Ok(Found::Zotero(check, Instant::now() + rest))
+                }
                 settings::LibrarySetting::ZoteroWeb(libraries) => {
                     engine.check_zotero_web(libraries.libraries(), &worker_cancel)?;
                     Ok(Found::Healthy)
@@ -916,25 +941,14 @@ impl<'a> Connection<'a> {
         match found {
             Some(Found::Zotero(check, at)) => {
                 if check.full {
-                    self.last_full = Some(at);
+                    self.next_full = Some(at);
                 }
-                let changed = if let Some(read) = check.read {
-                    if self.engine.accept_zotero_reload(read).is_err() {
-                        return false;
-                    }
-                    if check.healthy {
-                        if check.observed {
-                            self.services.checks.zotero.remember(&self.engine, at);
-                        }
-                        if let Err(failure) = self.engine.accept_source(&self.settings) {
-                            self.retained_failure = Some(failure);
-                            return true;
-                        }
-                    }
-                    true
-                } else {
-                    false
-                };
+                let changed = check.read.is_some();
+                if let Some(read) = check.read
+                    && self.engine.accept_zotero_reload(read).is_err()
+                {
+                    return false;
+                }
                 let recovered = check.healthy && self.retained_failure.take().is_some();
                 changed || recovered
             }
@@ -1388,6 +1402,7 @@ impl<'a> Connection<'a> {
             ShellMethod::Maintenance => answer::<shell_methods::Maintenance>(params, crate::system_actions::maintain),
             ShellMethod::SystemReferenceChange => answer::<shell_methods::SystemReferenceChange>(params, |request| {
                 use ibis_core::contract::system_actions::{AiAdditionDecision as Decision, SystemReferenceChange};
+                let authorizing = matches!(request, SystemReferenceChange::AuthorizeZoteroAdds {});
                 let proposal = match &request {
                     SystemReferenceChange::ReviewAiAddition {
                         decision: Decision::Add { id } | Decision::Remove { id },
@@ -1395,6 +1410,9 @@ impl<'a> Connection<'a> {
                     _ => None,
                 };
                 let result = crate::system_actions::change_reference(request, &self.settings, self.services.engine);
+                if authorizing && result.is_ok() {
+                    self.refresh_additions();
+                }
                 if let Some(id) = proposal
                     && let Ok(proposal) = crate::write::Proposals::beside(&self.settings).get(&id)
                     && let Some(outcome) = proposal.outcome()
@@ -1455,6 +1473,7 @@ impl<'a> Connection<'a> {
                         related: None,
                         identifier,
                         pdf: None,
+                        cff: None,
                         style: None,
                     },
                     &Cancellation::default(),
@@ -1481,10 +1500,9 @@ impl<'a> Connection<'a> {
             ShellMethod::HomeBrowse => {
                 answer::<shell_methods::HomeBrowse>(params, |request| self.home.browse.read(request, &self.settings))
             }
-            ShellMethod::HomeOverview => answer::<shell_methods::HomeOverview>(params, |request| {
-                self.home
-                    .overview(request, (self.services.engine)()?, self.settings.clone())
-            }),
+            ShellMethod::HomeOverview => {
+                answer::<shell_methods::HomeOverview>(params, |request| self.home_overview(request))
+            }
             ShellMethod::HomeStart => answer::<shell_methods::HomeStart>(params, |request| {
                 let opening = matches!(request.work, ibis_core::contract::home::HomeWork::CitedSinceOpening {})
                     .then(|| self.history().opening_groups(&self.settings));
@@ -1508,7 +1526,13 @@ impl<'a> Connection<'a> {
         {
             self.services.problems.note(method.as_str(), *error);
         }
-        if self.selection.is_some() {
+        // Never from a file opened for one citation, nor while the chosen
+        // library could not be opened: the file would lose its references.
+        let whole = match &self.selection {
+            Some(selection) => !selection.explicit,
+            None => self.checked.is_none() && self.session.has_library(),
+        };
+        if whole && self.retained_failure.is_none() {
             crate::kept::check(&self.engine, self.owner().view().settings.device.kept_bib.as_deref());
         }
         Ok(Turned::Reply(result.map_err(|error| self.refusal(error))))
@@ -1739,7 +1763,7 @@ impl<'a> Connection<'a> {
         let continuing_pending = pending.is_some();
         let mut resume = if let Some(loading) = pending {
             let mut current = self.session.take_resume(true).unwrap_or_default();
-            if let Some(saved) = loading.opening.resume.take() {
+            if let Some(saved) = loading.opening.as_mut().and_then(|opening| opening.resume.take()) {
                 current.citation = saved.citation;
                 current.dismissed_for = saved.dismissed_for;
                 current.destination = saved.destination;
@@ -1808,7 +1832,13 @@ impl<'a> Connection<'a> {
         let mut opening = Opening {
             language: request.language,
             presentation: request.presentation,
-            reload: request.reload || (join && self.loading.as_ref().is_some_and(|loading| loading.opening.reload)),
+            reload: request.reload
+                || (join
+                    && self
+                        .loading
+                        .as_ref()
+                        .and_then(|loading| loading.opening.as_ref())
+                        .is_some_and(|opening| opening.reload)),
             fresh,
             resume,
             app_run: request.app_run,
@@ -1817,12 +1847,75 @@ impl<'a> Connection<'a> {
         let source = selection.as_ref().map(|selection| &selection.source);
         let result = self.finish_open(source, library, &mut opening, None);
         if let Some(pending) = self.loading.as_mut().filter(|_| join) {
-            pending.opening = opening;
+            pending.opening = Some(opening);
             pending.revision = result.revision;
         } else if loading && let Some(selection) = selection {
-            self.start_loading(selection, opening, result.revision)?;
+            self.start_loading(selection, Some(opening), result.revision)?;
         }
         Ok(result)
+    }
+
+    /// The window shows Zotero's last known references at once. A read goes on
+    /// beside it, so typing never waits, and the window asks again for more.
+    fn home_overview(
+        &mut self,
+        request: ibis_core::contract::home::HomeOverviewRequest,
+    ) -> Result<ibis_core::contract::home::HomeLibraryOverview, EngineError> {
+        let saved = settings::load(&self.settings);
+        let selection = saved
+            .cites()
+            .ok()
+            .filter(|_| request.library_file.is_none())
+            .and_then(|saved| Some(Selection::new(saved.chosen()?.clone(), Some(saved))))
+            .filter(|selection| matches!(selection.source, settings::LibrarySetting::Zotero(_)));
+        let Some(selection) = selection else {
+            return self
+                .home
+                .overview(request, (self.services.engine)()?, self.settings.clone());
+        };
+        let open = self.selection.as_ref() == Some(&selection);
+        if !open && self.last_known.as_ref() != Some(&selection) {
+            self.stop_check();
+            self.stop_loading();
+            self.engine = selection.configure((self.services.engine)()?.with_online_settings(self.settings.clone()));
+            self.selection = None;
+            self.checked = None;
+            self.retained_failure = None;
+            self.last_known = Some(selection.clone());
+        }
+        if !request.again {
+            // Another source may have been connected since the last visit.
+            self.engine.connect_source(&self.settings)?;
+        }
+        if open {
+            self.last_known = None;
+            self.rows_changed |= self.take_found(true);
+            self.engine.refresh_committed(&self.settings)?;
+            if !request.again {
+                // Unlike a picker opening, a visit is rare enough to always read a changed file.
+                self.next_full = None;
+                self.start_check(&selection.source, true);
+            }
+        } else if self.loading.is_none() && !request.again {
+            self.start_loading(selection.clone(), None, 0)?;
+        }
+        let checking = self.check.as_ref().is_some_and(|(_, thread)| !thread.is_finished());
+        let found = self
+            .found
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_some();
+        let mut overview = self.home.opened(
+            request.language,
+            self.engine.clone(),
+            &self.settings,
+            &selection.source,
+            self.retained_failure,
+            self.loading.is_some(),
+        )?;
+        overview.read_again_ms = (self.loading.is_some() || checking || found).then_some(HOME_READ_AGAIN_MS);
+        overview.rows_changed = std::mem::take(&mut self.rows_changed) || !request.again;
+        Ok(overview)
     }
 
     /// Explicit file openings stay scoped to the named file.
@@ -1874,19 +1967,31 @@ impl<'a> Connection<'a> {
         Ok(Library::Read(None))
     }
 
-    fn start_loading(&mut self, selection: Selection, opening: Opening, revision: u64) -> Result<(), EngineError> {
+    fn start_loading(
+        &mut self,
+        selection: Selection,
+        opening: Option<Opening>,
+        revision: u64,
+    ) -> Result<(), EngineError> {
         let engine = (self.services.engine)()?.with_online_settings(self.settings.clone());
         let session = self.services.checks.session(Some(selection.clone()));
+        let (chosen, settings) = (selection.clone(), self.settings.clone());
         let notify = self.services.library_changed.clone();
         let cancel = Cancellation::default();
         let stop = cancel.clone();
-        let reload = opening.reload;
+        let reload = opening.as_ref().is_some_and(|opening| opening.reload);
         let id = Arc::new(());
         let completed = id.clone();
         std::thread::Builder::new()
             .name("ibis-picker-load".into())
             .spawn(crate::catalogue::carried(move || {
-                let read = session.load(engine, reload, &stop);
+                let read = session.load(engine, reload, &stop).and_then(|loaded| {
+                    if !chosen.explicit {
+                        chosen.stands(&settings)?;
+                        loaded.engine.take_up_source(&settings, &stop)?;
+                    }
+                    Ok(loaded)
+                });
                 if stop.is_cancelled() && read.as_ref().is_err_and(|e| e.code == ErrorCode::Cancelled) {
                     return;
                 }
@@ -1918,10 +2023,17 @@ impl<'a> Connection<'a> {
         let _speaking = crate::catalogue::speak(self.language);
         let Loading {
             selection,
-            mut opening,
+            opening,
             revision,
             ..
         } = self.loading.take()?;
+        let Some(mut opening) = opening else {
+            if let Library::Read(Some(failure)) = self.take_up(selection, completion.read, true) {
+                self.retained_failure = Some(failure);
+            }
+            self.rows_changed = true;
+            return None;
+        };
         let source = selection.source.clone();
         let whole = opening.resume.as_ref().is_none_or(|resume| resume.citation.is_empty());
         let library = self.take_up(selection, completion.read, whole);
@@ -1938,13 +2050,7 @@ impl<'a> Connection<'a> {
         self.checked = None;
         let read = read.and_then(|loaded| {
             if !selection.explicit {
-                let saved = settings::load(&self.settings);
-                let choice = saved.cites().map_err(settings::SettingsError::code)?;
-                if choice.chosen() != Some(&selection.source)
-                    || Selection::new(selection.source.clone(), Some(choice)) != selection
-                {
-                    return Err(ErrorCode::Cancelled.into());
-                }
+                selection.stands(&self.settings)?;
                 loaded.engine.accept_source(&self.settings)?;
             }
             Ok(loaded)

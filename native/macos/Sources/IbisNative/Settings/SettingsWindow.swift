@@ -147,7 +147,7 @@ private final class SettingsHostWindow: NSWindow {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if shortcuts.recordKey(event) || recordPickerKey?(event) == true { return true }
         if event.modifierFlags.intersection([.command, .option, .control, .shift]) == [.command],
-           event.charactersIgnoringModifiers?.lowercased() == "f",
+           event.shortcutCharacter?.lowercased() == "f",
            (firstResponder as? NSTextInputClient)?.hasMarkedText() != true {
             find?()
             return true

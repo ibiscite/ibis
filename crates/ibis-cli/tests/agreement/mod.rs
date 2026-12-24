@@ -138,7 +138,13 @@ impl People {
 
     /// The window's rows, in or out of the Trash.
     fn rows(&mut self, trash: bool) -> Vec<Value> {
-        let overview = self.window.call("home/overview", json!({"language":"en-US"}));
+        let mut overview = self.window.call("home/overview", json!({"language":"en-US"}));
+        while let Some(wait) = overview["read_again_ms"].as_u64() {
+            std::thread::sleep(std::time::Duration::from_millis(wait));
+            overview = self
+                .window
+                .call("home/overview", json!({"language":"en-US", "again":true}));
+        }
         self.problem = overview["problem"].is_string();
         let query = json!({"query":"","trash":trash,"offset":0});
         let view = self
@@ -190,7 +196,15 @@ impl People {
                     self.change(json!({"action":"delete-permanently","items":[row],"confirmed":true}));
                 }
             }
-            Step::Undo => self.change(json!({"action":"undo"})),
+            Step::Undo => {
+                let query = json!({"query":"","trash":false,"offset":0});
+                let view = self
+                    .window
+                    .call("home/browse", json!({"language":"en-US","query":query}));
+                if let Some(change) = view["undo"].get("change") {
+                    self.change(json!({"action":"undo","change":change}));
+                }
+            }
             Step::File(entries, mess, broken) => write_bib(&self.files[self.chosen], entries, mess, *broken),
             Step::OtherFile => {
                 self.chosen = 1 - self.chosen;

@@ -28,6 +28,13 @@ impl AtomicFile {
         Ok(staged)
     }
 
+    /// Wait for the disk now, before the caller's last look at the destination,
+    /// so publishing right after that look is only a rename.
+    pub fn stored(self) -> io::Result<Self> {
+        self.file.sync_all()?;
+        Ok(self)
+    }
+
     /// Inspect the file identity before publication, while the destination
     /// name is still free. The staged name is private to this write.
     pub fn staged_path(&self) -> &Path {

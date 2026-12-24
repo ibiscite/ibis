@@ -62,10 +62,6 @@ impl Method {
     pub fn reads_app(self) -> bool {
         self.has(Fact::ReadsApp)
     }
-    /// Whether the method reads attachment text, so the front end opens the text index.
-    pub fn reads_attachment_text(self) -> bool {
-        self.has(Fact::AttachmentText)
-    }
     /// Whether asking the daemon twice is safe: a read, or a write of the same bytes.
     pub fn repeatable(self) -> bool {
         self.has(Fact::Repeatable)
@@ -122,8 +118,6 @@ pub enum Network {
 pub enum Fact {
     /// Opens the app's libraries by default when run from a command line that follows the app's settings.
     ReadsApp,
-    /// Reads attachment text, so the front end opens the text index.
-    AttachmentText,
     /// Safe to send again after a lost reply.
     Repeatable,
     /// The Word pane may call it.
@@ -738,7 +732,7 @@ rows! {
             needs: Records,
             network: Offline,
             palette: [Reference],
-            facts: [ReadsApp, Repeatable, AttachmentText, WordPane],
+            facts: [ReadsApp, Repeatable, WordPane],
         }
         /// The text of an attachment `attachments` listed, a few pages at a time.
         Read "read": ReadRequest => Checked<ReadResult> {
@@ -750,7 +744,7 @@ rows! {
             needs: AttachmentText,
             network: Offline,
             palette: [Attachment],
-            facts: [ReadsApp, Repeatable, AttachmentText, WordPane],
+            facts: [ReadsApp, Repeatable, WordPane],
         }
         /// Short passages of an attachment that hold some words, with their pages.
         FindIn "find": FindInRequest => Checked<FindInResult> {
@@ -762,7 +756,7 @@ rows! {
             needs: AttachmentText,
             network: Offline,
             palette: [Attachment],
-            facts: [ReadsApp, Repeatable, AttachmentText, WordPane],
+            facts: [ReadsApp, Repeatable, WordPane],
         }
         /// Queue the local PDFs of a reference for background text indexing.
         IndexPdfs "index": OutlineRequest => IndexReceipt {
@@ -774,7 +768,7 @@ rows! {
             needs: AttachmentText,
             network: Offline,
             palette: [],
-            facts: [ReadsApp, AttachmentText],
+            facts: [ReadsApp],
         }
         /// Get progress of the PDF text index on this computer.
         IndexStatus "index-status": OutputsRequest => IndexProgress {
@@ -798,7 +792,7 @@ rows! {
             needs: AttachmentText,
             network: Offline,
             palette: [Attachment],
-            facts: [ReadsApp, Repeatable, AttachmentText, WordPane],
+            facts: [ReadsApp, Repeatable, WordPane],
         }
         /// The person's highlights, underlines and notes on a reference's attachments in Ibis and Zotero, each with its page and a citation ready to paste.
         Highlights "highlights": HighlightsRequest => Checked<HighlightsResult> {
@@ -810,7 +804,7 @@ rows! {
             needs: AttachmentText,
             network: Offline,
             palette: [Reference],
-            facts: [ReadsApp, Repeatable, AttachmentText, WordPane],
+            facts: [ReadsApp, Repeatable, WordPane],
         }
         /// One page of a PDF attachment `attachments` listed, drawn as a PNG in base64.
         PageImage "page-image": PageImageRequest => Checked<PageImageResult> {
@@ -823,7 +817,7 @@ rows! {
             needs: AttachmentText,
             network: Offline,
             palette: [],
-            facts: [ReadsApp, Repeatable, AttachmentText, WordPane],
+            facts: [ReadsApp, Repeatable, WordPane],
         }
         /// A pack of references to hand to someone: a reading list, a `.bib` and, when asked, their PDFs.
         Share "pack": ShareRequest => Checked<ShareResult> {
@@ -1177,10 +1171,6 @@ mod tests {
     #[test]
     fn the_facts_agree_with_what_a_method_needs() {
         for method in Method::ALL {
-            // Whatever reads attachment text needs a library that offers it, or lists attachments.
-            if method.needs() == Needs::AttachmentText {
-                assert!(method.reads_attachment_text(), "{}", method.as_str());
-            }
             // A write never repeats unless it writes the same bytes: only these rows may.
             assert!(
                 !method.repeatable() || method.network() == Network::Offline,

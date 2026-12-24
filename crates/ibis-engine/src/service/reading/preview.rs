@@ -1,7 +1,9 @@
 //! Resolve a specific, readable attachment without running any text extractor.
 use super::*;
-use crate::preview::{PreviewAttachment, PreviewError, PreviewSource, PreviewTarget};
+use crate::picker::session::palette::Links;
+use crate::preview::{PreviewAttachment, PreviewError, PreviewSource, PreviewTarget, Tried};
 use ibis_sources::pdf::LocalPdf;
+use std::sync::Mutex;
 
 impl Engine {
     pub(crate) fn preview_snapshot(
@@ -9,16 +11,28 @@ impl Engine {
         target: PreviewTarget,
         cancel: &Cancellation,
     ) -> Result<(PreviewSource, Fingerprint, Vec<u8>), PreviewError> {
+        self.preview_snapshot_noting(target, &Mutex::default(), cancel)
+    }
+
+    /// [`Self::preview_snapshot`], noting what it finds as it goes.
+    pub(crate) fn preview_snapshot_noting(
+        &self,
+        target: PreviewTarget,
+        tried: &Mutex<Tried>,
+        cancel: &Cancellation,
+    ) -> Result<(PreviewSource, Fingerprint, Vec<u8>), PreviewError> {
         let stopped: Arc<dyn Fn() -> bool + Send + Sync> = {
             let cancel = cancel.clone();
             Arc::new(move || cancel.is_cancelled())
         };
         let mut saved_hash = None;
+        let library_revision = self.reader_revision()?;
         let (path, expected, mut source) = match target {
             PreviewTarget::File(path) => {
                 let path = std::path::absolute(path).map_err(|_| PreviewError::File(TextAvailability::NotLocal))?;
                 let title = path.file_name().and_then(|s| s.to_str()).map(String::from);
                 let identity = Fingerprint::of_bytes(path.as_os_str().as_encoded_bytes());
+                tried.recover_lock().file = Some(path.clone());
                 (
                     path.clone(),
                     None,
@@ -52,116 +66,40 @@ impl Engine {
                 let LibraryObject::Record(record) = &parent.object else {
                     return Err(PreviewError::NoPdf);
                 };
-                let owner = self.owner(&state, parent)?;
-                let revision = library_revision(&state, &record.id.library)?;
-                let locate = self.attachment_resolver(&owner, parent, Reach::Read, cancel)?;
-                let mut attachments = vec![];
-                let mut selected = None;
-                for listed in self
-                    .listed(&state, &owner, parent)?
-                    .into_iter()
-                    .filter(|a| a.is_pdf() && !a.link_only)
-                {
-                    cancel.check()?;
-                    let saved = if matches!(owner, Owner::Snapshot)
-                        && let Some(settings) = &self.online_settings
-                    {
-                        crate::library::store::LocalLibrary::saved_pdf(settings, &record.id, Some(&listed), cancel)?
-                    } else {
-                        None
-                    };
-                    let location = match &saved {
-                        Some((path, _)) => Ok(Some(path.clone())),
-                        None => locate(&listed),
-                    };
-                    // A .bib slot is positional and its parsed metadata omits
-                    // paths. Keep the file's identity across a reorder, but
-                    // invalidate the switcher token for the former occupant.
-                    let identity = match (&owner, &location) {
-                        (Owner::File(_), Ok(Some(path))) => {
-                            let file = Fingerprint::of_bytes(path.as_os_str().as_encoded_bytes());
-                            crate::picker::pdf_places::key(&record.id, file.as_str())
-                        }
-                        _ => crate::picker::pdf_places::key(&record.id, &listed.key),
-                    };
-                    let slot = attachment_slot(parent, &listed, &revision);
-                    let id = Fingerprint::of_bytes(format!("{}:{slot}", identity.as_str()).as_bytes());
-                    let file = match location {
-                        Ok(Some(path)) => LocalPdf::open(&path, stopped.clone())
-                            .map(|pdf| (path, pdf.stamp()))
-                            .map_err(|error| match error {
-                                Refusal::Missing if matches!(owner, Owner::Zotero(..)) => {
-                                    TextAvailability::NotDownloaded
-                                }
-                                _ => error.into(),
-                            }),
-                        Ok(None) => Err(match owner {
-                            Owner::File(_) => TextAvailability::Missing,
-                            Owner::Zotero(..) => TextAvailability::NotDownloaded,
-                            Owner::Snapshot => TextAvailability::NoFile,
-                        }),
-                        Err(e) if e.reason == Some(ErrorReason::AttachmentOutsideLibrary) => {
-                            Err(TextAvailability::OutsideLibrary)
-                        }
-                        Err(e) => Err(match e.reason {
-                            Some(ErrorReason::OnlineOnlyFile) => TextAvailability::CloudOnly,
-                            Some(ErrorReason::FileReadTimeout) => TextAvailability::TimedOut,
-                            _ => TextAvailability::NotLocal,
-                        }),
-                    };
-                    let availability = file.as_ref().err().copied().unwrap_or(TextAvailability::Available);
-                    attachments.push(PreviewAttachment {
-                        id: id.clone(),
-                        title: attachment_title(&listed.title),
-                        availability,
-                    });
-                    if attachment
-                        .as_ref()
-                        .map_or(selected.is_none() && file.is_ok(), |wanted| wanted == &id)
-                    {
-                        let (path, stamp) = file.map_err(PreviewError::File)?;
-                        saved_hash = saved.map(|(_, hash)| hash);
-                        selected = Some((path, stamp, identity, id));
-                    }
-                }
-                let Some((path, stamp, identity, id)) = selected else {
+                *tried.recover_lock() = Tried {
+                    title: reference_details(record).0,
+                    zotero: Links::reveal(self, &record.id, cancel),
+                    web: Links::web(self, &record.id),
+                    ..Tried::default()
+                };
+                let noting = Some((tried, attachment.as_ref()));
+                let files = self.located(&state, parent, noting, &stopped, cancel)?;
+                let mut source = reference_source(parent, record, &files, library_revision);
+                let chosen = files.into_iter().find(|found| match &attachment {
+                    Some(wanted) => &found.id == wanted,
+                    None => found.file.is_ok(),
+                });
+                let Some(found) = chosen else {
                     return Err(if attachment.is_some() {
                         PreviewError::Stale
-                    } else if let Some(first) = attachments.first() {
+                    } else if let Some(first) = source.attachments.first() {
                         PreviewError::File(first.availability)
                     } else {
                         PreviewError::NoPdf
                     });
                 };
-                let (title, authors, year) = reference_details(record);
-                (
-                    path.clone(),
-                    Some(stamp),
-                    PreviewSource {
-                        title,
-                        cite: Some(parent.fingerprints.cite.clone()),
-                        authors,
-                        year,
-                        path,
-                        stamp: None,
-                        reference: Some(record.id.clone()),
-                        attachments,
-                        identity,
-                        selected: Some(id),
-                        library_revision: Some(revision),
-                    },
-                )
+                let (path, stamp) = found.file.map_err(PreviewError::File)?;
+                saved_hash = found.saved;
+                source.path.clone_from(&path);
+                source.identity = found.id.clone();
+                source.selected = Some(found.id);
+                (path, Some(stamp), source)
             }
         };
         cancel.check()?;
         let (stamp, bytes) =
             PdfReader::attachment_snapshot(&path, stopped).map_err(|e| PreviewError::File(e.into()))?;
         if expected.is_some_and(|s| s != stamp) {
-            return Err(PreviewError::Stale);
-        }
-        if let Some(item) = &source.reference
-            && source.library_revision.as_ref() != Some(&self.reader_generation(&item.library)?)
-        {
             return Err(PreviewError::Stale);
         }
         source.stamp = Some(stamp);
@@ -171,6 +109,196 @@ impl Engine {
         }
         cancel.check()?;
         Ok((source, revision, bytes))
+    }
+
+    /// Changes with anything the open libraries say, a file's paths included.
+    pub(crate) fn reader_revision(&self) -> Result<Fingerprint, EngineError> {
+        let mut seen = self.state()?.index.snapshot().fingerprints().full.as_str().to_owned();
+        let sources = self.shared.sources.recover_lock();
+        sources.read_from().for_each(|file| seen.push_str(file.as_str()));
+        Ok(Fingerprint::of_bytes(seen.as_bytes()))
+    }
+
+    /// What an open PDF's reference says now, refused once the reference is
+    /// gone or no longer has this PDF. The library may change in any other way
+    /// while someone reads. A source that is away or can't be reached says
+    /// nothing against the PDF, so it stays with its reference.
+    pub(crate) fn current_source(&self, open: &PreviewSource) -> Result<PreviewSource, EngineError> {
+        let (Some(_), Some(item)) = (&open.selected, &open.reference) else {
+            return Ok(open.clone());
+        };
+        let revision = self.reader_revision()?;
+        let state = self.state()?;
+        let snapshot = state.index.snapshot();
+        let parent = snapshot
+            .resolve_record(item)
+            .ok_or_else(|| error(ErrorCode::NotFound))?;
+        let record = parent.object.as_record().ok_or_else(|| error(ErrorCode::NotFound))?;
+        let kept = |attachments| PreviewSource {
+            path: open.path.clone(),
+            stamp: open.stamp,
+            identity: open.identity.clone(),
+            selected: open.selected.clone(),
+            attachments,
+            ..reference_source(parent, record, &[], revision.clone())
+        };
+        if snapshot.listed(&record.id).is_none() {
+            return Ok(kept(open.attachments.clone()));
+        }
+        let files = match self.located(&state, parent, None, &(Arc::new(|| false) as _), &Cancellation::default()) {
+            Err(PreviewError::Source(_)) => {
+                return Ok(kept(open.attachments.clone()));
+            }
+            files => files.map_err(|_| file_changing())?,
+        };
+        let same = |found: &&Located| matches!(&found.file, Ok((path, stamp)) if path == &open.path && Some(*stamp) == open.stamp);
+        let attachments = reference_source(parent, record, &files, revision.clone()).attachments;
+        if let Some(found) = files.iter().find(same) {
+            return Ok(PreviewSource {
+                identity: found.id.clone(),
+                selected: Some(found.id.clone()),
+                ..kept(attachments)
+            });
+        }
+        let unknown =
+            |found: &Located| matches!(found.file, Err(TextAvailability::NotLocal | TextAvailability::TimedOut));
+        if files.iter().any(unknown) {
+            return Ok(kept(attachments));
+        }
+        Err(file_changing())
+    }
+
+    /// Every PDF a reference has, and where it is now. `noting` keeps what a
+    /// failure to open the wanted one, or any, should speak of.
+    fn located(
+        &self,
+        state: &State,
+        parent: &SnapshotObject,
+        noting: Option<(&Mutex<Tried>, Option<&Fingerprint>)>,
+        stopped: &Arc<dyn Fn() -> bool + Send + Sync>,
+        cancel: &Cancellation,
+    ) -> Result<Vec<Located>, PreviewError> {
+        let item = parent.object.id();
+        let owner = self.owner(state, parent)?;
+        if let (Some((tried, _)), Owner::File(library)) = (noting, &owner) {
+            tried.recover_lock().library_file = Some(library.clone());
+        }
+        let locate = self.attachment_resolver(&owner, parent, Reach::Read, cancel)?;
+        let mut found: Vec<Located> = Vec::new();
+        for listed in self.listed(state, &owner, parent)? {
+            if !listed.is_pdf() || listed.link_only {
+                continue;
+            }
+            cancel.check()?;
+            let saved = if matches!(owner, Owner::Snapshot)
+                && let Some(settings) = &self.online_settings
+            {
+                crate::library::store::LocalLibrary::saved_pdf(settings, item, Some(&listed), cancel)?
+            } else {
+                None
+            };
+            let location = match &saved {
+                Some((path, _)) => Ok(Some(path.clone())),
+                None => locate(&listed),
+            };
+            // A .bib names its files by position, so an open window's own
+            // names for them stay right only when they come from the file.
+            let id = match (&owner, &location) {
+                (Owner::File(_), Ok(Some(path))) => {
+                    let file = Fingerprint::of_bytes(path.as_os_str().as_encoded_bytes());
+                    crate::picker::pdf_places::key(item, file.as_str())
+                }
+                _ => crate::picker::pdf_places::key(item, &listed.key),
+            };
+            let place = location.as_ref().ok().cloned().flatten();
+            let file = match location {
+                Ok(Some(path)) => LocalPdf::open(&path, stopped.clone())
+                    .map(|pdf| (path, pdf.stamp()))
+                    .map_err(|error| match error {
+                        Refusal::Missing if matches!(owner, Owner::Zotero(..)) => TextAvailability::NotDownloaded,
+                        _ => error.into(),
+                    }),
+                Ok(None) => Err(match owner {
+                    Owner::File(_) => TextAvailability::Missing,
+                    Owner::Zotero(..) => TextAvailability::NotDownloaded,
+                    Owner::Snapshot => TextAvailability::NoFile,
+                }),
+                Err(e) if e.reason == Some(ErrorReason::AttachmentOutsideLibrary) => {
+                    Err(TextAvailability::OutsideLibrary)
+                }
+                Err(e) => Err(match e.reason {
+                    Some(ErrorReason::OnlineOnlyFile) => TextAvailability::CloudOnly,
+                    Some(ErrorReason::FileReadTimeout) => TextAvailability::TimedOut,
+                    _ => TextAvailability::NotLocal,
+                }),
+            };
+            // The one that opens, or the first that did not: the failure speaks of it.
+            if let Some((tried, wanted)) = noting
+                && wanted.map_or(
+                    found.is_empty() || (file.is_ok() && found.iter().all(|earlier| earlier.file.is_err())),
+                    |wanted| wanted == &id,
+                )
+            {
+                let path = place.or_else(|| {
+                    // Ibis may not read a file outside the library's folder. The person may open it.
+                    let anywhere = self.attachment_resolver(&owner, parent, Reach::Open, cancel).ok()?;
+                    anywhere(&listed).ok().flatten()
+                });
+                tried.recover_lock().file = path.and_then(|path| ibis_sources::openable_file(&path));
+            }
+            found.push(Located {
+                id,
+                title: attachment_title(&listed.title),
+                file,
+                saved: saved.map(|(_, hash)| hash),
+            });
+        }
+        Ok(found)
+    }
+}
+
+/// One PDF of a reference. `saved` is what Ibis's own copy must hold.
+struct Located {
+    id: Fingerprint,
+    title: Option<String>,
+    file: Result<(std::path::PathBuf, ibis_sources::pdf::PdfStamp), TextAvailability>,
+    saved: Option<Fingerprint>,
+}
+
+pub(crate) fn file_changing() -> EngineError {
+    EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::FileChanging)
+}
+
+/// What the reference itself gives a preview, before a file is chosen.
+fn reference_source(
+    parent: &SnapshotObject,
+    record: &ibis_core::contract::Record,
+    files: &[Located],
+    revision: Fingerprint,
+) -> PreviewSource {
+    let (title, authors, year) = reference_details(record);
+    let attachments = files.iter().map(|found| PreviewAttachment {
+        id: found.id.clone(),
+        title: found.title.clone(),
+        availability: found
+            .file
+            .as_ref()
+            .err()
+            .copied()
+            .unwrap_or(TextAvailability::Available),
+    });
+    PreviewSource {
+        title,
+        cite: Some(parent.fingerprints.cite.clone()),
+        authors,
+        year,
+        path: Default::default(),
+        stamp: None,
+        reference: Some(record.id.clone()),
+        attachments: attachments.collect(),
+        identity: Fingerprint::of_bytes(b""),
+        selected: None,
+        library_revision: Some(revision),
     }
 }
 

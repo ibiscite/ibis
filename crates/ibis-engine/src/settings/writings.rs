@@ -19,6 +19,10 @@ pub struct Writing {
     pub format: OutputSpec,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bibliography: Option<PathBuf>,
+    /// Whether `bibliography` is the real file, with the links to it already
+    /// followed. A path written by hand or by an older Ibis is followed once.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub followed: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub allow_append: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -150,6 +154,23 @@ fn chosen(bibliography: Option<PathBuf>) -> Result<Option<PathBuf>, WritingError
         .map_err(|_| WritingError::Invalid)
 }
 
+/// Follow the links of every saved place that was never followed, as the
+/// person chose it. A file that is not there now is left for the next time.
+pub(super) fn follow(settings: &mut Settings) -> bool {
+    let mut changed = false;
+    for writing in settings.device.writings.iter_mut().filter(|writing| !writing.followed) {
+        if let Some(real) = writing.bibliography.as_deref().and_then(|path| Chosen::file(path).ok())
+            && let there = real.clone()
+            && ibis_sources::inspect_io(move || there.is_file()) == Some(true)
+        {
+            writing.bibliography = Some(real.into());
+            writing.followed = true;
+            changed = true;
+        }
+    }
+    changed
+}
+
 pub fn create(
     settings: &mut Settings,
     name: String,
@@ -160,6 +181,7 @@ pub fn create(
     let writing = Writing {
         name,
         format,
+        followed: bibliography.is_some(),
         bibliography,
         allow_append: false,
         append_to_bibliography: None,
@@ -208,7 +230,9 @@ pub fn update(
     let bibliography = if other && writing.bibliography == bibliography {
         bibliography
     } else {
-        chosen(bibliography)?
+        let real = chosen(bibliography)?;
+        writing.followed = real.is_some();
+        real
     };
     writing.format = format;
     if writing.bibliography != bibliography {
@@ -234,6 +258,7 @@ pub(super) fn set_append(settings: &mut Settings, name: &str, enabled: bool) -> 
     }
     if enabled {
         project.bibliography = chosen(project.bibliography.take())?;
+        project.followed = true;
     }
     project.allow_append = enabled;
     Ok(())

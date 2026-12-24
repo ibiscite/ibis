@@ -1474,6 +1474,11 @@
           "const": "destination-exists"
         },
         {
+          "description": "Ibis wrote the `.bib` there and someone changed it since; Ibis never\nreplaces their work.",
+          "type": "string",
+          "const": "destination-changed"
+        },
+        {
           "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
           "type": "string",
           "const": "destination-unwritable"
@@ -2823,7 +2828,6 @@
             "changed",
             "folder-changed",
             "key-taken",
-            "no-free-key",
             "damaged",
             "repeated",
             "unreadable",

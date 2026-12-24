@@ -498,6 +498,7 @@ public sealed partial class PickerWindow : Window
             Search.SelectAll();
         else
             Search.Select(text.Length, 0);
+        searchSelectionIsSeeded = select;
     }
 
     /// <summary>The engine turns the snip's lines into a search, or says it found no text.</summary>
@@ -601,10 +602,7 @@ public sealed partial class PickerWindow : Window
         Hint(button, action);
     }
 
-    /// <summary>A click with the modifiers that make Return copy also copies, as the button's tooltip says.</summary>
-    private void CopyClicked(object sender, RoutedEventArgs args) =>
-        Press(copy: PickerKeys.Pressed(Windows.System.VirtualKey.Enter, 0) is { } pressed &&
-            PickerKeys.Has(Action(PickerActionId.Copy)?.Keys, pressed));
+    private void CopyClicked(object sender, RoutedEventArgs args) => Press();
 
     private long BeginInput()
     {
@@ -808,7 +806,7 @@ public sealed partial class PickerWindow : Window
             async (grant, token) =>
             {
                 if (openingCapture is not { Window: var window } || window == 0 || grant.Word is not { } citation)
-                    return new DeliveryEffectWriteFailed();
+                    return new WordInsertionRefused(WordRefusal.NotInFront);
                 // Activation crosses the input queue. Wait only while the picker is giving
                 // up focus, and never reclaim it from a different window.
                 long deadline = Environment.TickCount64 + 1000;
@@ -818,14 +816,13 @@ public sealed partial class PickerWindow : Window
                     token.ThrowIfCancellationRequested();
                     nint foreground = GetForegroundWindow();
                     if (foreground == window)
-                        return await WordPane.InsertAsync(citation, window, token) ?? new DeliveryEffectWriteFailed();
+                        return await WordPane.InsertAsync(citation, window, token);
                     if ((foreground != 0 && foreground != Handle) || Environment.TickCount64 >= deadline)
                         break;
                     await Task.Delay(20, token);
                 }
-                // The receipt offers Copy after an explicit refusal. A failed check
-                // never writes to the clipboard and never sends Ctrl+V.
-                return new DeliveryEffectWriteFailed();
+                // A failed check never writes to the clipboard and never sends Ctrl+V.
+                return new WordInsertionRefused(WordRefusal.NotInFront);
             }, pressStarted);
         }
         catch (PickerRequestException refusalReply)

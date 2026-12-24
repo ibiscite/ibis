@@ -892,7 +892,7 @@ impl PickerSession {
         match (self.refused, intent) {
             (
                 Some(refused),
-                Add | Toggle { .. } | ToggleHighlighted | Move { .. } | Highlight { .. } | Enter { .. },
+                Add | OpenReference { .. } | Toggle { .. } | Move { .. } | Highlight { .. } | Enter { .. },
             ) => Err(refused),
             _ => Ok(()),
         }
@@ -960,6 +960,7 @@ impl PickerSession {
             ConfirmLookup { confirm } => self.confirm_lookup(engine, confirm)?,
             CancelLookupPreview => self.online.cancel_preview(),
             RowAction { item, action } => return self.run_row_action(engine, &item, action),
+            OpenReference { item } => return self.open_reference(engine, item),
             SavePdfCopy { item, destination } => return self.save_pdf_copy(engine, &item, &destination),
             ReopenLast => return Err(ErrorCode::Usage.into()),
             DismissOnlineResult => self.online.dismiss(),
@@ -1117,13 +1118,6 @@ impl PickerSession {
                 }
             }
             Toggle { item, target: None } => self.toggle(&item, None),
-            ToggleHighlighted => {
-                if self.palette_input().is_none()
-                    && let Some(item) = self.reference_target().map(|row| row.id.clone())
-                {
-                    self.toggle(&item, None);
-                }
-            }
             Repeat { occurrence } => {
                 if self.can_repeat(self.format().as_deref())
                     && let Some(entry) = self.added.iter().find(|entry| entry.occurrence == occurrence)
@@ -2240,13 +2234,7 @@ impl PickerSession {
                 let page = page
                     .zip(highlight.as_ref())
                     .map(|(page, item)| self.file_page(engine, item, page));
-                let mut links =
-                    palette::Links::for_reference(engine, highlight.as_ref(), page, &Cancellation::default());
-                if highlight.is_none() && !self.practice {
-                    links.open =
-                        ibis_core::identifier::parse_query(self.reference_query()).and_then(|id| id.public_link());
-                }
-                links
+                palette::Links::for_reference(engine, highlight.as_ref(), page, &Cancellation::default())
             })
             .unwrap_or_default();
         let snapshot = engine.snapshot().ok();
@@ -2275,7 +2263,7 @@ impl PickerSession {
             query: &self.query,
             has_rows: input.is_some() || self.rows().next().is_some(),
             palette: input.is_some(),
-            open_reference: links.open.is_some(),
+            open_reference: !self.practice && (self.reference_target().is_some() || self.typed_link().is_some()),
             open_at_page: links.page.is_some(),
             quick_look,
             reveal_in_zotero: links.zotero.is_some(),
@@ -2475,16 +2463,11 @@ impl PickerSession {
         }
         screen.shown_preview = screen.preview_pending.then(|| self.last_shown.clone()).flatten();
         screen.notice = if palette.is_some() { None } else { notice };
-        // Every system and the Word pane decide Tab-to-add from this one rule.
+        // Every system and the Word pane decide what adds from this one rule.
         if palette.is_none() && (self.practice || self.opening.ready()) {
-            let chord = crate::keys::navigation_chord(&(&[], crate::keys::TYPED_ADD));
-            if !self.blocked()
-                && !self.query.trim().is_empty()
-                && (highlight.is_some() || entries.iter().any(|entry| !entry.added))
-            {
-                screen.typed_add = Some(chord.clone());
-            }
-            screen.pending_typed_add = Some(chord);
+            screen.add_key = crate::keys::default_chords(PickerActionId::Toggle, crate::SYSTEM).pop();
+            screen.can_add = !self.blocked()
+                && (entries.iter().any(|entry| !entry.added) || (highlight.is_some() && !self.query.trim().is_empty()));
         }
         let added = entries.iter().filter(|entry| entry.added).count();
         let added_label = (added > 1)

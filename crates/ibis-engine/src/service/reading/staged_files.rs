@@ -4,9 +4,8 @@
 use crate::{
     Cancellation, Engine, error,
     preview::{PreviewSource, PreviewTarget},
-    request::ItemSelector,
 };
-use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint};
+use ibis_core::contract::{EngineError, ErrorCode, Fingerprint};
 use ibis_os::atomic_file::{create_private, lock_within, open_private};
 use std::{
     fs,
@@ -24,28 +23,12 @@ pub(crate) fn stage_share(
     source: &PreviewSource,
     revision: &Fingerprint,
 ) -> Result<PathBuf, EngineError> {
-    let stale = || EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::FileChanging);
-    let outside = engine.outside_library();
-    let authorize = || {
-        if source.selected.is_some()
-            && let Some(item) = &source.reference
-            && (source.library_revision.as_ref() != Some(&engine.reader_generation(&item.library)?)
-                || outside && !engine.outside_library())
-        {
-            return Err(stale());
-        }
-        Ok(())
-    };
+    let stale = super::preview::file_changing;
+    // Asked again after the copy, because a grant can end meanwhile.
+    let authorize = || engine.current_source(source).map(drop);
     authorize()?;
-    let target = match &source.selected {
-        Some(slot) => PreviewTarget::Item {
-            item: ItemSelector::Id(source.reference.clone().ok_or_else(stale)?),
-            attachment: Some(slot.clone()),
-        },
-        None => PreviewTarget::File(source.path.clone()),
-    };
     let (resolved, resolved_revision, bytes) = engine
-        .preview_snapshot(target, &Cancellation::default())
+        .preview_snapshot(PreviewTarget::File(source.path.clone()), &Cancellation::default())
         .map_err(|_| stale())?;
     if source.stamp != resolved.stamp || *revision != resolved_revision {
         return Err(stale());

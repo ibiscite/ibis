@@ -38,14 +38,7 @@ impl PickerSession {
         let Some(intent) = intent.or_else(|| dismiss.then_some(Intent::DismissOnlineResult)) else {
             self.palette_feedback = match action {
                 Action::Peek | Action::Page => self.reference_target().map(|row| row.title.clone()),
-                _ => {
-                    let label = crate::catalogue::say(self.language, crate::keys::label_id(action), &[]);
-                    Some(crate::catalogue::say(
-                        self.language,
-                        "palette-running",
-                        &[("action", label.trim_end_matches('…'))],
-                    ))
-                }
+                _ => Some(self.running(action)),
             };
             let mut state = self.state(engine);
             state.effect = Some(effect);
@@ -61,12 +54,27 @@ impl PickerSession {
             Intent::StartOver => "palette-started-over",
             Intent::ClearSearch => "palette-cleared",
             Intent::DismissOnlineResult => "palette-dismissed",
+            Intent::OpenReference { .. } => {
+                let mut state = self.act(engine, intent)?;
+                if state.effect.is_some() {
+                    state.reads_as = Some(self.running(action));
+                    self.palette_feedback.clone_from(&state.reads_as);
+                }
+                return Ok(state);
+            }
             _ => return self.act(engine, intent),
         };
         let mut state = self.act(engine, intent)?;
         self.palette_feedback = Some(crate::catalogue::say(self.language, feedback, &[]));
         state.reads_as.clone_from(&self.palette_feedback);
         Ok(state)
+    }
+
+    /// Says that `action` is on its way outside the picker.
+    fn running(&self, action: PickerActionId) -> String {
+        let label = crate::catalogue::say(self.language, crate::keys::label_id(action), &[]);
+        let action = label.trim_end_matches('…');
+        crate::catalogue::say(self.language, "palette-running", &[("action", action)])
     }
 }
 
@@ -78,7 +86,8 @@ pub(crate) struct Links {
 }
 
 impl Links {
-    fn reveal(engine: &Engine, item: &ItemRef, cancel: &Cancellation) -> Option<String> {
+    /// The reference itself in Zotero.
+    pub(crate) fn reveal(engine: &Engine, item: &ItemRef, cancel: &Cancellation) -> Option<String> {
         engine
             .zotero_link(
                 &ZoteroLinkRequest {
@@ -106,14 +115,10 @@ impl Links {
         let Some(item) = item else { return Self::default() };
         let zotero = Self::reveal(engine, item, cancel);
         let pdf = |page| pdf_link(engine, item, zotero.is_some(), page, cancel).ok();
-        let web = || {
-            let snapshot = engine.snapshot().ok()?;
-            let LibraryObject::Record(record) = &snapshot.get(item)?.object else {
-                return None;
-            };
-            super::row_menu::link(record)
-        };
-        let open = pdf(None).map(|(uri, _)| uri).or_else(web).or_else(|| zotero.clone());
+        let open = pdf(None)
+            .map(|(uri, _)| uri)
+            .or_else(|| Self::web(engine, item))
+            .or_else(|| zotero.clone());
         Self {
             open,
             page: page.and_then(|page| pdf(Some(page))),
@@ -121,10 +126,18 @@ impl Links {
         }
     }
 
+    /// The page on the web a reference names.
+    pub fn web(engine: &Engine, item: &ItemRef) -> Option<String> {
+        let snapshot = engine.snapshot().ok()?;
+        let LibraryObject::Record(record) = &snapshot.get(item)?.object else {
+            return None;
+        };
+        super::row_menu::link(record)
+    }
+
     /// The link an action opens, and for a local PDF the page to open it at.
     pub fn for_action(&self, action: PickerActionId) -> (Option<String>, Option<NonZeroU32>) {
         match command(action).run {
-            Run::Link(Link::Reference) => (self.open.clone(), None),
             Run::Link(Link::Page) => self.page.clone().map_or((None, None), |(uri, page)| (Some(uri), page)),
             Run::Link(Link::Zotero) => (self.zotero.clone(), None),
             _ => (None, None),

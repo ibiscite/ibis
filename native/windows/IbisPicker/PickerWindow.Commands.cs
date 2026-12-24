@@ -102,7 +102,7 @@ public sealed partial class PickerWindow
             ActionsButton.Content = actions.Label.TrimEnd('…', '.');
         if (Action(PickerActionId.Deliver) is { } deliver)
         {
-            // The primary names what Enter does; the Copy key, or its modifiers with a click, copies instead.
+            // The primary names what Enter does; the Copy key copies instead.
             string? key = PickerKeys.Shown(deliver);
             string tip = key is null ? deliver.Label : $"{deliver.Label} ({key})";
             if (Action(PickerActionId.Copy) is { } copy && copy.Label != deliver.Label)
@@ -186,6 +186,9 @@ public sealed partial class PickerWindow
         {
             if (intent is PickerIntentToggle && palette is not null)
                 return;
+            // The key opens the reference whose details have the keyboard.
+            if (intent is PickerIntentOpenReference && palette is null)
+                intent = new PickerIntentOpenReference(editor?.Target.Item ?? FocusedCitation()?.Item);
             SubmitAct(intent, clearSearch: intent is PickerIntentStartOver or PickerIntentClearSearch);
             if (intent is PickerIntentStartOver or PickerIntentClearSearch or PickerIntentReopenLast)
                 Search.Focus(FocusState.Programmatic);
@@ -346,6 +349,8 @@ public sealed partial class PickerWindow
             HoldNumbers(!PickerKeys.IsDown(VirtualKey.Control) && !PickerKeys.IsDown(VirtualKey.Shift));
         if (RunKey(args))
             args.Handled = true;
+        else if (!PickerKeys.IsModifier(args.Key))
+            searchSelectionIsSeeded = false;
     }
 
     private void PickerKeyUp(object sender, KeyRoutedEventArgs args)
@@ -389,14 +394,6 @@ public sealed partial class PickerWindow
     {
         if (menuOpen || reviewingAddition || PickerKeys.Pressed(args.Key, args.KeyStatus.ScanCode) is not { } pressed)
             return false;
-        if (!Practicing && !opening && !InputPending && screen?.RowMenuTarget is { } previewItem &&
-            previewKeys.FirstOrDefault(key => key.Id == "open-preview") is { } preview &&
-            PickerKeys.Has([preview.Key], pressed))
-        {
-            if (!args.KeyStatus.WasKeyDown)
-                OpenPreviewFor(previewItem);
-            return true;
-        }
         var origin = FocusManager.GetFocusedElement(Layout.XamlRoot) as Control;
         bool inSearch = Search.FocusState != FocusState.Unfocused;
         if (screen is null && ((savedSettings?.Keys.FirstOrDefault(key => key.Command == PickerActionId.Settings) is { } settingsKey)
@@ -415,6 +412,22 @@ public sealed partial class PickerWindow
                 EscapePicker();
             return true;
         }
+        // The citation, unless the person selected other text to copy.
+        if (PickerKeys.Has(Action(PickerActionId.Copy)?.Keys, pressed) &&
+            origin is TextBox { SelectionLength: > 0 } field && !(searchSelectionIsSeeded && field == Search))
+            return false;
+        if (!formatOpen && screen?.AddKey is { } add && PickerKeys.Has([add], pressed))
+        {
+            if (!args.KeyStatus.WasKeyDown)
+                AddAndSearch();
+            return true;
+        }
+        if (mode == PickerMode.Editor && pressed == "Return" && origin is TextBox && origin != Search)
+        {
+            if (!args.KeyStatus.WasKeyDown)
+                Press(runAction: true, origin: origin);
+            return true;
+        }
         if (mode != PickerMode.Results)
         {
             if (formatOpen)
@@ -430,17 +443,6 @@ public sealed partial class PickerWindow
             }
             if (!pressed.StartsWith("Control+", StringComparison.Ordinal) && !pressed.StartsWith("Alt+", StringComparison.Ordinal))
                 return false;
-        }
-        var typedAdd = Search.Text == shownState?.Query ? screen?.TypedAdd : screen?.PendingTypedAdd;
-        if (inSearch && !string.IsNullOrWhiteSpace(Search.Text) && typedAdd is not null && PickerKeys.Has([typedAdd], pressed))
-        {
-            if (!args.KeyStatus.WasKeyDown)
-            {
-                // Text can precede TextChanged. Queue it before clearing the field.
-                QueryChanged(Search, null);
-                SubmitAct(new PickerIntentAdd(), clearSearch: true);
-            }
-            return true;
         }
         // The hardware menu key is an alias for the engine's Shift+F10 command.
         if (pressed == "Application" && inSearch && CanRun(PickerActionId.RowMenu))
@@ -465,17 +467,6 @@ public sealed partial class PickerWindow
             if (!PickerKeys.Has(action.Keys, pressed) || (Practicing && action.Id is not (PickerActionId.Settings
                 or PickerActionId.Actions or PickerActionId.ChooseLibrary or PickerActionId.ClearSearch)))
                 continue;
-            if (action.Id == PickerActionId.Toggle && inSearch && palette is null &&
-                Search.IsEnabled && (action.Enabled || InputPending))
-            {
-                if (!args.KeyStatus.WasKeyDown)
-                {
-                    // Select synchronously so typing before the reply replaces the whole query.
-                    Search.SelectAll();
-                    SubmitAct(new PickerIntentToggleHighlighted());
-                }
-                return true;
-            }
             if (action.Id == PickerActionId.Copy && Search.IsEnabled && InputPending)
             {
                 if (!args.KeyStatus.WasKeyDown)
@@ -502,6 +493,26 @@ public sealed partial class PickerWindow
             return true;
         }
         return false;
+    }
+
+    /// <summary>The search's selection is one Ibis made, so typing replaces it.</summary>
+    private bool searchSelectionIsSeeded;
+
+    /// <summary>Keeps what was found, or what the open details say, and goes on searching.</summary>
+    private void AddAndSearch()
+    {
+        bool kept = editor?.Target.Item is { } open &&
+            shownState?.Citation.Any(entry => entry.Added && entry.Row.Id == open) == true;
+        CloseDetails();
+        Search.Focus(FocusState.Programmatic);
+        if (kept)
+            return;
+        // Text can precede TextChanged. Queue it before Add, which decides against its matches.
+        QueryChanged(Search, null);
+        // Select synchronously so typing before the reply replaces the whole query.
+        Search.SelectAll();
+        searchSelectionIsSeeded = true;
+        SubmitAct(new PickerIntentAdd());
     }
 
     private void EscapePicker(bool waitForDraft = true)
@@ -649,6 +660,7 @@ public sealed partial class PickerWindow
 
     private void ReportMouseInput(object sender, PointerRoutedEventArgs args)
     {
+        searchSelectionIsSeeded = false;
         if (!formatOpen && IsMousePress(sender, args))
             ReportInputUsed(mouse: true, null);
     }

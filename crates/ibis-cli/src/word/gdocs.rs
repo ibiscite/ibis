@@ -135,15 +135,15 @@ fn picker_turn(params: &Value) -> bool {
         }
         Some(ShellMethod::Deliver) => p["intent"]["action"] == "return",
         Some(ShellMethod::DeliveryReceipt) => {
-            p["word_automation_denied"] != true
+            p["word"].is_null()
                 && serde_json::from_value(p["effect"].clone())
                     .is_ok_and(|effect| ibis_engine::picker::connection::held_effect(true, effect))
         }
         Some(ShellMethod::Act) => match p["intent"].as_str() {
             Some("enter") => p["run_action"] == false,
             Some(
-                "type" | "add" | "toggle-highlighted" | "move" | "highlight" | "clear-search" | "start-over"
-                | "use-format" | "details" | "remove",
+                "type" | "add" | "move" | "highlight" | "clear-search" | "start-over" | "use-format" | "details"
+                | "remove",
             ) => true,
             _ => false,
         },

@@ -518,8 +518,7 @@ struct SettingsRowView: View {
             if let isOn {
                 let canToggle = row.binding != .native(key: .loginItem) || loginItem.status.canToggle
                 resettable(activate: canToggle ? { isOn.wrappedValue.toggle() } : nil) {
-                    Toggle(isOn: isOn) { label }
-                        .toggleStyle(.switch)
+                    BareSwitch(isOn: isOn) { label }
                         .disabled(!canToggle)
                 }
                 if row.binding == .native(key: .loginItem) { LoginItemNotice(item: loginItem) }
@@ -530,7 +529,7 @@ struct SettingsRowView: View {
                     ForEach(options, id: \.id) { option in
                         Text(SettingsDeclaration.text(option.label)).tag(option.id)
                     }
-                } label: { label }
+                } label: { label }.labelsHidden()
                 resettable {
                     switch style {
                     case .segmented: picker.pickerStyle(.segmented)
@@ -631,7 +630,7 @@ struct SettingsRowView: View {
         LabeledContent {
             HStack(spacing: DesignTokens.gapTight) {
                 if let resetToDefault { SettingsResetButton(action: resetToDefault) }
-                control().labelsHidden().modifier(revealFocus(activate: activate))
+                control().modifier(revealFocus(activate: activate))
             }
         } label: { label }
     }
@@ -848,7 +847,7 @@ private struct SettingsUpdatesRow: View {
             LabeledContent {
                 HStack(spacing: DesignTokens.gapTight) {
                     if !updates.automatic { SettingsResetButton { updates.automatic = true } }
-                    Toggle(title, isOn: $updates.automatic).toggleStyle(.switch).labelsHidden()
+                    BareSwitch(title, isOn: $updates.automatic)
                         .focused(focus, equals: row.id)
                 }
                 .disabled(updates.updatingPolicy)

@@ -1,18 +1,17 @@
 //! Picker keys as GTK reads, writes and shows them. A pressed key goes to
 //! the engine in its grammar (`Control+Shift+c`); keys come back as chords.
-use gtk::gdk;
+use gtk::{gdk, prelude::DisplayExtManual};
 use ibis_core::contract::picker::{KeyModifier, PickerActionId, PickerKeyChord};
 use ibis_engine::keys::Binding;
 
 /// Engine commands this picker runs from a key, and the application action each runs.
-pub const ACTIONS: [(PickerActionId, &str); 9] = [
+pub const ACTIONS: [(PickerActionId, &str); 8] = [
     (PickerActionId::Actions, "app.actions"),
     (PickerActionId::Peek, "app.peek"),
     (PickerActionId::LargerText, "app.larger-text"),
     (PickerActionId::SmallerText, "app.smaller-text"),
     (PickerActionId::ResetTextSize, "app.reset-text-size"),
     (PickerActionId::Settings, "app.settings"),
-    (PickerActionId::Copy, "app.copy"),
     (PickerActionId::ChooseLibrary, "app.choose-library"),
     (PickerActionId::KeyboardHelp, "app.shortcuts"),
 ];
@@ -22,6 +21,39 @@ pub fn is_modifier(key: gdk::Key) -> bool {
     key.name().is_some_and(|name| {
         name.ends_with("_L") || name.ends_with("_R") || name.ends_with("_Shift") || name.ends_with("_Lock")
     })
+}
+
+/// The key a shortcut is read from. A Russian, Greek or Arabic layout types no
+/// Latin letter, so with Control, Alt or Super held the same physical key is
+/// read in the first other layout that has one, as GTK reads its own shortcuts.
+pub fn latin(key: gdk::Key, code: u32, modifiers: gdk::ModifierType) -> gdk::Key {
+    if !types_no_latin(key, modifiers) {
+        return key;
+    }
+    let mut layouts = gdk::Display::default()
+        .and_then(|display| display.map_keycode(code))
+        .unwrap_or_default();
+    layouts.sort_by_key(|(place, _)| place.group());
+    let level = i32::from(modifiers.contains(gdk::ModifierType::SHIFT_MASK));
+    first_latin(
+        layouts
+            .into_iter()
+            .filter(|(place, _)| place.level() == level)
+            .map(|(_, key)| key),
+    )
+    .unwrap_or(key)
+}
+
+fn types_no_latin(key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
+    let command = gdk::ModifierType::CONTROL_MASK
+        | gdk::ModifierType::ALT_MASK
+        | gdk::ModifierType::SUPER_MASK
+        | gdk::ModifierType::META_MASK;
+    modifiers.intersects(command) && key.to_unicode().is_some_and(|typed| !typed.is_ascii())
+}
+
+fn first_latin(mut layouts: impl Iterator<Item = gdk::Key>) -> Option<gdk::Key> {
+    layouts.find(|key| key.to_unicode().is_some_and(|typed| typed.is_ascii_graphic()))
 }
 
 /// A pressed key in the engine's grammar; the engine reads it and refuses what it cannot use.
@@ -150,6 +182,28 @@ mod tests {
     }
 
     #[test]
+    fn a_letter_key_works_on_a_layout_without_latin_letters() {
+        use gdk::{Key, ModifierType as Mod};
+        let commands = [Binding::parse("Control+k").unwrap()];
+        for typed in [Key::Cyrillic_el, Key::Greek_kappa, Key::Arabic_noon, Key::hebrew_lamed] {
+            assert!(
+                !matches(&commands, typed, Mod::CONTROL_MASK),
+                "{typed:?} is no Latin letter"
+            );
+            assert!(types_no_latin(typed, Mod::CONTROL_MASK));
+            // Typing in the search field stays typing.
+            assert!(!types_no_latin(typed, Mod::empty()) && !types_no_latin(typed, Mod::SHIFT_MASK));
+            let read = first_latin([typed, Key::k].into_iter()).unwrap();
+            assert!(matches(&commands, read, Mod::CONTROL_MASK));
+        }
+        // A Latin layout keeps its own letter, and a key that types nothing its name.
+        for key in [Key::k, Key::comma, Key::Return, Key::F10, Key::Down] {
+            assert!(!types_no_latin(key, Mod::CONTROL_MASK), "{key:?}");
+        }
+        assert_eq!(first_latin([Key::Cyrillic_el].into_iter()), None);
+    }
+
+    #[test]
     fn an_engine_key_becomes_a_gtk_accelerator() {
         for (binding, accelerator) in [
             ("Control+Shift+c", "<Control><Shift>c"),
@@ -193,8 +247,7 @@ mod tests {
         };
         let plain = gdk::ModifierType::empty();
         let shift = gdk::ModifierType::SHIFT_MASK;
-        let add = [Binding::parse(ibis_engine::keys::TYPED_ADD).unwrap()];
-        assert!(matches(&add, gdk::Key::Tab, plain));
+        let add = [Binding::parse("Shift+Return").unwrap()];
         assert!(!matches_command(
             FocusFooter,
             &defaults(FocusFooter),
@@ -203,7 +256,7 @@ mod tests {
         ));
         for key in [gdk::Key::Tab, gdk::Key::ISO_Left_Tab] {
             assert!(matches_command(FocusFooter, &defaults(FocusFooter), key, shift));
-            assert!(!matches(&add, key, shift));
+            assert!(!matches(&add, key, plain) && !matches(&add, key, shift));
         }
         let menu = defaults(RowMenu);
         assert!(matches_command(RowMenu, &menu, gdk::Key::F10, shift));

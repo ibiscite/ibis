@@ -191,11 +191,9 @@ struct SettingsDetailContents: View {
                 button
             }
         case let .toggle(action, on):
-            Toggle(label, isOn: Binding(get: { on }, set: { _ in
+            BareSwitch(label, isOn: Binding(get: { on }, set: { _ in
                 if let action { perform(action) }
             }))
-            .labelsHidden()
-            .toggleStyle(.switch)
             .disabled(action == nil)
         case let .choice(options, selected):
             Picker(label, selection: Binding(get: { selected }, set: { id in

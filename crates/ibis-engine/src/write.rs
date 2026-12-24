@@ -451,10 +451,10 @@ impl Engine {
                 None,
             ),
             AddReference::Project { project, item } => {
-                let saved = saved.filter(|saved| !saved.device.ai_search_denied.contains(app));
                 let path = saved
                     .and_then(|saved| project_file(saved, &project))
                     .ok_or(WriteProblem::NoTarget)?;
+                settings::keep_followed(settings_path);
                 let file = Target::of(Chosen::saved(&path))?;
                 let snapshot = self.snapshot().map_err(|_| WriteProblem::UnknownReference)?;
                 let record = snapshot
@@ -654,9 +654,7 @@ impl Engine {
                 let key = match &proposal.preferred_key {
                     Some(key) if bibliography.key_taken(key) => return Err(WriteProblem::KeyTaken.into()),
                     Some(key) => key.clone(),
-                    None => KeyStyle::infer(current.snapshot.objects())
-                        .key(&fields, |key| bibliography.key_taken(key))
-                        .ok_or(WriteProblem::NoFreeKey)?,
+                    None => KeyStyle::infer(current.snapshot.objects()).key(&fields, |key| bibliography.key_taken(key)),
                 };
                 let mut fields = proposal.fields.clone();
                 if proposal.source.is_some() {
@@ -771,7 +769,7 @@ impl Engine {
         }
         proposal.status = status;
         let _ = store.save(proposal);
-        let _ = self.reload_files(Some(proposal.target.library()), &Cancellation::default());
+        let _ = self.reload_libraries(Some(proposal.target.library()), &Cancellation::default());
         Ok(attachment_saved)
     }
 
@@ -909,11 +907,7 @@ fn permit_commit<T>(
                 file,
                 project: Some(name),
             } = &proposal.target
-                && saved
-                    .filter(|saved| !saved.device.ai_search_denied.contains(&source.app))
-                    .and_then(|saved| project_file(saved, name))
-                    .as_ref()
-                    != Some(&file.path)
+                && saved.and_then(|saved| project_file(saved, name)).as_ref() != Some(&file.path)
             {
                 return Err(WriteProblem::NotOpen.into());
             }

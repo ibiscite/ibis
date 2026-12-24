@@ -2,7 +2,10 @@
 //! text crosses back. The record and any extra name parts stay here.
 use super::*;
 use RecordControl::*;
-use ibis_core::{identifier, model::Name};
+use ibis_core::{
+    identifier,
+    model::{Name, strip_markup},
+};
 
 pub(super) const DEFAULT_TYPE: &str = "article-journal";
 const TYPES: &[&str] = &[
@@ -221,7 +224,7 @@ pub(super) fn details(
     };
     push(words.get("peek-type"), type_label(words, field(record, "type")), None);
     for &(id, label, _, _) in FIELDS {
-        let text = value(record, id);
+        let text = strip_markup(&value(record, id));
         let link = match id {
             "DOI" => identifier::parse_query(&text)
                 .filter(|id| id.kind == "doi")

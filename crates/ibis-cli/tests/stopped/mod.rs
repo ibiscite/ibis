@@ -309,7 +309,9 @@ fn an_undo_in_the_library() {
             save(home, &["Invented Anchor", "Invented Beacon"]);
             let trash = json!({"action":"trash","items":first(home, false)});
             assert_eq!(change(home, alone(home), &trash), Answer::Saved);
-            json!({"action":"undo"}).to_string()
+            let query = json!({"query":"","trash":false,"offset":0});
+            let view = PrivateEngine::start(home).call("home/browse", json!({"language":"en-US","query":query}));
+            json!({"action":"undo","change":view["undo"]["change"]}).to_string()
         },
         save: make,
         look: library,
