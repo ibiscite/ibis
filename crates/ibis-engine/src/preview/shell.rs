@@ -588,6 +588,11 @@ impl Shell {
             PreviewTarget::Item { item, .. } => Some(item.clone()),
             PreviewTarget::File(_) => None,
         };
+        // The Library can have given the reference its PDF since the picker read it.
+        // A peek stays with what the picker shows.
+        if item.is_some() && open.peek.is_none() {
+            let _ = cx.engine.refresh_committed(cx.settings);
+        }
         let (printed, quote, handoff) = match (open.peek, open.handoff) {
             (Some(revision), handoff) => {
                 let Some(ItemSelector::Id(id)) = &item else {
