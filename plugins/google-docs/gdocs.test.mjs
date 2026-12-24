@@ -114,9 +114,9 @@ test("the shared placement steps, bibliography formatting and metadata undo toge
   assert.deepEqual(await doc.adapter().read(), before);
 });
 
-test("stale caret, tab, revision and rejected batch leave surrounding Unicode and ranges alone", async () => {
+test("stale caret, tab and rejected batch leave surrounding Unicode and ranges alone", async () => {
   const doc = new Doc("📚 Atlas", 2);
-  for (const change of [() => doc.offset++, () => doc.tab += "x", () => doc.revision++]) {
+  for (const change of [() => doc.offset++, () => doc.tab += "x"]) {
     doc.beforeWrite = change;
     await assert.rejects(doc.insert(), /changed/);
   }
@@ -245,7 +245,7 @@ for (const name of ["ibis-apa", "notes"]) {
     assert.equal((await doc.command("refresh")).written, 0);
     const style = name === "notes" ? "apa" : "chicago-notes-bibliography";
     await doc.command("refresh", { style, defaultStyle: false });
-    assert.equal(await documentStyle(doc.adapter()), style);
+    assert.equal(documentStyle(await doc.adapter().read()), style);
     assert.equal((await doc.command("refresh")).written, 0);
     doc.undo();
     if (name !== "notes") doc.undo(); // The separate blank-reference batch.
@@ -375,7 +375,7 @@ test("APA to Chicago author-date rewrites two citations and the list in one writ
   assert.equal(result.written, 3);
   assert.equal(doc.writes, 4);
   assert.equal(doc.line.value, "(Vale 2024) (Fen 2023)");
-  assert.equal(await documentStyle(doc.adapter()), "chicago-author-date");
+  assert.equal(documentStyle(await doc.adapter().read()), "chicago-author-date");
   assert.equal(doc.data.text.trimEnd().split("\n").length, 5);
   assert.equal((await doc.command("refresh")).written, 0);
   assert.equal(doc.writes, 4);
@@ -618,4 +618,191 @@ test("the ping probe accepts messages only from the pinned popup and sidebar win
   assert.equal(button.disabled, false);
   await button.onclick();
   assert.deepEqual(structuredClone(calls.pop()), [{ ping: "200 pong" }, origin]);
+});
+
+// The packaged sidebar over an invented Doc. The engine answers fields,
+// placement and styles; only the picker and the pairing are played here.
+async function openedSidebar(doc, answer = () => undefined) {
+  const dir = mkdtempSync(join(folder, "sidebar-"));
+  execFileSync(process.execPath, [join(import.meta.dirname, "build.mjs"), "en-US", dir], { env: { ...process.env, IBIS: binary }, stdio: "inherit" });
+  const words = JSON.parse(execFileSync(binary, ["gdocs", "words", "--language", "en-US"], { encoding: "utf8" })).words;
+  const pane = await mountSidebar(readFileSync(join(dir, "sidebar.html"), "utf8"), doc, [], async (url, options) => {
+    const { method, params } = JSON.parse(options.body);
+    const ok = data => Response.json({ ok: true, data });
+    const own = answer(method, params, ok);
+    if (own) return own;
+    if (url.endsWith("/pair")) return ok({ token: "invented" });
+    if (method === "changes") return new Response(new ReadableStream({}));
+    if (method === "field-review") return ok({ prefs: params.prefs, fields: params.fields.map(() => ({ issues: [], actions: [] })) });
+    if (method !== "picker") return ok(await call(binary, ["--file", bib], method, params));
+    if (params.acknowledge) return ok(null);
+    const { id, method: turn, params: intent } = params.frame;
+    const state = { revision: id, query: "", highlight: "vale", citation: [], status: [],
+      deliver: intent.intent === "enter",
+      screen: { sections: [], actions: [], enter_action: "deliver", delivery_plan: { action: "insert" },
+        preview: { ticket: "t", content_hash: "h" } } };
+    const result = turn === "library/open" ? { state } : turn === "picker/deliver" ? { word: { style: "apa", references: [] } } : state;
+    return ok({ id, jsonrpc: "2.0", result });
+  });
+  await pane.elements.connect.onclick();
+  return { ...pane, words };
+}
+
+test("a co-author typing while citations move into notes leaves no empty notes behind", async () => {
+  const doc = new Doc();
+  await doc.insert();
+  await doc.insert("fen2023");
+  const text = doc.line.value;
+  const batch = doc.batch;
+  doc.batch = function (body, id) {
+    // Another person types at the end between the two batches.
+    if (doc.batches.at(-1)?.[0].createFootnote && !body.requests[0].createFootnote && !doc.typed) {
+      doc.typed = true;
+      doc.data.text = doc.data.text.replace(/\n$/, " More.\n");
+      doc.revision++;
+    }
+    return batch.call(this, body, id);
+  };
+  await doc.command("refresh", { style: "chicago-notes-bibliography", defaultStyle: false }).catch(() => {});
+  assert.ok(!Object.values(doc.data.notes).includes(" \n"),
+    `the paper read ${JSON.stringify(text)} and now has ${Object.values(doc.data.notes).filter(n => n === " \n").length} empty notes: ${JSON.stringify(doc.data.text)}`);
+});
+
+test("a co-author typing elsewhere does not refuse a citation", async () => {
+  const doc = new Doc("First. Second.", 5);
+  doc.beforeWrite = () => { doc.data.text = doc.data.text.replace(/\n$/, " Third.\n"); doc.revision++; };
+  await doc.insert();
+  assert.equal(doc.line.value, "First (Vale, 2024). Second. Third.");
+});
+
+test("a citation never lands in another place that looks the same", async () => {
+  const doc = new Doc("Marshes retain carbon. Rivers release carbon.", 21);
+  const typing = () => { doc.data.text = doc.data.text.replace("Marshes", "Salt marshes"); doc.revision++; };
+  // The caret goes to the next sentence, alone and while somebody types before it.
+  for (const change of [() => { doc.offset = 44; }, () => { typing(); doc.offset = 49; }]) {
+    doc.beforeWrite = change;
+    await assert.rejects(doc.insert(), /changed/);
+    doc.offset = doc.data.text.indexOf(".") - 1;
+  }
+  // Typing at the caret moves it on, past words Ibis has not read.
+  doc.beforeWrite = () => { doc.data.text = doc.data.text.replace("retain carbon", "retain carbon, not carbon"); doc.offset += 12; doc.revision++; };
+  await assert.rejects(doc.insert(), /changed/);
+  // Also when those words end the same.
+  const again = new Doc("Tides. On this coast the salt marshes and their creeks retain carbon", 68);
+  again.beforeWrite = () => { again.data.text = again.data.text.replace(/\n$/, ". On this coast the salt marshes and their creeks retain carbon\n"); again.offset = again.data.text.length - 2; again.revision++; };
+  await assert.rejects(again.insert(), /changed/);
+  // Somebody else typing before it takes the caret along with its sentence.
+  const other = new Doc("Tides. On this coast the salt marshes and their creeks retain carbon.", 68);
+  other.beforeWrite = () => { other.data.text = other.data.text.replace("Tides", "High tides"); other.offset += 5; other.revision++; };
+  await other.insert();
+  assert.equal(other.line.value, "High tides. On this coast the salt marshes and their creeks retain carbon (Vale, 2024).");
+});
+
+test("characters that Docs strips from inserted text do not pull the next words into the bibliography", async () => {
+  // InsertTextRequest.text: "Some control characters (U+0000-U+0008, U+000C-U+001F) and characters
+  // from the Unicode Basic Multilingual Plane Private Use Area (U+E000-U+F8FF) will be stripped out".
+  // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request#inserttextrequest
+  const odd = join(folder, "odd.bib");
+  writeFileSync(odd, "@book{mora2022, author={Mora, Ines}, title={Maps \uf0b7\uf0b7\uf0b7 and tides}, year={2022}, publisher={Imaginary Press}}");
+  const doc = new Doc("Cited here.\nAppendix");
+  doc.offset = 10;
+  const batch = doc.batch;
+  doc.batch = function (body, id) {
+    for (const { insertText } of body.requests) {
+      if (insertText) insertText.text = insertText.text.replace(/[\u0000-\u0008\u000c-\u001f\ue000-\uf8ff]/g, "");
+    }
+    return batch.call(this, body, id);
+  };
+  const own = params => fields(binary, ["--file", odd], params);
+  await run("insert", { style: "apa", key: "mora2022" }, doc.adapter(), own);
+  doc.offset = doc.line.value.length;
+  await run("bibliography", { style: "apa", defaultStyle: true }, doc.adapter(), own);
+  const [{ startIndex, endIndex }] = Object.values(doc.data.names).find(n => n.name.startsWith("ibis_bibl.")).ranges;
+  assert.equal(doc.data.text.slice(startIndex, endIndex), "Mora, I. (2022). Maps  and tides. Imaginary Press.");
+});
+
+for (const [name, kinds] of [["a list item", [4]], ["a paragraph after an equation", [2, 5]], ["a paragraph after an image or a date", [2, 6]]]) {
+  test("a citation goes into " + name, async () => {
+    const [kind, before] = kinds;
+    const doc = new Doc(before ? "\ufffc holds" : "It holds");
+    Object.assign(doc.context.DocumentApp.ElementType, { LIST_ITEM: 4, EQUATION: 5, DATE: 6, FOOTNOTE: 7 });
+    doc.getCursor = () => {
+      const body = { getType: () => 3, getChildIndex: () => 0 };
+      const text = { getType: () => 1, getParent: () => p, asText: () => ({ getText: () => " holds" }) };
+      const children = before ? [{ getType: () => before }, text] : [text];
+      const p = { getType: () => kind, getParent: () => body, getChildIndex: el => children.indexOf(el), getChild: i => children[i] };
+      return { getElement: () => text, getOffset: () => before ? " holds".length : "It holds".length };
+    };
+    await doc.insert();
+    assert.ok(doc.line.value.endsWith("holds (Vale, 2024)"));
+  });
+}
+
+test("the sidebar can choose a style outside the first hundred", async () => {
+  const { elements: { style } } = await openedSidebar(new FakeDoc());
+  const { styles } = await call(binary, [], "styles", { limit: 5000, query: "elsevier-harvard" });
+  const { total } = await call(binary, [], "styles", { limit: 1 });
+  assert.ok(styles.some(s => s.id === "elsevier-harvard"));
+  assert.ok(style.options.some(o => o.value === "elsevier-harvard"), `${style.options.length} of ${total} styles can be chosen, up to ${style.options.at(-1).value}`);
+});
+
+test("a document with too much citation data for one request says so", async () => {
+  const doc = new Doc();
+  await doc.insert();
+  // `ibis gdocs serve` answers a request over 1 MiB like this.
+  const { elements, main, words } = await openedSidebar(doc, method => method === "field-review"
+    && Response.json({ ok: false, error: "size" }, { status: 413 }));
+  assert.equal(elements.status.textContent, words.storage, `connected: ${!main.hidden}`);
+});
+
+test("pressing Return in one note still leaves a sidebar that opens", async () => {
+  const doc = new Doc();
+  await doc.command("insert", { key: "vale2024", style: "chicago-notes-bibliography" });
+  const get = doc.get;
+  doc.get = function () {
+    const data = get.call(this);
+    const [note] = Object.values(data.tabs[0].documentTab.footnotes);
+    note.content.push({ paragraph: { elements: [{ textRun: { content: "See also the maps.\n" } }] } });
+    return data;
+  };
+  const { elements, main } = await openedSidebar(doc);
+  assert.equal(main.hidden, false, elements.status.textContent);
+});
+
+test("a citation that went in is not reported as a failure when the list cannot be read back", async () => {
+  const doc = new Doc();
+  const { elements, words } = await openedSidebar(doc, (method, params, ok) => {
+    const fresh = method === "fields" && params.fields.find(f => f.set);
+    if (method !== "fields") return;
+    return ok({ outcome: "refreshed", prefs: '<data><style id="apa"/></data>', notes: false, kept: [], edits: fresh
+      ? [{ id: fresh.id, expect: fresh.code, code: "ZOTERO_ITEM CSL_CITATION {\"citationItems\":[]}", text: "(Vale, 2024)", paragraphs: [[{ text: "(Vale, 2024)" }]] }] : [] });
+  });
+  const read = doc.context.readDocument;
+  doc.context.readDocument = () => {
+    if (doc.batches.length) throw Error("Exception: Service Documents failed while accessing document");
+    return read();
+  };
+  elements.query.value = "";
+  await elements.insert.onclick();
+  assert.equal(doc.line.value, "(Vale, 2024)");
+  assert.notEqual(elements.status.textContent, words.unavailable);
+});
+
+test("a Word document made with Zotero is not said to miss its data", async () => {
+  const file = new URL("../../fixtures/zotero/word/apa.json", import.meta.url);
+  const original = JSON.parse(readFileSync(file, "utf8").replaceAll("urn:ibis:document:item-", "http://zotero.org/users/local/invented/items/ITEM"));
+  original.name = "Invented.docx";
+  const doc = new Doc(original.fields.map(f => f.text.replaceAll("\r", "\n")).join("\n"));
+  const { elements, words } = await openedSidebar(doc);
+  await elements["import-word"].onchange({ target: { files: [{ size: 1, text: async () => JSON.stringify(original) }] } });
+  assert.notEqual(elements.status.textContent, words.missing);
+});
+
+test("a document the person may only view does not ask to run it again", async () => {
+  const doc = new Doc();
+  const get = doc.get;
+  // Document.revisionId: "Only populated if the user has edit access to the document."
+  doc.get = function () { const { revisionId, ...data } = get.call(this); return data; };
+  const { elements, words } = await openedSidebar(doc);
+  assert.notEqual(elements.status.textContent, words.actionDocumentChanged);
 });

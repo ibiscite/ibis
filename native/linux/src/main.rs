@@ -4154,7 +4154,9 @@ impl Picker {
                 picker.enqueue(Input::Discover);
             }
         }
-        let _ = picker.search.activate_action("app.library-changed", Some(&completing.to_variant()));
+        let _ = picker
+            .search
+            .activate_action("app.library-changed", Some(&completing.to_variant()));
         picker.search.set_sensitive(true);
         picker.library_extensions.replace(opened.library_extensions);
         picker.locators.replace(opened.locators);
@@ -4789,6 +4791,7 @@ impl Picker {
             self.format.dismiss();
             self.applying_query.set(true);
             self.search.set_text(query);
+            self.search.set_position(-1);
             self.applying_query.set(false);
         }
     }
@@ -4878,7 +4881,9 @@ impl Picker {
                 .copied()
                 .filter(|action| choose.is_none_or(|choose| choose.id != action.id))
                 // An identifier with no match offers to cite it at once.
-                .chain(state.screen.no_match_actions.iter());
+                .chain(
+                    (state.screen.no_match_actions.iter()).filter(|action| offered.iter().all(|other| other.id != action.id)),
+                );
             for (button, slot) in self.empty_others.iter().zip(&self.empty_other_actions) {
                 let other = others.next();
                 button.set_visible(other.is_some());

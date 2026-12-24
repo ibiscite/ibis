@@ -1322,6 +1322,9 @@ class LibraryPage:
     def typed(self, text):
         type_text(text)
 
+    def rub_out(self):
+        key("BackSpace")
+
     def press_down(self):
         key("Down")
 

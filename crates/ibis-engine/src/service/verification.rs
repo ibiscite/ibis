@@ -140,6 +140,8 @@ pub enum VerificationProblem {
     PageOutOfRange,
     MissingReferenceNumber,
     OnlineUnavailable,
+    /// The title looks like a file's path, so it was not sent.
+    LooksLikePath,
     /// This request's limit of online checks was reached first.
     LimitReached,
     /// The work is retracted, partly retracted or withdrawn.
@@ -673,7 +675,9 @@ impl Engine {
                     || result.problems.iter().any(|problem| {
                         matches!(
                             problem,
-                            VerificationProblem::OnlineUnavailable | VerificationProblem::LimitReached
+                            VerificationProblem::OnlineUnavailable
+                                | VerificationProblem::LooksLikePath
+                                | VerificationProblem::LimitReached
                         )
                     }))
             {
@@ -724,7 +728,10 @@ impl Engine {
         // give way to the cited year's in the next service.
         let of_year =
             |record: &Value| item.year.is_none() || Metadata::read(|field| record.get(field), None).year == item.year;
-        let found = online::search_works(http, &query, accept, of_year, &mut asked, cancel);
+        // On its own first: with an author and a year around it, a folder with a
+        // space in its name no longer looks like one.
+        let found = online::may_leave(title)
+            .and_then(|()| online::search_works(http, &query, accept, of_year, &mut asked, cancel));
         cancel.check()?;
         result.checked.extend(asked.into_iter().map(|service| match service {
             OnlineService::Openalex => VerificationSource::Openalex,
@@ -734,6 +741,10 @@ impl Engine {
             Ok(Some(found)) => found,
             Ok(None) => return Ok(None),
             Err(error) if error.code == ErrorCode::Cancelled => return Err(error),
+            Err(error) if error.reason == Some(ErrorReason::OnlinePath) => {
+                result.problems.push(VerificationProblem::LooksLikePath);
+                return Ok(None);
+            }
             Err(_) => {
                 result.problems.push(VerificationProblem::OnlineUnavailable);
                 return Ok(None);
@@ -996,6 +1007,7 @@ pub(crate) fn pasted_reference(
             };
         }
         let title = item.title.ok_or_else(not_found)?;
+        online::may_leave(title)?;
         let http = engine.online_http(cancel)?;
         let mut result = VerifiedCitation::new(&item);
         let found = engine.search_title(&http, title, &item, &line, &mut result, cancel)?;
@@ -1421,6 +1433,7 @@ fn problem_labels(language: Language, problems: &[VerificationProblem]) -> Vec<S
                     PageOutOfRange => "verify-page",
                     MissingReferenceNumber => "verify-number",
                     OnlineUnavailable => "verify-online-unavailable",
+                    LooksLikePath => "verify-path",
                     LimitReached => "verify-limit",
                     Retracted => "verify-retracted",
                     ExpressionOfConcern => "verify-concern",
