@@ -69,6 +69,9 @@ public sealed partial class WelcomeWindow : Window
         // The two sides keep their share of the window, which grows with the text.
         Beside.Width = new GridLength(LayoutTokens.WelcomeSidePercent, GridUnitType.Star);
         Controls.Width = new GridLength(100 - LayoutTokens.WelcomeSidePercent, GridUnitType.Star);
+        // The column is narrower than Settings: a card's control stays beside its words, and goes
+        // under them only when the screen has no room for text this large.
+        StepRows.Resources["SettingsCardWrapThreshold"] = LayoutTokens.WelcomeWidth / 2 * new UISettings().TextScaleFactor;
         Hero.Height = LayoutTokens.WelcomeMark;
         Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening)
         {
