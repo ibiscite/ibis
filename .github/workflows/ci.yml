@@ -5,6 +5,9 @@ on:
     branches: [main]
   push:
     branches: [main]
+  # Ask for a Mac for the last commit on main, until one has passed it.
+  schedule:
+    - cron: '7,37 * * * *'
 
 permissions:
   contents: read
@@ -13,7 +16,7 @@ permissions:
 # pull requests get the machines. A merge in between ends as cancelled with no
 # jobs: that means not tested, never passed.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || 'main' }}
+  group: ci-${{ github.event.pull_request.number || github.event_name }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Ibis looks references up online by default; checks never reach a real server.
@@ -21,33 +24,52 @@ env:
   IBIS_TEST_PROFILE: "1"
 
 jobs:
-  # A pull request asks for a Mac only when it changes the Mac app or this file, its
-  # generated contract included. Main always asks.
+  # A change asks for a Mac when it can break the Mac app, which holds the whole
+  # core (scripts/verify.py). A merge never waits for one, so it holds up no other:
+  # main's "Mac" status says whether that commit has passed, and the schedule asks.
   scope:
     name: Scope
     runs-on: ubuntu-26.04
     timeout-minutes: 2
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
+      statuses: read
     outputs:
       mac: ${{ steps.changed.outputs.mac }}
+      passed: ${{ steps.changed.outputs.passed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 2
       - id: changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: repos/${{ github.repository }}
         run: |
-          mac=true
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            files=$(git diff --name-only HEAD^1 HEAD)
-            grep -qE '^(native/macos/|scripts/native-macos\.sh$|\.github/workflows/ci\.yml$)' <<< "$files" || mac=false
-          fi
-          echo "mac=$mac" >> "$GITHUB_OUTPUT"
+          state() { gh api "$REPO/commits/$1/status" --jq '[.statuses[] | select(.context == "Mac")][0].state // "none"' || echo none; }
+          tested() {
+            head=$(gh api "$REPO/commits/$GITHUB_SHA/pulls" --jq '.[0].head.sha') &&
+              [ "$(gh api "$REPO/commits/$head/check-runs?check_name=Build%20Mac" --jq '.check_runs[0].conclusion')" = success ]
+          }
+          mac=$(python3 scripts/verify.py HEAD^1 --needs-macos)
+          passed=false
+          case "$GITHUB_EVENT_NAME" in
+            push)
+              if [ "$(state "$(git rev-parse HEAD^1)")" = success ] && { [ "$mac" = false ] || tested; }; then passed=true; fi
+              mac=false ;;
+            schedule) case "$(state "$GITHUB_SHA")" in success | failure) mac=false ;; *) mac=true ;; esac ;;
+          esac
+          printf 'mac=%s\npassed=%s\n' "$mac" "$passed" >> "$GITHUB_OUTPUT"
 
   # Two halves in parallel: Rust checks and tests, then generated files and
   # script tests. A pull request may read only the caches saved on main, so the
   # same jobs save them there: what is saved is always what the next run needs.
   quick:
     name: Quick check (${{ matrix.part }})
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     strategy:
@@ -119,9 +141,8 @@ jobs:
     name: Build Mac
     needs: scope
     if: needs.scope.outputs.mac == 'true'
-    # GitHub abandons this job when no Mac is free for 15 minutes, and on main it
-    # cancels a waiting build for a newer one. Checks lets both pass, so the
-    # steps have their own time limits: a hung test fails instead of cancelling.
+    # GitHub abandons this job when no Mac is free for 15 minutes. Checks lets that
+    # pass, so the steps have their own time limits: a hung test fails instead.
     concurrency:
       group: mac-${{ github.event.pull_request.number || github.ref }}
     runs-on: xcode-27
@@ -139,9 +160,9 @@ jobs:
       - name: Build and run the native Mac tests
         timeout-minutes: 20
         run: scripts/dev.sh check native --skip-shell-replies
-      - name: Test the core's Mac code
-        timeout-minutes: 10
-        run: cargo test --locked -p ibis-native -p ibis-os -p ibis-sources
+      - name: Test the core on a Mac
+        timeout-minutes: 15
+        run: cargo test --locked -p ibis-core -p ibis-engine -p ibis-native -p ibis-os -p ibis-sources
       # The native suite runs in parallel with Quick check. If this attempt's
       # capture is unavailable at replay time, the script captures locally.
       - name: Fetch checked engine replies from this attempt
@@ -162,6 +183,7 @@ jobs:
 
   windows:
     name: Build Windows
+    if: github.event_name != 'schedule'
     runs-on: windows-2025
     timeout-minutes: 30
     env:
@@ -194,6 +216,7 @@ jobs:
 
   linux:
     name: Build and test Linux
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     env:
@@ -223,10 +246,34 @@ jobs:
           PYTHON: /usr/bin/python3
         run: scripts/dev.sh check native
 
+  # Main only: "Mac" on the commit is green, red, or yellow until a Mac has run.
+  mac-status:
+    name: Say whether a Mac passed
+    needs: [scope, mac]
+    if: always() && (github.event_name == 'push' || needs.scope.outputs.mac == 'true' && github.event_name == 'schedule')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    permissions:
+      statuses: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PASSED: ${{ needs.scope.outputs.passed }}
+          MAC: ${{ needs.mac.result }}
+        run: |
+          case "$PASSED:$MAC" in
+            true:*) state=success text="Its pull request passed on a Mac, or cannot affect it" ;;
+            *:success) state=success text="Passed on a Mac" ;;
+            *:failure) state=failure text="Failed on a Mac" ;;
+            *) state=pending text="Waits for a Mac. Run scripts/dev.sh check main on one" ;;
+          esac
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f context=Mac -f state="$state" -f description="$text" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent
+
   checks:
     name: Checks
     needs: [scope, quick, windows, linux, mac]
-    if: always()
+    if: always() && github.event_name != 'schedule'
     runs-on: ubuntu-26.04
     timeout-minutes: 2
     steps:
