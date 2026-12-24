@@ -256,10 +256,24 @@ class Packages(unittest.TestCase):
             tool = self.dir / name
             tool.write_text(f"#!/bin/sh\n{command}\n")
             tool.chmod(0o755)
-        subprocess.run(["bash", "scripts/dev.sh", "package", str(self.notices), "dist"], cwd=self.dir, check=True,
-                       env={**os.environ, "IBIS_RELEASE_VERSION": VERSION, "IBIS_RELEASE_CHANNEL": "nightly",
-                            "IBIS_BUILD_COMMIT": "abc1234", "IBIS_MACOS_TARGET": target, "PYTHON": sys.executable,
-                            "PATH": str(self.dir) + os.pathsep + os.environ["PATH"]})
+        env = {**os.environ, "IBIS_RELEASE_VERSION": VERSION, "IBIS_RELEASE_CHANNEL": "nightly",
+               "IBIS_BUILD_COMMIT": "abc1234", "IBIS_MACOS_TARGET": target, "PYTHON": sys.executable,
+               "PATH": str(self.dir) + os.pathsep + os.environ["PATH"]}
+        env.pop("IBIS_PACKAGER", None)
+        local = {name: value for name, value in env.items() if name != "IBIS_BUNDLE_VERSION"}
+        release = {**env, "IBIS_BUNDLE_VERSION": "20261211120000"}
+
+        def package(env, program):
+            cli.write_bytes(program)
+            return subprocess.run(["bash", "scripts/dev.sh", "package", str(self.notices), "dist"], cwd=self.dir, env=env,
+                                  capture_output=True, text=True)
+
+        # Only a build that nobody released refuses the person's own library.
+        refuses = b"invented CLI: This is a test build of Ibis"
+        self.assertIn("would refuse the person's own library", package(release, refuses).stderr)
+        self.assertIn("must refuse the person's own library", package(local, b"invented CLI").stderr)
+        made = package(release, b"invented CLI")
+        self.assertEqual(made.returncode, 0, made.stderr)
         dist = self.dir / "dist"
         packages = verify.expected_packages(target, [p.name for p in dist.iterdir()])
         verify.check_sums(dist, target, packages)
