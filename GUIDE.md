@@ -65,10 +65,17 @@ The Mac session reaches the Predator (Windows) and the Ubuntu box over SSH.
 Cloud sessions handle engine, CLI and docs work and the Linux app under X11.
 
 Keep one worktree per task at `.worktrees/TOPIC` and run
-`bash scripts/sweep.sh --install` once so old build output is cleared.
+`bash scripts/sweep.sh --install` once on each computer. Every few hours it
+removes finished worktrees and old build output, keeps all builds together under
+60 GB and logs what it freed in `~/.cache/ibis-sweep.log`.
 Use the same absolute `CARGO_TARGET_DIR` outside the worktrees for all editing
 worktrees on that machine. For example, add
-`export CARGO_TARGET_DIR="$HOME/ibis-target/dev"` to your shell environment.
+`export CARGO_TARGET_DIR="$HOME/ibis-target/dev" CARGO_INCREMENTAL=0` to your
+shell environment. Only folders named `ibis-target*` in the home folder or beside
+the checkout are swept. Incremental data is kept for each branch, so in a shared
+folder it only grows.
+Before a heavy build, check for 5 GB of free memory and 20 GB of free disk. When
+there is less, wait or use another computer.
 Run heavy builds through `scripts/serial.sh` so they take turns across
 worktrees. For example, use `scripts/serial.sh cargo build --locked -p ibis`.
 The wrapper uses Python 3's `flock` on macOS and Linux.
