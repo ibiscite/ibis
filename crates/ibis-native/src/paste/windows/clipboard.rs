@@ -326,6 +326,7 @@ mod tests {
                 rtf: Some(rtf),
             },
             true,
+            None,
         )?;
         let sequence = sequence.ok_or("clipboard sequence")?;
         // The receipt must match the completed write, including any sequence
@@ -422,6 +423,7 @@ mod tests {
                 rtf: None,
             },
             false,
+            None,
         )?;
         let next_sequence = next_sequence.ok_or("next clipboard sequence")?;
         assert_ne!(next_sequence, sequence);
