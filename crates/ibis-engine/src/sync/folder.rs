@@ -730,6 +730,7 @@ impl Folder {
             }
         }
         state.health.outstanding_files = hashes.len();
+        let mut problem = Ok(());
         for (name, hash) in hashes {
             if let Ok(bytes) = read_pdf(private, &hash) {
                 state.health.outstanding_files -= 1;
@@ -754,7 +755,10 @@ impl Folder {
                             .read_to_end(&mut bytes)
                             .map_err(|_| SyncProblem::Folder)?;
                         if bytes.len() as u64 > pdf::MAX_FILE_BYTES || Fingerprint::of_bytes(&bytes) != hash {
-                            return Err(SyncProblem::Damaged);
+                            // Half-copied, or damaged for good. Another computer can
+                            // have it whole, and the other PDFs don't wait for it.
+                            problem = Err(SyncProblem::Damaged);
+                            continue;
                         }
                         install_pdf(private, &bytes).map_err(|_| SyncProblem::Damaged)?;
                         received = true;
@@ -764,7 +768,7 @@ impl Folder {
                 state.health.outstanding_files -= usize::from(received);
             }
         }
-        Ok(())
+        problem
     }
 
     fn blob(&self, device: &str, hash: &str, create: bool) -> Exchange<Option<PathBuf>> {

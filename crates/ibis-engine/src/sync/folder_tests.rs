@@ -660,6 +660,36 @@ fn a_computer_catches_up_after_a_baseline_replaced_what_it_had_not_read() {
     assert!(c.engine().snapshot().unwrap().get(&late).is_some());
 }
 
+#[test]
+fn a_half_copied_pdf_holds_back_no_other() {
+    let home = TestHome::new().unwrap();
+    let (mut a, left, mut b, right) = paired(&home);
+    let mut names: Vec<_> = ["Gull", "Heron"]
+        .map(|name| {
+            let pdf = invented_pdf(&[name], None);
+            add(&mut a, name, Some(&pdf));
+            Fingerprint::of_bytes(&pdf).as_str().to_owned()
+        })
+        .into();
+    names.sort();
+    left.scan(&mut a).unwrap();
+    let first = left
+        .root
+        .join(&left.device)
+        .join("pdf")
+        .join(format!("{}.pdf", names[0]));
+    let whole = fs::read(&first).unwrap();
+    fs::write(&first, &whole[..whole.len() / 2]).unwrap();
+    let health = right.scan(&mut b).unwrap();
+    assert_eq!(
+        (health.problem, health.outstanding_files),
+        (Some(SyncProblem::Damaged), 1)
+    );
+    fs::write(&first, &whole).unwrap();
+    let health = right.scan(&mut b).unwrap();
+    assert_eq!((health.problem, health.outstanding_files), (None, 0));
+}
+
 /// A profile folder moved to a new computer, with the old one still in use.
 #[test]
 fn a_copied_profile_never_looks_in_step_with_the_one_it_came_from() {
