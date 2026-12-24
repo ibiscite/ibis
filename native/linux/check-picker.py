@@ -971,6 +971,10 @@ def resume_draft(binary):
                     wait(lambda: not draft(), "Undo did not remove the draft")
                     key("ctrl+shift+z")
                     wait(draft, "Ctrl+Shift+Z did not restore the draft")
+                    key("BackSpace")
+                    wait(lambda: not draft(), "Backspace in an empty search did not remove the last reference")
+                    key("ctrl+z")
+                    wait(draft, "Undo did not bring back the reference that Backspace removed")
                     key("ctrl+z")
                     wait(lambda: not draft(), "Undo did not remove the draft for the palette check")
                     type_text(">redo")
@@ -1063,8 +1067,9 @@ class LibraryPage:
             self.press(button)
         else:
             key("Return")
-        wait(lambda: not any(node.getRole() in (pyatspi.ROLE_DIALOG, pyatspi.ROLE_ALERT) and
-                             node.getState().contains(pyatspi.STATE_SHOWING) for node in walk(self.window)),
+        # The message that says what was done is an alert too, but one without a name.
+        wait(lambda: not any((node.getRole() == pyatspi.ROLE_DIALOG or node.getRole() == pyatspi.ROLE_ALERT and node.name)
+                             and node.getState().contains(pyatspi.STATE_SHOWING) for node in walk(self.window)),
              "the form did not close after saving")
 
     def field(self, name, nth=0):
@@ -1134,7 +1139,15 @@ class LibraryPage:
              f"the list was not in the order {', '.join(titles)}")
 
     def merge(self, keep, _other):
-        self.act(say("local-merge"), keep)
+        self.act(say("local-merge"))
+        circle = wait(lambda: self.shown(keep, pyatspi.ROLE_RADIO_BUTTON), f"the merge did not offer {keep}")[0]
+        for step in ("Tab", "Tab", "Tab", "Down", "Down"):  # By keyboard: GTK gives this circle no action to press.
+            if any(node.getState().contains(pyatspi.STATE_FOCUSED) for node in self.shown(keep)):
+                break
+            key(step)
+            time.sleep(.2)
+        key("space")
+        wait(lambda: circle.getState().contains(pyatspi.STATE_CHECKED), f"the merge did not take {keep}")
         self.save(say("local-merge"))
 
     def restore(self):
@@ -1314,6 +1327,9 @@ class LibraryPage:
 
     def chosen(self, citation):
         wait(lambda: named(self.frame, citation), f"the preview did not show {citation}")
+
+    def told(self, message):
+        wait(lambda: named(self.frame, plain(message)), f"the picker did not say {message}")
 
     def cited(self, seconds=15):
         return until(lambda: (text := clipboard().decode()) != "before the citation" and text, seconds=seconds)
@@ -1757,8 +1773,7 @@ def x11_check(build, paste, first_citation):
                 exercise(build, "website/sample.bib", enter_keys, "app.quit")
                 exercise(build, "website/sample.bib", details_and_headings, "app.quit")
                 exercise(build, "website/sample.bib", repeated_page, "app.quit")
-                if os.environ.get("IBIS_PDFIUM") or build.with_name("libpdfium.so").is_file():
-                    exercise(build, "native-macos/Tidal Notebook.bib", preview_attachment, "app.quit")
+                exercise(build, "native-macos/Tidal Notebook.bib", preview_attachment, "app.quit")
                 resume_draft(build)
             with tempfile.TemporaryDirectory() as folder:
                 library = Path(folder) / "menu.bib"
@@ -1815,6 +1830,8 @@ if __name__ == "__main__":
         parser.error("Run under xvfb-run and dbus-run-session.")
     ATTEMPT.begin()
     try:
+        if not (args.paste or os.environ.get("IBIS_PDFIUM") or build.with_name("libpdfium.so").is_file()):
+            raise FileNotFoundError("PDFium is missing, so Ibis can read no PDF. Run scripts/pdfium.py and set IBIS_PDFIUM.")
         x11_check(build, args.paste, args.first_citation)
     except (Exception, KeyboardInterrupt) as error:
         ATTEMPT.end(error)

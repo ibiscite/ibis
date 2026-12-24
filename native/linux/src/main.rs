@@ -221,6 +221,10 @@ fn main() -> ExitCode {
                 Direction::LeftToRight => gtk::TextDirection::Ltr,
                 Direction::RightToLeft => gtk::TextDirection::Rtl,
             });
+            // A message that can be copied is not highlighted when it takes the focus.
+            if let Some(settings) = gtk::Settings::default() {
+                settings.set_gtk_label_select_on_focus(false);
+            }
             picker.start(app.upcast_ref())
         }
     ));
@@ -386,6 +390,17 @@ impl PickerApplication {
                 let (Some(state), Some(app)) = (state.upgrade(), application.upgrade()) else {
                     break;
                 };
+                // The picker runs these, and it does not exist until Ibis was first opened.
+                if matches!(
+                    action,
+                    tray::Action::Library(..)
+                        | tray::Action::AllowPaste
+                        | tray::Action::PausePaste(_)
+                        | tray::Action::PauseAi(_)
+                        | tray::Action::CopyRecent(_)
+                ) {
+                    state.with_picker(&app);
+                }
                 match action {
                     tray::Action::Open => state.show(&app, None, None, false),
                     tray::Action::Settings => app.activate_action("settings", None),
@@ -491,9 +506,12 @@ impl PickerApplication {
 
         let settings = gio::SimpleAction::new("settings", None);
         settings.connect_activate(glib::clone!(
+            #[weak]
+            app,
             #[weak(rename_to = state)]
             self,
             move |_, _| {
+                state.with_picker(&app);
                 if let Some(window) = state.window.borrow().as_ref() {
                     window
                         .picker
@@ -513,9 +531,6 @@ impl PickerApplication {
             #[weak]
             app,
             move |_, _| {
-                if state.window.borrow().is_none() {
-                    state.show(&app, None, None, false);
-                }
                 app.activate_action("settings", None);
                 if let Some(window) = state.window.borrow().as_ref()
                     && let Some(view) = window.picker.settings.get()
@@ -531,9 +546,12 @@ impl PickerApplication {
 
         let welcome = gio::SimpleAction::new("welcome", None);
         welcome.connect_activate(glib::clone!(
+            #[weak]
+            app,
             #[weak(rename_to = state)]
             self,
             move |_, _| {
+                state.with_picker(&app);
                 if let Some(window) = state.window.borrow().as_ref() {
                     window.picker.show_welcome(
                         &window.window,
@@ -592,11 +610,17 @@ impl PickerApplication {
         // Every picker key, grouped as Settings > Shortcuts groups them, on Ctrl+?.
         let shortcuts = gio::SimpleAction::new("shortcuts", None);
         shortcuts.connect_activate(glib::clone!(
+            #[weak]
+            app,
             #[weak(rename_to = state)]
             self,
             move |_, _| {
+                let over = app.active_window();
+                state.with_picker(&app);
                 if let Some(window) = state.window.borrow().as_ref() {
-                    window.picker.show_key_help(&window.window);
+                    window
+                        .picker
+                        .show_key_help(over.as_ref().unwrap_or(window.window.upcast_ref()));
                 }
             }
         ));
@@ -681,21 +705,24 @@ impl PickerApplication {
         ));
         app.add_action(&cited);
         // The Ibis window follows the picker's library: its commands change that file.
-        let library = gio::SimpleAction::new("library-changed", None);
+        // It hears `true` once a library that was still being read is there.
+        let library = gio::SimpleAction::new("library-changed", Some(glib::VariantTy::BOOLEAN));
         library.connect_activate(glib::clone!(
             #[weak(rename_to = state)]
             self,
-            move |_, _| {
+            move |_, read| {
                 if let (Some(window), Some(picker)) =
                     (state.ibis_window.borrow().as_ref(), state.window.borrow().as_ref())
                 {
-                    window.set_library_file(picker.picker.open_library());
+                    let read = read.and_then(glib::Variant::get).unwrap_or_default();
+                    window.set_library_file(picker.picker.open_library(), read);
                 }
             }
         ));
         app.add_action(&library);
         app.set_accels_for_action("app.ibis-window", &["<Control><Shift>l"]);
         app.set_accels_for_action("app.shortcuts", &["<Control>question"]);
+        app.set_accels_for_action("app.settings", &["<Control>comma"]);
     }
 
     fn configure_shortcut(self: &Rc<Self>, app: &adw::Application, window: &impl IsA<gtk::Window>) {
@@ -984,7 +1011,7 @@ impl PickerApplication {
         };
         let mut shown = self.ibis_window.borrow_mut();
         let window = shown.get_or_insert_with(|| ibis_window::IbisWindow::new(app, self.home_hooks(app)));
-        window.set_library_file(file);
+        window.set_library_file(file, false);
         window.present(draft, references, section);
     }
 
@@ -1064,6 +1091,13 @@ impl PickerApplication {
             // Hyprland's binding activates the launcher, including during practice.
             let from_binding = file.is_none() && Compositor::current() == Compositor::Hyprland;
             self.show(app, file, None, from_binding);
+        }
+    }
+
+    /// Settings, Welcome and the list of keys belong to the picker, which can be closed.
+    fn with_picker(self: &Rc<Self>, app: &adw::Application) {
+        if self.window.borrow().is_none() {
+            self.show(app, None, None, false);
         }
     }
 
@@ -1509,6 +1543,9 @@ struct Picker {
     empty_icon: gtk::Image,
     empty_card: gtk::Box,
     empty_actions: adw::WrapBox,
+    toasts: adw::ToastOverlay,
+    /// The settings change Undo was last offered for.
+    undo_offered: Cell<u64>,
     /// The library button finds a missing file rather than choosing another.
     locating: Cell<bool>,
     /// The chosen library's file, for Locate and Open Library.
@@ -1529,6 +1566,8 @@ struct Picker {
     seeded: Cell<bool>,
     /// The key whose press ran a command. GTK reports a held key as new presses.
     held_key: Cell<Option<u32>>,
+    /// Backspace is held since there was text to delete, so it removes no reference.
+    deleting: Cell<bool>,
     status: gtk::Label,
     /// The notice's one fix and its Dismiss, as on the Mac.
     notice_fix: gtk::Button,
@@ -1978,7 +2017,9 @@ impl Picker {
             .propagate_natural_height(true)
             .child(&content)
             .build();
-        toolbar.set_content(Some(&body));
+        let toasts = adw::ToastOverlay::new();
+        toasts.set_child(Some(&body));
+        toolbar.set_content(Some(&toasts));
         let window = adw::ApplicationWindow::builder()
             .application(app)
             .title(if cfg!(feature = "nightly") {
@@ -2091,6 +2132,8 @@ impl Picker {
             empty_icon,
             empty_card,
             empty_actions,
+            toasts,
+            undo_offered: Cell::default(),
             locating: Cell::new(false),
             library_file: RefCell::default(),
             practice_button,
@@ -2104,6 +2147,7 @@ impl Picker {
             add_key: RefCell::default(),
             seeded: Cell::default(),
             held_key: Cell::default(),
+            deleting: Cell::default(),
             status,
             empty_title,
             empty_detail,
@@ -2833,6 +2877,15 @@ impl Picker {
                 if !modifiers.is_empty() {
                     return glib::Propagation::Proceed;
                 }
+                if key == gdk::Key::BackSpace {
+                    if !picker.search.text().is_empty() {
+                        picker.deleting.set(true);
+                    } else if !picker.deleting.get() && picker.remove_last() {
+                        picker.held_key.set(Some(code));
+                        return glib::Propagation::Stop;
+                    }
+                    return glib::Propagation::Proceed;
+                }
                 let step = match key {
                     gdk::Key::Up => -1,
                     gdk::Key::Down => 1,
@@ -2848,6 +2901,9 @@ impl Picker {
             move |_, key, code, _| {
                 if matches!(key, gdk::Key::Alt_L | gdk::Key::Alt_R) {
                     picker.hold_numbers(false);
+                }
+                if key == gdk::Key::BackSpace {
+                    picker.deleting.set(false);
                 }
                 if picker.held_key.get() == Some(code) {
                     picker.held_key.set(None);
@@ -2865,6 +2921,7 @@ impl Picker {
                     picker.held_key.set(None);
                 }
                 picker.hold_numbers(false);
+                picker.deleting.set(false);
             }
         ));
         self.search.add_controller(focus);
@@ -2894,6 +2951,22 @@ impl Picker {
         }
         self.select_search();
         self.enqueue(Input::Edit(PickerIntent::Add));
+    }
+
+    /// Takes the last reference out of the citation, as Backspace does in an empty search.
+    fn remove_last(self: &Rc<Self>) -> bool {
+        let last = self
+            .entries
+            .borrow()
+            .iter()
+            .rfind(|entry| entry.added)
+            .map(|entry| PickerIntent::Remove {
+                item: entry.row.id.clone(),
+                occurrence: entry.edit_target.occurrence,
+            });
+        let Some(remove) = last else { return false };
+        self.enqueue(Input::Edit(remove));
+        true
     }
 
     /// Selects the search so that typing replaces it. Copy does not take it for the person's own.
@@ -2942,21 +3015,32 @@ impl Picker {
                 if matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) && !picker.adds(key, modifiers) {
                     picker.held_key.set(Some(code));
                 } else if keys::matches(&picker.copy_keys.borrow(), key, modifiers)
-                    && !picker
-                        .search
-                        .root()
-                        .and_then(|root| root.focus())
-                        .and_downcast::<gtk::Text>()
-                        .is_some_and(|field| field.selection_bounds().is_some())
+                    && !picker.field().is_some_and(|field| field.selection_bounds().is_some())
                 {
                     picker.held_key.set(Some(code));
                     picker.copy_shown();
+                    return glib::Propagation::Stop;
+                } else if picker.undoes(key, modifiers) && picker.field().is_some_and(|text| text.text().is_empty()) {
+                    // An empty field has no typing to undo, but would still keep the key.
+                    picker.held_key.set(Some(code));
+                    picker.run_command(PickerActionId::Undo);
                     return glib::Propagation::Stop;
                 }
                 glib::Propagation::Proceed
             }
         ));
         self.details_page.add_controller(first);
+    }
+
+    /// The text field the person types in.
+    fn field(&self) -> Option<gtk::Text> {
+        self.search.root()?.focus().and_downcast()
+    }
+
+    fn undoes(&self, key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
+        let commands = self.action_keys.borrow();
+        let undo = commands.iter().find(|(id, _)| *id == PickerActionId::Undo);
+        undo.is_some_and(|(id, keys)| keys::matches_command(*id, keys, key, modifiers))
     }
 
     /// The picker's keys on every other control, once an input method and that control pass them on.
@@ -3052,7 +3136,6 @@ impl Picker {
                         settings::SettingsAct::OpenFile => Input::OpenSettingsFile,
                         settings::SettingsAct::Reset => Input::ResetSettings,
                         settings::SettingsAct::ClearHistory => Input::ClearHistory,
-                        settings::SettingsAct::Undo(token) => Input::UndoReset(token),
                         settings::SettingsAct::SetEditorEndpoint(on) => Input::SetEditorEndpoint(on),
                         settings::SettingsAct::SetUnpaywallEmail(email) => Input::SetUnpaywallEmail(email),
                         settings::SettingsAct::Read => Input::ReadSettings,
@@ -3198,6 +3281,28 @@ impl Picker {
         }
     }
 
+    /// Offers Undo once, in the window the person made the change in.
+    fn offer_undo(self: &Rc<Self>, undo: Option<&ibis_core::contract::settings::SettingsUndo>) {
+        let Some(undo) = undo.filter(|undo| self.undo_offered.replace(undo.token) != undo.token) else {
+            return;
+        };
+        let settings = self.settings.get().filter(|view| view.is_visible());
+        let toast = adw::Toast::builder()
+            .title(undo.text.as_str())
+            .button_label(undo.label.as_str())
+            .timeout(undo.seconds)
+            .build();
+        let token = undo.token;
+        toast.connect_button_clicked(glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            move |_| picker.enqueue(Input::UndoReset(token))
+        ));
+        let toasts = settings.map_or(&self.toasts, |view| view.toasts());
+        toasts.dismiss_all();
+        toasts.add_toast(toast);
+    }
+
     fn settings_saved(self: &Rc<Self>, state: &SettingsResult) {
         self.delivery.configured(state);
         self.copy_confirmation.replace(state.copy_confirmation.clone());
@@ -3213,6 +3318,7 @@ impl Picker {
         if let Some(view) = self.welcome.get() {
             view.saved(state);
         }
+        self.offer_undo(state.reset_undo.as_ref());
         self.tell_newer_settings(state);
         if let Some(sheet) = &state.library_sources
             && self.offering_sources.replace(false)
@@ -3619,6 +3725,13 @@ impl Picker {
     }
 
     fn enqueue(self: &Rc<Self>, input: Input) {
+        // Another library starts with an empty Search. What is typed from here on is a search in it.
+        if matches!(
+            input,
+            Input::ChooseLibrary(_) | Input::ChooseZotero | Input::RestoreNightly | Input::UndoReset(_)
+        ) {
+            self.search.set_text("");
+        }
         match &input {
             Input::Edit(intent) if !intent.is_passive() => self.cancel_return(),
             Input::Command(_)
@@ -4041,12 +4154,12 @@ impl Picker {
                         | Input::ClearHistory
                         | Input::UndoReset(_)
                         | Input::PauseAi(_)
+                        | Input::Edit(PickerIntent::Type { .. })
                 )
             });
-            picker.search.set_text("");
             picker.settings_saved(&saved);
         }
-        let _ = picker.search.activate_action("app.library-changed", None);
+        let _ = picker.search.activate_action("app.library-changed", Some(&completing.to_variant()));
         picker.search.set_sensitive(true);
         picker.library_extensions.replace(opened.library_extensions);
         picker.locators.replace(opened.locators);
@@ -4764,7 +4877,7 @@ impl Picker {
             let mut others = offered
                 .iter()
                 .copied()
-                .filter(|action| choose.is_none_or(|choose| choose.id != action.id) && runs_from_empty(action.id))
+                .filter(|action| choose.is_none_or(|choose| choose.id != action.id))
                 // An identifier with no match offers to cite it at once.
                 .chain(state.screen.no_match_actions.iter());
             for (button, slot) in self.empty_others.iter().zip(&self.empty_other_actions) {
@@ -5150,7 +5263,7 @@ impl Picker {
     }
 
     /// The keys dialog: the Shortcuts page's groups, each command with its live keys.
-    fn show_key_help(self: &Rc<Self>, window: &adw::ApplicationWindow) {
+    fn show_key_help(self: &Rc<Self>, window: &gtk::Window) {
         use ibis_core::contract::settings::SettingsPageId;
         use ibis_engine::settings::declaration::{Binding, Control};
         let declaration = Rc::clone(self.settings_declaration());
@@ -5172,11 +5285,15 @@ impl Picker {
                 let (Control::Shortcut { .. }, Binding::PickerKey { command }) = (&row.control, &row.binding) else {
                     continue;
                 };
-                let accelerators: Vec<String> = actions
-                    .iter()
-                    .find(|action| action.id == *command)
-                    .map(|action| action.keys.iter().filter_map(keys::accelerator).collect())
-                    .unwrap_or_default();
+                // Before the picker's first answer, its keys are the usual ones.
+                let chords = match actions.iter().find(|action| action.id == *command) {
+                    Some(action) => action.keys.clone(),
+                    None if actions.is_empty() => {
+                        ibis_engine::keys::default_chords(*command, ibis_core::destination::System::Linux)
+                    }
+                    None => Vec::new(),
+                };
+                let accelerators: Vec<String> = chords.iter().filter_map(keys::accelerator).collect();
                 if accelerators.is_empty() {
                     continue;
                 }
@@ -5396,6 +5513,7 @@ impl Picker {
             && copying
             && let Some(message) = self.copy_confirmation.borrow().as_ref()
         {
+            self.set_status(message);
             self.search
                 .announce(message, gtk::AccessibleAnnouncementPriority::Medium);
         }
@@ -5439,7 +5557,14 @@ impl Picker {
             .attachment
             .as_ref()
             .map(|name| format!("{} · {name}", review.attachment_label));
-        let dialog = adw::AlertDialog::new(Some(&review.target), attachment.as_deref());
+        // A path is too long for a heading, so the file's name stands there.
+        let path = std::path::Path::new(&review.target);
+        let name = path.file_name().map(|name| name.to_string_lossy());
+        let body: Vec<_> = [Some(review.target.clone()), attachment]
+            .into_iter()
+            .flatten()
+            .collect();
+        let dialog = adw::AlertDialog::new(Some(name.as_deref().unwrap_or(&review.target)), Some(&body.join("\n")));
         let text = gtk::Label::builder()
             .label(review.contents.trim())
             .selectable(true)
@@ -5906,10 +6031,15 @@ impl Picker {
             window,
             move || {
                 let picker = place.upgrade()?;
-                (!picker.practice.get() && !picker.editor_delivering.get()).then_some((DropPlace::Picker, ()))
+                (!picker.practice.get() && !picker.editor_delivering.get())
+                    .then(|| (DropPlace::Picker, picker.presentation.get()))
             },
-            move |(), answer| {
-                let Some(picker) = used.upgrade().filter(|picker| !picker.closed.get()) else {
+            move |opening, answer| {
+                // Escape while the engine reads the files leaves them alone, also
+                // once the picker is open again.
+                let Some(picker) =
+                    (used.upgrade()).filter(|picker| picker.search.is_mapped() && picker.presentation.get() == opening)
+                else {
                     return;
                 };
                 match answer {
@@ -6858,15 +6988,6 @@ fn display_markup(display: &DisplayTree, text: &str) -> Option<String> {
     )
 }
 
-/// The empty screen's choices the picker runs itself; Practice has its own button.
-fn runs_from_empty(id: PickerActionId) -> bool {
-    use PickerActionId::*;
-    matches!(
-        id,
-        ChooseLibrary | LocateLibrary | AllowFileAccess | OpenSource | ClearSearch | Reload | Settings | AddReference
-    )
-}
-
 /// Repeated works have distinct occurrences. If the selection was removed, focus
 /// the row that took its place or the preceding row at the end of the list.
 /// The desktop's title bar buttons without Minimize and Maximize.
@@ -6980,6 +7101,7 @@ mod tests {
                 occurrence: Some(id),
             },
             note: None,
+            locator_kind: ibis_core::contract::LocatorTerm::Page,
         };
         let before = [entry(7), entry(9), entry(12)];
         let after = [entry(9), entry(7), entry(12)];
@@ -7066,6 +7188,7 @@ mod tests {
                 occurrence: Some(42),
             },
             note: None,
+            locator_kind: ibis_core::contract::LocatorTerm::Page,
         };
         let item = entry.row.id.clone();
         let intents = Rc::new(RefCell::new(Vec::new()));

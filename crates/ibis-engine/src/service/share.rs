@@ -996,7 +996,7 @@ fn reading_list(
             }
             None => markdown.push_str("- "),
         }
-        markdown_text(&mut markdown, body);
+        markdown_runs(&mut markdown, runs, body);
         if let (Some(link), Some(address)) = (link, address.as_deref()) {
             if !body.is_empty() {
                 plain.push(' ');
@@ -1067,6 +1067,45 @@ fn reading_list(
         plain,
         items: order,
     })
+}
+
+/// `body`, the start of what the runs say, with their italics and bold.
+pub(crate) fn markdown_runs(out: &mut String, runs: &[&DisplayRun], body: &str) {
+    let mut parts: Vec<(&str, String)> = Vec::new();
+    let mut left = body;
+    for run in runs {
+        let text = if left.len() == body.len() {
+            run.text.trim_start()
+        } else {
+            &run.text
+        };
+        let (text, _) = text.split_at(text.len().min(left.len()));
+        left = &left[text.len()..];
+        let mark = match (run.italic, run.bold) {
+            (true, true) => "***",
+            (false, true) => "**",
+            (true, false) => "*",
+            (false, false) => "",
+        };
+        match parts.last_mut() {
+            Some((last, joined)) if *last == mark => joined.push_str(text),
+            _ => parts.push((mark, text.into())),
+        }
+    }
+    for (mark, text) in parts {
+        // A mark beside a space is an asterisk, not emphasis.
+        let inner = text.trim();
+        if mark.is_empty() || inner.is_empty() {
+            markdown_text(out, &text);
+            continue;
+        }
+        let start = text.len() - text.trim_start().len();
+        out.push_str(&text[..start]);
+        out.push_str(mark);
+        markdown_text(out, inner);
+        out.push_str(mark);
+        out.push_str(&text[start + inner.len()..]);
+    }
 }
 
 /// Keep metadata on one line and prevent it from becoming Markdown syntax.

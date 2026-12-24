@@ -770,6 +770,9 @@ def journey(app, env, step):
                 def chosen(self, citation):
                     wait(process, lambda: read(self.open).get("preview") == citation, f"the preview {citation}")
 
+                def told(self, message):
+                    wait(process, lambda: self.look(self.open, name=message).get("name"), f"the picker to say {message}")
+
                 def cited(self, seconds=15):
                     text = check.native_check.until(editor.added, seconds=seconds)
                     if text:

@@ -61,8 +61,7 @@ impl Proposals {
                     Status::Kept
                 };
             } else {
-                proposal.receipt = None;
-                proposal.status = Status::Rejected;
+                proposal.unwritten();
             }
             self.save(proposal)?;
         }
@@ -266,7 +265,11 @@ impl Engine {
                         Planned::Existing(_) => Err(WriteProblem::AlreadyInLibrary.into()),
                     }
                 })();
-                if result.is_err() && proposal.status == Status::Pending {
+                // Only this refusal settles the request; the person can still choose Don't Add.
+                if result
+                    .as_ref()
+                    .is_err_and(|error: &WriteError| error.kind() == WriteProblem::AlreadyInLibrary)
+                {
                     store.decide(&id, Status::Rejected)?;
                 }
                 result

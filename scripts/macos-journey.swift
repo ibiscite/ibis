@@ -186,6 +186,7 @@ case "front":
     out(["pid": Int(app?.processIdentifier ?? 0), "bundle": app?.bundleIdentifier ?? ""])
 case "focus":
     // Where typed keys go now: the system-wide focused element and its owner.
+    _ = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID)  // Without it the system names no focus here.
     guard let focused = attribute(system, kAXFocusedUIElementAttribute) else { out(["pid": 0]); break }
     let element = focused as! AXUIElement
     out(["pid": Int(pid(of: element)), "role": string(element, kAXRoleAttribute),
@@ -291,6 +292,28 @@ case "document":
     guard arguments.count == 3, let target = pid_t(arguments[1]) else { fail("usage") }
     guard let area = textArea(AXUIElementCreateApplication(target), arguments[2]) else { out(["available": false]); break }
     out(["available": true, "text": string(area, kAXValueAttribute), "selection": range(area) as Any])
+case "click":
+    // click PID PATH: in that document's window, as a person does before writing. An app opened by a script can be
+    // in front without having the keyboard, and then no app can tell where a paste would go.
+    guard arguments.count == 3, let target = pid_t(arguments[1]) else { fail("usage") }
+    let app = AXUIElementCreateApplication(target)
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == target, let area = textArea(app, arguments[2]),
+          let window = attribute(area, kAXWindowAttribute).map({ $0 as! AXUIElement }),
+          let position = attribute(window, kAXPositionAttribute), let extent = attribute(window, kAXSizeAttribute)
+    else { out(["done": false]); break }
+    var origin = CGPoint.zero, size = CGSize.zero
+    AXValueGetValue(position as! AXValue, .cgPoint, &origin)
+    AXValueGetValue(extent as! AXValue, .cgSize, &size)
+    let point = CGPoint(x: origin.x + size.width / 2, y: origin.y + size.height / 2)
+    var hit: AXUIElement?
+    guard AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &hit) == .success,
+          let hit, pid(of: hit) == target else { out(["done": false]); break }
+    for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+        CGEvent(mouseEventSource: CGEventSource(stateID: .hidSystemState), mouseType: type, mouseCursorPosition: point,
+                mouseButton: .left)?.post(tap: .cghidEventTap)
+        usleep(20_000)
+    }
+    out(["done": true])
 case "select":
     // select PID PATH START LENGTH
     guard arguments.count == 5, let target = pid_t(arguments[1]), let start = Int(arguments[3]),
