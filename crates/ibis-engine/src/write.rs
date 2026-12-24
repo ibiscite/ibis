@@ -1046,6 +1046,11 @@ pub(crate) fn held<'a>(
         .flatten()
 }
 
+/// Whether two records are the same work, by the one duplicate rule.
+pub(crate) fn same_work(one: &Record, other: &Record) -> bool {
+    Identity::of(one).matches(&Identity::of(other))
+}
+
 /// The one duplicate rule: the first record among `objects` that is the
 /// same work as `identity`.
 fn existing<'a>(

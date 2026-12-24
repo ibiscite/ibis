@@ -266,6 +266,8 @@ impl LocalLibrary {
         {
             if bases.contains_key(&index) || !borrowed.contains_key(&record.id.key) {
                 keys.reserve(record);
+            } else {
+                keys.keep_away(record);
             }
         }
         let mut linked = HashMap::new();

@@ -1152,6 +1152,23 @@ fn a_reference_comes_back_with_its_source_and_its_documents_never_lost_it() {
             ("Lamp, River, Upstream".into(), "".into())
         );
     }
+    // One moved with its entries unchanged is the same file.
+    let elsewhere = dir.path().join("elsewhere.bib");
+    let lamp = |snapshot: &Snapshot| snapshot.unique_key_owner("tide").cloned();
+    let before = lamp(&choose(Some(&second), LibraryView::App));
+    std::fs::rename(&other, &elsewhere).unwrap();
+    let moved = choose(Some(&LibrarySetting::Bibtex(elsewhere.clone())), LibraryView::App);
+    assert_eq!((lamp(&moved), titles("")), (before, "Lamp, River, Upstream".into()));
+    std::fs::rename(&elsewhere, &other).unwrap();
+    choose(Some(&second), LibraryView::App);
+    // Nor does it take anything away while another program holds it.
+    std::fs::write(&w.settings, json!({"library":second}).to_string()).unwrap();
+    let locked = window(dir.path()).engine;
+    let refused = Some(Err(ErrorCode::SourceUnavailable.into()));
+    locked
+        .finish_chosen(&w.settings, LibraryView::App, refused, &Default::default())
+        .unwrap();
+    assert_eq!(titles(""), "Lamp, River, Upstream");
     // Out of reach, a file still answers with what it last said.
     std::fs::remove_file(&other).unwrap();
     let offline = choose(Some(&second), LibraryView::App);
@@ -1749,4 +1766,35 @@ fn intake_completes_a_merged_reference() {
     );
     w.change_library(ticked(&more)).unwrap();
     assert_eq!(stored(dir.path(), &page.rows[kept].item).csl["publisher"], "Reed");
+}
+
+#[test]
+fn a_key_that_ibis_makes_up_is_never_one_a_document_may_already_cite() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = window(dir.path());
+    let open = |name: &str, text: &str| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, text).unwrap();
+        let source = LibrarySetting::Bibtex(path);
+        std::fs::write(&w.settings, json!({"library":source}).to_string()).unwrap();
+        let engine = window(dir.path()).engine;
+        engine
+            .open_chosen(&w.settings, Some(&source), None, LibraryView::App, &Default::default())
+            .unwrap();
+        read(&w, Default::default())
+            .rows
+            .into_iter()
+            .map(|row| row.key)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        open(
+            "first.bib",
+            "@book{ash2024tides,title={Tides},author={Ash, Mo},year={2024}}"
+        ),
+        ["ash2024tides"]
+    );
+    // RIS has no keys, so Ibis gives one. The first file's reference is away.
+    let ris = "TY  - BOOK\nTI  - Tides Again\nAU  - Ash, Mo\nPY  - 2024\nER  - \n";
+    assert_eq!(open("second.ris", ris), ["ash2024tidesa"]);
 }
