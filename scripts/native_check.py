@@ -135,7 +135,7 @@ def library(app, step):
     press(button), typing(field), type(text), fill(field, text, nth) and save(button), or Return, until the form closes;
     pick(file), reviewed(title) and noted(message) in the review; search(words), sort(by), keep_search(name);
     row(title, *details), gone(title), order(*titles), choose(*titles), edit(title), back() to the list;
-    merge(keep, other), restore(), undo(), said(message), found(words, title) in the picker, and picture(path) of its own window;
+    merge(keep, other), restore(), undo(button), said(message), found(words, title) in the picker, and picture(path) of its own window;
     then in the picker: picker() opens it with an empty Search, typed(text), press_down() and press_return(), listed(*titles)
     says which of them are shown, in order, chosen(citation) waits for that row's preview, and cited(seconds) is what Return
     delivered in that time, if anything.
@@ -227,17 +227,20 @@ def library(app, step):
         look(app.picture)
         app.filter(saved, searches, everything)
         app.row(edited)
+    def undo(change):
+        return say("home-local-undo", action=say(change))
+
     with step("library-trash") as look:
         app.choose(edited, cafe)
         app.merge(edited, cafe)
         app.gone(cafe)
-        app.undo()
+        app.undo(undo("local-merge"))
         app.row(cafe)
         app.row(edited)
         app.choose(edited)
         app.act(say("home-local-move-to-trash"))
         app.gone(edited)
-        app.undo()
+        app.undo(undo("home-local-move-to-trash"))
         app.row(edited)
         app.choose(edited, tide)
         app.act(say("home-local-move-to-trash"))
@@ -247,7 +250,7 @@ def library(app, step):
         app.choose(edited)
         app.restore()
         app.gone(edited)
-        app.undo()
+        app.undo(undo("home-local-restore"))
         app.row(edited)
         app.choose(edited)
         app.restore()

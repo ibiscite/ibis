@@ -1162,8 +1162,8 @@ class LibraryPage:
     def back(self):
         self.press(say("home-local-back"))
 
-    def undo(self):
-        self.press(say("picker-undo"))
+    def undo(self, button):
+        self.press(button)
 
     def said(self, message):
         wait(lambda: self.shown(message), f"the Library did not say {message}")
