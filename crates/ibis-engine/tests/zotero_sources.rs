@@ -1113,7 +1113,10 @@ fn a_picker_opening_never_waits_for_a_read_to_be_taken_up() {
             assert!(picker.search("harbour").is_empty());
             let searched = start.elapsed();
             eprintln!("opened {opened:?}, searched {searched:?}");
-            assert!(searched < Duration::from_secs(3), "opened {opened:?}, searched {searched:?}");
+            assert!(
+                searched < Duration::from_secs(3),
+                "opened {opened:?}, searched {searched:?}"
+            );
             std::thread::sleep(Duration::from_millis(100));
         }
         busy.execute_batch("COMMIT").unwrap();
