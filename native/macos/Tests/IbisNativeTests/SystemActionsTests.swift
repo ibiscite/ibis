@@ -79,7 +79,7 @@ final class SystemActionsTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: TestDefaults())
         defer { panel.dismiss() }
 
         XCTAssertFalse(panel.pickerIsOpen)
@@ -122,14 +122,5 @@ final class SystemActionsTests: XCTestCase {
         XCTAssertNil(item.attributeSet.contentURL)
         XCTAssertNil(item.attributeSet.contentDescription)
         XCTAssertNil(item.attributeSet.authorNames)
-    }
-
-    @MainActor
-    func testStatusDropInputs() {
-        let pdf = URL(fileURLWithPath: "/invented/Book.PDF")
-        XCTAssertEqual(StatusItemDrop.Content.file(pdf), .pdf(pdf))
-        let library = URL(fileURLWithPath: "/invented/Book.bib")
-        XCTAssertEqual(StatusItemDrop.Content.file(library), .library(library))
-        XCTAssertNil(StatusItemDrop.Content.file(URL(fileURLWithPath: "/invented/Book.md")))
     }
 }

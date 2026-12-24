@@ -102,6 +102,16 @@ final class EngineClient: @unchecked Sendable {
                      insertWord: insertWord, relay: relay)
     }
 
+    /// What files dropped on Ibis are for.
+    func dropped(_ files: [URL], on place: DropPlace) async throws -> DroppedFiles {
+        // All of the drag or none of it: the engine counts what was dropped.
+        let paths = files.allSatisfy(\.isFileURL) ? files.map(\.standardizedFileURL.path) : []
+        let action = SystemAction.dropFiles(paths: paths, place: place)
+        let request = SystemActionRequest(action: action, file: nil, language: PickerWords.language)
+        guard case let .droppedFiles(dropped) = try await systemAction(request) else { throw LinkError.invalidFrame }
+        return dropped
+    }
+
     func systemAction(_ request: SystemActionRequest) async throws -> SystemActionResult {
         try await requestSystemAction(request)
     }

@@ -20,6 +20,7 @@ public sealed partial class IbisWindow : Window
     internal Action<ProjectAppendUndo?>? DidAppendProject { get; set; }
     private Func<PickerEngine, HomeWords, Task>? pendingCommand;
     internal Action<ItemRef, string?>? OpenReferencePreview { get; set; }
+    internal Action<string>? LookUpPdf { get; set; }
     private bool pendingCited;
     private readonly Queue<Func<PickerEngine, Task>> pendingFiles = new();
     private HomeDocument? document;
@@ -565,37 +566,37 @@ public sealed partial class IbisWindow : Window
     {
         if (model is null || !args.DataView.Contains(StandardDataFormats.StorageItems))
             return;
-        var target = Navigation.SelectedItem;
-        var deferral = args.GetDeferral();
-        string[] paths = [];
-        try
-        {
-            paths = (await args.DataView.GetStorageItemsAsync()).OfType<StorageFile>()
-                .Select(file => file.Path).Where(path => path.Length > 0).ToArray();
-        }
-        catch (OperationCanceledException) { }
-        catch (COMException)
+        // The page at drop time decides, even when the provider responds later.
+        var place = ReferenceEquals(Navigation.SelectedItem, LibraryItem) ? DropPlace.Library : DropPlace.Window;
+        var paths = await DroppedPaths.ReadAsync(args);
+        if (closing.IsCancellationRequested || paths is { Length: 0 })
+            return;
+        if (paths is null)
         {
             ShowProblem(SettingsDeclaration.Text("requestFailed"));
-        }
-        finally
-        {
-            deferral.Complete();
-        }
-        if (paths.Length == 0 || closing.IsCancellationRequested)
             return;
-        // Resolve against the destination at drop time even when the provider responds later.
-        bool intoLibrary = ReferenceEquals(target, LibraryItem);
-        var references = intoLibrary ? paths.Where(IsLibraryDrop).ToArray() : Array.Empty<string>();
-        var documents = intoLibrary ? paths.Where(path => !IsLibraryDrop(path)).ToArray() : paths;
+        }
         await QueueFilesAsync(async client =>
         {
-            if (references.Length > 0)
-                await ApplyLibraryChangeAsync(client, new HomeLibraryChangeImportFiles(references));
-            foreach (var path in documents)
-                await OpenPathAsync(client, path);
+            switch (await DroppedPaths.UseAsync(client, place, paths, closing.Token))
+            {
+                case DroppedFilesImport import:
+                    await ApplyLibraryChangeAsync(client, new HomeLibraryChangeImportFiles(import.Paths));
+                    break;
+                case DroppedFilesOpenDocument document:
+                    await OpenPathAsync(client, document.Path);
+                    break;
+                case DroppedFilesLookUpPdf pdf:
+                    LookUpPdf?.Invoke(pdf.Path);
+                    break;
+                case DroppedFilesRefused refused:
+                    ShowProblem(refused.Text);
+                    break;
+            }
         });
     }
+
+    internal void OpenDocument(string path) => _ = QueueFilesAsync(client => OpenPathAsync(client, path));
 
     internal void OpenManuscript(PickerLaunch request) =>
         _ = QueueFilesAsync(client => request.IsDocument(model!.DocumentExtensions)

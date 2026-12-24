@@ -237,14 +237,8 @@ key is left out, and a reference it was known by keeps what it last said. Two
 entries with one DOI are two references. An entry is matched to a reference by
 its contents, then its key, then its DOI, and a key whose DOI and title both
 change names a new reference.
-My Library is what a person added, plus the one connected source. A reference
-its source no longer has, or whose source is not connected, is kept for the
-documents that cite it and offered nowhere. It comes back with its source, its
-edits and its collections. Until then its citation key is free. One a person
-made, imported, merged or took out of the Trash is theirs and never leaves.
-Two files can cite one work by two keys, so references are never joined across
-files by DOI alone. Merging two references hands the PDFs, notes, collections
-and tags to the one that is kept, and Undo hands them back.
+A reference its source no longer has is kept for the documents that cite it and
+offered nowhere, unless a person made it, merged it or took it out of the Trash.
 AI apps and desktop search see edits only on records linked to the granted
 source, under its original IDs and attachment permissions.
 

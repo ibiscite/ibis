@@ -343,9 +343,8 @@ impl Browse {
         let version = self.watch.current(&crate::settings::library_root(settings)?)?;
         let read = library.db.unchecked_transaction().map_err(unavailable)?;
         if self.cache.as_ref().is_none_or(|c| c.version != version) {
-            let mut objects = read_objects(&read, &library.id)?;
+            let objects = read_objects(&read, &library.id)?;
             let review = merge::review_objects(&read, &library.id, &objects)?;
-            review.follow(&mut objects);
             self.cache = Some(Cache {
                 version,
                 objects,
@@ -449,19 +448,16 @@ impl Browse {
             .source
             .as_ref()
             .and_then(|id| sources.iter().find(|s| &s.id == id).and_then(|s| s.problem.clone()));
-        let live = |record: &Record| {
-            if query.trash {
+        let matches = |record: &Record| {
+            let live = if query.trash {
                 review.trashed.contains(&record.id)
             } else {
                 review.resolve(&record.id) == Some(&record.id)
-            }
-        };
-        let matches = |record: &Record| {
-            live(record)
-                && query
-                    .source
-                    .as_ref()
-                    .is_none_or(|source| links.get(&record.id.key).is_some_and(|ids| ids.contains(source)))
+            };
+            live && query
+                .source
+                .as_ref()
+                .is_none_or(|source| links.get(&record.id.key).is_some_and(|ids| ids.contains(source)))
                 && query.collection.as_ref().is_none_or(|collection| {
                     membership
                         .get(&record.id)
@@ -476,7 +472,7 @@ impl Browse {
         key.selected = None;
         let records: Vec<_> = objects.iter().filter_map(LibraryObject::as_record).collect();
         let record = |i: usize| records[i];
-        for r in records.iter().filter(|r| live(r)) {
+        for r in &records {
             if let Some(year) = ibis_core::summary::issued_year(r.csl.get("issued")) {
                 years.insert(year.to_string());
             }
@@ -752,7 +748,7 @@ fn import_files(
     paths: Vec<String>,
     cancel: &crate::Cancellation,
 ) -> Result<Option<ItemRef>, EngineError> {
-    use ibis_sources::{inspect_import, library_id, names_a_library, pdf::PdfReader};
+    use ibis_sources::{inspect_import, library_file_extensions, library_id, pdf::PdfReader};
     if paths.is_empty() || paths.len() > 32 {
         return Err(ErrorCode::BadInput.into());
     }
@@ -763,7 +759,10 @@ fn import_files(
         if !path.is_absolute() {
             return Err(ErrorCode::BadInput.into());
         }
-        if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("pdf")) {
+        // Every name Import Files offers, so a chosen text file is read. A dropped one was
+        // sorted by `DropFiles`.
+        let named = |name: &str| path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case(name));
+        if named("pdf") {
             let title = path
                 .file_stem()
                 .and_then(|stem| stem.to_str())
@@ -774,7 +773,7 @@ fn import_files(
             fields.insert("type".into(), json!(fields::DEFAULT_TYPE));
             fields.insert("title".into(), json!(text(title, 4096)?));
             selected = Some(local.add(fields, None, Some(&pdf))?.item);
-        } else if names_a_library(path) {
+        } else if library_file_extensions().any(named) {
             let mut source = inspect_import(path, &|| cancel.is_cancelled()).map_err(unavailable)?;
             source.library = library_id(&path.canonicalize().map_err(unavailable)?);
             source.snapshot = Snapshot::new(
