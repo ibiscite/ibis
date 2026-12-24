@@ -9,8 +9,8 @@ use gtk::{gdk, gio, glib};
 use ibis_core::contract::change::{ChangePresentation, ChangeSet};
 use ibis_core::contract::home::{
     HomeChange, HomeChangeResult, HomeCitedGroup, HomeCitedScope, HomeDocument, HomeExport, HomeJobState,
-    HomeLibraryChange, HomeLibraryOverview, HomeModel, HomeOffer, HomePackOptions, HomePackSource, HomeReference,
-    HomeReport, HomeResult, HomeSection, HomeWords, HomeWork,
+    HomeLibraryOverview, HomeModel, HomeOffer, HomePackOptions, HomePackSource, HomeReference, HomeReport, HomeResult,
+    HomeSection, HomeWords, HomeWork,
 };
 use ibis_core::contract::picker::PickerIntent;
 use ibis_core::contract::system_actions::{AiAdditionDecision, AiAdditionState, SystemReferenceChange};
@@ -780,12 +780,54 @@ impl Home {
         self.model.borrow().as_ref().map(|model| read(&model.words))
     }
 
+    /// A new, empty `.bib` where the person says. The engine writes it and chooses it.
     fn start_references(self: &Rc<Self>) {
-        if let Some(name) = self.words(|words| words.references_filename.clone()) {
-            self.save(format!("{name}.bib"), |destination| HomeWork::StartReferences {
-                destination,
-            });
+        let Some(name) = self.words(|words| format!("{}.bib", words.references_filename)) else {
+            return;
+        };
+        let home = Rc::downgrade(self);
+        crate::settings::start_file(&self.window, &name, move |choice| {
+            use crate::settings::FileChoice::*;
+            let Some(home) = home.upgrade() else { return };
+            match choice {
+                Selected(file) => home.start_file(file),
+                Unavailable => home.library_problem(word("picker-native-request-failed")),
+                Dismissed => {}
+            }
+        });
+    }
+
+    fn start_file(self: &Rc<Self>, file: String) {
+        use ibis_core::contract::settings::SettingsChangeRequest;
+        if self.busy.replace(true) {
+            return;
         }
+        self.render();
+        let home = self.clone();
+        glib::spawn_future_local(async move {
+            let request = SettingsChangeRequest::StartFile { file: file.clone() };
+            let answer = home.call(move |stream| stream.request_settings_change(&request)).await;
+            match answer {
+                Ok(_) => {
+                    home.library_file.replace(Some(file.clone()));
+                    home.overview.take();
+                    home.overview_stale.set(true);
+                    home.library.stale.set(true);
+                    (home.hooks.use_library)(file);
+                    home.end(HomeSection::Library);
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => {
+                    home.end(HomeSection::Library);
+                    home.library_problem(problem(&error));
+                }
+            }
+        });
+    }
+
+    fn library_problem(self: &Rc<Self>, text: String) {
+        self.messages.borrow_mut()[slot(HomeSection::Library)] = Some(text);
+        self.render();
     }
 
     fn launch_result(self: &Rc<Self>) -> impl FnOnce(Result<(), glib::Error>) + 'static {
@@ -892,8 +934,8 @@ impl Home {
             work,
             HomeWork::Share { .. } | HomeWork::AcknowledgePack { .. } | HomeWork::Upload { .. }
         );
-        // A check or a new library changes what the Library page says.
-        if matches!(work, HomeWork::CheckLibrary {} | HomeWork::StartReferences { .. }) {
+        // A check changes what the Library page says.
+        if matches!(work, HomeWork::CheckLibrary {}) {
             self.overview_stale.set(true);
         }
         self.busy.set(true);
@@ -1151,16 +1193,8 @@ impl Home {
                 }
                 // Said with its Undo once the changed list is here.
                 self.library.done.replace(Some((message, undo)));
-                let same_works = matches!(
-                    work,
-                    HomeWork::LibraryChange {
-                        change: HomeLibraryChange::CreateCollection { .. } | HomeLibraryChange::SaveSearch { .. }
-                    }
-                );
-                if !same_works {
-                    self.library.chosen.borrow_mut().clear();
-                    self.library.query.borrow_mut().selected = item;
-                }
+                self.library.chosen.borrow_mut().clear();
+                self.library.query.borrow_mut().selected = item;
                 self.library.stale.set(true);
                 self.overview_stale.set(true);
             }
@@ -1168,20 +1202,8 @@ impl Home {
                 gtk::UriLauncher::new(&uri).launch(Some(&self.window), gio::Cancellable::NONE, self.launch_result());
             }
             HomeResult::Read { item } => {
-                // The Library has its own copy; any other list reads the chosen file.
-                let file = self
-                    .library_file
-                    .borrow()
-                    .clone()
-                    .filter(|_| destination != HomeSection::Library);
+                let file = self.library_file.borrow().clone();
                 (self.hooks.preview_reference)(item, file);
-            }
-            HomeResult::Library { path, message } => {
-                self.library_file.replace(Some(path.clone()));
-                self.overview.take();
-                (self.hooks.use_library)(path);
-                say(message);
-                self.overview_stale.set(true);
             }
         }
         if !bibliography_items.is_empty()
@@ -1728,7 +1750,6 @@ impl Home {
         };
         self.model.borrow().as_ref()?;
         match section {
-            HomeSection::Library if self.library.query.borrow().trash => None,
             HomeSection::Library => selection(self.library.ids(), None),
             HomeSection::Cited => selection(self.cited_items(), Some(section)),
             HomeSection::ThisDocument => match self.document.borrow().as_ref() {

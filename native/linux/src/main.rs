@@ -642,17 +642,15 @@ impl PickerApplication {
         ));
         app.add_action(&shortcuts);
         // The Ibis window, from Actions, the tray and Ctrl+Shift+L.
-        for (name, section) in [("ibis-window", None), ("welcome-library", Some(HomeSection::Library))] {
-            let window = gio::SimpleAction::new(name, None);
-            window.connect_activate(glib::clone!(
-                #[weak]
-                app,
-                #[weak(rename_to = state)]
-                self,
-                move |_, _| state.show_ibis_window(&app, Vec::new(), section)
-            ));
-            app.add_action(&window);
-        }
+        let window = gio::SimpleAction::new("ibis-window", None);
+        window.connect_activate(glib::clone!(
+            #[weak]
+            app,
+            #[weak(rename_to = state)]
+            self,
+            move |_, _| state.show_ibis_window(&app, Vec::new(), None)
+        ));
+        app.add_action(&window);
         let document = gio::SimpleAction::new("open-document", Some(glib::VariantTy::STRING));
         document.connect_activate(glib::clone!(
             #[weak]
@@ -1438,7 +1436,7 @@ enum Input {
     NoticeShown(u64, NoticePrompt),
     ChooseLibrary(String),
     ChooseZotero,
-    UseMyLibrary,
+    StartLibrary(String),
     RestoreNightly,
     Discover,
     Command(PickerActionId),
@@ -3212,11 +3210,6 @@ impl Picker {
                             view.window().close();
                         }
                         picker.leave_practice();
-                        if matches!(action, Library)
-                            && let Some(app) = window.application()
-                        {
-                            app.activate_action("welcome-library", None);
-                        }
                     }
                 ),
                 glib::clone!(
@@ -3411,7 +3404,7 @@ impl Picker {
             self.choose_library.set_sensitive(false);
             self.enqueue(match choice {
                 settings::LibraryChoice::File(path) => Input::ChooseLibrary(path),
-                settings::LibraryChoice::Mine => Input::UseMyLibrary,
+                settings::LibraryChoice::New(path) => Input::StartLibrary(path),
                 settings::LibraryChoice::Zotero => Input::ChooseZotero,
                 settings::LibraryChoice::PreviousZotero => Input::RestoreNightly,
                 settings::LibraryChoice::ZoteroWeb => return,
@@ -3943,7 +3936,7 @@ impl Picker {
                 Input::NoticeShown(opening, prompt) => Turn::NoticeShown(opening, prompt),
                 Input::ChooseLibrary(path) => Turn::ChooseLibrary(path),
                 Input::ChooseZotero => Turn::ChooseZotero,
-                Input::UseMyLibrary => Turn::UseMyLibrary,
+                Input::StartLibrary(path) => Turn::StartLibrary(path),
                 Input::RestoreNightly => Turn::RestoreNightly,
                 Input::Discover => Turn::Discover,
                 Input::StartPractice | Input::WelcomePractice => {
@@ -4239,7 +4232,7 @@ impl Picker {
         };
         let choosing_library = matches!(
             turn,
-            Turn::ChooseLibrary(_) | Turn::ChooseZotero | Turn::UseMyLibrary | Turn::RestoreNightly
+            Turn::ChooseLibrary(_) | Turn::ChooseZotero | Turn::StartLibrary(_) | Turn::RestoreNightly
         );
         let opening_practice = matches!(turn, Turn::PracticeOpen);
         let resolving_enter = matches!(turn, Turn::Edit(PickerIntent::Enter { .. }));
@@ -6100,21 +6093,30 @@ impl Picker {
     /// The engine's Choose Library sheet, over the picker or Settings.
     fn offer_sources(self: &Rc<Self>, sheet: &ibis_core::contract::settings::SettingsLibrarySources) {
         use ibis_core::contract::settings::SettingsLibrarySourceId as Id;
+        use settings::{LibraryChoice, LibraryWay};
         let Some(window) = self.chooser_window() else {
             return;
         };
+        let new_file = sheet.new_file.clone();
         settings::offer_sources(
             &window,
             sheet,
             glib::clone!(
                 #[weak(rename_to = picker)]
                 self,
-                move |source| match source {
-                    Id::File => picker.open_file_chooser(None),
-                    Id::MyLibrary => picker.choose_library_source(settings::LibraryChoice::Mine),
-                    Id::Zotero => picker.choose_library_source(settings::LibraryChoice::Zotero),
-                    Id::PreviousZotero => picker.choose_library_source(settings::LibraryChoice::PreviousZotero),
-                    Id::ZoteroWeb => picker.choose_library_source(settings::LibraryChoice::ZoteroWeb),
+                move |way| match way {
+                    LibraryWay::Folder => picker.ask_for_library(LibraryChoice::File, |window, answer| {
+                        settings::choose_folder(window, answer)
+                    }),
+                    LibraryWay::Source(Id::File) => picker.open_file_chooser(None),
+                    LibraryWay::Source(Id::NewFile) => picker.ask_for_library(LibraryChoice::New, |window, answer| {
+                        settings::start_file(window, &new_file, answer)
+                    }),
+                    LibraryWay::Source(Id::Zotero) => picker.choose_library_source(LibraryChoice::Zotero),
+                    LibraryWay::Source(Id::PreviousZotero) => {
+                        picker.choose_library_source(LibraryChoice::PreviousZotero)
+                    }
+                    LibraryWay::Source(Id::ZoteroWeb) => picker.choose_library_source(LibraryChoice::ZoteroWeb),
                 }
             ),
         );
@@ -6158,34 +6160,41 @@ impl Picker {
     }
 
     fn open_file_chooser(self: &Rc<Self>, file: Option<&str>) {
-        let Some(window) = self.chooser_window() else {
-            return;
-        };
         let folder = file
             .and_then(|file| std::path::Path::new(file).parent().map(gio::File::for_path))
             .filter(|folder| folder.query_exists(gio::Cancellable::NONE));
+        self.ask_for_library(settings::LibraryChoice::File, |window, answer| {
+            settings::choose_file(window, &self.library_extensions.borrow(), folder.as_ref(), answer)
+        });
+    }
+
+    /// Opens a file dialog over the picker or Settings, and uses what was chosen in it.
+    fn ask_for_library(
+        self: &Rc<Self>,
+        library: fn(String) -> settings::LibraryChoice,
+        ask: impl FnOnce(&gtk::Window, Box<dyn FnOnce(settings::FileChoice)>),
+    ) {
+        let Some(window) = self.chooser_window() else {
+            return;
+        };
         let outside = Outside::new(self);
-        settings::choose_file(
-            &window,
-            &self.library_extensions.borrow(),
-            folder.as_ref(),
-            glib::clone!(
-                #[weak(rename_to = picker)]
-                self,
-                move |choice| {
-                    drop(outside);
-                    match choice {
-                        settings::FileChoice::Selected(path) => picker.choose_source(path),
-                        settings::FileChoice::Unavailable => {
-                            picker.show_library_problem(&word("picker-native-request-failed"))
-                        }
-                        settings::FileChoice::Dismissed => {
-                            picker.choose_library.grab_focus();
-                        }
+        let answer = glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            move |choice| {
+                drop(outside);
+                match choice {
+                    settings::FileChoice::Selected(path) => picker.choose_library_source(library(path)),
+                    settings::FileChoice::Unavailable => {
+                        picker.show_library_problem(&word("picker-native-request-failed"))
+                    }
+                    settings::FileChoice::Dismissed => {
+                        picker.choose_library.grab_focus();
                     }
                 }
-            ),
+            }
         );
+        ask(&window, Box::new(answer));
     }
 
     /// Open the library file in its own app, or Zotero when the library is Zotero's.
