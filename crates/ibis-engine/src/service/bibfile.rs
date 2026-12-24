@@ -520,17 +520,6 @@ pub(crate) fn keep(path: &Path, bytes: &[u8]) -> Result<bool, EngineError> {
                 Err(failure) if failure.kind() == std::io::ErrorKind::AlreadyExists => {
                     Err(refused(ErrorReason::DestinationExists))
                 }
-                // A disk without a rename that never replaces, nor hard links:
-                // look once more when only the rename is left.
-                Err(failure) if failure.kind() == std::io::ErrorKind::Unsupported => {
-                    let staged = AtomicFile::new(path, bytes)
-                        .and_then(AtomicFile::stored)
-                        .map_err(failed)?;
-                    if std::fs::symlink_metadata(path).is_ok() {
-                        return Err(refused(ErrorReason::DestinationExists));
-                    }
-                    staged.replace().map(|()| true).map_err(failed)
-                }
                 Err(failure) => Err(failed(failure)),
             };
         }

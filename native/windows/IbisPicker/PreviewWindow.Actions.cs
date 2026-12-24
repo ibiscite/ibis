@@ -97,7 +97,7 @@ public sealed partial class PreviewWindow
             finally { thumbnailQueue.Release(); }
         }
         catch (OperationCanceledException) { }
-        catch (Exception error) when (PickerWindow.IsEngineError(error) || error is COMException) { }
+        catch (Exception error) when (PickerWindow.IsEngineError(error)) { }
     }
 
     internal static uint ThumbnailScale(WinPreviewPage info, double width, double height, double rasterScale) =>
@@ -863,15 +863,8 @@ public sealed partial class PreviewWindow
                     await ShareText(shared.Text);
                     break;
                 case PreviewWireEffectCopy { Text: { Length: > 0 } text } copy:
-                    var data = new DataPackage();
-                    data.SetText(text);
-                    if (copy.Html is { } html)
-                        data.SetHtmlFormat(HtmlFormatHelper.CreateHtmlFormat(html));
-                    if (copy.Rtf is { } rtf)
-                        data.SetRtf(rtf);
-                    Clipboard.SetContent(data);
-                    Clipboard.Flush();
-                    SetNotice(Word("preview-copied"));
+                    if (Copying.Put(text, copy.Html, copy.Rtf)) SetNotice(Word("preview-copied"));
+                    else ShowProblem(Word("requestFailed"));
                     break;
                 case PreviewWireEffectPage { Problem: var wanted }:
                     AskPages(wanted);
@@ -984,7 +977,7 @@ public sealed partial class PreviewWindow
             CloseButtonText = Word("cancel"),
         };
         if (await ReviewShare(dialog, ReferenceTitle.Text, data => data.SetText(text)) == ContentDialogResult.Secondary)
-            AboutDialog.CopyText(text);
+            if (!Copying.Put(text)) ShowProblem(Word("requestFailed"));
     }
 
     private async Task ShareFile(string path, string? suggestedName)
@@ -1026,11 +1019,8 @@ public sealed partial class PreviewWindow
         };
         copy.Click += (_, _) =>
         {
-            try { CopyExport(populate); dialog.Hide(); }
-            catch (Exception error) when (error is COMException or UnauthorizedAccessException)
-            {
-                label.Text = Word("requestFailed");
-            }
+            if (Copying.Put(populate)) dialog.Hide();
+            else label.Text = Word("requestFailed");
         };
         if (await ReviewShare(dialog, name, populate) == ContentDialogResult.Secondary &&
             LibraryFilePicker.SaveCopy(this, name) is { } destination)
@@ -1048,14 +1038,6 @@ public sealed partial class PreviewWindow
             return choice == ContentDialogResult.Primary;
         }, () => sharePresenter.Show(this, title, populate));
         return choice;
-    }
-
-    private static void CopyExport(Action<DataPackage> populate)
-    {
-        var data = new DataPackage();
-        populate(data);
-        Clipboard.SetContent(data);
-        Clipboard.Flush();
     }
 
     private readonly SharePresenter sharePresenter = new();

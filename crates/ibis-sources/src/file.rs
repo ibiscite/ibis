@@ -721,6 +721,22 @@ pub fn library_id(absolute: &Path) -> ibis_core::contract::LibraryId {
     }
 }
 
+/// The id of the library a person named by `path`, a file or a folder, before
+/// it is read: the one its reader gives it, from its real place on the disk.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Callers run this on the bounded source I/O worker (inspect_io)."
+)]
+pub fn named_library_id(path: &Path) -> ibis_core::contract::LibraryId {
+    let path = crate::folder::library_file(path);
+    // A file that is gone keeps its name: its folder may be a link, as `/tmp` is on a Mac.
+    let gone = || {
+        let mut folders = path.ancestors().skip(1);
+        folders.find_map(|folder| Some(folder.canonicalize().ok()?.join(path.strip_prefix(folder).ok()?)))
+    };
+    library_id(&path.canonicalize().ok().or_else(gone).unwrap_or(path.clone()))
+}
+
 /// The library kind a file name can identify before the first read.
 pub fn file_kind(path: &Path) -> ibis_core::contract::LibraryKind {
     use ibis_core::contract::LibraryKind;
@@ -1417,6 +1433,19 @@ mod tests {
             assert!(revision.is_none());
         }
         assert_eq!(loads.parses(), 1);
+    }
+
+    /// A permission is kept under this id, so a file has it before it is read
+    /// and while it is away, however its path is written.
+    #[test]
+    fn a_library_has_the_id_its_reader_gives_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("atlas.bib");
+        std::fs::write(&path, "@book{atlas, title={Invented atlas}}").unwrap();
+        let (loaded, ..) = FileLoads::default().open(&path, &|| false).unwrap();
+        assert_eq!(named_library_id(&path), loaded.library);
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(named_library_id(&path), loaded.library);
     }
 
     /// Better BibTeX writes each file's full path in Zotero's storage; such

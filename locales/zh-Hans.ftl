@@ -2062,7 +2062,6 @@ ai-apps-cause-read-only = 文件为只读
 ai-apps-cause-read-only-disk = 磁盘为只读
 ai-apps-cause-in-use = 另一个程序正在使用它
 ai-apps-cause-full = 磁盘已满
-ai-apps-cause-unsafe-disk = 此磁盘无法安全保存它
 ai-apps-cause-system = 系统错误 { $code }
 ai-apps-reveal-config = 显示配置
 ai-apps-search-and-cite = 搜索和引用

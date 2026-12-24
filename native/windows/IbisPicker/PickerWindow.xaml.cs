@@ -653,15 +653,11 @@ public sealed partial class PickerWindow : Window
     {
         switch (effect)
         {
-            case PickerEffectCopyCitation citation:
-                var package = new Windows.ApplicationModel.DataTransfer.DataPackage();
-                SetCitationContent(package, citation.Content);
-                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
-                if (savedSettings?.CopyConfirmation is { } citationMessage) SetStatus(citationMessage);
+            case PickerEffectCopyCitation { Content: var citation }:
+                Copy(citation.Text, citation.Html, citation.Rtf, savedSettings?.CopyConfirmation);
                 break;
             case PickerEffectCopy copy:
-                CopyText(copy.Text);
-                if (savedSettings?.CopyConfirmation is { } copyMessage) SetStatus(copyMessage);
+                Copy(copy.Text, done: savedSettings?.CopyConfirmation);
                 break;
             case PickerEffectOpen open:
                 if (!await LaunchAsync(open.Uri, open.Page))
@@ -1260,8 +1256,10 @@ public sealed partial class PickerWindow : Window
                 title is null ? message : $"{title}, {message}", "InfoBarOpenedActivityId");
     }
 
+    /// <summary>What the engine or Windows can refuse at any time: said on screen, never the end of Ibis.</summary>
     internal static bool IsEngineError(Exception error) =>
-        error is IOException or Win32Exception or JsonException or OperationCanceledException or ObjectDisposedException;
+        error is IOException or Win32Exception or JsonException or OperationCanceledException or ObjectDisposedException
+            or System.Runtime.InteropServices.COMException;
 
     private void ResetPickerState()
     {

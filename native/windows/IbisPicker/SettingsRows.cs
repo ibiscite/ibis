@@ -98,12 +98,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         {
             var menu = new MenuFlyout();
             var copy = new MenuFlyoutItem { Text = Text("settings-copy-key") };
-            copy.Click += (_, _) =>
-            {
-                var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
-                data.SetText(fileKey);
-                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
-            };
+            copy.Click += (_, _) => Copying.Put(fileKey);
             menu.Items.Add(copy);
             card.ContextFlyout = menu;
         }
@@ -434,16 +429,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         {
             if (saved?.EditorEndpoint.Address is not { } address)
                 return;
-            try
-            {
-                var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
-                data.SetText(address);
-                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
-            }
-            catch (Exception error) when (error is System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
-            {
-                ShowProblem(Text("settingsSaveFailed"));
-            }
+            if (!Copying.Put(address))
+                ShowProblem(Text("requestFailed"));
         });
         showEditorEndpoint = (endpoint, enabled) =>
         {

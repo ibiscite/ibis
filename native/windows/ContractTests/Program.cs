@@ -220,10 +220,12 @@ finally
 {
     // PickerEngine.Dispose requests process termination. Windows can still hold
     // the test profile's files until the private engine has actually exited.
+    // A background Ibis the picker started itself, before the one above listened,
+    // works in there too and ends after its 60 idle seconds.
     for (int attempt = 0; ; attempt++)
     {
         try { home.Delete(recursive: true); break; }
-        catch (IOException) when (attempt < 200) { await Task.Delay(50); }
+        catch (IOException) when (attempt < 1400) { await Task.Delay(50); }
     }
 }
 
