@@ -5247,6 +5247,17 @@ fn an_offered_key_that_another_reference_took_is_not_saved() {
 }
 
 #[test]
+fn an_offered_key_is_not_saved_when_the_library_cannot_be_read_again() {
+    let (server, _dir, engine) = keyless_zotero(invented_lanterns());
+    let mut picker = session(&engine, "pandoc");
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    server.added.lock().unwrap().as_mut().unwrap()["title"] = json!("Paper bridges");
+    server.sharing_off.store(true, std::sync::atomic::Ordering::Relaxed);
+    let _ = picker.act(&engine, serde_json::from_value(answer(&state)).unwrap());
+    assert!(server.added.lock().unwrap().as_ref().unwrap()["citationKey"].is_null());
+}
+
+#[test]
 fn only_the_offer_the_button_showed_is_answered() {
     let (server, _dir, engine) = keyless_zotero(invented_lanterns());
     let mut picker = session(&engine, "pandoc");
