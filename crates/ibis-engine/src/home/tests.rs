@@ -792,7 +792,7 @@ fn a_line_left_as_it_is_stays_hidden_until_it_is_asked_for_or_its_problem_change
     assert_eq!(choose(&mut fixture, leave), "Left as it is");
     let overview = fixture.overview();
     let left = ("1 line left as it is".to_owned(), None, Some("Show Again"));
-    assert_eq!(lines(&overview)[1..], std::slice::from_ref(&left));
+    assert_eq!(lines(&overview)[1], left);
     assert_eq!(overview.attention[0].text, both[1].text);
     assert!(overview.attention[1].leave.is_none());
 
@@ -807,7 +807,7 @@ fn a_line_left_as_it_is_stays_hidden_until_it_is_asked_for_or_its_problem_change
     choose(&mut fixture, again[0].leave.as_ref().unwrap());
     // A line above it moves it down; another fault makes it another problem.
     fs::write(&fixture.library, format!("% Invented\n{}{lantern}", broken("year"))).unwrap();
-    assert_eq!(lines(&fixture.overview())[1..], [left]);
+    assert_eq!(lines(&fixture.overview())[1], left);
     fs::write(&fixture.library, broken("month") + &lantern).unwrap();
     assert_eq!(lines(&fixture.overview()).len(), 2);
 }
