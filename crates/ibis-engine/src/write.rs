@@ -982,7 +982,7 @@ impl Identity {
         Self::read(|field| fields.get(field), ids)
     }
 
-    fn read<'a>(get: impl Fn(&str) -> Option<&'a Value>, ids: Vec<identifier::Identifier>) -> Self {
+    pub(crate) fn read<'a>(get: impl Fn(&str) -> Option<&'a Value>, ids: Vec<identifier::Identifier>) -> Self {
         let norm = |text: &str| {
             ibis_core::search::normalize(&ibis_core::model::strip_markup(text))
                 .split(|c: char| !c.is_alphanumeric())
@@ -1015,6 +1015,10 @@ impl Identity {
             year,
             book: get("type").and_then(Value::as_str) == Some("book"),
         }
+    }
+
+    pub(crate) fn shares_identifier(&self, other: &Self) -> bool {
+        self.ids.iter().any(|id| other.ids.contains(id))
     }
 
     pub(crate) fn matches(&self, other: &Self) -> bool {

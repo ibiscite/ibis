@@ -3637,6 +3637,7 @@ preview-link-empty = لا توجد مراجع مطابقة
 preview-link-missing = كان ملف PDF هذا مرتبطًا بمرجع «{ $title }» الذي لم يعد Ibis يعثر عليه.
 preview-link-changed = كان ملف PDF هذا مرتبطًا بمرجع «{ $title }» الذي تغيّرت بياناته.
 preview-link-unavailable = المكتبة المحددة غير متاحة. لا يزال بإمكانك استخدام المراجع المحفوظة في Ibis.
+preview-link-file = لديه ملف PDF هذا
 preview-link-id = المعرّف مطابق
 preview-link-title = العنوان مطابق
 preview-link-local = مكتبة Ibis

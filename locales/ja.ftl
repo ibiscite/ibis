@@ -3490,6 +3490,7 @@ preview-link-empty = 一致する参考文献はありません
 preview-link-missing = このPDFは「{ $title }」にリンクされていましたが、現在 Ibis では見つかりません。
 preview-link-changed = このPDFのリンク先「{ $title }」の書誌情報が変更されました。
 preview-link-unavailable = 選択したライブラリは利用できません。Ibis に保存した参考文献は引き続き使用できます。
+preview-link-file = この PDF を登録済み
 preview-link-id = 識別子が一致
 preview-link-title = タイトルが一致
 preview-link-local = Ibis ライブラリ
