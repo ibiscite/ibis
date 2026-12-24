@@ -2517,6 +2517,14 @@ review-not-checked = { $count ->
     [many] { $count } عملًا لم يُتحقق منها عبر الإنترنت. شغّل الفحص مجددًا لاحقًا.
    *[other] { $count } عمل لم يُتحقق منها عبر الإنترنت. شغّل الفحص مجددًا لاحقًا.
 }
+review-held-back = { $count ->
+    [zero] لم يُحجب أي عنوان.
+    [one] لم يُرسل عنوان واحد لأنه يبدو كمسار ملف.
+    [two] لم يُرسل عنوانان لأنهما يبدوان كمساري ملفين.
+    [few] لم تُرسل { $count } عناوين لأنها تبدو كمسارات ملفات.
+    [many] لم يُرسل { $count } عنوانًا لأنها تبدو كمسارات ملفات.
+   *[other] لم يُرسل { $count } عنوان لأنها تبدو كمسارات ملفات.
+}
 # Source status and reading warnings; separate from citation warnings.
 source-warning-zotero-newer-than-tested = Zotero أحدث من الإصدار الذي اختُبر معه Ibis هذا. تبدو النتائج صحيحة، لكن حدّث Ibis حين تستطيع.
 source-warning-cloud-synced-directory = المكتبة في مجلد متزامن مع السحابة، لذا قد تتأخر التغييرات.

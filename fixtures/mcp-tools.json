@@ -5854,6 +5854,11 @@
             "diff": {
               "type": "string"
             },
+            "held_back": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
             "issues": {
               "items": {
                 "$ref": "#/$defs/IdentifierIssue"
@@ -5874,7 +5879,8 @@
             "issues",
             "diff",
             "online",
-            "not_checked"
+            "not_checked",
+            "held_back"
           ],
           "title": "Suggestions"
         },
@@ -6191,6 +6197,11 @@
             "diff": {
               "type": "string"
             },
+            "held_back": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
             "issues": {
               "items": {
                 "$ref": "#/$defs/IdentifierIssue"
@@ -6211,7 +6222,8 @@
             "issues",
             "diff",
             "online",
-            "not_checked"
+            "not_checked",
+            "held_back"
           ],
           "title": "Suggestions"
         },

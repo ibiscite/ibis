@@ -1526,6 +1526,11 @@ review-not-checked = { $count ->
     [many] No se han comprobado { $count } obras en línea. Vuelve a intentarlo más tarde.
    *[other] No se han comprobado { $count } obras en línea. Vuelve a intentarlo más tarde.
 }
+review-held-back = { $count ->
+    [one] No se ha enviado un título: parece la ruta de un archivo.
+    [many] No se han enviado { $count } títulos: parecen rutas de archivos.
+   *[other] No se han enviado { $count } títulos: parecen rutas de archivos.
+}
 home-check-link-dead = Enlace roto: { $url }
 home-check-link-unavailable = No se pudo comprobar este enlace: { $url }
 home-check-link-refused = Este enlace no está permitido por las reglas de enlaces en línea.

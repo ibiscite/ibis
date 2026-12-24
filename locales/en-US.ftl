@@ -2039,6 +2039,10 @@ review-not-checked = { $count ->
     [one] One work wasn’t checked online. Run the check again later.
    *[other] { $count } works weren’t checked online. Run the check again later.
 }
+review-held-back = { $count ->
+    [one] One title wasn’t sent: it looks like the path of a file.
+   *[other] { $count } titles weren’t sent: they look like paths of files.
+}
 home-check-link-dead = Broken link: { $url }
 home-check-link-unavailable = Couldn’t check this link: { $url }
 home-check-link-refused = This link isn’t allowed by the online link rules

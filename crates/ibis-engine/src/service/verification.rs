@@ -728,7 +728,10 @@ impl Engine {
         // give way to the cited year's in the next service.
         let of_year =
             |record: &Value| item.year.is_none() || Metadata::read(|field| record.get(field), None).year == item.year;
-        let found = online::search_works(http, &query, accept, of_year, &mut asked, cancel);
+        // On its own first: with an author and a year around it, a folder with a
+        // space in its name no longer looks like one.
+        let found = online::may_leave(title)
+            .and_then(|()| online::search_works(http, &query, accept, of_year, &mut asked, cancel));
         cancel.check()?;
         result.checked.extend(asked.into_iter().map(|service| match service {
             OnlineService::Openalex => VerificationSource::Openalex,

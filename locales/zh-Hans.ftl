@@ -2289,6 +2289,9 @@ review-offline = 仅在本地检查。打开“在线操作”和 Crossref，即
 review-not-checked = { $count ->
    *[other] 有 { $count } 部作品未在线检查。请稍后再次运行检查。
 }
+review-held-back = { $count ->
+   *[other] 有 { $count } 个标题看起来像文件路径，因此未发送。
+}
 source-warning-zotero-newer-than-tested = Zotero 的版本比此版本 Ibis 测试过的更新。结果看起来正确，但请在方便时更新 Ibis。
 source-warning-cloud-synced-directory = 文献库位于云同步文件夹中，因此更改可能会延迟。
 source-warning-citation-keys-unavailable = 无法读取 Better BibTeX 键，因此 Zotero 中没有“Citation Key”字段的条目没有键。
