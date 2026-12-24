@@ -882,6 +882,15 @@ impl Engine {
             .unwrap_or_else(|| id.clone())
     }
 
+    /// What each entry of the open `.bib` said when it was read, by its key.
+    pub(crate) fn entries_said(&self) -> HashMap<String, Fingerprint> {
+        let registry = self.shared.sources.recover_lock();
+        let entries = registry.slots.values().flat_map(|slot| &slot.loaded.entries);
+        entries
+            .map(|(external, said)| (entry_name(external).to_owned(), said.clone()))
+            .collect()
+    }
+
     pub fn open_chosen(
         &self,
         settings: &Path,

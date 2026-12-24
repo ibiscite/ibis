@@ -157,6 +157,9 @@ impl Work {
                 Ok((reused, crate::library::merge::entries(&local.db, &local.id)?))
             })
             .map_err(|error| self.words.error(error))?;
+        // Read before the checks, which can take minutes: a fix is only for what
+        // the entry says now.
+        let said = self.engine.entries_said();
         let entries = bib.map(|_| &entries);
         findings.extend(reused.iter().map(|reused| {
             let title = |record: &Record| {
@@ -251,7 +254,11 @@ impl Work {
             Err(error) => service_error(error),
         }
 
-        let fixes = crate::online::fixes(&suggested);
+        let mut fixes = crate::online::fixes(&suggested);
+        fixes.retain_mut(|fix| {
+            fix.said = said.get(&fix.key).cloned();
+            fix.said.is_some()
+        });
         let message = self.words.counted(
             "home-library-checked",
             &[("changes", fixes.len()), ("findings", findings.len())],
