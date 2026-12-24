@@ -265,6 +265,22 @@ pub(crate) fn parse_typed(query: &str, labels: &[(String, LocatorTerm)], from: u
     trailing(query, Some(labels), from)
 }
 
+/// Whether `tail`, typed after a comma, is a locator still being typed: nothing yet, the
+/// start of a label (`p`, `chap.`), or a range without its end (`p. 23-`).
+pub fn is_unfinished(tail: &str) -> bool {
+    let tail = tail.trim();
+    let word = tail.to_lowercase();
+    let word = word.trim_end_matches('.');
+    word.is_empty()
+        || LABELS.iter().any(|label| {
+            [label.words, label.short, label.dotted]
+                .into_iter()
+                .flatten()
+                .any(|name| name.starts_with(word))
+        })
+        || read(tail.trim_end_matches(['-', '–', '—', ',', '&', ' ']), true).is_some()
+}
+
 fn trailing(query: &str, typed_labels: Option<&[(String, LocatorTerm)]>, from: usize) -> Option<TrailingLocator> {
     let q = query.trim_end();
     let floor = q.len().saturating_sub(MAX_LOCATOR_LEN);

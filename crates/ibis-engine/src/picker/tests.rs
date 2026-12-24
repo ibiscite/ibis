@@ -4139,7 +4139,9 @@ fn selected(state: &PickerState) -> String {
 /// Every text on the way from `from` to `to`, one letter at a time.
 fn letters<'a>(from: &str, to: &'a str) -> impl Iterator<Item = &'a str> {
     let start = from.len();
-    to.char_indices().map(|(at, letter)| &to[..at + letter.len_utf8()]).filter(move |text| text.len() > start)
+    to.char_indices()
+        .map(|(at, letter)| &to[..at + letter.len_utf8()])
+        .filter(move |text| text.len() > start)
 }
 
 fn typed(picker: &mut PickerSession, engine: &Engine, query: &str) -> PickerState {
@@ -4166,7 +4168,11 @@ fn new_words_select_their_first_match() {
     let early = typed(&mut picker, &engine, "lan");
     let last = typed(&mut picker, &engine, "keepers");
     assert_ne!(early.highlight, last.highlight);
-    let state = act(&mut picker, &engine, json!({"intent":"enter","seen":early.highlight,"run_action":false}));
+    let state = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"enter","seen":early.highlight,"run_action":false}),
+    );
     assert_eq!(state.citation[0].row.title, "The Lantern Keepers");
     assert!(state.deliver.is_some());
 }
@@ -4208,7 +4214,11 @@ fn a_reload_keeps_the_row_on_screen() {
     std::fs::write(&path, serde_json::to_vec(&records).unwrap()).unwrap();
     engine.open_file_id(&path, &Cancellation::default()).unwrap();
     let state = picker.refresh(&engine);
-    assert_eq!(titles(&state)[0].1, "Lanterns", "the reload put another reference first");
+    assert_eq!(
+        titles(&state)[0].1,
+        "Lanterns",
+        "the reload put another reference first"
+    );
     assert_eq!(selected(&state), shown);
     // One more letter is a new search.
     typed(&mut picker, &engine, "lantern");
@@ -4221,7 +4231,14 @@ fn an_emptied_search_selects_the_first_recent_reference() {
     let mut picker = session(&engine, "apa");
     let rows = titles(&typed(&mut picker, &engine, "lantern"));
     let recent: Vec<_> = rows.iter().map(|(id, _)| id.clone()).collect();
-    picker.open(&engine, ready_library(), scope("apa"), recent.clone(), Language::English, None);
+    picker.open(
+        &engine,
+        ready_library(),
+        scope("apa"),
+        recent.clone(),
+        Language::English,
+        None,
+    );
     let state = typed(&mut picker, &engine, "marsh");
     assert_eq!(selected(&state), "Marsh Lanterns");
     let state = typed(&mut picker, &engine, "");
@@ -4229,5 +4246,9 @@ fn an_emptied_search_selects_the_first_recent_reference() {
     assert_eq!(selected(&state), titles(&state)[0].1);
     let last = titles(&state)[2].1.clone();
     choose(&mut picker, &engine, &state, &last);
-    assert_eq!(selected(&picker.refresh(&engine)), last, "a reload leaves the choice alone");
+    assert_eq!(
+        selected(&picker.refresh(&engine)),
+        last,
+        "a reload leaves the choice alone"
+    );
 }
