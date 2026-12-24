@@ -664,7 +664,7 @@ rows! {
             needs: Records,
             network: Offline,
             palette: [],
-            facts: [],
+            facts: [ReadsApp],
         }
         /// Verify citations or a reference list, against the library and, when asked, online services.
         Verify "verify": VerifyRequest => Checked<Verification> {

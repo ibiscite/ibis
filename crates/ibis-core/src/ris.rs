@@ -105,6 +105,7 @@ pub fn record(fields: &CitableFields) -> Result<String, ExportError> {
         }
         Kind::Webpage => scalar(&mut output, csl, "container-title", "T2"),
         Kind::Generic | Kind::Manuscript | Kind::Report | Kind::Thesis => {
+            scalar(&mut output, csl, "container-title", "T2");
             scalar(&mut output, csl, "genre", "M3");
             scalar(&mut output, csl, "number", "AN");
         }

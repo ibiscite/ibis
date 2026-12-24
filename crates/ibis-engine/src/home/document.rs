@@ -798,10 +798,21 @@ pub(super) fn export_text(format: HomeExportFormat, result: &CitationResult) -> 
         ),
         HomeExportFormat::ReadingListMarkdown => {
             let mut list = String::new();
-            for line in result.text.lines().filter(|line| !line.trim().is_empty()) {
-                list.push_str("- ");
-                crate::service::markdown_text(&mut list, line.trim());
-                list.push('\n');
+            let mut entries: Vec<(usize, Vec<_>)> = Vec::new();
+            for node in &result.display.nodes {
+                let Some(item) = node.item else { continue };
+                match entries.last_mut() {
+                    Some((last, runs)) if *last == item => runs.extend(&node.content),
+                    _ => entries.push((item, node.content.iter().collect())),
+                }
+            }
+            for (_, runs) in entries {
+                let text: String = runs.iter().map(|run| run.text.as_str()).collect();
+                if !text.trim().is_empty() {
+                    list.push_str("- ");
+                    crate::service::markdown_runs(&mut list, &runs, text.trim());
+                    list.push('\n');
+                }
             }
             list.into()
         }

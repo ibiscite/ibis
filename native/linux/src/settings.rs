@@ -47,7 +47,6 @@ pub struct Settings {
     file: Option<(adw::ActionRow, String)>,
     editor: Option<Rc<EditorRow>>,
     unpaywall_email: Option<Rc<UnpaywallEmailRow>>,
-    settings_act: Rc<dyn Fn(SettingsAct)>,
     updates: Rc<updates::Updates>,
     /// The dim state words beside rows that open a page of their own.
     states: Vec<(RowId, gtk::Label)>,
@@ -582,7 +581,6 @@ impl Settings {
             file,
             editor,
             unpaywall_email,
-            settings_act,
             updates,
             states,
             portal,
