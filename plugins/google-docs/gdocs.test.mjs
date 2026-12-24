@@ -675,6 +675,25 @@ test("a co-author typing elsewhere does not refuse a citation", async () => {
   assert.equal(doc.line.value, "First (Vale, 2024). Second. Third.");
 });
 
+test("a citation never lands in another place that looks the same", async () => {
+  const doc = new Doc("Marshes retain carbon. Rivers release carbon.", 21);
+  const typing = () => { doc.data.text = doc.data.text.replace("Marshes", "Salt marshes"); doc.revision++; };
+  // The caret goes to the next sentence, alone and while somebody types before it.
+  for (const change of [() => { doc.offset = 44; }, () => { typing(); doc.offset = 49; }]) {
+    doc.beforeWrite = change;
+    await assert.rejects(doc.insert(), /changed/);
+    doc.offset = doc.data.text.indexOf(".") - 1;
+  }
+  // Typing at the caret moves it on, past words Ibis has not read.
+  doc.beforeWrite = () => { doc.data.text = doc.data.text.replace("retain carbon", "retain carbon, not carbon"); doc.offset += 12; doc.revision++; };
+  await assert.rejects(doc.insert(), /changed/);
+  // Somebody else typing before it takes the caret along with its sentence.
+  const other = new Doc("Tides. On this coast the salt marshes and their creeks retain carbon.", 68);
+  other.beforeWrite = () => { other.data.text = other.data.text.replace("Tides", "High tides"); other.offset += 5; other.revision++; };
+  await other.insert();
+  assert.equal(other.line.value, "High tides. On this coast the salt marshes and their creeks retain carbon (Vale, 2024).");
+});
+
 test("characters that Docs strips from inserted text do not pull the next words into the bibliography", async () => {
   // InsertTextRequest.text: "Some control characters (U+0000-U+0008, U+000C-U+001F) and characters
   // from the Unicode Basic Multilingual Plane Private Use Area (U+E000-U+F8FF) will be stripped out".

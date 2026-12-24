@@ -71,6 +71,13 @@ function context_(tab = DocumentApp.getActiveDocument().getActiveTab().getId()) 
     plain = plain.padEnd(l.startIndex, "\ufffc") + l.text;
   }
   const cursor = cursor_(doc, lines, refs);
+  if (cursor) {
+    const digest = text => Utilities.base64EncodeWebSafe(
+      Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8));
+    const { index } = cursor;
+    Object.assign(cursor, { lead: digest(plain.slice(Math.max(plain.lastIndexOf("\n", index - 1) + 1, index - 40), index)),
+      above: digest(plain.slice(0, index)), below: digest(plain.slice(index)) });
+  }
   return { id, tab, revision: data.revisionId, body, plain, refs, cursor, names: [] };
 }
 
@@ -313,12 +320,20 @@ function settled_(ctx, create, requests, ids, batch) {
 }
 
 // Another person may type meanwhile. What Ibis read has to stand, wherever it
-// is now: every citation, its note's number, the text before it, and what
-// surrounds the caret. The write itself is refused if anything moves after this.
+// is now: every citation, its note's number and the text before it. The write itself is refused if anything moves after this.
 function stands_(now, before) {
   const seen = ({ prefs, source, fields }) => JSON.stringify([prefs, source,
     fields.map(({ id, code, text, note, before, lead, wrote }) => [id, code, text, note, before, lead, wrote])]);
   return seen(now) === seen(before);
+}
+
+// The caret is where it was if all the text on one side of it is. Two places
+// can look alike, and the person may type on at the caret.
+function stays_(now, before) {
+  if (!now || !before) return false;
+  const facts = c => JSON.stringify([c.before, c.boundary, c.facts]);
+  return facts(now) === facts(before) &&
+    (now.above === before.above || now.below === before.below && now.lead === before.lead);
 }
 
 function applyEdits(before, pending, prefs, edits, moves) {
@@ -328,8 +343,7 @@ function applyEdits(before, pending, prefs, edits, moves) {
   if (!stands_(now, before)) return false;
   const { fields, cursor, source } = now;
   if (pending) {
-    const place = c => c && JSON.stringify([c.before, c.boundary, c.facts]);
-    if (!cursor || place(cursor) !== place(before.cursor) || fields.some(f => f.id === pending.id) ||
+    if (!stays_(cursor, before.cursor) || fields.some(f => f.id === pending.id) ||
         fields.some(f => f.from < cursor.index && cursor.index < f.to) ||
         pending.at !== fields.filter(f => f.to <= cursor.index).length) return false;
     fields.splice(pending.at, 0, { ...pending, from: cursor.index, to: cursor.index });
