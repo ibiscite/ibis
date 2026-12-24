@@ -205,6 +205,8 @@ pub enum ErrorReason {
     NotIbis,
     /// The Ibis app started but did not confirm the request in time.
     NoAnswer,
+    /// The app never took the editable citation, and can't any more: nothing went in.
+    NotTaken,
     /// The app's library settings did not finish loading in time.
     SettingsReadTimeout,
     OnlineActionsOff,

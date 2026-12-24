@@ -10,7 +10,7 @@ from com.sun.star.awt.PosSize import POS
 from com.sun.star.io import IOException
 from com.sun.star.ui.dialogs.TemplateDescription import FILESAVE_AUTOEXTENSION
 from ibis_build import WORDS
-from ibis_session import Lent, Step, hidden, ibis_command, message_box, once, run
+from ibis_session import Lent, Step, hidden, ibis_command, message_box, once, run, watch_front
 from ibis_writer import Writer, WriterError, from_word, property_value, remember
 
 
@@ -20,6 +20,16 @@ def say(text):
 
 def ask(text):
     return message_box(XSCRIPTCONTEXT.getComponentContext(), XSCRIPTCONTEXT.getDocument(), text, question=True) == YES  # noqa: F821
+
+
+def open_texts():
+    components = XSCRIPTCONTEXT.getDesktop().getComponents().createEnumeration()  # noqa: F821
+    texts = []
+    while components.hasMoreElements():
+        component = components.nextElement()
+        if component.supportsService("com.sun.star.text.TextDocument"):
+            texts.append(component)
+    return texts
 
 
 def writer_document():
@@ -34,13 +44,8 @@ def writer_document():
         controller = frame.getController() if frame else None
         document = controller.getModel() if controller else None
         if document is None:
-            components = desktop.getComponents().createEnumeration()
-            open_texts = []
-            while components.hasMoreElements():
-                component = components.nextElement()
-                if component.supportsService(text):
-                    open_texts.append(component)
-            document = open_texts[0] if len(open_texts) == 1 else None
+            texts = open_texts()
+            document = texts[0] if len(texts) == 1 else None
     if document is None or not document.supportsService(text):
         return None
     return document
@@ -163,10 +168,20 @@ def edit(command, *args):
         say(WORDS["copied"])
 
 
-# The Ibis picker sends a citation here, and `ibis` holds what it chose.
+# The Ibis picker sends a citation here, with the time of its Return, and `ibis`
+# holds what it chose. It belongs in the document that was in front then: with
+# another one there since, it stays unclaimed and the picker keeps it.
 def insert(*args):
-    if args and isinstance(args[-1], str) and len(args[-1]) == 32 and args[-1].isalnum():
-        edit("insert", args[-1])
+    # What the URL names comes last, after anything of LibreOffice's own.
+    token, pressed = args[-2:] if len(args) > 1 else (None, "")
+    front = watch_front(XSCRIPTCONTEXT.getComponentContext(), writer_document())  # noqa: F821
+    if not (isinstance(token, str) and len(token) == 32 and token.isalnum() and str(pressed).isdecimal()):
+        return
+    pressed = int(pressed)
+    # Nobody knows which one was in front before the add-on was there to see it.
+    if front.moved_since(pressed) or front.started >= pressed and len(open_texts()) > 1:
+        return
+    edit("insert", token)
 
 
 def add_bibliography(*_):

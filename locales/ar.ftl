@@ -38,6 +38,7 @@ reason-link-refused = لا يستطيع Ibis استخدام ما يؤدي إلي
 reason-app-missing = لم يُعثر على تطبيق Ibis.
 reason-not-ibis = البرنامج المحدد كتطبيق Ibis ليس Ibis.
 reason-no-answer = بدأ تطبيق Ibis لكنه لم يُجب.
+reason-not-taken = لم يُدرج. لم يستجب التطبيق.
 reason-online-actions-off = الإجراءات عبر الإنترنت معطّلة. فعّلها في الإعدادات ← { settings-libraries }.
 reason-online-service-off = الخدمة عبر الإنترنت التي يحتاجها هذا معطّلة. فعّلها في الإعدادات ← { settings-libraries } ← { settings-online-services }.
 reason-unpaywall-email-missing = يحتاج Unpaywall إلى عنوان بريدك الإلكتروني. أضفه في الإعدادات ← { settings-libraries } ← { settings-online-services }.
@@ -366,7 +367,7 @@ picker-project-added =
         [many] أُضيف «{ $title }» و{ $count } مرجعًا آخر إلى قائمة المراجع لـ { $project }.
        *[other] أُضيف «{ $title }» و{ $count } مرجع آخر إلى قائمة المراجع لـ { $project }.
     }
-picker-project-clash = في قائمة المراجع لـ { $project }، يشير { $key } في نصك الآن إلى «{ $other }» وليس إلى «{ $title }». لم يُضف شيء. امنح «{ $title }» مفتاح استشهاد آخر، ثم استبدل الاستشهاد الموجود في نصك.
+picker-project-clash = في { $file }، قائمة المراجع لـ { $project }، يشير { $key } في نصك الآن إلى «{ $other }» وليس إلى «{ $title }». لم يُضف شيء. امنح «{ $title }» مفتاح استشهاد آخر، ثم استبدل الاستشهاد الموجود في نصك.
 picker-project-unreadable = تتعذّر على Ibis قراءة { $file }. تحقّق من أنه ما زال في مكانه وقابلًا للقراءة.
 picker-project-unwritable = تعذّرت على Ibis الكتابة في { $file }. تحقّق من أن الملف قابل للكتابة وأن في القرص مساحة حرة.
 picker-project-moved =
@@ -476,6 +477,8 @@ picker-delivery-ctrl-held = أرسل Ibis اللصق. اضغط Ctrl وحرّره
 picker-delivery-v-held = أرسل Ibis اللصق. اضغط V وحرّره، ثم احذف حرف v الذي يكتبه.
 picker-delivery-ctrl-and-v-held = أرسل Ibis اللصق. اضغط Ctrl وحرّره، ثم V، واحذف حرف v الذي يكتبه.
 picker-delivery-write-failed = لم تقبل الحافظة الاستشهاد. حاول مجددًا.
+picker-delivery-not-taken = لم يُدرج. لم يستجب { $app }. ما زال الاستشهاد في المنتقي.
+picker-delivery-waiting = بانتظار { $app }…
 picker-word-insert-editable = أدرج استشهادًا قابلًا للتعديل
 picker-word-inserted = أُدرج استشهاد قابل للتعديل في Word.
 picker-word-insert-failed = لم يُدرج. تعذّر على Word إضافة الاستشهاد. ما زال في المنتقي.

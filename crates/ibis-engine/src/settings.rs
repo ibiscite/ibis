@@ -960,21 +960,43 @@ pub fn load(path: &Path) -> Loaded {
     load_bytes(path, read_regular_bytes(path))
 }
 
+/// [`load`] for a Return, and for whoever holds a lock it needs: no disk is
+/// asked where a project's file is.
+pub(crate) fn load_at_once(path: &Path) -> Loaded {
+    followed(parse_bytes(path, read_regular_bytes(path)), false)
+}
+
 /// Load the observation already captured by the owner, without rereading a
 /// primary that an editor may have changed since its fingerprint was taken.
 fn load_bytes(path: &Path, primary: io::Result<Vec<u8>>) -> Loaded {
-    let mut loaded = parse_bytes(path, primary);
-    loaded.followed = writings::follow(&mut loaded.settings);
+    followed(parse_bytes(path, primary), true)
+}
+
+fn followed(mut loaded: Loaded, look: bool) -> Loaded {
+    loaded.followed = writings::follow(&mut loaded.settings, look);
     loaded
 }
 
-/// Keep the real places of project files whose links were never followed, so
-/// a link pointed elsewhere from now on takes no project along.
-pub(crate) fn keep_followed(path: &Path) {
+/// Where a project's `file` really is, also when it was away before.
+pub(crate) fn real_place(path: &Path, file: &Path) -> PathBuf {
+    let saved = parse_bytes(path, read_regular_bytes(path)).settings;
+    let mut writings = saved.device.writings.iter();
+    writings
+        .any(|writing| !writing.followed && writing.bibliography.as_deref() == Some(file))
+        .then(|| writings::known(file).or_else(|| writings::look(file)))
+        .flatten()
+        .unwrap_or_else(|| file.to_path_buf())
+}
+
+/// [`real_place`], kept: a link pointed elsewhere from now on takes no project
+/// along.
+pub(crate) fn keep_followed(path: &Path, file: &Path) -> PathBuf {
+    let real = real_place(path, file);
     if load(path).followed {
-        // Unsaved, the links are followed again by the next read.
+        // Unsaved, this process still knows the real places.
         let _ = transaction(path, |_| Ok::<_, SettingsError>(()));
     }
+    real
 }
 
 fn parse_bytes(path: &Path, primary: io::Result<Vec<u8>>) -> Loaded {
@@ -1213,7 +1235,7 @@ pub(crate) fn with_delivery_settings<T>(
     deliver: impl FnOnce(Option<&Settings>) -> T,
 ) -> Result<T, SettingsError> {
     let _writer = writer_lock(path)?;
-    let loaded = load(path);
+    let loaded = load_at_once(path);
     Ok(deliver(loaded.cites().ok()))
 }
 
@@ -1462,7 +1484,7 @@ fn transaction_with_backup<T, E: From<SettingsError>>(
 ) -> Result<(Settings, T), E> {
     let _writer = writer_lock(path).map_err(E::from)?;
     let before = snapshot(path);
-    let loaded = load(path);
+    let loaded = load_at_once(path);
     if let Some(problem) = loaded.problem {
         return Err(problem.into());
     }

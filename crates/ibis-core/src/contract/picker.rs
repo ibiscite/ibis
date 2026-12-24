@@ -387,6 +387,8 @@ pub enum PickerProblemKind {
     TextSizeLimit,
     NoSearch,
     NoScreenText,
+    /// The app never took the editable citation.
+    NotTaken,
     NoNotice,
     /// Pasting needs the person's permission, which only they can give.
     PasteNotAllowed,
@@ -436,6 +438,8 @@ pub enum PickerFix {
     AllowAutomation,
     /// The system keeps Ibis from reading the library file: its Files and Folders settings.
     AllowFileAccess,
+    /// Deliver the citation once more, as Return does.
+    DeliverAgain,
 }
 
 impl PickerFix {
@@ -454,6 +458,7 @@ impl PickerFix {
             Self::UseCopiedScreenshot => "picker-use-copied-screenshot",
             Self::AllowAutomation => "picker-allow-automation",
             Self::AllowFileAccess => "picker-allow-file-access",
+            Self::DeliverAgain => "picker-try-again",
         }
     }
 }
@@ -766,6 +771,10 @@ pub struct PickerDelivery {
     pub ticket: String,
     pub content_hash: String,
     pub intent: DeliveryIntent,
+    /// The app takes this citation itself, which can last a few seconds. Say this
+    /// beside a sign that the picker is working if it isn't done at once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<String>,
 }
 
 /// The action before Return, and the action granted with the checked citation.

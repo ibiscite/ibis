@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use ibis_core::contract::{Fingerprint, LibraryObject, Record};
 use ibis_core::model::strip_markup;
+use ibis_core::same_paper::Description;
 use ibis_os::panic_guard;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -288,6 +289,14 @@ impl ProjectRead {
         self.read.as_ref()?.records.get(key)
     }
 
+    /// Every work of the file that `key` can stand for: its own entry's, and
+    /// that of the entry which names it in `ids`.
+    pub fn named(&self, key: &str) -> impl Iterator<Item = &Record> {
+        let read = self.read.as_deref();
+        let alias = read.and_then(|read| read.records.get(read.keys.alias_owner(key)?));
+        self.record(key).into_iter().chain(alias)
+    }
+
     /// `library` is the record the key came from, when it has one.
     pub fn check(&self, key: &str, library: Option<&Record>) -> KeyCheck {
         self.read
@@ -303,13 +312,14 @@ pub fn other_doi(one: &Record, other: &Record) -> Option<bool> {
 }
 
 /// The rule for a write and for a warning. Without two DOIs the titles must
-/// have little in common: a subtitle, an article or a correction is not another
-/// work. A translated title looks like one, so this never refuses a citation.
+/// have little in common, or both the authors and the year differ: a subtitle,
+/// an article or a correction is not another work. A translated title looks
+/// like one, so this never refuses a citation.
 pub fn another_work(one: &Record, other: &Record) -> bool {
     other_doi(one, other).unwrap_or_else(|| {
-        field(one, "title")
-            .zip(field(other, "title"))
-            .is_some_and(|(one, other)| unrelated(&one, &other))
+        let titles = field(one, "title").zip(field(other, "title"));
+        titles.is_some_and(|(one, other)| unrelated(&one, &other))
+            || Description::of(&one.csl).by_others_in_another_year(&Description::of(&other.csl))
     })
 }
 

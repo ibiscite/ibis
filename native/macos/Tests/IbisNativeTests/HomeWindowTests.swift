@@ -138,19 +138,23 @@ final class HomeWindowTests: XCTestCase {
         let store = HomeStore(engine: fixture.client(), libraryFile: old, openPicker: {},
                               useLibrary: { _ in XCTFail("the library that was left came back") }, dropPDF: { _ in })
         let window = HomeWindow(store: store, additions: nil) {}
-        defer { window.store.close() }
+        defer { window.close() }
         await store.load()
         store.select(.library)
         store.readOverview()
         try await eventually { store.overview?.path == old.path && !store.busy }
-        let frame = window.window?.frame
+        let earlier = try XCTUnwrap(window.window)
+        earlier.orderFrontRegardless()
+        let frame = earlier.frame
 
         let next = HomeStore(engine: fixture.client(), libraryFile: nil, openPicker: {},
                              useLibrary: { _ in }, dropPDF: { _ in })
-        let content = window.window?.contentViewController
         window.show(next)
         XCTAssertTrue(window.store === next)
-        XCTAssertTrue(window.window?.contentViewController === content)
+        // Refilling the open window could stop Ibis, so another library gets its own in the same place.
+        XCTAssertFalse(window.window === earlier)
+        XCTAssertFalse(earlier.isVisible)
+        XCTAssertEqual(window.window?.isVisible, true)
         XCTAssertEqual(next.section, .library)
         XCTAssertEqual(window.window?.frame, frame)
         XCTAssertNil(next.overview)

@@ -44,7 +44,7 @@ struct WatchState {
     events: crate::events::Feed,
 }
 fn publish(path: &Path, watch: &Mutex<WatchState>) {
-    let view = Arc::new(settings::load(path));
+    let view = Arc::new(settings::load_at_once(path));
     let published = {
         let mut state = watch.recover_lock();
         if state.view.as_ref().is_some_and(|old| {
@@ -479,6 +479,8 @@ impl Owner {
         let (sender, jobs) = mpsc::channel::<Job>();
         let file = path.clone();
         let watch = Arc::new(Mutex::new(WatchState::default()));
+        // From here on, this process knows where the projects' files are.
+        settings::load(&path);
         publish(&path, &watch);
         let watching = Arc::clone(&watch);
         let mut seen = fingerprint(&path);

@@ -37,8 +37,8 @@ use ibis_core::contract::citation::{DisplayTree, Script};
 use ibis_core::contract::diagnostics::ShellFacts;
 use ibis_core::contract::home::{HomeReference, HomeSection};
 use ibis_core::contract::picker::{
-    DeliveryAction, DeliveryEffect, DeliveryId, DeliveryVariant, NoticeFeedback, NoticePrompt, PasteUncertainty, PickerAction,
-    PickerActionId, PickerAdditionReview, PickerAnnouncement, PickerChangeFormatRequest, PickerDelivery,
+    DeliveryAction, DeliveryEffect, DeliveryId, DeliveryVariant, NoticeFeedback, NoticePrompt, PasteUncertainty,
+    PickerAction, PickerActionId, PickerAdditionReview, PickerAnnouncement, PickerChangeFormatRequest, PickerDelivery,
     PickerDeliveryReceiptRequest, PickerDragRequest, PickerEditTarget, PickerEffect, PickerEmptyKind,
     PickerEnterAction, PickerEntry, PickerEscapeStep, PickerForm, PickerFormsRequest, PickerIntent,
     PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerOpenResult, PickerPalette, PickerPeek,
@@ -49,7 +49,7 @@ use ibis_core::contract::settings::{
     Accent, Appearance, Density, PickerSize, Preference, PreferenceValue, SearchIcon, SettingsResult, TextSize,
 };
 use ibis_core::contract::system_actions::RecentAction;
-use ibis_core::contract::{Direction, ItemRef};
+use ibis_core::contract::{Direction, ErrorReason, ItemRef};
 use ibis_core::destination::{CopyReason, PASTE_DEADLINE_MS};
 use ibis_engine::settings::declaration::{self, Declaration, Platform};
 use ibis_engine::{catalogue, keys::Binding};
@@ -3464,7 +3464,11 @@ impl Picker {
 
     /// Where a library is being chosen: Settings while it is in front, otherwise the picker.
     fn chooser_window(&self) -> Option<gtk::Window> {
-        match self.settings.get().filter(|view| view.is_visible() && !self.search.is_mapped()) {
+        match self
+            .settings
+            .get()
+            .filter(|view| view.is_visible() && !self.search.is_mapped())
+        {
             Some(view) => Some(view.window().clone().upcast()),
             None => self.search.root().and_downcast(),
         }
@@ -3737,13 +3741,16 @@ impl Picker {
         self.format.dismiss();
         self.close_details();
         self.search.grab_focus_without_selecting();
-        let intent = if self.palette.borrow().is_some() {
-            PickerIntent::ClosePalette
-        } else {
-            PickerIntent::OpenPalette { target }
-        };
         self.enqueue(Input::RecordUse(Some(PickerActionId::Actions), mouse));
-        self.enqueue(Input::Edit(intent));
+        if self.palette.borrow().is_some() {
+            self.enqueue(Input::Edit(PickerIntent::ClosePalette));
+        } else {
+            // Commands start with an empty Search. What is typed from here on looks for a command.
+            self.applying_query.set(true);
+            self.search.set_text("");
+            self.applying_query.set(false);
+            self.search_for(PickerIntent::OpenPalette { target });
+        }
     }
 
     fn focused_citation(&self) -> Option<PickerEditTarget> {
@@ -4125,6 +4132,9 @@ impl Picker {
                     self.cancel_return();
                     return_started = self.pressed.take();
                     let refusal = (!self.paste_ready()).then_some(CopyReason::PasteUnavailable);
+                    if let Some(words) = press.waiting.clone() {
+                        self.say_waiting(words);
+                    }
                     Turn::Deliver(press, glib::uuid_string_random().replace('-', ""), refusal)
                 }
             };
@@ -4397,10 +4407,12 @@ impl Picker {
                         Some(picker.clipboard_at_press.get()),
                         Some(picker.clipboard_changes.get()),
                     );
-                    let written =
-                        (current && untouched && grant.editor.as_ref().is_none_or(|editor| editor.copy) && !text.contains('\0'))
-                            .then(|| citation_content(&text, grant.html.as_deref(), grant.rtf.as_deref()))
-                            .filter(|content| picker.search.clipboard().set_content(Some(content)).is_ok());
+                    let written = (current
+                        && untouched
+                        && grant.editor.as_ref().is_none_or(|editor| editor.copy)
+                        && !text.contains('\0'))
+                    .then(|| citation_content(&text, grant.html.as_deref(), grant.rtf.as_deref()))
+                    .filter(|content| picker.search.clipboard().set_content(Some(content)).is_ok());
                     let copied = written.is_some();
                     let sent = grant.destination_send.is_some();
                     let accepted = copied || current && grant.plan.action == DeliveryAction::SendToEditor;
@@ -4633,7 +4645,7 @@ impl Picker {
                         picker.apply_reply_query(&state.query, state.query_selected);
                     }
                     picker.present_reply(*state, stream, None);
-                    if current {
+                    if current && !words.is_empty() {
                         picker.set_status(&words);
                     }
                 }
@@ -4798,6 +4810,14 @@ impl Picker {
                         if let Some(window) = picker.search.root().and_downcast::<gtk::Window>() {
                             picker.step_aside(&window);
                         }
+                        return;
+                    }
+                    // The engine's own notice says so and offers to try again.
+                    if engine::reason(&error) == Some(ErrorReason::NotTaken) {
+                        if picker.presentation.get() == presentation {
+                            picker.pending.borrow_mut().push_front(Input::Recover(String::new()));
+                        }
+                        picker.next();
                         return;
                     }
                     // What was typed ahead waits on the refusal too, until nothing newer is on its way.
@@ -6731,6 +6751,28 @@ impl Picker {
             self.search
                 .announce(&parts.join("\n"), gtk::AccessibleAnnouncementPriority::Medium);
         }
+    }
+
+    /// The app takes the citation itself and is slow to: say what the picker waits for.
+    fn say_waiting(self: &Rc<Self>, words: String) {
+        let picker = Rc::downgrade(self);
+        let (presentation, input) = (self.presentation.get(), self.input_revision.get());
+        glib::timeout_add_local_once(Duration::from_millis(500), move || {
+            if let Some(picker) = picker.upgrade()
+                && picker
+                    .stream
+                    .take()
+                    .map(|stream| picker.stream.set(Some(stream)))
+                    .is_none()
+                && picker.presentation.get() == presentation
+                && picker.input_revision.get() == input
+            {
+                picker.set_status(&words);
+                picker
+                    .search
+                    .announce(&words, gtk::AccessibleAnnouncementPriority::Medium);
+            }
+        });
     }
 
     fn set_status(&self, text: &str) {

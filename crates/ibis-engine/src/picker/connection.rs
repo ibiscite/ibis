@@ -2633,16 +2633,12 @@ impl<'a> Connection<'a> {
     }
 
     /// The person answered or dismissed the notice about a cited reference
-    /// that is not in its project's `.bib`.
-    fn decide_project_reference(&mut self, opening: u64, feedback: NoticeFeedback) -> Result<PickerState, EngineError> {
+    /// that is not in its project's `.bib`. An answer to an earlier message
+    /// leaves the one shown now alone.
+    fn decide_project_reference(&mut self, message: u64, feedback: NoticeFeedback) -> Result<PickerState, EngineError> {
         if !matches!(feedback, NoticeFeedback::Shown) {
-            if !self
-                .session
-                .accepts_notice_feedback(opening, NoticePrompt::ProjectReference, feedback)
-            {
-                return Err(ErrorCode::BadInput.into());
-            }
-            if let Some(shown) = self.session.project_reference.take() {
+            let shown = self.session.project_reference.take();
+            if let Some(shown) = shown.filter(|shown| crate::additions::message(shown) == message) {
                 let decision = match shown.actions.first() {
                     Some(first) if matches!(feedback, NoticeFeedback::Answered) => first.decision,
                     _ => ProjectReferenceDecision::Dismiss,
@@ -3046,6 +3042,7 @@ impl<'a> Connection<'a> {
         let mut editor_finished = false;
         let mut editor_has_it = false;
         let mut pasting = false;
+        let entered = self.session.take_entered();
         let (session, target, site) = (&self.session, self.target.as_ref(), self.site.as_ref());
         let reference_list = session
             .app_reference_list()
@@ -3075,6 +3072,8 @@ impl<'a> Connection<'a> {
                         (!session.paste_ready()).then_some(CopyReason::PasteUnavailable)
                     }
                 }),
+                promised_editable: session.promises_editable(),
+                entered,
                 shares_references: session.shares_references(),
                 language: self.language,
                 editor: editor.map(|request| PickerEditorDelivery {
@@ -3232,6 +3231,9 @@ impl<'a> Connection<'a> {
                     crate::citations::SessionError::Engine(error) => error,
                     _ => ErrorCode::Cancelled.into(),
                 };
+                if error.reason == Some(ErrorReason::NotTaken) {
+                    self.session.not_taken();
+                }
                 Ok(Turned::Reply(Err(self.refusal(error))))
             }
         }

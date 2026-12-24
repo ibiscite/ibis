@@ -26,7 +26,7 @@ use ibis_core::contract::system_actions::{
     SystemAction, SystemActionRequest, SystemActionResult, SystemCitation, SystemReferenceChange,
     SystemReferenceChanged,
 };
-use ibis_core::contract::{ErrorCode, ItemRef};
+use ibis_core::contract::{ErrorCode, ErrorReason, ItemRef};
 use ibis_core::destination::CopyReason;
 use ibis_engine::{ShellRow, catalogue, shell_methods};
 pub use relay::{Completion, Notice, shutdown};
@@ -615,6 +615,11 @@ impl std::fmt::Display for Refusal {
     }
 }
 impl std::error::Error for Refusal {}
+
+/// Why the engine refused, when it says so.
+pub fn reason(error: &io::Error) -> Option<ErrorReason> {
+    error.get_ref()?.downcast_ref::<Refusal>()?.0.reason
+}
 
 fn transport_error(error: io::Error) -> io::Error {
     if error.kind() == io::ErrorKind::TimedOut {

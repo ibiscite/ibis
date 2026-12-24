@@ -18,6 +18,8 @@ pub(crate) enum Unsettled {
     /// Its key belongs to this other work.
     Clash(Record),
     Problem(WriteProblem),
+    /// It is no longer meant for this file.
+    Withdrawn,
 }
 
 #[derive(Default)]
@@ -29,13 +31,15 @@ pub(crate) struct Settled {
 
 /// Bring the file to hold `records`, as often as anyone likes. Someone else can
 /// save it at any moment, so each try starts from the file and all of `records`
-/// again, and only a read that finds a reference settles it. `looked` gets
-/// each read.
+/// again, and only a read that finds a reference settles it. The file is
+/// written only while `records` still belong there, as `stands` says at the
+/// last moment. `looked` gets each read.
 pub(crate) fn settle(
     store: &Proposals,
     path: &Path,
     previous: Option<&ProjectRead>,
     records: &[Record],
+    stands: &dyn Fn() -> bool,
     mut looked: impl FnMut(&ProjectRead),
 ) -> Settled {
     const TRIES: usize = 4;
@@ -88,7 +92,7 @@ pub(crate) fn settle(
             return settled;
         }
         let wanted: Vec<_> = missing.iter().map(|place| &records[*place]).collect();
-        let problem = match append(store, &file, &wanted, &Cancellation::default()) {
+        let problem = match append(store, &file, &wanted, stands, &Cancellation::default()) {
             Ok(appended) => {
                 settled.undo = appended.map(|appended| appended.undo).or(settled.undo);
                 WriteProblem::Changed
@@ -96,7 +100,10 @@ pub(crate) fn settle(
             Err(problem) => problem.kind(),
         };
         if problem != WriteProblem::Changed || tries >= TRIES {
-            let missing = missing.into_iter().map(|place| (place, Unsettled::Problem(problem)));
+            let missing = missing.into_iter().map(|place| match problem {
+                WriteProblem::Cancelled => (place, Unsettled::Withdrawn),
+                _ => (place, Unsettled::Problem(problem)),
+            });
             settled.open.extend(missing);
             return settled;
         }
@@ -160,11 +167,13 @@ pub(crate) fn fresh(path: &Path, previous: Option<&ProjectRead>) -> Result<Fresh
 }
 
 /// Add the entries `file` lacks, each under exactly the key it was cited by.
-/// A file saved since it was read is refused as changed.
+/// A file saved since it was read is refused as changed, and the write is
+/// cancelled when it no longer `stands`.
 pub(crate) fn append(
     store: &Proposals,
     file: &Fresh,
     records: &[&Record],
+    stands: &dyn Fn() -> bool,
     cancel: &Cancellation,
 ) -> Result<Option<Appended>, WriteError> {
     let Fresh { target, read, text } = file;
@@ -200,7 +209,7 @@ pub(crate) fn append(
         return Ok(None);
     }
     let after = file.append(&entries.join("\n\n"));
-    let undo = bib::replace(store, target, text, &after, cancel)?;
+    let undo = bib::replace_while(store, target, text, &after, stands, cancel)?;
     Ok(Some(Appended { keys, undo }))
 }
 
@@ -228,7 +237,7 @@ mod tests {
         )
         .unwrap();
         let mut looks = 0;
-        let settled = settle(&store, &path, None, &[lantern, bridge], |_| {
+        let settled = settle(&store, &path, None, &[lantern, bridge], &|| true, |_| {
             looks += 1;
             if looks == 1 {
                 std::fs::write(&path, "% Someone else emptied the file\n").unwrap();
@@ -250,7 +259,14 @@ mod tests {
         let text = "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2026}}\n\
                     @book{harbor,ids={lantern},title={Invented Harbor}}\n";
         std::fs::write(&path, text).unwrap();
-        let settled = settle(&store, &path, None, &[cited("lantern", "Invented Lantern")], |_| {});
+        let settled = settle(
+            &store,
+            &path,
+            None,
+            &[cited("lantern", "Invented Lantern")],
+            &|| true,
+            |_| {},
+        );
         assert!(matches!(
             settled.open[..],
             [(0, Unsettled::Problem(WriteProblem::KeyTaken))]
@@ -271,7 +287,7 @@ mod tests {
             cited("bridge", "Quiet Orchards"),
             cited("Bridge", "Fen Meadows"),
         ];
-        let mut settled = settle(&store, &path, None, &cited, |_| {});
+        let mut settled = settle(&store, &path, None, &cited, &|| true, |_| {});
         let spelling = settled.open.iter().position(|(place, _)| *place == 3).unwrap();
         let (_, why) = settled.open.remove(spelling);
         assert!(matches!(why, Unsettled::Problem(WriteProblem::KeyTaken)));
@@ -281,6 +297,7 @@ mod tests {
             .map(|(place, why)| match why {
                 Unsettled::Clash(other) => (*place, other.csl.get("title").unwrap().as_str().unwrap().to_owned()),
                 Unsettled::Problem(problem) => panic!("{problem:?}"),
+                Unsettled::Withdrawn => panic!("withdrawn"),
             })
             .collect();
         assert_eq!(clashes, [(0, "Invented Harbor".into()), (2, "Imagined Bridge".into())]);
