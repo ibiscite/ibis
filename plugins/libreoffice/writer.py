@@ -34,7 +34,7 @@ def serve(request, desktop, context):
         if not request["readOnly"] and document.isReadonly():
             raise WriterError("read-only")
         writer = Writer(document, request["at"], context=context)
-        actions = {"read": writer.read, "convert": writer.convert, "placeholder": writer.placeholder, "save": writer.save}
+        actions = {"read": writer.read, "places": writer.places, "convert": writer.convert, "placeholder": writer.placeholder, "save": writer.save}
         reply(result=None)
         for line in sys.stdin:
             args = json.loads(line)

@@ -451,11 +451,15 @@ mod tests {
         };
         for footnote in [false, true] {
             let steps = send(json!({"method":"placement", "params":{
+                "kind":"insert",
                 "at":{"selection":"caret","paragraph":{"text":"A"},"preceding":"A","outline":[]},
                 "insert":{"kind":"citation","code":"invented","footnote":footnote}
             }}))
             .unwrap();
-            assert_eq!(steps[0]["step"], if footnote { "insert-field" } else { "insert-text" });
+            assert_eq!(
+                steps["steps"][0]["step"],
+                if footnote { "insert-field" } else { "insert-text" }
+            );
         }
         for method in [
             "read",

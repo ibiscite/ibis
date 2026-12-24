@@ -37,6 +37,7 @@ let publicDeadlines: [String: Int] = [
     "outputs": 10000,
     "pack": 20000,
     "page-image": 20000,
+    "placement": 10000,
     "project": 20000,
     "quote": 10000,
     "read": 10000,
@@ -91,6 +92,7 @@ enum ActionId: String, Codable, Hashable, Sendable {
     case pack = "pack"
     case exportBib = "export-bib"
     case fields = "fields"
+    case placement = "placement"
     case clues = "clues"
     case styles = "styles"
     case outputs = "outputs"

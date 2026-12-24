@@ -214,6 +214,7 @@ fn summary_reply(
         | Reply::Share(_)
         | Reply::ExportBib(_)
         | Reply::Fields(_)
+        | Reply::Placement(_)
         | Reply::Clues(_)
         | Reply::Lookup(_)
         | Reply::Added(_)

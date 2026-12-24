@@ -39,6 +39,7 @@ pub(super) fn declare(method: Method, subcommand: Command) -> Option<Command> {
     Some(match method {
         Method::Records
         | Method::Fields
+        | Method::Placement
         | Method::Clues
         | Method::ExportBib
         | Method::RetractionCheck
@@ -82,7 +83,9 @@ pub(super) fn declare(method: Method, subcommand: Command) -> Option<Command> {
 pub(super) fn run<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     let args = run.args;
     match run.method {
-        Method::Records | Method::Fields | Method::Clues => Err(EngineError::new(ErrorCode::Usage).into()),
+        Method::Records | Method::Fields | Method::Placement | Method::Clues => {
+            Err(EngineError::new(ErrorCode::Usage).into())
+        }
         Method::Libraries => Ok(Step::Ask(json!({"action":"list"}))),
         Method::Search => search::search(run),
         Method::Show | Method::ZoteroLink => show::show(run),

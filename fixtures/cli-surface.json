@@ -4988,6 +4988,11 @@
                 "help": null,
                 "hidden": false
               },
+              "placement": {
+                "aliases": [],
+                "help": null,
+                "hidden": false
+              },
               "project": {
                 "aliases": [],
                 "help": null,
@@ -16723,6 +16728,11 @@
                 "hidden": false
               },
               "page-image": {
+                "aliases": [],
+                "help": null,
+                "hidden": false
+              },
+              "placement": {
                 "aliases": [],
                 "help": null,
                 "hidden": false

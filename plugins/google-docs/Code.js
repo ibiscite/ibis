@@ -113,8 +113,11 @@ function snapshot_(ctx) {
                (key === "bibl" ? (from > 1 && plain[from - 1] !== "\n") || plain[to] !== "\n" : text.includes("\n"))) {
       throw Error("missing");
     }
+    // The end of the text before it in its paragraph, for the engine to space a move.
+    const line = plain.lastIndexOf("\n", from - 1) + 1;
+    const lead = Array.from(plain.slice(Math.max(line, 1), from)).slice(-2).join("");
     fields.push({ id: key, from, to, before, note: segment ? before + 1 : 0, segment,
-      code: data.code, text: text.replaceAll("\n", "\r") });
+      lead, wrote: data.wrote || "", code: data.code, text: text.replaceAll("\n", "\r") });
   }
   fields.sort((a, b) => a.from - b.from);
   if (fields.some((f, i) => !f.code || f.from < 1 || f.from < fields[i - 1]?.to)) throw Error("missing");
@@ -124,7 +127,7 @@ function snapshot_(ctx) {
 function readDocument() { return snapshot_(context_()); }
 
 function anchor_(requests, tabId, field, prefs, source) {
-  const encoded = Utilities.base64EncodeWebSafe(JSON.stringify({ code: field.code, note: !!field.note, prefs, source }), Utilities.Charset.UTF_8);
+  const encoded = Utilities.base64EncodeWebSafe(JSON.stringify({ code: field.code, note: !!field.note, wrote: field.wrote, prefs, source }), Utilities.Charset.UTF_8);
   const parts = encoded.match(/.{1,180}/g);
   parts.forEach((part, i) => {
     const name = 'ibis_' + field.id + '.' + i + '.' + parts.length + '.' + part;
@@ -139,9 +142,9 @@ function styleRuns_(out, target, start, paragraphs) {
     for (const run of runs) {
       if (!run.text) continue;
       const range = { ...target, startIndex: at, endIndex: at + run.text.length };
-      const textStyle = { bold: !!run.bold, italic: !!run.italic, underline: !!run.underline, smallCaps: !!run.small_caps,
+      const textStyle = { link: run.link, bold: !!run.bold, italic: !!run.italic, underline: !!run.underline, smallCaps: !!run.small_caps,
         baselineOffset: run.script === "superscript" ? "SUPERSCRIPT" : run.script === "subscript" ? "SUBSCRIPT" : "NONE" };
-      out.push({ updateTextStyle: { range, textStyle, fields: "link," + Object.keys(textStyle).join(",") } });
+      out.push({ updateTextStyle: { range, textStyle, fields: Object.keys(textStyle).join(",") } });
       at = range.endIndex;
     }
     at++;
@@ -157,9 +160,28 @@ function paragraph_(out, tabId, startIndex, endIndex, level, indent) {
     fields: Object.keys(paragraphStyle).join(",") } });
 }
 
+// The formatting a person's own wording keeps when its citation moves.
+function runs_(ctx, f) {
+  const elements = f.segment ? ctx.body.footnotes[f.segment].content[0].paragraph.elements
+    : ctx.body.body.content.flatMap(l => l.paragraph?.elements || []);
+  // The generated space and final newline stand outside a note's citation.
+  let at = f.segment ? -1 : null;
+  return elements.flatMap(e => {
+    const { content, textStyle: s = {} } = e.textRun || {};
+    if (!content) return [];
+    const start = at ?? e.startIndex - f.from;
+    if (at !== null) at += content.length;
+    const text = content.slice(Math.max(0, -start), Math.max(0, f.text.length - start));
+    return text ? [{ text, bold: s.bold, italic: s.italic, underline: s.underline, small_caps: s.smallCaps, link: s.link,
+      script: s.baselineOffset?.toLowerCase() }] : [];
+  });
+}
+
 // All ranges use the same coordinate space. Re-anchor them only after the
 // text edits, so inserting exactly on a boundary never grows its neighbour.
-function plan_(ctx, fields, pending, prefs, edits, convert, source) {
+// `moves` holds the engine's steps by field: a note's citation comes out after
+// the text `before`, one in the text goes into a note without the text `remove`.
+function plan_(ctx, fields, pending, prefs, edits, moves, source) {
   const tabId = ctx.tab;
   const requests = ctx.names.map(namedRangeId => ({ deleteNamedRange: { namedRangeId, tabsCriteria: { tabIds: [tabId] } } }));
   const create = [], anchors = [];
@@ -169,19 +191,22 @@ function plan_(ctx, fields, pending, prefs, edits, convert, source) {
   for (const f of fields) {
     const fresh = f.id === pending?.id, bibl = f.id === "bibl";
     const edit = byId.get(f.id);
-    const note = !bibl && (convert ?? !!f.note);
-    const moving = note !== !!f.segment;
-    const start = f.from + shift;
-    const anchor = { id: f.id, code: edit?.code ?? f.code, note, from: start, to: f.to + shift };
+    const move = moves[f.id];
+    const note = move ? move.remove != null : !!f.note;
+    const moving = !!move || fresh;
+    // The space before a citation goes with it into a note.
+    const from = f.from - (move?.remove?.length || 0);
+    const start = from + shift;
+    // `wrote` is what Ibis put in a note, to know it from what a person did.
+    const anchor = { id: f.id, code: edit?.code ?? f.code, note, wrote: note ? f.wrote : undefined, from: start, to: f.to + shift };
     if (fresh && (!edit || edit.code_only)) throw Error("actionDocumentChanged");
-    if (moving && !fresh && (!edit || edit.code_only)) throw Error("actionStylePlacement");
-    if (edit && !edit.code_only) {
-      const paragraphs = edit.paragraphs;
+    if (move || edit && !edit.code_only) {
+      const paragraphs = edit && !edit.code_only ? edit.paragraphs : [runs_(ctx, f)];
       const value = paragraphs.map(runs => runs.map(r => r.text).join("")).join("\n");
       if (!value && (fresh || !bibl)) throw Error("nothingCited");
       const removing = !value;
-      const width = f.to - f.from;
-      let prefix = "", suffix = "";
+      const width = f.to - from;
+      let prefix = move?.before || "", suffix = "";
       const heads = [];
       for (const step of fresh ? pending.steps : []) {
         if (step.step === "paragraph-after" && ctx.plain[f.from] === "\n") prefix += "\n";
@@ -193,13 +218,14 @@ function plan_(ctx, fields, pending, prefs, edits, convert, source) {
       }
       if (fresh && bibl && ctx.plain[f.from] !== "\n") suffix = "\n";
       if (note && !f.segment) {
-        create.push({ createFootnote: { location: { tabId, index: f.from } } });
+        create.push({ createFootnote: { location: { tabId, index: from } } });
       }
       if (width && (!note || moving)) {
         const startIndex = start + Number(note);
         requests.push({ deleteContentRange: { range: { tabId, startIndex, endIndex: startIndex + width } } });
       }
       if (note) {
+        anchor.wrote = value;
         // The new segment starts with a space and its mandatory final newline.
         const target = { tabId, segmentId: f.segment || { slot: create.length - 1 } };
         if (f.text && f.segment) requests.push({ deleteContentRange: {
@@ -262,7 +288,7 @@ function commit_(ctx, { create, requests }) {
   return true;
 }
 
-function applyEdits(before, pending, prefs, edits, convert) {
+function applyEdits(before, pending, prefs, edits, moves) {
   const ctx = context_();
   if (ctx.id !== before.id || ctx.tab !== before.tab || ctx.revision !== before.revision) return false;
   const { fields, cursor, source } = snapshot_(ctx);
@@ -272,7 +298,7 @@ function applyEdits(before, pending, prefs, edits, convert) {
         pending.at !== fields.filter(f => f.to <= cursor.index).length) return false;
     fields.splice(pending.at, 0, { ...pending, from: cursor.index, to: cursor.index });
   }
-  return commit_(ctx, plan_(ctx, fields, pending, prefs, edits, convert, source));
+  return commit_(ctx, plan_(ctx, fields, pending, prefs, edits, moves, source));
 }
 
 // Explicit Word import is the only time we bind fields to unmarked text.
@@ -291,7 +317,7 @@ function attachWord(before, fields, prefs, edits, source) {
       const lines = ctx.body.footnotes[segment].content;
       if (lines.length !== 1 || !lines[0].paragraph?.elements.every(e => e.textRun) ||
           lines[0].paragraph.elements.map(e => e.textRun.content).join("") !== " " + f.text + "\n") return false;
-      Object.assign(f, { segment, from: ref.startIndex, to: ref.endIndex });
+      Object.assign(f, { segment, wrote: f.text, from: ref.startIndex, to: ref.endIndex });
     } else {
       const text = f.text.replaceAll("\r", "\n");
       const from = ctx.plain.indexOf(text, 1);
@@ -303,5 +329,5 @@ function attachWord(before, fields, prefs, edits, source) {
     if (f.from < end) return false;
     end = f.to;
   }
-  return commit_(ctx, plan_(ctx, fields, null, prefs, edits, null, source));
+  return commit_(ctx, plan_(ctx, fields, null, prefs, edits, {}, source));
 }

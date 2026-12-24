@@ -79,9 +79,14 @@ node plugins/word/windows.mjs refresh -- --file fixtures/matrix/bibtex.bib
 node plugins/word/windows.mjs read
 ```
 
-On Mac, Ibis refuses a style change that would move existing citations between
-the main text and footnotes. To check a note style, start another blank
-document and run these commands.
+Move the citations into footnotes and back. The text should read as it did.
+
+```powershell
+node plugins/word/windows.mjs refresh --style chicago-notes-bibliography -- --file fixtures/matrix/bibtex.bib
+node plugins/word/windows.mjs refresh --style apa -- --file fixtures/matrix/bibtex.bib
+```
+
+To check a new document in a note style, start another blank one and run these commands.
 
 ```powershell
 node plugins/word/windows.mjs refresh --style chicago-notes-bibliography -- --file fixtures/matrix/bibtex.bib

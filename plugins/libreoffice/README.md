@@ -26,7 +26,8 @@ In Writer:
   such as Zotero, and brings its corrections into the document. A reference it
   no longer holds keeps the details in the document.
 - **Ibis › Restyle Document** changes the style and moves citations into or
-  out of notes. Other text in a note stays there.
+  out of notes. A note that says anything else keeps its
+  citations and its text.
 - **Ibis › Save a Copy for Word…** writes a `.docx` with live citations and
   leaves the open document as it is.
 

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import vm from "node:vm";
 import { FakeDoc, mountSidebar } from "./fake.mjs";
-import { citations, documentStyle, fields, run, survey, returnToWord } from "../word/client.mjs";
+import { call, citations, documentStyle, fields, run, survey, returnToWord } from "../word/client.mjs";
 import { googleDocument } from "./gdocs.mjs";
 import { pickerSession } from "../word/session.mjs";
 
@@ -32,15 +32,7 @@ class Doc extends FakeDoc {
         this.beforeWrite?.();
       }
       return structuredClone(this.context[name](...structuredClone(args)));
-    }, async (method, params) => {
-      if (method === "fields") return ibis(params);
-      assert.equal(method, "placement");
-      const { insert, at } = params;
-      const steps = insert.kind === "bibliography" ? [
-        { step: "paragraph-after" }, { step: "paragraph-before", text: insert.heading, style: -2 },
-      ] : !insert.footnote && at.preceding && !/\s/.test(at.preceding) ? [{ step: "insert-text", text: " " }] : [];
-      return [...steps, { step: "insert-field", ...insert }];
-    });
+    }, (method, params) => call(binary, ["--file", bib], method, params));
   }
   command(command, values = {}) {
     return run(command, { style: "apa", defaultStyle: true, ...values }, this.adapter(), ibis);
@@ -54,7 +46,7 @@ test("a fresh tab can read a copy without properties and cannot commit the sourc
   const original = await citations(doc.adapter());
   const old = doc.context.readDocument();
   doc.id = "another-document";
-  assert.equal(doc.context.applyEdits(old, null, old.prefs, [], null), false);
+  assert.equal(doc.context.applyEdits(old, null, old.prefs, [], {}), false);
   doc.tab = "another-tab";
   assert.deepEqual(await citations(doc.adapter()), original);
   delete doc.data.names[Object.keys(doc.data.names).at(-1)];
@@ -68,6 +60,44 @@ test("notes and text restyle through the same refresh and retain the page", asyn
   assert.equal((await doc.command("refresh")).written, 0);
   await doc.command("refresh", { style: "apa", defaultStyle: false });
   assert.equal(doc.line.value, "(Vale, 2024, p. 7)");
+});
+
+test("spaces, neighbours and hand-edited wording come through a note style and back", async () => {
+  const doc = new Doc("Lanterns light the way");
+  await doc.insert();
+  await doc.insert("fen2023");
+  const text = "Lanterns light the way (Vale, 2024) (Fen, 2023)";
+  assert.equal(doc.line.value, text);
+  // A person's own words move with their citation, both ways.
+  const edited = text.replace("Vale", "Reed");
+  doc.data.text = doc.data.text.replace(text, edited);
+  const to = (style) => doc.command("refresh", { style, defaultStyle: false });
+  doc.get = () => {
+    const data = Doc.prototype.get.call(doc);
+    for (const { textRun } of data.tabs[0].documentTab.body.content[0].paragraph.elements) {
+      if (textRun) textRun.textStyle = { link: { url: "https://example.org/reed" } };
+    }
+    return data;
+  };
+  await to("chicago-notes-bibliography");
+  delete doc.get;
+  assert.ok(doc.batches.at(-1).some(r => r.updateTextStyle?.range.segmentId && r.updateTextStyle.textStyle.link));
+  assert.equal(doc.line.value, "Lanterns light the way\ufffc\ufffc");
+  assert.deepEqual((await citations(doc.adapter())).map(c => c.note), [1, 2]);
+  assert.ok(Object.values(doc.data.notes).includes(" (Reed, 2024)\n"));
+  assert.equal((await doc.command("refresh")).written, 0);
+  await to("apa");
+  assert.equal(doc.line.value, edited);
+  assert.deepEqual(doc.data.notes, {});
+  // What a person writes in a note keeps it: around the citation, or in its place.
+  await to("chicago-notes-bibliography");
+  const [first, second] = Object.values(doc.data.marks);
+  doc.data.notes[first] = " Reed, as I put it. See also the maps.\n";
+  doc.data.notes[second] = doc.data.notes[second].replace("\n", " See also the maps.\n");
+  const said = Object.values(doc.data.notes);
+  await to("apa");
+  assert.equal(doc.line.value, "Lanterns light the way\ufffc\ufffc");
+  assert.deepEqual(Object.values(doc.data.notes), said);
 });
 
 test("the shared placement steps, bibliography formatting and metadata undo together", async () => {
@@ -243,7 +273,8 @@ test("bibliography uses one range under its heading with italics and hanging ind
   await doc.insert("fen2023");
   await doc.command("bibliography");
   assert.equal(doc.writes, 3);
-  const [, heading, ...entries] = doc.data.text.trimEnd().split("\n");
+  const [, blank, heading, ...entries] = doc.data.text.trimEnd().split("\n");
+  assert.equal(blank, "");
   assert.equal(heading, "References");
   assert.equal(entries.length, 2);
   const batch = doc.batches.at(-1);
@@ -268,7 +299,7 @@ test("APA to Chicago author-date rewrites two citations and the list in one writ
   assert.equal(doc.writes, 4);
   assert.equal(doc.line.value, "(Vale 2024) (Fen 2023)");
   assert.equal(await documentStyle(doc.adapter()), "chicago-author-date");
-  assert.equal(doc.data.text.trimEnd().split("\n").length, 4);
+  assert.equal(doc.data.text.trimEnd().split("\n").length, 5);
   assert.equal((await doc.command("refresh")).written, 0);
   assert.equal(doc.writes, 4);
 });
@@ -383,7 +414,7 @@ test("a lost Docs reply is uncertain only once the host write starts", async () 
     before.push(name);
     if (name === "applyEdits") throw Error("lost reply");
     return structuredClone(doc.context[name]());
-  }, async () => [{ step: "insert-field" }]);
+  }, async () => ({ steps: [{ step: "insert-field" }] }));
   await assert.rejects(run("insert", { style: "apa", key: "vale2024" }, adapter, ibis,
     () => before.push("begin")), /lost reply/);
   assert.deepEqual(before, ["readDocument", "begin", "applyEdits"]);
@@ -404,7 +435,7 @@ test("a lost reply after a Docs commit leaves one citation and one unknown recei
     const result = structuredClone(doc.context[name](...structuredClone(args)));
     if (name === "applyEdits") throw Error("lost reply");
     return result;
-  }, async () => [{ step: "insert-field" }]);
+  }, async () => ({ steps: [{ step: "insert-field" }] }));
   await assert.rejects(session.deliver({ delivery }, (_, beginWrite) =>
     run("insert", { style: "apa", key: "vale2024" }, adapter, ibis, beginWrite)), { unconfirmed: true });
   session.close();
