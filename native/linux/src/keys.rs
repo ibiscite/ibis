@@ -1,8 +1,9 @@
 //! Picker keys as GTK reads, writes and shows them. A pressed key goes to
 //! the engine in its grammar (`Control+Shift+c`); keys come back as chords.
+use adw::prelude::AdwWindowExt;
 use gtk::{
-    gdk,
-    prelude::{DisplayExtManual, WidgetExt},
+    gdk, glib,
+    prelude::{DisplayExtManual, EventControllerExt, GtkWindowExt, WidgetExt},
 };
 use ibis_core::contract::picker::{KeyModifier, PickerActionId, PickerKeyChord};
 use ibis_engine::keys::Binding;
@@ -23,9 +24,23 @@ pub const ACTIONS: [(PickerActionId, &str); 8] = [
 /// keys: the last added sees Escape first.
 pub fn close_on_escape(window: &adw::Window) {
     let keys = gtk::ShortcutController::new();
+    // A search field would keep Escape for itself.
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
     keys.add_shortcut(gtk::Shortcut::new(
         gtk::ShortcutTrigger::parse_string("Escape"),
-        Some(gtk::NamedAction::new("window.close")),
+        Some(gtk::CallbackAction::new(glib::clone!(
+            #[weak]
+            window,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |_, _| {
+                if window.visible_dialog().is_some() {
+                    return glib::Propagation::Proceed;
+                }
+                window.close();
+                glib::Propagation::Stop
+            }
+        ))),
     ));
     window.add_controller(keys);
 }
