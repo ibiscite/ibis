@@ -614,7 +614,11 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                     }
                     { $_ -in 'ReadBibliographyPalette', 'ReadAddPalette' } {
                         $name = if ($Action -ceq 'ReadAddPalette') { 'Add Reference' + [char]0x2026 } else { 'Deliver Bibliography Entry' }
-                        $command = Find-Named $name
+                        # In the list: an empty library has a button with the same name.
+                        $list = Find-Named 'Search results'
+                        $command = if ($list) {
+                            $list.FindFirst($descendants, [System.Windows.Automation.PropertyCondition]::new($a::NameProperty, $name))
+                        }
                         $chosen = [bool]($command -and -not $command.Current.IsOffscreen)
                     }
                 }
