@@ -713,6 +713,15 @@ export function mountPane(page, office, word, host, platform) {
     tell(parts.join(" "), warn ? "warning" : "info");
   }
 
+  // The same after a change of the whole document's look, which the person
+  // asked for by name: what it left alone matters more than that it is done.
+  function reportLook(result, done) {
+    report(result);
+    const { kept, changed, unresolved, outdated, unprinted } = result;
+    if (kept.length || changed.length || unresolved || outdated) return;
+    tell(unprinted ? `${done} ${words.unprinted}` : done, unprinted ? "warning" : "info");
+  }
+
   // Remove a preparatory quotation when the citation is refused before its write starts.
   async function writeDocument(command, values = {}, before, beginWrite = () => {}) {
     return withWord(async (doc) => {
@@ -776,12 +785,16 @@ export function mountPane(page, office, word, host, platform) {
     if (!shownStyle) formatIn(chosen);
     if (!shownStyle || chosen === shownStyle || busy) return;
     void allowBulk().then((allowed) => allowed ? perform(style, async () => {
-      const result = await withWord((doc) => run("refresh", { style: chosen, defaultStyle: false }, doc, fields));
+      try {
+        const result = await withWord((doc) => run("refresh", { style: chosen, defaultStyle: false }, doc, fields));
+        shownStyle = chosen;
+        formatIn(chosen);
+        reportLook(result, words.restyled(style.control.value));
+      } catch (error) {
+        showStyle(shownStyle);
+        throw error;
+      }
       await relist();
-      shownStyle = chosen;
-      formatIn(chosen);
-      report(result);
-      if (!result.changed.length) tell(words.restyled(style.control.value), "info");
     }) : showStyle(shownStyle));
   });
 
@@ -1484,9 +1497,14 @@ export function mountPane(page, office, word, host, platform) {
     const locale = language.value ?? "";
     if (locale === shownLanguage || busy) return;
     void allowBulk().then((allowed) => allowed ? perform(language, async () => {
-      const result = await withWord((doc) => run("language", { style: newStyle(), locale: locale || null }, doc, fields));
+      try {
+        report(await withWord((doc) => run("language", { style: newStyle(), locale: locale || null }, doc, fields)));
+        shownLanguage = locale;
+      } catch (error) {
+        showLanguage(shownLanguage);
+        throw error;
+      }
       await relist();
-      report(result);
     }) : showLanguage(shownLanguage));
   });
 
@@ -1509,6 +1527,7 @@ export function mountPane(page, office, word, host, platform) {
       void allowBulk().then((allowed) => allowed ? perform(checkbox, async () => {
         try {
           const result = await withWord((doc) => run("document-options", { style: newStyle(), [option]: checked }, doc, fields));
+          shownOptions = { ...shownOptions, [option]: checked };
           await relist();
           report(result);
         } finally {

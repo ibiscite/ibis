@@ -162,3 +162,29 @@ test("the pane says when the bibliography stopped following the document, and re
   assert.match(list, /Fen[^]*Vale/);
   assert.equal(await page.locator("#list-edited").isVisible(), false);
 });
+
+test("a restyle that leaves a citation as edited says so", { skip }, async () => {
+  const page = await pane();
+  await cite(page, "vale lanterns");
+  await page.evaluate(() => word.main[0].result.insertText("(as Vale showed in 2024)", "Replace"));
+  await restyle(page, "ieee");
+  assert.deepEqual(await texts(page), ["(as Vale showed in 2024)"]);
+  assert.match(await status(page), /1 kept as edited/);
+});
+
+test("the style menu still shows the document's style after a refused restyle", { skip }, async () => {
+  const page = await pane();
+  await cite(page, "vale lanterns");
+  const shown = () => page.locator("#style input").inputValue();
+  const before = await shown();
+  await restyle(page, "no-such-style");
+  assert.match(await status(page), /^error/);
+  assert.equal(await shown(), before);
+});
+
+test("a restyle says when the new style prints no pages", { skip }, async () => {
+  const page = await pane();
+  await cite(page, "vale lanterns p. 7");
+  await restyle(page, "nature");
+  assert.match(await status(page), /^warning: The document now uses .*doesn’t print the pages/);
+});

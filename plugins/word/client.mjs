@@ -409,6 +409,7 @@ async function store(doc, snapshot, answer, beginWrite) {
   if (answer.unresolved) result.unresolved = answer.unresolved;
   if (listKept(snapshot, answer)) result.listKept = true;
   if (answer.outdated) result.outdated = true;
+  if (answer.unprinted?.length) result.unprinted = true;
   return result;
 }
 

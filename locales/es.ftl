@@ -2629,6 +2629,7 @@ word-pane-updates-made =
 word-pane-no-updates = No se necesitan actualizaciones.
 # Citations whose text the writer edited by hand, which a refresh left alone.
 word-pane-kept-edited = Citas que conservan tus cambios manuales: { $count }.
+word-pane-unprinted = Este estilo no muestra las páginas que introdujiste. Ibis las conserva para un estilo que sí las muestre.
 
 ## Each language's name in that language, for Settings' Language menu.
 ## Translations leave these out, so every reader finds their own language.

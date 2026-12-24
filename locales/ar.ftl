@@ -1590,6 +1590,7 @@ word-pane-updates-made =
 word-pane-no-updates = لا حاجة إلى تحديثات.
 # Citations whose text the writer edited by hand, which a refresh left alone.
 word-pane-kept-edited = { $count } أُبقيت كما عُدّلت.
+word-pane-unprinted = لا يعرض هذا النمط الصفحات التي أدخلتها. يحتفظ بها Ibis لنمط يعرضها.
 
 word-pane-copied =
     { $count ->

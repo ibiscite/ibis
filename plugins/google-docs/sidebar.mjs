@@ -271,7 +271,11 @@ get("refresh").onclick = () => perform(() => command("refresh"));
 get("bibliography").onclick = () => perform(() => command("bibliography"));
 styles.onchange = () => perform(async () => {
   try {
-    if (currentStyle) await command("refresh", { defaultStyle: false });
+    if (currentStyle) {
+      const result = await write("refresh", { defaultStyle: false });
+      await listDocument(result);
+      if (result.unprinted && !result.kept.length) tell(words.unprinted);
+    }
     await act({ intent: "use-format", id: styles.value });
   } finally {
     if (currentStyle) styles.value = currentStyle;

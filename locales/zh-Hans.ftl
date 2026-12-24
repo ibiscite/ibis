@@ -1495,6 +1495,7 @@ word-pane-updates-made = { $count ->
 }
 word-pane-no-updates = 无需更新。
 word-pane-kept-edited = { $count } 处保留了手动编辑。
+word-pane-unprinted = 此样式不显示你输入的页码。Ibis 会保留它们，供能显示页码的样式使用。
 word-pane-copied = { $count ->
    *[other] 已将 { $count } 部作品拷贝为 { $format }。
 }
