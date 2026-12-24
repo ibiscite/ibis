@@ -2212,10 +2212,7 @@ impl<'a> Connection<'a> {
             .filter(|_| editor.is_none() && !loading)
             .and_then(|run| history.app_runs.open(run, self.target.as_ref()));
         let resume = if loading {
-            opening.resume.as_ref().map(|resume| PickerResume {
-                query: resume.query.clone(),
-                ..PickerResume::default()
-            })
+            opening.resume.as_ref().map(PickerResume::while_loading)
         } else {
             opening.resume.take()
         };
