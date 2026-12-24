@@ -759,9 +759,8 @@ def journey(app, env, step):
             check.native_check.library(page, step)
             page.leave_library()
             with step("settings") as look:
-                wait(process, editor.matches, "Notepad foreground")
-                editor.press(*shortcut)
-                picker = search(library_ready=True)
+                page.picker()
+                picker = page.open
                 press(picker, check.CTRL, 0xBC)
                 settings = window("Ibis Settings")
                 wait(process, lambda: read(settings, settingsPage="General").get("settings"), "Open Ibis")
@@ -809,7 +808,8 @@ def main():
             parser.error("Use dev.sh shots for captures")
         artifacts = [app, app.with_suffix(".dll"), cli, app.with_name("ibis_native_ffi.dll")]
         sys.exit(check.native_check.run("windows", "win32", artifacts, lambda env, step: journey(app, env, step),
-                                        build=[args.bash, "scripts/dev.sh", "build"] if args.bash else None))
+                                        build=[args.bash, "scripts/dev.sh", "build"] if args.bash else None,
+                                        lacks=("picker-drop",)))  # No key drops a file, and the check uses no mouse.
     if app.name != "IbisPicker.exe" or not app.is_file() or not cli.is_file():
         parser.error("pass the staged IbisPicker.exe with its engine beside it")
 

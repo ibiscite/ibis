@@ -598,13 +598,14 @@ class Try:
         return {"pass": 0, "fail": 1, "unavailable": 2}[self.report["result"]]
 
 
-def run(system, backend, artifacts, journey, *, output=None, build=None):
-    """Every step of STEPS in order, or it did not pass."""
+def run(system, backend, artifacts, journey, *, output=None, build=None, lacks=()):
+    """Every step of STEPS in order, or it did not pass. A system names the steps it cannot do yet in `lacks`."""
+    expected = [name for name in STEPS if name not in lacks]
     attempt = Try(system, backend, output=output)
     report, steps = attempt.report, attempt.steps
 
     def step(name, **options):
-        if len(steps) >= len(STEPS) or name != STEPS[len(steps)]:
+        if len(steps) >= len(expected) or name != expected[len(steps)]:
             raise ValueError("Missing or out-of-order step")
         return attempt.step(name, **options)
 
@@ -623,7 +624,7 @@ def run(system, backend, artifacts, journey, *, output=None, build=None):
                 report["build"] = digest.hexdigest()
                 with profile() as env:
                     journey(env, step)
-                if [row["id"] for row in steps] != list(STEPS):
+                if [row["id"] for row in steps] != expected:
                     raise ValueError("Incomplete journey")
                 code = attempt.end()
                 print(f"{system} {backend}: {report['result']} in {report['seconds']}s")
