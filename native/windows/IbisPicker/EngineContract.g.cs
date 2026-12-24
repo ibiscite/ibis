@@ -5584,6 +5584,10 @@ public sealed partial record PreviewWirePoint(
     [property: JsonPropertyName("x"), JsonRequired] long X,
     [property: JsonPropertyName("y"), JsonRequired] long Y);
 
+public sealed partial record PreviewWireRecovery(
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("uri"), JsonRequired] string Uri);
+
 public sealed partial record PreviewWireReleaseRequest(
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
     [property: JsonPropertyName("lease"), JsonRequired] ulong Lease);
@@ -5655,7 +5659,7 @@ public sealed partial record PreviewWireReplyFailure(
     [property: JsonPropertyName("error"), JsonRequired] string Error,
     [property: JsonPropertyName("retry"), JsonRequired] bool Retry,
     [property: JsonPropertyName("title"), JsonRequired] string Title,
-    [property: JsonPropertyName("recovery_uri")] string? RecoveryUri = null) : PreviewWireReply;
+    [property: JsonPropertyName("recovery")] PreviewWireRecovery? Recovery = null) : PreviewWireReply;
 public sealed partial record PreviewWireReplyLink(
     [property: JsonPropertyName("value"), JsonRequired] PreviewWireLinkDialog Value) : PreviewWireReply;
 public sealed partial record PreviewWireReplyLinked(

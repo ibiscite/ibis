@@ -9,8 +9,8 @@ use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use ibis_core::contract::preview::{
     PreviewAnchor, PreviewCommand as Command, PreviewCommandNeeds as Needs, PreviewEffect as Effect, PreviewHit as Hit,
-    PreviewPageReply as PageMeta, PreviewPlace, PreviewRect, PreviewReply as Reply, PreviewSelection as Selection,
-    PreviewShortcut as Shortcut,
+    PreviewPageReply as PageMeta, PreviewPlace, PreviewRecovery, PreviewRect, PreviewReply as Reply,
+    PreviewSelection as Selection, PreviewShortcut as Shortcut,
 };
 use ibis_engine::preview::PageInfo;
 use ibis_engine::preview::contract::{
@@ -263,13 +263,10 @@ pub fn peek(
         let opened = match result {
             Ok(Reply::Open { value }) => value,
             other => {
-                let (message, uri, retry) = match other {
+                let (message, recovery, retry) = match other {
                     Ok(Reply::Failure {
-                        error,
-                        recovery_uri,
-                        retry,
-                        ..
-                    }) => (error, recovery_uri, retry),
+                        error, recovery, retry, ..
+                    }) => (error, recovery, retry),
                     _ => ("picker-native-request-failed".to_owned(), None, false),
                 };
                 view.append(&gtk::Label::new(Some(&word(&message))));
@@ -294,8 +291,8 @@ pub fn peek(
                     });
                     view.append(&button);
                 }
-                if let Some(uri) = uri {
-                    view.append(&peek_recovery(slot.clone(), uri));
+                if let Some(recovery) = recovery {
+                    view.append(&peek_recovery(slot.clone(), recovery));
                 }
                 return;
             }
@@ -393,7 +390,7 @@ pub fn peek(
                         Ok(Effect::Page { .. }) => expand(true),
                         Ok(Effect::Copy { text, html, rtf }) => copy(&parent.clipboard(), &text, html, rtf),
                         Ok(Effect::Uri { uri }) => {
-                            gtk::UriLauncher::new(&uri).launch(Some(&parent), gio::Cancellable::NONE, |_| {})
+                            gtk::UriLauncher::new(&recovery.uri).launch(Some(&parent), gio::Cancellable::NONE, |_| {})
                         }
                         Ok(Effect::None {}) if matches!(action, Action::Zotero) => {
                             if let Some(button) = button.upgrade() {
@@ -418,23 +415,15 @@ pub fn peek(
     });
 }
 
-fn recovery_label(uri: &str) -> &'static str {
-    if uri.starts_with("zotero:") {
-        "preview-open-zotero"
-    } else {
-        "preview-open-in"
-    }
-}
-
-fn peek_recovery(slot: glib::WeakRef<gtk::Box>, uri: String) -> gtk::Button {
-    let button = gtk::Button::with_label(&word(recovery_label(&uri)));
+fn peek_recovery(slot: glib::WeakRef<gtk::Box>, recovery: PreviewRecovery) -> gtk::Button {
+    let button = gtk::Button::with_label(&recovery.label);
     button.connect_clicked(move |_| {
         if let Some(parent) = slot
             .upgrade()
             .and_then(|view| view.root())
             .and_downcast::<gtk::Window>()
         {
-            gtk::UriLauncher::new(&uri).launch(Some(&parent), gio::Cancellable::NONE, |_| {});
+            gtk::UriLauncher::new(&recovery.uri).launch(Some(&parent), gio::Cancellable::NONE, |_| {});
         }
     });
     button
@@ -988,16 +977,13 @@ impl Reader {
                 Ok(Reply::Open { value }) => *value,
                 other => {
                     if reader.open.get() {
-                        let (error, uri, retry) = match other {
+                        let (error, recovery, retry) = match other {
                             Ok(Reply::Failure {
-                                error,
-                                recovery_uri,
-                                retry,
-                                ..
-                            }) => (error, recovery_uri, retry),
+                                error, recovery, retry, ..
+                            }) => (error, recovery, retry),
                             _ => ("picker-native-request-failed".into(), None, false),
                         };
-                        reader.open_error(&error, uri, retry, move |reader| {
+                        reader.open_error(&error, recovery, retry, move |reader| {
                             reader.load(target.clone(), library_file.clone(), location.clone());
                         });
                     }
@@ -1203,7 +1189,7 @@ impl Reader {
     fn open_error(
         self: &Rc<Self>,
         error: &str,
-        recovery_uri: Option<String>,
+        recovery: Option<PreviewRecovery>,
         can_retry: bool,
         retry: impl Fn(&Rc<Self>) + 'static,
     ) {
@@ -1223,12 +1209,12 @@ impl Reader {
             self.connect(button.clone(), retry);
             actions.append(&button);
         }
-        if let Some(uri) = recovery_uri {
-            let button = gtk::Button::with_label(&word(recovery_label(&uri)));
+        if let Some(recovery) = recovery {
+            let button = gtk::Button::with_label(&recovery.label);
             button.set_halign(gtk::Align::Center);
             self.connect(button.clone(), move |reader| {
                 if let Some(window) = reader.window.upgrade() {
-                    gtk::UriLauncher::new(&uri).launch(Some(&window), gio::Cancellable::NONE, |_| {});
+                    gtk::UriLauncher::new(&recovery.uri).launch(Some(&window), gio::Cancellable::NONE, |_| {});
                 }
             });
             actions.append(&button);

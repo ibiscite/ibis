@@ -909,7 +909,7 @@ public sealed partial class PreviewWindow
             }
         }
         catch (OperationCanceledException) { }
-        catch (PreviewFailure error) { ShowProblem(Word(error.Failure.Error), recovery: error.Failure.RecoveryUri); }
+        catch (PreviewFailure error) { ShowProblem(Word(error.Failure.Error), recovery: error.Failure.Recovery); }
         catch (PickerRequestException error) { ShowProblem(error.Error.Text); }
         catch (Exception error) when (PickerWindow.IsEngineError(error) || error is COMException or UnauthorizedAccessException)
         {

@@ -229,7 +229,7 @@ public sealed partial class PreviewWindow : Window
         catch (PreviewFailure error)
         {
             ReferenceTitle.Text = error.Failure.Title;
-            ShowProblem(Word(error.Failure.Error), retry: error.Failure.Retry, recovery: error.Failure.RecoveryUri);
+            ShowProblem(Word(error.Failure.Error), retry: error.Failure.Retry, recovery: error.Failure.Recovery);
         }
         catch (PickerRequestException error) { ShowProblem(error.Error.Text, retry: true); }
         catch (Exception error) when (PickerWindow.IsEngineError(error))
@@ -387,7 +387,7 @@ public sealed partial class PreviewWindow : Window
         Notice.IsOpen = true;
     }
 
-    private void ShowProblem(string text, bool retry = false, string? recovery = null)
+    private void ShowProblem(string text, bool retry = false, PreviewWireRecovery? recovery = null)
     {
         if (lifetime.IsCancellationRequested)
             return;
@@ -402,12 +402,8 @@ public sealed partial class PreviewWindow : Window
         }
         if (recovery is not null)
         {
-            var button = new Button
-            {
-                Content = recovery.StartsWith("zotero:", StringComparison.OrdinalIgnoreCase)
-                    ? Word("reader-open-in-zotero") : Word("preview-open-in"),
-            };
-            button.Click += async (_, _) => await PickerWindow.LaunchAsync(recovery);
+            var button = new Button { Content = recovery.Label };
+            button.Click += async (_, _) => await PickerWindow.LaunchAsync(recovery.Uri);
             RecoveryActions.Children.Add(button);
         }
     }

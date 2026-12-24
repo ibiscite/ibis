@@ -1066,8 +1066,8 @@ struct PreviewOpenFailureView: View {
                                                : reader.word(String(error.dropFirst("preview-".count))))
                     .multilineTextAlignment(.center)
                 if reader.canRetry { Button(reader.word("try-again")) { reader.open(compact: compact) } }
-                if let uri = reader.openFailure?.recoveryUri, let url = URL(string: uri) {
-                    Button(url.scheme == "zotero" ? reader.word("open-zotero") : reader.word("open-in")) { NSWorkspace.shared.open(url) }
+                if let recovery = reader.openFailure?.recovery, let url = URL(string: recovery.uri) {
+                    Button(recovery.label) { NSWorkspace.shared.open(url) }
                 }
             }
             .padding()

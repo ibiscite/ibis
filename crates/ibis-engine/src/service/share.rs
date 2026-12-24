@@ -250,30 +250,32 @@ impl Engine {
         })
     }
 
-    /// Whether the library lists a PDF for this reference, found or not.
-    pub(crate) fn lists_pdf(&self, item: &ItemRef) -> Result<bool, EngineError> {
+    /// Every PDF of `item` the person's own app can open, in the library's order.
+    pub(crate) fn openable_pdfs(&self, item: &ItemSelector) -> Result<Vec<PathBuf>, EngineError> {
         let state = self.state()?;
-        let selector = ItemSelector::Id(item.clone());
-        let pick = select(state.index.snapshot(), &state.libraries, &selector)?;
-        Ok(self
-            .listed(&state, &Owner::Snapshot, pick)?
-            .iter()
-            .any(|file| file.is_pdf() && !file.link_only))
+        let pick = select(state.index.snapshot(), &state.libraries, item)?;
+        self.reference_pdf_paths(pick.object.id(), Reach::Open, &Cancellation::default())
     }
 
-    /// The file to open when Ibis cannot show a reference's PDF: that PDF in
-    /// the person's own app, or the library file naming one that is not there.
-    pub(crate) fn unreadable_pdf_recovery(&self, item: &ItemSelector, missing: bool) -> Option<PathBuf> {
+    /// The library file `item` was read from.
+    pub(crate) fn reference_library_file(&self, item: &ItemSelector) -> Option<PathBuf> {
         let state = self.state().ok()?;
         let pick = select(state.index.snapshot(), &state.libraries, item).ok()?;
-        if !missing {
-            let paths = self.reference_pdf_paths(pick.object.id(), Reach::Open, &Cancellation::default());
-            return paths.ok()?.into_iter().next();
-        }
         match self.owner(&state, pick).ok()? {
             Owner::File(library) => Some(library),
             _ => None,
         }
+    }
+
+    /// Whether a library file names a PDF for `item`, there or not.
+    pub(crate) fn names_pdf(&self, item: &ItemRef) -> bool {
+        let selector = ItemSelector::Id(item.clone());
+        self.reference_library_file(&selector).is_some()
+            && self.state().is_ok_and(|state| {
+                select(state.index.snapshot(), &state.libraries, &selector)
+                    .and_then(|pick| self.listed(&state, &Owner::Snapshot, pick))
+                    .is_ok_and(|files| files.iter().any(|file| file.is_pdf() && !file.link_only))
+            })
     }
 
     pub(super) fn reference_pdf_files(
