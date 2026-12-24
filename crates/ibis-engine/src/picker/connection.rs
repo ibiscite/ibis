@@ -76,8 +76,8 @@ impl Checks {
     }
 }
 
-/// A check reads a whole Zotero library again at most this often, as a
-/// closed Zotero's copy costs a full read every time.
+/// A check reads a whole Zotero library again at most this often: any
+/// change to a closed Zotero's file costs a full read.
 const FULL_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// The effective choice captured from one settings read. File and Web

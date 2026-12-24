@@ -33,7 +33,7 @@ pub(crate) struct Local<'a> {
     pub port: Option<u16>,
     pub on_full: &'a mut dyn FnMut() -> Result<(), LiveError>,
     #[cfg(test)]
-    pub discovery: Option<&'a (Arc<zotero_source::discovery::Discovery>, PathBuf)>,
+    pub discovery: Option<&'a Arc<zotero_source::discovery::Discovery>>,
 }
 
 impl Local<'_> {
@@ -45,12 +45,11 @@ impl Local<'_> {
         }
         let reload = self.reload;
         #[cfg(test)]
-        if let Some((found, cache)) = self.discovery {
+        if let Some(found) = self.discovery {
             let port = self.port.unwrap_or(zotero_source::DEFAULT_PORT);
             return self.source.refresh_discovered(
                 port,
                 Ok(found),
-                Some(ibis_sources::zotero_local::closed::ClosedReader::for_fixture(cache)),
                 reload,
                 Arc::new(cancelled),
                 &mut self.on_full,
@@ -83,13 +82,6 @@ impl Reader<Local<'_>> for Module {
                 entry.zotero_read = source.mode().map(|mode| match mode {
                     ZoteroMode::Live => ZoteroRead::Live,
                     ZoteroMode::Closed => ZoteroRead::Closed,
-                    ZoteroMode::Cached { read_at_ms } => {
-                        let sharing = zotero_error(LiveError::NotAllowed.into());
-                        entry.refresh_error = Some(sharing.code);
-                        entry.refresh_reason = sharing.reason;
-                        entry.updated_at_ms = read_at_ms;
-                        ZoteroRead::Cached
-                    }
                 });
                 (entry, loaded)
             })
@@ -174,28 +166,17 @@ pub fn find_zotero(
     result.ok_or(EngineError::new(ErrorCode::SourceUnavailable))?
 }
 
-/// Profile names a setup screen can offer. An observed sharing refusal uses
-/// only the committed copy, even if a later connection would fail.
-pub fn zotero_profile_choices(sharing_off: bool, cancel: &Cancellation) -> Result<(Vec<String>, bool), EngineError> {
-    let presence = find_zotero(InspectionPolicy::Setup, false, cancel)?;
-    let presence = if sharing_off && presence == ZoteroPresence::Absent {
-        ZoteroPresence::AccessOff
-    } else {
-        presence
-    };
-    let names = bounded(cancel, move |token| match presence {
-        ZoteroPresence::Available => Ok(Vec::new()),
-        ZoteroPresence::AccessOff => zotero_source::committed_profiles(Arc::new(move || token.is_cancelled())),
-        ZoteroPresence::Closed | ZoteroPresence::Absent => zotero_source::profiles(),
-    });
+/// Profile names a setup screen can offer: none while Zotero answers for the
+/// profile it opened.
+pub fn zotero_profile_choices(cancel: &Cancellation) -> Result<Vec<String>, EngineError> {
+    if find_zotero(InspectionPolicy::Setup, false, cancel)? == ZoteroPresence::Available {
+        return Ok(Vec::new());
+    }
+    let names = bounded(cancel, move |_| zotero_source::profiles());
     cancel.check()?;
-    let names = names
+    names
         .ok_or(EngineError::new(ErrorCode::SourceUnavailable))?
-        .map_err(|_| EngineError::new(ErrorCode::SourceUnavailable))?;
-    Ok((
-        names,
-        matches!(presence, ZoteroPresence::Available | ZoteroPresence::AccessOff),
-    ))
+        .map_err(|_| EngineError::new(ErrorCode::SourceUnavailable))
 }
 
 pub(crate) fn groups(port: u16, closed: impl FnOnce() -> Option<Vec<Group>>) -> Result<Vec<ZoteroGroup>, EngineError> {
@@ -204,6 +185,7 @@ pub(crate) fn groups(port: u16, closed: impl FnOnce() -> Option<Vec<Group>>) -> 
         Err(ZoteroError::Live(LiveError::Transport(TransportError::Unreachable))) => {
             closed().ok_or_else(|| EngineError::new(ErrorCode::SourceUnavailable))?
         }
+        Err(refusal @ ZoteroError::Live(LiveError::NotAllowed)) => closed().ok_or_else(|| zotero_error(refusal))?,
         Err(failure) => {
             return Err(EngineError {
                 code: ErrorCode::SourceUnavailable,

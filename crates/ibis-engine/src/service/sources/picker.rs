@@ -268,12 +268,12 @@ impl Cache {
                 cancel.check()?;
                 failure = match presence {
                     Presence::TooOld => zotero_error(LiveError::TooOld.into()),
+                    // The library came from Zotero's file, which a full read asks again.
+                    _ if source.mode() == Some(ZoteroMode::Closed) => failure,
                     Presence::AccessOff if failure.code == ErrorCode::Cancelled => {
                         zotero_error(LiveError::NotAllowed.into())
                     }
-                    Presence::Absent
-                        if failure.code == ErrorCode::Cancelled && source.mode() != Some(ZoteroMode::Closed) =>
-                    {
+                    Presence::Absent if failure.code == ErrorCode::Cancelled => {
                         EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::ZoteroNeedsOpening)
                     }
                     _ => failure,

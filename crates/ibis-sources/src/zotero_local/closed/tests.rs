@@ -18,25 +18,22 @@ pub(super) fn edit(dir: &Path, sql: &str) {
 }
 
 pub(super) fn control() -> Control {
-    Control::new(Arc::new(|| false))
+    Control::within(Arc::new(|| false), Duration::from_secs(60))
 }
 
 pub(super) fn read_fixture(dir: &Path) -> Result<ClosedSnapshot, ClosedError> {
-    let scratch = tempfile::tempdir().unwrap_or_else(|_| panic!("synthetic scratch"));
-    let control = control();
-    let store = private_copy::Store::open(scratch.path(), &control)?;
-    store.read_with(dir, &control, None, &mut || Ok(()), &mut || Ok(()))
+    read_all(dir)
 }
 
 #[test]
-fn closed_reader_copies_and_reads_synthetic_database() {
+fn an_older_supported_database_is_read() {
     let source = fixture();
     edit(source.path(), "UPDATE version SET version=129");
     assert_eq!(read_fixture(source.path()).map(|s| s.schema_version), Ok(129));
 }
 
 #[test]
-fn closed_and_committed_reads_only_load_selected_library_payloads() {
+fn closed_reads_only_load_selected_library_payloads() {
     let source = fixture();
     edit(
         source.path(),
@@ -56,16 +53,8 @@ fn closed_and_committed_reads_only_load_selected_library_payloads() {
         INSERT INTO retractedItems VALUES(10),(11);
         ",
     );
-    let cache = tempfile::tempdir().unwrap();
-    let reader = ClosedReader::for_fixture(cache.path());
-    let personal = reader
-        .read_selected(source.path(), vec![Library::User], Arc::new(|| false))
-        .unwrap();
-    let saved = reader
-        .read_committed(source.path(), vec![Library::Group(4321)], Arc::new(|| false))
-        .unwrap()
-        .snapshot;
-    for (snapshot, selected) in [(personal, 1), (saved, 2)] {
+    for (library, selected) in [(Library::User, 1), (Library::Group(4321), 2)] {
+        let snapshot = read_selected(source.path(), vec![library], Arc::new(|| false)).unwrap();
         assert_eq!(snapshot.libraries.len(), 3);
         assert_eq!(snapshot.libraries[1].name, "Invented Reading Group");
         assert_eq!(snapshot.libraries[2].name, "Invented Unselected Group");
@@ -84,27 +73,7 @@ fn closed_and_committed_reads_only_load_selected_library_payloads() {
 }
 
 #[test]
-fn annotations_are_refused_if_zotero_starts_during_the_source_check() {
-    let source = fixture();
-    let cache = tempfile::tempdir().unwrap();
-    ClosedReader::for_fixture(cache.path()).read(source.path()).unwrap();
-    let mut checks = 0;
-    let result = private_copy::Store::query_annotations(
-        cache.path(),
-        source.path(),
-        &control(),
-        |_| {
-            checks += 1;
-            if checks == 1 { Ok(()) } else { Err(ClosedError::Running) }
-        },
-        |_| Ok(()),
-    );
-    assert_eq!(result, Err(ClosedError::Running));
-    assert_eq!(checks, 2);
-}
-
-#[test]
-fn newest_highlight_uses_the_closed_copy_and_stays_in_the_selected_libraries() {
+fn newest_highlight_stays_in_the_selected_libraries() {
     let source = fixture();
     edit(
         source.path(),
@@ -128,13 +97,9 @@ fn newest_highlight_uses_the_closed_copy_and_stays_in_the_selected_libraries() {
           (24,23,1,'An invented highlight with a cross-library attachment.','45');
     ",
     );
-    let cache = tempfile::tempdir().unwrap();
-    let reader = ClosedReader::for_fixture(cache.path());
-    reader.read(source.path()).unwrap();
     use ibis_core::zotero::Library;
     let read = |libraries| {
-        reader
-            .newest_highlight(source.path(), libraries, Arc::new(|| false))
+        newest_highlight(source.path(), libraries, Arc::new(|| false))
             .unwrap()
             .unwrap()
     };
@@ -176,14 +141,9 @@ fn an_items_annotations_come_in_reading_order_from_its_own_library_only() {
         INSERT INTO deletedItems VALUES(25);
     ",
     );
-    let cache = tempfile::tempdir().unwrap();
-    let reader = ClosedReader::for_fixture(cache.path());
-    reader.read(source.path()).unwrap();
     use crate::zotero_local::AnnotationKind;
     use ibis_core::zotero::Library;
-    let found = reader
-        .annotations(source.path(), Library::User, "SYNTH001", Arc::new(|| false))
-        .unwrap();
+    let found = annotations(source.path(), Library::User, "SYNTH001", Arc::new(|| false)).unwrap();
     let shown: Vec<_> = found
         .iter()
         .map(|found| {
@@ -206,9 +166,7 @@ fn an_items_annotations_come_in_reading_order_from_its_own_library_only() {
     assert_eq!(found[0].attachment, "FILE0001");
     assert_eq!(found[1].color.as_deref(), Some("#ffd400"));
     // The same key in a group library names the group's own item.
-    let group = reader
-        .annotations(source.path(), Library::Group(4321), "SYNTH001", Arc::new(|| false))
-        .unwrap();
+    let group = annotations(source.path(), Library::Group(4321), "SYNTH001", Arc::new(|| false)).unwrap();
     assert_eq!(group.len(), 1);
     assert_eq!(
         (group[0].text.as_str(), group[0].attachment.as_str()),

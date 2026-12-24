@@ -1,9 +1,5 @@
-//! Private Zotero reader. Closed source files are read as bytes; SQLite opens only
-//! a private per-user cache. No source lock is taken, including at startup.
-//!
-//! Unchanged sources reuse one file set across readers and processes. A cache
-//! lease excludes concurrent refresh/query; only a completely published stamp
-//! permits reuse. Errors
+//! Zotero's own files, read without Zotero: the database (see [`source`]) and
+//! what lies in its storage folder. Nothing there is locked or changed. Errors
 //! and Debug output never include paths or item text.
 // This module owns I/O on Zotero's data folder, as `file::io` does for library files.
 #![allow(clippy::disallowed_methods)]
@@ -18,37 +14,27 @@ use ibis_core::zotero::Library;
 use thiserror::Error;
 
 mod database;
-mod database_bounds;
 mod keys;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod mounts;
 mod platform;
 #[cfg(windows)]
 pub(crate) use platform::windows::{canonicalize_without_recall, path_attributes};
-mod private_copy;
+mod source;
+pub(crate) use source::Stamp;
 
 /// Fixed reasons suitable for diagnostics. Native errors are deliberately lost.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum ClosedError {
     #[error("Zotero's database was not found")]
     NotFound,
-    #[error("Zotero is running; use its local API")]
-    Running,
-    #[error("Ibis could not establish that Zotero is closed")]
-    ProcessCheck,
     #[error("this directory cannot be read safely as a local Zotero database")]
     UnsafeSource,
     #[error("Zotero's database could not be read")]
     Unreadable,
-    #[error("private Zotero storage could not be secured")]
-    PrivateStorage,
-    #[error("the private Zotero lock file's permissions are wrong")]
-    LockPermissions,
-    #[error("private Zotero storage is already in use")]
-    StorageInUse,
-    #[error("there is not enough free space for a private Zotero copy")]
+    #[error("there is not enough free space to read Zotero's database")]
     NoSpace,
-    #[error("Zotero's database kept changing during three copy attempts")]
+    #[error("Zotero's database kept changing during three attempts")]
     Changing,
     #[error("Zotero's database is damaged; open Zotero to repair it")]
     Damaged,
@@ -68,16 +54,6 @@ pub enum ClosedError {
     /// on this computer.
     #[error("the file is kept online only")]
     CloudOnly,
-}
-
-impl ClosedError {
-    // Native context must not hide the caller's reason for stopping.
-    fn context(self, fallback: Self) -> Self {
-        match self {
-            Self::Cancelled | Self::TimedOut => self,
-            _ => fallback,
-        }
-    }
 }
 
 /// Neutral bibliographic data accepted by the single Zotero mapper (#1195).
@@ -232,131 +208,75 @@ private_debug!(
     IndexedCounts
 );
 
-/// Reads through a private copy root under `cache`, held only while a read runs.
-pub struct ClosedReader {
-    cache: PathBuf,
-    check_closed: fn(&Control) -> Result<(), ClosedError>,
+/// Read the chosen libraries of the database in `data`.
+pub(crate) fn read_selected(
+    data: &Path,
+    selection: Vec<Library>,
+    cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+) -> Result<ClosedSnapshot, ClosedError> {
+    query(data, Duration::from_secs(60), cancelled, move |source, control| {
+        read(source, Some(&selection), control)
+    })
 }
 
-/// The snapshot from a committed private copy and when it was last checked
-/// against its closed source.
-pub(crate) struct CommittedCopy {
-    pub snapshot: ClosedSnapshot,
-    pub read_at_ms: u64,
+/// Read every library of the database in `data`.
+#[cfg(any(test, feature = "test-fixtures"))]
+pub fn read_all(data: &Path) -> Result<ClosedSnapshot, ClosedError> {
+    query(data, Duration::from_secs(60), Arc::new(|| false), |source, control| {
+        read(source, None, control)
+    })
 }
 
-impl ClosedReader {
-    /// `cache` must be the app's per-user cache parent, never library storage.
-    /// Ibis creates its own child with backup exclusion. The caller owns OS paths.
-    pub fn new(cache: &Path) -> Self {
-        Self {
-            cache: cache.to_owned(),
-            check_closed: platform::closed,
-        }
-    }
+/// What tells the present state of the database in `data` from the next.
+pub(crate) fn stamp(data: &Path, cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> Result<Stamp, ClosedError> {
+    let data = data.to_owned();
+    Control::within(cancelled, LOCAL_FILE_BUDGET).local_io(move |control| Stamp::of(&data, control))
+}
 
-    /// For a private database created by the test. Keep every deadline and
-    /// cancellation check without consulting unrelated processes on the host.
-    #[cfg(any(test, feature = "test-fixtures"))]
-    pub fn for_fixture(cache: &Path) -> Self {
-        Self {
-            check_closed: Control::check,
-            ..Self::new(cache)
-        }
-    }
+pub(crate) fn newest_highlight(
+    data: &Path,
+    libraries: Vec<Library>,
+    cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+) -> Result<Option<(Library, super::Highlight)>, ClosedError> {
+    query(data, LOCAL_FILE_BUDGET, cancelled, move |source, control| {
+        database::newest_highlight(source, &libraries, control)
+    })
+}
 
-    pub fn read(&self, data: &Path) -> Result<ClosedSnapshot, ClosedError> {
-        let control = Control::new(Arc::new(|| false));
-        self.read_with_control(data, None, &control)
-    }
+/// The reader annotations on item `parent`'s attachments.
+pub(crate) fn annotations(
+    data: &Path,
+    library: Library,
+    parent: &str,
+    cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+) -> Result<Vec<super::ItemAnnotation>, ClosedError> {
+    let parent = parent.to_owned();
+    query(data, LOCAL_FILE_BUDGET, cancelled, move |source, control| {
+        database::annotations(source, library, &parent, control)
+    })
+}
 
-    pub(crate) fn read_selected(
-        &self,
-        data: &Path,
-        selection: Vec<Library>,
-        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
-    ) -> Result<ClosedSnapshot, ClosedError> {
-        let control = Control::new(cancelled);
-        self.read_with_control(data, Some(selection), &control)
-    }
+fn query<T: Send + 'static>(
+    data: &Path,
+    budget: Duration,
+    cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ask: impl Fn(&source::Source, &Control) -> Result<T, ClosedError> + Send + 'static,
+) -> Result<T, ClosedError> {
+    let data = data.to_owned();
+    Control::within(cancelled, budget)
+        .local_io(move |control| source::read(&data, control, |source| ask(source, control)))
+}
 
-    pub(crate) fn read_committed(
-        &self,
-        data: &Path,
-        selection: Vec<Library>,
-        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
-    ) -> Result<CommittedCopy, ClosedError> {
-        let control = Control::new(cancelled);
-        let cache = self.cache.clone();
-        let data = data.to_owned();
-        control.io(move |control| private_copy::Store::read_committed(&cache, &data, control, Some(&selection)))
-    }
-
-    pub(crate) fn newest_highlight(
-        &self,
-        data: &Path,
-        libraries: Vec<ibis_core::zotero::Library>,
-        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
-    ) -> Result<Option<(ibis_core::zotero::Library, super::Highlight)>, ClosedError> {
-        let control = Control::within(cancelled, LOCAL_FILE_BUDGET);
-        let cache = self.cache.clone();
-        let data = data.to_owned();
-        let check_closed = self.check_closed;
-        control.io(move |control| {
-            private_copy::Store::query_annotations(&cache, &data, control, check_closed, |copy| {
-                database::newest_highlight(copy, &libraries, control)
-            })
-        })
-    }
-
-    /// The reader annotations on item `parent`'s attachments, from the last
-    /// committed copy, while Zotero is closed.
-    pub(crate) fn annotations(
-        &self,
-        data: &Path,
-        library: ibis_core::zotero::Library,
-        parent: &str,
-        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
-    ) -> Result<Vec<super::ItemAnnotation>, ClosedError> {
-        let control = Control::within(cancelled, LOCAL_FILE_BUDGET);
-        let cache = self.cache.clone();
-        let data = data.to_owned();
-        let parent = parent.to_owned();
-        let check_closed = self.check_closed;
-        control.io(move |control| {
-            private_copy::Store::query_annotations(&cache, &data, control, check_closed, |copy| {
-                database::annotations(copy, library, &parent, control)
-            })
-        })
-    }
-
-    pub(crate) fn committed_profiles(
-        &self,
-        directories: Vec<super::discovery::DataDirectory>,
-        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
-    ) -> Result<Vec<String>, ClosedError> {
-        let control = Control::within(cancelled, LOCAL_FILE_BUDGET);
-        let cache = self.cache.clone();
-        control.io(move |control| private_copy::Store::committed_profiles(&cache, &directories, control))
-    }
-
-    fn read_with_control(
-        &self,
-        data: &Path,
-        selection: Option<Vec<Library>>,
-        control: &Control,
-    ) -> Result<ClosedSnapshot, ClosedError> {
-        control.check()?;
-        let cache = self.cache.clone();
-        let data = data.to_owned();
-        let check_closed = self.check_closed;
-        control.io(move |control| {
-            let store = private_copy::Store::open(&cache, control)?;
-            store.read_with(&data, control, selection.as_deref(), &mut || Ok(()), &mut || {
-                check_closed(control)
-            })
-        })
-    }
+fn read(
+    source: &source::Source,
+    selection: Option<&[Library]>,
+    control: &Control,
+) -> Result<ClosedSnapshot, ClosedError> {
+    let mut snapshot = database::read(source, control, selection)?;
+    snapshot.warnings.extend(source.warnings());
+    keys::attach(source, &mut snapshot);
+    control.check()?;
+    Ok(snapshot)
 }
 
 /// The folder Zotero or the person chose, with links in its own path resolved
@@ -524,10 +444,6 @@ impl Control {
             })?
     }
 
-    fn new(cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> Self {
-        Self::within(cancelled, Duration::from_secs(60))
-    }
-
     fn within(cancelled: Arc<dyn Fn() -> bool + Send + Sync>, budget: Duration) -> Self {
         Self {
             deadline: Instant::now() + budget,
@@ -543,25 +459,6 @@ impl Control {
         } else {
             Ok(())
         }
-    }
-}
-
-struct FileLease {
-    file: std::fs::File,
-}
-
-impl FileLease {
-    fn acquire(file: std::fs::File) -> Result<Self, std::fs::TryLockError> {
-        file.try_lock()?;
-        Ok(Self { file })
-    }
-}
-
-impl Drop for FileLease {
-    fn drop(&mut self) {
-        // Closing only our descriptor can leave a Unix lock held by a concurrent
-        // fork until exec. Release it when this owner ends, including setup errors.
-        let _ = self.file.unlock();
     }
 }
 

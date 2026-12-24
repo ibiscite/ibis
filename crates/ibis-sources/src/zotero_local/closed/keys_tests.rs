@@ -1,5 +1,5 @@
-use crate::zotero_local::closed::tests::{control, fixture, read_fixture};
-use crate::zotero_local::closed::{ClosedSnapshot, private_copy::Store};
+use crate::zotero_local::closed::ClosedSnapshot;
+use crate::zotero_local::closed::tests::{fixture, read_fixture};
 use std::path::Path;
 
 fn read_only(dir: &Path, json: &str) {
@@ -22,7 +22,7 @@ fn read(dir: &Path) -> ClosedSnapshot {
 
 #[cfg(unix)]
 #[test]
-fn better_bibtex_files_that_cannot_be_copied_never_fail_the_library() {
+fn better_bibtex_files_that_cannot_be_read_never_fail_the_library() {
     // A file where Better BibTeX keeps its folder.
     let dir = fixture();
     std::fs::write(dir.path().join("better-bibtex"), b"synthetic").unwrap_or_else(|_| panic!("synthetic file"));
@@ -48,33 +48,4 @@ fn read_only_keys_fill_only_items_without_their_own_key() {
     let snapshot = read(dir.path());
     assert!(snapshot.better_bibtex_unknown);
     assert_eq!(keys(&snapshot), [Vec::<String>::new(), vec![]]);
-}
-
-#[test]
-fn a_key_file_changing_during_the_copy_is_copied_again() {
-    let dir = fixture();
-    read_only(dir.path(), "[]");
-    let scratch = tempfile::tempdir().unwrap_or_else(|_| panic!("synthetic scratch"));
-    let store_root = Store::open(scratch.path(), &control()).unwrap_or_else(|e| panic!("{e}"));
-    let mut attempts = 0;
-    let snapshot = store_root
-        .read_with(
-            dir.path(),
-            &control(),
-            None,
-            &mut || {
-                attempts += 1;
-                if attempts == 1 {
-                    read_only(
-                        dir.path(),
-                        r#"[{"itemID":11,"libraryID":2,"itemKey":"SYNTH001","citationKey":"Changed2020"}]"#,
-                    );
-                }
-                Ok(())
-            },
-            &mut || Ok(()),
-        )
-        .unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(attempts, 2);
-    assert_eq!(keys(&snapshot)[1], ["Changed2020"]);
 }

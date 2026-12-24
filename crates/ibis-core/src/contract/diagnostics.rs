@@ -331,9 +331,9 @@ pub struct SourceDiagnostic {
 pub enum ZoteroRead {
     /// From the running Zotero's local API.
     Live,
-    /// From a copy of the database of a closed Zotero.
+    /// From Zotero's database: it is closed, or runs with its local API off.
     Closed,
-    /// From the last copy, because Zotero runs with its local API off.
+    /// From what Ibis saved at its last read, until Zotero answers.
     Cached,
 }
 

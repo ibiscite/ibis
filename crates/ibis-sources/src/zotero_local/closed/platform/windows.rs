@@ -1,38 +1,14 @@
-//! Win32 source-locality, process and free-space checks. Cache files use core's creator.
+//! Win32 checks that a path is local and its bytes are on this computer.
 use super::{ClosedError, Control, windows_drive_path};
 use ibis_os::checked_file::{resident_windows_attributes, windows_needs_download};
 use std::io;
-use std::mem::size_of;
 use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
 use std::path::Path;
-use std::ptr::null_mut;
-use windows_sys::Win32::Foundation::{CloseHandle, ERROR_NO_MORE_FILES, GetLastError, HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Storage::FileSystem::{
-    BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_NO_RECALL, GetDiskFreeSpaceExW,
-    GetDriveTypeW, GetFileAttributesW, GetFileInformationByHandle, GetFinalPathNameByHandleW, INVALID_FILE_ATTRIBUTES,
-};
-use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+    BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_NO_RECALL, GetDriveTypeW,
+    GetFileAttributesW, GetFileInformationByHandle, GetFinalPathNameByHandleW, INVALID_FILE_ATTRIBUTES,
 };
 const PATH_CAPACITY: usize = 32_768;
-
-struct Handle(HANDLE);
-impl Handle {
-    fn new(raw: HANDLE) -> Result<Self, ClosedError> {
-        if raw.is_null() || raw == INVALID_HANDLE_VALUE {
-            Err(ClosedError::PrivateStorage)
-        } else {
-            Ok(Self(raw))
-        }
-    }
-}
-
-impl Drop for Handle {
-    fn drop(&mut self) {
-        // SAFETY: this wrapper owns a valid, non-pseudo handle, closed once.
-        unsafe { CloseHandle(self.0) };
-    }
-}
 
 /// Identity and link count of an already opened file.
 pub(in crate::zotero_local::closed) fn file_identity(file: &std::fs::File) -> Option<([u64; 2], u64)> {
@@ -161,124 +137,14 @@ pub(super) fn local(path: &Path, control: &Control) -> Result<(), ClosedError> {
     control.check()
 }
 
-fn zotero_image(name: &[u16]) -> bool {
-    [b"zotero".as_slice(), b"zotero.exe".as_slice()].iter().any(|expected| {
-        name.len() == expected.len()
-            && name
-                .iter()
-                .zip(*expected)
-                .all(|(a, b)| *a == u16::from(*b) || *a == u16::from(b.to_ascii_uppercase()))
-    })
-}
-
-pub(super) fn closed(control: &Control) -> Result<(), ClosedError> {
-    control.check()?;
-    // SAFETY: process snapshots require no pointers or process access rights.
-    let snapshot = Handle::new(unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) })
-        .map_err(|_| ClosedError::ProcessCheck)?;
-    let mut entry = PROCESSENTRY32W {
-        dwSize: size_of::<PROCESSENTRY32W>() as u32,
-        ..Default::default()
-    };
-    control.check()?;
-    // SAFETY: entry is initialized and advertises the exact structure size.
-    if unsafe { Process32FirstW(snapshot.0, &mut entry) } == 0 {
-        return Err(ClosedError::ProcessCheck);
-    }
-    let mut seen_self = false;
-    let mut running = false;
-    loop {
-        control.check()?;
-        seen_self |= entry.th32ProcessID == std::process::id();
-        let len = entry
-            .szExeFile
-            .iter()
-            .position(|c| *c == 0)
-            .ok_or(ClosedError::ProcessCheck)?;
-        running |= zotero_image(&entry.szExeFile[..len]);
-        control.check()?;
-        // SAFETY: snapshot is live and entry still has its required size.
-        if unsafe { Process32NextW(snapshot.0, &mut entry) } == 0 {
-            // SAFETY: read immediately after the failed enumeration call.
-            if unsafe { GetLastError() } != ERROR_NO_MORE_FILES {
-                return Err(ClosedError::ProcessCheck);
-            }
-            break;
-        }
-    }
-    control.check()?;
-    if !seen_self {
-        Err(ClosedError::ProcessCheck)
-    } else if running {
-        Err(ClosedError::Running)
-    } else {
-        Ok(())
-    }
-}
-
-pub(super) fn space(path: &Path, needed: u64, control: &Control) -> Result<(), ClosedError> {
-    local(path, control)?;
-    let value = wide(path).map_err(|_| ClosedError::UnsafeSource)?;
-    let mut available = 0;
-    control.check()?;
-    // SAFETY: value is terminated; available is writable; unused outputs may be null.
-    if unsafe { GetDiskFreeSpaceExW(value.as_ptr(), &mut available, null_mut(), null_mut()) } == 0 {
-        return Err(ClosedError::NoSpace);
-    }
-    control.check()?;
-    if available < needed {
-        Err(ClosedError::NoSpace)
-    } else {
-        Ok(())
-    }
-}
-
-#[cfg(test)]
-fn open(path: &Path, access: u32, control: &Control) -> Result<Handle, ClosedError> {
-    use std::ptr::null;
-    use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE, FILE_SHARE_READ,
-        FILE_SHARE_WRITE, OPEN_EXISTING,
-    };
-    let value = wide(path).map_err(|_| ClosedError::UnsafeSource)?;
-    control.check()?;
-    // SAFETY: value is terminated. No inherited handle/security descriptor;
-    // open the reparse point itself, including directories, with full sharing.
-    Handle::new(unsafe {
-        CreateFileW(
-            value.as_ptr(),
-            access,
-            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-            null(),
-            OPEN_EXISTING,
-            FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS,
-            null_mut(),
-        )
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::zotero_local::closed::tests::control;
     use std::ffi::OsString;
+    use std::ptr::null_mut;
     fn scratch() -> tempfile::TempDir {
         tempfile::tempdir().unwrap()
-    }
-
-    #[test]
-    fn only_exact_zotero_image_names_are_running() {
-        for name in ["zotero", "ZOTERO.EXE", "ZoTeRo.exe"] {
-            assert!(zotero_image(&name.encode_utf16().collect::<Vec<_>>()));
-        }
-        for name in [
-            "zotero-bin",
-            "zotero-mcp.exe",
-            "ibis_sources-test.exe",
-            "Zotero.Beta.exe",
-        ] {
-            assert!(!zotero_image(&name.encode_utf16().collect::<Vec<_>>()));
-        }
     }
 
     #[test]
@@ -358,7 +224,8 @@ mod tests {
     // Native NTFS junctions need no symlink privilege or developer mode.
     // This keeps the reparse regression active on ordinary Windows CI users.
     fn junction(path: &Path, target: &Path) {
-        use windows_sys::Win32::Foundation::GENERIC_WRITE;
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
         use windows_sys::Win32::System::IO::DeviceIoControl;
         let substitute: Vec<_> = OsString::from(r"\??\")
             .as_os_str()
@@ -391,7 +258,11 @@ mod tests {
             }))
             .collect();
         std::fs::create_dir(path).unwrap_or_else(|_| panic!("synthetic junction directory"));
-        let handle = open(path, GENERIC_WRITE, &control()).unwrap_or_else(|_| panic!("synthetic junction handle"));
+        let folder = std::fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+            .open(path)
+            .unwrap_or_else(|_| panic!("synthetic junction handle"));
         let mut returned = 0;
         // SAFETY: handle opens our empty directory without following links;
         // the buffer encodes bounded mount-point offsets and UTF-16 names.
@@ -399,7 +270,7 @@ mod tests {
         assert_ne!(
             unsafe {
                 DeviceIoControl(
-                    handle.0,
+                    folder.as_raw_handle(),
                     0x900a4,
                     aligned.as_ptr().cast(),
                     data.len() as u32,
@@ -426,10 +297,13 @@ mod tests {
         // (child) probe would call the cancellation callback once more.
         let polls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let observed = polls.clone();
-        let counted = Control::new(std::sync::Arc::new(move || {
-            observed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            false
-        }));
+        let counted = Control {
+            cancelled: std::sync::Arc::new(move || {
+                observed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                false
+            }),
+            ..control.clone()
+        };
         assert_eq!(local(&link, &counted), Err(ClosedError::UnsafeSource));
         let at_ancestor = polls.swap(0, std::sync::atomic::Ordering::SeqCst);
         assert_eq!(local(&below, &counted), Err(ClosedError::UnsafeSource));
@@ -438,11 +312,6 @@ mod tests {
             super::super::directory(&below, &control).err(),
             Some(ClosedError::UnsafeSource)
         );
-        assert_eq!(
-            super::super::create_private(&below, &control),
-            Err(ClosedError::PrivateStorage)
-        );
-        assert_eq!(super::super::secure(&link, &control), Err(ClosedError::PrivateStorage));
         // Remove only the junction, leaving its target intact.
         std::fs::remove_dir(&link).unwrap_or_else(|_| panic!("synthetic junction removal"));
         assert!(target.is_dir());

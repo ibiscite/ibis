@@ -5,7 +5,7 @@ use crate::{
     LoadedLibrary,
     zotero_local::{
         api::{Response, TransportError},
-        closed::ClosedReader,
+        closed,
     },
     zotero_source::ZoteroSource,
     zotero_web::{WebCopy, WebLibrary, WebTransport},
@@ -71,11 +71,8 @@ fn load(source: &str, file: &str) -> Arc<LoadedLibrary> {
         "zotero-closed" => {
             // Zotero's folder is only ever read, so the reader gets a copy.
             let data = tempfile::tempdir().unwrap();
-            let cache = tempfile::tempdir().unwrap();
             std::fs::copy(folder().join(file), data.path().join("zotero.sqlite")).unwrap();
-            let read = ClosedReader::for_fixture(cache.path())
-                .read_selected(data.path(), vec![Library::User], Arc::new(|| false))
-                .unwrap();
+            let read = closed::read_selected(data.path(), vec![Library::User], Arc::new(|| false)).unwrap();
             ZoteroSource::default()
                 .publish_closed(&read, None, &|| false)
                 .unwrap()
