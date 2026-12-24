@@ -1214,16 +1214,24 @@ class LibraryPage:
         beside = wait(lambda: named(frame, say("preview-passages")), "the Reader's commands did not open")
         click(beside.parent, say("preview-page-text"))
 
+    def review(self):
+        return (node for node in walk(self.reader()) if node.getRole() in (pyatspi.ROLE_DIALOG, pyatspi.ROLE_ALERT))
+
     def can_highlight(self):
-        # The strip over the page has this button too, hidden until something is selected there.
         try:
-            save = next((save for node in walk(self.reader()) if node.getRole() in (pyatspi.ROLE_DIALOG, pyatspi.ROLE_ALERT)
-                         and (save := named(node, say("preview-highlight")))), None)
+            # The strip over the page has this button too, hidden until something is selected there.
+            save = next((save for part in self.review() if (save := named(part, say("preview-highlight")))), None)
             return save and save.getState().contains(pyatspi.STATE_SENSITIVE)
         except GLib.Error:
             return None
 
     def select_text(self):
+        text = next(node for part in self.review() for node in walk(part)
+                    if node.getRole() == pyatspi.ROLE_TEXT and node.queryText().characterCount)
+        # In a dialog GTK gives these a little off, so aim for the middle.
+        box = text.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+        output("xdotool", "mousemove", "--window", output("xdotool", "getactivewindow"),
+               str(box.x + box.width // 2), str(box.y + box.height // 2), "click", "1")
         key("ctrl+a")
 
     def leave_reader(self):

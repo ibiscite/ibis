@@ -238,6 +238,7 @@ def library(app, step):
         until(app.can_highlight, "Save Highlight once text is selected")
         app.leave_reader()
     with step("library-collection") as look:
+        app.to_library()
         app.menu(add, say("home-local-new-collection"))
         app.fill(say("home-local-name"), collection)
         app.save()
