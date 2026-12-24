@@ -185,7 +185,7 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertEqual(requests.count, 1)
 
         held.continuation.yield(HomeJobState(cancellable: false, id: 42, openedDocument: nil,
-                                            result: .libraryChanged(item: nil, message: ""), running: false, status: ""))
+                                            result: .libraryChanged(item: nil, message: "", undo: nil), running: false, status: ""))
         held.continuation.finish()
         try await eventually { requests.count == 2 && !store.busy }
         XCTAssertEqual(requests.last?.work, .libraryChange(change: .readIntake(paths: [fixture.library.path], target: nil, text: "")))

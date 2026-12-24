@@ -1112,7 +1112,7 @@ final class HomeStore: ObservableObject {
         case let .read(item): openPreview?(item)
         case let .recordProblems(form):
             recordReply?(form)
-        case let .libraryChanged(item, message):
+        case let .libraryChanged(item, message, _):
             addingReference = false
             intake = nil
             recordReply?(nil)
