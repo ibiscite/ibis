@@ -145,7 +145,13 @@ impl Engine {
         if snapshot.listed(&record.id).is_none() {
             return Ok(kept(open.attachments.clone()));
         }
-        let files = match self.located(&state, parent, None, &(Arc::new(|| false) as _), &Cancellation::default()) {
+        let files = match self.located(
+            &state,
+            parent,
+            None,
+            &(Arc::new(|| false) as _),
+            &Cancellation::default(),
+        ) {
             Err(PreviewError::Source(_)) => {
                 return Ok(kept(open.attachments.clone()));
             }
