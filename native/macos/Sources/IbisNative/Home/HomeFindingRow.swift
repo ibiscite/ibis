@@ -9,7 +9,7 @@ struct HomeFindingRow: View {
     let words: HomeWords
     var primary = false
 
-    private var review: ChangeReview? { index.flatMap { store.inlineReview(at: $0) } }
+    private var review: HomeStore.ChangeReview? { index.flatMap { store.inlineReview(at: $0) } }
 
     var body: some View {
         LabeledContent {
