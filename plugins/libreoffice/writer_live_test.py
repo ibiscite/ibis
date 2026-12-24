@@ -110,9 +110,9 @@ class WriterLiveTest(unittest.TestCase):
     def cite(self, *references, style="apa"):
         type(self).serial += 1
         token = str(self.serial).zfill(32)
-        request = self.requests / "request.json"
+        request = self.requests / f"{token}.json"
         request.touch(mode=0o600)
-        request.write_text(json.dumps({"token": token, "sent": int(time.time()), "citation": {
+        request.write_text(json.dumps({"token": token, "until_ms": int(time.time() * 1000) + 4900, "citation": {
             "style": style, "references": references}}))
         return self.command("insert", token)
 
