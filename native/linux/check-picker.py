@@ -462,9 +462,25 @@ def first_match(frame, citation, reopen, _app):
     cited, open_still = clipboard(), frame.getState().contains(pyatspi.STATE_SHOWING)
     if open_still:
         assert cited == b"before the tie" and len(list(result_rows(frame, twins))) == 2, "the list was not left as it was"
-    else:
-        assert cited == citation(twins[first]).encode(), f"Return cited {cited!r} and not the first of two equal matches"
-    print("TIE", "the list stayed open" if open_still else "the first was cited")
+        key("Return")
+    expected = citation(twins[first]).encode()
+    wait(lambda: clipboard() == expected, "Return did not cite the first of two equal matches")
+    print("Return over two equal matches", "showed them, and a second one" if open_still else "", "cited the first.")
+
+    # A row the person moved to stays while they finish the word and add a page.
+    frame = reopen()
+    type_text("lanter")
+    _, chosen = wait(lambda: len(rows := [title for title, _ in result_rows(frame, (fish, census))]) == 2 and rows,
+                     "lanter did not show both works")
+    key("Down")
+    wait(lambda: selected(frame, chosen), "Down did not select the next row")
+    expected = "(Taylor, 2026, p. 23)" if chosen == fish else "(Vale, 2020, p. 23)"
+    type_text("n, p. 23")
+    wait(lambda: named(frame, expected), "finishing the word and adding a page lost the chosen row")
+    assert selected(frame, chosen), "finishing the word moved the selection"
+    key("Return")
+    wait(lambda: clipboard() == expected.encode(), "Return did not cite the chosen row")
+    print("A row chosen by hand stayed while the word was finished.")
 
 
 def delayed_adds(frame, _citation, _reopen, app):
