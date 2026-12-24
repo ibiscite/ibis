@@ -62,7 +62,7 @@ impl Browser {
             })
             .collect()
     }
-    fn ids(&self) -> Vec<ItemRef> {
+    pub(super) fn ids(&self) -> Vec<ItemRef> {
         self.chosen.borrow().keys().cloned().collect()
     }
 }

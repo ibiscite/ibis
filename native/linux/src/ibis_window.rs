@@ -9,8 +9,8 @@ use gtk::{gdk, gio, glib};
 use ibis_core::contract::change::{ChangePresentation, ChangeSet};
 use ibis_core::contract::home::{
     HomeChange, HomeChangeResult, HomeCitedGroup, HomeCitedScope, HomeDocument, HomeExport, HomeJobState,
-    HomeLibraryOverview, HomeModel, HomeOffer, HomePackOptions, HomePackSource, HomeReference, HomeReport, HomeResult,
-    HomeSection, HomeWords, HomeWork,
+    HomeLibraryChange, HomeLibraryOverview, HomeModel, HomeOffer, HomePackOptions, HomePackSource, HomeReference,
+    HomeReport, HomeResult, HomeSection, HomeWords, HomeWork,
 };
 use ibis_core::contract::picker::PickerIntent;
 use ibis_core::contract::system_actions::{AiAdditionDecision, AiAdditionState, SystemReferenceChange};
