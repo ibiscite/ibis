@@ -320,9 +320,9 @@ internal static class EngineMethods
     /// <summary>The receipt for the native effect, in the picker's words.</summary>
     internal static EngineMethod<PickerDeliveryReceiptRequest, DeliveryReceipt> PickerDeliveryReceipt { get; } =
         new("picker/delivery-receipt", false, 30000, EngineContractJson.Default.PickerDeliveryReceiptRequest, EngineReader.For<DeliveryReceipt>());
-    /// <summary>Check, tidy, merge, add to or extract a .bib file: each write is previewed as one change set, applied when confirmed and undone exactly.</summary>
-    internal static EngineMethod<BibRequest, BibResult> BibRun { get; } =
-        new(ActionIdConverter.Wire(ActionId.BibRun), false, 20000, EngineContractJson.Default.BibRequest, EngineReader.For<BibResult>());
+    /// <summary>Change a .bib file as a report or the overview offers: shown as one change set, applied when confirmed and undone exactly.</summary>
+    internal static EngineMethod<HomeChange, HomeChangeResult> BibRun { get; } =
+        new(ActionIdConverter.Wire(ActionId.BibRun), false, 20000, EngineContractJson.Default.HomeChange, EngineReader.For<HomeChangeResult>());
     /// <summary>Undo the latest unchanged append to a saved project's bibliography.</summary>
     internal static EngineMethod<ProjectUndoRequest, ProjectUndoResult> PickerProjectUndo { get; } =
         new(ActionIdConverter.Wire(ActionId.PickerProjectUndo), false, 20000, EngineContractJson.Default.ProjectUndoRequest, EngineReader.For<ProjectUndoResult>());
@@ -449,7 +449,7 @@ internal static class EngineRequests
         client.CallAsync(EngineMethods.WriteLookup, request, cancellation);
     internal static Task<DeliveryReceipt> PickerDeliveryReceiptAsync(this PickerEngine client, PickerDeliveryReceiptRequest request, CancellationToken cancellation) =>
         client.CallAsync(EngineMethods.PickerDeliveryReceipt, request, cancellation);
-    internal static Task<BibResult> BibRunAsync(this PickerEngine client, BibRequest request, CancellationToken cancellation) =>
+    internal static Task<HomeChangeResult> BibRunAsync(this PickerEngine client, HomeChange request, CancellationToken cancellation) =>
         client.CallAsync(EngineMethods.BibRun, request, cancellation);
     internal static Task<ProjectUndoResult> PickerProjectUndoAsync(this PickerEngine client, ProjectUndoRequest request, CancellationToken cancellation) =>
         client.CallAsync(EngineMethods.PickerProjectUndo, request, cancellation);
@@ -572,8 +572,6 @@ public sealed partial record DeliveryReceipt
 
 // Computed members that shells add in partial records never reach the wire.
 [JsonSourceGenerationOptions(DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, IgnoreReadOnlyProperties = true)]
-[JsonSerializable(typeof(BibRequest))]
-[JsonSerializable(typeof(BibResult))]
 [JsonSerializable(typeof(ChangeSnapshot))]
 [JsonSerializable(typeof(DeliveryAck))]
 [JsonSerializable(typeof(DeliveryReceipt))]
@@ -583,6 +581,8 @@ public sealed partial record DeliveryReceipt
 [JsonSerializable(typeof(FeedbackRequest))]
 [JsonSerializable(typeof(FormDetails))]
 [JsonSerializable(typeof(HomeBrowseRequest))]
+[JsonSerializable(typeof(HomeChange))]
+[JsonSerializable(typeof(HomeChangeResult))]
 [JsonSerializable(typeof(HomeJobRequest))]
 [JsonSerializable(typeof(HomeJobState))]
 [JsonSerializable(typeof(HomeLibraryOverview))]
@@ -687,11 +687,11 @@ internal static class EngineReader
         Converters =
         {
             new Tagged<AiAdditionDecision>(EngineContractJson.Default.AiAdditionDecision),
-            new Tagged<BibRequest>(EngineContractJson.Default.BibRequest),
-            new Tagged<BibResult>(EngineContractJson.Default.BibResult),
             new Tagged<DeliveryEffect>(EngineContractJson.Default.DeliveryEffect),
             new Tagged<DeliveryIntent>(EngineContractJson.Default.DeliveryIntent),
             new Tagged<Event>(EngineContractJson.Default.Event),
+            new Tagged<HomeChange>(EngineContractJson.Default.HomeChange),
+            new Tagged<HomeChangeResult>(EngineContractJson.Default.HomeChangeResult),
             new Tagged<HomeLibraryChange>(EngineContractJson.Default.HomeLibraryChange),
             new Tagged<HomePackSource>(EngineContractJson.Default.HomePackSource),
             new Tagged<HomeResult>(EngineContractJson.Default.HomeResult),
@@ -953,100 +953,6 @@ internal sealed class AppearanceConverter : JsonConverter<Appearance>
     public override void Write(Utf8JsonWriter writer, Appearance value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
-
-public sealed partial record BibChange(
-    [property: JsonPropertyName("changes"), JsonRequired] ChangeSet Changes,
-    [property: JsonPropertyName("duplicates")] Duplicate[]? Duplicates = null,
-    [property: JsonPropertyName("files")] RenamedFile[]? Files = null,
-    [property: JsonPropertyName("free_pdfs")] FreePdf[]? FreePdfs = null,
-    [property: JsonPropertyName("kept")] string[]? Kept = null,
-    [property: JsonPropertyName("missing")] string[]? Missing = null,
-    [property: JsonPropertyName("not_saved")] string[]? NotSaved = null,
-    [property: JsonPropertyName("renamed")] RenamedKey[]? Renamed = null,
-    [property: JsonPropertyName("skipped")] Skipped[]? Skipped = null,
-    [property: JsonPropertyName("undo")] string? Undo = null);
-
-[JsonPolymorphic(TypeDiscriminatorPropertyName = "action", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
-[JsonDerivedType(typeof(BibRequestCheck), "check")]
-[JsonDerivedType(typeof(BibRequestFix), "fix")]
-[JsonDerivedType(typeof(BibRequestReplace), "replace")]
-[JsonDerivedType(typeof(BibRequestMerge), "merge")]
-[JsonDerivedType(typeof(BibRequestAdd), "add")]
-[JsonDerivedType(typeof(BibRequestExtract), "extract")]
-[JsonDerivedType(typeof(BibRequestUndo), "undo")]
-public abstract partial record BibRequest;
-public sealed partial record BibRequestCheck(
-    [property: JsonPropertyName("path"), JsonRequired] string Path) : BibRequest;
-public sealed partial record BibRequestFix(
-    [property: JsonPropertyName("path"), JsonRequired] string Path,
-    [property: JsonPropertyName("apply")] string? Apply = null,
-    [property: JsonPropertyName("capitals")] bool? Capitals = null,
-    [property: JsonPropertyName("documents")] string[]? Documents = null,
-    [property: JsonPropertyName("files")] bool? Files = null,
-    [property: JsonPropertyName("journals")] bool? Journals = null,
-    [property: JsonPropertyName("keys")] KeyPattern? Keys = null,
-    [property: JsonPropertyName("pdfs")] bool? Pdfs = null,
-    [property: JsonPropertyName("set")] EntryFields[]? Set = null,
-    [property: JsonPropertyName("sort")] bool? Sort = null) : BibRequest;
-public sealed partial record BibRequestReplace(
-    [property: JsonPropertyName("fields"), JsonRequired] string[] Fields,
-    [property: JsonPropertyName("find"), JsonRequired] string Find,
-    [property: JsonPropertyName("path"), JsonRequired] string Path,
-    [property: JsonPropertyName("replace"), JsonRequired] string Replace,
-    [property: JsonPropertyName("apply")] string? Apply = null) : BibRequest;
-public sealed partial record BibRequestMerge(
-    [property: JsonPropertyName("other"), JsonRequired] string Other,
-    [property: JsonPropertyName("path"), JsonRequired] string Path,
-    [property: JsonPropertyName("apply")] string? Apply = null) : BibRequest;
-public sealed partial record BibRequestAdd(
-    [property: JsonPropertyName("entries"), JsonRequired] CitedAs[] Entries,
-    [property: JsonPropertyName("path"), JsonRequired] string Path,
-    [property: JsonPropertyName("apply")] string? Apply = null,
-    [property: JsonPropertyName("revision")] ulong? Revision = null) : BibRequest;
-public sealed partial record BibRequestExtract(
-    [property: JsonPropertyName("document"), JsonRequired] string Document,
-    [property: JsonPropertyName("path"), JsonRequired] string Path,
-    [property: JsonPropertyName("to"), JsonRequired] string To,
-    [property: JsonPropertyName("apply")] string? Apply = null) : BibRequest;
-public sealed partial record BibRequestUndo(
-    [property: JsonPropertyName("path"), JsonRequired] string Path,
-    [property: JsonPropertyName("token"), JsonRequired] string Token) : BibRequest;
-
-[JsonPolymorphic(TypeDiscriminatorPropertyName = "outcome", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
-[JsonDerivedType(typeof(BibResultChecked), "checked")]
-[JsonDerivedType(typeof(BibResultPreview), "preview")]
-[JsonDerivedType(typeof(BibResultApplied), "applied")]
-[JsonDerivedType(typeof(BibResultUndone), "undone")]
-[JsonDerivedType(typeof(BibResultRefused), "refused")]
-public abstract partial record BibResult;
-public sealed partial record BibResultChecked(
-    [property: JsonPropertyName("findings"), JsonRequired] Finding[] Findings) : BibResult;
-public sealed partial record BibResultPreview(
-    [property: JsonPropertyName("changes"), JsonRequired] ChangeSet Changes,
-    [property: JsonPropertyName("duplicates")] Duplicate[]? Duplicates = null,
-    [property: JsonPropertyName("files")] RenamedFile[]? Files = null,
-    [property: JsonPropertyName("free_pdfs")] FreePdf[]? FreePdfs = null,
-    [property: JsonPropertyName("kept")] string[]? Kept = null,
-    [property: JsonPropertyName("missing")] string[]? Missing = null,
-    [property: JsonPropertyName("not_saved")] string[]? NotSaved = null,
-    [property: JsonPropertyName("renamed")] RenamedKey[]? Renamed = null,
-    [property: JsonPropertyName("skipped")] Skipped[]? Skipped = null,
-    [property: JsonPropertyName("undo")] string? Undo = null) : BibResult;
-public sealed partial record BibResultApplied(
-    [property: JsonPropertyName("changes"), JsonRequired] ChangeSet Changes,
-    [property: JsonPropertyName("duplicates")] Duplicate[]? Duplicates = null,
-    [property: JsonPropertyName("files")] RenamedFile[]? Files = null,
-    [property: JsonPropertyName("free_pdfs")] FreePdf[]? FreePdfs = null,
-    [property: JsonPropertyName("kept")] string[]? Kept = null,
-    [property: JsonPropertyName("missing")] string[]? Missing = null,
-    [property: JsonPropertyName("not_saved")] string[]? NotSaved = null,
-    [property: JsonPropertyName("renamed")] RenamedKey[]? Renamed = null,
-    [property: JsonPropertyName("skipped")] Skipped[]? Skipped = null,
-    [property: JsonPropertyName("undo")] string? Undo = null) : BibResult;
-public sealed partial record BibResultUndone : BibResult;
-public sealed partial record BibResultRefused(
-    [property: JsonPropertyName("refusal"), JsonRequired] WriteProblem Refusal,
-    [property: JsonPropertyName("line")] ulong? Line = null) : BibResult;
 
 [JsonConverter(typeof(BibliographyFormatConverter))]
 public enum BibliographyFormat { RichText, PlainText }
@@ -1356,10 +1262,6 @@ internal sealed class CitationReviewStatusConverter : JsonConverter<CitationRevi
         writer.WriteStringValue(Wire(value));
 }
 
-public sealed partial record CitedAs(
-    [property: JsonPropertyName("item"), JsonRequired] ItemSelector Item,
-    [property: JsonPropertyName("key"), JsonRequired] string Key);
-
 [JsonConverter(typeof(CloudServiceConverter))]
 public enum CloudService { IcloudDrive, Dropbox, GoogleDrive, Onedrive, Box, Other }
 
@@ -1391,34 +1293,6 @@ internal sealed class CloudServiceConverter : JsonConverter<CloudService>
         (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown CloudService");
 
     public override void Write(Utf8JsonWriter writer, CloudService value, JsonSerializerOptions options) =>
-        writer.WriteStringValue(Wire(value));
-}
-
-[JsonConverter(typeof(ConfirmationConverter))]
-public enum Confirmation { Direct, Review, Held }
-
-internal sealed class ConfirmationConverter : JsonConverter<Confirmation>
-{
-    internal static Confirmation? Parse(string? wire) => wire switch
-    {
-        "direct" => Confirmation.Direct,
-        "review" => Confirmation.Review,
-        "held" => Confirmation.Held,
-        _ => null,
-    };
-
-    internal static string Wire(Confirmation value) => value switch
-    {
-        Confirmation.Direct => "direct",
-        Confirmation.Review => "review",
-        Confirmation.Held => "held",
-        _ => throw new JsonException($"Unknown Confirmation {value}"),
-    };
-
-    public override Confirmation Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown Confirmation");
-
-    public override void Write(Utf8JsonWriter writer, Confirmation value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
 
@@ -1779,10 +1653,6 @@ public sealed partial record DisplayRun(
 public sealed partial record DisplayTree(
     [property: JsonPropertyName("nodes"), JsonRequired] DisplayNode[] Nodes);
 
-public sealed partial record Duplicate(
-    [property: JsonPropertyName("existing"), JsonRequired] string Existing,
-    [property: JsonPropertyName("key"), JsonRequired] string Key);
-
 public sealed partial record EntryChange(
     [property: JsonPropertyName("change"), JsonRequired] EntryChangeKind Change,
     [property: JsonPropertyName("display_key"), JsonRequired] string DisplayKey,
@@ -1820,14 +1690,6 @@ internal sealed class EntryChangeKindConverter : JsonConverter<EntryChangeKind>
     public override void Write(Utf8JsonWriter writer, EntryChangeKind value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
-
-public sealed partial record EntryFields(
-    [property: JsonPropertyName("key"), JsonRequired] string Key,
-    [property: JsonPropertyName("DOI")] string? DOI = null,
-    [property: JsonPropertyName("ISBN")] string? ISBN = null,
-    [property: JsonPropertyName("URL")] string? URL = null,
-    [property: JsonPropertyName("author")] PersonName[]? Author = null,
-    [property: JsonPropertyName("editor")] PersonName[]? Editor = null);
 
 [JsonConverter(typeof(ErrorCodeConverter))]
 public enum ErrorCode { Usage, BadInput, NotFound, SourceUnavailable, ResourceLimit, NewerFormat, Internal, Cancelled, TimedOut, AlreadyDelivered }
@@ -2141,51 +2003,6 @@ public sealed partial record FieldChange(
     [property: JsonPropertyName("after")] string? After = null,
     [property: JsonPropertyName("before")] string? Before = null);
 
-public sealed partial record Finding(
-    [property: JsonPropertyName("code"), JsonRequired] FindingCode Code,
-    [property: JsonPropertyName("field")] string? Field = null,
-    [property: JsonPropertyName("key")] string? Key = null,
-    [property: JsonPropertyName("line")] ulong? Line = null,
-    [property: JsonPropertyName("with")] string[]? With = null);
-
-[JsonConverter(typeof(FindingCodeConverter))]
-public enum FindingCode { DuplicateKey, DuplicateDoi, MissingField, NotUtf8, Malformed, DuplicateTitle, UnprotectedCapitals, KeyPattern }
-
-internal sealed class FindingCodeConverter : JsonConverter<FindingCode>
-{
-    internal static FindingCode? Parse(string? wire) => wire switch
-    {
-        "duplicate-key" => FindingCode.DuplicateKey,
-        "duplicate-doi" => FindingCode.DuplicateDoi,
-        "missing-field" => FindingCode.MissingField,
-        "not-utf8" => FindingCode.NotUtf8,
-        "malformed" => FindingCode.Malformed,
-        "duplicate-title" => FindingCode.DuplicateTitle,
-        "unprotected-capitals" => FindingCode.UnprotectedCapitals,
-        "key-pattern" => FindingCode.KeyPattern,
-        _ => null,
-    };
-
-    internal static string Wire(FindingCode value) => value switch
-    {
-        FindingCode.DuplicateKey => "duplicate-key",
-        FindingCode.DuplicateDoi => "duplicate-doi",
-        FindingCode.MissingField => "missing-field",
-        FindingCode.NotUtf8 => "not-utf8",
-        FindingCode.Malformed => "malformed",
-        FindingCode.DuplicateTitle => "duplicate-title",
-        FindingCode.UnprotectedCapitals => "unprotected-capitals",
-        FindingCode.KeyPattern => "key-pattern",
-        _ => throw new JsonException($"Unknown FindingCode {value}"),
-    };
-
-    public override FindingCode Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown FindingCode");
-
-    public override void Write(Utf8JsonWriter writer, FindingCode value, JsonSerializerOptions options) =>
-        writer.WriteStringValue(Wire(value));
-}
-
 public sealed partial record FormDetails(
     [property: JsonPropertyName("forms"), JsonRequired] FormOption[] Forms);
 
@@ -2289,29 +2106,50 @@ public sealed partial record FoundLibrary(
     [property: JsonPropertyName("found_in"), JsonRequired] string FoundIn,
     [property: JsonPropertyName("name"), JsonRequired] string Name);
 
-public sealed partial record FreePdf(
-    [property: JsonPropertyName("key"), JsonRequired] string Key,
-    [property: JsonPropertyName("to"), JsonRequired] string To,
-    [property: JsonPropertyName("url"), JsonRequired] string Url,
-    [property: JsonPropertyName("license")] string? License = null,
-    [property: JsonPropertyName("version")] string? Version = null);
-
 public sealed partial record HomeAction(
-    [property: JsonPropertyName("consent"), JsonRequired] Confirmation Consent,
     [property: JsonPropertyName("help"), JsonRequired] string Help,
     [property: JsonPropertyName("label"), JsonRequired] string Label,
     [property: JsonPropertyName("label_id"), JsonRequired] string LabelId,
-    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
-    [property: JsonPropertyName("target"), JsonRequired] HomeTarget Target);
+    [property: JsonPropertyName("target"), JsonRequired] HomeTarget Target,
+    [property: JsonPropertyName("batch")] HomeBatch? Batch = null,
+    [property: JsonPropertyName("line")] HomeLineChange? Line = null);
 
-public sealed partial record HomeAddition(
-    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
-    [property: JsonPropertyName("key"), JsonRequired] string Key);
+public sealed partial record HomeBatch(
+    [property: JsonPropertyName("entries"), JsonRequired] string Entries,
+    [property: JsonPropertyName("name"), JsonRequired] string Name,
+    [property: JsonPropertyName("path"), JsonRequired] string Path);
 
 public sealed partial record HomeBrowseRequest(
     [property: JsonPropertyName("language"), JsonRequired] Language Language,
     [property: JsonPropertyName("query"), JsonRequired] HomeLibraryQuery Query,
     [property: JsonPropertyName("select_all")] bool? SelectAll = null);
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "action", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(HomeChangeOffered), "offered")]
+[JsonDerivedType(typeof(HomeChangeUndo), "undo")]
+public abstract partial record HomeChange;
+public sealed partial record HomeChangeOffered(
+    [property: JsonPropertyName("offer"), JsonRequired] HomeOffer Offer,
+    [property: JsonPropertyName("apply")] string? Apply = null) : HomeChange;
+public sealed partial record HomeChangeUndo(
+    [property: JsonPropertyName("path"), JsonRequired] string Path,
+    [property: JsonPropertyName("token"), JsonRequired] string Token) : HomeChange;
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "outcome", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(HomeChangeResultPreview), "preview")]
+[JsonDerivedType(typeof(HomeChangeResultApplied), "applied")]
+[JsonDerivedType(typeof(HomeChangeResultUndone), "undone")]
+[JsonDerivedType(typeof(HomeChangeResultRefused), "refused")]
+public abstract partial record HomeChangeResult;
+public sealed partial record HomeChangeResultPreview(
+    [property: JsonPropertyName("apply"), JsonRequired] HomeChange Apply,
+    [property: JsonPropertyName("changes"), JsonRequired] ChangeSet Changes) : HomeChangeResult;
+public sealed partial record HomeChangeResultApplied(
+    [property: JsonPropertyName("changes"), JsonRequired] ChangeSet Changes,
+    [property: JsonPropertyName("undo")] HomeChange? Undo = null) : HomeChangeResult;
+public sealed partial record HomeChangeResultUndone : HomeChangeResult;
+public sealed partial record HomeChangeResultRefused(
+    [property: JsonPropertyName("message"), JsonRequired] string Message) : HomeChangeResult;
 
 public sealed partial record HomeCitation(
     [property: JsonPropertyName("items"), JsonRequired] ItemRef[] Items,
@@ -2520,6 +2358,7 @@ public sealed partial record HomeLibraryOverview(
     [property: JsonPropertyName("checked"), JsonRequired] string Checked,
     [property: JsonPropertyName("kind"), JsonRequired] string Kind,
     [property: JsonPropertyName("name"), JsonRequired] string Name,
+    [property: JsonPropertyName("bibliography")] string? Bibliography = null,
     [property: JsonPropertyName("path")] string? Path = null,
     [property: JsonPropertyName("problem")] string? Problem = null,
     [property: JsonPropertyName("references")] string? References = null);
@@ -2682,6 +2521,10 @@ public sealed partial record HomeLibraryWords(
     [property: JsonPropertyName("without_pdf"), JsonRequired] string WithoutPdf,
     [property: JsonPropertyName("year"), JsonRequired] string Year);
 
+public sealed partial record HomeLineChange(
+    [property: JsonPropertyName("after"), JsonRequired] string After,
+    [property: JsonPropertyName("before"), JsonRequired] string Before);
+
 public sealed partial record HomeModel(
     [property: JsonPropertyName("cloud_folders"), JsonRequired] HomeCloudFolder[] CloudFolders,
     [property: JsonPropertyName("document_extensions"), JsonRequired] string[] DocumentExtensions,
@@ -2691,6 +2534,10 @@ public sealed partial record HomeModel(
     [property: JsonPropertyName("sections"), JsonRequired] HomeSectionRow[] Sections,
     [property: JsonPropertyName("styles"), JsonRequired] SettingsCatalogueOption[] Styles,
     [property: JsonPropertyName("words"), JsonRequired] HomeWords Words);
+
+public sealed partial record HomeOffer(
+    [property: JsonPropertyName("number"), JsonRequired] ulong Number,
+    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision);
 
 public sealed partial record HomeOverviewRequest(
     [property: JsonPropertyName("language"), JsonRequired] Language Language,
@@ -2743,8 +2590,7 @@ public sealed partial record HomeReport(
     [property: JsonPropertyName("actions")] HomeAction[]? Actions = null,
     [property: JsonPropertyName("batch")] HomeAction? Batch = null,
     [property: JsonPropertyName("citations")] HomeCitation[]? Citations = null,
-    [property: JsonPropertyName("fixes")] EntryFields[]? Fixes = null,
-    [property: JsonPropertyName("fixes_file")] string? FixesFile = null,
+    [property: JsonPropertyName("fixes")] HomeOffer? Fixes = null,
     [property: JsonPropertyName("link")] string? Link = null,
     [property: JsonPropertyName("note")] string? Note = null,
     [property: JsonPropertyName("project_append")] ProjectAppendUndo? ProjectAppend = null,
@@ -2846,51 +2692,28 @@ public sealed partial record HomeStartRequest(
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "command", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(HomeTargetCheckDocument), "check-document")]
+[JsonDerivedType(typeof(HomeTargetCheckLibrary), "check-library")]
 [JsonDerivedType(typeof(HomeTargetOpenDocument), "open-document")]
 [JsonDerivedType(typeof(HomeTargetReveal), "reveal")]
 [JsonDerivedType(typeof(HomeTargetOpenLink), "open-link")]
-[JsonDerivedType(typeof(HomeTargetZoteroCollection), "zotero-collection")]
-[JsonDerivedType(typeof(HomeTargetArchive), "archive")]
-[JsonDerivedType(typeof(HomeTargetAdd), "add")]
-[JsonDerivedType(typeof(HomeTargetRename), "rename")]
-[JsonDerivedType(typeof(HomeTargetCheckLibrary), "check-library")]
-[JsonDerivedType(typeof(HomeTargetTidyFile), "tidy-file")]
-[JsonDerivedType(typeof(HomeTargetRenameFiles), "rename-files")]
-[JsonDerivedType(typeof(HomeTargetFreePdfs), "free-pdfs")]
+[JsonDerivedType(typeof(HomeTargetRun), "run")]
+[JsonDerivedType(typeof(HomeTargetChange), "change")]
 public abstract partial record HomeTarget;
 public sealed partial record HomeTargetCheckDocument(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
+public sealed partial record HomeTargetCheckLibrary : HomeTarget;
 public sealed partial record HomeTargetOpenDocument(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
 public sealed partial record HomeTargetReveal(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
 public sealed partial record HomeTargetOpenLink(
     [property: JsonPropertyName("url"), JsonRequired] string Url) : HomeTarget;
-public sealed partial record HomeTargetZoteroCollection(
-    [property: JsonPropertyName("library"), JsonRequired] string Library,
-    [property: JsonPropertyName("name"), JsonRequired] string Name,
-    [property: JsonPropertyName("path"), JsonRequired] string Path,
-    [property: JsonPropertyName("confirm")] string? Confirm = null) : HomeTarget;
-public sealed partial record HomeTargetArchive(
-    [property: JsonPropertyName("url"), JsonRequired] string Url) : HomeTarget;
-public sealed partial record HomeTargetAdd(
-    [property: JsonPropertyName("entries"), JsonRequired] HomeAddition[] Entries,
-    [property: JsonPropertyName("file"), JsonRequired] string File,
-    [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
-public sealed partial record HomeTargetRename(
-    [property: JsonPropertyName("after"), JsonRequired] string After,
-    [property: JsonPropertyName("before"), JsonRequired] string Before,
-    [property: JsonPropertyName("from"), JsonRequired] string From,
-    [property: JsonPropertyName("line"), JsonRequired] ulong Line,
-    [property: JsonPropertyName("path"), JsonRequired] string Path,
-    [property: JsonPropertyName("to"), JsonRequired] string To) : HomeTarget;
-public sealed partial record HomeTargetCheckLibrary : HomeTarget;
-public sealed partial record HomeTargetTidyFile(
-    [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
-public sealed partial record HomeTargetRenameFiles(
-    [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
-public sealed partial record HomeTargetFreePdfs(
-    [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
+public sealed partial record HomeTargetRun(
+    [property: JsonPropertyName("clears_report"), JsonRequired] bool ClearsReport,
+    [property: JsonPropertyName("offer"), JsonRequired] HomeOffer Offer) : HomeTarget;
+public sealed partial record HomeTargetChange(
+    [property: JsonPropertyName("offer"), JsonRequired] HomeOffer Offer,
+    [property: JsonPropertyName("recheck")] string? Recheck = null) : HomeTarget;
 
 public sealed partial record HomeUndo(
     [property: JsonPropertyName("path"), JsonRequired] string Path,
@@ -2986,12 +2809,10 @@ public sealed partial record HomeWords(
 [JsonDerivedType(typeof(HomeWorkShare), "share")]
 [JsonDerivedType(typeof(HomeWorkAcknowledgePack), "acknowledge-pack")]
 [JsonDerivedType(typeof(HomeWorkUpload), "upload")]
-[JsonDerivedType(typeof(HomeWorkZoteroCollection), "zotero-collection")]
-[JsonDerivedType(typeof(HomeWorkArchiveLink), "archive-link")]
+[JsonDerivedType(typeof(HomeWorkOffered), "offered")]
 [JsonDerivedType(typeof(HomeWorkStartReferences), "start-references")]
 [JsonDerivedType(typeof(HomeWorkCheckLibrary), "check-library")]
 [JsonDerivedType(typeof(HomeWorkLibraryChange), "library-change")]
-[JsonDerivedType(typeof(HomeWorkRenameKey), "rename-key")]
 [JsonDerivedType(typeof(HomeWorkUndoRename), "undo-rename")]
 public abstract partial record HomeWork;
 public sealed partial record HomeWorkChooseDocument(
@@ -3033,25 +2854,13 @@ public sealed partial record HomeWorkAcknowledgePack(
     [property: JsonPropertyName("revision"), JsonRequired] ulong Revision) : HomeWork;
 public sealed partial record HomeWorkUpload(
     [property: JsonPropertyName("confirmation"), JsonRequired] string Confirmation) : HomeWork;
-public sealed partial record HomeWorkZoteroCollection(
-    [property: JsonPropertyName("library"), JsonRequired] string Library,
-    [property: JsonPropertyName("path"), JsonRequired] string Path,
-    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
-    [property: JsonPropertyName("confirm")] string? Confirm = null) : HomeWork;
-public sealed partial record HomeWorkArchiveLink(
-    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
-    [property: JsonPropertyName("url"), JsonRequired] string Url) : HomeWork;
+public sealed partial record HomeWorkOffered(
+    [property: JsonPropertyName("offer"), JsonRequired] HomeOffer Offer) : HomeWork;
 public sealed partial record HomeWorkStartReferences(
     [property: JsonPropertyName("destination"), JsonRequired] string Destination) : HomeWork;
 public sealed partial record HomeWorkCheckLibrary : HomeWork;
 public sealed partial record HomeWorkLibraryChange(
     [property: JsonPropertyName("change"), JsonRequired] HomeLibraryChange Change) : HomeWork;
-public sealed partial record HomeWorkRenameKey(
-    [property: JsonPropertyName("from"), JsonRequired] string From,
-    [property: JsonPropertyName("line"), JsonRequired] ulong Line,
-    [property: JsonPropertyName("path"), JsonRequired] string Path,
-    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
-    [property: JsonPropertyName("to"), JsonRequired] string To) : HomeWork;
 public sealed partial record HomeWorkUndoRename(
     [property: JsonPropertyName("path"), JsonRequired] string Path,
     [property: JsonPropertyName("token"), JsonRequired] string Token) : HomeWork;
@@ -3187,38 +2996,6 @@ internal sealed class KeyModifierConverter : JsonConverter<KeyModifier>
         (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown KeyModifier");
 
     public override void Write(Utf8JsonWriter writer, KeyModifier value, JsonSerializerOptions options) =>
-        writer.WriteStringValue(Wire(value));
-}
-
-[JsonConverter(typeof(KeyPatternConverter))]
-public enum KeyPattern { AuthorYearWord, AuthorYearTitle, AuthorTitleYear, AuthorYear, AuthorColonYear }
-
-internal sealed class KeyPatternConverter : JsonConverter<KeyPattern>
-{
-    internal static KeyPattern? Parse(string? wire) => wire switch
-    {
-        "author-year-word" => KeyPattern.AuthorYearWord,
-        "author-year-title" => KeyPattern.AuthorYearTitle,
-        "author-title-year" => KeyPattern.AuthorTitleYear,
-        "author-year" => KeyPattern.AuthorYear,
-        "author-colon-year" => KeyPattern.AuthorColonYear,
-        _ => null,
-    };
-
-    internal static string Wire(KeyPattern value) => value switch
-    {
-        KeyPattern.AuthorYearWord => "author-year-word",
-        KeyPattern.AuthorYearTitle => "author-year-title",
-        KeyPattern.AuthorTitleYear => "author-title-year",
-        KeyPattern.AuthorYear => "author-year",
-        KeyPattern.AuthorColonYear => "author-colon-year",
-        _ => throw new JsonException($"Unknown KeyPattern {value}"),
-    };
-
-    public override KeyPattern Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown KeyPattern");
-
-    public override void Write(Utf8JsonWriter writer, KeyPattern value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
 
@@ -3718,14 +3495,6 @@ public sealed partial record PdfRenderPreviewRun(
     [property: JsonPropertyName("end"), JsonRequired] ulong End,
     [property: JsonPropertyName("rect"), JsonRequired] PdfRenderPreviewRect Rect,
     [property: JsonPropertyName("start"), JsonRequired] ulong Start);
-
-public sealed partial record PersonName(
-    [property: JsonPropertyName("dropping-particle")] string? DroppingParticle = null,
-    [property: JsonPropertyName("family")] string? Family = null,
-    [property: JsonPropertyName("given")] string? Given = null,
-    [property: JsonPropertyName("literal")] string? Literal = null,
-    [property: JsonPropertyName("non-dropping-particle")] string? NonDroppingParticle = null,
-    [property: JsonPropertyName("suffix")] string? Suffix = null);
 
 public sealed partial record PickerAction(
     [property: JsonPropertyName("accessible_name"), JsonRequired] string AccessibleName,
@@ -6028,16 +5797,6 @@ public sealed partial record RecordWords(
     [property: JsonPropertyName("save"), JsonRequired] string Save,
     [property: JsonPropertyName("up"), JsonRequired] string Up);
 
-public sealed partial record RenamedFile(
-    [property: JsonPropertyName("from"), JsonRequired] string From,
-    [property: JsonPropertyName("key"), JsonRequired] string Key,
-    [property: JsonPropertyName("to"), JsonRequired] string To);
-
-public sealed partial record RenamedKey(
-    [property: JsonPropertyName("cited_in"), JsonRequired] string[] CitedIn,
-    [property: JsonPropertyName("key"), JsonRequired] string Key,
-    [property: JsonPropertyName("new_key"), JsonRequired] string NewKey);
-
 public sealed partial record ReviewAction(
     [property: JsonPropertyName("kind"), JsonRequired] ReviewKind Kind,
     [property: JsonPropertyName("label"), JsonRequired] string Label);
@@ -7410,10 +7169,6 @@ internal sealed class ShellSystemConverter : JsonConverter<ShellSystem>
         writer.WriteStringValue(Wire(value));
 }
 
-public sealed partial record Skipped(
-    [property: JsonPropertyName("file"), JsonRequired] string File,
-    [property: JsonPropertyName("line"), JsonRequired] ulong Line);
-
 public sealed partial record SourceDiagnostic(
     [property: JsonPropertyName("kind"), JsonRequired] LibraryKind Kind,
     [property: JsonPropertyName("references"), JsonRequired] ulong References,
@@ -7891,96 +7646,6 @@ public sealed partial record WriteOutcome(
     [property: JsonPropertyName("target"), JsonRequired] WriteTarget Target,
     [property: JsonPropertyName("effect")] DeliveryEffect? Effect = null,
     [property: JsonPropertyName("undo")] string? Undo = null);
-
-[JsonConverter(typeof(WriteProblemConverter))]
-public enum WriteProblem { UnknownProposal, ProposalUnreadable, StoreUnreadable, NotSaved, TooMany, TooLarge, Decided, Invalid, NoTarget, UnknownLibrary, UnknownReference, LibraryKind, AlreadyInLibrary, NotOpen, Changed, FolderChanged, KeyTaken, NoFreeKey, Damaged, Repeated, Unreadable, BackupFailed, NotWritten, Cancelled, AddingDisabled, ZoteroAuthorization, ZoteroWrite, LookupOff, LookupNotFound, LookupUnavailable, ZoteroReadOnly, StringConflict, KeptByBetterBibtex, NotDownloaded }
-
-internal sealed class WriteProblemConverter : JsonConverter<WriteProblem>
-{
-    internal static WriteProblem? Parse(string? wire) => wire switch
-    {
-        "unknown-proposal" => WriteProblem.UnknownProposal,
-        "proposal-unreadable" => WriteProblem.ProposalUnreadable,
-        "store-unreadable" => WriteProblem.StoreUnreadable,
-        "not-saved" => WriteProblem.NotSaved,
-        "too-many" => WriteProblem.TooMany,
-        "too-large" => WriteProblem.TooLarge,
-        "decided" => WriteProblem.Decided,
-        "invalid" => WriteProblem.Invalid,
-        "no-target" => WriteProblem.NoTarget,
-        "unknown-library" => WriteProblem.UnknownLibrary,
-        "unknown-reference" => WriteProblem.UnknownReference,
-        "library-kind" => WriteProblem.LibraryKind,
-        "already-in-library" => WriteProblem.AlreadyInLibrary,
-        "not-open" => WriteProblem.NotOpen,
-        "changed" => WriteProblem.Changed,
-        "folder-changed" => WriteProblem.FolderChanged,
-        "key-taken" => WriteProblem.KeyTaken,
-        "no-free-key" => WriteProblem.NoFreeKey,
-        "damaged" => WriteProblem.Damaged,
-        "repeated" => WriteProblem.Repeated,
-        "unreadable" => WriteProblem.Unreadable,
-        "backup-failed" => WriteProblem.BackupFailed,
-        "not-written" => WriteProblem.NotWritten,
-        "cancelled" => WriteProblem.Cancelled,
-        "adding-disabled" => WriteProblem.AddingDisabled,
-        "zotero-authorization" => WriteProblem.ZoteroAuthorization,
-        "zotero-write" => WriteProblem.ZoteroWrite,
-        "lookup-off" => WriteProblem.LookupOff,
-        "lookup-not-found" => WriteProblem.LookupNotFound,
-        "lookup-unavailable" => WriteProblem.LookupUnavailable,
-        "zotero-read-only" => WriteProblem.ZoteroReadOnly,
-        "string-conflict" => WriteProblem.StringConflict,
-        "kept-by-better-bibtex" => WriteProblem.KeptByBetterBibtex,
-        "not-downloaded" => WriteProblem.NotDownloaded,
-        _ => null,
-    };
-
-    internal static string Wire(WriteProblem value) => value switch
-    {
-        WriteProblem.UnknownProposal => "unknown-proposal",
-        WriteProblem.ProposalUnreadable => "proposal-unreadable",
-        WriteProblem.StoreUnreadable => "store-unreadable",
-        WriteProblem.NotSaved => "not-saved",
-        WriteProblem.TooMany => "too-many",
-        WriteProblem.TooLarge => "too-large",
-        WriteProblem.Decided => "decided",
-        WriteProblem.Invalid => "invalid",
-        WriteProblem.NoTarget => "no-target",
-        WriteProblem.UnknownLibrary => "unknown-library",
-        WriteProblem.UnknownReference => "unknown-reference",
-        WriteProblem.LibraryKind => "library-kind",
-        WriteProblem.AlreadyInLibrary => "already-in-library",
-        WriteProblem.NotOpen => "not-open",
-        WriteProblem.Changed => "changed",
-        WriteProblem.FolderChanged => "folder-changed",
-        WriteProblem.KeyTaken => "key-taken",
-        WriteProblem.NoFreeKey => "no-free-key",
-        WriteProblem.Damaged => "damaged",
-        WriteProblem.Repeated => "repeated",
-        WriteProblem.Unreadable => "unreadable",
-        WriteProblem.BackupFailed => "backup-failed",
-        WriteProblem.NotWritten => "not-written",
-        WriteProblem.Cancelled => "cancelled",
-        WriteProblem.AddingDisabled => "adding-disabled",
-        WriteProblem.ZoteroAuthorization => "zotero-authorization",
-        WriteProblem.ZoteroWrite => "zotero-write",
-        WriteProblem.LookupOff => "lookup-off",
-        WriteProblem.LookupNotFound => "lookup-not-found",
-        WriteProblem.LookupUnavailable => "lookup-unavailable",
-        WriteProblem.ZoteroReadOnly => "zotero-read-only",
-        WriteProblem.StringConflict => "string-conflict",
-        WriteProblem.KeptByBetterBibtex => "kept-by-better-bibtex",
-        WriteProblem.NotDownloaded => "not-downloaded",
-        _ => throw new JsonException($"Unknown WriteProblem {value}"),
-    };
-
-    public override WriteProblem Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown WriteProblem");
-
-    public override void Write(Utf8JsonWriter writer, WriteProblem value, JsonSerializerOptions options) =>
-        writer.WriteStringValue(Wire(value));
-}
 
 public sealed partial record WriteResolution(
     [property: JsonPropertyName("outcome"), JsonRequired] WriteOutcome Outcome,

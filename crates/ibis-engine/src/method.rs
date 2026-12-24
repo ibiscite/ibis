@@ -984,8 +984,8 @@ rows! {
         WriteLookup "write/lookup": ibis_core::contract::write::WriteLookup => ibis_core::contract::write::WriteResolution { turn: Read, deadline: Read }
         /// The receipt for the native effect, in the picker's words.
         DeliveryReceipt "picker/delivery-receipt": PickerDeliveryReceiptRequest => ibis_core::contract::picker::DeliveryReceipt { turn: Change, deadline: HeldWrite }
-        /// Check, tidy, merge, add to or extract a .bib file: each write is previewed as one change set, applied when confirmed and undone exactly.
-        Bib "bib/run": crate::request::BibRequest => crate::write::bibtools::BibResult { action: RunBib Review, turn: Change, deadline: Change }
+        /// Change a .bib file as a report or the overview offers: shown as one change set, applied when confirmed and undone exactly.
+        Bib "bib/run": HomeChange => HomeChangeResult { action: RunBib Review, turn: Change, deadline: Change }
         /// Undo the latest unchanged append to a saved project's bibliography.
         ProjectUndo "picker/project-undo": ProjectUndoRequest => ProjectUndoResult { action: ProjectUndo Direct, turn: Change, deadline: Change }
         /// The settings, or the libraries Ibis can find.
