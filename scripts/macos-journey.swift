@@ -119,7 +119,7 @@ func press(_ element: AXUIElement) -> Bool {
 }
 
 let menuButtons: Set<String> = [kAXMenuButtonRole, kAXPopUpButtonRole]
-let keyCodes: [String: CGKeyCode] = ["a": 0, "g": 5, "y": 16, "return": 36, "escape": 53]
+let keyCodes: [String: CGKeyCode] = ["a": 0, "g": 5, "y": 16, "return": 36, "delete": 51, "escape": 53]
 
 func post(_ code: CGKeyCode, _ flags: CGEventFlags, unicode: [UniChar] = [], to target: pid_t? = nil) {
     let source = CGEventSource(stateID: .hidSystemState)
@@ -213,15 +213,16 @@ case "menu":
 case "rows":
     guard arguments.count == 2, let target = pid_t(arguments[1]) else { fail("usage") }
     out(["rows": controls(pages(AXUIElementCreateApplication(target)), [kAXRowRole]).map { strings([$0])["strings"] as Any }])
-case "select-row":
-    // select-row PID TITLE: select only the list row that shows this title.
-    guard arguments.count == 3, let target = pid_t(arguments[1]) else { fail("usage") }
-    let row = controls(pages(AXUIElementCreateApplication(target)), [kAXRowRole]).first {
-        (strings([$0])["strings"] as? [String] ?? []).contains(arguments[2])
+case "select-rows":
+    // select-rows PID TITLE...: select only the list rows that show these titles.
+    guard arguments.count >= 3, let target = pid_t(arguments[1]) else { fail("usage") }
+    let titles = arguments.dropFirst(2)
+    let rows = controls(pages(AXUIElementCreateApplication(target)), [kAXRowRole]).filter {
+        !Set(strings([$0])["strings"] as? [String] ?? []).isDisjoint(with: titles)
     }
-    guard let row, let parent = attribute(row, kAXParentAttribute) else { out(["done": false]); break }
+    guard rows.count == titles.count, let parent = attribute(rows[0], kAXParentAttribute) else { out(["done": false]); break }
     out(["done": AXUIElementSetAttributeValue(parent as! AXUIElement, kAXSelectedRowsAttribute as CFString,
-                                              [row] as CFArray) == .success])
+                                              rows as CFArray) == .success])
 case "document":
     // document PID PATH
     guard arguments.count == 3, let target = pid_t(arguments[1]) else { fail("usage") }

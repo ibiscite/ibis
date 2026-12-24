@@ -139,7 +139,7 @@ class LibraryPage:
     def fill(self, name, text, nth=0):
         self.wait(lambda: self.field(name, nth, focus=True).get("focused"), f"keyboard focus on {name}")
         self.keys(self.home, check.CTRL, 0x41)
-        self.type(text)
+        self.type(text) if text else self.keys(self.home, 0x08)
         self.wait(lambda: self.field(name, nth).get("text") == text, f"the typed text in {name}")
 
     def save(self, button=None):
@@ -155,6 +155,35 @@ class LibraryPage:
     def reviewed(self, title):
         self.wait(lambda: self.read("HomeReviewControl", name=title).get("checked") == "On", f"{title} in the review")
 
+    def unread(self, message):
+        self.wait(lambda: self.read("HomeReviewControl", name=message).get("name"), f"{message} in the review")
+
+    def search(self, words):
+        self.fill(say("picker-search-label"), words)
+        self.keys(self.home, check.ENTER)
+
+    def sort(self, by):
+        self.bar("LibrarySort", by)
+
+    def keep_search(self, name):
+        self.act(say("home-local-save-search"))
+        self.fill(say("home-local-name"), name)
+        self.save()
+
+    def order(self, *titles):
+        def listed():
+            rows = [self.read("HomeLibraryRow", title=title) for title in titles]
+            return all(row.get("found") for row in rows) and [row["top"] for row in rows] == sorted(row["top"] for row in rows)
+
+        self.wait(listed, f"the order {', '.join(titles)}")
+
+    def merge(self, _keep, _other):
+        self.act(say("local-merge"))
+        self.save(say("local-merge"))  # The dialog offers to keep the one chosen first.
+
+    def restore(self):
+        self.bar("LibraryRestore")
+
     def row(self, title, *details):
         self.wait(lambda: (row := self.read("HomeLibraryRow", title=title)).get("found") and
                   all(word in row["details"] for word in details), f"{title} in the list")
@@ -162,9 +191,11 @@ class LibraryPage:
     def gone(self, title):
         self.wait(lambda: self.read("HomeLibraryRow", title=title).get("found") is False, f"{title} to leave the list")
 
-    def choose(self, title):
+    def choose(self, *titles):
         self.focus(self.home, "LibraryRefresh")  # Ready again once the last change has redrawn the list.
-        self.wait(lambda: self.read("HomeLibraryRow", title=title, select=True).get("selected"), f"{title} selected")
+        for title in titles:
+            self.wait(lambda: self.read("HomeLibraryRow", title=title, select=title == titles[0],
+                                        add=title != titles[0]).get("selected"), f"{title} selected")
 
     def edit(self, title):
         self.choose(title)

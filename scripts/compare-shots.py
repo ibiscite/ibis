@@ -28,46 +28,58 @@ LOOKS = ("light", "dark")
 
 
 def tries(folder, page):
-    """One row for each check, one column for each system: pass, fail or untried, and the code it was tried on.
+    """One row for each check, one column for each system: pass, part, fail or untried, and the code it was tried on.
 
-    Returns the table for the page and the same one in Markdown, for notes."""
-    from native_check import STEPS
-    done, seconds = {}, {}
+    Steps of `scripts/dev.sh try` count for the row they are about. Together they are only part of it, unless
+    they do all of it. Returns the table for the page and the same one in Markdown, for notes."""
+    from native_check import ROWS, STEPS, WHOLE
+    seconds, revisions = {}, set()
+    answers = {}  # (row, system): what a person recorded, or what its steps came to
+    pictures = {}
     for system in SYSTEMS:
+        steps = {}
         with contextlib.suppress(FileNotFoundError):
             report = json.loads((folder / f"{system}.json").read_text(encoding="utf-8"))
             seconds[system] = f"{report['result']} in {report['seconds']:.0f} s"
             for step in report["steps"]:
-                done[system, step["id"]] = {"revision": report.get("revision", "unknown code"), **step}
+                # A busy desktop says nothing about Ibis.
+                if step["result"] != "unavailable":
+                    steps.setdefault(ROWS.get(step["id"], step["id"]), []).append(step)
+        for row, ran in steps.items():
+            failed = [f"{step['id']} {step.get('reason', '')}" for step in ran if step["result"] != "pass"]
+            all_ran = {step["id"] for step in ran} >= {step for step in STEPS if ROWS.get(step) == row}
+            answers[row, system] = dict(revision=report.get("revision", "unknown code"), date=report["date"],
+                                        result="fail" if failed else "pass" if row in WHOLE and all_ran else "part",
+                                        reason=", ".join(failed or [step["id"] for step in ran]))
+            pictures[row, system] = [folder / system / f"{step['id']}.png" for step in ran]
         with contextlib.suppress(FileNotFoundError):
-            for name, step in json.loads((folder / f"{system}-by-hand.json").read_text(encoding="utf-8")).items():
-                done[system, name] = step
-    if not done:
+            for row, answer in json.loads((folder / f"{system}-by-hand.json").read_text(encoding="utf-8")).items():
+                ran = answers.get((row, system))
+                # A person's answer stands until a later try fails.
+                if not ran or ran["result"] != "fail" or ran["date"] < answer["date"]:
+                    answers[row, system] = answer
+    if not answers:
         return "", ""
     rows = []
     notes = [f"| Check | {' | '.join(SYSTEMS)} |", "|---" * (len(SYSTEMS) + 1) + "|"]
-    names = sorted({name for _, name in done} - {*STEPS},
-                   key=lambda name: [part.zfill(4) for part in re.split(r"(\d+)", name)])
-    for name in [*STEPS, *names]:
+    for row in sorted({row for row, _ in answers}, key=lambda row: [part.zfill(4) for part in re.split(r"(\d+)", row)]):
         cells, words = [], []
         for system in SYSTEMS:
-            step = done.get((system, name))
-            # A busy desktop says nothing about Ibis.
-            if not step or step["result"] == "unavailable":
+            answer = answers.get((row, system))
+            if not answer:
                 cells.append("<td class=gap>untried</td>")
                 words.append("untried")
                 continue
-            reason = f": {step['reason']}" if step.get("reason") else ""
-            words.append(f"{step['result']} {step['revision']}{reason}".replace("|", "/"))
-            picture = folder / system / f"{name}.png"
-            image = (f'<br><img src="{html.escape(os.path.relpath(picture, page.parent))}" alt="{system} {html.escape(name)}">'
-                     if picture.is_file() else "")
-            cells.append(f"<td><b class={'pass' if step['result'] == 'pass' else 'gap'}>{step['result']}</b> "
-                         f"{html.escape(step['revision'] + reason)}{image}</td>")
-        rows.append(f"<tr><th>{html.escape(name)}</th>{''.join(cells)}</tr>")
-        notes.append(f"| {name.replace('|', '/')} | {' | '.join(words)} |")
+            revisions.add(answer["revision"])
+            about = answer["revision"] + (f": {answer['reason']}" if answer.get("reason") else "")
+            words.append(f"{answer['result']} {about}".replace("|", "/"))
+            images = "".join(f'<br><img src="{html.escape(os.path.relpath(picture, page.parent))}" alt="{system} {html.escape(picture.stem)}">'
+                             for picture in pictures.get((row, system), []) if picture.is_file())
+            cells.append(f"<td><b class={'pass' if answer['result'] == 'pass' else 'gap'}>{answer['result']}</b> "
+                         f"{html.escape(about)}{images}</td>")
+        rows.append(f"<tr><th>{html.escape(row)}</th>{''.join(cells)}</tr>")
+        notes.append(f"| {row.replace('|', '/')} | {' | '.join(words)} |")
     heads = "".join(f"<th>{system}<br><small>{seconds.get(system, 'no try here')}</small></th>" for system in SYSTEMS)
-    revisions = {step["revision"] for step in done.values() if step["result"] != "unavailable"}
     warning = "" if len(revisions) < 2 else "<p class=gap>Not every check ran on the same code.</p>"
     return (f"<h1>What each app did</h1>{warning}<table><tr><th>Check</th>{heads}</tr>{''.join(rows)}</table><h1>Screens</h1>",
             "\n".join(notes))

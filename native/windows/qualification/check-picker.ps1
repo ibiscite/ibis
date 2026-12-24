@@ -334,9 +334,10 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             if ($row -and $row.Current.AutomationId -ceq 'LibraryRow' -and $row.Current.IsEnabled -and
                 $row.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selection)) {
                 if ($ReviewQuery.select) { $selection.Select() }
+                if ($ReviewQuery.add) { $selection.AddToSelection() }
                 if ($ReviewQuery.focus -and -not $row.Current.IsOffscreen) { $row.SetFocus() }
                 return @{ found = $true; selected = $selection.Current.IsSelected; focused = $row.Current.HasKeyboardFocus
-                          details = $row.Current.HelpText }
+                          details = $row.Current.HelpText; top = $row.Current.BoundingRectangle.Top }
             }
             return @{ found = $false; selected = $false }
         }

@@ -620,10 +620,11 @@ def tab_until(node, label):
     raise AssertionError(f"Tab never reached {label}")
 
 
-def click(root, label):
+def click(root, label, *, item=False):
+    """`item` is one in an open menu, whose button can have the same name."""
     def action():
         for node in walk(root):
-            if (plain(node.name) == label
+            if (plain(node.name) == label and not (item and node.getRole() == pyatspi.ROLE_TOGGLE_BUTTON)
                     and node.getState().contains(pyatspi.STATE_SHOWING)
                     and node.getState().contains(pyatspi.STATE_SENSITIVE)):
                 try:
@@ -947,8 +948,9 @@ class LibraryPage:
         click(self.window, name)
 
     def menu(self, button, *entries):
-        for name in (button, *entries):
-            click(self.window, name)
+        click(self.window, button)
+        for name in entries:
+            click(self.window, name, item=True)
 
     def filter(self, shown, *entries):
         self.menu(shown, *entries)
@@ -983,7 +985,7 @@ class LibraryPage:
         field = wait(lambda: self.field(name, nth), f"{name} was missing")
         tab_until(field, name)
         key("ctrl+a")
-        type_text(text)
+        type_text(text) if text else key("BackSpace")
         wait(lambda: field.queryText().getText(0, -1) == text, f"{name} did not take the typed text")
 
     def pick(self, file):
@@ -1015,6 +1017,32 @@ class LibraryPage:
         wait(lambda: any(node.getState().contains(pyatspi.STATE_CHECKED)
                          for node in self.shown(title, pyatspi.ROLE_CHECK_BOX)), f"the review did not offer {title}")
 
+    def unread(self, message):
+        wait(lambda: self.shown(message), f"the review did not say {message}")
+
+    def search(self, words):
+        # Clearing a field of a saved search leaves that search.
+        self.fill(say("picker-search-label"), words)
+
+    def sort(self, by):
+        self.menu(say("home-local-sort"), by)
+
+    def keep_search(self, name):
+        self.menu(say("picker-more"), say("home-local-save-search"))
+        self.fill(say("home-local-name"), name)
+        self.save()
+
+    def order(self, *titles):
+        wait(lambda: [title for row in self.rows() for title in titles if row.startswith(f"{title}\n")] == [*titles],
+             f"the list was not in the order {', '.join(titles)}")
+
+    def merge(self, keep, _other):
+        self.act(say("local-merge"), keep)
+        self.save(say("local-merge"))
+
+    def restore(self):
+        self.press(say("home-local-restore"))
+
     def row(self, title, *details):
         wait(lambda: any(row.startswith(f"{title}\n") and all(word in row for word in details) for row in self.rows()),
              f"the list did not show {title} {' '.join(details)}")
@@ -1023,9 +1051,15 @@ class LibraryPage:
         wait(lambda: (rows := self.rows()) and not any(row.startswith(f"{title}\n") for row in rows),
              f"the list still showed {title}")
 
-    def choose(self, title):
-        row = self.click_row(title)
-        wait(lambda: row.getState().contains(pyatspi.STATE_SELECTED), f"{title} was not selected")
+    def choose(self, *titles):
+        for title in titles:
+            if title != titles[0]:
+                output("xdotool", "keydown", "ctrl")
+            try:
+                row = self.click_row(title)
+            finally:
+                output("xdotool", "keyup", "ctrl")
+            wait(lambda: row.getState().contains(pyatspi.STATE_SELECTED), f"{title} was not selected")
 
     def edit(self, title):
         self.click_row(title, times=2)

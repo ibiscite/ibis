@@ -319,11 +319,8 @@ class LibraryPage:
     filter = menu
 
     def act(self, *entries):
-        # One chosen reference shows its commands beside the list.
-        if len(entries) == 1:
-            self.press(*entries)
-        else:
-            self.menu(*entries)
+        # The toolbar menu is named by how many references are chosen.
+        self.menu(str(self.chosen), *entries)
 
     def typing(self, field):
         wait_for(lambda: self.control(self.fields, field).get("focused"), f"the keyboard starts in {field}")
@@ -334,7 +331,7 @@ class LibraryPage:
     def fill(self, field, text, nth=0):
         wait_for(lambda: self.control(self.fields, field, nth, "focus").get("focused"), f"{field} takes the keyboard")
         self.keys("key", "a", "cmd")
-        self.type(text)
+        self.type(text) if text else self.keys("key", "delete")
         wait_for(lambda: self.control(self.fields, field, nth).get("value") == text, f"{field} holds the typed text")
 
     def save(self, button=None):
@@ -357,6 +354,30 @@ class LibraryPage:
     def reviewed(self, title):
         wait_for(lambda: self.control("AXCheckBox", title).get("value") == "1", f"the review offers {title}")
 
+    def unread(self, message):
+        wait_for(lambda: message in self.native.ibis_strings(), f"the review says {message}")
+
+    def search(self, words):
+        self.fill(say("picker-search-label"), words)
+
+    def sort(self, by):
+        self.menu(say("home-local-filter"), say("home-local-sort"), by)
+
+    def keep_search(self, name):
+        self.menu(say("verify-add"), say("home-local-save-search"))
+        self.fill(say("home-local-name"), name)
+        self.save()
+
+    def order(self, *titles):
+        wait_for(lambda: [title for row in self.rows() for title in titles if title in row] == [*titles],
+                 f"the list in the order {', '.join(titles)}")
+
+    def merge(self, keep, _other):
+        self.act(say("local-merge"), keep)
+
+    def restore(self):
+        self.act(say("home-local-restore"))
+
     def rows(self):
         return self.native.helper("rows", self.native.app.pid)["rows"]
 
@@ -367,8 +388,10 @@ class LibraryPage:
     def gone(self, title):
         wait_for(lambda: (rows := self.rows()) and not any(title in row for row in rows), f"the list drops {title}")
 
-    def choose(self, title):
-        wait_for(lambda: self.native.helper("select-row", self.native.app.pid, title)["done"], f"{title} is selected")
+    def choose(self, *titles):
+        wait_for(lambda: self.native.helper("select-rows", self.native.app.pid, *titles)["done"],
+                 f"{', '.join(titles)} selected")
+        self.chosen = len(titles)
 
     def edit(self, title):
         self.choose(title)
@@ -378,7 +401,9 @@ class LibraryPage:
         pass  # The details stand beside the list.
 
     def undo(self):
-        self.menu("0", say("picker-undo"))  # The toolbar menu is named by how many references are chosen.
+        # A change can clear the choice or keep what is left of it.
+        wait_for(lambda: any(self.native.helper("menu", self.native.app.pid, str(count), say("picker-undo"))["done"]
+                             for count in range(3)), "Undo is available")
 
     def said(self, message):
         wait_for(lambda: message in self.native.ibis_strings(), "the Library says what changed")

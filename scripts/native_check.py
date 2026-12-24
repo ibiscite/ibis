@@ -14,6 +14,11 @@ from time import monotonic, sleep
 ROOT = Path(__file__).resolve().parents[1]
 LIBRARY = ("library-add", "library-edit", "library-import", "library-collection", "library-trash", "library-found")
 STEPS = ("welcome", "shortcut", "search", "cite", "undo", "home", *LIBRARY, "settings", "quit")
+# The rows of the testers' table that steps are about. A step proves only part of its row, unless the row is in WHOLE.
+ROWS = {"welcome": "G1", "shortcut": "B1", "search": "B1", "cite": "B1", "undo": "B8", "library-add": "E1",
+        "library-edit": "E1", "library-found": "E1", "library-import": "E2", "library-collection": "E4",
+        "library-trash": "E5", "settings": "G2"}
+WHOLE = {"E2", "E5"}
 
 # The words every app reads, so wording changes cannot strand a check.
 _FTL = (ROOT / "locales/en-US.ftl").read_text(encoding="utf-8")
@@ -127,12 +132,14 @@ def library(app, step):
     `app` is that system's hands. Each verb waits, uses the real control and fails if it cannot:
     menu(button, *entries), filter(shown, *entries) and act(*entries), a command on the chosen reference;
     press(button), typing(field), type(text), fill(field, text, nth) and save(button), or Return, until the form closes;
-    pick(file), reviewed(title), row(title, *details), gone(title), choose(title), edit(title), back() to the list,
-    undo(), said(message), found(words, title) in the picker, and picture(path) of its own window.
+    pick(file), reviewed(title) and unread(message) in the review; search(words), sort(by), keep_search(name);
+    row(title, *details), gone(title), order(*titles), choose(*titles), edit(title), back() to the list;
+    merge(keep, other), restore(), undo(), said(message), found(words, title) in the picker, and picture(path) of its own window.
     """
     title, edited, collection = "Invented lamp survey", "Invented lantern census", "Invented shelf"
-    imported = ("Invented tide tables", "Invented orchard ledger")
-    add, collections = say("verify-add"), say("home-local-collections")
+    tide, cafe, saved = "Invented tide tables", "Invented café ledger", "Invented harbour search"
+    add, collections, searches = say("verify-add"), say("home-local-collections"), say("home-local-saved-searches")
+    everything, trash, any_filter = say("home-local-all"), say("home-local-trash"), say("home-local-filter")
     titles, family, given = say("home-local-title"), say("record-family"), say("record-given")
 
     def changed(action):
@@ -162,16 +169,25 @@ def library(app, step):
         app.gone(title)
         look(app.picture)
     with step("library-import") as look:
+        # A real file has accents written two ways, a key used twice and an entry somebody broke.
         file = app.folder / "Invented import.bib"
-        file.write_text("".join(f"@book{{invented{n}, title = {{{name}}}, author = {{Okoro, Sam}}, year = {{2030}}}}\n"
-                                for n, name in enumerate(imported)), encoding="utf-8")
+        file.write_text(f"@article{{tide, title = {{{tide}}}, author = {{Okoro, Sam}}, year = {{2030}}, keywords = {{harbour}}}}\n"
+                        "@book{cafe, title = {Invented caf{\\'e} ledger}, author = {Ångström, Zo{\\\"e}}, year = {2029}}\n"
+                        "@book{twice, title = {Invented first twin}, year = {2028}}\n"
+                        "@book{twice, title = {Invented second twin}, year = {2027}}\n"
+                        "@book{broken, title = {Invented gap, year = {2026}\n", encoding="utf-8")
+        before = file.read_bytes()
         app.menu(add, say("home-local-import"))
         app.pick(file)
-        for name in imported:
-            app.reviewed(name)
+        app.reviewed(tide)
+        app.reviewed(cafe)
+        app.unread(say("intake-unreadable"))
+        app.unread(say("record-duplicate-key"))
         app.save(say("home-local-save"))
-        for name in imported:
-            app.row(name, "Okoro", "2030")
+        app.row(tide, "Okoro", "2030")
+        app.row(cafe, "Ångström", "2029")
+        app.gone("Invented gap")
+        assert file.read_bytes() == before, "The import changed the person's file"
         look(app.picture)
     with step("library-collection") as look:
         app.menu(add, say("home-local-new-collection"))
@@ -181,19 +197,53 @@ def library(app, step):
         app.choose(edited)
         app.act(say("home-local-add-to-collection"), collection)
         changed("home-local-add-to-collection")
-        app.filter(say("home-local-filter"), collections, collection)
-        app.gone(imported[0])
+        app.filter(any_filter, collections, collection)
+        app.gone(tide)
         app.row(edited)
-        app.filter(collection, collections, say("home-local-all"))
-        app.row(imported[0])
+        app.filter(collection, collections, everything)
+        app.sort(titles)
+        app.order(cafe, edited, tide)
+        app.sort(say("home-local-author"))
+        app.order(cafe, tide, edited)
+        app.search("#harbour")
+        app.gone(edited)
+        app.keep_search(saved)
+        app.search("")
+        app.row(edited)
+        app.filter(any_filter, searches, saved)
+        app.gone(edited)
+        app.row(tide)
         look(app.picture)
+        app.filter(saved, searches, everything)
+        app.row(edited)
     with step("library-trash") as look:
+        app.choose(edited, cafe)
+        app.merge(edited, cafe)
+        app.gone(cafe)
+        app.undo()
+        app.row(cafe)
+        app.row(edited)
         app.choose(edited)
         app.act(say("home-local-move-to-trash"))
         app.gone(edited)
         app.undo()
         app.row(edited)
+        app.choose(edited, tide)
+        app.act(say("home-local-move-to-trash"))
+        app.gone(edited)
+        app.filter(any_filter, trash)
+        app.gone(cafe)
+        app.choose(edited)
+        app.restore()
+        app.gone(edited)
+        app.undo()
+        app.row(edited)
+        app.choose(edited)
+        app.restore()
+        app.gone(edited)
         look(app.picture)
+        app.filter(trash, trash)
+        app.row(edited)
     with step("library-found") as look:
         app.found("lantern census", edited)
         look(app.picture)
