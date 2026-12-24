@@ -210,7 +210,7 @@ impl Engine {
         Ok(checked)
     }
 
-    pub(crate) fn append_writing_prepared(
+    fn append_writing_prepared(
         &self,
         writing: &crate::settings::writings::Writing,
         prepared: &super::PreparedCitation,
@@ -227,7 +227,7 @@ impl Engine {
         }
         Some(
             self.project_store()
-                .and_then(|store| write::project::append(&store, path, &records, cancel))
+                .and_then(|store| write::project::append(&store, &write::project::fresh(path, None)?, &records, cancel))
                 .map(ProjectMutation::from)
                 .unwrap_or_else(|error| ProjectMutation::Refused { problem: error.into() }),
         )
@@ -258,7 +258,7 @@ impl Engine {
                 .as_ref()
                 .map(|path| {
                     cancel.check()?;
-                    let read = ProjectRead::read(path, None);
+                    let read = write::project::keys(path, None);
                     cancel.check()?;
                     evidence.bibliography = read.fingerprint().cloned();
                     evidence.checked_at_ms = read.current_complete().then(now_ms);
@@ -353,13 +353,15 @@ impl Engine {
             }
             Some(
                 self.project_store()
-                    .and_then(|store| write::project::append(&store, &path, &records, cancel))
+                    .and_then(|store| {
+                        write::project::append(&store, &write::project::fresh(&path, None)?, &records, cancel)
+                    })
                     .map(ProjectMutation::from),
             )
         } else {
             None
         };
-        let read = ProjectRead::read(&path, None);
+        let read = write::project::keys(&path, None);
         // Cancellation cannot turn a committed mutation into a missing receipt.
         if mutation.is_none() {
             cancel.check()?;

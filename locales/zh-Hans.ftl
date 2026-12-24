@@ -305,6 +305,29 @@ picker-format-label = 引用格式
 picker-group-library = 群组 { $id }
 picker-project-undo = 撤销对 { $project } 的参考文献追加
 picker-project-undone = 已恢复 { $project } 的参考文献。
+picker-project-missing =
+    { $count ->
+        [0] “{ $title }”尚未加入 { $project } 的参考文献。
+       *[other] “{ $title }”和另外 { $count } 条文献尚未加入 { $project } 的参考文献。
+    }
+picker-project-unconfirmed =
+    { $count ->
+        [0] Ibis 无法确认引用是否已插入，因此没有将“{ $title }”加入 { $project } 的参考文献。
+       *[other] Ibis 无法确认引用是否已插入，因此没有将“{ $title }”和另外 { $count } 条文献加入 { $project } 的参考文献。
+    }
+picker-project-added =
+    { $count ->
+        [0] 已将“{ $title }”加入 { $project } 的参考文献。
+       *[other] 已将“{ $title }”和另外 { $count } 条文献加入 { $project } 的参考文献。
+    }
+picker-project-clash = 在 { $project } 的参考文献中，正文里的 { $key } 现在指的是“{ $other }”，而不是“{ $title }”。没有添加任何内容。请为“{ $title }”设置另一个引用键，然后替换正文中的引用。
+picker-project-unreadable = Ibis 无法读取 { $file }。请确认它仍在原处且可读取。
+picker-project-unwritable = Ibis 无法写入 { $file }。请确认该文件可写且磁盘有可用空间。
+picker-project-moved =
+    { $count ->
+        [0] 引用“{ $title }”之后，{ $project } 已不再使用原来的参考文献文件，因此没有添加。
+       *[other] 引用“{ $title }”和另外 { $count } 条文献之后，{ $project } 已不再使用原来的参考文献文件，因此没有添加。
+    }
 picker-editor-waiting = 正在以 { $format } 为你的编辑器引用。按 Esc 取消。
 picker-delivery-editor = 编辑器
 picker-find-source-unnamed = 查找…
@@ -2178,7 +2201,6 @@ app-library-zotero-newer = 此 Zotero 数据库的版本比 Ibis 能读取的更
 app-library-zotero-group-not-found = 找不到所选的 Zotero 群组文献库；请确认你仍是其成员
 app-library-zotero-try-again = 暂时无法读取 Zotero；请重试
 app-library-not-refreshed = 无法刷新文献库；保留上次载入的参考文献。
-app-command-snapshot-changed = 文献库已更改。请重新搜索。
 app-command-shared-citation-key = 引用键 `{ $key }` 属于多条参考文献
 app-command-citation-too-large = 此引用的文本太多。请缩短其字段或移除参考文献。
 app-failure-find-zotero = 无法检查 Zotero。
@@ -2187,9 +2209,6 @@ app-project-error-duplicate-name = 已有项目使用该名称。请选择其他
 app-project-error-not-found = 该项目已不可用。请重新选择项目。
 app-project-error-too-many = Ibis 最多可记住 64 个项目。请先移除一个再添加。
 app-project-error-invalid = 项目定义无效。请检查“设置”。
-app-project-error-changed = 项目或目标已更改。请重新打开格式菜单。
-app-project-error-editor = 此编辑器请求会自行选择输出。请先完成它再更改项目。
-app-project-error-output = 此项目的格式在选取器中不可用。请选择其他格式。
 app-settings-error-unreadable = 无法读取或保存设置文件。
 app-settings-error-newer = 设置由较新版本的 Ibis 写入。更改前请先更新 Ibis。
 app-settings-error-read-only = 设置为只读。请先让设置文件可写，然后重试。

@@ -554,6 +554,11 @@ impl Engine {
         self.isolated()
     }
 
+    /// Whether `other` shows the same libraries, whatever is read next.
+    pub(crate) fn is_same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.shared, &other.shared)
+    }
+
     pub(crate) fn settings_path(&self) -> Option<&std::path::Path> {
         self.online_settings.as_deref()
     }

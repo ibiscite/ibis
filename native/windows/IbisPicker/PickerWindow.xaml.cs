@@ -210,19 +210,24 @@ public sealed partial class PickerWindow : Window
             {
                 // Resolve again here. A result can outlive its record or its library grant.
                 if (await client.SystemActionAsync(new SystemActionSpotlightOpen(id), closing.Token)
-                    is not SystemActionResultText result || closing.IsCancellationRequested)
-                    return;
-                CancelScreenSearch();
-                ShowPopup(forceForeground: true, openLibrary: false);
-                reopenFor = capture;
-                BeginLibraryOpen();
-                await OpenLibrary(client, reload: false, summoned: true, reference: result.Text);
+                    is SystemActionResultText result && !closing.IsCancellationRequested)
+                    await ShowReference(client, result.Text);
             }
             catch (PickerRequestException refusal)
             {
                 notificationArea?.Notify(refusal.Error.Text);
             }
         });
+    }
+
+    /// <summary>Open the picker with a search that finds one reference.</summary>
+    private async Task ShowReference(PickerEngine client, string search)
+    {
+        CancelScreenSearch();
+        ShowPopup(forceForeground: true, openLibrary: false);
+        reopenFor = capture;
+        BeginLibraryOpen();
+        await OpenLibrary(client, reload: false, summoned: true, reference: search);
     }
 
     private async Task OpenLibrary(PickerEngine client, bool reload, bool summoned, string? reference = null)
@@ -788,8 +793,6 @@ public sealed partial class PickerWindow : Window
                     editorDelivering = true;
                     uint copied = editor.Copy ? NativePaste.Write(NativePaste.Begin(null), grant, paste: false) : 0u;
                     uint accepted = grant.Plan.Action == DeliveryAction.SendToEditor ? 1u : copied;
-                    if (accepted != 0)
-                        RememberAppend(grant.ProjectAppend);
                     return accepted;
                 }
                 // Word may take it as a live citation: the clipboard waits.
@@ -798,7 +801,6 @@ public sealed partial class PickerWindow : Window
                 if (receipt == 0 && !sent)
                     return 0;
 
-                RememberAppend(grant.ProjectAppend);
                 // A held Word grant keeps the draft until the write's outcome is known.
                 // Advance the revision in either case so a queued Return cannot reuse this turn.
                 input = BeginInput();

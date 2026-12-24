@@ -158,6 +158,7 @@ pub struct Owner {
     pub(super) recommended: Mutex<Option<Recommended>>,
     pub(crate) updates: crate::updates::Scheduler,
     pub sync: crate::sync::health::Review,
+    pub(crate) additions: crate::additions::Additions,
 }
 
 /// How long an Undo receipt shows, as docs/patterns.md sets it for every
@@ -511,6 +512,7 @@ impl Owner {
             })
             .ok();
         Owner {
+            additions: crate::additions::Additions::new(path.clone()),
             path,
             jobs: Arc::new(Mutex::new(Queue {
                 sender: worker.as_ref().map(|_| sender),
@@ -899,6 +901,7 @@ impl Owner {
         result
     }
     pub fn close(&self) {
+        self.additions.close();
         {
             let mut jobs = self.jobs.recover_lock();
             jobs.sender.take();

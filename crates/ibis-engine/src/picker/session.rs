@@ -187,6 +187,7 @@ pub struct PickerSession {
     /// Undo took this library switch back; the connection owns the settings.
     pub(super) undone_library: Option<u64>,
     pub(super) assistant_notice: Option<PickerNotice>,
+    pub(super) project_reference: Option<ibis_core::contract::picker::ProjectOpenReference>,
     choices: PickerChoices,
     surface: surface::Surface,
     online: online::Online,
@@ -531,18 +532,7 @@ impl PickerSession {
         self.delivered();
     }
 
-    pub(super) fn set_receipt(&mut self, receipt: &mut DeliveryReceipt, project_notice: Option<String>) {
-        // An append can fail independently of the clipboard or editor write.
-        if let Some(problem) = project_notice {
-            receipt.text = if receipt.show {
-                format!("{}\n{problem}", receipt.text)
-            } else {
-                problem
-            };
-            receipt.show = true;
-            receipt.needs_attention = true;
-            receipt.copied_text = None;
-        }
+    pub(super) fn set_receipt(&mut self, receipt: &mut DeliveryReceipt) {
         // A kept-open picker comes back and says it itself.
         receipt.say_outside = receipt.show && receipt.needs_attention && !self.surface.keep_open;
         self.notices.set_receipt(receipt, Instant::now());
@@ -2385,6 +2375,8 @@ impl PickerSession {
                     .is_some_and(|output| self.can_review_output(output.kind))
             })
             .cloned();
+        let project_reference = self.project_reference.as_ref().filter(|_| !self.practice);
+        let assistant = project_reference.map(notice::project_reference).or(assistant);
         let mut notice = self.notice_opening.project(
             NoticeProjection {
                 loading: (self.opening.loading() && self.rows().next().is_some())

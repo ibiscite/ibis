@@ -197,6 +197,11 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   write outcomes. Each new delivery removes entries older than an hour.
   Ibis refuses a repeated ID while it is recorded. The file contains no
   citation text, app name or document information.
+- **References on their way to a project's `.bib`:** `cited-references.json`
+  holds the project's name, a fingerprint of the file's place, the citation key
+  and the fields the entry will have. Each is removed once the file holds it or
+  you dismiss it. A project that adds nothing keeps it only until its file is
+  read and compared, and afterwards while a warning about it is open.
 - **Start at login:** enabling it creates a macOS login item or Windows startup
   value. On Linux the Background portal manages the autostart entry and
   reports its decision. Disabling startup removes the launch entry.

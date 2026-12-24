@@ -385,7 +385,7 @@ pub fn change_settings(
         SettingsChangeRequest::ReplaceKeptBib { confirm } => {
             let saved = owner.read();
             let file = saved.settings.device.kept_bib.clone().ok_or(ErrorCode::BadInput)?;
-            crate::kept::replace(&file, &confirm)?;
+            crate::kept::replace(owner.path(), &file, &confirm)?;
             return read_settings(SettingsReadRequest::Read {}, owner, opened);
         }
         SettingsChangeRequest::InstallCli { directory } => {

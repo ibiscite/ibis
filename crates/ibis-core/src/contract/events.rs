@@ -66,6 +66,15 @@ pub enum Event {
     SyncAttention {
         needed: bool,
     },
+    /// Desktop only: what citations added to a project's `.bib` or could not.
+    ProjectAdditions {
+        /// Takes back the latest addition.
+        undo: Option<super::picker::ProjectAppendUndo>,
+        /// Cited, but not in the project's `.bib`. Each stays until it is
+        /// solved or dismissed.
+        open: Vec<super::picker::ProjectOpenReference>,
+        notice: Option<ProjectNotice>,
+    },
     WordSuggestion {
         opening: u64,
     },
@@ -95,6 +104,13 @@ pub enum Event {
     },
     /// Call changes/subscribe again. Never replay an outstanding write.
     Resync {},
+}
+
+/// News about a project's `.bib`. Show each `id` once.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectNotice {
+    pub id: u64,
+    pub text: String,
 }
 
 /// The committed folder status. No paths, device identifiers or item data.

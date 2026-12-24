@@ -8,6 +8,7 @@ public sealed partial class PickerWindow
 
     private async Task ObserveDesktop()
     {
+        ulong noticed = 0;
         while (!closing.IsCancellationRequested)
         {
             try
@@ -23,6 +24,16 @@ public sealed partial class PickerWindow
                     {
                         tray.PendingAdditions = state.Count > 0 ? state.Label : null;
                         await RefreshTrayAsync(client, tray);
+                    }
+                    if (change is EventProjectAdditions project && notificationArea is { } icon)
+                    {
+                        icon.ProjectAppend = project.Undo;
+                        icon.ProjectReferences = project.Open;
+                        if (project.Notice is { } notice && notice.Id > noticed)
+                        {
+                            noticed = notice.Id;
+                            icon.Notify(notice.Text);
+                        }
                     }
                     if (change is EventSyncAttention sync)
                     {

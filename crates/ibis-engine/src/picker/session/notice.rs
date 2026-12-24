@@ -3,7 +3,7 @@ use crate::settings::LibraryUndo;
 use ibis_core::contract::Language;
 use ibis_core::contract::picker::{
     DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerActionId, PickerFix, PickerNotice, PickerNoticeAction,
-    PickerNoticeKind, PickerProblemKind,
+    PickerNoticeKind, PickerProblemKind, ProjectOpenReference, ProjectReferenceDecision,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -277,12 +277,15 @@ pub(super) fn learned(intent: &ibis_core::contract::picker::PickerIntent) -> Vec
 pub(super) fn is_tip(prompt: NoticePrompt) -> bool {
     !matches!(
         prompt,
-        NoticePrompt::OpenAtLogin | NoticePrompt::RestartToUpdate | NoticePrompt::CrashReport
+        NoticePrompt::OpenAtLogin
+            | NoticePrompt::RestartToUpdate
+            | NoticePrompt::CrashReport
+            | NoticePrompt::ProjectReference
     )
 }
 
 pub(super) fn resolve_action_label(notice: &mut PickerNotice, language: Language) {
-    if notice.assistant_output.is_some() {
+    if notice.assistant_output.is_some() || notice.prompt == Some(NoticePrompt::ProjectReference) {
         return;
     }
     let id = match notice.action {
@@ -388,6 +391,22 @@ pub(super) fn prompt(text: String, prompt: NoticePrompt) -> PickerNotice {
         prompt: Some(prompt),
         opening: 0,
         assistant_output: None,
+    }
+}
+
+/// A cited reference that is not in its project's `.bib`, until it is solved
+/// or dismissed.
+pub(super) fn project_reference(open: &ProjectOpenReference) -> PickerNotice {
+    let solve = open
+        .actions
+        .first()
+        .filter(|action| action.decision != ProjectReferenceDecision::Dismiss);
+    PickerNotice {
+        kind: PickerNoticeKind::Problem,
+        action: solve.map(|_| PickerNoticeAction::Respond),
+        action_label: solve.map(|action| action.label.clone()),
+        command: solve.map(|_| PickerActionId::RespondToNotice),
+        ..prompt(open.text.clone(), NoticePrompt::ProjectReference)
     }
 }
 

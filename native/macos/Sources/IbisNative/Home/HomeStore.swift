@@ -121,7 +121,6 @@ final class HomeStore: ObservableObject {
     weak var window: NSWindow?
     var openPreview: ((ItemRef) -> Void)?
     let openPicker: () -> Void
-    var didAppendProject: ((ProjectAppendUndo) -> Void)?
     private let engine: EngineClient
     private let startHome: (HomeStartRequest) async throws -> EngineClient.HomeJobs
     private let noteRecentDocument: (URL) -> Void
@@ -1070,7 +1069,6 @@ final class HomeStore: ObservableObject {
             default: break
             }
             if case .undoRename = work { receipt = nil }
-            if let append = report.projectAppend { didAppendProject?(append) }
             if let undo = report.undo {
                 receipt = ChangeReceipt(text: undo.text, undo: .manuscript(undo))
             }

@@ -553,7 +553,6 @@ app-library-zotero-web-try-again = zotero.org couldn’t be read just now; try a
 # $error is one of the sentences above.
 # $name is the library’s name; $error is one of the sentences above.
 app-library-not-refreshed = The library couldn’t be refreshed; keeping the last loaded references.
-app-command-snapshot-changed = The library changed. Search again.
 app-command-shared-citation-key = the citation key `{ $key }` belongs to more than one reference
 app-command-citation-too-large = This citation has too much text. Shorten its fields or remove references.
 
@@ -1499,6 +1498,38 @@ row-et-al = et al.
 reader-indicator = p. { $printed } · PDF page { $index } of { $count }
 picker-project-undo = Undo Bibliography Append for { $project }
 picker-project-undone = Restored the bibliography for { $project }.
+# A citation reached the document. Its references then join the project's .bib;
+# these say when they did not. $count is the number of further references.
+picker-project-missing =
+    { $count ->
+        [0] “{ $title }” isn’t in the bibliography for { $project } yet.
+        [one] “{ $title }” and { $count } more reference aren’t in the bibliography for { $project } yet.
+       *[other] “{ $title }” and { $count } more references aren’t in the bibliography for { $project } yet.
+    }
+picker-project-unconfirmed =
+    { $count ->
+        [0] Ibis couldn’t tell whether the citation arrived, so “{ $title }” wasn’t added to the bibliography for { $project }.
+        [one] Ibis couldn’t tell whether the citation arrived, so “{ $title }” and { $count } more reference weren’t added to the bibliography for { $project }.
+       *[other] Ibis couldn’t tell whether the citation arrived, so “{ $title }” and { $count } more references weren’t added to the bibliography for { $project }.
+    }
+picker-project-added =
+    { $count ->
+        [0] Added “{ $title }” to the bibliography for { $project }.
+        [one] Added “{ $title }” and { $count } more reference to the bibliography for { $project }.
+       *[other] Added “{ $title }” and { $count } more references to the bibliography for { $project }.
+    }
+# $key is in the document. In the file it means $other; $title is the paper just cited.
+picker-project-clash = { $key } in your text now stands for “{ $other }” in the bibliography for { $project }, not for “{ $title }”. Nothing was added. Give “{ $title }” another citation key, then replace the citation in your text.
+# The project’s own file, by its name.
+picker-project-unreadable = Ibis can’t read { $file }. Check that it is still in place and readable.
+picker-project-unwritable = Ibis couldn’t write to { $file }. Check that the file is writable and that there is free disk space.
+# The project was given another file, or none, before the reference was added.
+picker-project-moved =
+    { $count ->
+        [0] { $project } no longer uses the bibliography it had when you cited “{ $title }”, so it wasn’t added.
+        [one] { $project } no longer uses the bibliography it had when you cited “{ $title }” and { $count } more reference, so they weren’t added.
+       *[other] { $project } no longer uses the bibliography it had when you cited “{ $title }” and { $count } more references, so they weren’t added.
+    }
 # Why a project bibliography could not be read, after picker-project-failed.
 picker-editor-waiting = Citing for your editor in { $format }. Esc cancels.
 # The header names the format an editor asked for; this line says only who asked.
@@ -2322,9 +2353,6 @@ app-project-error-duplicate-name = A project already has that name. Choose anoth
 app-project-error-not-found = That project is no longer available. Choose a project again.
 app-project-error-too-many = Ibis can remember at most 64 projects. Remove one before adding another.
 app-project-error-invalid = The project definitions aren’t valid. Check Settings.
-app-project-error-changed = The project or destination changed. Open the format menu again.
-app-project-error-editor = This editor request chooses its own output. Finish it before changing projects.
-app-project-error-output = This project’s format isn’t available in the picker. Choose another format.
 app-settings-error-unreadable = The settings file couldn’t be read or saved.
 app-settings-error-invalid = The settings file isn’t valid. Open Settings to review it.
     .settings = settings.json isn’t valid, so Ibis is using your last good settings.

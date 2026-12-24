@@ -106,7 +106,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             // and the sentence never holds the citation.
             NoticeHUD.shared.show(text)
         }
-        store.didAppendProject = { [weak self] in self?.statusMenu.projectAppend = $0 }
         store.didSaveSettings = { [weak self] saved in
             guard let self else { return }
             libraries.read(saved)
@@ -123,6 +122,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         return panel
     }()
     private var settingsWindow: NativeSettingsWindow?
+    /// The last notice shown about a project's bibliography.
+    private var projectNotice: UInt64 = 0
     private var previewWindows: [UUID: PreviewWindow] = [:]
     private var recentPreviews: [(id: UUID, identity: String, request: PreviewOpenRequest, title: String)] = []
     private lazy var editorRequests = EditorRequests(engine: engine.separateConnection(), open: { [weak self] request in
@@ -311,14 +312,14 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                     }
                 }
             }
-            editorRequests.start(sync: { [weak self] in self?.syncChanged($0) }) { [weak self] state in
+            editorRequests.start(sync: { [weak self] in self?.syncChanged($0) }, additions: { [weak self] state in
                 self?.statusUpdates?.cancel()
                 self?.statusUpdates = Task { [weak self] in await self?.refreshStatus() }
                 self?.statusMenu.updateAiAdditions(label: state.label, count: Int(state.count))
                 self?.aiAdditions.changed(state) { [weak self] request in
                     await self?.confirmAiAddition(request)
                 }
-            }
+            }, project: { [weak self] in self?.projectChanged(undo: $0, open: $1, notice: $2) })
         }
         menuCatalog = store.$catalog.sink { [weak self] catalog in
             guard let self, let catalog else { return }
@@ -808,7 +809,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }, dropPDF: { [weak self] in _ = self?.panel.beginLookup(.lookupPdf(path: $0)) })
         home.syncPending = syncPending
         home.reviewSync = { [weak self] in self?.showSyncReview() }
-        home.didAppendProject = { [weak self] in self?.statusMenu.projectAppend = $0 }
         home.openPreview = { [weak self] item in
             self?.showPreview(PreviewOpenRequest(target: .item(item)))
         }
@@ -873,6 +873,15 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
 
     private var syncPending = false
     private static let syncAlert = "ibis.sync"
+
+    /// A citation's references joined a project's bibliography, or could not.
+    private func projectChanged(undo: ProjectAppendUndo?, open: [ProjectOpenReference], notice: ProjectNotice?) {
+        statusMenu.projectAppend = undo
+        statusMenu.projectReferences = open
+        guard let notice, notice.id > projectNotice else { return }
+        projectNotice = notice.id
+        NoticeHUD.shared.show(notice.text)
+    }
 
     private func syncChanged(_ needed: Bool) {
         homeWindow?.store.syncPending = needed
@@ -966,7 +975,15 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 do {
                     let result = try await engine.requestPickerProjectUndo(.init(append: append, language: PickerWords.language))
                     NoticeHUD.shared.show(result.message)
-                    if result.undone, statusMenu.projectAppend == append { statusMenu.projectAppend = nil }
+                } catch { NoticeHUD.shared.show(pickerError(error)) }
+            }
+        case let .decideProject(request):
+            // Adding answers with a notice of its own.
+            Task {
+                do {
+                    if let query = try await engine.requestPickerProjectDecide(request).query {
+                        _ = openFromSystem(.picker(query))
+                    }
                 } catch { NoticeHUD.shared.show(pickerError(error)) }
             }
         case .allowPaste:

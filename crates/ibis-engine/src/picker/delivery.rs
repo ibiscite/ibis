@@ -23,6 +23,7 @@ type Destination<'a> = Option<(&'a AppId, Option<&'a str>)>;
 /// The target and native proofs for this opening. Policy is checked again
 /// under both writer leases before an effect can paste.
 pub(super) struct Context<'a> {
+    pub additions: &'a crate::additions::Additions,
     pub session: Option<&'a str>,
     /// The collected citation, if this delivers one that is kept for a restart.
     pub draft: Option<Fingerprint>,
@@ -41,9 +42,14 @@ pub(super) struct Context<'a> {
 }
 
 #[cfg(test)]
+static NO_ADDITIONS: std::sync::LazyLock<crate::additions::Additions> =
+    std::sync::LazyLock::new(|| crate::additions::Additions::new("".into()));
+
+#[cfg(test)]
 impl Default for Context<'_> {
     fn default() -> Self {
         Self {
+            additions: &NO_ADDITIONS,
             session: None,
             draft: None,
             until: Instant::now() + crate::Deadline::Delivery.duration(),
@@ -388,6 +394,14 @@ impl Expected {
     }
 }
 
+/// What the shell answered to a grant.
+pub(super) struct Delivered {
+    pub ack: io::Result<DeliveryAck>,
+    pub items: Vec<ItemRef>,
+    /// Still open: the receipt decides whether the references are added.
+    pub owed: Option<crate::additions::Owed>,
+}
+
 /// The grant owns the target and paste decision. Only the native outcome
 /// and an OS permission refusal come back across the wire.
 pub(super) struct Granted {
@@ -395,7 +409,6 @@ pub(super) struct Granted {
     pub promised_paste: bool,
     pub expected: Expected,
     pub text: String,
-    pub project_notice: Option<String>,
     pub target_label: Option<String>,
     pub language: Language,
 }
@@ -412,11 +425,7 @@ impl Granted {
         Ok(())
     }
 
-    pub fn finish(
-        self,
-        report: PickerDeliveryReceiptRequest,
-        preferences: &settings::Portable,
-    ) -> (DeliveryReceipt, Option<String>) {
+    pub fn finish(self, report: PickerDeliveryReceiptRequest, preferences: &settings::Portable) -> DeliveryReceipt {
         let effect = report.effect;
         let facts = ReceiptFacts {
             effect,
@@ -428,10 +437,7 @@ impl Granted {
                 && matches!(effect, DeliveryEffect::WriteFailed {}),
             word: report.word,
         };
-        (
-            receipt(crate::SYSTEM, facts, preferences, Some(self.text)),
-            self.project_notice,
-        )
+        receipt(crate::SYSTEM, facts, preferences, Some(self.text))
     }
 }
 
@@ -659,6 +665,8 @@ pub(super) fn resolve_write(
 
 /// The transport holds this turn through the acknowledgement. The leases
 /// order format, library publication, and app policy with the native effect.
+/// Nothing here reads a project's `.bib`: the citation goes first, and
+/// [`crate::additions`] writes what it owes afterwards.
 pub(super) fn deliver(
     engine: &Engine,
     settings_path: &Path,
@@ -666,7 +674,7 @@ pub(super) fn deliver(
     context: Context<'_>,
     format_is_current: impl FnOnce(Option<&settings::Settings>) -> bool,
     write: impl FnOnce(PickerDeliverResult) -> io::Result<DeliveryAck>,
-) -> Result<(io::Result<DeliveryAck>, Vec<ItemRef>), SessionError> {
+) -> Result<Delivered, SessionError> {
     let check_time = move || {
         if Instant::now() >= context.until {
             Err(ErrorCode::TimedOut)
@@ -695,15 +703,17 @@ pub(super) fn deliver(
             .filter(|_| !sidebar)
             .and_then(|name| saved.and_then(|saved| settings::writings::find(saved, name).ok()));
         if checked.citation().uses_citation_keys()
-            && let Some(path) = writing.and_then(|project| project.bibliography.as_deref())
+            && let Some(writing) = writing
+            && let Some(known) = context.additions.known(writing)
+            && !checked.citation().project_evidence(&known, |_, _| {}).can_copy()
         {
-            let read = crate::ProjectRead::read(path, None);
-            if !checked.citation().project_evidence(&read, |_, _| {}).can_copy() {
-                return Err(ibis_core::contract::EngineError::citation(
-                    ibis_core::contract::CitationError::ConflictingKey,
-                )
-                .into());
-            }
+            // The person may be about to correct the file: look at it again.
+            context
+                .additions
+                .learn(writing.bibliography.as_deref().unwrap_or(Path::new("")));
+            return Err(
+                ibis_core::contract::EngineError::citation(ibis_core::contract::CitationError::ConflictingKey).into(),
+            );
         }
         let _publication = engine.lock_picker_delivery(&items)?;
         let guard = checked.check(engine)?;
@@ -759,7 +769,7 @@ pub(super) fn deliver(
                 context.shares_references,
             )
         };
-        // Claim before even an engine-side effect (LyX, Writer, project append).
+        // Claim before even an engine-side effect (LyX, Writer).
         let word_fields = saved.is_none_or(|settings| settings.portable.word_fields());
         // The button offered the insert, and the add-on can do it without a paste.
         let inserts = matches!(
@@ -785,44 +795,18 @@ pub(super) fn deliver(
             WriteTarget::Clipboard
         };
         check_time()?;
+        let mut owed = writing
+            .filter(|writing| bibliography.is_none() && crate::additions::Additions::wants(writing, checked.citation()))
+            .map(|writing| context.additions.owe(&request.delivery, writing, checked.citation()))
+            .transpose()?;
         if !claims
             .claim(&request.delivery, target, context.session)
             .map_err(|_| ErrorCode::SourceUnavailable)?
         {
             return Err(ErrorCode::AlreadyDelivered.into());
         }
-        // The durable claim can itself wait for another process. It remains
-        // spent even when the deadline passes while taking that lock.
-        check_time()?;
-        let mut project_append = None;
-        let mut project_notice = None;
-        let cancel = crate::Cancellation::default();
-        if bibliography.is_none()
-            && let Some(writing) = writing
-            && let Some(file) = &writing.bibliography
-        {
-            match engine.append_writing_prepared(writing, checked.citation(), &cancel) {
-                Some(crate::ProjectMutation::Appended { undo, .. }) => {
-                    claims
-                        .project(&request.delivery, Some(undo.as_str().into()))
-                        .map_err(|_| ErrorCode::SourceUnavailable)?;
-                    project_append = Some(crate::write::project::undo_notice(
-                        file.clone(),
-                        writing.name.clone(),
-                        undo,
-                        context.language,
-                    ));
-                }
-                Some(crate::ProjectMutation::Refused { problem }) => {
-                    project_notice = Some(crate::catalogue::message_in(
-                        context.language,
-                        &problem.info.message,
-                        crate::catalogue::Audience::App,
-                    ));
-                }
-                _ => {}
-            }
-        }
+        // The claim can wait for another process. It stays spent even when
+        // the deadline passes while taking that lock.
         check_time()?;
         let send_until = send_left(context.until, Instant::now())
             .filter(|_| matches!(route, Write::Writer | Write::Lyx(_)))
@@ -886,7 +870,6 @@ pub(super) fn deliver(
         let leaving = context
             .draft
             .filter(|_| plan.action == DeliveryAction::Paste && destination_send.is_none());
-        let undo = project_append.as_ref().map(|notice| notice.token.clone());
         let editor_copy = context.editor.as_ref().map(|editor| editor.copy);
         let grant = PickerDeliverResult {
             text: content.text.to_owned(),
@@ -898,8 +881,6 @@ pub(super) fn deliver(
             editor: context.editor,
             destination_send,
             word,
-            project_append,
-            project_notice,
         };
         // The transport refuses a late answer itself. It must still learn that the citation was sent.
         let in_time = || Instant::now() < context.until || destination_send.is_some();
@@ -913,24 +894,36 @@ pub(super) fn deliver(
             }
         }
         let result = if in_time() {
-            recorded.and_then(|()| write(grant))
+            recorded.and_then(|()| {
+                if let Some(owed) = &mut owed {
+                    owed.granted();
+                }
+                write(grant)
+            })
         } else {
             Err(io::ErrorKind::TimedOut.into())
         };
         drop(guard);
-        // A missing acknowledgement is ambiguous. Roll back only a declined
-        // native effect, and only while this exact append is still current.
-        if destination_send.is_none()
-            && matches!(result, Ok(DeliveryAck::Declined))
-            && let Some(token) = undo
-            && let Some(path) = writing.and_then(|project| project.bibliography.as_deref())
-            && let Ok(store) = engine.project_store()
-            && crate::write::bib::undo(&store, path, &token, &cancel).is_ok()
-        {
-            claims
-                .project(&request.delivery, None)
-                .map_err(|_| ErrorCode::SourceUnavailable)?;
-        }
+        // Held waits for the receipt. Without an answer, the person decides.
+        let owed = match (&result, destination_send) {
+            (Ok(DeliveryAck::Held), None) => owed,
+            (Ok(DeliveryAck::Declined), None) => {
+                if let Some(owed) = owed {
+                    owed.failed();
+                }
+                None
+            }
+            (Err(_), None) => {
+                drop(owed);
+                None
+            }
+            _ => {
+                if let Some(owed) = owed {
+                    owed.arrived();
+                }
+                None
+            }
+        };
         engine.citations().invalidate(SessionId::PICKER);
         // An editor accepts the text but does not acknowledge insertion.
         // For a direct send, the native write is only the optional copy.
@@ -965,7 +958,11 @@ pub(super) fn deliver(
                 ack
             }
         });
-        Ok((completed, items))
+        Ok(Delivered {
+            ack: completed,
+            items,
+            owed,
+        })
     })
     .map_err(|_| SessionError::from(ErrorCode::SourceUnavailable))?
 }
@@ -1048,7 +1045,7 @@ mod tests {
             },
         )
         .unwrap()
-        .0
+        .ack
         .unwrap();
         received.unwrap()
     }

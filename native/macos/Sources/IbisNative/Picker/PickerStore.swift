@@ -176,7 +176,6 @@ final class PickerStore: ObservableObject {
     /// Only the engine's announcement leaves the picker. Clipboard content stays private.
     var didReceiveDelivery: ((String, DeliveryEffect) -> Void)?
     private(set) var copyConfirmation: String?
-    var didAppendProject: ((ProjectAppendUndo) -> Void)?
     /// Settings the picker saved itself, such as a text size from ⌘+.
     var didSaveSettings: ((SettingsResult) -> Void)?
     /// Review shots name an invented app instead of the one in front.
@@ -1334,6 +1333,8 @@ final class PickerStore: ObservableObject {
         if query == previous?.query, next.query != query {
             switch intent {
             case .selected?, .add?, .openPalette?, .closePalette?, .clearSearch?, .removeFilter?, .reopenLast?, .lookupPdf?, .lookupText?,
+                 // The answer about a cited reference can be a search for it.
+                 .noticeFeedback(.answered, _, .projectReference)?,
                  // A command that closes Commands restores its search, and a reference list replaces it.
                  .enter? where previous?.palette != nil && next.palette == nil,
                  .enter(_, _, _, _, _, _, _, .referenceList)?:
@@ -1668,9 +1669,6 @@ final class PickerStore: ObservableObject {
                             receipt = writeCitation?(grant) ?? 0
                         }
                         if receipt != 0 || grant.destinationSend != nil { self.panel?.dismiss(forDelivery: true) }
-                    }
-                    if receipt != 0 || grant.destinationSend != nil {
-                        if let append = grant.projectAppend { self.didAppendProject?(append) }
                     }
                     return receipt
                 })
