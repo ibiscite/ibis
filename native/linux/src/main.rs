@@ -5433,6 +5433,7 @@ impl Picker {
             && copying
             && let Some(message) = self.copy_confirmation.borrow().as_ref()
         {
+            self.set_status(message);
             self.search
                 .announce(message, gtk::AccessibleAnnouncementPriority::Medium);
         }
