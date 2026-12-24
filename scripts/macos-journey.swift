@@ -163,28 +163,6 @@ let system = AXUIElementCreateSystemWide()
 switch command {
 case "trusted":
     out(["accessibility": AXIsProcessTrusted(), "post_event": CGPreflightPostEventAccess()])
-case "clipboard":
-    // clipboard save|restore FILE: what the person had copied, put back after the try.
-    guard arguments.count == 3 else { fail("usage") }
-    let board = NSPasteboard.general, file = URL(fileURLWithPath: arguments[2])
-    if arguments[1] == "save" {
-        let items = (board.pasteboardItems ?? []).map { item in
-            Dictionary(uniqueKeysWithValues: item.types.compactMap { type in item.data(forType: type).map { (type.rawValue, $0) } })
-        }
-        guard let data = try? PropertyListEncoder().encode(items),
-              FileManager.default.createFile(atPath: file.path, contents: data, attributes: [.posixPermissions: 0o600])
-        else { fail("clipboard") }
-    } else {
-        guard let data = try? Data(contentsOf: file),
-              let items = try? PropertyListDecoder().decode([[String: Data]].self, from: data) else { fail("clipboard") }
-        board.clearContents()
-        board.writeObjects(items.map { saved in
-            let item = NSPasteboardItem()
-            for (type, data) in saved { item.setData(data, forType: .init(type)) }
-            return item
-        })
-    }
-    out(["done": true])
 case "front":
     let app = NSWorkspace.shared.frontmostApplication
     out(["pid": Int(app?.processIdentifier ?? 0), "bundle": app?.bundleIdentifier ?? ""])

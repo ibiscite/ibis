@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 
+from kept_clipboard import kept_clipboard
 from native_check import Try, Unavailable, library as library_steps, say, until
 
 
@@ -133,8 +134,11 @@ class MacOS:
             raise Unavailable("The macOS journey helper could not be built") from None
         if not self.helper("trusted")["accessibility"]:
             raise Unavailable("Give this terminal Accessibility access in System Settings > Privacy & Security")
-        self.saved_clipboard = folder / "clipboard"
-        self.helper("clipboard", "save", self.saved_clipboard)
+        self.kept_clipboard = kept_clipboard()
+        try:
+            self.kept_clipboard.__enter__()
+        except TimeoutError as error:
+            raise Unavailable(str(error)) from None
         self.app = None  # The Ibis process, set by the journey.
         self.last_picker = self.last_shown = None
         self.started_terminal = not running("Terminal")
@@ -288,7 +292,7 @@ class MacOS:
                 and fields[1].endswith(expected)), "The exact Terminal collector is no longer reading"
 
     def close(self):
-        self.helper("clipboard", "restore", self.saved_clipboard)
+        self.kept_clipboard.__exit__(None, None, None)
         if self.collector:
             subprocess.run(["pkill", "-f", self.collector.stem], capture_output=True, timeout=10)
             terminal = subprocess.run(["pgrep", "-x", "Terminal"], capture_output=True, text=True, timeout=10).stdout.split()
