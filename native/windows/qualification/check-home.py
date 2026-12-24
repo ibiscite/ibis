@@ -717,6 +717,9 @@ def journey(app, env, step):
                     require(self.open)
                     driver.text(text)
 
+                def rub_out(self):
+                    press(self.open, 0x08)
+
                 def press_down(self):
                     press(self.open, 0x28)
 
