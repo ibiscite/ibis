@@ -35,6 +35,7 @@ pub(super) enum ToolProblem {
     NumberMinimum,
     NoLibrary,
     AttachmentText,
+    Highlights,
     Paused,
     SearchDisabled,
     Writes,
@@ -53,7 +54,7 @@ impl ToolProblem {
         let (code, recovery) = match self {
             Self::Busy => (ErrorCode::SourceUnavailable, R::Retry),
             Self::NoLibrary => (ErrorCode::SourceUnavailable, R::ChooseLibrary),
-            Self::AttachmentText | Self::Writes | Self::Paused | Self::SearchDisabled => {
+            Self::AttachmentText | Self::Highlights | Self::Writes | Self::Paused | Self::SearchDisabled => {
                 (ErrorCode::SourceUnavailable, R::ReviewSettings)
             }
             Self::StaleReference => (ErrorCode::NotFound, R::SearchReferences),
