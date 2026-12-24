@@ -102,12 +102,16 @@ class Result {
   insertText(text, where) {
     const run = { text, font: {} };
     if (where === "Replace") {
-      this.runs = [run];
+      // Under Track Changes the old text stays beside the new.
+      this.runs = [run, ...(this.owner.keeps() ? this.runs : [])];
       this.indents = [this.indents[0]];
     } else if (where === "End") this.runs.push(run);
     else throw new Error(`unexpected ${where}`);
     for (const _ of text.matchAll(/\n/g)) this.indents.push([...this.indents.at(-1)]);
     return this.part(run);
+  }
+  getReviewedText(version) {
+    return { value: this.owner[version === "Current" ? "deleted" : "inserted"] ? "" : this.text };
   }
   // Word for Windows puts text inserted after a run outside the field, so the
   // pieces offer no insertText of their own.
@@ -129,16 +133,24 @@ function relation(story, from, to) {
   return { value: here < there ? "Before" : here > there ? "After" : "Equal" };
 }
 
+const tracks = (story) => story.word.context.document.changeTrackingMode !== "Off";
+
 class Field {
   constructor(story) {
     this.story = story;
     this.code = "";
     this.result = new Result("");
     this.result.owner = this;
+    this.inserted = tracks(story);
   }
   load() {}
+  // Whether Word keeps what a change replaces: not within the person's own tracked insertion.
+  keeps() {
+    return tracks(this.story) && !this.inserted;
+  }
   delete() {
-    this.story.splice(this.story.indexOf(this), 1);
+    if (this.keeps()) this.deleted = true;
+    else this.story.splice(this.story.indexOf(this), 1);
   }
   // Word keeps the field's last result as plain text.
   unlink() {
@@ -270,7 +282,6 @@ class Word {
     this.context = {
       sync: async () => {},
       document: {
-        // Word without WordApi 1.4 has no changeTrackingMode; this one is Off until a test turns it on.
         changeTrackingMode: "Off",
         activeWindow: { load() {}, isActive: true },
         isReadOnly: false,
@@ -353,7 +364,10 @@ class Word {
     };
   }
   noteAt(index) {
-    const note = { notes: [], delete: () => this.main.splice(this.main.indexOf(note), 1) };
+    const note = { notes: Object.assign([], { word: this }), inserted: tracks(this.main), delete: () => {
+      if (tracks(this.main) && !note.inserted) note.deleted = true;
+      else this.main.splice(this.main.indexOf(note), 1);
+    } };
     note.reference = {
       owner: note,
       select: (mode = "Select") => {
@@ -662,7 +676,7 @@ test("the Document tab groups citations under the heading before each, in the te
   assert.deepEqual(await document(new Word().context).sections(), { headings: [], under: {} });
 });
 
-test("the Document tab finds the bibliography, and asks before rewriting under Track Changes", async () => {
+test("the Document tab finds the bibliography", async () => {
   const word = new Word();
   const doc = document(word.context);
   assert.equal((await survey(doc)).bibliography, null);
@@ -672,11 +686,6 @@ test("the Document tab finds the bibliography, and asks before rewriting under T
   assert.equal(shown.citations.length, 1);
   assert.equal(typeof shown.bibliography, "string");
   assert.equal(await doc.reveal(shown.bibliography), true);
-  assert.equal(await doc.tracking(), false);
-  word.context.document.changeTrackingMode = "TrackAll";
-  assert.equal(await doc.tracking(), true);
-  word.context.document.changeTrackingMode = "Off";
-  assert.equal(await doc.tracking(), false);
 });
 
 test("a document Writer saved with its citations as text is not taken for one without citations", async () => {
@@ -998,6 +1007,76 @@ test("a restyle moves citations into footnotes and back, as Zotero does", async 
   // A citation first in its paragraph gets no space before it.
   assert.deepEqual(word.texts(), ["(Fen, 2023)", "Lanterns light the way", " ", "(Vale, 2024)", "and clouds gather"]);
   assert.ok(word.main.every((item) => !item.notes));
+});
+
+/** `Lanterns (Fen, 2023) and (Vale, 2024)` and a bibliography, from here on under Track Changes. */
+async function trackedPaper() {
+  const word = new Word();
+  word.type("Lanterns");
+  await apa(word, "insert", { key: "fen2023" });
+  word.type(" and");
+  await apa(word, "insert", { key: "vale2024" });
+  await apa(word, "bibliography", {});
+  word.context.document.changeTrackingMode = "TrackAll";
+  return word;
+}
+const restyle = (word, style) => run("refresh", { style }, document(word.context), ibis);
+const citedFields = (word) => word.main.flatMap((item) => item.notes ?? [item]).filter((item) => item instanceof Field);
+
+test("under Track Changes a restyle, a refresh and an insertion leave one of each citation, and tracking on", async () => {
+  const word = await trackedPaper();
+  const before = word.texts();
+  await restyle(word, "chicago-notes-bibliography");
+  assert.equal(word.main.filter((item) => item.notes).length, 2);
+  assert.ok([...word.main, ...citedFields(word)].every((item) => !item.inserted && !item.deleted));
+  await restyle(word, "apa");
+  assert.equal(word.texts().join(""), before.join(""));
+  await apa(word, "insert", { key: "fen2023" });
+  // What the person adds is theirs to see and to reject; what follows from it is not.
+  assert.equal(citedFields(word).length, 4);
+  assert.deepEqual(citedFields(word).filter((field) => field.inserted).map(({ result }) => result.text), ["(Fen, 2023)"]);
+  assert.equal(citedFields(word).filter((field) => field.code.includes("ZOTERO_BIBL")).length, 1);
+  assert.equal(word.context.document.changeTrackingMode, "TrackAll");
+});
+
+test("under Track Changes a deleted citation stays deleted, and an inserted one stays the person's insertion", async () => {
+  const word = await trackedPaper();
+  const [fen, vale] = citedFields(word);
+  fen.delete();
+  vale.inserted = true;
+  const { fields } = await document(word.context).read();
+  assert.equal(fields.length, 2);
+  await restyle(word, "chicago-notes-bibliography");
+  assert.ok(fen.deleted && word.main.includes(fen));
+  assert.equal(fen.result.text, "(Fen, 2023)");
+  assert.equal(fields.some(({ text }) => text.includes("Fen")), true, "the list changes only with the restyle");
+  assert.doesNotMatch(word.texts().at(-1), /Fen/);
+  assert.deepEqual(word.main.filter((item) => item.notes).map((note) => [note.inserted, note.notes[0].inserted]), [[true, true]]);
+  await restyle(word, "apa");
+  assert.deepEqual(citedFields(word).map((field) => [Boolean(field.deleted), field.inserted]), [[true, false], [false, true], [false, false]]);
+});
+
+test("Track Changes goes on again when Word stops a change", async () => {
+  // A style that moves the citations, and one that only rewrites them.
+  for (const style of ["chicago-notes-bibliography", "modern-language-association"]) {
+    const word = await trackedPaper();
+    const { sync } = word.context;
+    let mode = "TrackAll";
+    let stopped = false;
+    const asked = [];
+    Object.defineProperty(word.context.document, "changeTrackingMode", { get: () => mode, set: (value) => { asked.push(mode = value); } });
+    word.context.sync = async () => {
+      if (!stopped && asked.includes("Off")) {
+        // Word carried out this step as far as turning it off.
+        stopped = true;
+        mode = "Off";
+        throw new Error("Word stopped");
+      }
+      return sync();
+    };
+    await assert.rejects(restyle(word, style));
+    assert.deepEqual([stopped, mode], [true, "TrackAll"], style);
+  }
 });
 
 test("two citations side by side stay apart through a note style and back", async () => {

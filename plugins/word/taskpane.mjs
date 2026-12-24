@@ -764,14 +764,14 @@ export function mountPane(page, office, word, host, platform) {
     const chosen = newStyle();
     if (!shownStyle) formatIn(chosen);
     if (!shownStyle || chosen === shownStyle || busy) return;
-    void allowBulk().then((allowed) => allowed ? perform(style, async () => {
+    void perform(style, async () => {
       const result = await withWord((doc) => run("refresh", { style: chosen, defaultStyle: false }, doc, fields));
       await listCitations();
       shownStyle = chosen;
       formatIn(chosen);
       report(result);
       if (!result.changed.length) tell(words.restyled(style.control.value), "info");
-    }) : showStyle(shownStyle));
+    });
   });
 
   const insert = get("insert");
@@ -1433,8 +1433,6 @@ export function mountPane(page, office, word, host, platform) {
     if (atCaret) citationList.querySelector("[data-open]")?.scrollIntoView({ block: "nearest" });
   }
 
-  // A rewrite of every citation under Track Changes leaves a tracked change
-  // in each; the person says first whether that is wanted.
   function confirmChange(id) {
     const dialog = get(`${id}-dialog`);
     const confirm = get(`${id}-confirm`);
@@ -1450,9 +1448,6 @@ export function mountPane(page, office, word, host, platform) {
       dialog.show();
     });
   }
-  function allowBulk() {
-    return withWord((doc) => doc.tracking()).catch(() => false).then((tracked) => !tracked || confirmChange("tracked"));
-  }
 
   // Zotero keeps the citation language with the style in the document.
   const language = get("language");
@@ -1464,11 +1459,11 @@ export function mountPane(page, office, word, host, platform) {
   language.addEventListener("change", () => {
     const locale = language.value ?? "";
     if (locale === shownLanguage || busy) return;
-    void allowBulk().then((allowed) => allowed ? perform(language, async () => {
+    void perform(language, async () => {
       const result = await withWord((doc) => run("language", { style: newStyle(), locale: locale || null }, doc, fields));
       await listCitations();
       report(result);
-    }) : readLanguage());
+    });
   });
 
   const optionControls = page.querySelectorAll("[data-document-option]");
@@ -1487,7 +1482,7 @@ export function mountPane(page, office, word, host, platform) {
         checkbox.checked = saved;
         return;
       }
-      void allowBulk().then((allowed) => allowed ? perform(checkbox, async () => {
+      void perform(checkbox, async () => {
         try {
           const result = await withWord((doc) => run("document-options", { style: newStyle(), [option]: checked }, doc, fields));
           await listCitations();
@@ -1495,7 +1490,7 @@ export function mountPane(page, office, word, host, platform) {
         } finally {
           checkbox.checked = shownOptions[option] ?? saved;
         }
-      }) : (checkbox.checked = saved));
+      });
     });
   }
 
@@ -1506,11 +1501,11 @@ export function mountPane(page, office, word, host, platform) {
   get("unlink-cancel").addEventListener("click", () => unlinkDialog.hide());
   get("unlink-confirm").addEventListener("click", () => {
     unlinkDialog.hide();
-    void allowBulk().then((allowed) => allowed && perform(unlinkButton, async () => {
+    void perform(unlinkButton, async () => {
       await withWord(unlink);
       await listCitations();
       tell(words.unlinked);
-    }, () => get("bibliography")));
+    }, () => get("bibliography"));
   });
 
   const moreActions = get("document-more");
@@ -1537,16 +1532,14 @@ export function mountPane(page, office, word, host, platform) {
     const review = await writeDocument("review-bibliography");
     if (!review.entries.length) return tell(words.noUpdates);
     const editor = get("entry-editor");
-    bibliographyEditor(editor, review, words, values => void allowBulk().then(allowed =>
-      allowed && perform(moreActions, async () => {
-        await write("edit-bibliography", values);
-        editor.replaceChildren();
-      })));
+    bibliographyEditor(editor, review, words, values => void perform(moreActions, async () => {
+      await write("edit-bibliography", values);
+      editor.replaceChildren();
+    }));
   }));
-  get("refresh-library").addEventListener("click", () => void allowBulk().then((allowed) =>
-    allowed && perform(moreActions, () => write("refresh", { currentLibrary: true }), () => moreActions)));
-  get("refresh").addEventListener("click", () => void allowBulk().then((allowed) =>
-    allowed && perform(moreActions, () => write("refresh", { confirmZotero: () => confirmChange("zotero") }), () => moreActions)));
+  get("refresh-library").addEventListener("click", () => void perform(moreActions, () => write("refresh", { currentLibrary: true }), () => moreActions));
+  get("refresh").addEventListener("click", () => void perform(moreActions,
+    () => write("refresh", { confirmZotero: () => confirmChange("zotero") }), () => moreActions));
   bibliographyButton.addEventListener("click", () => void perform(bibliographyButton, async () => {
     if (bibliographyField && await withWord((doc) => doc.reveal(bibliographyField))) return;
     await write("bibliography");
@@ -1677,7 +1670,7 @@ export function mountPane(page, office, word, host, platform) {
     // The list and its count say what was found.
     if (!found.matches.length) tell(words.noClues);
   }));
-  citeAll.addEventListener("click", () => void allowBulk().then((allowed) => allowed && perform(citeAll, async () => {
+  citeAll.addEventListener("click", () => void perform(citeAll, async () => {
     const selected = selectedClues().map(({ index, picks, references }) => ({
       index,
       references: references.map(({ candidates, locator, prefix }, at) => ({
@@ -1693,7 +1686,7 @@ export function mountPane(page, office, word, host, platform) {
     await listCitations();
     const message = words.cluesCited(selected.length);
     tell(result.changed.length ? `${message} ${words.changed}` : message, result.changed.length ? "warning" : "info");
-  }, () => find)));
+  }, () => find));
 
   function open(tab) {
     if (busy || !tab || tab === activeTab) return;
