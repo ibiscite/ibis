@@ -402,14 +402,15 @@ def library(app, step):
         # What is typed before the chosen library has opened is a search in that library.
         shelf = app.folder / "Invented slow shelf.bib"
         shelf.write_text("@book{slow, title = {Invented pebble ledger}, year = {2025}}\n", encoding="utf-8")
-        app.picker()
-        app.command(say("picker-choose-library-menu"))
-        app.take(say("choice-library-file"))
-        with app.engine_held():
-            app.choose_library(shelf)
-            app.typed("pebble")
+        for words in ("pebble", "ledger"):  # The second time there is a search from before, which must go.
+            app.picker()
+            app.command(say("picker-choose-library-menu"))
+            app.take(say("choice-library-file"))
+            with app.engine_held():
+                app.choose_library(shelf)
+                app.typed(words)
+            until(lambda: app.listed("Invented pebble ledger"), f"{words}, typed while the library opened")
         look(app.picture)
-        until(lambda: app.listed("Invented pebble ledger"), "what was typed while the library opened")
     if hasattr(app, "drop"):
         with step("picker-drop", alone=True) as look:
             dropped(app, look, switch_to)

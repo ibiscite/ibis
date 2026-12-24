@@ -1063,8 +1063,9 @@ class LibraryPage:
             self.press(button)
         else:
             key("Return")
-        wait(lambda: not any(node.getRole() in (pyatspi.ROLE_DIALOG, pyatspi.ROLE_ALERT) and
-                             node.getState().contains(pyatspi.STATE_SHOWING) for node in walk(self.window)),
+        # The message that says what was done is an alert too, but one without a name.
+        wait(lambda: not any((node.getRole() == pyatspi.ROLE_DIALOG or node.getRole() == pyatspi.ROLE_ALERT and node.name)
+                             and node.getState().contains(pyatspi.STATE_SHOWING) for node in walk(self.window)),
              "the form did not close after saving")
 
     def field(self, name, nth=0):
