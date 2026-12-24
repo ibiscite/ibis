@@ -1958,13 +1958,13 @@ fn an_address_that_two_works_go_by_is_no_answer() {
     ));
     for (cites, known) in [(["one", "two"], false), (["one", "one"], true)] {
         let mut request = numbered(&engine, &cites);
-        for index in 0..2 {
-            let mut code = code_json(&request.fields[index].code);
+        for field in request.fields.iter_mut().take(2) {
+            let mut code = code_json(&field.code);
             code["citationItems"][0]["uris"]
                 .as_array_mut()
                 .unwrap()
                 .push(json!("http://zotero.org/users/1/items/SHARED"));
-            request.fields[index].code = format!("ZOTERO_ITEM CSL_CITATION {code}");
+            field.code = format!("ZOTERO_ITEM CSL_CITATION {code}");
         }
         let mut third = code_json(&request.fields[0].code);
         third["citationID"] = json!("third");
