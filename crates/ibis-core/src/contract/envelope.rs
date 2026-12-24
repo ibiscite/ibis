@@ -233,7 +233,7 @@ pub enum ErrorReason {
     ZoteroNeedsOpening,
     /// No Zotero library is on this computer.
     ZoteroNotFound,
-    /// A closed read needs a private copy and there is no room for it.
+    /// Reading Zotero's database needs a temporary copy and there is no room for it.
     ZoteroNoSpace,
     /// This link needs a reference from a Zotero library.
     ZoteroReferenceNeeded,

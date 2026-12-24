@@ -8,11 +8,11 @@ use ibis_core::source::IdentityClaims;
 use ibis_core::zotero::Library;
 use rusqlite::config::DbConfig;
 use rusqlite::limits::Limit;
-use rusqlite::{Connection, OpenFlags, OptionalExtension, Row};
+use rusqlite::{Connection, OptionalExtension, Row};
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
-// Verified against Zotero 10.0.9; see fixtures/zotero/closed/README.md.
+// Verified against Zotero 10.0.9; see crates/ibis-sources/fixtures/zotero/closed/README.md.
 const TESTED_SCHEMA: i64 = 131;
 
 const MAX_ITEMS: usize = 1_000_000;
@@ -32,11 +32,11 @@ enum Membership {
 }
 
 pub(super) fn read(
-    copy: &super::private_copy::Copy,
+    source: &super::source::Source,
     control: &Control,
     selection: Option<&[Library]>,
 ) -> Result<ClosedSnapshot, ClosedError> {
-    let (db, version) = database(copy, control)?;
+    let (db, version) = database(source, control)?;
     for &(table, fields) in TABLES {
         validate_table(&db, table.name(), fields).map_err(|error| match error {
             ClosedError::Damaged if version > TESTED_SCHEMA => ClosedError::TooNew { table },
@@ -421,39 +421,10 @@ fn notes(db: &Connection, budget: &Budget, library_ids: &str) -> Result<Vec<supe
     Ok(notes)
 }
 
-fn database(copy: &super::private_copy::Copy, control: &Control) -> Result<(Connection, i64), ClosedError> {
+fn database(source: &super::source::Source, control: &Control) -> Result<(Connection, i64), ClosedError> {
     control.check()?;
-    let path = copy.database_path();
-    super::database_bounds::check(&path, control)?;
-    let dir = path.parent().ok_or(ClosedError::PrivateStorage)?;
-    // A hot rollback journal may name an external super-journal. A zeroed
-    // PERSIST journal is not hot (SQLite pager.c hasHotJournal); leave a cold
-    // journal in the cache. Never let SQLite recover a hot journal.
-    match std::fs::File::open(dir.join("zotero.sqlite-journal")) {
-        Ok(mut journal) => {
-            use std::io::Read;
-            let mut first = [0];
-            let count = journal.read(&mut first).map_err(|_| ClosedError::PrivateStorage)?;
-            if count != 0 && first[0] != 0 {
-                return Err(ClosedError::NeedsRecovery);
-            }
-            drop(journal);
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
-        Err(_) => return Err(ClosedError::PrivateStorage),
-    }
-    let mut db = Connection::open_with_flags(
-        &path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .map_err(failure)?;
+    let mut db = source.connect().map_err(failure)?;
     configure(&mut db, control)?;
-    let check: String = db
-        .query_row("PRAGMA quick_check(1)", [], |r| r.get(0))
-        .map_err(failure)?;
-    if check != "ok" {
-        return Err(ClosedError::Damaged);
-    }
     validate_table(&db, "version", &["schema", "version"])?;
     let version: i64 = db
         .query_row("SELECT version FROM version WHERE schema='userdata'", [], |r| r.get(0))
@@ -468,7 +439,7 @@ fn database(copy: &super::private_copy::Copy, control: &Control) -> Result<(Conn
 /// The reader annotations on the attachments of item `parent` in `library`,
 /// in each attachment's reading order.
 pub(super) fn annotations(
-    copy: &super::private_copy::Copy,
+    source: &super::source::Source,
     library: Library,
     parent: &str,
     control: &Control,
@@ -481,7 +452,7 @@ pub(super) fn annotations(
             .filter(|id| *id > 0)
             .ok_or(ClosedError::NotFound)?,
     };
-    let (db, _) = database(copy, control)?;
+    let (db, _) = database(source, control)?;
     for (table, columns) in [
         (
             "itemAnnotations",
@@ -552,7 +523,7 @@ pub(super) fn annotations(
 }
 
 pub(super) fn newest_highlight(
-    copy: &super::private_copy::Copy,
+    source: &super::source::Source,
     libraries: &[Library],
     control: &Control,
 ) -> Result<Option<(Library, Highlight)>, ClosedError> {
@@ -567,7 +538,7 @@ pub(super) fn newest_highlight(
         return Ok(None);
     }
     let placeholders = vec!["?"; ids.len()].join(",");
-    let (db, _) = database(copy, control)?;
+    let (db, _) = database(source, control)?;
     for (table, columns) in [
         (
             "itemAnnotations",
