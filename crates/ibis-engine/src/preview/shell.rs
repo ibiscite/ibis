@@ -72,6 +72,8 @@ struct View {
     link_turn: u64,
     links: LibrarySession,
     explicit: Option<Engine>,
+    /// That engine stands in only until the picker's library has the reference.
+    until_picked: bool,
     linked: Option<link::Binding>,
     info: Option<Arc<PreviewDocument>>,
     pages: BTreeMap<u32, PageInfo>,
@@ -627,6 +629,7 @@ impl Shell {
             }
         } else if added_since || open.peek.is_none() && open.library_file.is_some() {
             view.explicit = Some(cx.engine.isolated()?);
+            view.until_picked = added_since;
         }
         let view_kind = crate::LibraryView::app(open.library_file.is_some());
         let library = if item.is_some() && open.peek.is_none() {
@@ -1167,6 +1170,13 @@ impl View {
 
     /// What is done with a PDF uses what its reference says now.
     fn catch_up(&mut self, cx: &Context<'_>) {
+        let reference = self.info.as_ref().and_then(|doc| doc.source.reference.as_ref());
+        if self.until_picked
+            && let (Some(reference), Ok(library)) = (reference, cx.engine.snapshot())
+            && library.resolve_record(reference).is_some()
+        {
+            (self.explicit, self.until_picked) = (None, false);
+        }
         // A library opened for this window alone has no one else to follow its file.
         if let Some(own) = &self.explicit {
             own.read_changed_files(&Cancellation::default());
