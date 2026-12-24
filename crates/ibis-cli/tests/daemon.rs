@@ -456,6 +456,20 @@ fn a_daemon_at_capacity_refuses_the_connection_and_the_cli_runs_locally() {
     assert_eq!(available.status().library_loads, 0);
 }
 
+/// A test home's daemon ends with it, rather than a while later.
+// The Mac's folder is shared by every test, and Windows keeps one that is in use.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_daemon_whose_folder_is_gone_ends() {
+    let home = Home::new();
+    let mut process = Process(home.command().arg("daemon").spawn().unwrap());
+    drop(home.connect(Path::new(IBIS)));
+    std::fs::rename(home.socket_path().parent().unwrap(), home.0.path().join("away")).unwrap();
+    let gone = std::time::Instant::now();
+    assert!(process.0.wait().unwrap().success());
+    assert!(gone.elapsed() < Duration::from_secs(9), "it ended for being idle");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_listening_daemon_in_transition_is_not_replaced_at_the_connection_deadline() {
