@@ -3115,7 +3115,7 @@ fn shell_replies_are_captured_for_the_shells() {
     let event = &notification["params"]["event"];
     assert_eq!(event["job"], job);
     assert_eq!(event["reply"]["kind"], "failure");
-    assert_eq!(event["reply"]["error"], "preview-error-missing");
+    assert_eq!(event["reply"]["message"], "Can’t find this PDF");
     let doc = 0;
     reader.close();
     for (name, method, params) in [
@@ -6085,7 +6085,10 @@ fn a_pdf_picked_through_a_link_is_the_real_file() {
             json!({"target":{"kind":"file","path":path}}),
         );
         let answer = read_response_frame(&mut reader.output).unwrap().unwrap();
-        answer["params"]["event"]["reply"]["error"].as_str().unwrap().to_owned()
+        answer["params"]["event"]["reply"]["message"]
+            .as_str()
+            .unwrap()
+            .to_owned()
     };
     let opened = error(&real);
     assert_eq!(error(&link), opened);
@@ -6128,11 +6131,11 @@ fn the_reader_knows_a_reference_that_was_added_while_the_picker_was_open() {
         }
     };
     let answer = open(&mut picker);
-    assert_eq!(answer["error"], "preview-error-no-pdf", "{answer}");
+    assert_eq!(answer["no_pdf"], true, "{answer}");
     // Opened again, the picker has the reference. Then the Library gets its PDF.
     let opened = picker.call("library/open", json!({"language":"en-US"}));
     assert_eq!(opened["libraries"][0]["name"], "Ibis Library");
-    assert_eq!(open(&mut picker)["error"], "preview-error-no-pdf");
+    assert_eq!(open(&mut picker)["no_pdf"], true);
     let pdf = home.0.path().join("reed.pdf");
     let bytes = ibis_sources::pdf::invented::invented_pdf_with_details(&["Invented"], &[("Title", "Reed")], None);
     std::fs::write(&pdf, bytes).unwrap();
@@ -6143,7 +6146,7 @@ fn the_reader_knows_a_reference_that_was_added_while_the_picker_was_open() {
     let review = intake_job(&mut engine, &mut vec![], intake_change(read));
     assert_eq!(save(&mut engine, review), item);
     let answer = open(&mut picker);
-    assert_ne!(answer["error"], "preview-error-no-pdf", "{answer}");
+    assert_ne!(answer["no_pdf"], true, "{answer}");
     picker.close();
     engine.close();
 }

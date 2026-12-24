@@ -74,6 +74,23 @@ fn take_back(w: &Work) {
     w.change_library(Undo { change: undo.change }).unwrap();
 }
 #[test]
+fn a_change_answers_with_its_own_undo() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = window(dir.path());
+    let change = |change| match w.change_library(change).unwrap() {
+        HomeResult::LibraryChanged { undo, .. } => undo,
+        _ => unreachable!(),
+    };
+    let make = |name: &str| change(CreateCollection { name: name.into() }).unwrap();
+    // Another window saves before this one has read the list again.
+    let (first, second) = (make("Water"), make("Shore"));
+    assert!(first.change != second.change);
+    assert!(w.change_library(Undo { change: first.change }).is_err());
+    assert_eq!(read(&w, Default::default()).collections.len(), 2);
+    assert!(change(Undo { change: second.change }).is_none());
+    assert_eq!(read(&w, Default::default()).collections[0].title, "Water");
+}
+#[test]
 fn undo_takes_back_the_change_it_names_and_no_newer_one() {
     let dir = tempfile::tempdir().unwrap();
     let w = window(dir.path());
@@ -2427,19 +2444,29 @@ fn catalogue() -> (crate::online::http::Http, std::sync::mpsc::Receiver<String>)
 }
 
 /// A stand-in for `ibis __extract-pdf`: each [`paper`] holds its own answer.
-#[cfg(unix)]
 fn read_papers(dir: &Path, work: &mut Work) {
-    use std::os::unix::fs::PermissionsExt;
-    let program = dir.join("invented-ibis");
-    std::fs::write(&program, "#!/bin/sh\ngrep -a '^{\"details\"'\n").unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+    #[cfg(unix)]
+    let program = {
+        use std::os::unix::fs::PermissionsExt;
+        let program = dir.join("invented-ibis");
+        std::fs::write(&program, "#!/bin/sh\ngrep -a '^{\"details\"'\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        program
+    };
+    #[cfg(windows)]
+    let program = {
+        let program = dir.join("invented-ibis.cmd");
+        // The reader may start no other program and has no PATH: cmd reads and answers by itself.
+        let script = "@setlocal enabledelayedexpansion\r\n@set /p paper=\r\n@echo(!paper:*{={!\r\n";
+        std::fs::write(&program, script).unwrap();
+        program
+    };
     work.engine = work
         .engine
         .clone()
         .with_pdf_reader(ibis_sources::pdf::PdfReader::new(program));
 }
 
-#[cfg(unix)]
 fn paper(dir: &Path, name: &str, title: &str, doi: &str) -> String {
     let doi = Some(doi.to_owned());
     paper_that_says(
@@ -2453,7 +2480,6 @@ fn paper(dir: &Path, name: &str, title: &str, doi: &str) -> String {
     )
 }
 
-#[cfg(unix)]
 fn paper_that_says(dir: &Path, name: &str, title: &str, said: ibis_sources::pdf::Stated) -> String {
     use ibis_sources::pdf::{Answer, Said, Stated};
     let info = Stated {
@@ -2480,25 +2506,20 @@ fn a_lookup_sends_only_the_ticked_rows() {
     work.engine.online_test_http = Some(Arc::new(http));
     let services = r#"{"online_actions":true,"online_services":["crossref","openalex","websites"]}"#;
     std::fs::write(&work.settings, services).unwrap();
-    let mut papers = vec![];
-    #[cfg(unix)]
-    {
-        read_papers(dir.path(), &mut work);
-        for name in ["open-paper", "private-paper"] {
-            papers.push(paper(
-                dir.path(),
-                name,
-                &format!("An invented {name}"),
-                &format!("10.5555/{name}"),
-            ));
-        }
-    }
-    let files = papers.len();
+    read_papers(dir.path(), &mut work);
+    let papers = ["open-paper", "private-paper"].map(|name| {
+        paper(
+            dir.path(),
+            name,
+            &format!("An invented {name}"),
+            &format!("10.5555/{name}"),
+        )
+    });
     let first = review(
         &work,
         ReadIntake {
             target: None,
-            paths: papers,
+            paths: papers.to_vec(),
             text: "10.5555/reeds\nAn open invented finding\nA private invented finding".into(),
         },
     );
@@ -2515,7 +2536,7 @@ fn a_lookup_sends_only_the_ticked_rows() {
         .collect();
     let reeds = |review: &IntakeReview| titles(review).contains(&"Invented reeds");
     assert!(reeds(&first), "{}", json!(first.rows));
-    assert_eq!((picks.len(), first.rows.len()), (1 + files / 2, 3 + files));
+    assert_eq!((picks.len(), first.rows.len()), (2, 5));
 
     let again = review(
         &work,
@@ -2526,15 +2547,14 @@ fn a_lookup_sends_only_the_ticked_rows() {
     );
     let asked = requests.try_iter().collect::<Vec<_>>().join("\n");
     assert!(asked.contains("An+open+invented"), "{asked}");
-    assert!(files == 0 || asked.contains("open-paper"), "{asked}");
+    assert!(asked.contains("open-paper"), "{asked}");
     assert!(!asked.contains("private") && !asked.contains("reeds"), "{asked}");
     // What was found before stays, and what stayed here can still be asked about.
     assert!(reeds(&again) && again.look_up.is_some(), "{}", json!(again.rows));
     let left_out = again.rows.iter().filter(|row| row.state == IntakeState::Available);
-    assert_eq!(left_out.count(), 2 + files / 2, "{}", json!(again.rows));
+    assert_eq!(left_out.count(), 3, "{}", json!(again.rows));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_lookup_sends_nothing_unticked_changed_or_alike() {
     let dir = tempfile::tempdir().unwrap();

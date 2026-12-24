@@ -27,18 +27,68 @@ public sealed partial class IbisWindow
         catch (COMException) { ShowProblem(SettingsDeclaration.Text("requestFailed")); }
     });
 
-    private static Func<IntakeChoice?> IntakeMenu(StackPanel panel, string name, IntakeOption[] options)
+    /// <summary>What a person decided for one row of a review. It outlives the row's controls.</summary>
+    private sealed class IntakeLine(IntakeRow row, int index)
     {
-        if (options.Length == 0)
-            return () => null;
-        var menu = new ComboBox
+        internal IntakeRow Row { get; } = row;
+        internal bool Picked { get; set; } = row.State == IntakeState.Selected;
+        internal bool Open { get; set; }
+        internal int Option { get; set; }
+        internal IntakePick Pick => new(Index: (ulong)index, Choice: Row.Choices.ElementAtOrDefault(Option)?.Choice);
+    }
+
+    /// <summary>Draws only the rows near the ones on screen: a whole library can be in one review.</summary>
+    private sealed partial class IntakeRows(Action<StackPanel, IntakeLine> draw) : IElementFactory
+    {
+        private readonly Stack<StackPanel> spare = new();
+
+        public UIElement GetElement(ElementFactoryGetArgs args)
         {
-            ItemsSource = options, DisplayMemberPath = nameof(IntakeOption.Label),
-            SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch,
+            var panel = spare.TryPop(out var used) ? used : new StackPanel { Spacing = DesignTokens.GapRelated };
+            draw(panel, (IntakeLine)args.Data);
+            return panel;
+        }
+
+        public void RecycleElement(ElementFactoryRecycleArgs args)
+        {
+            var panel = (StackPanel)args.Element;
+            panel.Children.Clear();
+            spare.Push(panel);
+        }
+    }
+
+    private static void DrawIntakeLine(StackPanel panel, IntakeLine line, string more, Action picked)
+    {
+        var row = line.Row;
+        bool readable = row.State != IntakeState.Unreadable;
+        var check = new CheckBox { Content = ReviewText(row.Title), IsChecked = line.Picked, IsEnabled = readable };
+        AutomationProperties.SetName(check, row.Title);
+        check.Click += (_, _) =>
+        {
+            line.Picked = check.IsChecked == true;
+            picked();
         };
-        AutomationProperties.SetName(menu, name);
-        panel.Children.Add(menu);
-        return () => (menu.SelectedItem as IntakeOption)?.Choice;
+        panel.Children.Add(check);
+        panel.Children.Add(ReviewText(row.Reason));
+        if (!readable) return;
+        if (row.Choices.Length > 0)
+        {
+            var menu = new ComboBox
+            {
+                ItemsSource = row.Choices, DisplayMemberPath = nameof(IntakeOption.Label),
+                SelectedIndex = line.Option, HorizontalAlignment = HorizontalAlignment.Stretch,
+            };
+            AutomationProperties.SetName(menu, row.Reason);
+            menu.SelectionChanged += (_, _) => line.Option = Math.Max(menu.SelectedIndex, 0);
+            panel.Children.Add(menu);
+        }
+        var details = new StackPanel { Spacing = DesignTokens.GapTight };
+        foreach (var detail in row.Details)
+            details.Children.Add(ReviewText($"{detail.Label}  {detail.Value}"));
+        var expander = new Expander { Header = more, Content = details, IsExpanded = line.Open };
+        expander.Expanding += (_, _) => line.Open = true;
+        expander.Collapsed += (_, _) => line.Open = false;
+        panel.Children.Add(expander);
     }
 
     private Task PdfActionAsync(LibraryPdfAction action) => RunAsync(async client =>
@@ -144,34 +194,17 @@ public sealed partial class IbisWindow
             failure.Visibility = Visibility.Collapsed;
             content.Children.Add(failure);
             if (review.Message is { } message) content.Children.Add(ReviewText(message));
-            var picks = new List<(CheckBox Check, Func<IntakePick> Read)>();
+            var lines = review.Rows.Select((row, index) => new IntakeLine(row, index)).ToArray();
             dialog.PrimaryButtonText = review.Save;
-            void EnableSave() => dialog.IsPrimaryButtonEnabled = picks.Any(p => p.Check.IsChecked == true);
-            foreach (var (row, index) in review.Rows.Select((row, i) => (row, i)))
+            void EnableSave() => dialog.IsPrimaryButtonEnabled = lines.Any(line => line.Picked);
+            content.Children.Add(new ItemsRepeater
             {
-                var panel = new StackPanel { Spacing = DesignTokens.GapRelated };
-                content.Children.Add(panel);
-                bool readable = row.State != IntakeState.Unreadable;
-                var check = new CheckBox
-                {
-                    Content = ReviewText(row.Title), IsChecked = row.State == IntakeState.Selected, IsEnabled = readable,
-                };
-                AutomationProperties.SetName(check, row.Title);
-                panel.Children.Add(check);
-                panel.Children.Add(ReviewText(row.Reason));
-                if (!readable) continue;
-                var choice = IntakeMenu(panel, row.Reason, row.Choices);
-                var details = new StackPanel { Spacing = DesignTokens.GapTight };
-                foreach (var detail in row.Details)
-                    details.Children.Add(ReviewText($"{detail.Label}  {detail.Value}"));
-                panel.Children.Add(new Expander { Header = words.ReviewIntake, Content = details });
-                picks.Add((check, () => new IntakePick(Index: (ulong)index, Choice: choice())));
-                check.Checked += (_, _) => EnableSave();
-                check.Unchecked += (_, _) => EnableSave();
-            }
+                Layout = new StackLayout { Spacing = DesignTokens.GapGroup }, ItemsSource = lines,
+                ItemTemplate = new IntakeRows((panel, line) => DrawIntakeLine(panel, line, words.ReviewIntake, EnableSave)),
+            });
             EnableSave();
             dialog.SecondaryButtonText = review.LookUp ?? "";
-            IntakePick[] Picks() => picks.Where(p => p.Check.IsChecked == true).Select(p => p.Read()).ToArray();
+            IntakePick[] Picks() => lines.Where(line => line.Picked).Select(line => line.Pick).ToArray();
             lookUp = () => new HomeLibraryChangeLookUpIntake(Revision: review.Revision, Picks: Picks());
             save = () => new HomeLibraryChangeSaveIntake(Revision: review.Revision, Picks: Picks());
             if (Next(await dialog.ShowAsync()) is not { } next) return;

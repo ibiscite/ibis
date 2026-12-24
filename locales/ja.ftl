@@ -35,6 +35,8 @@ reason-ambiguous-key = 同じ引用キーを持つ参考文献が複数ありま
     .app = ライブラリ内の各参考文献に異なる引用キーを付けてください。
 reason-missing-key = この参考文献には引用キーがありません。
     .app = 引用スタイルを選択してください。
+reason-reference-gone = この参考文献はライブラリにもうありません。
+    .app = 引用やハイライトを行うには、もう一度追加してください。
 reason-missing-file = ライブラリファイルが移動されたか、名前が変更されたか、削除されました。
     .app = ライブラリファイルの現在の場所を指定してください。
 reason-file-read-timeout = ライブラリファイルの読み込みがタイムアウトしました。
@@ -1226,6 +1228,7 @@ picker-word-refused =
         [no-document] 挿入されませんでした。Wordで書類が開かれていません。
         [changed] 挿入されませんでした。Ibisの処理中に書類が変更されました。もう一度お試しください。
         [selection] 挿入されませんでした。ここには引用を追加できません。本文をクリックして、もう一度お試しください。
+        [protected] 挿入されませんでした。この書類は保護されているか、読み取り専用です。Wordで編集を許可して、もう一度お試しください。
         [zotero] 挿入されませんでした。この書類の引用はZoteroが管理しています。Ibisに切り替えるには、書類のコピーを作成し、そのコピーで「引用を更新」を選択してください。引用はピッカーに残っています。
         [unreadable] 挿入されませんでした。この書類にすでにある引用を読み込めませんでした。
         [reference] 挿入されませんでした。参考文献がライブラリに見つかりませんでした。
@@ -2477,6 +2480,7 @@ word-pane-no-citations = 引用はまだありません。
 word-pane-citations-lost = この書類に引用が含まれていた場合、LibreOfficeはそれらを通常のテキストとして保存しました。元の書類をWriterで開き、「Ibis」›「Word用にコピーを保存」を選択してください。
 word-pane-empty-citation = 空の引用
 word-pane-manual = 手動で編集済み
+word-pane-list-edited = 文献リストが手動で編集されたため、Ibis は更新を止めています。「復元」を選ぶと、その編集が置き換えられ、新しい文献が追加されます。
 word-pane-missing = 文献情報が不足
 word-pane-locked = Zoteroでロック中
 word-pane-keep = 保持
@@ -2525,11 +2529,12 @@ word-pane-action-engine-invalid-reply = Ibisから無効な応答が返されま
 word-pane-action-engine-failed = Ibisの処理に失敗しました: { $reason }
 word-pane-action-fields-refused = Ibisが要求を拒否しました: { $reason }
 word-pane-action-document-changed = Ibisの処理中に文書が変更されました。もう一度実行してください。
+word-pane-action-selection = ここには追加できません。本文をクリックして、もう一度お試しください。
+word-pane-action-protected = この書類は保護されているか、読み取り専用です。Wordで編集を許可してから、もう一度お試しください。
 word-pane-action-halfway = 変更の途中でWordが停止しました。文書が元の状態に戻るまで［元に戻す］を選び、もう一度実行してください。
 word-pane-action-citation-changed = 選択した引用が変更されました。引用を読み込み直してください。
 word-pane-action-placeholder-changed = 新しいフィールドを挿入した後に文書が変更されました。もう一度実行してください。
 word-pane-action-style-placement = 引用の位置が本文内または注のまま変わらないスタイルを選んでください。
-word-pane-action-choose-language = 一覧から言語を選んでください。
 word-pane-action-clues-changed = 文書が変更されました。仮の引用を検索し直してください。
 word-pane-action-field-missing = Wordに新しいフィールドが保持されませんでした。
 word-pane-action-clues-not-formatted = Ibisで選択した仮の引用すべての書式を設定できませんでした。
@@ -2538,6 +2543,7 @@ word-pane-refusal-unknown-style = Ibisはこの引用スタイルを認識でき
 word-pane-refusal-unreadable-prefs = この書類の引用設定を読み込めませんでした。
 word-pane-refusal-unreadable-field = Ibisは引用を読み込めませんでした。不足している参考文献がないか確認し、「置き換え」を試してください。
 word-pane-refusal-same-id = Ibisは2つの引用を区別できませんでした。一覧を更新して、もう一度お試しください。
+word-pane-refusal-named = { $message }引用：{ $citation }
 word-pane-refusal-reference = 参考文献がライブラリに見つかりませんでした。
 word-pane-refusal-citation = この引用スタイルでは、一部の参考文献を指定どおりに引用できません。
 word-pane-refusal-locator-not-printed = この引用スタイルでは、入力したページや節を表示できません。
@@ -2566,6 +2572,7 @@ word-pane-updates-made =
 word-pane-no-updates = 更新は不要です。
 # Citations whose text the writer edited by hand, which a refresh left alone.
 word-pane-kept-edited = 手動で編集した{ $count }件の引用はそのまま残しました。
+word-pane-unprinted = このスタイルでは、入力したページは表示されません。表示するスタイルに変えたときのために保存されています。
 
 ## Each language's name in that language, for Settings' Language menu.
 ## Translations leave these out, so every reader finds their own language.
@@ -2780,6 +2787,7 @@ picker-native-reference-bibtex-detail = { $count ->
 reason-upload-sign-in = サービスがサインイントークンを拒否しました。Ibisが指定する権限で新しいトークンを作成し、追加し直してください。
 reason-attachment-outside-library = この添付ファイルはライブラリとZoteroのフォルダ外にあります。読み取るかパックに含めるには、Ibisの「設定」›「ライブラリ」で「ライブラリフォルダ外の添付ファイルを読み取る」をオンにしてください。自分で開くことはできます。
 reason-settings-invalid = 設定ファイルを読み込めませんでした。「設定」を開いて問題を確認するか、設定をリセットしてください。ライブラリに変更はありません。
+reason-settings-unavailable = 現在、設定を読み込むことも保存することもできませんでした。何も変更されていません。もう一度お試しください。
 shortcuts-hyprland = HyprlandのLua設定にこの行を貼り付けると、Super+IでIbisを開けます。
     { $binding }
 shortcuts-hyprland-copy = Hyprlandのショートカットをコピー

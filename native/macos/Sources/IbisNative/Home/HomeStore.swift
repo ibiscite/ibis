@@ -126,9 +126,11 @@ final class HomeStore: ObservableObject {
     private let startHome: (HomeStartRequest) async throws -> EngineClient.HomeJobs
     private let noteRecentDocument: (URL) -> Void
     private let fileSharing = FileSharingPicker()
-    private let useLibrary: (URL) -> Void
+    private var useLibrary: (URL) -> Void
     private let dropPDF: (String) -> Void
-    private var libraryFile: URL?
+    private(set) var libraryFile: URL?
+    /// The window shows another library now. What is still running here finishes, and nothing else starts.
+    private var retired = false
     private var draft: [ItemRef] = []
     private var task: Task<Void, Never>?
     private var pendingDocument: (url: URL, checkOnline: Bool)?
@@ -309,6 +311,32 @@ final class HomeStore: ObservableObject {
         dropTask?.cancel()
         pendingLibraryFiles.removeAll()
         Task { [engine] in await engine.closeHome() }
+    }
+
+    /// Ibis uses another library now, and this store shows it in place of `earlier`, on the same page.
+    func replace(_ earlier: HomeStore) {
+        aiAdditions = earlier.aiAdditions
+        draft = earlier.draft
+        styles = earlier.styles
+        if earlier.section == .thisDocument, let document = earlier.document {
+            open(URL(fileURLWithPath: document.path))
+        } else {
+            citedSinceOpening = earlier.citedSinceOpening
+            section = earlier.section
+        }
+        earlier.retire()
+    }
+
+    /// `busy` stays on from here, so no open dialog, file panel or late answer can change the library that was left.
+    private func retire() {
+        retired = true
+        window = nil
+        openPreview = nil
+        useLibrary = { _ in }
+        dropTask?.cancel()
+        guard !busy else { return }
+        busy = true
+        close()
     }
 
     func refresh() {
@@ -530,7 +558,7 @@ final class HomeStore: ObservableObject {
     }
 
     private func readLibrary(more: Bool = false, all: Bool = false) {
-        guard model != nil else { return }
+        guard model != nil, !retired else { return }
         libraryTask?.cancel()
         var prior = library.map { LibraryFilters($0.query) }
         prior?.sort = displayedLibraryFilters.sort
@@ -560,7 +588,12 @@ final class HomeStore: ObservableObject {
                     chosen[row.item] = HomeLibraryItem(item: row.item, revision: row.revision)
                 }
                 library = result
-                if all { chosen = Dictionary(uniqueKeysWithValues: result.selection.map { ($0.item, $0) }) }
+                if all {
+                    chosen = Dictionary(uniqueKeysWithValues: result.selection.map { ($0.item, $0) })
+                    // One reference's details would hide that every other one is chosen too.
+                    librarySelection = nil
+                    showingLibraryDetail = false
+                }
                 libraryReadError = nil
                 libraryLoading = false
                 selectingAll = false
@@ -654,7 +687,7 @@ final class HomeStore: ObservableObject {
     /// Reads the Library page beside any job, so it never holds up what the person does next.
     /// While Zotero is still being read, the page shows what was last known and asks again.
     func readOverview() {
-        guard model != nil else { return }
+        guard model != nil, !retired else { return }
         overviewTask?.cancel()
         if overview == nil { messages[.library] = nil }
         let source = libraryFile
@@ -776,7 +809,7 @@ final class HomeStore: ObservableObject {
 
     private func endBib(in destination: HomeSection, recheck: String?) {
         // An unsuccessful recheck must not leave the previous Add available.
-        if let recheck, document?.path == recheck, pendingDocument == nil {
+        if let recheck, document?.path == recheck, pendingDocument == nil, !retired {
             reports[.thisDocument] = nil
             busy = false
             run(.checkDocument(path: recheck), in: .thisDocument)
@@ -1079,7 +1112,7 @@ final class HomeStore: ObservableObject {
         case let .read(item): openPreview?(item)
         case let .recordProblems(form):
             recordReply?(form)
-        case let .libraryChanged(item, message):
+        case let .libraryChanged(item, message, _):
             addingReference = false
             intake = nil
             recordReply?(nil)
@@ -1089,10 +1122,7 @@ final class HomeStore: ObservableObject {
             readOverview()
             readLibrary()
         case let .library(message, path):
-            let file = URL(fileURLWithPath: path)
-            libraryFile = file
-            overview = nil
-            useLibrary(file)
+            useLibrary(URL(fileURLWithPath: path))
             receipt = nil
             messages[destination] = message
         }
@@ -1121,6 +1151,7 @@ final class HomeStore: ObservableObject {
 
     private func end(section destination: HomeSection, reviewing report: HomeReport? = nil) {
         recordReply = nil
+        guard !retired else { return close() }
         busy = false
         job = nil
         task = nil

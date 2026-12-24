@@ -54,7 +54,9 @@ function failed(error) {
   const reason = error.values?.reason?.replace(/(^|-)([a-z])/g, (_, dash, ch) => ch.toUpperCase());
   // The local service's word for a request past its limit.
   if (key === "size") return tell(words.storage);
-  tell(words["refusal" + reason] || (Object.hasOwn(words, key) && words[key]) || (error.word && error.message) || words.unavailable);
+  const refusal = words["refusal" + reason];
+  const { citation } = error.values ?? {};
+  tell((refusal && citation ? words.refusalNamed.replace("{message}", () => refusal).replace("{citation}", () => citation) : refusal) || (Object.hasOwn(words, key) && words[key]) || (error.word && error.message) || words.unavailable);
 }
 async function perform(work) {
   if (busy) return;
@@ -148,19 +150,23 @@ async function listDocument(result) {
   const snapshot = await doc.read();
   get("import-word").disabled = !!snapshot.prefs;
   get("return-word").hidden = !snapshot.source;
-  currentStyle = await documentStyle(doc);
-  get("delay-updates").checked = (await documentOptions(doc)).delayUpdates;
+  const surveyed = await survey(doc);
+  const { citations: listed, bibliography } = surveyed;
+  const settings = await reviewCitations("google-docs", surveyed, rpc);
+  currentStyle = documentStyle(settings);
+  get("delay-updates").checked = documentOptions(settings).delayUpdates;
   if (currentStyle && ![...styles.options].some(o => o.value === currentStyle)) styles.add(new Option(currentStyle, currentStyle));
   styles.value = currentStyle || styles.value || words.defaultStyle;
-  const { citations: listed, bibliography } = await survey(doc);
   get("edit-bibliography").hidden = !bibliography;
-  const review = await reviewCitations(listed, rpc);
+  const edited = settings.list?.issues.length ? element("button", words.restore) : null;
+  if (edited) edited.onclick = () => perform(() => command("restore", { field: bibliography, original: surveyed.list }));
+  get("list-edited").replaceChildren(...(edited ? [element("small", words.listEdited), edited] : []));
   const rows = get("citations");
   rows.replaceChildren();
   if (!listed.length) rows.append(element("small", words.nothingCited));
   for (const [at, original] of listed.entries()) {
     rows.append(element("strong", original.text));
-    const { issues, actions } = review[at];
+    const { issues, actions } = settings.fields[at];
     if (issues.length) rows.append(element("small", issues.map(id => words[id]).join(" · ")));
     for (const action of actions) {
       const choice = element("button", words[action]);
@@ -187,6 +193,7 @@ async function listDocument(result) {
   if (!result) return;
   if (result.outdated) return tell(words.libraryKept);
   if (result.unresolved) return tell(words.embeddedKept);
+  if (result.listKept) return tell(words.listEdited);
   if (result.kept.length) {
     const kept = new Set(result.kept.map(f => f.id));
     const seen = await doc.read();
@@ -249,6 +256,7 @@ get("insert").onclick = () => perform(insert);
 get("add").onclick = () => perform(add);
 get("edit-bibliography").onclick = () => perform(async () => {
   const review = await write("review-bibliography");
+  if (review.listKept) return tell(words.listEdited);
   if (!review.entries.length) return tell(words.noUpdates);
   const editor = get("entry-editor");
   bibliographyEditor(editor, review, words, values => perform(async () => {
@@ -265,7 +273,11 @@ get("refresh").onclick = () => perform(() => command("refresh"));
 get("bibliography").onclick = () => perform(() => command("bibliography"));
 styles.onchange = () => perform(async () => {
   try {
-    if (currentStyle) await command("refresh", { defaultStyle: false });
+    if (currentStyle) {
+      const result = await write("refresh", { defaultStyle: false });
+      await listDocument(result);
+      if (result.unprinted && !result.kept.length) tell(words.unprinted);
+    }
     await act({ intent: "use-format", id: styles.value });
   } finally {
     if (currentStyle) styles.value = currentStyle;

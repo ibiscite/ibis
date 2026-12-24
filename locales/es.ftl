@@ -42,6 +42,8 @@ reason-ambiguous-key = Varias referencias utilizan esta clave de cita.
     .app = Asigna una clave distinta a cada referencia en tu biblioteca.
 reason-missing-key = Esta referencia no tiene clave de cita.
     .app = Elige un estilo de cita.
+reason-reference-gone = Esta referencia ya no está en tu biblioteca.
+    .app = Añádela de nuevo para citarla o resaltar en ella.
 reason-missing-file = El archivo de la biblioteca se movió, cambió de nombre o se eliminó.
     .app = Localiza el archivo de la biblioteca.
 reason-file-read-timeout = Se agotó el tiempo para leer el archivo de la biblioteca.
@@ -1243,6 +1245,7 @@ picker-word-refused =
         [no-document] No se insertó. No hay ningún documento abierto en Word.
         [changed] No se insertó. El documento cambió mientras Ibis trabajaba. Vuelve a intentarlo.
         [selection] No se insertó. Ibis no puede añadir una cita aquí. Haz clic en el texto principal y vuelve a intentarlo.
+        [protected] No se insertó. Este documento está protegido o es de solo lectura. Permite la edición en Word y vuelve a intentarlo.
         [zotero] No se insertó. Zotero gestiona las citas de este documento. Para pasar a Ibis, haz una copia del documento y elige allí Actualizar citas. Tu cita sigue en el selector.
         [unreadable] No se insertó. Ibis no pudo leer las citas que ya hay en este documento.
         [reference] No se insertó. Ibis no pudo encontrar una referencia en tu biblioteca.
@@ -2538,6 +2541,7 @@ word-pane-no-citations = Aún no hay citas.
 word-pane-citations-lost = Si este documento tenía citas, LibreOffice las guardó como texto sin formato. Abre el original en Writer y elige Ibis › Guardar una copia para Word.
 word-pane-empty-citation = Cita vacía
 word-pane-manual = Editada a mano
+word-pane-list-edited = La bibliografía se editó a mano, así que Ibis ya no la actualiza. Restaurar reemplaza esos cambios y añade las obras nuevas.
 word-pane-missing = Faltan datos de la referencia
 word-pane-locked = Vinculada a Zotero
 word-pane-keep = Conservar
@@ -2586,11 +2590,12 @@ word-pane-action-engine-invalid-reply = Ibis devolvió una respuesta no válida.
 word-pane-action-engine-failed = Ibis falló: { $reason }
 word-pane-action-fields-refused = Ibis rechazó la solicitud: { $reason }
 word-pane-action-document-changed = El documento cambió mientras Ibis trabajaba. Repite la acción.
+word-pane-action-selection = Ibis no puede añadir esto aquí. Haz clic en el texto principal y vuelve a intentarlo.
+word-pane-action-protected = Este documento está protegido o es de solo lectura. Permite la edición en Word y vuelve a intentarlo.
 word-pane-action-halfway = Word se detuvo sin completar el cambio. Elige Deshacer hasta que el documento vuelva a estar como antes y repite la acción.
 word-pane-action-citation-changed = La cita seleccionada cambió. Vuelve a leer las citas.
 word-pane-action-placeholder-changed = El documento cambió después de insertar el campo nuevo. Repite la acción.
 word-pane-action-style-placement = Elige un estilo que mantenga las citas en el mismo lugar, en el texto o en las notas.
-word-pane-action-choose-language = Elige un idioma de la lista.
 word-pane-action-clues-changed = El documento cambió. Vuelve a buscar los marcadores de posición.
 word-pane-action-field-missing = Word no conservó el campo nuevo.
 word-pane-action-clues-not-formatted = Ibis no pudo dar formato a todos los marcadores de posición seleccionados.
@@ -2599,6 +2604,7 @@ word-pane-refusal-unknown-style = Ibis no reconoce este estilo de cita.
 word-pane-refusal-unreadable-prefs = Ibis no pudo leer los ajustes de las citas de este documento.
 word-pane-refusal-unreadable-field = Ibis no pudo leer una cita. Comprueba si falta alguna referencia y prueba con «Sustituir».
 word-pane-refusal-same-id = Ibis no pudo distinguir dos citas. Actualiza la lista y vuelve a intentarlo.
+word-pane-refusal-named = { $message } Cita: { $citation }
 word-pane-refusal-reference = Ibis no pudo encontrar una referencia en tu biblioteca.
 word-pane-refusal-citation = Este estilo no permite citar una de las referencias de la forma indicada.
 word-pane-refusal-locator-not-printed = Este estilo no permite mostrar la página o sección que has introducido.
@@ -2635,6 +2641,7 @@ word-pane-updates-made =
 word-pane-no-updates = No se necesitan actualizaciones.
 # Citations whose text the writer edited by hand, which a refresh left alone.
 word-pane-kept-edited = Citas que conservan tus cambios manuales: { $count }.
+word-pane-unprinted = Este estilo no muestra las páginas que introdujiste. Ibis las conserva para un estilo que sí las muestre.
 
 ## Each language's name in that language, for Settings' Language menu.
 ## Translations leave these out, so every reader finds their own language.
@@ -2859,6 +2866,7 @@ picker-native-reference-bibtex-detail = { $count ->
 reason-upload-sign-in = El servicio rechazó el token de acceso. Crea otro con los permisos que indica Ibis y vuelve a añadirlo.
 reason-attachment-outside-library = Este adjunto está fuera de las carpetas de la biblioteca y de Zotero. Para leerlo o empaquetarlo, activa «Leer adjuntos fuera de las carpetas de las bibliotecas» en Ajustes de Ibis › Bibliotecas. Puedes abrirlo por tu cuenta.
 reason-settings-invalid = Ibis no pudo leer el archivo de ajustes. Abre Ajustes para ver el problema o restablecerlos. La biblioteca no cambió.
+reason-settings-unavailable = Ibis no pudo leer ni guardar los ajustes en este momento. No se cambió nada. Inténtalo de nuevo.
 shortcuts-hyprland = Pega esta línea en la configuración Lua de Hyprland para abrir Ibis con Super+I.
     { $binding }
 shortcuts-hyprland-copy = Copiar el atajo de Hyprland

@@ -23,6 +23,8 @@ fn word_fixture(name: &str) -> FieldsRequest {
     let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     FieldsRequest {
         adopt_zotero: false,
+        default_style: false,
+        locale: None,
         current_library: false,
         app: FieldsApp::Word,
         prefs: Some(fixture["prefs"].as_str().unwrap().into()),
@@ -90,6 +92,85 @@ fn code_json(code: &str) -> Value {
     json
 }
 
+/// A citation's JSON without the style Ibis notes in it.
+fn unstyled(code: &str) -> Value {
+    let mut json = code_json(code);
+    json.as_object_mut().unwrap().remove("ibisStyle").unwrap();
+    json
+}
+
+/// What Undo leaves in Word: the fields as they were, and the preferences as
+/// they were stored since.
+#[test]
+fn citations_an_undo_brought_back_keep_their_own_style_and_language() {
+    let (engine, _folder) = open(None);
+    let request = word_fixture("apa");
+    let restyle = |request: &FieldsRequest, style: &str, locale: Option<&str>| {
+        let mut next = request.clone();
+        next.style = Some(style.into());
+        next.locale = locale.map(str::to_owned);
+        let answered = answer(&engine, &next);
+        next.style = None;
+        next.locale = None;
+        apply(&mut next, &answered);
+        next
+    };
+    let style = |request: &FieldsRequest| {
+        let codes = request.fields.iter().map(|field| field.code.as_str());
+        Field::document_style(request.app, request.prefs.as_deref(), codes)
+    };
+    let german = restyle(&request, "apa", Some("de-DE"));
+    let ieee = restyle(&german, "ieee", Some(""));
+    let shown = |request: &FieldsRequest| {
+        request
+            .fields
+            .iter()
+            .map(|field| field.text.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_ne!(shown(&ieee), shown(&german));
+
+    // Undone, with or without the preferences of the newer style.
+    for prefs in [ieee.prefs.clone(), None] {
+        let mut undone = german.clone();
+        undone.prefs = prefs;
+        // A style for new documents doesn't touch this one.
+        undone.style = Some("nature".into());
+        undone.default_style = true;
+        assert_eq!(style(&undone).as_deref(), Some("apa"));
+        let answered = answer(&engine, &undone);
+        assert!(answered.prefs.contains(r#"locale="de-DE""#), "{}", answered.prefs);
+        assert!(
+            answered
+                .edits
+                .iter()
+                .all(|edit| edit.text == undone.fields.iter().find(|f| f.id == edit.id).unwrap().text)
+        );
+    }
+    // Redone, the preferences are those of the newer style again.
+    let mut redone = ieee.clone();
+    redone.prefs = german.prefs.clone();
+    assert_eq!(style(&redone).as_deref(), Some("ieee"));
+
+    // A style Zotero chose since is the document's, even where nothing it shows changed.
+    let mut zotero = german.clone();
+    zotero.prefs = ieee
+        .prefs
+        .clone()
+        .map(|prefs| prefs.replace("styles/ieee", "styles/nature"));
+    assert_eq!(style(&zotero).as_deref(), Some("nature"));
+
+    // Citations pasted from another document take on this one's style.
+    let mut pasted = german.clone();
+    pasted.prefs = Some(Prefs::fresh("ieee", FieldsApp::Word, "another"));
+    assert_eq!(style(&pasted).as_deref(), Some("ieee"));
+
+    // Half an Undo leaves what the preferences say.
+    let mut half = ieee.clone();
+    half.fields[0] = german.fields[0].clone();
+    assert_eq!(style(&half).as_deref(), Some("ieee"));
+}
+
 #[test]
 fn zotero_fields_require_consent_before_any_host_can_write() {
     let (engine, _folder) = open(None);
@@ -123,6 +204,8 @@ fn a_new_document_gets_zotero_fields_and_preferences() {
     let (engine, _folder) = open(Some(LIBRARY));
     let mut request = FieldsRequest {
         adopt_zotero: false,
+        default_style: false,
+        locale: None,
         current_library: false,
         app: FieldsApp::Word,
         prefs: None,
@@ -191,6 +274,8 @@ const JOURNALS: &str = "\
 fn journal_document() -> FieldsRequest {
     FieldsRequest {
         adopt_zotero: false,
+        default_style: false,
+        locale: None,
         current_library: false,
         app: FieldsApp::Word,
         prefs: None,
@@ -276,6 +361,8 @@ fn a_locator_edit_keeps_the_citation_and_refreshes_its_text() {
     let (engine, _folder) = open(Some(LIBRARY));
     let mut request = FieldsRequest {
         adopt_zotero: false,
+        default_style: false,
+        locale: None,
         current_library: false,
         app: FieldsApp::Word,
         prefs: None,
@@ -313,15 +400,21 @@ fn zotero_refreshed_word_documents_refresh_without_changes() {
     for name in ["apa", "notes", "ibis-apa", "ibis-notes"] {
         let request = word_fixture(name);
         let answer = answer(&engine, &request);
-        assert_eq!(answer.prefs, request.prefs.clone().unwrap(), "{name}");
+        let (before, noted) = answer.prefs.split_once(r#"<pref name="ibisStyle""#).unwrap();
+        let after = noted.split_once("/>").unwrap().1;
+        assert_eq!(format!("{before}{after}"), request.prefs.clone().unwrap(), "{name}");
         assert_eq!(answer.kept, vec![], "{name}");
-        // Ibis writes the citations exactly as Zotero did; only the
-        // bibliography, which Word reads back as one line, may differ.
-        assert!(
-            answer.edits.iter().all(|edit| edit.code.contains("ZOTERO_BIBL")),
-            "{name}: {:?}",
-            answer.edits
-        );
+        // Ibis writes the citations exactly as Zotero did, and only adds the
+        // style they are in; the bibliography, which Word reads back as one
+        // line, may differ.
+        for edit in &answer.edits {
+            let zotero = request.fields.iter().find(|field| field.id == edit.id).unwrap();
+            assert!(
+                zotero.code.contains("ZOTERO_BIBL")
+                    || edit.code_only && unstyled(&edit.code) == code_json(&zotero.code),
+                "{name}: {edit:?}"
+            );
+        }
         assert_eq!(answer.notes, name.ends_with("notes"));
     }
 }
@@ -366,7 +459,7 @@ fn a_citation_edited_by_hand_or_marked_dont_update_is_kept() {
             },
         ]
     );
-    assert!(answer.edits.iter().all(|edit| edit.id == "bib"));
+    assert!(answer.edits.iter().all(|edit| edit.id == "bib" || edit.code_only));
 }
 
 #[test]
@@ -494,7 +587,7 @@ fn a_kept_copy_gets_its_own_id_and_custom_text_stays() {
     let copy = answer.edits.iter().find(|edit| edit.id == "copy").unwrap();
     assert!(copy.code_only && copy.paragraphs.is_empty());
     assert_ne!(code_json(&copy.code)["citationID"], "IbisCit1");
-    assert!(answer.edits.iter().all(|edit| edit.id == "copy" || edit.id == "bib"));
+    assert!(answer.edits.iter().all(|edit| edit.id == "bib" || edit.code_only));
 }
 
 #[test]
@@ -502,6 +595,8 @@ fn a_new_citation_writes_every_citation_of_its_work_with_the_library_record() {
     let (engine, _folder) = open(Some(LIBRARY));
     let mut request = FieldsRequest {
         adopt_zotero: false,
+        default_style: false,
+        locale: None,
         current_library: false,
         app: FieldsApp::Word,
         prefs: None,
@@ -551,6 +646,8 @@ fn an_unsorted_citation_keeps_its_order() {
     let (engine, _folder) = open(Some(LIBRARY));
     let mut request = FieldsRequest {
         adopt_zotero: false,
+        default_style: false,
+        locale: None,
         current_library: false,
         app: FieldsApp::Word,
         prefs: None,
@@ -607,7 +704,7 @@ fn a_restyle_between_text_and_notes_says_where_citations_go_and_prefs_must_be_zo
     // c2 is already in a note. The bibliography stays in the body.
     assert_eq!(restyled.move_fields, ["c1"]);
     assert_eq!(
-        Field::document_style(&restyled.prefs, FieldsApp::Word).as_deref(),
+        Field::document_style(FieldsApp::Word, Some(&restyled.prefs), std::iter::empty()).as_deref(),
         Some("chicago-notes-bibliography")
     );
     // With no citation yet, the preferences follow the style.
@@ -635,6 +732,8 @@ fn a_restyle_answers_for_the_document_as_its_moves_leave_it() {
     let (engine, _folder) = open(Some(LIBRARY));
     let mut request = FieldsRequest {
         adopt_zotero: false,
+        default_style: false,
+        locale: None,
         current_library: false,
         app: FieldsApp::Word,
         prefs: None,
@@ -686,6 +785,8 @@ fn a_document_may_cite_more_than_one_selection_can_and_too_many_are_refused_befo
     let (engine, _folder) = open(Some(LIBRARY));
     let request = |key: &str, count: usize| FieldsRequest {
         adopt_zotero: false,
+        default_style: false,
+        locale: None,
         current_library: false,
         app: FieldsApp::Word,
         prefs: None,
@@ -721,6 +822,8 @@ fn a_kept_citation_carries_the_newest_record_too() {
     let (engine, _folder) = open(Some(LIBRARY));
     let mut request = FieldsRequest {
         adopt_zotero: false,
+        default_style: false,
+        locale: None,
         current_library: false,
         app: FieldsApp::Word,
         prefs: None,
@@ -796,6 +899,8 @@ fn a_record_the_style_leaves_out_of_its_bibliography_is_still_cited() {
     )));
     let request = FieldsRequest {
         adopt_zotero: false,
+        default_style: false,
+        locale: None,
         current_library: false,
         app: FieldsApp::Word,
         prefs: None,
@@ -823,6 +928,8 @@ fn google_docs_named_ranges_refresh_without_word_or_reference_mark_wrappers() {
     let (engine, _folder) = open(Some(LIBRARY));
     let mut request = FieldsRequest {
         adopt_zotero: false,
+        default_style: false,
+        locale: None,
         current_library: false,
         app: FieldsApp::GoogleDocs,
         prefs: None,
@@ -859,6 +966,8 @@ fn a_source_citation_follows_the_active_library_link_without_changing_its_identi
     let mut request = FieldsRequest {
         app: FieldsApp::Libreoffice,
         adopt_zotero: false,
+        default_style: false,
+        locale: None,
         current_library: false,
         prefs: None,
         style: Some("apa".into()),
@@ -955,6 +1064,27 @@ fn a_refresh_keeps_a_bibliography_edited_in_the_document() {
     let refreshed = answer(&engine, &request);
     assert!(refreshed.edits.iter().all(|edit| edit.id != "bib"));
     assert_eq!(refreshed.kept[0].reason, KeptReason::Edited);
+
+    // Its entries can be looked at, and an edit of one leaves the rest as it is.
+    let mut set = |change| {
+        request.fields[1].set = Some(change);
+        (request.fields[1].review(), answer(&engine, &request))
+    };
+    let (review, looked) = set(FieldSet::EditBibliography(BTreeMap::new()));
+    assert_eq!(
+        (review.issues, review.actions),
+        (vec!["manual"], vec![FieldSet::Restore])
+    );
+    assert!(looked.edits.is_empty() && looked.entries.len() == 1);
+    let one = BTreeMap::from([(looked.entries[0].0.clone(), Some("Another wording".to_owned()))]);
+    let (_, changed) = set(FieldSet::EditBibliography(one));
+    assert!(changed.edits.iter().all(|edit| edit.id != "bib"));
+    // Only Restore writes over it.
+    let (_, restored) = set(FieldSet::Restore);
+    assert!(restored.kept.is_empty());
+    apply(&mut request, &restored);
+    assert!(!request.fields[1].text.contains("My correction"));
+    assert!(request.fields[1].review().issues.is_empty());
 }
 
 #[test]
@@ -1149,7 +1279,7 @@ fn host_round_trip_changes_envelopes_even_for_kept_fields() {
         assert_eq!(
             request.fields[..2]
                 .iter()
-                .map(|f| code_json(&f.code))
+                .map(|f| unstyled(&f.code))
                 .collect::<Vec<_>>(),
             citations
         );
@@ -1333,6 +1463,8 @@ fn local_fields_follow_restores_and_merges_preserving_manual_text() {
     };
     let mut request = FieldsRequest {
         adopt_zotero: false,
+        default_style: false,
+        locale: None,
         current_library: false,
         app: FieldsApp::Word,
         prefs: None,
@@ -1423,6 +1555,8 @@ fn a_work_cited_from_two_places_is_listed_once() {
     let mut request = FieldsRequest {
         app: FieldsApp::Word,
         adopt_zotero: false,
+        default_style: false,
+        locale: None,
         current_library: false,
         prefs: None,
         style: Some("ieee".into()),
@@ -1472,6 +1606,8 @@ fn a_work_zotero_cited_is_not_listed_again_and_doubtful_ones_stay_apart() {
     let mut request = FieldsRequest {
         app: FieldsApp::Word,
         adopt_zotero: false,
+        default_style: false,
+        locale: None,
         current_library: false,
         prefs: None,
         style: Some("ieee".into()),
@@ -1526,6 +1662,8 @@ fn a_page_the_new_style_does_not_print_stops_no_restyle_and_comes_back() {
     let mut request = FieldsRequest {
         app: FieldsApp::Word,
         adopt_zotero: false,
+        default_style: false,
+        locale: None,
         current_library: false,
         prefs: None,
         style: Some("apa".into()),
@@ -1568,6 +1706,8 @@ fn a_thesis_of_1200_citations_is_written() {
     let mut request = FieldsRequest {
         app: FieldsApp::Word,
         adopt_zotero: false,
+        default_style: false,
+        locale: None,
         current_library: false,
         prefs: None,
         style: Some("ieee".into()),
@@ -1587,6 +1727,8 @@ fn a_thesis_of_1200_citations_is_written() {
 /// A paper with `cites` from `library` and a numbered list, refreshed.
 fn numbered(engine: &Engine, cites: &[&str]) -> FieldsRequest {
     let mut request = FieldsRequest {
+        default_style: false,
+        locale: None,
         app: FieldsApp::Word,
         adopt_zotero: true,
         current_library: false,
@@ -1697,6 +1839,8 @@ fn a_key_that_names_different_papers_in_two_libraries_is_asked_about() {
         let request = FieldsRequest {
             app: FieldsApp::Word,
             adopt_zotero: false,
+            default_style: false,
+            locale: None,
             current_library: false,
             prefs: None,
             style: Some("ieee".into()),

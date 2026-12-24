@@ -1359,6 +1359,11 @@
           "const": "online-path"
         },
         {
+          "description": "The reference was deleted while a window still showed it.",
+          "type": "string",
+          "const": "reference-gone"
+        },
+        {
           "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
           "type": "string",
           "const": "upload-sign-in"
@@ -1552,6 +1557,11 @@
           "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
           "type": "string",
           "const": "settings-invalid"
+        },
+        {
+          "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
+          "type": "string",
+          "const": "settings-unavailable"
         }
       ]
     },

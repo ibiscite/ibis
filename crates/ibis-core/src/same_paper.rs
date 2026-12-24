@@ -126,19 +126,17 @@ impl Description {
             && names(&self.translators, &other.translators)
     }
 
-    /// For one entry of one file, then and now: whether it still names the same
-    /// work. A correction changes one fact. More than that, or another title
-    /// without a DOI to hold on to, is another work under the same key.
-    pub fn corrects(&self, other: &Self) -> bool {
-        let title = self.title.starts_with(&other.title) || other.title.starts_with(&self.title);
-        let changed = [
-            !title,
-            differ(self.year.as_slice(), other.year.as_slice()),
-            differ(&self.edition, &other.edition),
-            others(&self.authors, &other.authors),
-            differ(self.doi.as_slice(), other.doi.as_slice()),
-        ];
-        (title || self.doi.is_some() && self.doi == other.doi) && changed.iter().filter(|one| **one).count() <= 1
+    /// Whether two entries of files a person joins are one paper, where a copy
+    /// may lack the DOI: one DOI, or one title in one year by the same people,
+    /// and nothing against it.
+    pub fn likely(&self, other: &Self) -> bool {
+        let alike = !self.title.is_empty()
+            && self.title == other.title
+            && self.year == other.year
+            && self.edition == other.edition
+            && !self.authors.is_empty()
+            && self.authors.len() == other.authors.len();
+        (alike || self.doi.is_some() && self.doi == other.doi) && !self.contradicts(other)
     }
 
     /// Whether they are sure to be one paper: one DOI under one title, in one
@@ -324,29 +322,6 @@ mod tests {
             }
         }
         Description::of(&csl.as_object().unwrap().clone().into())
-    }
-
-    #[test]
-    fn an_entry_is_corrected_one_fact_at_a_time() {
-        for (change, expected) in [
-            (json!({}), true),
-            (json!({"abstract": "Added", "volume": "4", "page": "9"}), true),
-            (json!({"issued": {"date-parts": [[2025]]}}), true),
-            (json!({"DOI": "10.5555/corrected"}), true),
-            (json!({"title": "Signals from invented shores: a review"}), true),
-            (json!({"title": "Rivers"}), true),
-            (json!({"title": "Rivers", "DOI": null}), false),
-            (json!({"title": "Rivers", "issued": {"date-parts": [[2025]]}}), false),
-            (json!({"issued": {"date-parts": [[2025]]}, "edition": "2"}), true),
-            (
-                json!({"issued": {"date-parts": [[2025]]}, "author": [{"family": "Reed"}]}),
-                false,
-            ),
-        ] {
-            let (then, now) = (description(&json!({})), description(&change));
-            assert_eq!(then.corrects(&now), expected, "{change}");
-            assert_eq!(now.corrects(&then), expected, "{change}");
-        }
     }
 
     /// Each pair with whether it is sure to be one paper, and whether it

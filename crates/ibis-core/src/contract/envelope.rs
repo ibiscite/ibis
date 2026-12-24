@@ -224,6 +224,8 @@ pub enum ErrorReason {
     AiAddingDisabled,
     AdditionDuplicate,
     AdditionChanged,
+    /// The reference was deleted while a window still showed it.
+    ReferenceGone,
     ZoteroAddAuthorization,
     /// The upload service refused the sign-in token: it is wrong, expired or
     /// lacks the scope the upload needs.
@@ -322,6 +324,9 @@ pub enum ErrorReason {
     /// The app's settings file isn't valid JSON or isn't a settings file
     /// this version reads; Settings shows it and can reset it.
     SettingsInvalid,
+    /// The app's settings couldn't be read or saved for a moment, such as
+    /// while another Ibis saves them. Nothing changed.
+    SettingsUnavailable,
 }
 
 /// A fixed database identifier, never a name supplied by an untrusted source.

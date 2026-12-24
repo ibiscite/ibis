@@ -1038,6 +1038,14 @@ impl Base {
         title(&self.csl)
     }
 
+    /// Whether both give the same title or the same DOI.
+    pub(crate) fn agrees(&self, other: &Self) -> bool {
+        let title = |base: &Self| base.title().map(|title| ibis_core::same_paper::words(&title));
+        let doi = |base: &Self| base.doi().map(|doi| doi.to_lowercase());
+        title(self).is_some_and(|words| !words.is_empty() && Some(words) == title(other))
+            || self.doi().is_some() && doi(self) == doi(other)
+    }
+
     pub(crate) fn into_csl(self) -> ibis_core::contract::Csl {
         self.csl
     }
