@@ -145,6 +145,7 @@ pub(super) fn read_marker(mut text: &str, start: usize) -> Option<super::marker:
         narrative: false,
         scan: true,
         cites,
+        keys: Vec::new(),
     }))
 }
 
