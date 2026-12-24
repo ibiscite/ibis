@@ -836,6 +836,10 @@
             {
               "const": "settings-invalid",
               "type": "string"
+            },
+            {
+              "const": "settings-unavailable",
+              "type": "string"
             }
           ]
         },
@@ -2779,6 +2783,10 @@
             },
             {
               "const": "settings-invalid",
+              "type": "string"
+            },
+            {
+              "const": "settings-unavailable",
               "type": "string"
             }
           ]

@@ -2204,6 +2204,7 @@
   "reason-rejected-record": "43f570027e9a5d5b",
   "reason-settings-invalid": "f051ec28cc67d171",
   "reason-settings-read-timeout": "448b3c3ba51f1713",
+  "reason-settings-unavailable": "1a7a41613a7d8966",
   "reason-source-failed": "892c35ec915478ad",
   "reason-source-library-needed": "ecabe595e740c465",
   "reason-source-library-not-found": "916ad313f1859f10",
