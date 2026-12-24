@@ -2377,7 +2377,8 @@ public sealed partial record HomeLibraryChangeUndo(
     [property: JsonPropertyName("change"), JsonRequired] string Change) : HomeLibraryChange;
 public sealed partial record HomeLibraryChangeAttachPdf(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
-    [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeLibraryChange;
+    [property: JsonPropertyName("path"), JsonRequired] string Path,
+    [property: JsonPropertyName("title"), JsonRequired] string Title) : HomeLibraryChange;
 public sealed partial record HomeLibraryChangeReadIntake(
     [property: JsonPropertyName("paths"), JsonRequired] string[] Paths,
     [property: JsonPropertyName("text"), JsonRequired] string Text) : HomeLibraryChange;
@@ -5181,6 +5182,7 @@ public sealed partial record PickerWordCitation(
 public sealed partial record PickerWordReference(
     [property: JsonPropertyName("identity"), JsonRequired] string Identity,
     [property: JsonPropertyName("item_data"), JsonRequired] string ItemData,
+    [property: JsonPropertyName("in_zotero")] bool? InZotero = null,
     [property: JsonPropertyName("locator")] Locator? Locator = null,
     [property: JsonPropertyName("prefix")] string? Prefix = null,
     [property: JsonPropertyName("suffix")] string? Suffix = null,
@@ -7765,7 +7767,7 @@ public sealed partial record WordInsertionRefused(
 public sealed partial record WordInsertionUnconfirmed : WordInsertion;
 
 [JsonConverter(typeof(WordRefusalConverter))]
-public enum WordRefusal { NoDocument, Automation, NotInFront, Changed, Selection, Protected, Zotero, Unreadable, Reference, Citation, Locator, Style, TooLarge, Failed }
+public enum WordRefusal { NoDocument, Automation, NotInFront, Changed, Selection, Protected, Zotero, Unreadable, Reference, AnotherWork, Citation, Locator, Style, TooLarge, Failed }
 
 internal sealed class WordRefusalConverter : JsonConverter<WordRefusal>
 {
@@ -7780,6 +7782,7 @@ internal sealed class WordRefusalConverter : JsonConverter<WordRefusal>
         "zotero" => WordRefusal.Zotero,
         "unreadable" => WordRefusal.Unreadable,
         "reference" => WordRefusal.Reference,
+        "another-work" => WordRefusal.AnotherWork,
         "citation" => WordRefusal.Citation,
         "locator" => WordRefusal.Locator,
         "style" => WordRefusal.Style,
@@ -7799,6 +7802,7 @@ internal sealed class WordRefusalConverter : JsonConverter<WordRefusal>
         WordRefusal.Zotero => "zotero",
         WordRefusal.Unreadable => "unreadable",
         WordRefusal.Reference => "reference",
+        WordRefusal.AnotherWork => "another-work",
         WordRefusal.Citation => "citation",
         WordRefusal.Locator => "locator",
         WordRefusal.Style => "style",

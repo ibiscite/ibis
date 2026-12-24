@@ -1277,6 +1277,7 @@ picker-word-refused =
         [zotero] No se insertó. Zotero gestiona las citas de este documento. Para pasar a Ibis, haz una copia del documento y elige allí Actualizar citas. Tu cita sigue en el selector.
         [unreadable] No se insertó. Ibis no pudo leer las citas que ya hay en este documento.
         [reference] No se insertó. Ibis no pudo encontrar una referencia en tu biblioteca.
+        [another-work] No se insertó. { word-pane-refusal-another-work }
         [citation] No se insertó. El estilo de cita del documento no puede dar formato a esta cita.
         [locator] No se insertó. El estilo de cita del documento no permite mostrar la página o sección que has introducido.
         [style] No se insertó. Ibis no puede usar el estilo de cita de este documento. Elige otro estilo para el documento.
@@ -2633,6 +2634,7 @@ word-pane-refusal-second-bibliography = Este documento ya tiene una bibliografí
 word-pane-refusal-same-id = Ibis no pudo distinguir dos citas. Actualiza la lista y vuelve a intentarlo.
 word-pane-refusal-named = { $message } Cita: { $citation }
 word-pane-refusal-reference = Ibis no pudo encontrar una referencia en tu biblioteca.
+word-pane-refusal-another-work = Este documento ya cita otra obra que tenía esta clave de cita. Asigna a la nueva referencia una clave propia en tu biblioteca y vuelve a citarla.
 word-pane-refusal-citation = Este estilo no permite citar una de las referencias de la forma indicada.
 word-pane-refusal-locator-not-printed = Este estilo no permite mostrar la página o sección que has introducido.
 word-pane-refusal-style-cannot-write = Este estilo de cita no puede dar formato a las citas del documento.

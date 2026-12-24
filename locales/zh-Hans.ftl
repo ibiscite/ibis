@@ -441,6 +441,7 @@ picker-word-refused =
         [zotero] 未插入。此文稿中的引用由 Zotero 管理。要切换到 Ibis，请制作文稿副本，并在副本中选择“刷新引用”。你的引用仍在选取器中。
         [unreadable] 未插入。Ibis 无法读取此文稿中已有的引用。
         [reference] 未插入。Ibis 在你的文献库中找不到某条参考文献。
+        [another-work] 未插入。{ word-pane-refusal-another-work }
         [citation] 未插入。文稿的引用样式无法格式化此引用。
         [locator] 未插入。文稿的引用样式无法显示你输入的页码或章节。
         [style] 未插入。Ibis 无法使用此文稿的引用样式。请为文稿选择其他样式。
@@ -1517,6 +1518,7 @@ word-pane-refusal-second-bibliography = 此文稿已有参考文献表。更新�
 word-pane-refusal-same-id = Ibis 无法区分两条引用。请刷新列表后重试。
 word-pane-refusal-named = { $message }引用：{ $citation }
 word-pane-refusal-reference = Ibis 在你的文献库中找不到某条参考文献。
+word-pane-refusal-another-work = 此文档已引用了另一篇曾使用该引用键的文献。请在文献库中为新的参考文献设置单独的键，然后重新引用。
 word-pane-refusal-citation = 此引用样式无法按要求格式化其中一条参考文献。
 word-pane-refusal-locator-not-printed = 此引用样式无法显示你输入的页码或章节。
 word-pane-refusal-style-cannot-write = 此引用样式无法格式化文稿中的引用。

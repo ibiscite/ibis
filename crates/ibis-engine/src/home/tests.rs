@@ -310,7 +310,13 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
                 .library
                 .as_ref(),
             &crate::picker::PickerDraft {
-                items: vec![(item.clone(), Default::default())],
+                items: vec![crate::picker::KeptItem {
+                    item: item.clone(),
+                    work: crate::service::verification::ConfirmedWork::of(
+                        &serde_json::from_str(r#"{"title":"An Invented Lantern"}"#).unwrap(),
+                    ),
+                    details: Default::default(),
+                }],
                 ..Default::default()
             },
         )

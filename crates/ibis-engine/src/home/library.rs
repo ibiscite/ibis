@@ -517,13 +517,7 @@ impl Browse {
             HomeLibraryRow {
                 can_open: has_pdf || Links::can_open(record, zotero),
                 item: record.id.clone(),
-                title: if full {
-                    title
-                } else if title.is_empty() {
-                    words.get("picker-native-untitled")
-                } else {
-                    capped(&title, 300)
-                },
+                title: if full { title } else { row_title(&title, words) },
                 author: if full { author } else { capped(&author, 240) },
                 year,
                 details: if full {
@@ -670,6 +664,15 @@ fn edit(home: &Connected, record: &Record, zotero: Option<&crate::Engine>, words
 
 fn field<'a>(record: &'a Record, name: &str) -> &'a str {
     record.csl.get(name).and_then(Value::as_str).unwrap_or_default()
+}
+
+/// A title as a row of the list shows it.
+fn row_title(title: &str, words: Words) -> String {
+    if title.is_empty() {
+        words.get("picker-native-untitled")
+    } else {
+        capped(title, 300)
+    }
 }
 
 fn summary(record: &Record) -> (String, String, String) {

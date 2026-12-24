@@ -1655,6 +1655,7 @@ picker-word-refused =
         [zotero] Not inserted. Zotero manages the citations in this document. To switch to Ibis, make a copy of the document and choose Refresh Citations there. Your citation is still in the picker.
         [unreadable] Not inserted. Ibis couldn’t read the citations already in this document.
         [reference] Not inserted. Ibis couldn’t find a reference in your library.
+        [another-work] Not inserted. { word-pane-refusal-another-work }
         [citation] Not inserted. The document’s citation style can’t format this citation.
         [locator] Not inserted. The document’s citation style can’t show the page or section you entered.
         [style] Not inserted. Ibis can’t use this document’s citation style. Choose another style for the document.
@@ -3741,6 +3742,7 @@ word-pane-refusal-same-id = Ibis couldn’t tell two citations apart. Refresh th
 # $message is one of the refusals here, $citation the text of the citation it is about.
 word-pane-refusal-named = { $message } Citation: { $citation }
 word-pane-refusal-reference = Ibis couldn’t find a reference in your library.
+word-pane-refusal-another-work = This document already cites another work that had this citation key. Give the new reference its own key in your library, then cite it again.
 word-pane-refusal-citation = This citation style can’t format one of the references as requested.
 word-pane-refusal-locator-not-printed = This citation style can’t show the page or section you entered.
 word-pane-refusal-style-cannot-write = This citation style can’t format the document’s citations.

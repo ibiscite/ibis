@@ -2007,3 +2007,67 @@ fn a_citation_that_can_not_have_a_note_stays_where_it_is() {
     assert_eq!(restyled.move_fields, [request.fields[0].id.clone()]);
     assert!(restyled.edits.iter().any(|edit| edit.id == request.fields[1].id));
 }
+
+/// A new citation of a work that got an old key says nothing about the old citation.
+#[test]
+fn citing_the_work_that_got_a_key_leaves_the_earlier_citation_alone() {
+    let (_, folder) = open(None);
+    let path = folder.path().canonicalize().unwrap().join("refs.bib");
+    let library = |fields: &str| {
+        std::fs::write(&path, format!("@book{{tern2021,{fields}}}\n")).unwrap();
+        let engine = Engine::new().unwrap().without_file_watches();
+        engine.open_file(&path, &Cancellation::default()).unwrap();
+        engine
+    };
+    let mut request: FieldsRequest = serde_json::from_value(json!({
+        "app":"word","style":"apa","fields":[
+            {"id":"a","set":{"citation":[cite("tern2021",Some("17"))]}},
+            {"id":"bib","set":"bibliography"}
+        ]
+    }))
+    .unwrap();
+    let tides = library("title={Tides of the North},author={Tern, Kai},year={2021},doi={10.5555/tides}");
+    let first = answer(&tides, &request);
+    apply(&mut request, &first);
+    let before = request.fields[0].code.clone();
+
+    // Another program gives the key to another paper, which is then cited too.
+    let reeds = library("title={A Field Guide to Reeds},author={Sedge, Ana},year={1998},doi={10.5555/reeds}");
+    request
+        .fields
+        .insert(1, field("b", 0, Some(FieldSet::Citation(vec![cite("tern2021", None)]))));
+    assert_eq!(refused(&reeds, &request), FieldsRefusal::AnotherWork("a".into()));
+    // The picker's own delivery carries its records and looks nothing up.
+    let mut carried = request.clone();
+    let snapshot = reeds.snapshot().unwrap();
+    let (identity, data) = field_record(snapshot.objects()[0].object.as_record().unwrap()).unwrap();
+    let reference = |in_zotero| ibis_core::contract::picker::PickerWordReference {
+        identity: identity.clone(),
+        item_data: serde_json::to_string(&data).unwrap(),
+        locator: None,
+        prefix: String::new(),
+        suffix: String::new(),
+        suppress_author: false,
+        in_zotero,
+    };
+    carried.fields[1].set = Some(FieldSet::ResolvedCitation(vec![reference(false)]));
+    assert_eq!(refused(&reeds, &carried), FieldsRefusal::AnotherWork("a".into()));
+    // Zotero never gives an item's address to another: this is the same one, rewritten.
+    carried.fields[1].set = Some(FieldSet::ResolvedCitation(vec![reference(true)]));
+    answer(&reeds, &carried);
+
+    // Under a key of its own it is cited beside the other.
+    std::fs::write(
+        &path,
+        "@book{sedge1998,title={A Field Guide to Reeds},author={Sedge, Ana},year={1998},doi={10.5555/reeds}}\n",
+    )
+    .unwrap();
+    let engine = Engine::new().unwrap().without_file_watches();
+    engine.open_file(&path, &Cancellation::default()).unwrap();
+    request.fields[1].set = Some(FieldSet::Citation(vec![cite("sedge1998", None)]));
+    let answered = answer(&engine, &request);
+    apply(&mut request, &answered);
+    let item = |index: usize| code_json(&request.fields[index].code)["citationItems"][0].clone();
+    assert_eq!(item(0), code_json(&before)["citationItems"][0]);
+    assert_eq!(item(1)["itemData"]["title"], "A Field Guide to Reeds");
+}

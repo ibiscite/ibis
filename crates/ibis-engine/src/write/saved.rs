@@ -151,10 +151,12 @@ fn named(base: &Path, path: &Path) -> Option<String> {
 impl crate::Engine {
     /// Name a PDF on this computer in the `.bib` entry of `item`. Returns the
     /// file and the token that undoes it, or none when the entry has it already.
+    /// `is_it` says whether the entry is still the work the person chose.
     pub(crate) fn attach_pdf(
         &self,
         settings: &Path,
         item: &ibis_core::contract::ItemRef,
+        is_it: &dyn Fn(&ibis_core::contract::Record) -> bool,
         pdf: &Path,
         cancel: &crate::Cancellation,
     ) -> Result<Option<super::BatchUndo>, WriteError> {
@@ -170,6 +172,9 @@ impl crate::Engine {
         let bibliography = BibFile::read(&before).map_err(super::bib::problem)?;
         let current = super::bib::sound(&file, &before)?;
         let entry = current.snapshot.get(item).and_then(|object| object.object.as_record());
+        if entry.is_some_and(|record| !is_it(record)) {
+            return Err(WriteProblem::Changed.into());
+        }
         let key = entry
             .and_then(|record| record.citation_key().ok().flatten())
             .ok_or(WriteProblem::UnknownReference)?;

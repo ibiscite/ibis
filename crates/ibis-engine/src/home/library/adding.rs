@@ -45,7 +45,7 @@ impl Work {
                 Ok(saved) => saved,
             },
             Save { draft } => self.save_new(draft),
-            AttachPdf { item, path } => self.attach_pdf(item, Path::new(&path)),
+            AttachPdf { item, title, path } => self.attach_pdf(item, &title, Path::new(&path)),
             Undo { change } => self.take_back(&change),
         }
     }
@@ -103,10 +103,14 @@ impl Work {
         }
     }
 
-    fn attach_pdf(&self, item: ItemRef, path: &Path) -> Result<HomeResult, String> {
+    fn attach_pdf(&self, item: ItemRef, title: &str, path: &Path) -> Result<HomeResult, String> {
+        let is_it = |record: &Record| {
+            let now = summary(record).0;
+            title == now || title == row_title(&now, self.words)
+        };
         let undo = self
             .engine
-            .attach_pdf(&self.settings, &item, path, &self.cancel)
+            .attach_pdf(&self.settings, &item, &is_it, path, &self.cancel)
             .map_err(|error| self.words.problem(error.into()))?;
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let id = if undo.is_some() {

@@ -2203,7 +2203,7 @@ struct HomeJobState: Codable, Hashable, Sendable {
 enum HomeLibraryChange: Codable, Hashable, Sendable {
     case save(draft: RecordDraft)
     case undo(change: Fingerprint)
-    case attachPdf(item: ItemRef, path: String)
+    case attachPdf(item: ItemRef, path: String, title: String)
     case readIntake(paths: [String], text: String)
     case lookUpIntake(picks: [UInt64], revision: UInt64)
     case saveIntake(picks: [UInt64], revision: UInt64)
@@ -2214,6 +2214,7 @@ enum HomeLibraryChange: Codable, Hashable, Sendable {
         case change = "change"
         case item = "item"
         case path = "path"
+        case title = "title"
         case paths = "paths"
         case text = "text"
         case picks = "picks"
@@ -2225,7 +2226,7 @@ enum HomeLibraryChange: Codable, Hashable, Sendable {
         switch try container.decode(String.self, forKey: .action) {
         case "save": self = .save(draft: try container.decode(RecordDraft.self, forKey: .draft))
         case "undo": self = .undo(change: try container.decode(Fingerprint.self, forKey: .change))
-        case "attach-pdf": self = .attachPdf(item: try container.decode(ItemRef.self, forKey: .item), path: try container.decode(String.self, forKey: .path))
+        case "attach-pdf": self = .attachPdf(item: try container.decode(ItemRef.self, forKey: .item), path: try container.decode(String.self, forKey: .path), title: try container.decode(String.self, forKey: .title))
         case "read-intake": self = .readIntake(paths: try container.decode([String].self, forKey: .paths), text: try container.decode(String.self, forKey: .text))
         case "look-up-intake": self = .lookUpIntake(picks: try container.decode([UInt64].self, forKey: .picks), revision: try container.decode(UInt64.self, forKey: .revision))
         case "save-intake": self = .saveIntake(picks: try container.decode([UInt64].self, forKey: .picks), revision: try container.decode(UInt64.self, forKey: .revision))
@@ -2242,10 +2243,11 @@ enum HomeLibraryChange: Codable, Hashable, Sendable {
         case let .undo(change):
             try container.encode("undo", forKey: .action)
             try container.encode(change, forKey: .change)
-        case let .attachPdf(item, path):
+        case let .attachPdf(item, path, title):
             try container.encode("attach-pdf", forKey: .action)
             try container.encode(item, forKey: .item)
             try container.encode(path, forKey: .path)
+            try container.encode(title, forKey: .title)
         case let .readIntake(paths, text):
             try container.encode("read-intake", forKey: .action)
             try container.encode(paths, forKey: .paths)
@@ -5266,6 +5268,7 @@ struct PickerWordCitation: Codable, Hashable, Sendable {
 
 struct PickerWordReference: Codable, Hashable, Sendable {
     let identity: String
+    let inZotero: Bool?
     let itemData: String
     let locator: Locator?
     let prefix: String?
@@ -5274,6 +5277,7 @@ struct PickerWordReference: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case identity = "identity"
+        case inZotero = "in_zotero"
         case itemData = "item_data"
         case locator = "locator"
         case prefix = "prefix"
@@ -8356,6 +8360,7 @@ enum WordRefusal: String, Codable, Hashable, Sendable {
     case zotero = "zotero"
     case unreadable = "unreadable"
     case reference = "reference"
+    case anotherWork = "another-work"
     case citation = "citation"
     case locator = "locator"
     case style = "style"
