@@ -97,9 +97,12 @@ class Desk:
         ask = lambda path, body=None, **headers: urllib.request.urlopen(urllib.request.Request(
             "http://127.0.0.1:23119" + path, body, {"X-Zotero-Connector-API-Version": "3", **headers}), timeout=60).read()
         picker.wait(lambda: self.reached(ask), "Zotero did not start", seconds=60)
-        # As CSL, because Zotero's own .bib import leaves the citation keys out.
+        # As CSL, because Zotero's own .bib import leaves the citation keys out. Its CSL import leaves out "van der".
         works = [work | {"citation-key": work["id"]} for work in json.loads(papers.TRUTH.read_text())]
-        added = json.loads(ask("/connector/import?session=paper", json.dumps(works).encode(), **{"Content-Type": "application/json"}))
+        for name in (name for work in works for name in work.get("author", []) + work.get("editor", [])):
+            if "non-dropping-particle" in name:
+                name["family"] = name.pop("non-dropping-particle") + " " + name["family"]
+        added = json.loads(ask("/connector/import?session=paper", json.dumps(works).encode(), **{"Content-Type": "text/plain"}))
         assert len(added) == len(TITLES), f"Zotero took in {len(added)} of {len(TITLES)}"
 
     @staticmethod
@@ -304,7 +307,11 @@ class WriterApp:
 
     def undo(self):
         self.front()
+        steps = self.document.getUndoManager()
+        there = len(steps.getAllUndoActionTitles())
         key("ctrl+z")
+        wait(lambda: len(steps.getAllUndoActionTitles()) < there, "Ctrl+Z undid nothing")
+        self.settled()
 
     def move(self, start, end):
         """Cuts a whole paragraph and pastes it before another, with the keyboard."""

@@ -592,6 +592,7 @@ class Run:
         self.app.restyle(style)
         self.paper.style = style
         self.check(f"style changed to {style}")
+        self.app.keep(style)
 
     def revised(self, step):
         self.app.refresh()
