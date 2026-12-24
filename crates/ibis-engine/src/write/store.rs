@@ -89,12 +89,15 @@ impl Proposals {
     }
 
     /// Commit one library replacement and retain its newest backups together.
-    /// The apply transaction already holds this store's writer lock.
+    /// The apply transaction already holds this store's writer lock. `undone`
+    /// is the backup an undo puts back: the library holds that text again, so
+    /// it makes room instead of the backup an earlier change needs.
     pub(super) fn replace_library(
         &self,
         target: &Target,
         before: &[u8],
         after: &[u8],
+        undone: Option<&Path>,
         check: impl FnOnce() -> Result<(), WriteProblem>,
     ) -> Result<PathBuf, WriteError> {
         if after.len() as u64 > ibis_sources::MAX_LIBRARY_BYTES {
@@ -115,6 +118,9 @@ impl Proposals {
             let _ = fs::remove_file(&backup);
             WriteProblem::NotWritten
         })?;
+        if let Some(undone) = undone {
+            let _ = fs::remove_file(undone);
+        }
         self.prune_backups(&backup);
         Ok(backup)
     }
@@ -141,17 +147,23 @@ impl Proposals {
         self.dir.with_file_name("library-backups").join(identity.as_str())
     }
 
-    /// What the file held before its last change, where it holds `current` now.
-    /// A write that a crash stopped after its backup changed nothing, so that
-    /// backup holds what the file still does, and is not the one to undo to.
-    pub(super) fn latest_backup(&self, target: &Target, current: &str) -> Result<Option<PathBuf>, WriteError> {
-        let backups = backups(&self.backup_directory(target))?;
-        let unfinished = |path: &Path| fs::read(path).is_ok_and(|bytes| bytes == current.as_bytes());
-        Ok(backups
+    /// The backup of the change that `names` recognizes, its text, and what
+    /// `names` says of the change. An undo keeps a backup too, so the change
+    /// before the one just undone is not the newest.
+    pub(super) fn replaced_by<T>(
+        &self,
+        target: &Target,
+        names: impl Fn(&Path, &str) -> Option<T>,
+    ) -> Result<(PathBuf, String, T), WriteError> {
+        backups(&self.backup_directory(target))?
             .into_iter()
             .rev()
-            .map(|(_, path)| path)
-            .find(|path| !unfinished(path)))
+            .find_map(|(_, backup)| {
+                let before = super::bib::read(&backup).ok()?;
+                let change = names(&backup, &before)?;
+                Some((backup, before, change))
+            })
+            .ok_or_else(|| WriteProblem::Changed.into())
     }
 
     /// Only called after replacement, while holding the proposal writer lock.

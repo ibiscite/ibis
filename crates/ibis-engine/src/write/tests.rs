@@ -133,7 +133,7 @@ fn a_folder_swapped_after_the_last_look_gets_no_write() {
     let target = Target::standing(Chosen::file(&folder.join("refs.bib")).unwrap()).unwrap();
     let store = Proposals::beside(&work.settings);
     // The new text waits in the first folder, so it can't reach the second.
-    let swapped = store.replace_library(&target, BIB.as_bytes(), b"@book{b,title={Invented}}", || {
+    let swapped = store.replace_library(&target, BIB.as_bytes(), b"@book{b,title={Invented}}", None, || {
         fs::rename(&folder, &away).unwrap();
         std::os::unix::fs::symlink(&other, &folder).unwrap();
         Ok(())
