@@ -1010,7 +1010,7 @@ export function mountPane(page, office, word, host, platform) {
   function addToCitation() {
     void perform(addButton, () => {
       const card = lead.take();
-      return card ? addCard(card) : addHighlighted();
+      return card ? addCard(card) : card === null ? addHighlighted() : undefined;
     }, () => query.control);
   }
   addButton.addEventListener("click", addToCitation);
@@ -1025,9 +1025,10 @@ export function mountPane(page, office, word, host, platform) {
   }
   // Return cites what looks chosen: the card while it leads, or else the reference.
   async function insertChosen(clicked = null) {
+    if (clicked) lead.end();
     const card = lead.take();
-    if (clicked || !card) return insertCitation(null, clicked);
-    if (await addCard(card)) await insertCitation();
+    if (card === null) return insertCitation(null, clicked);
+    if (card && await addCard(card)) await insertCitation();
   }
   // Return as in the desktop pickers: the engine checks the citation and
   // grants it as Word's citation fields hold it, the pane writes it, then

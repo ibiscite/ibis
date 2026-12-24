@@ -1772,6 +1772,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case zoteroWebKeyRefused = "zotero-web-key-refused"
     case zoteroWebUnfinished = "zotero-web-unfinished"
     case settingsInvalid = "settings-invalid"
+    case settingsUnavailable = "settings-unavailable"
 }
 
 enum Event: Codable, Hashable, Sendable {

@@ -21,6 +21,7 @@ public sealed partial class IbisWindow
     private HomeLibraryView? libraryView;
     private ObservableCollection<LibraryEntry> libraryEntries = [];
     private string? pendingSearch;
+    private string fieldSearch = "";
     private bool drawingLibrary, loadingPage, showLibraryDetails, librarySourceAvailable;
     private bool NarrowLibrary => LibraryBrowser.ActualWidth < 680;
     private HomeLibraryRow[] SelectedRows => LibraryRows.SelectedItems.Cast<LibraryEntry>().Select(e => e.Row).ToArray();
@@ -63,8 +64,9 @@ public sealed partial class IbisWindow
             LibraryRows.SelectedItems.Add(entry);
         drawingLibrary = false;
         if (LibraryRows.SelectedItem is { } item) LibraryRows.ScrollIntoView(item);
-        if (pendingSearch is null && LibrarySearch.Text != libraryQuery.Query)
-            LibrarySearch.Text = libraryQuery.Query;
+        // Typed words stay: the field changes only when something else changed the search, such as a saved one.
+        if (pendingSearch is null && fieldSearch != libraryQuery.Query)
+            LibrarySearch.Text = fieldSearch = libraryQuery.Query;
         DrawLibraryMenus(view);
         DrawSelection();
         DrawLibraryDetails(view.Selected, view.Words);
@@ -149,6 +151,7 @@ public sealed partial class IbisWindow
     {
         if (busy) return Task.CompletedTask;
         pendingSearch = null;
+        fieldSearch = text;
         return FilterLibraryAsync(libraryQuery with { Query = text, SavedSearch = null });
     }
 
@@ -236,7 +239,7 @@ public sealed partial class IbisWindow
         Filter<string?>(w.Collections, view.Collections.Select(c => ((string?)c.Id, c.Title)), q.Collection,
             id => q with { Collection = id, SavedSearch = null });
         Filter<string?>(w.SavedSearches, view.SavedSearches.Select(c => ((string?)c.Id, c.Title)), q.SavedSearch,
-            id => q with { SavedSearch = id });
+            id => new(0, "", false, SavedSearch: id));  // Leaving one leaves its words and filters too.
         Filter<HomeLibraryPdf?>(w.Files, [(HomeLibraryPdf.With, w.WithPdf), (HomeLibraryPdf.Without, w.WithoutPdf)],
             q.Pdf, id => q with { Pdf = id, SavedSearch = null });
         var trash = new ToggleMenuFlyoutItem { Text = w.Trash, IsChecked = q.Trash };

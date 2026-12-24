@@ -2894,6 +2894,7 @@ picker-native-reference-bibtex-detail = { $count ->
 reason-upload-sign-in = رفضت الخدمة رمز تسجيل الدخول. أنشئ رمزًا جديدًا بالنطاق الذي يحدده Ibis ثم أضفه مجددًا.
 reason-attachment-outside-library = هذا المرفق خارج مجلدات المكتبة وZotero. لقراءته أو ضمّه إلى حزمة، فعّل «قراءة المرفقات خارج مجلدات المكتبات» في إعدادات Ibis › المكتبات. لا يزال بإمكانك فتحه بنفسك.
 reason-settings-invalid = تعذّر على Ibis قراءة ملف الإعدادات. افتح الإعدادات لمعرفة المشكلة أو لإعادة ضبطها. لم تتغيّر مكتبتك.
+reason-settings-unavailable = تعذّر على Ibis قراءة الإعدادات أو حفظها الآن. لم يتغيّر شيء. حاول مجددًا.
 shortcuts-hyprland = الصق هذا السطر في إعدادات Lua في Hyprland لفتح Ibis باستخدام Super+I.
     { $binding }
 shortcuts-hyprland-copy = نسخ اختصار Hyprland

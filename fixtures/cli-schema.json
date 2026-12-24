@@ -691,6 +691,11 @@
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
                 "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
+                "type": "string"
               }
             ]
           },
@@ -2590,6 +2595,11 @@
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
                 "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
+                "type": "string"
               }
             ]
           },
@@ -4482,6 +4492,11 @@
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
                 "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
+                "type": "string"
               }
             ]
           },
@@ -5862,6 +5877,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -7809,6 +7829,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -12307,6 +12332,11 @@
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
                 "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
+                "type": "string"
               }
             ]
           },
@@ -13814,6 +13844,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -16826,6 +16861,11 @@
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
                 "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
+                "type": "string"
               }
             ]
           },
@@ -18404,6 +18444,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -21123,6 +21168,11 @@
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
                 "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
+                "type": "string"
               }
             ]
           },
@@ -22281,6 +22331,11 @@
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
                 "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
+                "type": "string"
               }
             ]
           },
@@ -23399,6 +23454,11 @@
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
                 "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
+                "type": "string"
               }
             ]
           },
@@ -24478,6 +24538,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -25826,6 +25891,11 @@
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
                 "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
+                "type": "string"
               }
             ]
           },
@@ -26943,6 +27013,11 @@
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
                 "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
+                "type": "string"
               }
             ]
           },
@@ -28052,6 +28127,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -29228,6 +29308,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -30482,6 +30567,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -36555,6 +36645,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]

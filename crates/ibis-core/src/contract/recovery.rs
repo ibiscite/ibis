@@ -309,6 +309,7 @@ impl EngineError {
                 | ErrorReason::StoreFailed => R::ReviewSettings,
                 ErrorReason::ZoteroWebUnfinished => R::Retry,
                 ErrorReason::SettingsInvalid => R::ReviewSettings,
+                ErrorReason::SettingsUnavailable => R::Retry,
             };
             return RecoveryInfo::new(&format!("reason-{}", name(reason)), recovery);
         }

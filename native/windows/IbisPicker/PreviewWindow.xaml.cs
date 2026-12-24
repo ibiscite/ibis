@@ -16,6 +16,7 @@ public sealed partial class PreviewWindow : Window
     private ulong? peekRevision;
     private Action<WinPreviewDoc>? settled;
     private Action? refreshPicker;
+    private readonly List<AppBarButton> onDocument = [];
     private PickerEngine? origin;
     private readonly Func<PreviewWindow, WinPreviewDoc, bool>? registerDocument;
     private sealed record Incoming(WinPreviewDoc Document, PreviewEngine Engine, PreviewConnection? Connection,
@@ -104,7 +105,7 @@ public sealed partial class PreviewWindow : Window
         WindowChrome.Extend(this, Chrome, Word("preview-window"));
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1000, 760));
 
-        Button("preview-sidebar", Symbol.List, ToggleSidebar);
+        Button("preview-sidebar", Symbol.List, ToggleSidebar, always: true);
         backButton = Button("preview-back", Symbol.Back, () => MoveHistory(back, forward));
         forwardButton = Button("preview-forward", Symbol.Forward, () => MoveHistory(forward, back));
         indicator = Button("preview-go-to-page", Symbol.Page, () => _ = GoToPage());
@@ -119,7 +120,7 @@ public sealed partial class PreviewWindow : Window
         zotero = Button("reader-open-in-zotero", Symbol.Link, () => _ = RunAction("zotero"), secondary: true);
         Button("preview-page-text", Symbol.Page, () => _ = RunAction("read-page"), secondary: true);
         Button("preview-passages", Symbol.Library, () => _ = RunAction("passages"), secondary: true);
-        Button("preview-shortcuts", Symbol.Keyboard, () => _ = ShowShortcuts(), secondary: true);
+        Button("preview-shortcuts", Symbol.Keyboard, () => _ = ShowShortcuts(), secondary: true, always: true);
         citeThrough = Button("preview-cite-through-page", Symbol.Add, () => _ = RunAction("cite-through"), secondary: true);
         Button("preview-previous-page", Symbol.Previous, () => StepPage(-1), secondary: true);
         Button("preview-next-page", Symbol.Next, () => StepPage(1), secondary: true);
@@ -161,11 +162,14 @@ public sealed partial class PreviewWindow : Window
 
     private static string Word(string id) => SettingsDeclaration.Text(id);
 
-    private AppBarButton Button(string? key, Symbol symbol, Action clicked, bool secondary = false)
+    /// <summary>A command on the open document, which waits until there is one unless it is `always` on.</summary>
+    private AppBarButton Button(string? key, Symbol symbol, Action clicked, bool secondary = false, bool always = false)
     {
         var button = new AppBarButton { Label = key is null ? "" : Word(key), Icon = new SymbolIcon(symbol) };
         button.Click += (_, _) => clicked();
         (secondary ? Toolbar.SecondaryCommands : Toolbar.PrimaryCommands).Add(button);
+        if (!always)
+            onDocument.Add(button);
         return button;
     }
 
@@ -423,6 +427,8 @@ public sealed partial class PreviewWindow : Window
 
     private void UpdateActions()
     {
+        foreach (var button in onDocument)
+            button.IsEnabled = document is { Doc: > 0 };
         indicator.IsEnabled = document is { Pages: > 0 };
         findButton.IsEnabled = document is not null;
         backButton.IsEnabled = back.Count > 0;

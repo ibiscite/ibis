@@ -2609,6 +2609,7 @@ picker-native-reference-bibtex-detail = { $count ->
 reason-upload-sign-in = 服务拒绝了登录令牌。请按 Ibis 指定的权限范围创建新令牌并重新添加。
 reason-attachment-outside-library = 此附件位于文献库和 Zotero 文件夹之外。如要读取或打包，请在 Ibis 的“设置”›“文献库”中打开“读取文献库文件夹外的附件”。你仍可自行打开该文件。
 reason-settings-invalid = Ibis 无法读取设置文件。请打开“设置”查看问题或还原设置。文献库未更改。
+reason-settings-unavailable = Ibis 暂时无法读取或保存设置。未做任何更改。请重试。
 shortcuts-hyprland = 将此行粘贴到 Hyprland 的 Lua 设置中，即可按 Super+I 打开 Ibis。
     { $binding }
 shortcuts-hyprland-copy = 拷贝 Hyprland 快捷键

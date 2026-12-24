@@ -934,7 +934,7 @@ public sealed partial class PreviewWindow
 
     private async Task ReviewPassage(WinPreviewDoc opened, ulong id, PreviewWireEffectReview? review)
     {
-        var note = new TextBox { Header = Word("preview-note"), AcceptsReturn = true, MaxHeight = 100,
+        var note = new TextBox { Header = Word("preview-note"), AcceptsReturn = true, IsSpellCheckEnabled = true, MaxHeight = 100,
             TextWrapping = TextWrapping.Wrap };
         var body = new StackPanel { Spacing = DesignTokens.GapRelated };
         var dialog = new ContentDialog { Title = Word("preview-highlight"), Content = body,

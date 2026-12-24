@@ -111,9 +111,13 @@ export function cardLead(now = () => performance.now()) {
     renew() {
       chose = false;
     },
-    /** The card that a press now is for, if any. It leads once. */
+    /**
+     * The card that a press now is for, or null for the reference chosen below it. A card leads once.
+     * Undefined when it came up as the person pressed: they could have meant either, so neither goes in.
+     */
     take() {
-      const taken = leads && now() - since >= glance ? card : null;
+      if (leads && now() - since < glance) return undefined;
+      const taken = leads ? card : null;
       this.end();
       return taken;
     },
