@@ -247,7 +247,10 @@ class LibraryPage:
 
     def go(self, window, **control):
         self.wait(lambda: self.look(window, focus=True, **control).get("focused"), f"keyboard focus on {control}")
-        self.keys(window, check.ENTER)
+        # An open menu can stand in front in a window of its own.
+        front = self.driver.foreground()
+        menu = self.driver.owner(front) == self.process.pid and self.driver.title(front) == "PopupHost"
+        self.keys(front if menu else window, check.ENTER)
 
     def can_highlight(self):
         save = self.look(self.reader, id="PrimaryButton")
