@@ -396,7 +396,6 @@ impl Engine {
                 None,
             ),
             AddReference::Project { project, item } => {
-                let saved = saved.filter(|saved| settings::agent_access::search_enabled(saved, app));
                 let path = saved
                     .and_then(|saved| project_file(saved, &project))
                     .ok_or(WriteProblem::NoTarget)?;
@@ -858,11 +857,7 @@ fn permit_commit<T>(
                 file,
                 project: Some(name),
             } = &proposal.target
-                && saved
-                    .filter(|saved| settings::agent_access::search_enabled(saved, &source.app))
-                    .and_then(|saved| project_file(saved, name))
-                    .as_ref()
-                    != Some(&file.path)
+                && saved.and_then(|saved| project_file(saved, name)).as_ref() != Some(&file.path)
             {
                 return Err(WriteProblem::NotOpen.into());
             }

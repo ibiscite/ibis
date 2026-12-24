@@ -1255,7 +1255,7 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
                 .key(&format!("ai_grants.{id}.adding_denied"))
                 .toggle(
                     app.adding_enabled,
-                    (!result.paused).then(|| {
+                    (!result.paused && app.search_enabled).then(|| {
                         change(Change::SetAiAdding {
                             app: id.to_owned(),
                             enabled: !app.adding_enabled,
@@ -1288,7 +1288,7 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
                 .key(&format!("ai_grants.{id}.outputs_denied"))
                 .toggle(
                     app.outputs_enabled,
-                    (app.managed && !result.paused).then(|| {
+                    (app.managed && !result.paused && app.search_enabled).then(|| {
                         change(Change::SetAiOutputs {
                             app: id.to_owned(),
                             enabled: !app.outputs_enabled,
@@ -1318,7 +1318,7 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
         rows.extend(
             app.libraries
                 .iter()
-                .map(|library| attachment_row(&result, library, Some(id), app.managed)),
+                .map(|library| attachment_row(&result, library, Some(id), app.managed && app.search_enabled)),
         );
         page.groups.push(Group { title: None, rows });
     }

@@ -167,10 +167,14 @@ fn no_tool_tells_which_references_exist_after_search_is_turned_off() {
     std::fs::write(settings.join("settings.json"), saved.to_string()).unwrap();
     let codex = ["mcp", "--file", "refs.bib", "--settings-client", "codex"];
     let listed = names(&home.mcp(&codex, &[list(1)])[1]);
-    assert!(listed.iter().any(|name| name == "read"), "{listed:?}");
+    // What is left works on what the app sends itself.
+    assert_eq!(listed.iter().find(|name| *name == "search"), None);
+    assert!(listed.iter().any(|name| name == "lookup"), "{listed:?}");
     let call = |id, name, arguments: &Value| json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":name,"arguments":arguments}});
     for (name, arguments) in [
+        ("add_reference", json!({"fields":{"type":"book","title":"KEY"}})),
         ("project_append", json!({"project":"Invented","ref":"KEY"})),
+        ("read", json!({"attachment":"KEY"})),
         ("propose_insert", json!({"refs":["KEY"]})),
         ("propose_export", json!({"refs":["KEY"]})),
         ("attachments", json!({"ref":"KEY"})),

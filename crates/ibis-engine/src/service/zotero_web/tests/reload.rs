@@ -266,7 +266,10 @@ fn an_addition_and_its_undo_show_at_once_in_a_picker_on_zotero_org() {
     let count = |engine: &Engine| engine.snapshot().unwrap().objects().len();
     assert_eq!(count(&engine), 4);
 
+    // The other group is gone meanwhile, and stays as it was last read.
     let target = zotero_web::library_id(GROUPS[0]);
+    fake.lock().unwrap().missing_second = true;
+    let _ = engine.reload_libraries(None, &Cancellation::default());
     fake.lock().unwrap().added_first = true;
     engine
         .reload_libraries(Some(&target), &Cancellation::default())

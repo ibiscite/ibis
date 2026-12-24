@@ -341,16 +341,6 @@ fn permissions<'a>(
     let output = LazyCell::new(move || session.can_propose_output());
     let online = LazyCell::new(move || engine.check_online_actions(cancel));
     move |tool| {
-        // Resolving a ref tells whether the reference exists, so every tool
-        // that takes one needs search besides its own grant.
-        let resolves = || {
-            let input = (tool.input)();
-            ["ref", "refs"].iter().any(|name| !input["properties"][*name].is_null())
-        };
-        let searching = || match *search {
-            false if resolves() => Err(Refusal::bad(ToolProblem::SearchDisabled, &[])),
-            _ => Ok(true),
-        };
         let access = match tool.answer {
             Answer::Action(method, _) => {
                 let Some(id) = method.action() else { return Ok(false) };
@@ -363,27 +353,27 @@ fn permissions<'a>(
                 access
             }
             Answer::AttachmentFile => AgentAccess::Attachments,
-            Answer::ProposesOutput(_) => {
-                searching()?;
-                return Ok(*output);
-            }
             Answer::Adds(_) | Answer::Lists(_) if session.access_path().is_none() => {
                 return Err(Refusal::bad(ToolProblem::Writes, &[]));
             }
-            Answer::Adds(_) if !*adding => {
-                return Err(
-                    ibis_engine::write::WriteError::from(ibis_engine::write::WriteProblem::AddingDisabled).into(),
-                );
-            }
-            Answer::Adds(_) | Answer::Lists(_) => return searching(),
+            Answer::Adds(_) | Answer::Lists(_) | Answer::ProposesOutput(_) => AgentAccess::Search,
         };
+        // Search is the door to the library. Without it an app gets only the
+        // tools that work on what it sends itself, and the index's progress.
         match access {
-            AgentAccess::Search if !*search => return Err(Refusal::bad(ToolProblem::SearchDisabled, &[])),
-            AgentAccess::Attachments if !*reading => return Err(Refusal::bad(ToolProblem::AttachmentText, &[])),
             AgentAccess::Online => (*online)?,
-            AgentAccess::Search | AgentAccess::Attachments | AgentAccess::IndexStatus => {}
+            AgentAccess::IndexStatus => {}
+            _ if !*search => return Err(Refusal::bad(ToolProblem::SearchDisabled, &[])),
+            AgentAccess::Attachments if !*reading => return Err(Refusal::bad(ToolProblem::AttachmentText, &[])),
+            AgentAccess::Search | AgentAccess::Attachments => {}
         }
-        searching()
+        match tool.answer {
+            Answer::ProposesOutput(_) => Ok(*output),
+            Answer::Adds(_) if !*adding => {
+                Err(ibis_engine::write::WriteError::from(ibis_engine::write::WriteProblem::AddingDisabled).into())
+            }
+            _ => Ok(true),
+        }
     }
 }
 

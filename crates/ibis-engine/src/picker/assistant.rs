@@ -57,7 +57,7 @@ fn save(file: &Path, pending: &[Pending]) -> Result<(), EngineError> {
 pub fn permitted(path: &Path, app: &str) -> bool {
     load(path)
         .cites()
-        .is_ok_and(|settings| agent_access::proposing_enabled(settings, app))
+        .is_ok_and(|settings| agent_access::outputs_enabled(settings, app))
 }
 
 pub fn propose(
@@ -109,7 +109,7 @@ pub(super) fn next(engine: &Engine, path: &Path) -> Option<Pending> {
     let saved = loaded.cites().ok()?;
     pending
         .into_iter()
-        .filter(|proposal| agent_access::proposing_enabled(saved, &proposal.app))
+        .filter(|proposal| agent_access::outputs_enabled(saved, &proposal.app))
         .find_map(|proposal| proposal.shown(engine))
 }
 
