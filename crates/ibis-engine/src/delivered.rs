@@ -188,15 +188,12 @@ impl Deliveries {
         let since = since.duration_since(UNIX_EPOCH).map_or(0, |at| at.as_millis() as u64);
         read(&self.path).is_ok_and(|file| {
             file.entries.iter().any(|entry| {
-                let may_be_in = matches!(
-                    entry.outcome.effect,
-                    Some(
-                        DeliveryEffect::PasteSent {}
-                            | DeliveryEffect::WordInserted {}
-                            | DeliveryEffect::DestinationSent { .. }
-                            | DeliveryEffect::Unknown { .. }
-                    )
-                );
+                let may_be_in = match entry.outcome.effect {
+                    // Claimed for a document and never heard of again: the app
+                    // or Word may have acted on the grant.
+                    None => entry.outcome.target == WriteTarget::Document,
+                    Some(effect) => !matches!(effect, DeliveryEffect::Copied { .. } | DeliveryEffect::WriteFailed {}),
+                };
                 entry.draft.as_ref() == Some(draft) && entry.at_ms >= since && may_be_in
             })
         })

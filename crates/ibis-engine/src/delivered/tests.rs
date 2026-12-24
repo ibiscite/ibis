@@ -141,16 +141,18 @@ fn only_a_citation_that_may_be_in_a_document_is_held_back() -> io::Result<()> {
     let before = SystemTime::now() - Duration::from_secs(1);
     let mark = |seed: char| Fingerprint::of_bytes(&[seed as u8]);
     let claim = |seed| deliveries.claim_collected(&id(seed), WriteTarget::Document, None, Some(mark(seed)));
+    // A copy that was never confirmed is in no document.
+    assert!(deliveries.claim_collected(&id('b'), WriteTarget::Clipboard, None, Some(mark('b')))?);
+    assert!(!deliveries.may_be_in_a_document(&mark('b'), before));
+    // Word may be inserting it when the engine ends.
     assert!(claim('d')?);
-    assert!(!deliveries.may_be_in_a_document(&mark('d'), before));
+    assert!(deliveries.may_be_in_a_document(&mark('d'), before));
     deliveries.sending(&id('d'), true)?;
     assert!(deliveries.may_be_in_a_document(&mark('d'), before));
     // What was collected and saved after it is another citation, even with the same papers.
     assert!(!deliveries.may_be_in_a_document(&mark('d'), SystemTime::now() + Duration::from_secs(1)));
     // Another citation was not delivered by it, such as one kept while an editor asked.
     assert!(!deliveries.may_be_in_a_document(&mark('c'), before));
-    deliveries.sending(&id('d'), false)?;
-    assert!(!deliveries.may_be_in_a_document(&mark('d'), before));
     // Known by now, but the engine can end before it clears what was collected.
     for (seed, effect, held) in [
         ('e', DeliveryEffect::WriteFailed {}, false),
