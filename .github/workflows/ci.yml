@@ -144,8 +144,9 @@ jobs:
     name: Build Mac
     needs: scope
     if: needs.scope.outputs.mac == 'true'
-    # GitHub abandons this job when no Mac is free for 15 minutes. Checks lets that
-    # pass, so the steps have their own time limits: a hung test fails instead.
+    # GitHub abandons this job when no Mac is free for 15 minutes. Checks lets only
+    # that pass, never a Mac job that someone or something cancelled. The steps have
+    # their own time limits, so a hung test fails.
     concurrency:
       group: mac-${{ github.event.pull_request.number || github.ref }}
     runs-on: xcode-27
@@ -293,7 +294,7 @@ jobs:
         run: |
           jq 'map_values(.result)' <<< "$NEEDS"
           jq -e '(.scope.outputs.mac == "false") as $no_mac | to_entries | all(.value.result == "success"
-            or (.key == "mac" and (.value.result == "cancelled" or .value.result == "abandoned" or ($no_mac and .value.result == "skipped"))))' <<< "$NEEDS"
-          case "$(jq -r .mac.result <<< "$NEEDS")" in
-            cancelled | abandoned) echo "::warning::No Mac was free, so this commit was not checked on a Mac." ;;
-          esac
+            or (.key == "mac" and (.value.result == "abandoned" or ($no_mac and .value.result == "skipped"))))' <<< "$NEEDS"
+          if [ "$(jq -r .mac.result <<< "$NEEDS")" = abandoned ]; then
+            echo "::warning::No Mac was free, so this commit was not checked on a Mac."
+          fi
