@@ -15,12 +15,12 @@ from time import monotonic, sleep
 
 ROOT = Path(__file__).resolve().parents[1]
 LIBRARY = ("library-switch", "library-add", "library-edit", "library-typed", "library-import", "reader-text", "library-collection", "library-trash",
-           "library-found", "library-many", "matches", "library-left", "library-undo")
+           "library-found", "library-many", "library-large", "matches", "library-left", "library-undo", "picker-drop")
 STEPS = ("welcome", "shortcut", "search", "cite", "undo", "home", *LIBRARY, "settings", "quit")
 # The rows of the testers' table that steps are about. A step proves only part of its row, unless the row is in WHOLE.
 ROWS = {"welcome": "G1", "shortcut": "B1", "search": "B1", "cite": "B1", "undo": "B8", "library-switch": "G1", "library-add": "E1",
         "library-edit": "E1", "library-typed": "E1", "library-found": "E1", "library-import": "E2", "library-collection": "E4",
-        "library-trash": "E5", "library-many": "E5", "matches": "B1", "library-left": "E6", "library-undo": "E6", "settings": "G2"}
+        "library-trash": "E5", "library-many": "E5", "library-large": "E1", "matches": "B1", "library-left": "E6", "library-undo": "E6", "picker-drop": "E6", "settings": "G2"}
 WHOLE = {"E2", "E4", "E5"}
 
 # The words every app reads, so wording changes cannot strand a check.
@@ -152,6 +152,8 @@ def library(app, step):
     leave_library() closes that window where the picker would otherwise cite into it. engine_held() keeps every answer back,
     and library_file() is where Ibis keeps its own library.
     tool(name) runs a command on the library's own file, from the Library.
+    drop(file) drags a file onto the picker, which a system without a way to drag from this check leaves out, and dismiss()
+    is Escape until the picker is gone.
     page_text(title) opens a paper's PDF and its Page Text, can_highlight() says whether Save Highlight can be pressed (None
     while it is not there), select_text() selects the text, and leave_reader() closes both.
     """
@@ -371,6 +373,22 @@ def library(app, step):
         changed("home-local-move-to-trash", len(parcels) - 2)
         app.search("")
         app.row("A quartz census")
+    with step("library-large", alone=True) as look:
+        # A whole library in one file. The review offers all of it, and all of it is saved.
+        ledgers = [f"Invented ledger {n}" for n in range(1000, 3600)]
+        file = app.folder / "Invented ledgers.bib"
+        file.write_text("".join(f"@book{{l{n}, title = {{{title}}}, year = {{2024}}}}\n" for n, title in enumerate(ledgers)),
+                        encoding="utf-8")
+        app.to_library()
+        app.menu(add, say("home-local-import"))
+        app.pick(file)
+        app.reviewed(ledgers[0])
+        look(app.picture)
+        app.save(say("home-local-save"))
+        app.said(say("intake-saved", count=str(len(ledgers))))
+        app.search(ledgers[-1])
+        app.row(ledgers[-1])
+        app.search("")
     app.leave_library()
     with step("matches") as look:
         matches(app, look)
@@ -378,6 +396,9 @@ def library(app, step):
         left_library(app, look, switch_to)
     with step("library-undo", alone=True) as look:
         refused_undo(app, look, switch_to)
+    if hasattr(app, "drop"):
+        with step("picker-drop", alone=True) as look:
+            dropped(app, look, switch_to)
 
 
 def until(condition, description=None, seconds=15):
@@ -489,6 +510,33 @@ def refused_undo(app, look, switch_to):
     file.write_text(tidied, encoding="utf-8")
     app.press(say("picker-undo"))
     assert holds(untidy), "Undo did not restore the file"
+
+
+def dropped(app, look, switch_to):
+    """A library file dropped on the picker opens. Escape before it has opened takes the drop back."""
+    kept, given = app.folder / "Invented kept shelf.bib", app.folder / "Invented given shelf.bib"
+    kept.write_text("@book{kept, title = {Invented pebble chart}, year = {2025}}\n", encoding="utf-8")
+    given.write_text("@book{given, title = {Invented pebble atlas}, year = {2025}}\n", encoding="utf-8")
+
+    def holds(title):
+        return until(lambda: app.listed("Invented pebble chart", "Invented pebble atlas") == [title])
+
+    switch_to(kept)
+    app.typed("pebble")
+    assert holds("Invented pebble chart"), "The picker did not switch before the drop"
+    app.picker()  # With an empty Search, one Escape closes it.
+    with app.engine_held():
+        app.drop(given)
+        app.dismiss()
+    sleep(3)  # Long enough for a drop that still counts to change the library.
+    app.picker()
+    app.typed("pebble")
+    look(app.picture)
+    assert holds("Invented pebble chart"), "Escape did not take the dropped file back"
+    app.drop(given)
+    app.picker()
+    app.typed("pebble")
+    assert holds("Invented pebble atlas"), "The dropped file did not open"
 
 
 class Try:
