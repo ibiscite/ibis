@@ -7,8 +7,8 @@
 //! is not a whole citation is a problem, never guessed at or left in place.
 
 use super::read::{bare_key, pandoc_bracket, pandoc_key_start};
-use crate::contract::{Cite, Locator, ScanProblem};
-use crate::locator::read_given;
+use crate::contract::{Cite, ScanProblem};
+use crate::locator::{read_given, read_leading, read_marked};
 use crate::scan::Work;
 
 /// The longest marker read, brackets included.
@@ -72,6 +72,13 @@ fn next(text: &str, at: &mut usize, work: &mut Work<'_>, scan: bool) -> Option<F
                 *at += 1 + text[*at + 1..].chars().next().map_or(0, char::len_utf8);
                 continue;
             }
+            // A link to a note, by other words than its name.
+            '[' if let Some(end) = wiki_alias(&text[*at..], work) => {
+                *at += end;
+                continue;
+            }
+            // `^[…]` is a note, and what it cites stands in its text.
+            '[' if text[..*at].ends_with('^') => None,
             '[' => bracket(text, *at, work),
             '{' if scan => super::scannable::read_marker(&text[*at..], *at),
             '@' if pandoc_key_start(&text[..*at]) => narrative(text, *at, work).map(Found::Marker),
@@ -103,6 +110,27 @@ fn next(text: &str, at: &mut usize, work: &mut Work<'_>, scan: bool) -> Option<F
         }
     }
     None
+}
+
+/// Where `[[note|words]]` at the start of `text` ends.
+fn wiki_alias(text: &str, work: &mut Work<'_>) -> Option<usize> {
+    let inside = text.strip_prefix("[[")?;
+    let end = work.find(inside, |c| matches!(c, ']' | '[' | '\n'))?;
+    (inside[end..].starts_with("]]") && inside[..end].contains('|')).then_some(2 + end + 2)
+}
+
+/// Whether `text` leaves a bracket open.
+fn opens(text: &str) -> bool {
+    let (mut depth, mut chars) = (0_i32, text.chars());
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => drop(chars.next()),
+            '[' => depth += 1,
+            ']' => depth -= 1,
+            _ => {}
+        }
+    }
+    depth > 0
 }
 
 /// At most [`MAX_MARKER_BYTES`] of `text` from `start`, on a character boundary.
@@ -159,7 +187,10 @@ fn bracket(text: &str, start: usize, work: &mut Work<'_>) -> Option<Found> {
         if !work.spend(open.len()) {
             return None;
         }
-        return (!key_starts(open).is_empty()).then(|| {
+        // Another bracket before the key holds it: this one is prose, as in
+        // "on [0, 1) the map holds [@key]".
+        let key = *key_starts(open).first()?;
+        return (!open[..key].contains('[')).then(|| {
             Found::Problem(MarkerProblem {
                 kind: ScanProblem::Unclosed,
                 start,
@@ -169,7 +200,7 @@ fn bracket(text: &str, start: usize, work: &mut Work<'_>) -> Option<Found> {
     }
     let end = start + 1 + body.len() + 1;
     // A bracket around a citation is prose; the citation inside is read next.
-    if body.contains('[') || key_starts(body).is_empty() {
+    if key_starts(body).first().is_none_or(|key| opens(&body[..*key])) {
         return None;
     }
     // A problem names the whole marker, as the person sees it.
@@ -190,15 +221,14 @@ fn bracket(text: &str, start: usize, work: &mut Work<'_>) -> Option<Found> {
         let before = &segment[..at];
         let suppress_author = before.ends_with('-');
         let prefix = before.strip_suffix('-').unwrap_or(before);
-        let Some((locator, suffix)) = notes(&segment[at + 1 + used..]) else {
+        let Some(notes) = notes(&segment[at + 1 + used..]) else {
             return problem(ScanProblem::Locator);
         };
         cites.push(Cite {
             key: key.to_owned(),
             prefix: unescape(prefix.trim()),
-            locator,
-            suffix,
             suppress_author,
+            ..notes
         });
     }
     Some(Found::Marker(Marker {
@@ -232,12 +262,12 @@ fn narrative(text: &str, start: usize, work: &mut Work<'_>) -> Option<Marker> {
         let open = window(open, 0);
         let (body, _) = pandoc_bracket(open, work);
         if body.len() < open.len()
-            && !body.contains('[')
+            && !body.starts_with('[')
             && key_starts(body).is_empty()
-            && let Some((locator, suffix)) = notes(body)
+            && let Some(notes) = notes(body)
         {
-            marker.cites[0].locator = locator;
-            marker.cites[0].suffix = suffix;
+            let key = std::mem::take(&mut marker.cites[0].key);
+            marker.cites[0] = Cite { key, ..notes };
             marker.end += 2 + body.len() + 1;
         }
     }
@@ -246,34 +276,45 @@ fn narrative(text: &str, start: usize, work: &mut Work<'_>) -> Option<Marker> {
 
 /// What follows a key: `, p. 12`, `, {p. 12}, and passim`, `, {}see note`.
 /// `None` when a braced locator is not one.
-fn notes(text: &str) -> Option<(Option<Locator>, String)> {
+fn notes(text: &str) -> Option<Cite> {
+    let after = |locator, rest: &str, comma: bool| {
+        let rest = rest.trim();
+        let suffix = rest.strip_prefix(',').unwrap_or(rest).trim();
+        Cite {
+            locator,
+            suffix: suffix.to_owned(),
+            comma: !suffix.is_empty() && (comma || rest.starts_with(',')),
+            ..Cite::default()
+        }
+    };
     let text = text.trim_start();
-    let text = text.strip_prefix(',').unwrap_or(text).trim_start();
+    let (text, comma) = match text.strip_prefix(',') {
+        Some(text) => (text.trim_start(), true),
+        None => (text, false),
+    };
     if let Some(inner) = text.strip_prefix('{') {
         let close = inner.find('}')?;
         let given = unescape(&inner[..close]);
-        let locator = if given.trim().is_empty() {
-            None
+        let rest = unescape(&inner[close + 1..]);
+        return Some(if given.trim().is_empty() {
+            after(None, &rest, comma)
         } else {
-            Some(read_given(&given)?)
-        };
-        let rest = inner[close + 1..].trim_start();
-        let rest = rest.strip_prefix(',').unwrap_or(rest);
-        return Some((locator, unescape(rest.trim())));
+            after(Some(read_marked(&given)?), &rest, false)
+        });
     }
     let whole = unescape(text.trim());
-    if whole.is_empty() {
-        return Some((None, whole));
-    }
     if let Some(locator) = read_given(&whole) {
-        return Some((Some(locator), String::new()));
+        return Some(after(Some(locator), "", false));
+    }
+    if let Some((locator, rest)) = read_leading(&whole) {
+        return Some(after(Some(locator), rest, false));
     }
     if let Some((head, tail)) = text.split_once(',')
         && let Some(locator) = read_given(&unescape(head))
     {
-        return Some((Some(locator), unescape(tail.trim())));
+        return Some(after(Some(locator), &unescape(tail), true));
     }
-    Some((None, whole))
+    Some(after(None, &whole, comma))
 }
 
 fn unescape(text: &str) -> String {
@@ -291,7 +332,7 @@ fn unescape(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::contract::LocatorTerm;
+    use crate::contract::{Locator, LocatorTerm};
 
     fn read(text: &str) -> Vec<Found> {
         markers(text).collect()
@@ -350,6 +391,7 @@ mod tests {
             only("[@a, {}see note]").cites[0],
             Cite {
                 suffix: "see note".into(),
+                comma: true,
                 ..cite("a")
             }
         );
@@ -358,10 +400,66 @@ mod tests {
             Cite {
                 locator: page("3-4"),
                 suffix: "and passim".into(),
+                comma: true,
                 ..cite("a")
             }
         );
         assert_eq!(only("[@{odd key}]").cites[0].key, "odd key");
+        for (text, term, value, suffix, comma) in [
+            ("[@a, 1045]", LocatorTerm::Page, "1045", "", false),
+            ("[@a, pp. 12, 14, and 20]", LocatorTerm::Page, "12, 14", "and 20", true),
+            (
+                "[@a, p. 12 emphasis added]",
+                LocatorTerm::Page,
+                "12",
+                "emphasis added",
+                false,
+            ),
+            (
+                "[@a, p. 12, emphasis [mine]]",
+                LocatorTerm::Page,
+                "12",
+                "emphasis [mine]",
+                true,
+            ),
+            (
+                r"[@a, {p. 12}, emphasis \[mine\]]",
+                LocatorTerm::Page,
+                "12",
+                "emphasis [mine]",
+                true,
+            ),
+            ("[@a, sec. 2.1]", LocatorTerm::Section, "2.1", "", false),
+            (
+                "[@a, {sec. 2.1}, emphasis added]",
+                LocatorTerm::Section,
+                "2.1",
+                "emphasis added",
+                true,
+            ),
+            ("[@a, {p. e123}, see note]", LocatorTerm::Page, "e123", "see note", true),
+            ("[@a, p. S12--S14]", LocatorTerm::Page, "S12-S14", "", false),
+            (
+                "[@a, p. 3, 2nd paragraph]",
+                LocatorTerm::Page,
+                "3",
+                "2nd paragraph",
+                true,
+            ),
+            ("@a [p. 12f.]", LocatorTerm::Page, "12f.", "", false),
+        ] {
+            let read = &only(text).cites[0];
+            let expected = Cite {
+                locator: Some(Locator {
+                    term,
+                    value: value.into(),
+                }),
+                suffix: suffix.into(),
+                comma,
+                ..cite("a")
+            };
+            assert_eq!(*read, expected, "{text}");
+        }
     }
 
     #[test]
@@ -387,6 +485,11 @@ mod tests {
         assert_eq!(kinds("[@a @b]"), [Some(ScanProblem::TwoKeys)]);
         assert_eq!(kinds("[@a, {here}]"), [Some(ScanProblem::Locator)]);
         assert_eq!(kinds("[@a, p. 3 and on"), [Some(ScanProblem::Unclosed)]);
+        // A half-open interval, a link by other words and a note are no citations.
+        assert_eq!(kinds("on [0, 1) it holds [@a, p. 3], and @b agrees"), [None, None]);
+        assert_eq!(kinds("see [[@a|Vale]] and [[@a#Notes|there]]"), []);
+        let note = only("A claim.^[See @a, p. 3]");
+        assert!(note.narrative && note.cites == [cite("a")]);
         assert_eq!(kinds(&"[".repeat(200_000)), [Some(ScanProblem::TooLong)]);
     }
 
