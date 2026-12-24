@@ -322,6 +322,13 @@ pub fn or_default(id: Option<&str>) -> Cow<'static, OutputInfo> {
 }
 
 /// The entry that writes `output`, so a front end can say its name.
+/// What Ibis cites in until the person chooses something.
+pub(crate) fn usual() -> OutputSpec {
+    OutputSpec::Csl {
+        style: ibis_core::contract::DEFAULT_STYLE.to_owned(),
+    }
+}
+
 pub fn named(output: &OutputSpec) -> Option<Cow<'static, OutputInfo>> {
     let output = resolve(output).ok()?;
     if let OutputSpec::Csl { style } = &output {

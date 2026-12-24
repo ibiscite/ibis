@@ -283,7 +283,7 @@ pub(super) fn menu(
         } else {
             Vec::new()
         },
-        project_label: crate::catalogue::say(language, "settings-project-name", &[]),
+        project_label: crate::catalogue::say(language, "settings-project", &[]),
         no_project_label: crate::catalogue::say(language, "settings-project-none", &[]),
         locales: crate::settings::native::settings_catalogue(
             ibis_core::contract::settings::SettingsCatalogueRequest::Locales {

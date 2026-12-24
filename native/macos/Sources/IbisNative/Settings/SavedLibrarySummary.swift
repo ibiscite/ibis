@@ -23,12 +23,6 @@ struct SavedLibrarySummary: View {
                 .foregroundStyle(supportingInk)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel { label in
-            VStack {
-                label
-                if let message = libraries.replacementMessage { Text(verbatim: message) }
-            }
-        }
     }
 }
 
@@ -37,10 +31,12 @@ struct SavedLibrarySummary: View {
 struct FoundLibraryRows: View {
     @ObservedObject var model: SettingsModel
     @ObservedObject var libraries: LibrarySources
+    /// The most shown at once.
+    var limit = Int.max
 
     var body: some View {
         let use = SettingsDeclaration.text("settings-use-found")
-        ForEach(model.foundLibraries.filter { $0.file != libraries.saved?.file }, id: \.file) { found in
+        ForEach(model.foundLibraries.filter { $0.file != libraries.saved?.file }.prefix(limit), id: \.file) { found in
             LabeledContent {
                 Button(use) { model.apply(.chooseFile(file: found.file)) }
                     .accessibilityLabel("\(use) \(found.name)")

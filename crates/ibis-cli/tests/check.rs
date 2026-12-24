@@ -83,7 +83,7 @@ fn a_manuscript_is_checked_line_by_line_and_fails_the_build_on_findings() {
     assert_eq!(
         stdout,
         "5:31\tokafor2018\tThe quotation is cited without a page or other locator\n\
-         5:49\tghost\tNo open library has this key\n\
+         5:49\tghost\tNo open library has this reference\n\
          Citations read: 4. Keys: 3. Problems: 2.\n\
          Read Pandoc citation markers such as [@key, p. 12].\n"
     );
@@ -95,7 +95,7 @@ fn a_manuscript_is_checked_line_by_line_and_fails_the_build_on_findings() {
         "3:46\tatlas2026\tThe quotation isn’t on the cited page; it is on 2\n\
          5:31\tokafor2018\tThe quotation is cited without a page or other locator\n\
          5:31\tokafor2018\tThe cited reference has no attachment whose text could be read\n\
-         5:49\tghost\tNo open library has this key\n\
+         5:49\tghost\tNo open library has this reference\n\
          Citations read: 4. Keys: 3. Problems: 4.\n\
          Read Pandoc citation markers such as [@key, p. 12].\n"
     );
@@ -224,7 +224,7 @@ fn a_manuscript_with_no_library_named_is_checked_against_its_own_bib() {
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert_eq!(output.status.code(), Some(1), "{stdout}");
     assert!(
-        stdout.starts_with("1:26\tghost\tNo open library has this key\n"),
+        stdout.starts_with("1:26\tghost\tNo open library has this reference\n"),
         "{stdout}"
     );
     assert!(!stdout.contains("atlas2026"), "{stdout}");

@@ -154,6 +154,8 @@ pub struct Owner {
     /// Durable writes' starts and ends, so odd while one runs; see [`writing`].
     writes: Arc<AtomicU64>,
     reset: Mutex<Option<Reset>>,
+    /// What Welcome's Recommended switch turned on, so off puts it back.
+    pub(super) recommended: Mutex<Option<Recommended>>,
     pub(crate) updates: crate::updates::Scheduler,
     pub sync: crate::sync::health::Review,
 }
@@ -164,6 +166,12 @@ pub(super) const RESET_UNDO_SECONDS: u32 = 6;
 /// How long Undo still works: past the receipt, so one paused on hover or
 /// pressed late still undoes, while the settings are unchanged since.
 const UNDO_WORKS_SECONDS: u64 = 60;
+
+pub(super) struct Recommended {
+    pub turned_on: Vec<ibis_core::contract::settings::Preference>,
+    /// Open at Login before the switch.
+    pub login: bool,
+}
 
 struct Reset {
     token: u64,
@@ -484,6 +492,7 @@ impl Owner {
             watch,
             writes: Arc::default(),
             reset: Mutex::default(),
+            recommended: Mutex::default(),
             updates: Default::default(),
             sync: Default::default(),
         }

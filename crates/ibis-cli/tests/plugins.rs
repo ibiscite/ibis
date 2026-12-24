@@ -5,42 +5,82 @@ use std::path::Path;
 
 #[test]
 fn word() {
-    node_tests("word", "*.test.mjs", false);
+    node_tests("word", "*.test.mjs", &[], false);
 }
 
 #[test]
 #[ignore = "needs Chromium, and PLAYWRIGHT set to playwright-core's folder"]
 fn word_pane() {
-    node_tests("word", "taskpane.browser.mjs", false);
+    node_tests("word", "taskpane.browser.mjs", &[], false);
 }
 
 #[test]
 fn google_docs() {
-    node_tests("google-docs", "*.test.mjs", false);
+    node_tests("google-docs", "*.test.mjs", &[], false);
 }
 
 #[test]
 fn obsidian() {
-    node_tests("obsidian", "*.test.mjs", false);
+    node_tests("obsidian", "*.test.mjs", &[], false);
 }
 
+// The add-on suite needs a visible Writer window. The headless suites can skip
+// their documents where Writer with Python is unavailable, which is never so on
+// GitHub's Linux. Each document is a test of its own: Writer is slow to start,
+// and together they can outlast the time a busy computer gives one test.
 #[test]
 fn libreoffice() {
-    // The add-on suite needs a visible Writer window. The headless suite can
-    // skip its document round trips where Writer with Python is unavailable,
-    // which is never so on GitHub's Linux.
-    node_tests("libreoffice", "writer.test.mjs", true);
+    node_tests(
+        "libreoffice",
+        "writer.test.mjs",
+        &["--test-skip-pattern=round trip"],
+        true,
+    );
 }
 
 #[test]
-fn citations_stay_live_between_word_files_and_writer() {
-    node_tests("libreoffice", "word_files.test.mjs", true);
+fn writer_leaves_what_a_person_wrote_alone() {
+    node_tests("libreoffice", "writer_live.test.mjs", &[], true);
+}
+
+#[test]
+fn libreoffice_round_trip_in_the_text() {
+    writer("writer.test.mjs", "round trip with apa$");
+}
+
+#[test]
+fn libreoffice_round_trip_in_notes() {
+    writer("writer.test.mjs", "round trip with chicago-notes-bibliography$");
+}
+
+#[test]
+fn libreoffice_and_word_files_in_the_text() {
+    writer("word_files.test.mjs", "Writer: apa$");
+}
+
+#[test]
+fn libreoffice_and_word_files_in_notes() {
+    writer("word_files.test.mjs", "Writer: notes$");
+}
+
+#[test]
+fn libreoffice_and_word_files_in_the_text_by_ibis() {
+    writer("word_files.test.mjs", "Writer: ibis-apa$");
+}
+
+#[test]
+fn libreoffice_and_word_files_in_notes_by_ibis() {
+    writer("word_files.test.mjs", "Writer: ibis-notes$");
+}
+
+fn writer(file: &str, name: &str) {
+    node_tests("libreoffice", file, &[&format!("--test-name-pattern={name}")], true);
 }
 
 #[test]
 #[ignore = "needs a visible LibreOffice Writer with Python scripting"]
 fn libreoffice_addon() {
-    node_tests("libreoffice", "addon.test.mjs", false);
+    node_tests("libreoffice", "addon.test.mjs", &[], false);
 }
 
 #[test]
@@ -107,7 +147,7 @@ fn uninstall_plans_writer_cleanup_and_gives_recovery_when_the_extension_tool_is_
     assert!(description.is_file());
 }
 
-fn node_tests(plugin: &str, files: &str, allow_skips: bool) {
+fn node_tests(plugin: &str, files: &str, only: &[&str], allow_skips: bool) {
     let allow_skips = allow_skips && !(cfg!(target_os = "linux") && std::env::var_os("CI").is_some());
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins").join(plugin);
     let home = TestHome::new().unwrap();
@@ -115,7 +155,9 @@ fn node_tests(plugin: &str, files: &str, allow_skips: bool) {
         .command("node")
         .current_dir(folder)
         .env("IBIS", env!("CARGO_BIN_EXE_ibis"))
-        .args(["--test", "--test-isolation=none", "--test-reporter=tap", files])
+        .args(["--test", "--test-isolation=none", "--test-reporter=tap"])
+        .args(only)
+        .arg(files)
         .output()
         .unwrap_or_else(|error| panic!("cannot run Node tests for {plugin}: {error}"));
     let report = String::from_utf8_lossy(&out.stdout);

@@ -91,8 +91,8 @@ fn escape_and_click_away_use_one_order_and_keep_the_warm_pin() {
             PickerEscapeStep::Details,
             PickerEscapeStep::Peek,
             PickerEscapeStep::Palette,
+            PickerEscapeStep::Search,
             PickerEscapeStep::Query,
-            PickerEscapeStep::Draft,
             PickerEscapeStep::Dismiss,
         ]
     );
@@ -120,7 +120,7 @@ fn escape_and_click_away_use_one_order_and_keep_the_warm_pin() {
         )
         .unwrap();
     let hidden = picker.act(&engine, PickerIntent::Dismiss).unwrap().screen;
-    assert!(hidden.keep_open && hidden.has_draft);
+    assert!(hidden.keep_open);
     assert_eq!(hidden.size, base_size);
     let resume = picker.take_resume(false);
     let reopened = picker.open(
@@ -131,8 +131,8 @@ fn escape_and_click_away_use_one_order_and_keep_the_warm_pin() {
         Language::English,
         resume,
     );
-    assert!(reopened.screen.keep_open && reopened.screen.has_draft);
-    assert!(!picker.act(&engine, PickerIntent::ClearDraft).unwrap().screen.has_draft);
+    assert!(reopened.screen.keep_open);
+    assert_eq!(picker.draft().held.as_deref(), Some("pandoc"));
     picker.act(&engine, PickerIntent::ToggleLargerPicker {}).unwrap();
     picker.delivery_closed();
     let delivered = picker.state(&engine).screen;
@@ -448,6 +448,57 @@ fn ordinary_return_resolves_recovery_and_survives_passive_notices() {
     assert!(decided.deliver.is_some());
     picker.delivery_closed();
     assert!(picker.act(&engine, enter(shown)).unwrap().deliver.is_none());
+}
+
+fn offered(state: &PickerState, id: PickerActionId) -> Option<&PickerAction> {
+    state.screen.actions.iter().find(|action| action.id == id)
+}
+
+#[test]
+fn start_over_is_offered_only_when_there_is_something_to_start_over() {
+    let (_dir, engine) = two_books();
+    let (vale, okafor) = ids(&engine);
+    let mut picker = with_recent(&engine, vec![vale.clone()]);
+    let starts_over = |state: &PickerState| offered(state, PickerActionId::StartOver).unwrap().enabled;
+
+    let fresh = picker.state(&engine);
+    assert!(fresh.highlight.is_some() && !starts_over(&fresh));
+    act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let added = act(&mut picker, &engine, json!({"intent":"add"}));
+    assert!(starts_over(&added));
+    // From Commands it says once that the citation is gone, beside Undo.
+    act(&mut picker, &engine, json!({"intent":"open-palette"}));
+    act(&mut picker, &engine, json!({"intent":"type","query":"start over"}));
+    let cleared = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"enter","variant":"primary","run_action":true}),
+    );
+    assert!(cleared.citation.iter().all(|entry| !entry.added) && !starts_over(&cleared));
+    assert_eq!(cleared.screen.notice.unwrap().text, "Citation cleared.");
+    assert_eq!(cleared.reads_as, None);
+
+    // A row the person moved to is kept by a closed picker too.
+    let mut picker = with_recent(&engine, vec![vale, okafor]);
+    let moved = act(&mut picker, &engine, json!({"intent":"move","step":1}));
+    assert!(starts_over(&moved));
+    assert!(!starts_over(&act(&mut picker, &engine, json!({"intent":"start-over"}))));
+}
+
+#[test]
+fn restart_to_update_is_offered_only_while_an_update_waits() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "pandoc");
+    picker.begin_notices(picker.notice_memory().clone());
+    assert!(offered(&picker.state(&engine), PickerActionId::RespondToNotice).is_none());
+    let update = PickerIntent::NoticeContext {
+        offers: vec![NoticePrompt::RestartToUpdate],
+        completed_deliveries: 0,
+        crash_report: None,
+    };
+    let ready = picker.act(&engine, update).unwrap();
+    let answer = offered(&ready, PickerActionId::RespondToNotice).unwrap();
+    assert!(answer.enabled && answer.label == "Restart to Update");
 }
 
 #[test]
@@ -1947,6 +1998,50 @@ fn enter_delivers_only_a_decided_citation_or_the_row_on_screen() {
 }
 
 #[test]
+fn the_selection_becomes_the_search_and_leaves_with_the_picker_when_untouched() {
+    let (_dir, engine) = two_books();
+    let mut picker = with_recent(&engine, Vec::new());
+    let selected = |text: &str| PickerIntent::Selected { text: text.into() };
+    let typed = |query: &str| PickerIntent::Type { query: query.into() };
+    let reopen = |picker: &mut PickerSession| {
+        let resume = picker.take_resume(false);
+        picker.open(
+            &engine,
+            ready_library(),
+            scope("pandoc"),
+            Vec::new(),
+            Language::English,
+            resume,
+        )
+    };
+
+    for passage in ["two\nlines", "   ", &"x".repeat(121)] {
+        assert_eq!(picker.act(&engine, selected(passage)).unwrap().query, "");
+    }
+    let state = picker.act(&engine, selected(" north ")).unwrap();
+    assert_eq!((state.query.as_str(), state.query_selected), ("north", true));
+    let hidden = picker.act(&engine, PickerIntent::Dismiss).unwrap();
+    assert_eq!((hidden.query.as_str(), hidden.kept_seconds), ("", None));
+    assert_eq!(reopen(&mut picker).query, "");
+
+    // Typed over, it is the person's: it stays, and the same selection leaves it alone.
+    picker.act(&engine, selected("north")).unwrap();
+    assert!(!picker.act(&engine, typed("north b")).unwrap().query_selected);
+    assert!(
+        picker
+            .act(&engine, PickerIntent::Dismiss)
+            .unwrap()
+            .kept_seconds
+            .is_some()
+    );
+    let back = reopen(&mut picker);
+    assert_eq!((back.query.as_str(), back.query_selected), ("north b", true));
+    assert_eq!(picker.act(&engine, selected("north")).unwrap().query, "north b");
+    // A newer selection is what the person wants now.
+    assert_eq!(picker.act(&engine, selected("bridges")).unwrap().query, "bridges");
+}
+
+#[test]
 fn removing_the_highlight_clears_the_choice_kept_for_resume() {
     let (_dir, engine) = two_books();
     let (vale, _) = ids(&engine);
@@ -2853,7 +2948,11 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
     let mut picker = session(&engine, "apa");
     sent.show = false;
     picker.set_receipt(&mut sent, Some("Invented project refusal".into()));
-    assert!(sent.show && sent.needs_attention);
+    assert!(sent.show && sent.needs_attention && sent.say_outside);
+    act(&mut picker, &engine, json!({"intent":"set-keep-open","on":true}));
+    picker.set_receipt(&mut sent, None);
+    assert!(!sent.say_outside, "a kept-open picker comes back and says it itself");
+    act(&mut picker, &engine, json!({"intent":"set-keep-open","on":false}));
     assert_eq!(sent.text, "Invented project refusal");
     let mut uncertain = receipt(
         System::Windows,
@@ -2916,7 +3015,7 @@ fn copy_receipt_switches_control_confirmation_and_preview_independently() {
                     (show_copy_receipt && show_copied_text).then_some(citation)
                 );
                 assert!(copied.counts_for_login);
-                assert!(!copied.needs_attention);
+                assert!(!copied.needs_attention && !copied.say_outside);
             }
 
             let denied = decide(
@@ -2938,6 +3037,20 @@ fn copy_receipt_switches_control_confirmation_and_preview_independently() {
                     },
                     false,
                 ),
+                // Nowhere to paste: the picker closes, and nothing went in anywhere.
+                (
+                    DeliveryEffect::Copied {
+                        reason: Some(CopyReason::NoTarget),
+                    },
+                    false,
+                ),
+                // The button said Paste, and Paste was turned off meanwhile.
+                (
+                    DeliveryEffect::Copied {
+                        reason: Some(CopyReason::PasteOff),
+                    },
+                    true,
+                ),
                 (
                     DeliveryEffect::Unknown {
                         uncertainty: PasteUncertainty::PartialInput,
@@ -2950,6 +3063,8 @@ fn copy_receipt_switches_control_confirmation_and_preview_independently() {
                 let result = decide(effect, attempted_paste);
                 assert!(result.show, "{effect:?}");
                 assert_eq!(result.needs_attention, !matches!(effect, DeliveryEffect::PasteSent {}));
+                assert_eq!(result.say_outside, result.needs_attention, "{effect:?}");
+                assert!(!result.text.contains(citation));
                 assert!(result.copied_text.is_none(), "{effect:?}");
             }
         }
@@ -4192,9 +4307,13 @@ fn a_citation_being_built_keeps_its_reference_when_the_library_switches() {
         serde_json::from_value(call(picker, ShellMethod::Act, json!(intent))).unwrap()
     };
     let open = |picker: &mut Connection| {
-        call(picker, ShellMethod::Open, json!({"language":"en-US","resume":true}));
-        while let Ok(read) = loaded.recv_timeout(Duration::from_millis(500)) {
+        let opened = call(picker, ShellMethod::Open, json!({"language":"en-US","resume":true}));
+        // A busy computer can take longer than half a second to read even this library.
+        let loading = opened["libraries"][0]["condition"] == "loading";
+        let mut wait = Duration::from_millis(if loading { 30_000 } else { 500 });
+        while let Ok(read) = loaded.recv_timeout(wait) {
             picker.complete_library(read).unwrap();
+            wait = Duration::from_millis(500);
         }
     };
     let found = |picker: &mut Connection| {
@@ -4585,7 +4704,7 @@ fn typing_during_a_reload_keeps_every_choice() {
 /// A list sorted by year can offer a book that the best matches leave out.
 #[test]
 fn a_row_chosen_far_down_the_matches_stays() {
-    let mut books: Vec<_> = (0..60)
+    let mut books: Vec<_> = (0..1100)
         .map(|number| json!({"id":format!("q{number}"), "title":format!("Quartz {number}"), "type":"book", "issued":{"date-parts":[[1990]]}}))
         .collect();
     books.push(json!({"id":"part", "title":"Quartzite", "type":"book", "issued":{"date-parts":[[2041]]}}));
@@ -4608,6 +4727,28 @@ fn a_row_chosen_far_down_the_matches_stays() {
     assert_eq!(selected(&state), "Harbour walls");
     let state = typed(&mut picker, &engine, "quartz; tide");
     assert!(state.citation.iter().all(|entry| entry.row.title != "Quartzite"));
+}
+
+/// Another match never takes the place of a chosen reference that left the library.
+#[test]
+fn a_chosen_row_that_left_the_library_is_asked_for_again() {
+    let (dir, engine) = keepers();
+    let mut picker = session(&engine, "apa");
+    let state = typed(&mut picker, &engine, "lantern");
+    choose(&mut picker, &engine, &state, "Lantern Papers");
+    typed(&mut picker, &engine, "lantern; marsh");
+    let path = dir.path().join("invented.csljson");
+    let mut records: Vec<serde_json::Value> = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    records.retain(|record| record["id"] != "papers");
+    std::fs::write(&path, serde_json::to_vec(&records).unwrap()).unwrap();
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
+    let state = picker.refresh(&engine);
+    assert!(state.citation.is_empty(), "no other match is cited");
+    assert!(
+        state.status.iter().any(|said| said.text.contains("lantern")),
+        "it says which one to choose again"
+    );
+    assert!(picker.blocked(), "nothing is cited until it is settled");
 }
 
 /// A choice inside a pasted list never hides that another key is missing.
@@ -4672,6 +4813,56 @@ fn an_emptied_search_selects_the_first_recent_reference() {
         last,
         "a reload leaves the choice alone"
     );
+}
+
+/// The next opening starts at what was cited last, not at the row the closed list started with.
+#[test]
+fn the_next_opening_starts_at_the_last_citation() {
+    let (_dir, engine) = two_books();
+    let (vale, fen) = ids(&engine);
+    let mut picker = with_recent(&engine, Vec::new());
+    let cite = |picker: &mut PickerSession, words: &[&str], recent: &[&ItemRef]| {
+        for word in words {
+            act(picker, &engine, json!({"intent":"type","query":word}));
+            if words.len() > 1 {
+                act(picker, &engine, json!({"intent":"add"}));
+            }
+        }
+        picker.delivered();
+        // The closed picker empties its search, over the recent list from before.
+        act(picker, &engine, json!({"intent":"type","query":""}));
+        let resume = picker.take_resume(true);
+        let recent = recent.iter().map(|id| (*id).clone()).collect();
+        picker.open(
+            &engine,
+            ready_library(),
+            scope("apa"),
+            recent,
+            Language::English,
+            resume,
+        )
+    };
+    let state = cite(&mut picker, &["vale"], &[&vale]);
+    assert_eq!(state.highlight.as_ref(), Some(&vale));
+    let state = cite(&mut picker, &["fen"], &[&fen, &vale]);
+    assert_eq!(state.highlight.as_ref(), Some(&fen), "cited last");
+    let state = cite(&mut picker, &["fen", "vale"], &[&vale, &fen]);
+    assert_eq!(state.highlight.as_ref(), Some(&vale), "two in one citation");
+
+    // A row the person moved to is still theirs after Escape.
+    act(&mut picker, &engine, json!({"intent":"highlight","item":fen}));
+    picker.dismiss_at(std::time::SystemTime::now());
+    let resume = picker.take_resume(true);
+    let recent = vec![vale.clone(), fen.clone()];
+    let state = picker.open(
+        &engine,
+        ready_library(),
+        scope("apa"),
+        recent,
+        Language::English,
+        resume,
+    );
+    assert_eq!(state.highlight.as_ref(), Some(&fen), "moved to, then closed");
 }
 
 #[test]

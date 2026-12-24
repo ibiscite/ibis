@@ -189,6 +189,11 @@ pub enum ErrorReason {
     OnlineOnlyFile,
     /// The library file changed while it was read: it is still being saved.
     FileChanging,
+    /// The PDF was replaced since this window opened it.
+    PdfChanged,
+    /// A project can't have this name: another has it, or it is empty, too
+    /// long or has characters no one can see.
+    ProjectName,
     /// The highlight's note was changed in another window or app since it was shown.
     HighlightChanged,
     /// The operating system did not let Ibis open the library file.

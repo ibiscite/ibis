@@ -105,6 +105,8 @@ impl Cache {
             retire_abandoned(root)?;
             builder.tempdir_in(root)?
         } else {
+            // A program that ends without its destructors leaves its folder.
+            let _ = retire_abandoned(&std::env::temp_dir());
             builder.tempdir()?
         };
         // Acquire the lock before publishing the marker. Other pools skip

@@ -7,7 +7,7 @@
 //! engine and the app. A power cut ends every app that could ask about it.
 
 use ibis_core::contract::Fingerprint;
-use ibis_core::contract::picker::{DeliveryEffect, DeliveryId, DestinationSend};
+use ibis_core::contract::picker::{DeliveryEffect, DeliveryId, DestinationSend, PasteUncertainty};
 use ibis_core::contract::write::{WriteLookup, WriteOutcome, WriteStatus, WriteTarget};
 use ibis_os::atomic_file::{AtomicFile, lock_within, open_private};
 use serde::{Deserialize, Serialize};
@@ -31,6 +31,10 @@ struct Entry {
     owner: Option<Fingerprint>,
     at_ms: u64,
     settled: bool,
+    /// The collected citation this handed to a document, by its fingerprint. A
+    /// claim alone names none: nothing has left Ibis yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    draft: Option<Fingerprint>,
     outcome: WriteOutcome,
 }
 
@@ -118,6 +122,7 @@ impl Deliveries {
                 owner,
                 at_ms: now,
                 settled,
+                draft: None,
                 outcome,
             });
             let excess = file.entries.len().saturating_sub(MAX_KEPT);
@@ -142,11 +147,55 @@ impl Deliveries {
 
     /// Save a project receipt before granting a second, independent effect.
     pub(crate) fn project(&self, id: &DeliveryId, undo: Option<String>) -> io::Result<()> {
-        self.amend(id, false, |o| o.undo = undo).map(drop)
+        self.amend(id, false, |entry| entry.outcome.undo = undo).map(drop)
+    }
+
+    /// The collected citation `draft` is about to leave for a document. From here
+    /// on it may be in there, until the outcome says otherwise. `None` takes that
+    /// back: nothing left.
+    pub(crate) fn hand_over(&self, id: &DeliveryId, draft: Option<Fingerprint>) -> io::Result<()> {
+        self.amend(id, false, |entry| entry.draft = draft).map(drop)
+    }
+
+    /// Ibis itself sends the citation into an app. Until the outcome is known,
+    /// nobody can say whether it went in, not even the shell.
+    pub(crate) fn send(&self, id: &DeliveryId, draft: Option<Fingerprint>) -> io::Result<()> {
+        self.amend(id, false, |entry| {
+            entry.draft = draft;
+            entry.outcome.effect = Some(DeliveryEffect::Unknown {
+                uncertainty: PasteUncertainty::NoAnswer,
+            });
+        })
+        .map(drop)
+    }
+
+    /// The app never got it.
+    pub(crate) fn not_sent(&self, id: &DeliveryId) -> io::Result<()> {
+        self.amend(id, false, |entry| {
+            entry.draft = None;
+            entry.outcome.effect = None;
+        })
+        .map(drop)
+    }
+
+    /// Whether the citation collected as `draft` and saved at `since` is in a
+    /// document since then, or may be.
+    pub(crate) fn may_be_in_a_document(&self, draft: &Fingerprint, since: SystemTime) -> bool {
+        let since = since.duration_since(UNIX_EPOCH).map_or(0, |at| at.as_millis() as u64);
+        read(&self.path).is_ok_and(|file| {
+            file.entries.iter().any(|entry| {
+                let elsewhere = matches!(
+                    entry.outcome.effect,
+                    Some(DeliveryEffect::Copied { .. } | DeliveryEffect::WriteFailed {})
+                );
+                entry.draft.as_ref() == Some(draft) && entry.at_ms >= since && !elsewhere
+            })
+        })
     }
 
     pub(crate) fn finish(&self, id: &DeliveryId, effect: DeliveryEffect) -> io::Result<WriteOutcome> {
-        self.amend(id, true, |outcome| {
+        self.amend(id, true, |entry| {
+            let outcome = &mut entry.outcome;
             outcome.status = match effect {
                 DeliveryEffect::Copied { .. } => {
                     outcome.target = WriteTarget::Clipboard;
@@ -169,12 +218,7 @@ impl Deliveries {
         })
     }
 
-    fn amend(
-        &self,
-        id: &DeliveryId,
-        settled: bool,
-        change: impl FnOnce(&mut WriteOutcome),
-    ) -> io::Result<WriteOutcome> {
+    fn amend(&self, id: &DeliveryId, settled: bool, change: impl FnOnce(&mut Entry)) -> io::Result<WriteOutcome> {
         let operation = String::from(id.clone());
         let mut result = None;
         self.update(|file| {
@@ -185,7 +229,7 @@ impl Deliveries {
             else {
                 return false;
             };
-            change(&mut entry.outcome);
+            change(entry);
             entry.settled = settled;
             result = Some(entry.outcome.clone());
             true

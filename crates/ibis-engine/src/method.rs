@@ -1062,7 +1062,12 @@ pub enum Deadline {
     Startup,
     Read,
     Change,
+    /// How long a citation may take from Return to the app. It is a paste only
+    /// early in that time, and a copy after.
     Delivery,
+    /// How long the app may then take to say what it did, while the engine holds
+    /// its locks.
+    Ack,
     HeldWrite,
     Watch,
     Document,
@@ -1073,11 +1078,12 @@ impl Deadline {
     pub const fn millis(self) -> u64 {
         match self {
             // A successor can arrive just before a grant, then wait for Word.
-            Self::Startup => Self::Delivery.millis() + Self::HeldWrite.millis() + 8_000,
+            Self::Startup => Self::Delivery.millis() + Self::Ack.millis() + Self::HeldWrite.millis() + 8_000,
             Self::Read => 10_000,
             Self::Verification => 60_000,
             Self::Change => 20_000,
-            Self::Delivery => ibis_core::destination::PASTE_DEADLINE_MS + 500,
+            Self::Delivery => 10_000,
+            Self::Ack => ibis_core::destination::PASTE_DEADLINE_MS + 500,
             Self::HeldWrite => 30_000,
             Self::Watch => 30_000,
             // The formatter itself stops a document that stands still.

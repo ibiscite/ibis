@@ -79,8 +79,12 @@ internal static class NativePaste
         _ => 4,
     });
 
+    /// <summary>The person pressed Return, or a button that delivers. What they copy from here on is never
+    /// replaced.</summary>
+    internal static void Pressed() => ibis_native_pressed();
+
     /// <summary>Before asking the engine for the citation: freeze the target of the showing the picker opened for, and
-    /// start the paste's deadline, so it ends before the engine stops waiting. Returns the request for
+    /// start the paste's deadline. Returns the request for
     /// <see cref="Write"/>; a capture a later showing replaced only copies.</summary>
     internal static uint Begin(NativeCapture? openedFor) => ibis_native_begin(openedFor?.Generation ?? 0);
 
@@ -172,6 +176,9 @@ internal static class NativePaste
 
     [DllImport(Library, ExactSpelling = true)]
     private static extern void ibis_native_capture_choice(ulong generation, uint choice);
+
+    [DllImport(Library, ExactSpelling = true)]
+    private static extern void ibis_native_pressed();
 
     [DllImport(Library, ExactSpelling = true)]
     private static extern uint ibis_native_begin(ulong generation);

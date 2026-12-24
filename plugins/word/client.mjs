@@ -380,8 +380,8 @@ function request(app, snapshot, style, set = {}) {
     app,
     prefs: snapshot.prefs,
     ...style,
-    fields: snapshot.fields.map(({ id, code, text, note }) => ({
-      id, code, text, note, ...(/^e\d+\./.test(id) ? { endnote: true } : {}), ...(set[id] ? { set: set[id] } : {}),
+    fields: snapshot.fields.map(({ id, code, text, note, fixed, held }) => ({
+      id, code, text, note, ...(fixed ? { fixed } : {}), ...(held ? { held } : {}), ...(/^e\d+\./.test(id) ? { endnote: true } : {}), ...(set[id] ? { set: set[id] } : {}),
     })),
   };
 }
@@ -420,6 +420,8 @@ async function store(doc, snapshot, answer, beginWrite) {
   if (listKept(snapshot, answer)) result.listKept = true;
   if (answer.outdated) result.outdated = true;
   if (answer.unprinted?.length) result.unprinted = true;
+  const damaged = snapshot.fields.find(({ id }) => id === answer.damaged?.[0]);
+  if (damaged) result.damaged = clipped(damaged.text);
   return result;
 }
 
@@ -482,7 +484,7 @@ async function revise(doc, snapshot, ibis, style, id, revisions) {
     };
   }
   const writes = snapshot.fields.flatMap(({ id }) => edits.has(id) ? [edits.get(id)] : []);
-  return store(doc, snapshot, { ...answer, edits: writes });
+  return store(doc, snapshot, { ...answer, edits: writes, own: id });
 }
 
 /**
@@ -497,6 +499,8 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
   const target = inserting ? await doc.captureInsertion?.(command === "bibliography") : undefined;
   let snapshot = await doc.read();
   let set = {};
+  // The field whose content the person decides here, unlike what follows from it.
+  let own;
   const style = values.style ? { style: values.style, ...(values.defaultStyle ? { default_style: true } : {}) } : {};
   if (values.original && !snapshot.fields.some((field) =>
     field.id === values.original.id && field.code === values.original.code && field.text === values.original.text
@@ -517,9 +521,11 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
       return listKept(snapshot, result) ? { ...result, listKept: true } : result;
     }
     // A new bibliography goes under a heading of its own, as the style names its list.
-    const heading = command === "bibliography" ? first.bibliography_heading : null;
-    const code = command === "insert" ? PLACEHOLDER : BIBLIOGRAPHY;
-    const id = await doc.placeholder(code, notes, heading, target, snapshot, beginWrite);
+    const insert = command === "insert"
+      ? { kind: "citation", code: PLACEHOLDER, footnote: notes, raised: Boolean(first.raised) }
+      : { kind: "bibliography", code: BIBLIOGRAPHY, heading: first.bibliography_heading };
+    const { code } = insert;
+    const id = await doc.placeholder(insert, target, snapshot, beginWrite);
     try {
       const next = await doc.read();
       const existing = next.fields.filter((field) => field.id !== id);
@@ -557,13 +563,16 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
       throw new WordActionError("actionNeedField");
     }
     set = { [values.field]: { citation: cite(values) } };
+    own = values.field;
   } else if (command === "revise") {
     return revise(doc, snapshot, ibis, style, values.field, values.revisions ?? [values]);
   } else if (command === "keep" || command === "restore") {
     set = { [values.field]: command };
+    if (command === "restore") own = values.field;
   } else if (command === "edit-bibliography") {
     checkUnchanged(snapshot, values.snapshot);
     set = { [values.field]: { "edit-bibliography": { [values.uri]: values.text } } };
+    own = values.field;
   } else if (command === "language") {
     return store(doc, snapshot, await ask(ibis, request(app, snapshot, { ...style, locale: values.locale ?? "" })));
   } else if (command === "document-options") {
@@ -589,7 +598,7 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
     const adopted = await ask(ibis, { ...request(app, snapshot, style), adopt_zotero: true });
     return store(doc, snapshot, adopted);
   }
-  if (command !== "refresh" || !answer.move_fields?.length) return store(doc, snapshot, answer);
+  if (command !== "refresh" || !answer.move_fields?.length) return store(doc, snapshot, { ...answer, own });
   // A restyle between note and in-text styles moves the citations, as Zotero
   // does. The second answer is whole: the moves, and every field as they leave
   // the document. Nothing is left to ask once the document starts to change.

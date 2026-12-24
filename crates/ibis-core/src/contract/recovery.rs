@@ -252,6 +252,8 @@ impl EngineError {
                 ErrorReason::FileReadTimeout => R::Retry,
                 ErrorReason::OnlineOnlyFile => R::DownloadFile,
                 ErrorReason::FileChanging | ErrorReason::FilePermission | ErrorReason::HighlightChanged => R::Retry,
+                ErrorReason::PdfChanged => R::Close,
+                ErrorReason::ProjectName => R::RenameProject,
                 ErrorReason::AppMissing | ErrorReason::NotIbis | ErrorReason::PageImagesUnavailable => R::UpgradeIbis,
                 ErrorReason::NoAnswer => R::Retry,
                 ErrorReason::SettingsReadTimeout

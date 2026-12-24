@@ -116,7 +116,8 @@ struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            memory_bytes: 128 * 1024 * 1024,
+            // Chicago notes with 3,000 citations take about 200 MB the first time.
+            memory_bytes: 512 * 1024 * 1024,
             stack_bytes: MAX_JS_STACK_BYTES,
             input_bytes: 4 * 1024 * 1024,
             output_bytes: 4 * 1024 * 1024,
@@ -233,6 +234,11 @@ impl Formatter {
     /// Whether the style `id` writes its citations as notes.
     pub fn style_writes_notes(id: &str) -> Result<bool, FormatError> {
         input::style_writes_notes(id)
+    }
+    /// Whether the style `id` cites with raised numbers, which stand right
+    /// after their word.
+    pub fn style_raises_numbers(id: &str) -> Result<bool, FormatError> {
+        input::style_raises_numbers(id)
     }
     /// Whether the style `id` sets its bibliography with a hanging indent.
     pub fn style_hangs_entries(id: &str) -> Result<bool, FormatError> {

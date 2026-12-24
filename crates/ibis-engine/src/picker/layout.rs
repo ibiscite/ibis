@@ -47,7 +47,9 @@ layout! {
     SETTINGS_MAC_SIDEBAR = 240 => Mac,
     SETTINGS_SIDEBAR_BREAKPOINT = 680 => MacAndLinux,
     WELCOME_WIDTH = 760 => All,
-    WELCOME_HEIGHT = 520 => All,
+    WELCOME_HEIGHT = 540 => All,
+    WELCOME_SIDE_PERCENT = 38 => All,
+    WELCOME_MARK = 44 => All,
     SHEET_HEIGHT = 440 => Mac,
 }
 

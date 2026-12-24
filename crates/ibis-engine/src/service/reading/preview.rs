@@ -155,7 +155,7 @@ impl Engine {
             Err(PreviewError::Source(_)) => {
                 return Ok(kept(open.attachments.clone()));
             }
-            files => files.map_err(|_| file_changing())?,
+            files => files.map_err(|_| pdf_changed())?,
         };
         let same = |found: &&Located| matches!(&found.file, Ok((path, stamp)) if path == &open.path && Some(*stamp) == open.stamp);
         let attachments = reference_source(parent, record, &files, revision.clone()).attachments;
@@ -173,7 +173,7 @@ impl Engine {
         {
             return Ok(kept(attachments));
         }
-        Err(file_changing())
+        Err(pdf_changed())
     }
 
     /// Every PDF a reference has, and where it is now. `noting` keeps what a
@@ -273,8 +273,8 @@ struct Located {
     saved: Option<Fingerprint>,
 }
 
-pub(crate) fn file_changing() -> EngineError {
-    EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::FileChanging)
+pub(crate) fn pdf_changed() -> EngineError {
+    EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::PdfChanged)
 }
 
 /// What the reference itself gives a preview, before a file is chosen.

@@ -812,25 +812,30 @@ final class EngineClient: @unchecked Sendable {
                     return receipt
                 } catch {
                     self.socket = nil
-                    // Only read the durable result. Never resend the grant or receipt.
-                    let recovery = self.separateConnection()
-                    if let link = try? recovery.connect(restoring: false),
-                       let reply = try? recovery.exchange(WriteLookupMethod.self, lookup, on: link),
-                       let receipt = reply.receipt {
-                        return receipt
-                    }
+                    if let receipt = self.recordedReceipt(lookup) { return receipt }
                     return DeliveryReceipt.disconnected(facts.effect, held: heldUntil != nil)
                 }
             } catch let error as Rejected {
                 self.deliveries.record(app: app, result: nil)
+                if error.data.code == .timedOut, let receipt = self.recordedReceipt(lookup) { return receipt }
                 if error.data.code == .alreadyDelivered || error.data.code == .timedOut { throw error }
                 throw LinkError.changed
             } catch {
                 self.deliveries.record(app: app, result: nil)
                 self.socket = nil
+                // No grant came, but the engine may already have sent the citation into an app.
+                if let receipt = self.recordedReceipt(lookup) { return receipt }
                 throw error
             }
         }
+    }
+
+    /// What the engine recorded about a delivery whose answer was lost. Only read, never resend.
+    private func recordedReceipt(_ lookup: WriteLookup) -> DeliveryReceipt? {
+        let recovery = separateConnection()
+        guard let link = try? recovery.connect(restoring: false),
+              let reply = try? recovery.exchange(WriteLookupMethod.self, lookup, on: link) else { return nil }
+        return reply.receipt
     }
 
     typealias NativePaste = (UInt32, UnsafeMutableRawPointer?, (@convention(c) (UnsafeMutableRawPointer?) -> Bool)?) -> IbisDelivery

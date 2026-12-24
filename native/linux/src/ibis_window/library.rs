@@ -380,6 +380,22 @@ impl Home {
         let place = root.clone();
         keys.connect_key_pressed(move |keys, key, _, modifiers| {
             let modifiers = modifiers & gtk::accelerator_get_default_mod_mask();
+            // GTK's own Select All stops at the rows that are loaded.
+            if modifiers == gdk::ModifierType::CONTROL_MASK && matches!(key, gdk::Key::a | gdk::Key::A) {
+                if let Some(home) = weak.upgrade() {
+                    home.select_all();
+                }
+                return glib::Propagation::Stop;
+            }
+            // Escape ends choosing, as Cancel does.
+            if key == gdk::Key::Escape
+                && modifiers.is_empty()
+                && let Some(home) = weak.upgrade()
+                && (home.library.choosing_all.get() || !home.library.chosen.borrow().is_empty())
+            {
+                home.choose_nothing();
+                return glib::Propagation::Stop;
+            }
             let asked = key == gdk::Key::Menu || key == gdk::Key::F10 && modifiers == gdk::ModifierType::SHIFT_MASK;
             let focus = keys.widget().and_then(|list| list.focus_child());
             if let (true, Some(home), Some(row)) = (asked, weak.upgrade(), focus)
@@ -391,6 +407,29 @@ impl Home {
             glib::Propagation::Proceed
         });
         list.add_controller(keys);
+    }
+
+    fn choose_nothing(self: &Rc<Self>) {
+        self.library.choosing_all.set(false);
+        self.library.chosen.borrow_mut().clear();
+        if let Some(w) = self.library.widgets.get() {
+            w.selection.unselect_all();
+        }
+        self.library_bar();
+    }
+
+    /// Chooses every match, or says how many can be chosen at once.
+    fn select_all(self: &Rc<Self>) {
+        let state = self.library.view.borrow();
+        let Some(view) = state.as_ref() else { return };
+        if !view.can_select_all {
+            if view.total > 0 {
+                self.say(&view.words.select_all, None);
+            }
+            return;
+        }
+        drop(state);
+        self.load_library(false, true, false);
     }
 
     fn update_rows(self: &Rc<Self>) {
@@ -526,12 +565,14 @@ impl Home {
                     })
                 });
                 tools.append(&cite);
-                let open = button(&words.open, false);
-                let item = row.item.clone();
-                self.on_click(&open, move |home| {
-                    home.run(HomeWork::OpenReference { item: item.clone() })
-                });
-                tools.append(&open);
+                if row.can_open {
+                    let open = button(&words.open, false);
+                    let item = row.item.clone();
+                    self.on_click(&open, move |home| {
+                        home.run(HomeWork::OpenReference { item: item.clone() })
+                    });
+                    tools.append(&open);
+                }
             }
             self.page.append(&tools);
             let details = adw::PreferencesGroup::new();
@@ -772,7 +813,7 @@ impl Home {
             "all",
             &words.select_all,
             view.can_select_all,
-            Box::new(|home| home.load_library(false, true, false)),
+            Box::new(|home| home.select_all()),
         );
         command(
             &more,
@@ -884,14 +925,7 @@ impl Home {
                 main.append(Some(name), Some(&format!("home.{id}")));
             }
         };
-        action("clear", &words.cancel, |h| {
-            h.library.choosing_all.set(false);
-            h.library.chosen.borrow_mut().clear();
-            if let Some(w) = h.library.widgets.get() {
-                w.selection.unselect_all();
-            }
-            h.library_bar();
-        });
+        action("clear", &words.cancel, Self::choose_nothing);
         if view.query.trash {
             action("restore", &words.restore, |h| {
                 h.change_library(Restore {

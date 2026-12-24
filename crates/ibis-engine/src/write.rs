@@ -395,7 +395,7 @@ fn permission(saved: Option<&settings::Settings>, app: &str) -> Result<(), Write
 fn project_file(saved: &settings::Settings, name: &str) -> Option<PathBuf> {
     settings::writings::find(saved, name)
         .ok()
-        .filter(|project| project.allow_append)?
+        .filter(|project| project.appends())?
         .bibliography
         .clone()
 }

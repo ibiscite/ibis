@@ -134,7 +134,7 @@ impl Work {
             crate::service::ManuscriptKind::Odt => Some("odt"),
             _ => None,
         }
-        .filter(|_| read.settled() && read.citations != 0)
+        .filter(|_| read.settled() && read.citations > 0 && read.live == 0)
         .map(|extension| HomeSave {
             basename: format!(
                 "{}-{}",
@@ -150,16 +150,13 @@ impl Work {
             .filter(|item| seen.insert(*item))
             .cloned()
             .collect();
-        let skipped = read.keys.saturating_sub(items.len());
-        let mut summary = if read.citations == 0 {
+        // Every reference the document cites; the ones no library has are named below.
+        let references = items.len().max(read.keys);
+        let summary = if read.citations == 0 {
             self.words.get("home-document-no-citations")
         } else {
-            self.words.counted("home-library-references", &[("count", items.len())])
+            self.words.counted("home-library-references", &[("count", references)])
         };
-        if skipped > 0 {
-            summary.push_str(" · ");
-            summary.push_str(&self.words.counted("library-skipped", &[("count", skipped)]));
-        }
         let additions = additions(Path::new(&document.path), &read.findings);
         let mut findings = self.findings(&document, read.findings, additions.as_ref(), true);
         if let Some(links) = &links {
@@ -228,7 +225,11 @@ impl Work {
                     Err(error) => caveat = Some(self.words.error(error)),
                 }
             } else {
-                caveat = Some(self.words.get("home-local-check"));
+                caveat = Some(self.words.get(if self.engine.online_actions_enabled() {
+                    "home-local-first"
+                } else {
+                    "home-local-check"
+                }));
             }
         }
         // Later checks can contribute earlier evidence. Keep ties in scan
@@ -527,6 +528,7 @@ impl Work {
             }
             FormatResult::Refused(refusal) => Err(match refusal {
                 FormatRefusal::Document(reason) => self.words.document_refusal(reason),
+                FormatRefusal::LiveCitations => self.words.get("home-finish-live"),
                 FormatRefusal::NoMarkers => self.words.get("home-finish-no-markers"),
                 FormatRefusal::NoteStyle | FormatRefusal::StyleCannotWrite => self.words.get("home-finish-style"),
                 FormatRefusal::OutputExists | FormatRefusal::SameFile => {
@@ -850,6 +852,7 @@ impl Words {
         use DocumentProblem::*;
         let id = match problem {
             Unclosed | WithoutKey | TwoKeys | Locator | InvalidScan => "home-check-marker",
+            DamagedField => "home-check-field",
             TooLong => "home-incomplete-check",
             Missing => "home-check-missing",
             Ambiguous | Duplicate => "home-check-ambiguous",

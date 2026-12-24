@@ -456,6 +456,20 @@ fn a_daemon_at_capacity_refuses_the_connection_and_the_cli_runs_locally() {
     assert_eq!(available.status().library_loads, 0);
 }
 
+/// A test home's daemon ends with it, rather than a while later.
+// The Mac's folder is shared by every test, and Windows keeps one that is in use.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_daemon_whose_folder_is_gone_ends() {
+    let home = Home::new();
+    let mut process = Process(home.command().arg("daemon").spawn().unwrap());
+    drop(home.connect(Path::new(IBIS)));
+    std::fs::rename(home.socket_path().parent().unwrap(), home.0.path().join("away")).unwrap();
+    let gone = std::time::Instant::now();
+    assert!(process.0.wait().unwrap().success());
+    assert!(gone.elapsed() < Duration::from_secs(9), "it ended for being idle");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_listening_daemon_in_transition_is_not_replaced_at_the_connection_deadline() {
@@ -1816,14 +1830,21 @@ fn project_transcript() -> Vec<Value> {
     let grant = &delivered[1]["engine"]["result"];
     let undo = &grant["project_append"];
     assert_eq!(undo["project"], "Invented atlas", "{grant}");
-    let request = json!({"project":undo["project"],"token":undo["token"],"language":"en-US"});
+    // It undoes the addition itself, whatever the project is called or uses now.
+    for change in [
+        json!({"operation":"set-project-file","name":"Invented atlas","file":null}),
+        json!({"operation":"name-project","existing":"Invented atlas","name":"Atlas of islands"}),
+    ] {
+        picker.call("settings/change", change);
+    }
+    let request = json!({"append":undo,"language":"en-US"});
     // Repeating exactly the same append after a declined delivery produces a
     // new token even though both the title and the resulting bytes match.
     let stale = &declined["project_append"];
     assert_ne!(undo["token"], stale["token"]);
     let refused = picker.call(
         shell_action(ActionId::ProjectUndo),
-        json!({"project":stale["project"],"token":stale["token"],"language":"en-US"}),
+        json!({"append":stale,"language":"en-US"}),
     );
     assert_eq!(refused["undone"], false);
     assert_eq!(std::fs::read(&project).unwrap(), appended);
@@ -3535,12 +3556,7 @@ fn picker_announcements_name_citation_edits_once_per_occurrence() {
             .is_none_or(Vec::is_empty)
     );
     let cleared = engine.call("picker/act", json!({"intent":"start-over"}));
-    assert!(
-        cleared["announcement"]["citation"][0]
-            .as_str()
-            .unwrap()
-            .contains("Invented Lantern")
-    );
+    assert_eq!(cleared["announcement"]["notice"], "Citation cleared.");
     engine.close();
 }
 
@@ -3611,14 +3627,7 @@ fn picker_reopens_a_confirmed_citation_and_names_reference_actions() {
     assert_eq!(reopened["screen"]["tokens"][0]["locator"], "p. 12");
     assert_eq!(reopened["screen"]["preview"]["text"], grant["text"]);
     let missing = engine.call("picker/act", json!({"intent":"type","query":"10.12345/invented"}));
-    let actions = missing["screen"]["no_match_actions"].as_array().unwrap();
-    assert_eq!(
-        actions
-            .iter()
-            .map(|action| action["id"].as_str().unwrap())
-            .collect::<Vec<_>>(),
-        ["lookup-online"]
-    );
+    assert_eq!(missing["screen"]["empty"]["primary"]["id"], "lookup-online");
     let cleared = engine.call("settings/change", json!({"operation":"clear-history"}));
     assert!(cleared["recent_copies"].is_null());
     let refused = shell_turn(&mut engine, "picker/act", json!({"intent":"reopen-last"}));
@@ -4644,7 +4653,7 @@ fn a_partial_or_dripping_ack_cannot_extend_the_grant() {
         let start = std::time::Instant::now();
         shell.call("picker/deliver", request);
         shell.input.write_all(b"Content-Length: 10000\r\n\r\n").unwrap();
-        let budget = ibis_engine::ShellMethod::Deliver.deadline().duration();
+        let budget = ibis_engine::Deadline::Ack.duration();
         wait_for("grant deadline", budget + Duration::from_secs(2), || {
             if drip {
                 let _ = shell.input.write_all(b" ");
@@ -5177,7 +5186,7 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
         assert_eq!(selected["id"], typed["state"]["highlight"]);
         assert!(typed["state"]["screen"]["preview"].is_null());
         let preview = &typed["preview"];
-        assert_eq!(preview["text"], "(Shannon, 1948) [Sample]");
+        assert_eq!(preview["text"], "(Shannon, 1948)");
         assert_eq!(preview.as_object().unwrap().len(), 2);
         let completed = engine.call("picker/practice", json!({"action":"complete"}));
         assert_eq!(completed["completed"], preview["text"]);
@@ -5203,7 +5212,7 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
         let completed = engine.call("picker/practice", json!({"action":"complete"}));
         assert_eq!(completed["completed"], grouped["preview"]["text"]);
         let text = completed["completed"].as_str().unwrap();
-        assert!(text.contains("Shannon") && text.contains("Darwin") && text.ends_with("[Sample]"));
+        assert!(text.contains("Shannon") && text.contains("Darwin"));
         assert!(completed["state"]["screen"]["preview"].is_null());
 
         let mut external = deliver(&normal_preview);
@@ -5240,6 +5249,52 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
         }
         reopened.close();
     }
+}
+
+#[test]
+fn a_project_is_made_and_changed_from_its_settings_page() {
+    let home = Home::new();
+    let bib = home.0.path().join("refs.bib");
+    std::fs::write(&bib, "").unwrap();
+    let mut engine = PrivateEngine::start(&home);
+    let page = |engine: &mut PrivateEngine, target: Value| {
+        let page = engine.call("settings/detail", json!({"target":target,"query":null}));
+        page["groups"][0]["rows"].as_array().unwrap().clone()
+    };
+    let list = json!({"kind":"projects"});
+    let atlas = json!({"kind":"project","name":"Atlas"});
+    let name = |name: &str, existing: Value| json!({"operation":"name-project","existing":existing,"name":name});
+
+    let empty = page(&mut engine, list.clone());
+    assert_eq!(empty.len(), 1, "a project can be made: {empty:?}");
+    assert_eq!(empty[0]["controls"][0]["kind"], "project-name");
+    engine.call("settings/change", name(" Atlas ", Value::Null));
+    let taken = engine.reply("settings/change", name("atlas", Value::Null));
+    assert_eq!(taken["error"]["data"]["reason"], "project-name", "{taken}");
+    let rows = page(&mut engine, list.clone());
+    assert_eq!(rows[0]["controls"][0]["action"]["target"], atlas);
+
+    let formats = page(&mut engine, json!({"kind":"project-format","name":"Atlas"}));
+    let pandoc = formats.iter().find(|row| row["id"] == "pandoc").unwrap();
+    engine.call("settings/change", pandoc["controls"][0]["action"]["request"].clone());
+    assert_eq!(page(&mut engine, atlas.clone()).len(), 4, "nothing to add to yet");
+    let file = json!({"operation":"set-project-file","name":"Atlas","file":bib});
+    engine.call("settings/change", file);
+    let rows = page(&mut engine, atlas.clone());
+    let append = &rows[3]["controls"][0];
+    assert_eq!(append["on"], true, "a chosen file takes the cited references: {rows:?}");
+    engine.call("settings/change", append["action"]["request"].clone());
+    let rows = page(&mut engine, atlas);
+    assert_eq!(rows[1]["value"], pandoc["label"]);
+    assert_eq!(rows[2]["value"], "refs.bib");
+    assert_eq!(rows[3]["controls"][0]["on"], false);
+
+    engine.call("settings/change", name("Quay", json!("Atlas")));
+    let rows = page(&mut engine, json!({"kind":"project","name":"Quay"}));
+    assert_eq!(rows[3]["controls"][0]["on"], false, "a new name changes nothing else");
+    engine.call("settings/change", rows[4]["controls"][0]["action"]["request"].clone());
+    assert_eq!(page(&mut engine, list).len(), 1);
+    engine.close();
 }
 
 #[test]
@@ -5771,6 +5826,25 @@ fn an_unavailable_library_does_not_discard_a_saved_picker_draft_on_retry() {
 }
 
 #[test]
+fn a_citation_that_could_not_be_saved_is_saved_at_the_next_turn() {
+    let home = Home::new();
+    let library = home.library();
+    let draft = home.config().join(PICKER_PROFILE).join("picker-draft.json");
+    let mut picker = PrivateEngine::start(&home);
+    picker.call(
+        "library/open",
+        json!({"file":library,"language":"en-US","resume":true,"summoned":true}),
+    );
+    std::fs::create_dir_all(draft.join("in-the-way")).unwrap();
+    picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
+    picker.call("picker/act", json!({"intent":"add"}));
+    std::fs::remove_dir_all(&draft).unwrap();
+    picker.call("picker/act", json!({"intent":"refresh-notice"}));
+    assert!(draft.is_file());
+    picker.close();
+}
+
+#[test]
 fn word_pane_drafts_stay_in_their_own_sessions() {
     let home = Home::new();
     let library = home.library();
@@ -6177,10 +6251,10 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
 
     let mut shell = PrivateEngine::start(&home);
     shell.call("settings/change", json!({"operation":"choose-file","file":library}));
-    shell.call(
-        "settings/change",
-        json!({"operation":"save-project","name":"Invented project","format":"apa","bibliography":picked}),
-    );
+    let named = json!({"operation":"name-project","existing":null,"name":"Invented project"});
+    shell.call("settings/change", named);
+    let chosen = json!({"operation":"set-project-file","name":"Invented project","file":picked});
+    shell.call("settings/change", chosen);
     // All an app is ever told, its error output included.
     let told = std::cell::RefCell::new(String::new());
     let ask = |tool: &str, arguments: Value| {
@@ -6213,12 +6287,17 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
         json!([]),
         "{checked}"
     );
-    let no_destination = propose();
-    assert_eq!(no_destination["result"]["isError"], true, "{no_destination}");
-    shell.call(
-        "settings/change",
-        json!({"operation":"set-project-append","name":"Invented project","enabled":true}),
-    );
+    // The project's one switch stops an app's additions as well as Ibis's own.
+    let mut turn = |enabled: bool| {
+        shell.call(
+            "settings/change",
+            json!({"operation":"set-project-append","name":"Invented project","enabled":enabled}),
+        );
+    };
+    turn(false);
+    let switched_off = propose();
+    assert_eq!(switched_off["result"]["isError"], true, "{switched_off}");
+    turn(true);
     shell.call(
         "settings/change",
         json!({"operation":"set-ai-adding","app":"cursor","enabled":false}),
@@ -6322,7 +6401,7 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
     );
     let said = answer["error"]["data"]["text"].as_str().unwrap();
     let advice = if cfg!(unix) {
-        "Choose it again"
+        "Choose the file again"
     } else {
         "still in place"
     };
@@ -6332,7 +6411,7 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
     // Nor does a project saved again, its .bib left as it is.
     shell.call(
         "settings/change",
-        json!({"operation":"save-project","existing":"Invented project","name":"Invented project","format":"apa"}),
+        json!({"operation":"set-project-format","name":"Invented project","format":"apa"}),
     );
     for enabled in [false, true] {
         shell.call(
@@ -6567,12 +6646,84 @@ fn register_writer_addon(profile: &Path, revoked: bool) {
     .unwrap();
 }
 
+/// An engine opened over a Writer whose stand-in runs `taking`, with `$taken`
+/// as the file that marks a citation as taken, as the add-on does.
+#[cfg(target_os = "linux")]
+fn engine_over_writer(home: &Home, settings: &str, taking: &str) -> (PrivateEngine, PathBuf, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let own = home.config().join(PICKER_PROFILE);
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::write(own.join("settings.json"), settings).unwrap();
+    let profile = home.0.path().join("writer");
+    unpack_writer_addon(&profile, &writer_addon_version(home));
+    register_writer_addon(&profile, false);
+    let program = home.0.path().join("invented-soffice");
+    let warmed = home.0.path().join("warmed");
+    let requests = own.join("libreoffice");
+    let script = format!(
+        "#!/bin/sh\ncase \"$1\" in *'insert()'*) touch '{}'; exit;; esac\ntoken=${{1#*insert\\(}}\ntaken='{}'/${{token%%\\)*}}.taken\n{taking}\n",
+        warmed.display(),
+        requests.display()
+    );
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut picker = PrivateEngine::spawn(
+        home.command()
+            .env("IBIS_LIBREOFFICE_PROFILE", &profile)
+            .env("IBIS_LIBREOFFICE_PROGRAM", &program)
+            .arg("__picker_stdio"),
+    );
+    picker.call(
+        "library/open",
+        json!({
+            "app":"soffice.bin", "file":home.library(), "language":"en-US",
+            "presentation":{"copy":"paste-unavailable","paste_ready":false}
+        }),
+    );
+    (picker, requests, warmed)
+}
+
+/// Writer has the citation and the engine is gone: the next one can say that
+/// nobody knows, so no app offers to cite again.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_engine_lost_while_writer_takes_a_citation_leaves_the_doubt_on_record() {
+    let home = Home::new();
+    // The engine started the stand-in, so it is the parent.
+    let (mut picker, ..) = engine_over_writer(&home, "{}", ": > \"$taken\"; kill -9 $PPID");
+    picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
+    let state = picker.call("picker/act", json!({"intent":"add"}));
+    let draft = home.config().join(PICKER_PROFILE).join("picker-draft.json");
+    assert!(draft.is_file());
+    let preview = &state["screen"]["preview"];
+    let delivery = "0123456789abcdef0123456789abcdef";
+    write_frame(
+        &mut picker.input,
+        &json!({"jsonrpc":"2.0","id":99,"method":"picker/deliver","params":{
+            "ticket":preview["ticket"], "content_hash":preview["content_hash"],
+            "intent":{"action":"return","shown":"paste"}, "refusal":"paste-unavailable", "delivery":delivery
+        }}),
+    )
+    .unwrap();
+    assert!(!picker.child.wait().unwrap().success());
+    let mut next = PrivateEngine::start(&home);
+    let found = next.call("write/lookup", json!({"operation":delivery,"session":null}));
+    assert_eq!(found["receipt"]["effect"]["uncertainty"], "no-answer", "{found}");
+    assert_eq!(found["receipt"]["say_outside"], true, "{found}");
+    // The collected citation is not offered again, which would cite it twice.
+    let opened = next.call(
+        "library/open",
+        json!({"file":home.library(),"language":"en-US","resume":true}),
+    );
+    assert_eq!(opened["state"]["citation"], json!([]), "{opened}");
+    next.close();
+}
+
 /// Writer's add-on inserts the citation itself, so a desktop that has not let
 /// Ibis send keys still gets a live citation, not a copy.
 #[cfg(target_os = "linux")]
 #[test]
 fn writer_takes_a_citation_without_permission_to_paste() {
-    use std::os::unix::fs::PermissionsExt;
     for (settings, claims, shown, sent) in [
         ("{}", true, "paste", true),
         // Writer never answered: the citation is copied, with the reason.
@@ -6583,40 +6734,8 @@ fn writer_takes_a_citation_without_permission_to_paste() {
         (r#"{"word_fields":false}"#, true, "copy", false),
     ] {
         let home = Home::new();
-        let own = home.config().join(PICKER_PROFILE);
-        std::fs::create_dir_all(&own).unwrap();
-        std::fs::write(own.join("settings.json"), settings).unwrap();
-        let profile = home.0.path().join("writer");
-        unpack_writer_addon(&profile, &writer_addon_version(&home));
-        register_writer_addon(&profile, false);
-        // Claiming a citation takes its request away, as the add-on does.
-        let program = home.0.path().join("invented-soffice");
-        let warmed = home.0.path().join("warmed");
-        let claim = if claims { "rm" } else { "true" };
-        let request = own.join("libreoffice/request.json");
-        std::fs::write(
-            &program,
-            format!(
-                "#!/bin/sh\ncase \"$1\" in *'insert()'*) touch '{}';; *) {claim} '{}';; esac\n",
-                warmed.display(),
-                request.display()
-            ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let mut picker = PrivateEngine::spawn(
-            home.command()
-                .env("IBIS_LIBREOFFICE_PROFILE", &profile)
-                .env("IBIS_LIBREOFFICE_PROGRAM", &program)
-                .arg("__picker_stdio"),
-        );
-        picker.call(
-            "library/open",
-            json!({
-                "app":"soffice.bin", "file":home.library(), "language":"en-US",
-                "presentation":{"copy":"paste-unavailable","paste_ready":false}
-            }),
-        );
+        let taking = if claims { ": > \"$taken\"" } else { "true" };
+        let (mut picker, requests, warmed) = engine_over_writer(&home, settings, taking);
         let state = picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
         let screen = &state["screen"];
         assert_eq!(screen["delivery_plan"]["action"], shown, "{settings}");
@@ -6641,7 +6760,15 @@ fn writer_takes_a_citation_without_permission_to_paste() {
         // Ibis never asks this desktop to send keys.
         assert_eq!(grant["plan"]["action"], "copy", "{grant}");
         write_frame(&mut picker.input, &json!("written")).unwrap();
-        assert!(!request.exists());
+        // What Ibis took back is gone. What Writer took is Writer's to remove.
+        let waiting = std::fs::read_dir(&requests).into_iter().flatten().flatten();
+        assert_eq!(
+            waiting
+                .filter(|entry| entry.path().extension().is_some_and(|kind| kind == "json"))
+                .count(),
+            usize::from(sent),
+            "{settings} {claims}"
+        );
         // Opening over Writer loads the add-on ahead of Return, unless paste is off.
         assert_eq!(warmed.exists(), settings != r#"{"paste":false}"#, "{settings}");
         picker.close();

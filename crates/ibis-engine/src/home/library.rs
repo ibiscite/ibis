@@ -462,6 +462,10 @@ impl Browse {
             .collection
             .as_ref()
             .is_some_and(|id| !collections.iter().any(|choice| &choice.id == id));
+        // The collection on screen was deleted: every reference shows again. A saved search keeps what it was saved with.
+        if missing && query.saved_search.is_none() {
+            query.collection = None;
+        }
         let mut years = BTreeSet::new();
         years.extend(query.year.clone());
         let (links, mut sources) = sources(
@@ -592,7 +596,8 @@ impl Browse {
             })
         };
         let within_limit = count <= SELECTION_LIMIT;
-        let all = request.select_all == Some(true);
+        // Nobody chose all of what shows instead of a deleted collection.
+        let all = request.select_all == Some(true) && !missing;
         let selection = if all {
             if !within_limit {
                 return Err(ErrorCode::BadInput.into());
@@ -672,7 +677,7 @@ impl Browse {
             .collect::<Result<_, _>>()?;
         let matches = if let Some(problem) = problem {
             problem
-        } else if missing {
+        } else if missing && query.collection.is_some() {
             words.get("home-local-unavailable-filter")
         } else if count == 0 && reading && !query.trash {
             // Nothing is known yet, which is not an empty library.

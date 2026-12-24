@@ -13,10 +13,16 @@ enum AccessibilityWindow {
         }
     }
 
-    private static func focusedWindow(of app: NSRunningApplication) -> AXUIElement? {
+    /// How long an app may take to answer one question, in seconds.
+    private static let patience: Float = 0.06
+    /// Word answers late while it works on a long document or after a citation.
+    /// Its silence must not read as "another window", which loses the citation.
+    private static let wordPatience: Float = 0.5
+
+    private static func focusedWindow(of app: NSRunningApplication, patience: Float = patience) -> AXUIElement? {
         guard AXIsProcessTrusted() else { return nil }
         let element = AXUIElementCreateApplication(app.processIdentifier)
-        AXUIElementSetMessagingTimeout(element, 0.06)
+        AXUIElementSetMessagingTimeout(element, patience)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXFocusedWindowAttribute as CFString, &value) == .success,
               let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
@@ -35,9 +41,9 @@ enum AccessibilityWindow {
 
         init?(_ app: NSRunningApplication) {
             guard app.bundleIdentifier?.lowercased() == "com.microsoft.word",
-                  let window = AccessibilityWindow.focusedWindow(of: app) else { return nil }
-            let path = AccessibilityWindow.documentURL(window)?.path
-            let title = AccessibilityWindow.title(window).flatMap { $0.isEmpty ? nil : $0 }
+                  let window = AccessibilityWindow.focusedWindow(of: app, patience: wordPatience) else { return nil }
+            let path = AccessibilityWindow.documentURL(window, patience: wordPatience)?.path
+            let title = AccessibilityWindow.title(window, patience: wordPatience).flatMap { $0.isEmpty ? nil : $0 }
             guard path != nil || title?.isEmpty == false else { return nil }
             self.app = app
             self.window = window
@@ -46,23 +52,23 @@ enum AccessibilityWindow {
 
         var active: Binding? {
             guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
-                  let current = AccessibilityWindow.focusedWindow(of: app), CFEqual(current, window) else { return nil }
+                  let current = AccessibilityWindow.focusedWindow(of: app, patience: wordPatience), CFEqual(current, window) else { return nil }
             if let path = binding.path {
-                guard AccessibilityWindow.documentURL(current)?.path == path else { return nil }
+                guard AccessibilityWindow.documentURL(current, patience: wordPatience)?.path == path else { return nil }
             }
             if let title = binding.title {
-                guard AccessibilityWindow.title(current) == title else { return nil }
+                guard AccessibilityWindow.title(current, patience: wordPatience) == title else { return nil }
             }
             return binding
         }
     }
 
     static func documentURL(_ app: NSRunningApplication) -> URL? {
-        focusedWindow(of: app).flatMap(documentURL)
+        focusedWindow(of: app).flatMap { documentURL($0) }
     }
 
-    private static func documentURL(_ window: AXUIElement) -> URL? {
-        AXUIElementSetMessagingTimeout(window, 0.06)
+    private static func documentURL(_ window: AXUIElement, patience: Float = patience) -> URL? {
+        AXUIElementSetMessagingTimeout(window, patience)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(window, kAXDocumentAttribute as CFString, &value) == .success,
               let path = value as? String, let url = URL(string: path),
@@ -72,11 +78,11 @@ enum AccessibilityWindow {
 
     /// The focused window's title, for apps that do not report a document.
     static func title(_ app: NSRunningApplication) -> String? {
-        focusedWindow(of: app).flatMap(title)
+        focusedWindow(of: app).flatMap { title($0) }
     }
 
-    private static func title(_ window: AXUIElement) -> String? {
-        AXUIElementSetMessagingTimeout(window, 0.06)
+    private static func title(_ window: AXUIElement, patience: Float = patience) -> String? {
+        AXUIElementSetMessagingTimeout(window, patience)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &value) == .success else { return nil }
         return value as? String

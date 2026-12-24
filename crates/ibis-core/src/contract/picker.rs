@@ -606,6 +606,8 @@ pub struct PickerDeliverResult {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ProjectAppendUndo {
+    /// The file it was added to, whatever the project is called or uses since.
+    pub file: std::path::PathBuf,
     pub project: String,
     pub token: Fingerprint,
     pub title: String,
@@ -614,8 +616,7 @@ pub struct ProjectAppendUndo {
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectUndoRequest {
-    pub project: String,
-    pub token: Fingerprint,
+    pub append: ProjectAppendUndo,
     pub language: Language,
 }
 
@@ -690,6 +691,20 @@ impl DeliveryIntent {
     pub const fn bibliography(self) -> bool {
         matches!(self, Self::CopyBibliography {} | Self::ReturnBibliography { .. })
     }
+
+    /// Whether the button the person pressed said Paste.
+    pub const fn promised_paste(self) -> bool {
+        matches!(
+            self,
+            Self::Return {
+                shown: DeliveryAction::Paste,
+                ..
+            } | Self::ReturnBibliography {
+                shown: DeliveryAction::Paste,
+                ..
+            }
+        )
+    }
 }
 
 /// What a key, button or row asks to deliver. The engine turns it into a [`DeliveryIntent`].
@@ -734,6 +749,8 @@ pub enum PasteUncertainty {
     VHeld,
     CtrlAndVHeld,
     WordField,
+    /// Ibis lost touch while an app may have been taking the citation.
+    NoAnswer,
 }
 
 /// Ends the grant turn. Held releases the RPC connection while the
@@ -771,6 +788,9 @@ pub struct DeliveryReceipt {
     pub text: String,
     /// Routine confirmations stay in the app or use an accessibility announcement.
     pub needs_attention: bool,
+    /// Say `text` outside Ibis if the picker is closed when this arrives.
+    /// The text never holds the citation or a title.
+    pub say_outside: bool,
     /// Whether the shell should present the receipt.
     pub show: bool,
     /// The citation preview, when the receipt can include copied text.
@@ -877,8 +897,6 @@ pub struct PickerScreen {
     /// Where the citation shelf opens.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shelf: Option<PickerShelf>,
-    /// Explicitly added references or a format held for this draft.
-    pub has_draft: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reference_list: Option<PickerReferenceList>,
     /// The body is an empty state or these ordered sections.
@@ -910,7 +928,6 @@ pub struct PickerScreen {
     /// The work for the keyboard and Commands reference menu.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub row_menu_target: Option<ItemRef>,
-    pub no_match_actions: Vec<PickerAction>,
     pub notice: Option<PickerNotice>,
     /// Return's action determines the picker's only accented button. Show the
     /// footer's Paste or Copy button only for `Deliver`. Accent `empty.primary`
@@ -950,8 +967,9 @@ pub enum PickerEscapeStep {
     Details,
     Peek,
     Palette,
+    /// The keyboard goes back to the search, when it is elsewhere in the picker.
+    Search,
     Query,
-    Draft,
     Dismiss,
 }
 
@@ -1323,6 +1341,11 @@ pub enum PickerIntent {
     Sort {
         sort: PickerSort,
     },
+    /// What was selected in the app, read once as the picker opens. It becomes the search, and
+    /// leaves with the picker when nobody touched it.
+    Selected {
+        text: String,
+    },
     /// A single local clue, never an online lookup or a replacement search.
     Suggest {
         source: PickerSuggestionKind,
@@ -1452,8 +1475,6 @@ pub enum PickerIntent {
     DismissOnlineResult,
     /// Escape with text: the field clears, the citation stays.
     ClearSearch,
-    /// Escape with an empty field clears the citation and keeps the picker up.
-    ClearDraft,
     SetKeepOpen {
         on: bool,
     },
@@ -1506,7 +1527,7 @@ pub enum PickerIntent {
     },
     /// The window hid without delivering. The warm session can resume it.
     Dismiss,
-    /// Discard the whole citation and return to a fresh search.
+    /// Discard the whole citation and return to a fresh search. Undo brings the citation back.
     StartOver,
 }
 
@@ -1629,6 +1650,12 @@ pub struct PickerState {
     /// Rises with every reply, so a shell can drop one that arrives late.
     pub revision: u64,
     pub query: String,
+    /// The next key replaces this search: it came back with the picker, or from the selection.
+    pub query_selected: bool,
+    /// After `Dismiss`: how long the unfinished work stays, only in this engine. No update
+    /// restarts Ibis until then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kept_seconds: Option<u64>,
     pub screen: PickerScreen,
     pub palette: Option<PickerPalette>,
     /// What the shell does once, after applying this reply.

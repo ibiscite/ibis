@@ -10,7 +10,7 @@
 
 use crate::zotero_local::closed::{ClosedError, with_local_file};
 use ibis_core::contract::{
-    Cite, DisplayRun, DocumentEntry, MAX_QUOTE_CHARS, MAX_TEXT_BYTES, Manuscript, ScanProblem, TextKind,
+    Cite, DisplayRun, DocumentEntry, Locator, MAX_QUOTE_CHARS, MAX_TEXT_BYTES, Manuscript, ScanProblem, TextKind,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -146,6 +146,29 @@ pub struct OfficeProblem {
     pub issue: OfficeIssue,
 }
 
+/// One citation Word or Writer keeps up to date, as Zotero and Ibis write it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LiveCitation {
+    /// In the body: of a citation in a note, where the note's number is.
+    /// `text` is what the citation shows.
+    pub place: OfficePlace,
+    pub works: Vec<LiveWork>,
+    /// The words of a quotation just before it, in its paragraph.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LiveWork {
+    /// The addresses the document knows the reference by, its own first.
+    pub uris: Vec<String>,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locator: Option<Locator>,
+}
+
 /// What the child read of an office document.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -155,6 +178,8 @@ pub struct OfficeScan {
     pub kind: Kind,
     /// The body's citations, in document order.
     pub citations: Vec<OfficeCited>,
+    /// The citations a word processor keeps up to date, in document order.
+    pub live: Vec<LiveCitation>,
     /// What stops formatting, in document order.
     pub problems: Vec<OfficeProblem>,
     /// Markers left as they are, outside the body.
@@ -333,11 +358,12 @@ fn checked(manuscript: Manuscript, text: &str) -> Result<Manuscript, Refusal> {
 
 /// An office answer within every bound.
 fn checked_office(scan: OfficeScan) -> Result<OfficeScan, Refusal> {
-    let references: usize = scan.citations.iter().map(|cited| cited.cites.len()).sum();
+    let references = scan.citations.iter().map(|cited| cited.cites.len()).sum::<usize>()
+        + scan.live.iter().map(|cited| cited.works.len()).sum::<usize>();
     if !scan.links.bounded() {
         return Err(Refusal::TooLarge);
     }
-    if scan.citations.len() > MAX_CITATIONS
+    if scan.citations.len() + scan.live.len() > MAX_CITATIONS
         || references > MAX_CITATIONS
         || scan.problems.len() + scan.left.len() > MAX_CITATIONS
     {
@@ -352,6 +378,15 @@ fn checked_office(scan: OfficeScan) -> Result<OfficeScan, Refusal> {
                 .cites
                 .iter()
                 .all(|cite| !cite.key.is_empty() && cite.key.len() <= MAX_KEY_BYTES)
+    }) && scan.live.iter().all(|cited| {
+        let short = |text: &str| !text.is_empty() && text.len() <= MAX_KEY_BYTES;
+        place(&cited.place)
+            && cited.place.part == Part::Body
+            && !cited.works.is_empty()
+            && cited
+                .works
+                .iter()
+                .all(|work| !work.uris.is_empty() && work.uris.iter().all(|uri| short(uri)) && short(&work.title))
     }) && scan.problems.iter().all(|problem| place(&problem.place))
         && scan.left.iter().all(place);
     if !sound {
@@ -720,6 +755,7 @@ mod tests {
             scan: false,
             place: Place { line, column: 4 },
             end: None,
+            live: None,
             narrative: false,
             cites: vec![Cite {
                 key: key.into(),
@@ -740,6 +776,7 @@ mod tests {
         assert_eq!(checked(answer(vec![cited("", 1)]), text), Err(Refusal::Damaged));
         let backwards = Cited {
             end: Some(Place { line: 1, column: 2 }),
+            live: None,
             ..cited("vale2024", 1)
         };
         assert_eq!(checked(answer(vec![backwards]), text), Err(Refusal::Damaged));

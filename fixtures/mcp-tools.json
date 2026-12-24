@@ -638,6 +638,14 @@
               "type": "string"
             },
             {
+              "const": "pdf-changed",
+              "type": "string"
+            },
+            {
+              "const": "project-name",
+              "type": "string"
+            },
+            {
               "const": "highlight-changed",
               "type": "string"
             },
@@ -2591,6 +2599,14 @@
             },
             {
               "const": "file-changing",
+              "type": "string"
+            },
+            {
+              "const": "pdf-changed",
+              "type": "string"
+            },
+            {
+              "const": "project-name",
               "type": "string"
             },
             {
@@ -6368,7 +6384,7 @@
       "openWorldHint": true,
       "readOnlyHint": false
     },
-    "description": "Propose a reference for a saved project's append-enabled .bib file. Use the exact project name and a ref from search. The user confirms in Ibis.",
+    "description": "Propose a reference for a saved project's .bib file, unless its owner turned additions off. Use the exact project name and a ref from search. The user confirms in Ibis.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {

@@ -51,7 +51,6 @@ impl PickerSession {
             Intent::ToggleKeepOrder {} => "palette-your-order",
             Intent::Undo => "palette-undone",
             Intent::Redo => "palette-redone",
-            Intent::StartOver => "palette-started-over",
             Intent::ClearSearch => "palette-cleared",
             Intent::DismissOnlineResult => "palette-dismissed",
             Intent::OpenReference { .. } => {
@@ -62,6 +61,7 @@ impl PickerSession {
                 }
                 return Ok(state);
             }
+            // Start Over has its own message, with Undo in it.
             _ => return self.act(engine, intent),
         };
         let mut state = self.act(engine, intent)?;

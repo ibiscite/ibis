@@ -379,7 +379,7 @@ fn serve(
             _ => continue,
         };
         let Some(id) = request.id else { continue };
-        let until = lease.deadline(start, request.method.deadline());
+        let mut until = lease.deadline(start, request.method.deadline());
         remaining(until)?;
         let mut fence = None;
         if request.method.turn() == Turn::Held
@@ -397,6 +397,7 @@ fn serve(
         let receipt = lease.matches(request.method, request.params);
         let turned = picker.answer(request.method, request.params, until, |grant| {
             send(&rpc::success(&id, serde_json::to_value(grant)?), until)?;
+            until = Instant::now() + Deadline::Ack.duration();
             let ack = loop {
                 match next(&events, Some(until))? {
                     Event::Changes | Event::Start(_) => continue,
