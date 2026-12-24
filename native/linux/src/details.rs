@@ -259,9 +259,9 @@ pub fn editor(
         .build();
     let current = entry.details.form.unwrap_or_default();
     form.set_selected(forms.iter().position(|option| option.form == current).unwrap_or(0) as u32);
-    if names.len() > 1 {
-        rows.append(&form);
-    }
+    // Always in the list: the other fields read it, so without it their changes would be lost.
+    form.set_visible(names.len() > 1);
+    rows.append(&form);
     fields.append(&rows);
     let terms: Vec<_> = locators
         .iter()
