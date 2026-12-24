@@ -217,9 +217,9 @@ impl Work {
                 use ibis_os::sync::MutexExt;
                 let again = {
                     let pending = self.intake.recover_lock();
-                    pending.as_ref().and_then(|p| p.again(revision, &picks))
+                    pending.as_ref().map(|p| p.again(revision, &picks))
                 };
-                let (mut inputs, decided) = again.ok_or_else(stale_edit)?;
+                let (mut inputs, decided) = again.ok_or_else(stale_edit)??;
                 inputs.online = true;
                 return self.read_intake(inputs, false, decided);
             }
@@ -584,7 +584,7 @@ impl Work {
                 let saved = match proposal.save(self, &tx, &local.id, &mut objects, &revs, picks.clone()) {
                     Ok(saved) => saved,
                     Err(error) if error.reason == Some(ErrorReason::AdditionChanged) => {
-                        let (mut inputs, decided) = proposal.again(revision, &picks).ok_or_else(stale_edit)?;
+                        let (mut inputs, decided) = proposal.again(revision, &picks)?;
                         // Nobody agreed to send what a changed file holds now.
                         inputs.online = false;
                         drop(pending);

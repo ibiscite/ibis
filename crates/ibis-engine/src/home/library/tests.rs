@@ -1572,7 +1572,7 @@ fn intake_saves_a_whole_library_and_knows_it_the_second_time() {
     std::fs::write(&path, changed.replace("volume=1", "volume=2,publisher={Reed}")).unwrap();
     let differing = review(&work, whole());
     assert_eq!(differing.rows.len(), 1001);
-    assert_eq!(differing.rows[1000].state, IntakeState::Unreadable);
+    assert!(differing.rows[1000].state == IntakeState::Unreadable);
     // A pick of a row without a choice is refused, and names no hidden work.
     for index in [1000, 1001] {
         let picks = vec![pick(index, None)];

@@ -1003,6 +1003,24 @@ pub(crate) struct Identity {
     book: bool,
 }
 
+/// The author or year a work is filed under.
+#[derive(Clone, Copy, Hash)]
+enum Part<'a> {
+    Any,
+    Missing,
+    Is(&'a str),
+}
+impl<'a> Part<'a> {
+    fn of(stated: &'a Option<String>) -> Self {
+        stated.as_deref().map_or(Self::Missing, Self::Is)
+    }
+}
+
+fn place(of: &impl std::hash::Hash) -> u64 {
+    use std::hash::BuildHasher;
+    std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default().hash_one(of)
+}
+
 impl Identity {
     pub(crate) fn of(record: &Record) -> Self {
         Self::read(|field| record.csl.get(field), identifiers(record))
@@ -1059,10 +1077,51 @@ impl Identity {
         self.ids.iter().any(|id| other.ids.contains(id))
     }
 
-    /// Two that match have one of these in common.
-    pub(crate) fn handles(&self) -> impl Iterator<Item = String> + '_ {
-        let ids = self.ids.iter().map(|id| format!("{}:{}", id.kind, id.value));
-        ids.chain((!self.title.is_empty()).then(|| format!("title {}", self.title)))
+    /// Both state an identifier of one kind, and not the same: two papers, even
+    /// under one title. A book can have an ISBN for each binding.
+    pub(crate) fn contradicts(&self, other: &Self) -> bool {
+        let stated = |ids: &Self, kind: &str| ids.ids.iter().any(|id| id.kind == kind);
+        self.ids.iter().any(|id| id.kind != "isbn" && stated(other, &id.kind)) && !self.shares_identifier(other)
+    }
+
+    /// Where a work is filed among many. One that matches it is under one of the
+    /// places it is `sought` at, so no work is compared with every other.
+    pub(crate) fn filed(&self) -> Vec<u64> {
+        let mut places = self.id_places();
+        if !self.title.is_empty() {
+            for author in [Part::of(&self.author), Part::Any] {
+                for year in [Part::of(&self.year), Part::Any] {
+                    places.push(self.title_place(author, year));
+                }
+            }
+        }
+        places
+    }
+
+    /// The places for its identifiers, then those for its title. A missing
+    /// author or year agrees with any.
+    pub(crate) fn sought(&self) -> [Vec<u64>; 2] {
+        let parts = |part| match part {
+            Part::Missing => vec![Part::Any],
+            stated => vec![stated, Part::Missing],
+        };
+        let mut titles = vec![];
+        if !self.title.is_empty() {
+            for author in parts(Part::of(&self.author)) {
+                for year in parts(Part::of(&self.year)) {
+                    titles.push(self.title_place(author, year));
+                }
+            }
+        }
+        [self.id_places(), titles]
+    }
+
+    fn id_places(&self) -> Vec<u64> {
+        self.ids.iter().map(|id| place(&(&id.kind, &id.value))).collect()
+    }
+
+    fn title_place(&self, author: Part, year: Part) -> u64 {
+        place(&(&self.title, author, year))
     }
 
     pub(crate) fn matches(&self, other: &Self) -> bool {
