@@ -1312,7 +1312,19 @@ fn a_pdf_is_named_in_its_entry_where_it_is_and_undo_only_takes_out_the_name() {
         // Again changes nothing, and leaves Undo for the change that was made.
         page.change(attach());
         assert_eq!(page.text(), text);
-        page.take_back();
+        let undo = page.all().undo.unwrap();
+        let HomeResult::LibraryChanged {
+            message, item: stays, ..
+        } = page.change(Undo { change: undo.change })
+        else {
+            panic!("expected the change")
+        };
+        // The reference stays open, and the words say what was undone.
+        assert_eq!(stays, Some(item.item.clone()));
+        assert!(
+            message.contains("Moon") && message.ends_with("no longer attached."),
+            "{message}"
+        );
         assert_eq!(page.text(), BIB);
         assert!(Path::new(&path).is_file(), "the PDF is the person's own");
     }

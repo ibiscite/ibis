@@ -489,14 +489,14 @@ final class HomeStore: ObservableObject {
     /// The app this list was cited into, so a copy takes the shape it takes there.
     var listApp: String? { library?.lists.first { $0.id == libraryFilters.list }?.app }
 
-    func attachPdf(to item: ItemRef) {
+    func attachPdf(to row: HomeLibraryRow) {
         guard let window, let words = library?.words, !busy else { return }
         let panel = NSOpenPanel()
         panel.message = words.attachPdf
         panel.allowedContentTypes = [.pdf]
         panel.beginSheetModal(for: window.attachedSheet ?? window) { [weak self] result in
             guard result == .OK, let url = panel.url else { return }
-            self?.changeLibrary(.attachPdf(item: item, path: url.path))
+            self?.changeLibrary(.attachPdf(item: row.item, path: url.path, title: row.title))
         }
     }
 

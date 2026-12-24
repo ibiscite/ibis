@@ -6489,6 +6489,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case setZoteroWebLibrary(include: Bool, library: String)
     case forgetAccount(purpose: SettingsEntryPurpose)
     case syncZoteroWeb
+    case askZotero
     case enter(purpose: SettingsEntryPurpose, text: String)
     case setZoteroBetterBibtex(enabled: Bool)
     case setOutsideFiles(enabled: Bool)
@@ -6585,6 +6586,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "set-zotero-web-library": self = .setZoteroWebLibrary(include: try container.decode(Bool.self, forKey: .include), library: try container.decode(String.self, forKey: .library))
         case "forget-account": self = .forgetAccount(purpose: try container.decode(SettingsEntryPurpose.self, forKey: .purpose))
         case "sync-zotero-web": self = .syncZoteroWeb
+        case "ask-zotero": self = .askZotero
         case "enter": self = .enter(purpose: try container.decode(SettingsEntryPurpose.self, forKey: .purpose), text: try container.decode(String.self, forKey: .text))
         case "set-zotero-better-bibtex": self = .setZoteroBetterBibtex(enabled: try container.decode(Bool.self, forKey: .enabled))
         case "set-outside-files": self = .setOutsideFiles(enabled: try container.decode(Bool.self, forKey: .enabled))
@@ -6752,6 +6754,8 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
             try container.encode(purpose, forKey: .purpose)
         case .syncZoteroWeb:
             try container.encode("sync-zotero-web", forKey: .operation)
+        case .askZotero:
+            try container.encode("ask-zotero", forKey: .operation)
         case let .enter(purpose, text):
             try container.encode("enter", forKey: .operation)
             try container.encode(purpose, forKey: .purpose)

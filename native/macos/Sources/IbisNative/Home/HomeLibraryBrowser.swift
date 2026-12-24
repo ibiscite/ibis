@@ -266,7 +266,7 @@ private struct HomeReferenceActions: View {
             if items.count == 1, let row = store.libraryRows.first(where: { $0.item == items[0] }) {
                 if row.canOpen { Button(words.open) { store.openReference(row.item) } }
                 if row.hasPdf { Button(PickerWords.text(.previewOpen)) { store.openPreview?(row.item) } }
-                if row.canAttach { Button(words.attachPdf) { store.attachPdf(to: row.item) } }
+                if row.canAttach { Button(words.attachPdf) { store.attachPdf(to: row) } }
             }
             Menu(words.export) {
                 HomeExportOptions(choices: store.model?.exports ?? []) { store.exportReferences(items, choice: $0) }

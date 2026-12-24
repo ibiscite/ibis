@@ -6251,6 +6251,7 @@ public sealed partial record SettingsCatalogueResult(
 [JsonDerivedType(typeof(SettingsChangeRequestSetZoteroWebLibrary), "set-zotero-web-library")]
 [JsonDerivedType(typeof(SettingsChangeRequestForgetAccount), "forget-account")]
 [JsonDerivedType(typeof(SettingsChangeRequestSyncZoteroWeb), "sync-zotero-web")]
+[JsonDerivedType(typeof(SettingsChangeRequestAskZotero), "ask-zotero")]
 [JsonDerivedType(typeof(SettingsChangeRequestEnter), "enter")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetZoteroBetterBibtex), "set-zotero-better-bibtex")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetOutsideFiles), "set-outside-files")]
@@ -6365,6 +6366,7 @@ public sealed partial record SettingsChangeRequestSetZoteroWebLibrary(
 public sealed partial record SettingsChangeRequestForgetAccount(
     [property: JsonPropertyName("purpose"), JsonRequired] SettingsEntryPurpose Purpose) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSyncZoteroWeb : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestAskZotero : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestEnter(
     [property: JsonPropertyName("purpose"), JsonRequired] SettingsEntryPurpose Purpose,
     [property: JsonPropertyName("text"), JsonRequired] string Text) : SettingsChangeRequest;

@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use ureq::http::Response;
 use ureq::{Agent, Body};
@@ -188,7 +189,7 @@ fn local_key(server: &str) -> Result<Option<String>, WriteError> {
     )
 }
 
-pub(super) fn authorized() -> bool {
+pub(crate) fn authorized() -> bool {
     if cfg!(test) || crate::settings::test_profile() {
         return false;
     }
@@ -197,23 +198,58 @@ pub(super) fn authorized() -> bool {
         .is_ok_and(|key| key.is_some())
 }
 
-/// Only the person's Settings action can ask Zotero to show its authorization dialog.
+/// How long Zotero's question may stay open. Its window can be behind others.
+const ANSWER: Duration = Duration::from_secs(300);
+
+/// Open Zotero's own question without waiting for its answer. Only something
+/// the person pressed asks: an AI app's addition never does.
+pub(crate) fn ask(root: &str) -> Result<(), WriteError> {
+    static ASKING: AtomicBool = AtomicBool::new(false);
+    #[cfg(test)]
+    if tests::asked() {
+        return Ok(());
+    }
+    if cfg!(test) || crate::settings::test_profile() {
+        return Err(WriteProblem::ZoteroAuthorization.into());
+    }
+    let server = server_id(root)?;
+    if ASKING.swap(true, Ordering::AcqRel) {
+        return Ok(());
+    }
+    let root = root.to_owned();
+    let asking = std::thread::Builder::new()
+        .name("ibis-zotero-question".into())
+        .spawn(move || {
+            let _ = answered(&root, &server);
+            ASKING.store(false, Ordering::Release);
+        });
+    asking.map(drop).map_err(|_| {
+        ASKING.store(false, Ordering::Release);
+        WriteProblem::ZoteroAuthorization.into()
+    })
+}
+
+/// Only the person's Settings action waits for Zotero's answer.
 pub(super) fn authorize() -> Result<(), WriteError> {
     if cfg!(test) || crate::settings::test_profile() {
         return Err(WriteProblem::ZoteroAuthorization.into());
     }
     let root = default_root();
-    let server = server_id(&root)?;
+    answered(&root, &server_id(&root)?)
+}
+
+/// Ask, and keep the key Zotero gives once the person chose Always Allow.
+fn answered(root: &str, server: &str) -> Result<(), WriteError> {
     let response = agent()
         .post(format!("{root}local/authorize"))
         .config()
-        .timeout_global(Some(Duration::from_secs(20)))
+        .timeout_global(Some(ANSWER))
         .build()
-        .header(SERVER, &server)
+        .header(SERVER, server)
         .header("Content-Type", "application/json")
         .send(br#"{"appName":"Ibis"}"#.as_slice())
         .map_err(|_| WriteProblem::ZoteroAuthorization)?;
-    if response.status().as_u16() != 200 || header(&response, SERVER) != Some(server.as_str()) {
+    if response.status().as_u16() != 200 || header(&response, SERVER) != Some(server) {
         return Err(WriteProblem::ZoteroAuthorization.into());
     }
     let body: Value = read_json(response).map_err(|_| WriteProblem::ZoteroAuthorization)?;
@@ -228,7 +264,11 @@ pub(super) fn authorize() -> Result<(), WriteError> {
 pub(crate) fn connect(settings: &Path, root: &str, route: &Route, library: Library) -> Result<Client, WriteError> {
     #[cfg(test)]
     if let Some(client) = tests::served(route) {
-        return Ok(client);
+        return if tests::allowed() {
+            Ok(client)
+        } else {
+            Err(WriteProblem::ZoteroAuthorization.into())
+        };
     }
     if crate::settings::test_profile() || cfg!(test) {
         return Err(WriteProblem::ZoteroAuthorization.into());
@@ -1329,6 +1369,12 @@ pub(crate) fn serve_zotero(answer: impl FnMut(&str, &Value) -> (u16, u64, Value)
     tests::serve(answer);
 }
 
+/// Whether the served Zotero lets Ibis write. Answers whether it was asked.
+#[cfg(test)]
+pub(crate) fn allow_in_zotero(allowed: bool) -> bool {
+    tests::allow(allowed)
+}
+
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
@@ -1441,6 +1487,22 @@ pub(super) mod tests {
         static SCRIPT: RefCell<Option<Script>>=const {RefCell::new(None)};
         static REMAINING: std::cell::Cell<usize>=const {std::cell::Cell::new(0)};
         static SERVED: std::cell::Cell<bool>=const {std::cell::Cell::new(false)};
+        static ALLOWED: std::cell::Cell<bool>=const {std::cell::Cell::new(true)};
+        static ASKED: std::cell::Cell<bool>=const {std::cell::Cell::new(false)};
+    }
+
+    pub(super) fn allow(allowed: bool) -> bool {
+        ALLOWED.set(allowed);
+        ASKED.take()
+    }
+
+    pub(super) fn allowed() -> bool {
+        ALLOWED.get()
+    }
+
+    pub(super) fn asked() -> bool {
+        ASKED.set(SERVED.get());
+        SERVED.get()
     }
 
     pub(super) fn respond(req: ureq::http::Request<ureq::SendBody>, _: ureq::middleware::MiddlewareNext) -> Reply {

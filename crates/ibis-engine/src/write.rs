@@ -20,9 +20,9 @@ pub(crate) mod zotero;
 pub(crate) use batch::{Batch, BatchUndo, MAX_ZOTERO, NewWork};
 pub(crate) use citation_keys::SuggestedKey;
 pub(crate) use zotero::Pdf;
-#[cfg(test)]
-pub(crate) use zotero::serve_zotero;
 pub use zotero::{CollectionReceipt, CollectionReport, Route};
+#[cfg(test)]
+pub(crate) use zotero::{allow_in_zotero, serve_zotero};
 
 pub(crate) use folder::csl as pdf_fields;
 pub use folder::{KEEP_BATCH, Kept};
@@ -33,6 +33,7 @@ pub(crate) use key::KeyStyle;
 pub use key::citation_key;
 pub(crate) use review::{authorize_zotero, state as review_state};
 pub use store::{MAX_BACKUPS, Proposals};
+pub(crate) use zotero::authorized as zotero_allows;
 
 use crate::chosen::Chosen;
 use crate::settings::{self, agent_access};
@@ -813,6 +814,18 @@ impl Engine {
         proposal.status = status;
         let _ = store.save(proposal);
         Ok(attachment_saved)
+    }
+
+    /// Have the Zotero on this computer ask the person whether Ibis may write.
+    pub(crate) fn ask_zotero(&self) -> Result<(), WriteError> {
+        let settings = self.write_settings()?;
+        match self.zotero_destination(&settings, None)? {
+            Destination::Zotero {
+                route: Route::Local { .. },
+                ..
+            } => zotero::ask(&self.zotero_root()),
+            _ => Err(WriteProblem::ZoteroAuthorization.into()),
+        }
     }
 
     /// The desktop write API of the Zotero this engine reads.

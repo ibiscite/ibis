@@ -1352,6 +1352,10 @@ impl<'a> Connection<'a> {
                     self.engine.change_account(purpose, value)?;
                     return self.read_settings(ibis_core::contract::settings::SettingsReadRequest::Read {});
                 }
+                if let SettingsChangeRequest::AskZotero {} = &request {
+                    self.engine.ask_zotero()?;
+                    return self.read_settings(ibis_core::contract::settings::SettingsReadRequest::Read {});
+                }
                 if let SettingsChangeRequest::SyncZoteroWeb {} = &request {
                     let read = || {
                         settings::native::read_settings(

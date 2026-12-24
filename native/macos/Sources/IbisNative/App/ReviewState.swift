@@ -452,7 +452,7 @@ enum ReviewState: String, CaseIterable {
             if self == .homeReviewChanges || self == .homeCheckLibrary {
                 if self == .homeCheckLibrary {
                     let check = { store.overview?.actions.first { $0.labelId == "home-check-library" } }
-                    await waitFor("Check Library") { check() != nil && !store.busy }
+                    await waitFor("the library check") { check() != nil && !store.busy }
                     if let action = check() { store.perform(action) }
                     await waitFor("the library report") {
                         store.reports[.library]?.findings.contains { $0.text.contains("not-a-doi") } == true

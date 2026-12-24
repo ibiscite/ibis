@@ -817,6 +817,9 @@ pub enum SettingsChangeRequest {
     /// Ask zotero.org for changes to the chosen libraries now, and answer
     /// once it has replied.
     SyncZoteroWeb {},
+    /// Have Zotero ask the person whether Ibis may add to it, and answer at
+    /// once: Zotero keeps its question open in its own window.
+    AskZotero {},
     /// Text typed in an entry, for what the entry is for.
     Enter {
         purpose: SettingsEntryPurpose,

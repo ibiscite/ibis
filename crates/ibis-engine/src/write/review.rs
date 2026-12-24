@@ -268,11 +268,18 @@ fn review_page(
         confirmation,
         receipt,
         authorize_zotero: local && !authorized,
-        zotero_status: authorized.then(|| word("ai-add-zotero-authorized", &[])),
+        zotero_status: local.then(|| {
+            let id = if authorized {
+                "ai-add-zotero-authorized"
+            } else {
+                "zotero-asks"
+            };
+            word(id, &[])
+        }),
     })
 }
 
-pub(crate) fn authorize_zotero(_settings: &Path) -> Result<(), WriteError> {
+pub(crate) fn authorize_zotero() -> Result<(), WriteError> {
     zotero::authorize()
 }
 
@@ -435,11 +442,11 @@ fn only_local_zotero_needs_permission_and_refusal_allows_retry() {
 
     std::fs::write(&path, r#"{"library":{"zotero":"user"}}"#).unwrap();
     assert_eq!(
-        authorize_zotero(&path).unwrap_err().kind(),
+        authorize_zotero().unwrap_err().kind(),
         WriteProblem::ZoteroAuthorization
     );
     let refused = state(&path, Language::English, 0).unwrap();
-    assert!(refused.authorize_zotero && refused.zotero_status.is_none());
+    assert!(refused.authorize_zotero && refused.zotero_status.unwrap().contains("Always Allow"));
     let allowed = review_page(&path, Language::English, 0, || true).unwrap();
     assert!(!allowed.authorize_zotero);
     assert_eq!(

@@ -11,6 +11,8 @@ pub(in crate::home) type Last = Arc<Mutex<Option<Added>>>;
 pub(in crate::home) struct Added {
     offer: HomeLibraryUndo,
     undo: write::BatchUndo,
+    /// The reference that stays when this is undone, and what to say then.
+    kept: Option<(ItemRef, String)>,
 }
 
 pub(super) fn offered(last: &Last) -> Option<HomeLibraryUndo> {
@@ -99,7 +101,7 @@ impl Work {
         HomeResult::LibraryChanged {
             message: message.join(" "),
             item: batch.item,
-            undo: Some(self.undoable(batch.undo, action)),
+            undo: Some(self.undoable(batch.undo, action, None)),
         }
     }
 
@@ -121,13 +123,16 @@ impl Work {
         let message = self.words.with(id, &[("file", &name)]);
         Ok(HomeResult::LibraryChanged {
             message,
+            undo: undo.map(|undo| {
+                let undone = self.words.with("home-pdf-detached", &[("file", &name)]);
+                self.undoable(undo, "home-attach-pdf", Some((item.clone(), undone)))
+            }),
             item: Some(item),
-            undo: undo.map(|undo| self.undoable(undo, "home-attach-pdf")),
         })
     }
 
     /// Keep `undo` as this window's last change, named after `action`.
-    fn undoable(&self, undo: write::BatchUndo, action: &str) -> HomeLibraryUndo {
+    fn undoable(&self, undo: write::BatchUndo, action: &str, kept: Option<(ItemRef, String)>) -> HomeLibraryUndo {
         let offer = HomeLibraryUndo {
             change: Fingerprint::of_bytes(format!("{undo:?}").as_bytes()),
             label: self.words.with(
@@ -138,6 +143,7 @@ impl Work {
         *self.last.recover_lock() = Some(Added {
             offer: offer.clone(),
             undo,
+            kept,
         });
         offer
     }
@@ -149,15 +155,19 @@ impl Work {
         };
         let added = added.ok_or_else(|| self.words.error(stale()))?;
         match self.engine.undo_works(&self.settings, added.undo, &self.cancel) {
-            Ok(()) => Ok(HomeResult::LibraryChanged {
-                message: self.words.get("picker-online-undone"),
-                item: None,
-                undo: None,
-            }),
+            Ok(()) => {
+                let (item, message) = added.kept.unzip();
+                Ok(HomeResult::LibraryChanged {
+                    message: message.unwrap_or_else(|| self.words.get("picker-online-undone")),
+                    item,
+                    undo: None,
+                })
+            }
             Err((error, undo)) => {
                 *self.last.recover_lock() = Some(Added {
                     offer: added.offer,
                     undo,
+                    kept: added.kept,
                 });
                 Err(self.words.problem(error.into()))
             }

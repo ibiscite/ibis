@@ -356,13 +356,23 @@ impl PickerSession {
         self.online.follow_up = None;
         let cancel = Cancellation::default();
         if let Err(error) = self.online_turn(engine, command, &cancel) {
-            let text = catalogue::message_in(self.language, &error.recovery_info().message, catalogue::Audience::App);
+            // The first time, Zotero asks the person itself. The same button then goes on.
+            let asks = error.reason == Some(ErrorReason::ZoteroAddAuthorization) && engine.ask_zotero().is_ok();
+            let text = if asks {
+                let name = catalogue::say(self.language, crate::keys::label_id(command), &[]);
+                catalogue::say(self.language, "picker-zotero-asks", &[("action", &name)])
+            } else {
+                catalogue::message_in(self.language, &error.recovery_info().message, catalogue::Audience::App)
+            };
             self.online.result = Some((text, false));
             self.online.follow_up = match error.reason {
                 Some(ErrorReason::OnlineActionsOff | ErrorReason::OnlineServiceOff) => Some(PickerActionId::Settings),
-                Some(ErrorReason::OnlineOffline | ErrorReason::OnlineLimited | ErrorReason::OnlineService) => {
-                    Some(command)
-                }
+                Some(
+                    ErrorReason::OnlineOffline
+                    | ErrorReason::OnlineLimited
+                    | ErrorReason::OnlineService
+                    | ErrorReason::ZoteroAddAuthorization,
+                ) => Some(command),
                 _ => None,
             };
         }
@@ -606,6 +616,9 @@ impl PickerSession {
                 // Whatever was saved, the citation is read again with the keys it has now.
                 self.forget_preview();
                 self.search(engine)?;
+                if saved.is_err() {
+                    self.keyless.clone_from(&keys);
+                }
                 saved?;
                 let keys = named_keys(&keys);
                 (

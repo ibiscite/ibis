@@ -567,6 +567,7 @@ pub fn change_settings(
         // The password store is the engine's: the connection handles these.
         SettingsChangeRequest::ForgetAccount { .. }
         | SettingsChangeRequest::SyncZoteroWeb {}
+        | SettingsChangeRequest::AskZotero {}
         | SettingsChangeRequest::Enter { .. } => {
             return Err(ErrorCode::BadInput.into());
         }
@@ -2649,6 +2650,7 @@ mod tests {
                 | SettingsChangeRequest::KeepMySettings { .. }
                 | SettingsChangeRequest::ForgetAccount { .. }
                 | SettingsChangeRequest::SyncZoteroWeb {}
+                | SettingsChangeRequest::AskZotero {}
                 | SettingsChangeRequest::Enter { .. }
                 | SettingsChangeRequest::UndoReset { .. } => None,
                 SettingsChangeRequest::SetZoteroWebLibrary { .. } => Some(LibrarySetting::ZoteroWeb(

@@ -68,7 +68,11 @@ pub(crate) fn read(
             | Target::ProjectFormat { .. }
     );
     let mut page = match request.target {
-        Target::Library {} => library(&saved, &ibis_sources::zotero_source::better_bibtex()),
+        Target::Library {} => library(
+            &saved,
+            &ibis_sources::zotero_source::better_bibtex(),
+            crate::write::zotero_allows,
+        ),
         Target::ZoteroGroups {} => zotero_groups(&saved, engine)?,
         Target::ZoteroWeb {} => zotero_web(&saved, engine),
         Target::ZoteroProfile {} => choices(
@@ -472,7 +476,7 @@ pub(super) fn install_cli(directory: Option<&str>) -> Result<(), EngineError> {
     }
 }
 
-fn library(saved: &SettingsResult, better_bibtex: &BetterBibtex) -> Page {
+fn library(saved: &SettingsResult, better_bibtex: &BetterBibtex, allowed: impl FnOnce() -> bool) -> Page {
     let Some(source) = saved.libraries.first() else {
         return Page::new(
             "settings-library-details",
@@ -521,6 +525,14 @@ fn library(saved: &SettingsResult, better_bibtex: &BetterBibtex) -> Page {
         ),
     ]);
     if saved.zotero_selection.is_some() {
+        let adding = Row::new("adding", crate::catalogue::say(None, "settings-zotero-adding", &[]));
+        rows.push(if allowed() {
+            adding.help(crate::catalogue::say(None, "ai-add-zotero-authorized", &[]))
+        } else {
+            adding
+                .help(crate::catalogue::say(None, "zotero-asks", &[]))
+                .button("settings-zotero-ask", change(Change::AskZotero {}))
+        });
         rows.push(
             Row::new("profile", crate::catalogue::say(None, "settings-zotero-profile", &[]))
                 .help(crate::catalogue::say(None, "settings-zotero-profile-line", &[]))
@@ -1894,7 +1906,7 @@ mod tests {
                     }),
                 });
             }
-            let page = super::library(&saved, &BetterBibtex::default());
+            let page = super::library(&saved, &BetterBibtex::default(), || false);
             let status = &page.groups[0].rows[0];
             assert!(status.controls.is_empty());
             if missing {
