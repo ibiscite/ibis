@@ -64,6 +64,7 @@ pub enum SettingsAct {
     SetEditorEndpoint(bool),
     SetUnpaywallEmail(Option<String>),
     Read,
+    ChooseLibrary,
     ReloadLibrary,
     Diagnostics,
 }
@@ -309,8 +310,19 @@ impl Settings {
                             shortcut = Some(rendered.clone());
                             rendered
                         }
-                        Control::Library => {
+                        Control::Library { choose } => {
+                            let act = settings_act.clone();
                             let view = LibraryRow::new(row, &declaration.words, Rc::clone(&select));
+                            let button = gtk::Button::builder()
+                                .label(&declaration.words[choose])
+                                .valign(gtk::Align::Center)
+                                .build();
+                            button.connect_clicked(move |_| act(SettingsAct::ChooseLibrary));
+                            view.row.add_suffix(&button);
+                            view.row.set_activatable_widget(Some(&button));
+                            // A screen reader hears what it does, not the row's title again.
+                            button.reset_relation(gtk::AccessibleRelation::LabelledBy);
+                            button.update_property(&[gtk::accessible::Property::Label(&declaration.words[choose])]);
                             let rendered = view.row.clone();
                             inline_pages.push(view.found.clone());
                             library = Some(view);
@@ -520,7 +532,7 @@ impl Settings {
                     if row.id == RowId::SearchLibrary {
                         place(search_grants.upcast_ref());
                     }
-                    if matches!(row.control, Control::Library)
+                    if matches!(row.control, Control::Library { .. })
                         && let Some(library) = &library
                     {
                         place(library.problem.upcast_ref());
@@ -638,6 +650,10 @@ impl Settings {
 
     pub fn is_visible(&self) -> bool {
         self.window.is_visible()
+    }
+
+    pub fn window(&self) -> &adw::Window {
+        &self.window
     }
 
     pub fn toasts(&self) -> &adw::ToastOverlay {
@@ -1400,7 +1416,7 @@ impl PreferenceRow {
                 }
             }
             Control::Shortcut { .. }
-            | Control::Library
+            | Control::Library { .. }
             | Control::Detail { .. }
             | Control::Status { .. }
             | Control::Integration { .. }

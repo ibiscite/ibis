@@ -89,7 +89,7 @@ internal abstract record SettingsControl {
     internal sealed record Shortcut(bool Recordable, string? Unavailable) : SettingsControl {
         internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Integration> onIntegration, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onShortcut(this);
     }
-    internal sealed record Library : SettingsControl {
+    internal sealed record Library(string Choose) : SettingsControl {
         internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Integration> onIntegration, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onLibrary(this);
     }
     internal sealed record Detail(string? Button, SettingsDetailTarget Target) : SettingsControl {
@@ -544,7 +544,7 @@ internal static partial class SettingsDeclaration {
                         new SettingsRow(
                             new SettingsBinding.Control(),
                             SettingsCapability.Always,
-                            new SettingsControl.Library(),
+                            new SettingsControl.Library("picker-choose-library-menu"),
                             null,
                             "settings-source-status",
                             "settings-source-status",

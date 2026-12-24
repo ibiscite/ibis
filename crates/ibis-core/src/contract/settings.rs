@@ -1145,6 +1145,8 @@ pub struct SettingsLibrarySource {
     pub label: String,
     /// What choosing it means, for Welcome's rows.
     pub line: String,
+    /// Found here while no other library is in use: Welcome lists it before the found files.
+    pub first: bool,
 }
 
 /// What a Choose Library button does. `my-library` sends `UseMyLibrary`,

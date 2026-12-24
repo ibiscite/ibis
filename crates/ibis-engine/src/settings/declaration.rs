@@ -106,7 +106,10 @@ pub enum Control {
         unavailable: Option<&'static str>,
     },
     /// The libraries Ibis searches, each with its status and fix.
-    Library,
+    /// Its button opens the same choices as the picker's Choose Library.
+    Library {
+        choose: &'static str,
+    },
     /// Render the engine's current detail here, or put it behind a button.
     Detail {
         button: Option<&'static str>,
@@ -486,8 +489,11 @@ fn library_row() -> Row {
             "picker-find-source-unnamed",
             "picker-native-settings-replace-library",
             "palette-words-choose-source",
+            "choice-use-zotero",
         ],
-        control: Control::Library,
+        control: Control::Library {
+            choose: "picker-choose-library-menu",
+        },
         binding: Binding::Control,
         enabled_when: None,
         capability: Capability::Always,
@@ -2157,7 +2163,7 @@ impl Control {
                 "citations-editor-copy",
                 "citations-editor-copied",
             ],
-            Self::Library => vec!["settings-found-title", "settings-use-found"],
+            Self::Library { choose } => vec![*choose, "settings-found-title", "settings-use-found"],
             Self::Toggle { .. } | Self::Integration { .. } => Vec::new(),
         }
     }

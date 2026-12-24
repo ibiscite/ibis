@@ -7453,6 +7453,7 @@ struct SettingsLibrary: Codable, Hashable, Sendable {
 }
 
 struct SettingsLibrarySource: Codable, Hashable, Sendable {
+    let first: Bool
     let id: SettingsLibrarySourceId
     let label: String
     let line: String

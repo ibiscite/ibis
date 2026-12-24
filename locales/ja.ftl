@@ -2982,6 +2982,7 @@ choice-my-library = マイライブラリを使用
 choice-my-library-line = Ibisで追加した論文だけを使います。ほかのライブラリは変わりません。
 choice-previous-zotero-line = 以前 Ibis で使っていた Zotero ライブラリ
 choice-zotero-line = 文献はZoteroに残ります。Zoteroを閉じていても使えます
+choice-zotero-found-line = このコンピュータで見つかりました。文献はZoteroに残ります。
 choice-zotero-web-line = Zotero アプリなしでオンラインから読み込みます
 choice-file-line = BibTeX、RIS、EndNote。ファイルの場所は変わりません。
 settings-welcome-try-done = ご自分の書類でも同じようにできます。

@@ -78,6 +78,7 @@ fn library_sources(result: &SettingsResult) -> SettingsLibrarySources {
     let say = |id: &str| crate::catalogue::say(None, id, &[]);
     let previous = result.previous_nightly_zotero.as_ref();
     let zotero = result.zotero_presence.as_ref();
+    let found = zotero.is_some_and(|presence| !matches!(presence, ZoteroPresence::Absent));
     let hint = match (previous, zotero) {
         (Some(PreviousNightlyZotero::Unreadable), _) => "picker-native-previous-zotero-unreadable",
         (_, None) => "app-failure-find-zotero",
@@ -113,9 +114,11 @@ fn library_sources(result: &SettingsResult) -> SettingsLibrarySources {
             .map(|(id, label)| SettingsLibrarySource {
                 id,
                 label: say(label),
+                first: id == Id::Zotero && found && result.libraries.is_empty(),
                 line: say(match id {
                     Id::MyLibrary => "choice-my-library-line",
                     Id::PreviousZotero => "choice-previous-zotero-line",
+                    Id::Zotero if found => "choice-zotero-found-line",
                     Id::Zotero => "choice-zotero-line",
                     Id::ZoteroWeb => "choice-zotero-web-line",
                     Id::File => "choice-file-line",
@@ -2285,6 +2288,20 @@ mod tests {
         // Zotero that could not be checked may still be here.
         result.zotero_presence = None;
         assert_eq!(ids(&result), [Zotero, ZoteroWeb, File]);
+        assert!(library_sources(&result).sources.iter().all(|source| !source.first));
+        // Found here, open or closed, it goes before files of other managers and says so.
+        for presence in [
+            ZoteroPresence::Available,
+            ZoteroPresence::AccessOff,
+            ZoteroPresence::Closed,
+        ] {
+            result.zotero_presence = Some(presence);
+            let sources = library_sources(&result).sources;
+            assert_eq!(sources[0].id, Zotero);
+            assert!(sources[0].line.starts_with("Found on this computer."));
+            let first: Vec<bool> = sources.iter().map(|source| source.first).collect();
+            assert_eq!(first, [true, false, false]);
+        }
         result.previous_nightly_zotero = Some(PreviousNightlyZotero::Available);
         assert_eq!(ids(&result), [PreviousZotero, Zotero, ZoteroWeb, File]);
         let sheet = library_sources(&result);

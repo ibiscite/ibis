@@ -232,7 +232,7 @@ enum SettingsControl: Hashable, Sendable {
     case toggle(`default`: Bool)
     case choice(`default`: String, options: [SettingsOption], style: SettingsChoiceStyle)
     case shortcut(recordable: Bool, unavailable: String?)
-    case library
+    case library(choose: String)
     case detail(button: String?, target: SettingsDetailTarget)
     case integration(app: WritingApp)
     case status(states: [SettingsStatusState])
@@ -798,7 +798,7 @@ enum SettingsDeclaration {
                         SettingsRow(
                             binding: .control,
                             capability: .always,
-                            control: .library,
+                            control: .library(choose: "picker-choose-library-menu"),
                             enabledWhen: nil,
                             help: "settings-source-status",
                             helpLine: "settings-source-status",
