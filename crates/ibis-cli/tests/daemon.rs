@@ -6,6 +6,8 @@ mod maintenance_home;
 mod private_home;
 mod readiness;
 mod shell_replies;
+#[cfg(target_os = "linux")]
+mod stopped;
 
 use ibis::daemon::{Connection, Endpoint};
 use ibis_engine::actions::{ActionId, Route};
@@ -4278,7 +4280,7 @@ fn interrupt_word(mode: &str, restart: bool) {
         .unwrap();
         shell.next += 1;
         let log = home.config().join(PICKER_PROFILE).join("deliveries.json");
-        wait_for("durable claim", READINESS_TIMEOUT, || std::fs::metadata(&log)).unwrap();
+        wait_for("the claim", READINESS_TIMEOUT, || std::fs::metadata(&log)).unwrap();
         let mut unread = None;
         if phase == BeforeGrant {
             unread = Some(shell.output);
@@ -4903,6 +4905,38 @@ fn an_open_picker_updates_why_it_copies_when_paste_is_enabled() {
     let text = receipt["text"].as_str().unwrap();
     assert!(text.contains("Ctrl+V") && !text.contains("off in Settings"), "{text}");
     assert!(home.config().join(PICKER_PROFILE).join("deliveries.json").exists());
+    picker.close();
+}
+
+/// Flushing the claim used to outlast the delivery's deadline on a busy disk,
+/// and the engine ended without handing over the citation.
+#[test]
+fn a_busy_disk_does_not_hold_up_the_claim_of_a_citation() {
+    let home = Home::new();
+    let library = home.library();
+    let mut picker = PrivateEngine::spawn(
+        home.command()
+            .arg("__picker_stdio")
+            .env("IBIS_TEST_SLOW_DISK", "deliveries.json"),
+    );
+    picker.call("library/open", json!({"file":library,"language":"en-US"}));
+    let state = picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
+    let citation = &state["screen"]["preview"];
+    let id = "a".repeat(32);
+    let request = json!({
+        "ticket":citation["ticket"],"content_hash":citation["content_hash"],
+        "intent":{"action":"copy"},"delivery":id
+    });
+    let grant = picker.call("picker/deliver", request.clone());
+    assert_eq!(grant["text"], citation["text"]);
+    write_frame(&mut picker.input, &json!("written")).unwrap();
+    let receipt = picker.call(
+        "picker/delivery-receipt",
+        json!({"delivery":id,"effect":{"outcome":"copied","reason":null}}),
+    );
+    assert_eq!(receipt["effect"]["outcome"], "copied");
+    let repeated = picker.reply("picker/deliver", request);
+    assert_eq!(repeated["error"]["data"]["code"], "already-delivered", "{repeated}");
     picker.close();
 }
 

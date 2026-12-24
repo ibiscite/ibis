@@ -269,6 +269,11 @@ pub(super) fn case(id: ActionId, engine: &Engine, dir: &Path, file: &str) -> boo
             assert_eq!(data["edits"][0]["id"], "first-field");
             assert_eq!(data["edits"][0]["text"], "(Vale, 2026)");
         }
+        ActionId::Placement => {
+            let place = json!({"ids": ["b1"], "before": "way "});
+            let data = answer(word(json!({"kind": "move", "notes": true, "places": [place]}))).data;
+            assert_eq!(data["steps"], json!([{"step": "to-note", "id": "b1", "remove": " "}]));
+        }
         ActionId::Clues => {
             let data = answer(word(json!({"clues": ["Invented Lantern"]}))).data;
             assert_eq!(data["clues"][0]["references"][0]["candidates"][0]["key"], "lantern");
