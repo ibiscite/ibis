@@ -888,8 +888,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -2827,8 +2826,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -4623,8 +4621,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -5827,8 +5824,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -7975,8 +7971,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -12427,8 +12422,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -13781,8 +13775,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -16834,8 +16827,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -18220,8 +18212,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -20909,8 +20900,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -22043,8 +22033,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -23137,8 +23126,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -24193,8 +24181,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -25516,8 +25503,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -26685,8 +26671,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -27695,8 +27680,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -28847,8 +28831,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -30077,8 +30060,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -37929,8 +37911,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },

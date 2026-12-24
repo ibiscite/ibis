@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
 import { citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, fields, findClues, run, survey, unlink, workKey } from "./client.mjs";
-import { document as wordDocument, editableWindow, otherManagers, spaceAfter, textDocument } from "./office.mjs";
+import { document as wordDocument, otherManagers, spaceAfter, textDocument } from "./office.mjs";
 
 const executable = process.env.IBIS;
 assert.ok(executable, "Run cargo test --locked -p ibis --test all -- --exact plugins::word");
@@ -886,13 +886,12 @@ test("an inactive or protected Word window leaves the citation untouched", async
   const word = new Word();
   const doc = document(word.context);
   const target = word.context.document;
+  const insert = () => run("insert", { style: "apa", key: "vale2024" }, doc, ibis);
   target.activeWindow.isActive = false;
-  assert.equal(await editableWindow(word.context), false);
+  await assert.rejects(insert());
   target.activeWindow.isActive = true;
   target.protectionType = "AllowOnlyReading";
-  assert.equal(await editableWindow(word.context), false);
-  const values = { style: "apa", key: "vale2024" };
-  await assert.rejects(run("insert", values, doc, ibis));
+  await assert.rejects(insert());
   assert.deepEqual(word.main, []);
   assert.deepEqual(word.properties, []);
 });

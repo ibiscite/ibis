@@ -202,10 +202,6 @@ impl Texts {
         self
     }
 
-    fn heap_bytes(&self) -> usize {
-        self.meta.capacity() + self.secondary.capacity() + self.records.capacity() * std::mem::size_of::<Bounds>()
-    }
-
     fn end(&self, n: usize, secondary: bool) -> usize {
         self.records[n].ends[if secondary { INDEXED - 1 } else { METADATA - 1 }] as usize
     }
