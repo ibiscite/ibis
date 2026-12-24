@@ -1515,7 +1515,7 @@ impl State {
         libraries.retain(|id, _| !replaced.contains(id));
         libraries.extend(entries.into_iter().map(|(info, _)| (info.id.clone(), info)));
         let index = if combined.fingerprints().full == old.index.snapshot().fingerprints().full
-            && combined.same_redirects(old.index.snapshot())
+            && combined.same_held(old.index.snapshot())
         {
             old.index.clone()
         } else {

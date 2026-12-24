@@ -1093,7 +1093,7 @@ mod tests {
         assert!([&cited, &corrected].iter().all(|id| kept.iter().any(|o| o.id() == *id)));
         // Without its file too, only the corrected one is offered.
         let offline = merge::committed(&library.db, &library.id).unwrap();
-        assert!(offline.get(&cited).is_none() && offline.get(&corrected).is_some());
+        assert!(offline.listed(&cited).is_none() && offline.listed(&corrected).is_some());
     }
 
     #[test]

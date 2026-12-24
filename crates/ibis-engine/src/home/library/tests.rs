@@ -1137,7 +1137,11 @@ fn a_reference_comes_back_with_its_source_and_its_documents_never_lost_it() {
     );
     assert_eq!(titles(""), "Lamp, River, Upstream");
     let none = choose(None, LibraryView::App);
-    assert_eq!((title(&none, &tide), titles("")), (None, "River".into()));
+    // Whoever holds it still can cite it, and nothing offers it.
+    assert_eq!(title(&none, &tide).as_deref(), Some("Local Tide"));
+    assert!(none.listed(&tide).is_none() && none.unique_key_owner("tide").is_none());
+    assert!(crate::recents::resolve(&none, std::slice::from_ref(&tide), false).is_empty());
+    assert_eq!(titles(""), "River");
     let back = choose(Some(&first), LibraryView::App);
     assert_eq!(back.unique_key_owner("tide"), Some(&tide));
     assert_eq!(
