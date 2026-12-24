@@ -1007,6 +1007,9 @@ fn entry_warning(warning: &SourceWarning) -> String {
             _ => cli("cli-warning-fields-kept", &[("subject", &subject)]),
         },
         ibis_engine::WarningCode::DuplicateKey => cli("cli-warning-duplicate-key", &[]),
+        ibis_engine::WarningCode::RepeatedKey => {
+            catalogue::sentence("source-warning", warning.code, Audience::Cli, &[])
+        }
         ibis_engine::WarningCode::Syntax => {
             if warning.field.as_deref().is_some() {
                 cli("cli-warning-syntax-field", &[("subject", &subject)])
@@ -1071,6 +1074,7 @@ pub(super) fn warning_line(warning: &SourceWarning) -> String {
             // In CSL-JSON this is the record's `id`, which is never a citation key.
             cli("cli-warning-duplicate-key-named", &[("key", &key)])
         }
+        (ibis_engine::WarningCode::RepeatedKey, Some(key)) => cli("cli-warning-repeated-key", &[("key", &key)]),
         (ibis_engine::WarningCode::ZoteroNewerThanTested, _) => catalogue::sentence(
             "source-warning",
             ibis_engine::WarningCode::ZoteroNewerThanTested,

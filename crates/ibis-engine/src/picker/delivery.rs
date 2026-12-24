@@ -35,6 +35,7 @@ pub(super) struct Context<'a> {
     pub bibliography: Option<&'a Bibliography>,
     pub project: Option<&'a str>,
     pub word_pane: bool,
+    pub keep_open: bool,
 }
 
 #[cfg(test)]
@@ -53,6 +54,7 @@ impl Default for Context<'_> {
             bibliography: None,
             project: None,
             word_pane: false,
+            keep_open: false,
         }
     }
 }
@@ -677,26 +679,20 @@ pub(super) fn deliver(
             _ if context.editor.is_some() || context.word_pane => (true, None),
             DeliveryIntent::Copy {} | DeliveryIntent::CopyBibliography {} => (true, None),
             _ if context.shares_references => (true, None),
-            DeliveryIntent::Return {
-                shown,
-                shown_reason,
-                refusal,
-            }
-            | DeliveryIntent::ReturnBibliography {
-                shown,
-                shown_reason,
-                refusal,
-            } if shown != DeliveryAction::Paste => {
+            DeliveryIntent::Return { shown, shown_reason }
+            | DeliveryIntent::ReturnBibliography { shown, shown_reason }
+                if shown != DeliveryAction::Paste =>
+            {
                 // Return honours Copy as shown, but the saved preference decides
                 // whether the old Paste Off reason still describes that choice.
-                let reason = [shown_reason, refusal, context.refusal]
+                let reason = [shown_reason, request.refusal, context.refusal]
                     .into_iter()
                     .flatten()
                     .find(|reason| !enabled || *reason != CopyReason::PasteOff);
                 (true, reason)
             }
-            DeliveryIntent::Return { refusal, .. } | DeliveryIntent::ReturnBibliography { refusal, .. } => {
-                let reason = refusal.or(context.refusal).or_else(|| {
+            DeliveryIntent::Return { .. } | DeliveryIntent::ReturnBibliography { .. } => {
+                let reason = request.refusal.or(context.refusal).or_else(|| {
                     policy(
                         context.system,
                         context.destination.map(|(app, _)| app),
@@ -827,6 +823,7 @@ pub(super) fn deliver(
             rtf: content.rtf.filter(|_| !plain_bibliography).map(str::to_owned),
             plan,
             give_back,
+            reopen: context.keep_open && context.editor.is_none(),
             editor: context.editor,
             destination_send,
             word,
@@ -900,7 +897,6 @@ mod tests {
         DeliveryIntent::Return {
             shown,
             shown_reason: None,
-            refusal: None,
         }
     }
 
@@ -911,6 +907,7 @@ mod tests {
         fields: Option<bool>,
         give_back: Option<bool>,
         intent: DeliveryIntent,
+        refusal: Option<CopyReason>,
     ) -> PickerDeliverResult {
         let (dir, engine) = tests::two_books();
         let settings_path = dir.path().join("settings.json");
@@ -933,6 +930,7 @@ mod tests {
             ticket: preview.ticket,
             content_hash: preview.content_hash,
             intent,
+            refusal,
             delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
         };
         let mut received = None;
@@ -1080,7 +1078,7 @@ mod tests {
             (System::Linux, "gnome-terminal-server", false),
             (System::Web, "docs.google.com", false),
         ] {
-            let grant = desktop_grant(system, id, "apa", None, None, return_to(DeliveryAction::Paste));
+            let grant = desktop_grant(system, id, "apa", None, None, return_to(DeliveryAction::Paste), None);
             assert_eq!(grant.text, "(Vale, 2024)");
             assert_eq!(grant.give_back, system == System::Macos && expected_paste);
             assert_eq!(grant.word.is_some(), id == "WINWORD.EXE", "{id}");
@@ -1104,22 +1102,17 @@ mod tests {
     #[test]
     fn word_delivery_capabilities_match_on_mac_and_windows() {
         let paste = return_to(DeliveryAction::Paste);
-        let moved = DeliveryIntent::Return {
-            shown: DeliveryAction::Paste,
-            shown_reason: None,
-            refusal: Some(CopyReason::TargetChanged),
-        };
         for (system, id) in [(System::Macos, "com.microsoft.Word"), (System::Windows, "WINWORD.EXE")] {
-            for (intent, fields, format, live) in [
-                (paste, None, "apa", true),
-                (paste, Some(true), "apa", true),
-                (paste, Some(false), "apa", false),
-                (DeliveryIntent::Copy {}, None, "apa", false),
-                (return_to(DeliveryAction::Copy), None, "apa", false),
-                (moved, None, "apa", false),
-                (paste, None, "pandoc", false),
+            for (intent, refusal, fields, format, live) in [
+                (paste, None, None, "apa", true),
+                (paste, None, Some(true), "apa", true),
+                (paste, None, Some(false), "apa", false),
+                (DeliveryIntent::Copy {}, None, None, "apa", false),
+                (return_to(DeliveryAction::Copy), None, None, "apa", false),
+                (paste, Some(CopyReason::TargetChanged), None, "apa", false),
+                (paste, None, None, "pandoc", false),
             ] {
-                let grant = desktop_grant(system, id, format, fields, None, intent);
+                let grant = desktop_grant(system, id, format, fields, None, intent, refusal);
                 assert_eq!(
                     grant.word.is_some(),
                     live,
@@ -1148,7 +1141,7 @@ mod tests {
             } else {
                 DeliveryIntent::Copy {}
             };
-            let grant = desktop_grant(System::Macos, "com.apple.TextEdit", "apa", None, setting, intent);
+            let grant = desktop_grant(System::Macos, "com.apple.TextEdit", "apa", None, setting, intent, None);
             assert_eq!(grant.plan.action == DeliveryAction::Paste, paste, "{setting:?}");
             assert_eq!(grant.give_back, expected, "{setting:?}, paste {paste}");
         }
@@ -1174,6 +1167,7 @@ mod tests {
                     ticket: preview.ticket,
                     content_hash: preview.content_hash,
                     intent: return_to(DeliveryAction::Paste),
+                    refusal: None,
                     delivery: id.repeat(32).try_into().unwrap(),
                 },
                 Context {

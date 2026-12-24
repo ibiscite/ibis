@@ -388,7 +388,7 @@ public sealed partial class PickerWindow
 
     private void ReopenPinnedPicker()
     {
-        if (closing.IsCancellationRequested || AppWindow.IsVisible || screen?.KeepOpen != true)
+        if (closing.IsCancellationRequested || AppWindow.IsVisible)
             return;
 
         // NativePaste spent the showing's generation on the paste. Rearm only the same window and

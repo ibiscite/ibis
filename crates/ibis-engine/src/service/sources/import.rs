@@ -266,6 +266,8 @@ impl LocalLibrary {
         {
             if bases.contains_key(&index) || !borrowed.contains_key(&record.id.key) {
                 keys.reserve(record);
+            } else {
+                keys.keep_away(record);
             }
         }
         let mut linked = HashMap::new();
@@ -1016,7 +1018,6 @@ mod tests {
         let lantern = "@book{lantern,title={Invented Lantern}}\n";
         let good = format!("{lantern}@book{{tide,title={{Invented Tide}}}}\n");
         for bad in [
-            format!("{good}@book{{tide,title={{Another Tide}}}}\n"),
             format!("{lantern}@book{{tide,title={{Invented Tide}}, = }}\n"),
             format!("{lantern}@book{{tide,title={{Invented Tide}}"),
         ] {
@@ -1028,6 +1029,9 @@ mod tests {
             assert_eq!(read(&bad), known, "{bad}");
             assert_eq!(read(&good), known);
         }
+        // The first entry under a key answers for it, as in LaTeX.
+        let known = read(&good);
+        assert_eq!(read(&format!("{good}@book{{tide,title={{Another Tide}}}}\n")), known);
         assert_eq!(read(lantern), (1, None));
     }
 

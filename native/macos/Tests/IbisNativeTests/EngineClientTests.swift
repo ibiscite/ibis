@@ -32,7 +32,7 @@ final class EngineClientTests: XCTestCase {
         let state = try await client.typed("north")
         let preview = try XCTUnwrap(state.screen.preview)
         let request = PickerDeliverRequest(contentHash: preview.contentHash, delivery: freshDelivery(),
-                                           intent: .return(refusal: nil, shown: .paste, shownReason: nil), ticket: preview.ticket)
+                                           intent: .return(shown: .paste, shownReason: nil), refusal: nil, ticket: preview.ticket)
         let result = try await client.deliver(request, write: { grant in
             XCTAssertNotNil(grant.word)
             return WordPane.held
@@ -231,7 +231,7 @@ final class EngineClientTests: XCTestCase {
         let search = try await client.typed("north")
         let preview = try XCTUnwrap(search.screen.preview)
         let request = PickerDeliverRequest(contentHash: preview.contentHash, delivery: freshDelivery(),
-                                           intent: .copy, ticket: preview.ticket)
+                                           intent: .copy, refusal: nil, ticket: preview.ticket)
         let receipt = try await client.deliver(request) { grant in
             XCTAssertEqual(grant.plan.action, .copy)
             return 1
@@ -267,7 +267,7 @@ final class EngineClientTests: XCTestCase {
         let state = try await client.typed("north")
         let preview = try XCTUnwrap(state.screen.preview)
         let request = PickerDeliverRequest(contentHash: preview.contentHash, delivery: freshDelivery(),
-                                           intent: .copy, ticket: preview.ticket)
+                                           intent: .copy, refusal: nil, ticket: preview.ticket)
         var writes = 0
         let receipt = try await client.deliver(request) { grant in
             XCTAssertEqual(grant.text, preview.text)
@@ -292,7 +292,7 @@ final class EngineClientTests: XCTestCase {
         )))
         let search = try await client.typed("north")
         let preview = try XCTUnwrap(search.screen.preview)
-        let request = PickerDeliverRequest(contentHash: preview.contentHash, delivery: freshDelivery(), intent: .return(refusal: nil, shown: .paste, shownReason: nil), ticket: preview.ticket)
+        let request = PickerDeliverRequest(contentHash: preview.contentHash, delivery: freshDelivery(), intent: .return(shown: .paste, shownReason: nil), refusal: nil, ticket: preview.ticket)
         var copied: String?
         let result = try await client.deliver(request) { grant in
             XCTAssertEqual(grant.plan.action, .paste)
@@ -405,7 +405,7 @@ final class EngineClientTests: XCTestCase {
                 XCTAssertEqual(after.libraries.map(\.file), saved.libraries.map(\.file))
             }
         }
-        let request = PickerDeliverRequest(contentHash: preview.contentHash, delivery: freshDelivery(), intent: .copy, ticket: preview.ticket)
+        let request = PickerDeliverRequest(contentHash: preview.contentHash, delivery: freshDelivery(), intent: .copy, refusal: nil, ticket: preview.ticket)
         let delivered = try await picker.deliver(request) { grant in
             XCTAssertEqual(grant.text, preview.text)
             return 1
@@ -728,7 +728,7 @@ final class EngineClientTests: XCTestCase {
         let changed = try XCTUnwrap(changedReply.formatScope)
         do {
             _ = try await client.deliver(
-                PickerDeliverRequest(contentHash: preview.contentHash, delivery: freshDelivery(), intent: .copy, ticket: preview.ticket)
+                PickerDeliverRequest(contentHash: preview.contentHash, delivery: freshDelivery(), intent: .copy, refusal: nil, ticket: preview.ticket)
             ) { _ in
                 XCTFail("An outdated saved format must never receive a delivery grant.")
                 return 0
@@ -777,7 +777,7 @@ final class EngineClientTests: XCTestCase {
         let disabled = try await preferences.setPreference(.paste, .boolean(false))
         XCTAssertFalse(disabled.preferences.paste)
 
-        let request = PickerDeliverRequest(contentHash: current.contentHash, delivery: freshDelivery(), intent: .return(refusal: nil, shown: .paste, shownReason: nil), ticket: current.ticket)
+        let request = PickerDeliverRequest(contentHash: current.contentHash, delivery: freshDelivery(), intent: .return(shown: .paste, shownReason: nil), refusal: nil, ticket: current.ticket)
         let settingsLock = fixture.settings.deletingPathExtension().appendingPathExtension("json.lock").path
         let copied = try await client.deliver(request) { grant in
             XCTAssertEqual(grant.plan.action, .copy)
@@ -817,7 +817,7 @@ final class EngineClientTests: XCTestCase {
         let copyPreview = try XCTUnwrap(copyPreviewReply.screen.preview)
         let enabled = try await preferences.setPreference(.paste, .boolean(true))
         XCTAssertTrue(enabled.preferences.paste)
-        let copyRequest = PickerDeliverRequest(contentHash: copyPreview.contentHash, delivery: freshDelivery(), intent: .return(refusal: nil, shown: .paste, shownReason: nil), ticket: copyPreview.ticket)
+        let copyRequest = PickerDeliverRequest(contentHash: copyPreview.contentHash, delivery: freshDelivery(), intent: .return(shown: .paste, shownReason: nil), refusal: nil, ticket: copyPreview.ticket)
         let result = try await client.deliver(copyRequest) { grant in
             XCTAssertEqual(grant.plan.action, .copy, "A new preference must not enable paste for an old opening.")
             return 1
