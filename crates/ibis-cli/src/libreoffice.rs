@@ -391,6 +391,9 @@ mod tests {
         for style in ["apa", "ieee", "nature", "chicago-notes-bibliography"] {
             assert!(styles.iter().any(|(_, id)| id == style), "{style} is not offered");
         }
-        assert!(!styles.iter().any(|(_, id)| id == "pandoc"), "a key format is no document style");
+        assert!(
+            !styles.iter().any(|(_, id)| id == "pandoc"),
+            "a key format is no document style"
+        );
     }
 }

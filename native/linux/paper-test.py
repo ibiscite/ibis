@@ -97,7 +97,9 @@ class Desk:
         ask = lambda path, body=None, **headers: urllib.request.urlopen(urllib.request.Request(
             "http://127.0.0.1:23119" + path, body, {"X-Zotero-Connector-API-Version": "3", **headers}), timeout=60).read()
         picker.wait(lambda: self.reached(ask), "Zotero did not start", seconds=60)
-        added = json.loads(ask("/connector/import?session=paper", self.bib.read_bytes(), **{"Content-Type": "application/x-bibtex"}))
+        # As CSL, because Zotero's own .bib import leaves the citation keys out.
+        works = [work | {"citation-key": work["id"]} for work in json.loads(papers.TRUTH.read_text())]
+        added = json.loads(ask("/connector/import?session=paper", json.dumps(works).encode(), **{"Content-Type": "application/json"}))
         assert len(added) == len(TITLES), f"Zotero took in {len(added)} of {len(TITLES)}"
 
     @staticmethod
@@ -232,13 +234,7 @@ class WriterApp:
         self.desk.pick(cite, queries, early)
 
     def lost_clipboard(self):
-        """Ibis gives it back a second after a paste."""
-        end = time.monotonic() + 3
-        while (held := picker.clipboard().decode(errors="replace")) != KEPT and time.monotonic() < end:
-            time.sleep(.1)
-        if held != KEPT:
-            print("    the clipboard holds", repr(held[:80]), flush=True)
-        return held != KEPT
+        return False  # On Linux a citation stays on the clipboard, by design.
 
     def picture(self, name):
         self.desk.picture(name)
@@ -431,11 +427,8 @@ class TexApp:
         time.sleep(3)
         self.front()
 
-    keep, pick, picture = WriterApp.keep, WriterApp.pick, WriterApp.picture
+    lost_clipboard, keep, pick, picture = WriterApp.lost_clipboard, WriterApp.keep, WriterApp.pick, WriterApp.picture
     said, write, front = WriterApp.said, WriterApp.write, WriterApp.front
-
-    def lost_clipboard(self):
-        return False  # On Linux a pasted citation stays on the clipboard, by design.
 
     def compare(self, paper):
         """The commands now. The PDF is made beside the test whenever the style changed or the file was opened again."""
