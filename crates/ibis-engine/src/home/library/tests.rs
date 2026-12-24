@@ -1286,6 +1286,8 @@ fn a_pdf_is_named_in_its_entry_where_it_is_and_undo_only_takes_out_the_name() {
         let attach = || AttachPdf {
             item: item.item.clone(),
             title: item.title.clone(),
+            author: item.author.clone(),
+            year: item.year.clone(),
             path: path.clone(),
         };
         page.change(attach());
@@ -1309,7 +1311,13 @@ fn a_pdf_is_named_in_its_entry_where_it_is_and_undo_only_takes_out_the_name() {
 #[test]
 fn only_a_pdf_that_is_there_is_attached() {
     let mut page = Page::new("@book{moon,title={Invented moon}}\n");
-    let HomeLibraryRow { item, title, .. } = page.all().rows.remove(0);
+    let HomeLibraryRow {
+        item,
+        title,
+        author,
+        year,
+        ..
+    } = page.all().rows.remove(0);
     let text = page.path("moon.txt");
     std::fs::write(&text, "notes").unwrap();
     for path in [page.path("gone.pdf"), text, page.path("")] {
@@ -1319,6 +1327,8 @@ fn only_a_pdf_that_is_there_is_attached() {
                 .change_library(AttachPdf {
                     item: item.clone(),
                     title: title.clone(),
+                    author: author.clone(),
+                    year: year.clone(),
                     path
                 })
                 .is_err()
@@ -1329,14 +1339,27 @@ fn only_a_pdf_that_is_there_is_attached() {
 
 #[test]
 fn a_pdf_is_never_attached_to_another_work_that_got_the_key() {
-    let mut page = Page::new("@book{moon,title={Invented moon}}\n");
-    let path = pdf(&page.path("papers/moon.pdf"));
-    let HomeLibraryRow { item, title, .. } = page.all().rows.remove(0);
-    // Another program saves the file while the person chooses the PDF.
-    let after = "@book{moon,title={Paper bridges}}\n";
-    std::fs::write(page.path("library.bib"), after).unwrap();
-    assert!(page.work.change_library(AttachPdf { item, title, path }).is_err());
-    assert_eq!(page.text(), after);
+    let chosen = "@book{moon,title={Introduction},author={Vale, Mira},year={2021}}\n";
+    for after in [
+        "@book{moon,title={Paper bridges},author={Vale, Mira},year={2021}}\n",
+        "@book{moon,title={Introduction},author={Fen, Ada},year={2021}}\n",
+        "@book{moon,title={Introduction},author={Vale, Mira},year={2019}}\n",
+    ] {
+        let mut page = Page::new(chosen);
+        let path = pdf(&page.path("papers/moon.pdf"));
+        let row = page.all().rows.remove(0);
+        // Another program saves the file while the person chooses the PDF.
+        std::fs::write(page.path("library.bib"), after).unwrap();
+        let attach = AttachPdf {
+            item: row.item,
+            title: row.title,
+            author: row.author,
+            year: row.year,
+            path,
+        };
+        assert!(page.work.change_library(attach).is_err());
+        assert_eq!(page.text(), after);
+    }
 }
 
 #[test]
@@ -1346,9 +1369,25 @@ fn attaching_a_pdf_keeps_a_file_field_written_in_parts() {
     );
     pdf(&page.path("papers/old.pdf"));
     let path = pdf(&page.path("papers/new.pdf"));
-    let HomeLibraryRow { item, title, .. } = page.all().rows.remove(0);
+    let HomeLibraryRow {
+        item,
+        title,
+        author,
+        year,
+        ..
+    } = page.all().rows.remove(0);
     let before = page.text();
-    assert!(page.work.change_library(AttachPdf { item, title, path }).is_err());
+    assert!(
+        page.work
+            .change_library(AttachPdf {
+                item,
+                title,
+                author,
+                year,
+                path
+            })
+            .is_err()
+    );
     assert_eq!(page.text(), before);
 }
 

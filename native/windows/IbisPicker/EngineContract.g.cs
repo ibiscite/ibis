@@ -2385,9 +2385,11 @@ public sealed partial record HomeLibraryChangeSave(
 public sealed partial record HomeLibraryChangeUndo(
     [property: JsonPropertyName("change"), JsonRequired] string Change) : HomeLibraryChange;
 public sealed partial record HomeLibraryChangeAttachPdf(
+    [property: JsonPropertyName("author"), JsonRequired] string Author,
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
     [property: JsonPropertyName("path"), JsonRequired] string Path,
-    [property: JsonPropertyName("title"), JsonRequired] string Title) : HomeLibraryChange;
+    [property: JsonPropertyName("title"), JsonRequired] string Title,
+    [property: JsonPropertyName("year"), JsonRequired] string Year) : HomeLibraryChange;
 public sealed partial record HomeLibraryChangeReadIntake(
     [property: JsonPropertyName("paths"), JsonRequired] string[] Paths,
     [property: JsonPropertyName("text"), JsonRequired] string Text) : HomeLibraryChange;

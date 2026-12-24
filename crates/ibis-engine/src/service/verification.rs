@@ -250,13 +250,22 @@ impl ConfirmedWork {
             .zip(now.author.as_ref())
             .is_some_and(|(a, b)| a != b)
             || self.year.zip(now.year).is_some_and(|(a, b)| a != b);
-        if was == now_title || was.is_empty() {
+        if was.is_empty() {
+            // Without a title, something else has to name the work.
+            let same =
+                self.author.is_some() && self.author == now.author || self.year.is_some() && self.year == now.year;
+            return known.is_none() && !changed && same;
+        }
+        if was == now_title {
             return !changed;
         }
         // The same author can have two papers in one year, with alike keys.
         let words = |title: &str| title.split_whitespace().map(str::to_owned).collect::<BTreeSet<_>>();
         let (was, now_title) = (words(&was), words(&now_title));
         let shared = was.intersection(&now_title).count();
+        if was.symmetric_difference(&now_title).any(|word| names_another(word)) {
+            return false;
+        }
         known.is_none() && !changed && shared * 2 >= was.len().min(now_title.len()) && shared > 0
     }
 
@@ -281,6 +290,27 @@ impl ConfirmedWork {
         }
         title_words(&now.title) == title && !(author_changed && year_changed)
     }
+}
+
+/// Whether a word that only one of two titles has makes them two works: a part's
+/// number, or what a notice about a work puts before that work's own title.
+fn names_another(word: &str) -> bool {
+    const NOTICES: [&str; 12] = [
+        "addendum",
+        "comment",
+        "commentary",
+        "correction",
+        "corrections",
+        "corrigenda",
+        "corrigendum",
+        "errata",
+        "erratum",
+        "reply",
+        "response",
+        "retraction",
+    ];
+    const PARTS: [&str; 9] = ["ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"];
+    word.chars().all(|c| c.is_numeric()) || NOTICES.contains(&word) || PARTS.contains(&word)
 }
 
 impl<'a> Metadata<'a> {
@@ -1506,6 +1536,40 @@ fn problem_labels(language: Language, problems: &[VerificationProblem]) -> Vec<S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_kept_work_is_told_from_another_with_its_key() {
+        let work = |title: &str, author: &str, year: u16, doi: &str| ConfirmedWork {
+            title: title.into(),
+            author: (!author.is_empty()).then(|| author.into()),
+            year: (year > 0).then_some(year),
+            doi: (!doi.is_empty()).then(|| doi.into()),
+        };
+        let tides = work("Coastal tides", "vale", 2020, "");
+        let corrected = [
+            work("Coastal tides and winds", "vale", 2020, ""),
+            work("Coastal tides", "vale", 2021, ""),
+            work("RETRACTED: Coastal tides", "vale", 2020, "10.5555/tides"),
+        ];
+        assert!(corrected[0].can_be(&tides) && tides.can_be(&corrected[0]) && tides.can_be(&corrected[2]));
+        for other in [
+            "Erratum: Coastal tides",
+            "Reply to Coastal tides",
+            "Coastal tides 2",
+            "Coastal tides II",
+            "Paper bridges",
+        ] {
+            assert!(!tides.can_be(&work(other, "vale", 2020, "")), "{other}");
+        }
+        assert!(!work("Coastal tides 1", "vale", 2020, "").can_be(&work("Coastal tides 2", "vale", 2020, "")));
+        // Without a title, an author or a year has to agree, and nothing may disagree.
+        let untitled = work("", "", 0, "");
+        assert!(untitled.can_be(&untitled));
+        assert!(!untitled.can_be(&tides));
+        assert!(work("", "vale", 0, "").can_be(&tides));
+        assert!(!work("", "fen", 2020, "").can_be(&tides));
+        assert!(!work("", "vale", 2020, "10.5555/reeds").can_be(&work("Coastal tides", "vale", 2020, "10.5555/tides")));
+    }
 
     #[test]
     fn reads_apa_author_lists_narrative_et_al_and_retracted_titles() {

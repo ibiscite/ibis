@@ -45,7 +45,13 @@ impl Work {
                 Ok(saved) => saved,
             },
             Save { draft } => self.save_new(draft),
-            AttachPdf { item, title, path } => self.attach_pdf(item, &title, Path::new(&path)),
+            AttachPdf {
+                item,
+                title,
+                author,
+                year,
+                path,
+            } => self.attach_pdf(item, (title, author, year), Path::new(&path)),
             Undo { change } => self.take_back(&change),
         }
     }
@@ -103,10 +109,13 @@ impl Work {
         }
     }
 
-    fn attach_pdf(&self, item: ItemRef, title: &str, path: &Path) -> Result<HomeResult, String> {
+    fn attach_pdf(&self, item: ItemRef, shown: (String, String, String), path: &Path) -> Result<HomeResult, String> {
+        // The list shows a long title or author shortened.
         let is_it = |record: &Record| {
-            let now = summary(record).0;
-            title == now || title == row_title(&now, self.words)
+            let (title, author, year) = summary(record);
+            (shown.0 == title || shown.0 == row_title(&title, self.words))
+                && (shown.1 == author || shown.1 == capped(&author, 240))
+                && shown.2 == year
         };
         let undo = self
             .engine

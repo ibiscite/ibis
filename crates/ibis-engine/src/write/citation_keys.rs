@@ -61,7 +61,7 @@ impl Engine {
             let key = style.key(&CitableFields::new(record.csl.to_map()), used);
             keys.push(SuggestedKey {
                 item: item.clone(),
-                read: found.fingerprints.cite.clone(),
+                read: found.fingerprints.full.clone(),
                 key,
             });
         }
@@ -88,9 +88,13 @@ impl Engine {
             writes.push((library, zotero, client, version, item, key));
         }
         let libraries: HashSet<LibraryId> = writes.iter().map(|(library, ..)| library.clone()).collect();
-        for library in &libraries {
-            self.reload_libraries(Some(library), cancel)
-                .map_err(|_| WriteProblem::ZoteroWrite)?;
+        // Every open library can use the key. One that can't be read now keeps no
+        // key from being saved, but the reference's own has to be read.
+        if self.reload_libraries(None, cancel).is_err() {
+            for library in &libraries {
+                self.reload_libraries(Some(library), cancel)
+                    .map_err(|_| WriteProblem::ZoteroWrite)?;
+            }
         }
         let items: Vec<ItemRef> = offered.iter().map(|suggested| suggested.item.clone()).collect();
         if self.suggest_keys(&items).as_deref() != Some(offered) {

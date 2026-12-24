@@ -273,6 +273,11 @@ impl PickerSession {
                     let item = request::ItemSelector::Id(item);
                     engine.show(&request::ShowRequest { item }).ok()
                 })
+                // The library can have been read again since the snapshot.
+                .filter(|found| {
+                    let record = found.object.as_record();
+                    record.is_some_and(|record| kept.work.still(record))
+                })
                 .and_then(|item| super::row(&item, self.language(), self.choices().details));
             let KeptItem { item, details, .. } = &kept;
             match row {
