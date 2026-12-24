@@ -2,17 +2,21 @@
 """One Writer document's Zotero citations: reference marks named with their
 codes, a ZOTERO_BIBL text section, and ZOTERO_PREF_ document properties.
 
+A Word file holds them as Word fields instead, which Writer opens as field
+marks. Writer loses a field mark's code when a deletion is undone, so an open
+document keeps reference marks, and only the file being saved gets fields.
+
 Both the headless runner (writer.py) and the Ibis add-on in Writer use this.
 It only reads and changes the document; Ibis decides what to write."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from functools import cmp_to_key
 import secrets
 
 import uno
 import unohelper
 from com.sun.star.beans import PropertyValue
-from com.sun.star.beans.PropertyAttribute import REMOVABLE
+from com.sun.star.beans.PropertyAttribute import READONLY, REMOVABLE
 from com.sun.star.document import XUndoAction
 from com.sun.star.text.ControlCharacter import PARAGRAPH_BREAK
 
@@ -21,6 +25,9 @@ CITATION = "ZOTERO_ITEM CSL_CITATION "
 BIBLIOGRAPHY = "ZOTERO_BIBL "
 PREF = "ZOTERO_PREF_"
 TEXT = "com.sun.star.text."
+WORD = "ADDIN "
+WORD_FIELD = "vnd.oasis.opendocument.field.UNHANDLED"
+WORD_CODE = "vnd.oasis.opendocument.field.code"
 
 
 # A catalogue key safe to show through either Writer adapter.
@@ -36,6 +43,121 @@ def property_value(name, value):
 
 def entries(container):
     return (container.getByIndex(index) for index in range(container.getCount()))
+
+
+def iterate(contents):
+    listed = contents.createEnumeration()
+    while listed.hasMoreElements():
+        yield listed.nextElement()
+
+
+def paragraphs(contents):
+    """The paragraphs of a text or range, each with its portions."""
+    for paragraph in iterate(contents):
+        if paragraph.supportsService(TEXT + "Paragraph"):
+            yield paragraph, iterate(paragraph)
+
+
+def everything(document):
+    """The portions of every paragraph, in notes, tables and frames too.
+    Writer's own search passes over text it has not laid out yet."""
+    def inside(contents):
+        for content in iterate(contents):
+            if content.supportsService(TEXT + "Paragraph"):
+                yield from iterate(content)
+            elif content.supportsService(TEXT + "TextTable"):
+                for name in content.getCellNames():
+                    yield from inside(content.getCellByName(name))
+
+    yield from inside(document.getText())
+    for contents in (document.getFootnotes(), document.getEndnotes(), document.getTextFrames()):
+        for content in entries(contents):
+            yield from inside(content)
+
+
+def fields_from_word(document):
+    """Every Word field Writer opened, with its code."""
+    for portion in everything(document):
+        field = portion.Bookmark if portion.TextPortionType == "TextFieldStart" else None
+        if field is not None and field.FieldType == WORD_FIELD:
+            held = field.Parameters
+            yield (held.getByName(WORD_CODE) if held.hasByName(WORD_CODE) else ""), field
+
+
+def bare(code):
+    """A code without the wrapper of a Word field."""
+    code = code.strip()
+    return code[len(WORD):].lstrip() if code.startswith(WORD) else code
+
+
+def from_word(document, fields=None):
+    """The citations and bibliographies still held as Word fields."""
+    return [(code, field) for code, field in (fields_from_word(document) if fields is None else fields)
+            if code.strip().startswith(WORD) and bare(code).startswith((CITATION, BIBLIOGRAPHY))]
+
+
+def has_marks(document):
+    return any(name.startswith(prefix) for prefix, contents in (
+        (CITATION, document.getReferenceMarks()), (BIBLIOGRAPHY, document.getTextSections()),
+    ) for name in contents.getElementNames())
+
+
+def says_marks(document):
+    """Whether the document has reference marks for citations, or its preferences
+    say so. A Word file that says so without a field has lost its citations."""
+    prefs = read_prefs(document.getDocumentProperties().getUserDefinedProperties())
+    return has_marks(document) or "ReferenceMark" in "".join(value for _, value in prefs)
+
+
+def set_code(field, code):
+    field.FieldType = WORD_FIELD
+    if field.Parameters.hasByName(WORD_CODE):
+        field.Parameters.replaceByName(WORD_CODE, code)
+    else:
+        field.Parameters.insertByName(WORD_CODE, code)
+
+
+PARAGRAPH = ("Para",)
+CHARACTER = ("Char", "HyperLinkURL", "HyperLinkTarget", "HyperLinkName")
+
+class Comment:
+    """A comment as it was, and the citations it starts and ends in, if any."""
+
+    PROPERTIES = ("Author", "Initials", "Content", "DateTimeValue", "Resolved", "ParaId", "ParaIdParent")
+
+    def __init__(self, field):
+        anchor = field.getAnchor()
+        self.field = field
+        self.name, self.parent = field.Name, field.ParentName
+        self.ranged = bool(anchor.String)
+        self.before = anchor.getText().createTextCursorByRange(anchor.getStart())
+        self.properties = {name: field.getPropertyValue(name) for name in self.PROPERTIES}
+        self.start = self.end = None
+
+
+settable = {}  # The formatting properties of each kind of object, which are many and never change.
+
+
+def direct(portion, prefixes):
+    """The formatting given to a portion itself, by property name."""
+    kind = portion.getImplementationName(), prefixes
+    if kind not in settable:
+        settable[kind] = tuple(
+            prop.Name for prop in portion.getPropertySetInfo().getProperties()
+            if prop.Name.startswith(prefixes) and "AutoStyle" not in prop.Name and not prop.Attributes & READONLY)
+    names = settable[kind]
+    return {name: portion.getPropertyValue(name)
+            for name, state in zip(names, portion.getPropertyStates(names)) if state.value == "DIRECT_VALUE"}
+
+
+def format_as(cursor, prefixes, wanted):
+    for name in direct(cursor, prefixes):
+        if name not in wanted:
+            cursor.setPropertyToDefault(name)
+    # A style replaces the formatting given before it.
+    for name, value in sorted(wanted.items(), key=lambda pair: "StyleName" not in pair[0]):
+        with suppress(Exception):  # One property Writer refuses must not cost the citation.
+            cursor.setPropertyValue(name, value)
 
 
 def read_prefs(properties):
@@ -68,6 +190,25 @@ class UndoPreferences(unohelper.Base, XUndoAction):
         set_prefs(self.properties, self.after)
 
 
+class UndoCodes(unohelper.Base, XUndoAction):
+    # Undo brings a field from Word back without its code. Added before the
+    # fields go, this runs once they are all back.
+
+    Title = ""
+
+    def __init__(self, document, codes):
+        self.document = document
+        self.codes = codes
+
+    def undo(self):
+        for code, (now, field) in zip(self.codes, fields_from_word(self.document)):
+            if code and not now:
+                set_code(field, code)
+
+    def redo(self):
+        pass
+
+
 class Writer:
     """`at` names a body paragraph for the headless runner; `live` puts new
     fields at the cursor in the document's window instead."""
@@ -78,7 +219,10 @@ class Writer:
         self.body = document.getText()
         self.at = at
         self.live = live
-        self.undo_title = ""
+        # What `lend` holds as Word fields, and the name of its Undo step.
+        self.lent = []
+        self.lending = ""
+        self.word = None  # The Word fields, which only `apply` changes.
         self.properties = document.getDocumentProperties().getUserDefinedProperties()
         self.snapshot = None
         if live:
@@ -101,24 +245,26 @@ class Writer:
             for index, note in enumerate(entries(collection), 1):
                 notes[prefix, note.ReferenceId] = (index, note.getAnchor())
 
-        located = []
+        if self.word is None:
+            self.word = list(fields_from_word(self.document))
+        held = from_word(self.document, self.word)
         for prefix, contents in ((CITATION, self.document.getReferenceMarks()),
                                  (BIBLIOGRAPHY, self.document.getTextSections())):
             # After Undo Writer can list the same mark name twice.
-            for code in dict.fromkeys(contents.getElementNames()):
-                if not code.startswith(prefix):
-                    continue
-                obj = contents.getByName(code)
-                anchor = obj.getAnchor()
-                text = anchor.getText()
-                story, note, position = "b", 0, anchor
-                if text.supportsService(TEXT + "Endnote"):
-                    story = "e"
-                elif text.supportsService(TEXT + "Footnote"):
-                    story = "n"
-                if story != "b":
-                    note, position = notes[story, text.ReferenceId]
-                located.append((story, note, position, anchor, obj))
+            held += [(code, contents.getByName(code)) for code in dict.fromkeys(contents.getElementNames())
+                     if code.startswith(prefix)]
+        located = []
+        for code, obj in held:
+            anchor = obj.getAnchor()
+            text = anchor.getText()
+            story, note, position = "b", 0, anchor
+            if text.supportsService(TEXT + "Endnote"):
+                story = "e"
+            elif text.supportsService(TEXT + "Footnote"):
+                story = "n"
+            if story != "b":
+                note, position = notes[story, text.ReferenceId]
+            located.append((story, note, position, anchor, obj, code))
 
         def compare(left, right):
             order = self.body.compareRegionStarts(right[2], left[2])
@@ -127,11 +273,11 @@ class Writer:
             return order
 
         counts = {}
-        for story, note, _, anchor, obj in sorted(located, key=cmp_to_key(compare)):
+        for story, note, _, anchor, obj, code in sorted(located, key=cmp_to_key(compare)):
             key = (story, note)
             counts[key] = counts.get(key, 0) + 1
             prefix = f"{story}{note}." if note else story
-            yield {"id": f"{prefix}{counts[key]}", "code": obj.Name, "text": anchor.String, "note": note}, obj
+            yield {"id": f"{prefix}{counts[key]}", "code": code, "text": anchor.String, "note": note}, obj
 
     def read(self):
         self.snapshot = {"properties": read_prefs(self.properties),
@@ -326,14 +472,161 @@ class Writer:
             for edit in edits:
                 if edit["id"] not in fields or fields[edit["id"]][0]["code"] != edit["expect"]:
                     raise WriterError("field-changed")
-            for edit in edits:
-                self.write(fields[edit["id"]][1], edit)
+            leaving = [(edit["code"], fields[edit["id"]][1]) for edit in edits if edit["code"].strip().startswith(WORD)]
+            if leaving:
+                self.lend(leaving)
+            else:
+                codes = [code for code, _ in self.word]
+                if any(codes):
+                    self.document.getUndoManager().addUndoAction(UndoCodes(self.document, codes))
+                for edit in edits:
+                    self.write(fields[edit["id"]][1], edit)
+            self.word = None
             if prefs is not None:
                 before = read_prefs(self.properties)
                 set_prefs(self.properties, prefs)
-                if self.live:
-                    self.document.getUndoManager().addUndoAction(UndoPreferences(self.properties, before, prefs))
+                self.document.getUndoManager().addUndoAction(UndoPreferences(self.properties, before, prefs))
             return []
+
+    @contextmanager
+    def without_undo(self):
+        manager = self.document.getUndoManager()
+        manager.lock()
+        try:
+            yield
+        finally:
+            manager.unlock()
+
+    @staticmethod
+    def tracked(changes, anchor):
+        """The tracked insertion or deletion the whole range is part of."""
+        text = anchor.getText()
+        for change in changes:
+            start, end = change.RedlineStart, change.RedlineEnd
+            if (start.getText() == text and end.getText() == text and text.compareRegionStarts(start, anchor) >= 0
+                    and text.compareRegionEnds(anchor, end) >= 0):
+                return change.RedlineType, tuple(property_value(name, change.getPropertyValue(name))
+                                                 for name in ("RedlineAuthor", "RedlineDateTime"))
+        return None
+
+    @staticmethod
+    def up_to(obj, following):
+        """The range of a citation. Writer can let its mark grow over the
+        citation right after it, whose text is not this one's."""
+        anchor = obj.getAnchor()
+        text = anchor.getText()
+        if following is None or following.getAnchor().getText() != text:
+            return anchor
+        start = following.getAnchor().getStart()
+        if text.compareRegionStarts(anchor, start) <= 0 or text.compareRegionStarts(start, anchor.getEnd()) <= 0:
+            return anchor
+        held = text.createTextCursorByRange(anchor.getStart())
+        held.gotoRange(start, True)
+        return held
+
+    @staticmethod
+    def touch(comments, portion, anchor, index):
+        """Notes which comment starts or ends at a portion of citation `index`."""
+        if portion.TextPortionType not in ("Annotation", "AnnotationEnd"):
+            return
+        text = portion.getText()
+        for comment in comments:
+            span = comment.field.getAnchor()
+            if span.getText() != text:
+                continue
+            if (comment.start is None and text.compareRegionStarts(anchor, span) >= 0
+                    and text.compareRegionStarts(span, anchor.getEnd()) > 0):
+                comment.start = index
+            if comment.end is None and text.compareRegionStarts(span.getEnd(), portion.getEnd()) == 0:
+                comment.end = index
+
+    def keep_comments(self, comments):
+        """Makes the comments on citations anew, around the Word fields as Word
+        has them: Writer opens a comment inside a field without its text."""
+        renamed = {}
+        for held in comments:
+            if held.start is None and held.end is None:
+                continue
+            text = held.before.getText()
+            if held.end is None:
+                end = text.createTextCursorByRange(held.field.getAnchor().getEnd())
+                held.field.dispose()
+            else:
+                end = text.createTextCursorByRange(self.lent[held.end].getAnchor().getEnd())
+            if held.ranged:
+                end.gotoRange(held.before if held.start is None else self.lent[held.start].getAnchor().getStart(), True)
+            comment = self.document.createInstance(TEXT + "textfield.Annotation")
+            for name, value in held.properties.items():
+                comment.setPropertyValue(name, value)
+            text.insertTextContent(end, comment, held.ranged)
+            renamed[held.name] = comment.Name
+            if held.parent:  # A reply knows its comment by name.
+                comment.ParentName = renamed.get(held.parent, held.parent)
+
+    def lend(self, leaving):
+        """Holds the citations as Word fields for the moment a file is saved.
+        Writer cannot undo a field an extension adds, so the empty fields go
+        in and out unrecorded, and one Undo in between returns the rest."""
+        ready = []
+        changes = [change for change in iterate(self.document.getRedlines())
+                   if change.RedlineType in ("Insert", "Delete")]
+        comments = [Comment(field) for field in iterate(self.document.getTextFields())
+                    if field.supportsService(TEXT + "textfield.Annotation")]
+        for index, ((code, obj), following) in enumerate(zip(leaving, [*leaving[1:], (None, None)])):
+            anchor = self.up_to(obj, following[1])
+            whole = self.tracked(changes, anchor)
+            copied = []
+            for paragraph, portions in paragraphs(anchor.getText().createTextCursorByRange(anchor)):
+                copied.append((direct(paragraph, PARAGRAPH), []))
+                for portion in portions:
+                    self.touch(comments, portion, anchor, index)
+                    if portion.String:
+                        copied[-1][1].append((portion.String, direct(portion, CHARACTER),
+                                              None if whole else self.tracked(changes, portion)))
+            ready.append((code, obj, whole, copied))
+        with self.without_undo():
+            for code, obj, *_ in ready:
+                anchor = obj.getAnchor()
+                field = self.document.createInstance(TEXT + "Fieldmark")
+                anchor.getText().insertTextContent(anchor.getStart(), field, False)
+                set_code(field, code)
+                self.lent.append(field)
+        for (_, obj, whole, copied), field, following in zip(ready, self.lent, [*self.lent[1:], None]):
+            text = field.getAnchor().getText()
+            cursor = text.createTextCursorByRange(field.getAnchor().getEnd())
+            cursor.goLeft(1, False)
+            for index, (_, runs) in enumerate(copied):
+                if index:
+                    text.insertControlCharacter(cursor, PARAGRAPH_BREAK, False)
+                    cursor.collapseToEnd()
+                for string, formatting, change in runs:
+                    text.insertString(cursor, string, True)
+                    format_as(cursor, CHARACTER, formatting)
+                    if change:
+                        cursor.makeRedline(*change)
+                    cursor.collapseToEnd()
+            original = text.createTextCursorByRange(field.getAnchor().getEnd())
+            original.gotoRange(self.up_to(obj, following).getEnd(), True)
+            original.String = ""
+            if obj.supportsService(TEXT + "TextSection"):
+                obj.dispose()
+                for (formatting, _), (paragraph, _) in zip(
+                        copied, paragraphs(text.createTextCursorByRange(field.getAnchor()))):
+                    format_as(paragraph, PARAGRAPH, formatting)
+            if whole:
+                text.createTextCursorByRange(field.getAnchor()).makeRedline(*whole)
+        self.keep_comments(comments)
+
+    def give_back(self):
+        """Everything as it was before `lend`, once the file is written."""
+        manager = self.document.getUndoManager()
+        if manager.isUndoPossible() and manager.getCurrentUndoActionTitle() == self.lending:
+            manager.undo()
+            manager.clearRedo()
+        with self.without_undo():
+            for field in self.lent:
+                field.dispose()
+        self.lent = []
 
     def attach(self, cursor, name, bibliography):
         obj = self.document.createInstance(TEXT + ("TextSection" if bibliography else "ReferenceMark"))
@@ -341,11 +634,16 @@ class Writer:
         cursor.getText().insertTextContent(cursor, obj, True)
 
     def write(self, obj, edit):
-        bibliography = obj.supportsService(TEXT + "TextSection")
+        bibliography = edit["code"].startswith(BIBLIOGRAPHY)
+        word = obj.supportsService(TEXT + "Fieldmark")
         anchor = obj.getAnchor()
         text = anchor.getText()
         cursor = text.createTextCursorByRange(anchor)
-        if edit.get("code_only"):
+        if word:
+            obj.dispose()  # The text stays, without the field around it.
+        if edit.get("code_only") and word:
+            pass
+        elif edit.get("code_only"):
             if bibliography:
                 obj.Name = edit["code"]
                 return
@@ -363,7 +661,7 @@ class Writer:
             if marks.hasByName(old):
                 raise WriterError("field-changed")
         else:
-            if bibliography or not cursor.String:
+            if not word and (bibliography or not cursor.String):
                 obj.dispose()
             self.write_text(cursor, edit["paragraphs"])
             if bibliography:

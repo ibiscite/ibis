@@ -38,7 +38,9 @@ pub(super) fn command() -> Command {
                 .subcommand(Command::new("restyle"))
                 .subcommand(Command::new("locator"))
                 .subcommand(Command::new("refresh").about("Every citation and bibliography brought up to date"))
-                .subcommand(Command::new("refresh-library").about("The same, with details from the current library")),
+                .subcommand(Command::new("refresh-library").about("The same, with details from the current library"))
+                .subcommand(Command::new("to-word").about("Citations as Word's fields, while Writer saves a Word file"))
+                .subcommand(Command::new("to-writer").about("Citations from a Word file as Writer's own marks")),
         )
 }
 
@@ -162,6 +164,8 @@ fn change(
             Edit::Refresh
         }
         "locator" => writer.revise()?,
+        "to-word" => return document::carry(writer, FieldsApp::Word),
+        "to-writer" => return document::carry(writer, FieldsApp::Libreoffice),
         "refresh-library" => Edit::RefreshFromLibrary,
         _ => Edit::Refresh,
     };

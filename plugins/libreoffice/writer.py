@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: MIT
 # Edit one Writer document through a private, headless UNO session.
 
+from contextlib import contextmanager, suppress
 import json
 from pathlib import Path
 import secrets
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
 import time
 
 import uno
@@ -17,7 +18,7 @@ from com.sun.star.document.UpdateDocMode import NO_UPDATE
 
 TEXT = "com.sun.star.text."
 sys.path.insert(0, str(Path(__file__).with_name("extension") / "python" / "pythonpath"))
-from ibis_writer import Writer, WriterError, property_value  # noqa: E402
+from ibis_writer import Writer, WriterError, property_value, read_prefs  # noqa: E402
 
 
 def serve(request, desktop, context):
@@ -63,33 +64,50 @@ def stop(office, desktop):
             office.wait()
 
 
-def main():
-    sys.stdin.reconfigure(encoding="utf-8")
-    request = json.loads(sys.stdin.readline())
+@contextmanager
+def office(soffice, profile):
+    """A headless LibreOffice with its own profile: its desktop and context."""
     pipe = "ibis_" + secrets.token_hex(16)
     context = uno.getComponentContext()
     resolver = context.ServiceManager.createInstanceWithContext("com.sun.star.bridge.UnoUrlResolver", context)
-    with TemporaryDirectory(prefix="ibis-writer-") as profile:
-        office = subprocess.Popen([
-            request["soffice"], "-env:UserInstallation=" + Path(profile).as_uri(),
-            "--headless", "--norestore", "--nodefault", "--nofirststartwizard",
-            f"--accept=pipe,name={pipe};urp;StarOffice.ServiceManager",
-        ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        desktop = None
-        try:
-            deadline = time.monotonic() + 60
-            while True:
-                try:
-                    remote = resolver.resolve(f"uno:pipe,name={pipe};urp;StarOffice.ComponentContext")
-                    break
-                except NoConnectException:
-                    if office.poll() is not None or time.monotonic() >= deadline:
-                        raise WriterError("start") from None
-                    time.sleep(0.1)
-            desktop = remote.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", remote)
-            serve(request, desktop, remote)
-        finally:
-            stop(office, desktop)
+    said = TemporaryFile()
+    process = subprocess.Popen([
+        soffice, "-env:UserInstallation=" + profile,
+        "--headless", "--norestore", "--nodefault", "--nofirststartwizard",
+        f"--accept=pipe,name={pipe};urp;StarOffice.ServiceManager",
+    ], stdout=subprocess.DEVNULL, stderr=said)
+    desktop = None
+    try:
+        deadline = time.monotonic() + 60
+        while True:
+            try:
+                remote = resolver.resolve(f"uno:pipe,name={pipe};urp;StarOffice.ComponentContext")
+                break
+            except NoConnectException:
+                if process.poll() is not None or time.monotonic() >= deadline:
+                    raise WriterError("start") from None
+                time.sleep(0.1)
+        desktop = remote.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", remote)
+        yield desktop, remote
+    except Exception:
+        # When LibreOffice itself ended, what it said is all there is to go on.
+        with suppress(subprocess.TimeoutExpired):
+            code = process.wait(timeout=5)
+            desktop = None
+            said.seek(0)
+            print(f"LibreOffice ended with {code}:", said.read()[-8000:].decode(errors="replace"), file=sys.stderr)
+        raise
+    finally:
+        stop(process, desktop)
+        said.close()
+
+
+def main():
+    sys.stdin.reconfigure(encoding="utf-8")
+    request = json.loads(sys.stdin.readline())
+    with TemporaryDirectory(prefix="ibis-writer-") as profile, office(
+            request["soffice"], Path(profile).as_uri()) as (desktop, context):
+        serve(request, desktop, context)
 
 
 if __name__ == "__main__":

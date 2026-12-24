@@ -210,7 +210,7 @@ pub enum FieldsResult {
     Refused(FieldsRefusal),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct FieldsAnswer {
     /// The preferences to store; in Word, in 255-character pieces
     /// `ZOTERO_PREF_1`, `ZOTERO_PREF_2`, …, with any later pieces removed.
@@ -237,6 +237,10 @@ pub struct FieldsAnswer {
     /// The current library could not be read, so the document's own details were used.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub outdated: bool,
+    /// The preferences say this Word document came from Writer, and none of
+    /// its citations did: they were saved as plain text.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lost: bool,
     /// Entries in style order: identity, generated text, optional override.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub entries: Vec<(String, String, Option<String>)>,
@@ -360,8 +364,17 @@ fn refresh(
         (_, Some(style)) => Prefs::new(style, request.app),
         _ => return Ok(Err(FieldsRefusal::NoStyle)),
     };
+    let lost = request.app == FieldsApp::Word && request.fields.is_empty() && prefs.from_writer;
     let resolved = match ibis_csl::ResolvedOutput::new(&prefs.style, prefs.locale.as_deref()) {
         Ok(resolved) => resolved.with_document_options(prefs.options),
+        // What happened to the citations matters more than their style.
+        Err(ibis_csl::FormatError::UnsupportedStyle | ibis_csl::FormatError::InvalidLocale) if lost => {
+            return Ok(Ok(FieldsAnswer {
+                prefs: prefs.xml,
+                lost,
+                ..FieldsAnswer::default()
+            }));
+        }
         Err(ibis_csl::FormatError::UnsupportedStyle | ibis_csl::FormatError::InvalidLocale) => {
             return Ok(Err(FieldsRefusal::UnknownStyle(prefs.style)));
         }
@@ -821,8 +834,13 @@ fn refresh(
         .as_deref()
         .map(|locale| ibis_core::contract::Language::negotiate([locale]));
     Ok(Ok(FieldsAnswer {
+        lost,
         bibliography_heading: bibliography_heading(Some(&prefs.style), notes, language),
-        prefs: prefs.xml,
+        // Refreshing doesn't take away what tells that they were lost.
+        prefs: match &request.prefs {
+            Some(unchanged) if lost && request.style.is_none() => unchanged.clone(),
+            _ => prefs.xml,
+        },
         notes,
         move_fields,
         edits,
@@ -1077,6 +1095,29 @@ impl Field {
     /// The CSL style a document's stored preferences name.
     pub fn document_style(prefs: &str, app: FieldsApp) -> Option<String> {
         Prefs::read(prefs, app, None).map(|prefs| prefs.style)
+    }
+
+    /// The same citations as `app` stores them, for a document going from one
+    /// program's file format to the other's: its preferences, and an edit for
+    /// each field whose wrapper changes. Every text, reference and owner stays
+    /// as it is, so this asks for no consent and needs no style.
+    pub fn carry(app: FieldsApp, prefs: Option<&str>, fields: &[Self]) -> (Option<String>, Vec<FieldEdit>) {
+        let edits = fields
+            .iter()
+            .filter_map(|field| {
+                Some(FieldEdit {
+                    id: field.id.clone(),
+                    expect: field.code.clone(),
+                    code: rewrap(app, &field.code)?,
+                    paragraphs: Vec::new(),
+                    text: field.text.clone(),
+                    indent: None,
+                    code_only: true,
+                })
+            })
+            .collect();
+        let prefs = prefs.map(|xml| Prefs::read(xml, app, None).map_or_else(|| xml.to_owned(), |prefs| prefs.xml));
+        (prefs, edits)
     }
 
     /// Items in stored order, even when the style sorts their displayed text.

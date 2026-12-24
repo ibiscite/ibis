@@ -87,7 +87,8 @@ jobs:
         if: matrix.part == 'rust'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends pandoc zsh fish
+          sudo apt-get install -y --no-install-recommends pandoc zsh fish \
+            libreoffice-writer-nogui libreoffice-uiconfig-writer libreoffice-script-provider-python
           python3 scripts/pdfium.py linux-x64 --output "$RUNNER_TEMP/pdfium"
           echo "IBIS_PDFIUM=$RUNNER_TEMP/pdfium/libpdfium.so" >> "$GITHUB_ENV"
       - run: scripts/dev.sh check ${{ matrix.part }}
