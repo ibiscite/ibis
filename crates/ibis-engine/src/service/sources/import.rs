@@ -912,6 +912,16 @@ impl Engine {
         found
     }
 
+    /// A reference as its library file had it when it was loaded, by the file's id.
+    pub(crate) fn source_row(&self, source: &ItemRef) -> Option<SnapshotObject> {
+        let registry = self.shared.sources.recover_lock();
+        let mut rows = registry
+            .slots
+            .values()
+            .filter_map(|slot| slot.loaded.snapshot.get(source));
+        rows.next().cloned()
+    }
+
     pub(crate) fn linked_file(&self, item: &ItemRef) -> Option<(PathBuf, SnapshotObject)> {
         let registry = self.shared.sources.recover_lock();
         let external = registry.binding.as_ref()?.refs.get(item)?;

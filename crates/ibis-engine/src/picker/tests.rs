@@ -4113,3 +4113,172 @@ fn a_citation_being_built_keeps_its_reference_when_the_library_switches() {
     let shown = json!(state.screen.preview).to_string();
     assert!(shown.contains("Vale") && !shown.contains("Marlowe"), "{shown}");
 }
+
+/// Two references that tie on their last word, and one that `lantern, p` finds too.
+fn keepers() -> (tempfile::TempDir, Engine) {
+    let book = |id: &str, title: &str| json!({"id":id, "citation-key":id, "title":title, "type":"book"});
+    library(vec![
+        book("marsh", "Marsh Lanterns"),
+        book("keepers", "The Lantern Keepers"),
+        book("papers", "Lantern Papers"),
+    ])
+}
+
+fn titles(state: &PickerState) -> Vec<(ItemRef, String)> {
+    let rows = state.screen.sections.iter().flat_map(|section| &section.rows);
+    rows.map(|row| (row.id.clone(), row.title.clone())).collect()
+}
+
+fn selected(state: &PickerState) -> String {
+    let rows = titles(state).into_iter();
+    rows.filter(|(id, _)| Some(id) == state.highlight.as_ref())
+        .map(|(_, title)| title)
+        .collect()
+}
+
+/// Every text on the way from `from` to `to`, one letter at a time.
+fn letters<'a>(from: &str, to: &'a str) -> impl Iterator<Item = &'a str> {
+    let start = from.len();
+    to.char_indices()
+        .map(|(at, letter)| &to[..at + letter.len_utf8()])
+        .filter(move |text| text.len() > start)
+}
+
+fn typed(picker: &mut PickerSession, engine: &Engine, query: &str) -> PickerState {
+    act(picker, engine, json!({"intent":"type","query":query}))
+}
+
+/// Move by hand to `title`.
+fn choose(picker: &mut PickerSession, engine: &Engine, state: &PickerState, title: &str) -> PickerState {
+    let item = titles(state).into_iter().find(|(_, found)| found == title).unwrap().0;
+    act(picker, engine, json!({"intent":"highlight","item":item}))
+}
+
+#[test]
+fn new_words_select_their_first_match() {
+    let (_dir, engine) = keepers();
+    let mut picker = session(&engine, "apa");
+    for word in ["lanterns", "keepers", "lantern papers"] {
+        for query in letters("", word) {
+            let state = typed(&mut picker, &engine, query);
+            assert_eq!(selected(&state), titles(&state)[0].1, "{query:?}");
+        }
+    }
+    // Typed fast: the last screen the person saw was for fewer words.
+    let early = typed(&mut picker, &engine, "lan");
+    let last = typed(&mut picker, &engine, "keepers");
+    assert_ne!(early.highlight, last.highlight);
+    let state = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"enter","seen":early.highlight,"run_action":false}),
+    );
+    assert_eq!(state.citation[0].row.title, "The Lantern Keepers");
+    assert!(state.deliver.is_some());
+}
+
+#[test]
+fn a_match_shown_for_fewer_letters_gives_way_to_a_better_one() {
+    let (_dir, engine) = library(vec![
+        json!({"id":"fish", "title":"Lanternfish atlas", "type":"book", "issued":{"date-parts":[[2026]]}}),
+        json!({"id":"census", "title":"A lantern census", "type":"book", "issued":{"date-parts":[[2020]]}}),
+    ]);
+    let mut picker = session(&engine, "apa");
+    let early = typed(&mut picker, &engine, "lant");
+    assert_eq!(selected(&early), titles(&early)[0].1);
+    let state = typed(&mut picker, &engine, "lantern");
+    assert_eq!(titles(&state)[0].1, "A lantern census");
+    assert_eq!(selected(&state), "A lantern census");
+    let seen = state.highlight;
+    let state = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"enter","seen":seen,"run_action":false}),
+    );
+    assert!(state.deliver.is_some());
+    assert_eq!(state.citation[0].row.title, "A lantern census");
+}
+
+#[test]
+fn a_row_moved_to_stays_while_it_is_listed() {
+    let (_dir, engine) = keepers();
+    let mut picker = session(&engine, "apa");
+    for title in ["Marsh Lanterns", "The Lantern Keepers", "Lantern Papers"] {
+        typed(&mut picker, &engine, "");
+        let state = typed(&mut picker, &engine, "lanter");
+        choose(&mut picker, &engine, &state, title);
+        assert_eq!(selected(&typed(&mut picker, &engine, "lantern")), title);
+        // The page is no search word, not even while it is half typed.
+        for query in letters("lantern", "lantern, p. 23-25") {
+            let state = typed(&mut picker, &engine, query);
+            assert_eq!(selected(&state), title, "{query:?}");
+            let page = state.citation[0]
+                .details
+                .locator
+                .as_ref()
+                .map(|page| page.value.as_str());
+            let read = query.strip_prefix("lantern, p. ").filter(|page| !page.is_empty());
+            assert_eq!(page, read.map(|page| page.trim_end_matches('-')), "{query:?}");
+        }
+        // A prefix typed before the words settles on the same row.
+        for text in ["s lantern", "se lantern"] {
+            typed(&mut picker, &engine, text);
+        }
+        assert_eq!(selected(&typed(&mut picker, &engine, "see lantern")), title);
+    }
+    // Starting the search again starts the choice again.
+    typed(&mut picker, &engine, "");
+    let state = typed(&mut picker, &engine, "lantern");
+    assert_eq!(selected(&state), titles(&state)[0].1);
+}
+
+#[test]
+fn a_reload_keeps_the_row_on_screen() {
+    let (dir, engine) = keepers();
+    let mut picker = session(&engine, "apa");
+    let state = typed(&mut picker, &engine, "lanterns");
+    let shown = selected(&state);
+    let path = dir.path().join("invented.csljson");
+    let mut records: Vec<serde_json::Value> = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    records.push(json!({"id":"new", "citation-key":"new", "title":"Lanterns", "type":"book"}));
+    std::fs::write(&path, serde_json::to_vec(&records).unwrap()).unwrap();
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
+    let state = picker.refresh(&engine);
+    assert_eq!(
+        titles(&state)[0].1,
+        "Lanterns",
+        "the reload put another reference first"
+    );
+    assert_eq!(selected(&state), shown);
+    // One more letter is a new search.
+    typed(&mut picker, &engine, "lantern");
+    assert_eq!(selected(&typed(&mut picker, &engine, "lanterns")), "Lanterns");
+}
+
+#[test]
+fn an_emptied_search_selects_the_first_recent_reference() {
+    let (_dir, engine) = keepers();
+    let mut picker = session(&engine, "apa");
+    let rows = titles(&typed(&mut picker, &engine, "lantern"));
+    let recent: Vec<_> = rows.iter().map(|(id, _)| id.clone()).collect();
+    picker.open(
+        &engine,
+        ready_library(),
+        scope("apa"),
+        recent.clone(),
+        Language::English,
+        None,
+    );
+    let state = typed(&mut picker, &engine, "marsh");
+    assert_eq!(selected(&state), "Marsh Lanterns");
+    let state = typed(&mut picker, &engine, "");
+    assert_eq!(titles(&state).len(), 3);
+    assert_eq!(selected(&state), titles(&state)[0].1);
+    let last = titles(&state)[2].1.clone();
+    choose(&mut picker, &engine, &state, &last);
+    assert_eq!(
+        selected(&picker.refresh(&engine)),
+        last,
+        "a reload leaves the choice alone"
+    );
+}

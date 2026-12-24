@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Before a push: put formatting, lock files and generated files right, then lint
-# and run the tests nearest the change. scripts/dev.sh turns this hook on.
+# Before a push: put formatting and lock files right, which takes seconds. A push
+# never builds: several branches on one computer would build at once.
+# scripts/dev.sh turns this hook on.
 set -euo pipefail
 pushed=
 while read -r _ commit _; do [[ $commit =~ ^0+$ ]] || pushed=1; done
