@@ -28,8 +28,20 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                 }
             } else {
                 if ($clipboard::GetText() -cne $ReviewQuery) { return @{ ready = $false } }
-                if ($script:prior.GetFormats($false).Length) { $clipboard::SetDataObject($script:prior, $true) }
-                else { $clipboard::Clear() }
+                # On a thread that ends: this one waits for the next request, and Windows holds up
+                # every later copy until the window that wrote the last one answers.
+                $runspace = [runspacefactory]::CreateRunspace()
+                $runspace.ApartmentState = 'STA'
+                $runspace.Open()
+                $restore = [powershell]::Create()
+                $restore.Runspace = $runspace
+                $null = $restore.AddScript({
+                    param($data)
+                    if ($data.GetFormats($false).Length) { [System.Windows.Forms.Clipboard]::SetDataObject($data, $true) }
+                    else { [System.Windows.Forms.Clipboard]::Clear() }
+                }).AddArgument($script:prior).Invoke()
+                $restore.Dispose()
+                $runspace.Dispose()
                 if ($clipboard::GetText() -cne [string]$script:prior.GetData('UnicodeText')) { return @{ ready = $false } }
             }
             return @{ ready = $true }
@@ -695,7 +707,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         $format = Find-Id 'FormatChooser'
         $evidence.libraryReady = [bool]($format -and $format.Current.IsEnabled -and -not $format.Current.IsOffscreen)
         $labels = @('A Gazetteer of Invented Harbours', 'Lanterns at the Edge of Maps', 'Reference Actions', 'Start Over', 'Deliver Bibliography Entry',
-            'Invented lantern census', 'Quartzite atlas', 'A quartz census', 'Basalt notes, east', 'Basalt notes, west')
+            'Invented lantern census', 'Quartzite atlas', 'A quartz census', 'Basalt notes, east', 'Basalt notes, west', 'Invented pebble ledger')
         $headings = @('Best matches', 'Closest matches', 'Cited here recently', 'Recently added', 'Pasted list')
         $list = Find-Named 'Search results'
         if ($list -and -not $list.Current.IsOffscreen) {

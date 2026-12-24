@@ -2307,15 +2307,21 @@ fn a_crash_loses_no_sent_citation_and_adds_none_that_may_not_have_arrived() {
 
 #[test]
 fn a_project_that_now_has_another_bib_is_asked_about_first() {
-    another_bib(false);
+    another_bib(None);
 }
 
 #[test]
 fn a_project_given_another_bib_while_its_old_one_is_read_is_asked_about_first() {
-    another_bib(true);
+    another_bib(Some(true));
 }
 
-fn another_bib(while_reading: bool) {
+#[test]
+fn a_project_whose_settings_cannot_be_read_while_its_old_bib_is_read_is_asked_about_first() {
+    another_bib(Some(false));
+}
+
+/// While the old file is read, the settings name the next one, or cannot be read until afterwards.
+fn another_bib(while_reading: Option<bool>) {
     let mut picker = ProjectPicker::new("% Invented\n", LANTERN, true);
     assert!(picker.cite()["result"].is_object());
     picker.answer("written");
@@ -2326,9 +2332,17 @@ fn another_bib(while_reading: bool) {
     // Now, or only while its first file is being read, which takes six seconds
     // until it is written. Another project still uses that one.
     let give = |saved: &mut Value| saved["writings"][0]["bibliography"] = json!(next);
-    if while_reading {
+    if let Some(readable) = while_reading {
         picker.restart(Some("project.bib"), |saved| add_project(saved, map));
         std::thread::sleep(Duration::from_secs(1));
+        if !readable {
+            let settings = picker.home.config().join(PICKER_PROFILE).join("settings.json");
+            let saved = std::fs::read(&settings).unwrap();
+            std::fs::write(&settings, "{").unwrap();
+            std::thread::sleep(Duration::from_secs(8));
+            assert_eq!(picker.bib(), "% Invented\n");
+            std::fs::write(&settings, saved).unwrap();
+        }
         picker.settings(give);
     } else {
         picker.restart(None, |saved| {

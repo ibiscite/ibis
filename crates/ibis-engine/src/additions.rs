@@ -567,8 +567,11 @@ impl Shared {
         let records: Vec<_> = rows.iter().filter_map(Row::record).collect();
         let proposals = Proposals::beside(&self.settings);
         let previous = self.kept(path);
-        // The project can get another file while this one is slow.
-        let stands = || !rows[0].moved(settings::load_at_once(&self.settings).cites().ok());
+        // The project can get another file while this one is slow. Settings that cannot be read don't say.
+        let stands = || {
+            let saved = settings::load_at_once(&self.settings);
+            saved.cites().is_ok_and(|saved| !rows[0].moved(Some(saved)))
+        };
         let settled = panic_guard::attempt(|| {
             project::settle(&proposals, path, previous.as_ref(), &records, &stands, |read| {
                 self.keep(path, read);
