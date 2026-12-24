@@ -682,6 +682,10 @@
               "type": "string"
             },
             {
+              "const": "reference-gone",
+              "type": "string"
+            },
+            {
               "const": "upload-sign-in",
               "type": "string"
             },
@@ -2623,6 +2627,10 @@
             },
             {
               "const": "online-limited",
+              "type": "string"
+            },
+            {
+              "const": "reference-gone",
               "type": "string"
             },
             {

@@ -266,11 +266,14 @@ pub fn peek(
             other => {
                 let (message, recovery, retry) = match other {
                     Ok(Reply::Failure {
-                        error, recovery, retry, ..
-                    }) => (error, recovery, retry),
-                    _ => ("picker-native-request-failed".to_owned(), None, false),
+                        message,
+                        recovery,
+                        retry,
+                        ..
+                    }) => (message, recovery, retry),
+                    _ => (word("picker-native-request-failed"), None, false),
                 };
-                view.append(&gtk::Label::new(Some(&word(&message))));
+                view.append(&gtk::Label::new(Some(&message)));
                 if retry {
                     let button = gtk::Button::with_label(&word("preview-retry"));
                     let retry_slot = slot.clone();
@@ -970,13 +973,16 @@ impl Reader {
                 Ok(Reply::Open { value }) => *value,
                 other => {
                     if reader.open.get() {
-                        let (error, recovery, retry) = match other {
+                        let (message, recovery, retry) = match other {
                             Ok(Reply::Failure {
-                                error, recovery, retry, ..
-                            }) => (error, recovery, retry),
-                            _ => ("picker-native-request-failed".into(), None, false),
+                                message,
+                                recovery,
+                                retry,
+                                ..
+                            }) => (message, recovery, retry),
+                            _ => (word("picker-native-request-failed"), None, false),
                         };
-                        reader.open_error(&error, recovery, retry, move |reader| {
+                        reader.open_error(&message, recovery, retry, move |reader| {
                             reader.load(target.clone(), library_file.clone(), location.clone());
                         });
                     }
@@ -1183,7 +1189,7 @@ impl Reader {
 
     fn open_error(
         self: &Rc<Self>,
-        error: &str,
+        message: &str,
         recovery: Option<PreviewRecovery>,
         can_retry: bool,
         retry: impl Fn(&Rc<Self>) + 'static,
@@ -1193,7 +1199,7 @@ impl Reader {
         }
         self.indicator.set_text("");
         let state = adw::StatusPage::builder()
-            .title(word(error))
+            .title(message)
             .icon_name("document-open-symbolic")
             .build();
         let actions = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
@@ -2202,7 +2208,7 @@ impl Reader {
                 {
                     return reader.say(&error.to_string());
                 }
-                Ok(Reply::Failure { error, .. }) => return reader.say(&word(&error)),
+                Ok(Reply::Failure { message, .. }) => return reader.say(&message),
                 _ => return reader.say(&word("picker-native-request-failed")),
             };
             match effect {

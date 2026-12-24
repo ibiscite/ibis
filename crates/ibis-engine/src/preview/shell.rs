@@ -833,14 +833,16 @@ impl Shell {
                     self.close(pending.doc);
                     Ok(Reply::Failure {
                         title: tried.title.take().unwrap_or(title),
-                        error: word.into(),
+                        message: self::word(word, &[]),
+                        no_pdf: word == "preview-error-no-pdf",
                         recovery: recovery(tried, word),
                         retry: matches!(word, "preview-error-slow" | "preview-error-unavailable"),
                     })
                 }
                 _ => Ok(Reply::Failure {
                     title: String::new(),
-                    error: word.into(),
+                    message: self::word(word, &[]),
+                    no_pdf: false,
                     recovery: None,
                     retry: false,
                 }),

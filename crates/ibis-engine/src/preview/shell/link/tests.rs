@@ -1392,12 +1392,17 @@ fn a_listed_pdf_ibis_cannot_show_says_why_and_offers_what_can_be_opened() {
         };
         rx.recv_timeout(OPEN_TIME).unwrap();
         let Reply::Failure {
-            title, error, recovery, ..
+            title,
+            message,
+            no_pdf,
+            recovery,
+            ..
         } = shell.finish(job, &mut f.context()).unwrap()
         else {
             panic!()
         };
-        (title, error, recovery.map(|button| (button.label, button.uri)))
+        assert_eq!(no_pdf, message == word("preview-error-no-pdf", &[]));
+        (title, message, recovery.map(|button| (button.label, button.uri)))
     };
     for (key, title, error, offered) in [
         ("gone", "Gone", "missing", Some(("Open Library File", library_uri))),
@@ -1415,12 +1420,16 @@ fn a_listed_pdf_ibis_cannot_show_says_why_and_offers_what_can_be_opened() {
     ] {
         let said = fails(serde_json::json!({"kind":"key","key":key}), Some(&library));
         let offered = offered.map(|(label, uri)| (label.to_owned(), uri));
-        assert_eq!(said, (title.into(), format!("preview-error-{error}"), offered), "{key}");
+        assert_eq!(
+            said,
+            (title.into(), word(&format!("preview-error-{error}"), &[]), offered),
+            "{key}"
+        );
     }
     // A DOI finds the reference for the failure as it does for the PDF.
     let torn = Some((another.to_owned(), file("torn.pdf")));
     let doi = fails(serde_json::json!({"kind":"key","key":"10.5555/both"}), None);
-    assert_eq!(doi, ("Both".into(), "preview-error-damaged".into(), torn));
+    assert_eq!(doi, ("Both".into(), word("preview-error-damaged", &[]), torn));
     // Of several PDFs, the one the person chose.
     let item = ItemSelector::Key("both".into());
     let target = PreviewTarget::Item {
@@ -1432,7 +1441,7 @@ fn a_listed_pdf_ibis_cannot_show_says_why_and_offers_what_can_be_opened() {
     let page = Some((another.to_owned(), file("page.pdf")));
     assert_eq!(
         fails(chosen, None),
-        ("Both".into(), "preview-error-damaged".into(), page)
+        ("Both".into(), word("preview-error-damaged", &[]), page)
     );
 }
 
@@ -1792,7 +1801,10 @@ fn a_window_left_open_takes_no_highlight_once_its_reference_is_deleted() {
     // As "Delete Permanently" does in the Library window. Its highlights go with it.
     local.db.execute("DELETE FROM objects", []).unwrap();
     view.selection.as_mut().unwrap().text = "Another passage".into();
-    assert!(highlight(&mut view).is_err());
-    assert!(view.act(Act::new(1, Action::Cite), &mut f.context()).is_err());
+    // Both say that the reference is gone.
+    let gone = Some(ErrorReason::ReferenceGone);
+    assert_eq!(highlight(&mut view).unwrap_err().reason, gone);
+    let cited = view.act(Act::new(1, Action::Cite), &mut f.context());
+    assert_eq!(cited.map(drop).unwrap_err().reason, gone);
     assert_eq!(saved(), 0);
 }

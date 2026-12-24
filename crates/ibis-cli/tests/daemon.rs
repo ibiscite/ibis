@@ -3114,7 +3114,7 @@ fn shell_replies_are_captured_for_the_shells() {
     let event = &notification["params"]["event"];
     assert_eq!(event["job"], job);
     assert_eq!(event["reply"]["kind"], "failure");
-    assert_eq!(event["reply"]["error"], "preview-error-missing");
+    assert_eq!(event["reply"]["message"], "Can’t find this PDF");
     let doc = 0;
     reader.close();
     for (name, method, params) in [
@@ -6084,7 +6084,10 @@ fn a_pdf_picked_through_a_link_is_the_real_file() {
             json!({"target":{"kind":"file","path":path}}),
         );
         let answer = read_response_frame(&mut reader.output).unwrap().unwrap();
-        answer["params"]["event"]["reply"]["error"].as_str().unwrap().to_owned()
+        answer["params"]["event"]["reply"]["message"]
+            .as_str()
+            .unwrap()
+            .to_owned()
     };
     let opened = error(&real);
     assert_eq!(error(&link), opened);
@@ -6121,7 +6124,7 @@ fn the_reader_knows_a_reference_that_was_added_while_the_picker_was_open() {
             break notice["params"]["event"]["reply"].clone();
         }
     };
-    assert_eq!(answer["error"], "preview-error-no-pdf", "{answer}");
+    assert_eq!(answer["no_pdf"], true, "{answer}");
     picker.close();
     engine.close();
 }

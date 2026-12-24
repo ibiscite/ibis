@@ -488,6 +488,11 @@
                 "type": "string"
               },
               {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -2377,6 +2382,11 @@
                 "type": "string"
               },
               {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -4259,6 +4269,11 @@
                 "type": "string"
               },
               {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -5627,6 +5642,11 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -7564,6 +7584,11 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -12040,6 +12065,11 @@
                 "type": "string"
               },
               {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -13535,6 +13565,11 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -16535,6 +16570,11 @@
                 "type": "string"
               },
               {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -18101,6 +18141,11 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -20807,6 +20852,11 @@
                 "type": "string"
               },
               {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -21955,6 +22005,11 @@
                 "type": "string"
               },
               {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -23063,6 +23118,11 @@
                 "type": "string"
               },
               {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -24130,6 +24190,11 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -25470,6 +25535,11 @@
                 "type": "string"
               },
               {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -26577,6 +26647,11 @@
                 "type": "string"
               },
               {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -27674,6 +27749,11 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -28840,6 +28920,11 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -30084,6 +30169,11 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -36099,6 +36189,11 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {

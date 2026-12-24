@@ -924,7 +924,7 @@ public sealed partial class PreviewWindow
             }
         }
         catch (OperationCanceledException) { }
-        catch (PreviewFailure error) { ShowProblem(Word(error.Failure.Error), recovery: error.Failure.Recovery); }
+        catch (PreviewFailure error) { ShowProblem(error.Failure.Message, recovery: error.Failure.Recovery); }
         catch (PickerRequestException error) { ShowProblem(error.Error.Text); }
         catch (Exception error) when (PickerWindow.IsEngineError(error) || error is COMException or UnauthorizedAccessException)
         {
