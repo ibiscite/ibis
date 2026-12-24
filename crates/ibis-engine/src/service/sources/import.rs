@@ -268,26 +268,6 @@ impl LocalLibrary {
                 keys.reserve(record);
             }
         }
-        // An outbound copy remains Ibis-owned. Reimport supplies a
-        // provider handle only, never a replacement for the original.
-        let mut copies = HashMap::new();
-        if private {
-            let mut stmt = tx.prepare("SELECT source,external,item FROM zotero_jobs JOIN zotero_scopes USING(target) WHERE external IS NOT NULL").map_err(unavailable)?;
-            let mut rows = stmt.query([]).map_err(unavailable)?;
-            while let Some(row) = rows.next().map_err(unavailable)? {
-                let item: String = row.get(2).map_err(unavailable)?;
-                if let Some(index) = ids.get(&item) {
-                    let source: String = row.get(0).map_err(unavailable)?;
-                    copies.insert(
-                        ItemRef {
-                            library: LibraryId::new(&source).map_err(unavailable)?,
-                            key: row.get(1).map_err(unavailable)?,
-                        },
-                        *index,
-                    );
-                }
-            }
-        }
         let mut linked = HashMap::new();
         let mut entries = Vec::new();
         for row in source.objects() {
@@ -299,14 +279,8 @@ impl LocalLibrary {
                 return Err(ErrorCode::BadInput.into());
             }
             // A grant covers this exact source link, never a match inferred
-            // from a DOI, a relocated file or an outbound copy.
+            // from a DOI or a relocated file.
             if matches!(view, LibraryView::Granted | LibraryView::Reader) && !links.contains_key(&observed.id) {
-                continue;
-            }
-            if let Some(&index) = copies.get(&observed.id)
-                && links.get(&observed.id).is_none_or(|prior| *prior == index)
-            {
-                linked.insert(index, observed.id.clone());
                 continue;
             }
             let incoming = Base::of(observed);
