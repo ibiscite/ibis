@@ -735,7 +735,7 @@ extension DeliveryReceipt {
         case .unknown(.partialInput): .deliveryPartialInput
         case .writeFailed: held ? .wordInsertFailed : .deliveryWriteFailed
         }
-        return Self(copiedText: nil, countsForLogin: false, effect: effect, fix: nil, needsAttention: true, show: true, text: PickerWords.text(word))
+        return Self(copiedText: nil, countsForLogin: false, effect: effect, fix: nil, needsAttention: true, sayOutside: true, show: true, text: PickerWords.text(word))
     }
 }
 
@@ -1480,6 +1480,7 @@ struct DeliveryReceipt: Codable, Hashable, Sendable {
     let effect: DeliveryEffect
     let fix: PickerFix?
     let needsAttention: Bool
+    let sayOutside: Bool
     let show: Bool
     let text: String
 
@@ -1489,6 +1490,7 @@ struct DeliveryReceipt: Codable, Hashable, Sendable {
         case effect = "effect"
         case fix = "fix"
         case needsAttention = "needs_attention"
+        case sayOutside = "say_outside"
         case show = "show"
         case text = "text"
     }

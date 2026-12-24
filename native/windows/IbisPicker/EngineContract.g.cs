@@ -558,7 +558,7 @@ internal abstract class PreviewRequests
 public sealed partial record DeliveryReceipt
 {
     internal static DeliveryReceipt Disconnected(DeliveryEffect effect, bool held) =>
-        new(false, effect, true, true, SettingsDeclaration.Text(effect switch
+        new(false, effect, true, true, true, SettingsDeclaration.Text(effect switch
         {
             DeliveryEffectCopied { Reason: CopyReason.ClipboardChanged } => "deliveryClipboardChanged",
             DeliveryEffectCopied { Reason: CopyReason.PriorPaste } => "deliveryPriorPaste",
@@ -1448,6 +1448,7 @@ public sealed partial record DeliveryReceipt(
     [property: JsonPropertyName("counts_for_login"), JsonRequired] bool CountsForLogin,
     [property: JsonPropertyName("effect"), JsonRequired] DeliveryEffect Effect,
     [property: JsonPropertyName("needs_attention"), JsonRequired] bool NeedsAttention,
+    [property: JsonPropertyName("say_outside"), JsonRequired] bool SayOutside,
     [property: JsonPropertyName("show"), JsonRequired] bool Show,
     [property: JsonPropertyName("text"), JsonRequired] string Text,
     [property: JsonPropertyName("copied_text")] string? CopiedText = null,
