@@ -380,7 +380,10 @@ fn prepare_with(
             .position(|item| std::ptr::eq(item, pick))
             .map_or(request.items.len(), |index| cluster_size[index])
     };
-    let support = |pick: &CitationItem| ItemSupport {
+    if clusters.is_none() {
+        citation::check_item_limit(request.items.len()).map_err(FormatError::Citation)?;
+    }
+    let checked = citation::check_document(snapshot, None, request, |pick| ItemSupport {
         details: false,
         locator: true,
         form: !refuses_form(
@@ -390,12 +393,7 @@ fn prepare_with(
             size(pick),
             pick.suppress_author,
         ),
-    };
-    let checked = if document {
-        citation::check_document(snapshot, None, request, support)
-    } else {
-        citation::check(snapshot, None, request, support)
-    }
+    })
     .map_err(FormatError::Citation)?;
     // Keep sparse records out of a useful preview. With no detailed candidate,
     // the processor must decide output support before missing-details can win.

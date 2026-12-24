@@ -411,6 +411,7 @@ picker-word-refused =
         [citation] 未插入。文稿的引用样式无法格式化此引用。
         [locator] 未插入。文稿的引用样式无法显示你输入的页码或章节。
         [style] 未插入。Ibis 无法使用此文稿的引用样式。请为文稿选择其他样式。
+        [too-large] 未插入。{ word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
 picker-word-inserted-changed =
@@ -650,6 +651,7 @@ picker-native-access-why = { $app } 需要辅助功能权限，才能在你来�
 picker-native-access-turn-on = 在列表中打开 { $app }
 picker-native-access-drag = 列表中没有？请将此图标拖入。
 picker-native-move-earlier = 前移
+picker-native-main-menu = 主菜单
 picker-native-move-later = 后移
 picker-native-read-locator = { $term } { $value }
 picker-native-read-prefix = 前面是“{ $text }”
@@ -845,7 +847,7 @@ settings-project-none = 无项目
 settings-online-actions-help = 只有你选中的服务才会在你请求查询时收到标识符、链接或搜索词。
 settings-online-actions-words = 隐私 互联网 网络 撤稿 查询 检查 链接 存档 privacy internet network PubMed Crossref OpenAlex Wayback retraction lookup check links archive
 settings-online-services = 在线服务
-settings-online-services-line = 在你打开某项服务之前，不会向其发送任何内容。
+settings-online-services-line = Ibis 只向已打开的服务发送数据。
 settings-online-services-words = 隐私 互联网 网络 服务 存档 电子邮件 开放获取 privacy internet network services Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback archive Unpaywall ORCID email open access PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify 软件 播客
 settings-online-service-crossref = Crossref 和 DataCite
 settings-online-service-crossref-line = 将 DOI 或标题和年份发送到 doi.org、Crossref 和 DataCite，用于查询、核实或检查撤稿。
@@ -1482,6 +1484,8 @@ word-pane-refusal-reference = Ibis 在你的文献库中找不到某条参考文
 word-pane-refusal-citation = 此引用样式无法按要求格式化其中一条参考文献。
 word-pane-refusal-locator-not-printed = 此引用样式无法显示你输入的页码或章节。
 word-pane-refusal-style-cannot-write = 此引用样式无法格式化文稿中的引用。
+word-pane-refusal-stalled = 写入引用连续 30 秒没有进展，Ibis 已停止。请检查文稿后重试。
+word-pane-refusal-too-large = 此文稿中的引用数量超过了 Ibis 一次可写入的上限。
 word-pane-clues-ready = { $total } 个中有 { $count } 个已就绪
 word-pane-clues-cited = { $count ->
    *[other] 已引用 { $count } 个占位符。
@@ -1798,7 +1802,7 @@ home-applied = 已应用更改。
 home-check-link-dead = 链接失效：{ $url }
 home-check-link-unavailable = 无法检查此链接：{ $url }
 home-check-link-refused = 在线链接规则不允许此链接
-home-exported = 已保存所引用的参考文献。
+home-exported = 已保存参考文献。
 home-export-partial = 已保存 Ibis 能导出的参考文献。有些引用需要注意。
 home-export-empty = 没有已解析的参考文献可导出。
 home-finished = 已保存静态副本，包含 { $citations ->
@@ -2484,7 +2488,7 @@ libreoffice-addon-no-ibis = Ibis 尚未安装，或此扩展找不到它。请�
 libreoffice-addon-no-picker = 无法打开 Ibis 选取器。请打开 Ibis，然后按下快捷键。
 libreoffice-addon-failed = Ibis 未能完成操作。未做任何更改。
 libreoffice-addon-selection = 请将光标放在正文或脚注中，然后重试。
-libreoffice-addon-word-plain = Ibis 未能让引用保持可更新状态，因此 Word 文件中的引用是纯文本。请在关闭文稿前重新保存。
+libreoffice-addon-word-plain = Ibis 未能让引用保持可更新状态，因此 Word 文件中的引用是纯文本。请在关闭文稿前重新保存。如果仍然不行，请将文稿存为 .odt，它能让引用保持可更新。
 libreoffice-addon-format-plain = 此文件格式无法保存可更新的引用，因此文件中的引用是纯文本。要让引用保持可更新，请将文稿另存一份 .odt 或 .docx。
 libreoffice-addon-on-clipboard = 引用已拷贝到剪贴板，你可以改为粘贴引用。
 
@@ -2512,6 +2516,7 @@ home-upload-changed = 账号或分享包已更改。请在上传前重新检查�
 home-upload-limit = 此分享包超出了服务限制。请缩小分享包后重新检查。
 home-zenodo-token-help = 创建仅具有 deposit:write 权限的 Zenodo 令牌
 home-uploaded-zenodo = 已在 Zenodo 创建包含 { $files } 个文件的草稿，仅你可见。请打开草稿并添加作者，准备就绪后在 Zenodo 上点按“发布”。
+home-check-hint = { $finding }。{ $hint }
 home-check-near = 你指的是 { $keys } 吗？
 home-check-candidate = 可能是 { $work }。
 home-fix-add = 添加到 { $file }
@@ -2634,7 +2639,7 @@ home-library-checked = { $changes ->
 }
 
 settings-library-details-description = 每个文献库的内容，以及如何修复 Ibis 无法读取的文献库。
-settings-online-services-help = 启用服务前不会向其发送任何内容。打开“在线操作”后，Ibis 会在软件或媒体链接的来源网站查询：PyPI、npm、CRAN、GitHub、Zenodo、YouTube、Vimeo、Spotify 或 Apple Podcasts。
+settings-online-services-help = Ibis 只向已打开的服务发送数据，而且只在你查找、核对或添加参考文献时发送。打开“在线操作”后，Ibis 会在软件或媒体链接的来源网站查询：PyPI、npm、CRAN、GitHub、Zenodo、YouTube、Vimeo、Spotify 或 Apple Podcasts。
 settings-permissions-access = 访问权限
 settings-word-refresh-blocked = 需要更新 Word 加载项 · macOS 不允许 Ibis 访问 Word 文件夹。点按“显示文件”打开两个文件夹，将新的 ibis-word.xml 拖到旧文件上，选择“替换”，然后重新启动 Word。
 settings-word-show-files = 显示文件
@@ -3526,6 +3531,7 @@ record-length = 请缩短文本并删除空字符。
 intake-review = 检查参考文献
 intake-folder = 选择文件夹…
 intake-changed = 文件或文献库已更改，Ibis 已重新读取。请在保存前检查更新后的列表。
+intake-two-works = 两篇不同的作品不能补全同一条参考文献。请将其中一篇另存为新的参考文献。
 intake-no-title = 此参考文献没有标题。
 intake-folder-empty = Ibis 在此文件夹中找不到可读取的参考文献或 PDF。
 intake-unreadable = Ibis 无法读取此条目。请检查格式和标点。
@@ -3533,11 +3539,24 @@ intake-limit = Ibis 无法读取全部内容。请减少文件数量或使用较
 intake-repeat = 在此列表中出现两次，详情不同
 intake-key = 另一参考文献已使用此引用键，因此将为其分配新键
 intake-summary = 新：{ $new }。文献库中已有：{ $held }。无法读取：{ $unread }。
+intake-no-pdf = Ibis 无法打开的 PDF：{ $count }。
 intake-conflict = 文献库中已有此条目，但详情不同
 intake-existing = 文献库中已有此条目
 intake-fill = 添加缺失的详情和文件
 intake-both = 另存为新参考文献
 intake-new = 新参考文献
+intake-rest = { $count ->
+   *[other] 另外 { $count } 条参考文献
+ }
+intake-rest-reason = { $saves ->
+    [0] 这些都不会保存。
+   *[other] 将保存其中 { $saves } 条。
+ }{ $left ->
+    [0] {""}
+   *[other] 不包括 { $left } 条已在文献库中或需要你决定的条目。再次导入此文件可先查看这些条目
+ }
+intake-trashed = 在废纸篓中
+intake-restore = 移出废纸篓
 intake-saved = 已保存的参考文献数：{ $count }
 intake-attach = 附加 PDF…
 intake-prefer = 优先打开

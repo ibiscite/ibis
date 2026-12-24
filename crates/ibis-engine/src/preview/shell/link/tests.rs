@@ -1337,6 +1337,33 @@ fn restored_zotero_projection_reveals_the_verified_provider() {
     assert!(view.act(Act::new(1, Action::Cite), &mut f.context()).is_err());
 }
 
+/// A PDF new in Zotero is marked in the Reader before the picker or the
+/// Library has read that Zotero.
+#[test]
+fn highlights_made_before_ibis_took_up_the_reference_stay_with_it() {
+    let f = Fixture::new("");
+    let title = Arc::new(Mutex::new("Invented Tides"));
+    let mut first = zotero_view(&f, title.clone());
+    f.begin(&mut first);
+    let external = f.confirm(&mut first);
+    let mut highlight = Act::new(1, Action::Highlight);
+    highlight.selection = Some(9);
+    first.act(highlight, &mut f.context()).unwrap();
+    let quotes = |view: &mut View| {
+        let list = view.highlights(None, &f.context()).unwrap();
+        list.highlights.len()
+    };
+    assert_eq!(quotes(&mut first), 1);
+    zotero("Invented Tides", &f.engine);
+    f.engine.accept_source(&f.settings).unwrap();
+    let mut view = zotero_view(&f, title);
+    let Reply::Linked { reference, .. } = f.prepare(&mut view, &f.context(), true) else {
+        panic!()
+    };
+    assert_ne!(reference, external);
+    assert_eq!(quotes(&mut view), 1);
+}
+
 #[test]
 fn explicit_key_never_searches_or_installs_into_the_visible_picker() {
     let f = Fixture::new("@book{shared,title={Picker Book}}\n@book{only,title={Picker Only}}");
@@ -1709,4 +1736,90 @@ fn an_untouched_page_field_is_the_number_the_page_has() {
     ] {
         assert_eq!(typed(text, filled).as_deref(), Some(text));
     }
+}
+
+/// A window opened outside the picker reads the library file for itself.
+#[test]
+fn a_window_with_its_own_library_cites_what_the_file_says_now() {
+    let f = Fixture::new("");
+    let bib = f.root.path().join("other.bib");
+    let write = |title: &str, more: &str| {
+        let entry = format!("@book{{tides,title={{{title}}},author={{Vale, Ada}},year={{2020}},file={{loose.pdf}}}}");
+        fs::write(&bib, format!("{entry}\n{more}")).unwrap();
+    };
+    // As `Shell::open` does for a request that names a library file.
+    let open = || {
+        let engine = f.engine.isolated().unwrap();
+        engine.open_file_id(&bib, &Cancellation::default()).unwrap();
+        let target = PreviewTarget::Item {
+            item: ItemSelector::Key("tides".into()),
+            attachment: None,
+        };
+        let (source, revision, _) = engine.preview_snapshot(target, &Cancellation::default()).unwrap();
+        let mut view = f.view();
+        view.links = Default::default();
+        let mut info = (**view.info.as_ref().unwrap()).clone();
+        info.source = source;
+        info.revision = revision;
+        view.info = Some(Arc::new(info));
+        view.explicit = Some(engine);
+        view
+    };
+    let key = |view: &View| {
+        let info = view.info.as_ref().unwrap();
+        info.source.handle_key(&info.revision, None)
+    };
+    let title = |view: &View| view.info.as_ref().unwrap().source.title.clone().unwrap();
+    write("Wrong Title", "");
+    let mut left_open = open();
+    // Another reference changes nothing here, so the window stays.
+    write("Wrong Title", "@book{lamp,title={Invented Lamp}}");
+    assert_eq!(key(&left_open), key(&open()));
+    write("Right Title", "@book{lamp,title={Invented Lamp}}");
+    // Opened again, the window takes the corrected reference.
+    assert_ne!(key(&left_open), key(&open()));
+    // Left open, it cites the corrected reference too.
+    copied(left_open.act(Act::new(1, Action::Cite), &mut f.context()).unwrap());
+    assert_eq!(title(&left_open), "Right Title");
+    // A file that can't be read now leaves what was read.
+    fs::remove_file(&bib).unwrap();
+    copied(left_open.act(Act::new(1, Action::Cite), &mut f.context()).unwrap());
+    assert_eq!(title(&left_open), "Right Title");
+}
+
+/// Nobody could find a highlight on a reference that is gone.
+#[test]
+fn a_window_left_open_takes_no_highlight_once_its_reference_is_deleted() {
+    let f = Fixture::new("");
+    let mut local = LocalLibrary::open_in(f.root.path()).unwrap();
+    let fields = serde_json::from_value(serde_json::json!({"type":"book","title":"Tide Tables"})).unwrap();
+    let bytes = fs::read(&f.file).unwrap();
+    let item = local.add(fields, None, Some(&bytes)).unwrap().item;
+    f.engine.accept_source(&f.settings).unwrap();
+    let target = PreviewTarget::Item {
+        item: ItemSelector::Id(item.clone()),
+        attachment: None,
+    };
+    let (source, revision, _) = f.engine.preview_snapshot(target, &Cancellation::default()).unwrap();
+    let mut view = f.view();
+    view.links = Default::default();
+    let mut info = (**view.info.as_ref().unwrap()).clone();
+    (info.source, info.revision) = (source, revision);
+    view.info = Some(Arc::new(info));
+    let highlight = |view: &mut View| {
+        let act = decode(serde_json::json!({"doc":1,"action":"highlight","selection":9})).unwrap();
+        view.act(act, &mut f.context()).map(drop)
+    };
+    let saved = || {
+        let count = "SELECT count(*) FROM highlights";
+        local.db.query_row(count, [], |row| row.get::<_, i64>(0)).unwrap()
+    };
+    highlight(&mut view).unwrap();
+    assert_eq!(saved(), 1);
+    // As "Delete Permanently" does in the Library window. Its highlights go with it.
+    local.db.execute("DELETE FROM objects", []).unwrap();
+    view.selection.as_mut().unwrap().text = "Another passage".into();
+    assert!(highlight(&mut view).is_err());
+    assert!(view.act(Act::new(1, Action::Cite), &mut f.context()).is_err());
+    assert_eq!(saved(), 0);
 }

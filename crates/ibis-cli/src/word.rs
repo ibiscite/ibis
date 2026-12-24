@@ -371,8 +371,11 @@ fn edit(
             .collect();
         libraries.check_keys(&keys)?;
     }
-    let mut fields =
-        |request: &ibis_engine::FieldsRequest| libraries.fields(request).map_err(|_| document::Problem::Engine);
+    let mut fields = |request: &ibis_engine::FieldsRequest| {
+        libraries
+            .fields(request, &mut |_, _| ())
+            .map_err(|_| document::Problem::Engine)
+    };
     let target = with_app.then(|| action.get_one::<PathBuf>("document")).flatten();
     #[cfg(target_os = "macos")]
     let word = desktop::Word::front(
@@ -674,22 +677,26 @@ impl<'a> Libraries<'a> {
 
     /// Picker grants carry the app's stable IDs, not the provider handles
     /// exposed by the command line. Read a fresh committed view only on
-    /// explicit refresh, never for a named source.
-    pub(crate) fn fields(&self, request: &ibis_engine::FieldsRequest) -> Result<ibis_engine::FieldsResult, Refusal> {
+    /// explicit refresh, never for a named source. `moved` hears how far it is.
+    pub(crate) fn fields(
+        &self,
+        request: &ibis_engine::FieldsRequest,
+        moved: &mut dyn FnMut(u32, u32),
+    ) -> Result<ibis_engine::FieldsResult, Refusal> {
         let cancel = Cancellation::default();
         let own = request.current_library
             && self.defaults == Defaults::App
             && self.matches.is_some_and(|args| !names_source(args));
         let answer = if own {
             match current_library() {
-                Some(library) => library.document_fields(request, &cancel),
-                None => self.engine.embedded_fields(request, &cancel),
+                Some(library) => library.document_fields_moving(request, &cancel, moved),
+                None => self.engine.embedded_fields(request, &cancel, moved),
             }
         } else if request.needs_library() {
             let data = self.call(&json!({ "method": "fields", "params": request }))?;
             return serde_json::from_value(data).map_err(|_| refuse("500 Internal Server Error", "reply"));
         } else {
-            self.engine.document_fields(request, &cancel)
+            self.engine.document_fields_moving(request, &cancel, moved)
         };
         answer.map_err(|_| refuse(BAD, "engine-request"))
     }
@@ -998,7 +1005,14 @@ fn only<'a>(request: &httparse::Request<'_, 'a>, name: &str) -> Option<&'a [u8]>
     values.next().is_none().then_some(value)
 }
 
-fn json_body(reader: &mut impl io::BufRead, request: &httparse::Request<'_, '_>) -> Result<Value, Refusal> {
+/// A document sends all its citations at once.
+const MAX_DOCUMENT_BYTES: usize = protocol::MAX_RESPONSE_BYTES;
+
+fn json_body(
+    reader: &mut impl io::BufRead,
+    request: &httparse::Request<'_, '_>,
+    limit: usize,
+) -> Result<Value, Refusal> {
     if !only(request, "content-type").is_some_and(|kind| kind.eq_ignore_ascii_case(b"application/json")) {
         return Err(refuse("415 Unsupported Media Type", "content-type"));
     }
@@ -1015,11 +1029,11 @@ fn json_body(reader: &mut impl io::BufRead, request: &httparse::Request<'_, '_>)
     let length = std::str::from_utf8(length)
         .ok()
         .and_then(|len| len.parse::<usize>().ok())
-        .filter(|&len| len <= protocol::MAX_DOCUMENT_BYTES)
+        .filter(|&len| len <= limit)
         .ok_or_else(|| refuse("413 Content Too Large", "size"))?;
     let mut body = vec![0; length];
     reader.read_exact(&mut body).map_err(|_| refuse(BAD, "transport"))?;
-    protocol::parse_document_json(&body).map_err(|_| refuse(BAD, "json"))
+    protocol::parse_json_with_limit(&body, limit).map_err(|_| refuse(BAD, "json"))
 }
 
 fn pane_call(libraries: &Libraries<'_>, call: &Value) -> Result<Value, Refusal> {
@@ -1027,7 +1041,7 @@ fn pane_call(libraries: &Libraries<'_>, call: &Value) -> Result<Value, Refusal> 
         Some("fields") => {
             let request: ibis_engine::FieldsRequest =
                 serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;
-            serde_json::to_value(libraries.fields(&request)?).map_err(|_| refuse(BAD, "reply"))?
+            serde_json::to_value(libraries.fields(&request, &mut |_, _| ())?).map_err(|_| refuse(BAD, "reply"))?
         }
         Some("field-review") => {
             let fields: Vec<ibis_engine::Field> =
@@ -1097,7 +1111,7 @@ fn response(
     if only("x-ibis-server").is_some_and(|served| served != server_id().as_bytes()) {
         return Err(refuse("409 Conflict", "restarted"));
     }
-    let call = json_body(reader, &request)?;
+    let call = json_body(reader, &request, MAX_DOCUMENT_BYTES)?;
     if call["method"] == "changes" {
         *changes = Some(libraries.shells.follow(&call["params"])?);
         return Ok(None);

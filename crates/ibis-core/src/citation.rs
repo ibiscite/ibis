@@ -33,17 +33,6 @@ pub fn check_item_limit(count: usize) -> Result<(), CitationError> {
     Ok(())
 }
 
-/// The most one document may cite in all. A thesis passes a thousand.
-pub const MAX_DOCUMENT_ITEMS: usize = 10_000;
-
-/// The same limit for the citations of a whole document.
-pub fn check_document_limit(count: usize) -> Result<(), CitationError> {
-    if count > MAX_DOCUMENT_ITEMS {
-        return Err(CitationError::TooManyItems);
-    }
-    Ok(())
-}
-
 /// One eligibility outcome per input item, indexed in input order. An eligible
 /// record must still be represented by the renderer before delivery.
 /// Whole-request refusals are returned separately, before inspecting items.
@@ -59,14 +48,13 @@ pub fn check<'a>(
     check_document(now, shown, request, form_support)
 }
 
-/// The same for all the citations of one document.
+/// [`check`] for all of a document's citations, which can be many more.
 pub fn check_document<'a>(
     now: &'a Snapshot,
     shown: Option<&Snapshot>,
     request: &CitationRequest,
     form_support: impl Fn(&CitationItem) -> ItemSupport,
 ) -> Result<Vec<ItemCheck<'a>>, CitationError> {
-    check_document_limit(request.items.len())?;
     validate_request(request)?;
     Ok(request
         .items

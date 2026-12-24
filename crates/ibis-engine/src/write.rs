@@ -270,6 +270,17 @@ impl Proposal {
         })
     }
 
+    /// Nothing was written. A request from an AI app waits again, so a passing
+    /// failure or a crash costs the person only another press of Add.
+    fn unwritten(&mut self) {
+        self.receipt = None;
+        self.status = if self.source.is_some() {
+            Status::Pending
+        } else {
+            Status::Rejected
+        };
+    }
+
     pub fn title(&self) -> &str {
         self.fields.get("title").and_then(Value::as_str).unwrap_or("")
     }
@@ -760,8 +771,7 @@ impl Engine {
                 // A dropped Zotero response can follow a successful write.
                 // Recovery checks the exact object key before settling it.
                 if error.kind != WriteProblem::ZoteroWrite {
-                    proposal.receipt = None;
-                    proposal.status = Status::Rejected;
+                    proposal.unwritten();
                     store.save(proposal)?;
                 }
                 return Err(error);
@@ -1004,6 +1014,24 @@ pub(crate) struct Identity {
     book: bool,
 }
 
+/// The author or year a work is filed under.
+#[derive(Clone, Copy, Hash)]
+enum Part<'a> {
+    Any,
+    Missing,
+    Is(&'a str),
+}
+impl<'a> Part<'a> {
+    fn of(stated: &'a Option<String>) -> Self {
+        stated.as_deref().map_or(Self::Missing, Self::Is)
+    }
+}
+
+fn filing(of: &impl std::hash::Hash) -> u64 {
+    use std::hash::BuildHasher;
+    std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default().hash_one(of)
+}
+
 impl Identity {
     pub(crate) fn of(record: &Record) -> Self {
         Self::read(|field| record.csl.get(field), identifiers(record))
@@ -1041,6 +1069,55 @@ impl Identity {
 
     pub(crate) fn shares_identifier(&self, other: &Self) -> bool {
         self.ids.iter().any(|id| other.ids.contains(id))
+    }
+
+    /// Both state an identifier of one kind, and not the same: two papers, even
+    /// under one title or in one book. A book can have an ISBN for each binding.
+    pub(crate) fn contradicts(&self, other: &Self) -> bool {
+        self.ids.iter().filter(|id| id.kind != "isbn").any(|id| {
+            let mut stated = other.ids.iter().filter(|one| one.kind == id.kind).peekable();
+            stated.peek().is_some() && !stated.any(|one| self.ids.contains(one))
+        })
+    }
+
+    /// Where a work is filed among many. One that matches it is under one of the
+    /// places it is `sought` at, so no work is compared with every other.
+    pub(crate) fn filed(&self) -> Vec<u64> {
+        let mut places = self.id_places();
+        if !self.title.is_empty() {
+            for author in [Part::of(&self.author), Part::Any] {
+                for year in [Part::of(&self.year), Part::Any] {
+                    places.push(self.title_place(author, year));
+                }
+            }
+        }
+        places
+    }
+
+    /// The places for its identifiers, then those for its title. A missing
+    /// author or year agrees with any.
+    pub(crate) fn sought(&self) -> [Vec<u64>; 2] {
+        let parts = |part| match part {
+            Part::Missing => vec![Part::Any],
+            stated => vec![stated, Part::Missing],
+        };
+        let mut titles = vec![];
+        if !self.title.is_empty() {
+            for author in parts(Part::of(&self.author)) {
+                for year in parts(Part::of(&self.year)) {
+                    titles.push(self.title_place(author, year));
+                }
+            }
+        }
+        [self.id_places(), titles]
+    }
+
+    fn id_places(&self) -> Vec<u64> {
+        self.ids.iter().map(|id| filing(&(&id.kind, &id.value))).collect()
+    }
+
+    fn title_place(&self, author: Part, year: Part) -> u64 {
+        filing(&(&self.title, author, year))
     }
 
     pub(crate) fn matches(&self, other: &Self) -> bool {

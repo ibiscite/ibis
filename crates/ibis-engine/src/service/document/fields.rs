@@ -20,7 +20,7 @@ mod works;
 
 use super::super::formatting::formatter_error;
 use super::super::{Cancellation, Engine, error, select};
-use super::format::office_request;
+use super::format::{office_request, within_document};
 use super::placement::{CitationPlace, MoveStep, numbers_after, plan_moves};
 use super::{Problem as KeyProblem, key_problem};
 pub(crate) use crate::library::identity::field_record;
@@ -339,6 +339,10 @@ pub enum FieldsRefusal {
     LocatorNotPrinted(String),
     /// The style could not write the document's citations as a whole.
     StyleCannotWrite,
+    /// Writing the citations stood still, so Ibis stopped.
+    Stalled,
+    /// The document cites more than Ibis can write at once.
+    TooLarge,
 }
 
 impl Engine {
@@ -357,11 +361,21 @@ impl Engine {
 
     /// Refresh a document's Zotero fields, inserting and changing citations as asked.
     pub fn document_fields(&self, request: &FieldsRequest, cancel: &Cancellation) -> Result<FieldsResult, EngineError> {
+        self.document_fields_moving(request, cancel, &mut |_, _| ())
+    }
+
+    /// [`Self::document_fields`]; `moved` hears how much is written, out of how much.
+    pub fn document_fields_moving(
+        &self,
+        request: &FieldsRequest,
+        cancel: &Cancellation,
+        moved: &mut dyn FnMut(u32, u32),
+    ) -> Result<FieldsResult, EngineError> {
         cancel.check()?;
         if request.fields.len() > MAX_FIELDS {
-            return Err(error(ErrorCode::ResourceLimit));
+            return Ok(FieldsResult::Refused(FieldsRefusal::TooLarge));
         }
-        match refresh(self, request, cancel)? {
+        match refresh(self, request, cancel, moved)? {
             Ok(answer) => Ok(FieldsResult::Refreshed(answer)),
             Err(refusal) => Ok(FieldsResult::Refused(refusal)),
         }
@@ -369,10 +383,15 @@ impl Engine {
 
     /// Answer a refresh from a library that could not be read now. A saved copy
     /// can be older than the document, so the document keeps its own details.
-    pub fn embedded_fields(&self, request: &FieldsRequest, cancel: &Cancellation) -> Result<FieldsResult, EngineError> {
+    pub fn embedded_fields(
+        &self,
+        request: &FieldsRequest,
+        cancel: &Cancellation,
+        moved: &mut dyn FnMut(u32, u32),
+    ) -> Result<FieldsResult, EngineError> {
         let mut request = request.clone();
         request.current_library = false;
-        let mut result = self.document_fields(&request, cancel)?;
+        let mut result = self.document_fields_moving(&request, cancel, moved)?;
         if let FieldsResult::Refreshed(answer) = &mut result {
             answer.outdated = true;
         }
@@ -384,6 +403,7 @@ fn refresh(
     engine: &Engine,
     request: &FieldsRequest,
     cancel: &Cancellation,
+    moved: &mut dyn FnMut(u32, u32),
 ) -> Result<Result<FieldsAnswer, FieldsRefusal>, EngineError> {
     let operations = request.fields.iter().filter_map(|field| field.set.as_ref());
     let review = operations
@@ -478,8 +498,9 @@ fn refresh(
             _ => 0,
         })
         .sum();
-    ibis_core::citation::check_document_limit(wanted)
-        .map_err(|_| EngineError::citation(CitationError::TooManyItems))?;
+    if within_document(wanted).is_err() {
+        return Ok(Err(FieldsRefusal::TooLarge));
+    }
     let mut fresh: BTreeMap<String, Value> = BTreeMap::new();
     for (field, read) in request.fields.iter().zip(&mut reads) {
         cancel.check()?;
@@ -575,7 +596,7 @@ fn refresh(
             };
             if let Some(state) = &current {
                 if state.outdated(state.document_record(&uri).map(|(record, _)| &record.id)) {
-                    return Ok(match engine.embedded_fields(request, cancel)? {
+                    return Ok(match engine.embedded_fields(request, cancel, moved)? {
                         FieldsResult::Refreshed(answer) => Ok(answer),
                         FieldsResult::Refused(refusal) => Err(refusal),
                     });
@@ -650,13 +671,18 @@ fn refresh(
                 )));
             }
         };
-        let answer = engine.render_office(
+        let answer = match engine.render_office(
             &snapshot,
             &resolved,
             office_request(&prefs.style, prefs.locale.as_deref(), items),
             &clusters,
             cancel,
-        )?;
+            moved,
+        ) {
+            Err(failure) if failure.code == ErrorCode::TimedOut => return Ok(Err(FieldsRefusal::Stalled)),
+            Err(failure) if failure.code == ErrorCode::ResourceLimit => return Ok(Err(FieldsRefusal::TooLarge)),
+            answer => answer?,
+        };
         let field_of = |item: usize| {
             let cluster = clusters.iter().position(|cluster| cluster.items.contains(&item))?;
             let field = cited.iter().position(|cited| *cited == Some(cluster))?;

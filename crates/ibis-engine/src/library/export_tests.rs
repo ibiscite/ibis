@@ -218,3 +218,33 @@ fn a_backup_brings_back_every_table_of_a_persons_own_work() {
         assert_eq!(rows, read_rows(&local.db, table).unwrap(), "{table}");
     }
 }
+
+#[test]
+fn a_backup_made_while_another_window_saves_can_be_restored() {
+    let home = TestHome::new().unwrap();
+    let path = home.path().join("invented.bib");
+    let read = |count: u32| {
+        let entry = |n: u32| format!("@book{{tide{n},title={{Invented Tide {n}}}}}\n");
+        std::fs::write(&path, (0..count).map(entry).collect::<String>()).unwrap();
+        ibis_sources::load_file(&path).unwrap()
+    };
+    let local = LocalLibrary::open_in(&home.config_dir()).unwrap();
+    std::thread::scope(|scope| {
+        let saving = scope.spawn(|| {
+            let mut other = LocalLibrary::open_in(&home.config_dir()).unwrap();
+            for count in 1..60 {
+                other.connected(&read(count)).unwrap();
+            }
+        });
+        let mut made = 0;
+        while !saving.is_finished() {
+            let Ok(archive) = local.backup(Cursor::new(vec![])) else {
+                continue;
+            };
+            let mut restored = LocalLibrary::open_in(&home.path().join(format!("restored{made}"))).unwrap();
+            restored.restore(Cursor::new(archive.into_inner())).unwrap();
+            made += 1;
+        }
+        assert!(made > 0);
+    });
+}

@@ -168,7 +168,7 @@ internal static class WordPane
 
     private static async Task<(int Status, string Output, string Errors)> RunAsync(params string[] arguments)
     {
-        using var deadline = new CancellationTokenSource(EngineMethods.PickerDeliveryReceipt.DeadlineMs);
+        using var deadline = new CancellationTokenSource(PublicDeadlines.Fields);
         try
         {
             var result = await RunAsync("", deadline.Token, arguments);
