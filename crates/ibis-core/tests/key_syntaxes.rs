@@ -254,9 +254,7 @@ fn pandoc_reads_org_citations_as_the_same_picks() {
         .output()
         .is_ok_and(|output| output.status.success());
     if !available {
-        // GitHub's Linux job installs it; its Mac has none.
-        let required = cfg!(target_os = "linux") && std::env::var_os("CI").is_some();
-        assert!(!required, "pandoc is missing on GitHub");
+        assert!(std::env::var_os("CI").is_none(), "pandoc is missing on GitHub");
         return;
     }
     let result = render("org-cite", |r| {

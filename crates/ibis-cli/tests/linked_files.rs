@@ -184,7 +184,12 @@ fn a_link_ibis_cannot_follow_is_refused_by_name() {
     symlink("ab12", files.root.join("real/other-kind.bib")).unwrap();
     symlink("round.bib", files.root.join("real/round.bib")).unwrap();
     // Off this computer's disks, where a write must not follow either.
-    symlink("/proc/self", files.root.join("away")).unwrap();
+    let away = if cfg!(target_os = "macos") {
+        "/dev"
+    } else {
+        "/proc/self"
+    };
+    symlink(away, files.root.join("away")).unwrap();
     for path in ["real/other-kind.bib", "real/round.bib", "away/refs.bib"] {
         for action in ["check", "undo"] {
             let mut command = files.home.command(env!("CARGO_BIN_EXE_ibis"));
