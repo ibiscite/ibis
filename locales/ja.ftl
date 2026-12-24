@@ -2522,6 +2522,7 @@ word-pane-invalid-clue-too-long = この仮の引用は長すぎます。
 word-pane-invalid-clue-too-many-references = この仮の引用には参考文献が多すぎます。
 word-pane-changed = Word内の引用が変更されました。一覧を更新して、もう一度お試しください。
 word-pane-unavailable = Ibisから応答がありません。Ibisを開いて、もう一度お試しください。
+word-pane-nothing-added = 何も追加されていません。Ibisの処理が時間内に終わりませんでした。長い文書で起こることがあります。もう一度お試しください。
 word-pane-no-library = Ibisでライブラリを選んでから、もう一度お試しください。
 word-pane-word-error = Wordで操作を完了できませんでした。
 word-pane-did-not-finish = Ibisは引用を更新できませんでした。

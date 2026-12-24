@@ -155,6 +155,12 @@ for (const [style, notes] of [["apa", false], ["chicago-notes-bibliography", tru
       assert.ok(plain.includes(`shelves. ${vale.text} ${fen.text}`));
       assert.ok(plain.includes(`See ${mixed[2].text}`));
       assert.deepEqual(writer("refresh"), clean);
+
+      // A raised number stands right after its word: here, the heading.
+      writer("refresh", "--style", "nature");
+      writer("insert", "--at", "4", "--key", "vale2024");
+      save(document, "fodt");
+      assert.match((await readFile(flat, "utf8")).replace(/<[^>]*>/g, ""), /References1(?!\d)/);
     }
   });
 }

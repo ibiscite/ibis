@@ -3663,6 +3663,7 @@ word-pane-invalid-clue-too-long = This placeholder is too long.
 word-pane-invalid-clue-too-many-references = There are too many references in this placeholder.
 word-pane-changed = Some citations changed in Word. Refresh the list and try again.
 word-pane-unavailable = Ibis couldn’t answer. Open Ibis, then try again.
+word-pane-nothing-added = Nothing was added. Ibis ran out of time, which can happen in a long document. Try again.
 word-pane-no-library = Choose a library in Ibis, then try again.
 word-pane-reconnected = Ibis restarted, so the pane reloaded. Try that again.
 word-pane-word-error = Word couldn’t finish this action.

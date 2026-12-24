@@ -1465,6 +1465,7 @@ word-pane-invalid-clue-too-long = 此占位符太长。
 word-pane-invalid-clue-too-many-references = 此占位符中的参考文献太多。
 word-pane-changed = Word 中有些引用已更改。请刷新列表后重试。
 word-pane-unavailable = Ibis 无法响应。请打开 Ibis 后重试。
+word-pane-nothing-added = 未添加任何内容。Ibis 未能及时完成，文档较长时可能会出现这种情况。请重试。
 word-pane-no-library = 请在 Ibis 中选择文献库，然后重试。
 word-pane-word-error = Word 无法完成此操作。
 word-pane-did-not-finish = Ibis 无法更新引用。

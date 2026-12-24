@@ -2583,6 +2583,7 @@ word-pane-invalid-clue-too-long = Este marcador de posición es demasiado largo.
 word-pane-invalid-clue-too-many-references = Hay demasiadas referencias en este marcador de posición.
 word-pane-changed = Algunas citas cambiaron en Word. Actualiza la lista y vuelve a intentarlo.
 word-pane-unavailable = Ibis no pudo responder. Abre Ibis y vuelve a intentarlo.
+word-pane-nothing-added = No se añadió nada. A Ibis se le acabó el tiempo, algo que puede ocurrir en un documento largo. Vuelve a intentarlo.
 word-pane-no-library = Elige una biblioteca en Ibis y vuelve a intentarlo.
 word-pane-word-error = Word no pudo finalizar esta acción.
 word-pane-did-not-finish = Ibis no pudo actualizar las citas.

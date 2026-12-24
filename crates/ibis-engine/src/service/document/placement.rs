@@ -68,10 +68,10 @@ pub struct SpacedCitation {
 }
 
 /// Plans a restyle between in-text and note styles. Citations come out of notes
-/// spaced as new ones are. A space goes with one into its note only where coming
+/// spaced as new ones are, `raised` numbers right after their word. A space goes with one into its note only where coming
 /// back puts it again.
 /// A citation in a note that says anything else stays in its sentence.
-pub(super) fn plan_moves(notes: bool, places: &[CitationPlace]) -> Vec<MoveStep> {
+pub(super) fn plan_moves(notes: bool, raised: bool, places: &[CitationPlace]) -> Vec<MoveStep> {
     places
         .iter()
         .rev()
@@ -89,13 +89,15 @@ pub(super) fn plan_moves(notes: bool, places: &[CitationPlace]) -> Vec<MoveStep>
             if place.ids.is_empty() || !place.outside.as_ref().is_some_and(|said| said.chars().all(bare)) {
                 return None;
             }
-            let mut spaced = place.before.chars().next_back().is_some_and(needs_space);
+            // Two raised numbers side by side would read as one.
+            let apart = raised && place.before.ends_with(NOTE_MARK);
+            let mut spaced = apart || !citation_space(&place.before, raised).is_empty();
             let citations = place
                 .ids
                 .iter()
                 .cloned()
                 .map(|id| SpacedCitation {
-                    before: if std::mem::replace(&mut spaced, true) { " " } else { "" }.into(),
+                    before: space(std::mem::replace(&mut spaced, true)).into(),
                     id,
                 })
                 .collect();
@@ -181,8 +183,17 @@ pub struct WordPlacement {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum WordInsertion {
-    Citation { code: String, footnote: bool },
-    Bibliography { code: String, heading: String },
+    /// `raised` as the answer that formats it says.
+    Citation {
+        code: String,
+        footnote: bool,
+        #[serde(default)]
+        raised: bool,
+    },
+    Bibliography {
+        code: String,
+        heading: String,
+    },
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -215,9 +226,10 @@ pub fn plan_word_placement(at: &WordPlacement, insert: WordInsertion) -> Option<
     }
     let mut steps = Vec::new();
     match insert {
-        WordInsertion::Citation { code, footnote } => {
-            if !footnote && !raised(&code) && at.preceding.chars().next_back().is_some_and(needs_space) {
-                steps.push(WordStep::InsertText { text: " ".into() });
+        WordInsertion::Citation { code, footnote, raised } => {
+            let space = citation_space(&at.preceding, raised);
+            if !footnote && !space.is_empty() {
+                steps.push(WordStep::InsertText { text: space.into() });
             }
             steps.push(WordStep::InsertField { code, footnote });
         }
@@ -257,10 +269,14 @@ pub fn plan_word_placement(at: &WordPlacement, insert: WordInsertion) -> Option<
     Some(steps)
 }
 
-/// Whether the citation in `code` prints as raised numbers, which stand right
-/// after their word.
-fn raised(code: &str) -> bool {
-    code.contains(r#""formattedCitation":"{\\super"#)
+/// What goes between the text `before` and a new citation in the same line.
+/// `raised` numbers stand right after their word.
+pub fn citation_space(before: &str, raised: bool) -> &'static str {
+    space(!raised && before.chars().next_back().is_some_and(needs_space))
+}
+
+fn space(needed: bool) -> &'static str {
+    if needed { " " } else { "" }
 }
 
 /// How Word's text shows a note's reference mark.
@@ -330,14 +346,25 @@ mod tests {
 
     #[test]
     fn a_raised_number_stands_right_after_its_word() {
-        let steps = |formatted: &str| {
-            let json = serde_json::json!({ "properties": { "formattedCitation": formatted } });
-            let code = format!(" ADDIN ZOTERO_ITEM CSL_CITATION {json} ");
-            let insert = WordInsertion::Citation { code, footnote: false };
+        let steps = |raised| {
+            let insert = WordInsertion::Citation {
+                code: "cite".into(),
+                footnote: false,
+                raised,
+            };
             plan_word_placement(&at("Marsh maps were redrawn."), insert).map(|steps| steps.len())
         };
-        assert_eq!(steps(r"{\super{}1}"), Some(1));
-        assert_eq!(steps("[1]"), Some(2));
+        assert_eq!(steps(true), Some(1));
+        assert_eq!(steps(false), Some(2));
+        // The same when it comes out of a note, but never against another number.
+        let places = [
+            note_place(&["n1.1", "n1.2"], "redrawn.", "\u{2} "),
+            note_place(&["n2.1"], "redrawn.\u{2}", "\u{2} "),
+        ];
+        assert_eq!(
+            plan_moves(false, true, &places),
+            [to_text(&[(" ", "n2.1")]), to_text(&[("", "n1.1"), (" ", "n1.2")])]
+        );
     }
 
     #[test]
@@ -351,7 +378,7 @@ mod tests {
             set: None,
         };
         let after = |notes, fields: &[Field], places: &[CitationPlace]| {
-            numbers_after(fields, places, &plan_moves(notes, places))
+            numbers_after(fields, places, &plan_moves(notes, false, places))
         };
         // A note without a citation stands between the two that go into notes.
         let mut places = [text_place("b1", "a "), text_place("b2", "b ")];
@@ -389,20 +416,21 @@ mod tests {
             ("\u{2} See , p. 4", false),
             ("\u{2} (Vale, 2024)", false),
         ] {
-            let steps = plan_moves(false, &[note_place(&["n1.1", "n1.2"], "text", outside)]);
+            let steps = plan_moves(false, false, &[note_place(&["n1.1", "n1.2"], "text", outside)]);
             let expected = to_text(&[(" ", "n1.1"), (" ", "n1.2")]);
             assert_eq!(steps, if goes { vec![expected] } else { vec![] }, "{outside:?}");
         }
         // One with a picture, or whose words may be a person's, is not vouched for.
         let mut unsure = note_place(&["n1.1"], "text", "\u{2} ");
         unsure.outside = None;
-        assert_eq!(plan_moves(false, &[unsure]), []);
+        assert_eq!(plan_moves(false, false, &[unsure]), []);
     }
 
     #[test]
     fn moves_come_last_first_and_keep_neighbours_apart() {
         let steps = plan_moves(
             true,
+            false,
             &[
                 text_place("b1", "word "),
                 text_place("b2", "word (Vale, 2024) "),
@@ -415,6 +443,7 @@ mod tests {
         };
         assert_eq!(steps, [note("b3", ""), note("b2", " "), note("b1", " ")]);
         let back = plan_moves(
+            false,
             false,
             &[
                 note_place(&["n1.1"], "word", "\u{2} "),
@@ -438,10 +467,10 @@ mod tests {
         #[test]
         fn coming_back_spaces_a_citation_as_a_new_one(text in ".{0,16}", gap in "[ (]{0,3}") {
             let before = format!("{text}{gap}");
-            let steps = plan_moves(true, &[text_place("b1", &before)]);
+            let steps = plan_moves(true, false, &[text_place("b1", &before)]);
             let [MoveStep::ToNote { remove, .. }] = steps.as_slice() else { panic!("{steps:?}") };
             let kept = before.strip_suffix(remove.as_str()).unwrap();
-            let steps = plan_moves(false, &[note_place(&["n1.1"], kept, "\u{2} ")]);
+            let steps = plan_moves(false, false, &[note_place(&["n1.1"], kept, "\u{2} ")]);
             let [MoveStep::ToText { citations }] = steps.as_slice() else { panic!("{steps:?}") };
             let spaced = kept.chars().next_back().is_some_and(needs_space);
             assert_eq!(citations[0].before, if spaced { " " } else { "" });
@@ -456,7 +485,7 @@ mod tests {
                 1 => WordSelection::Range,
                 _ => WordSelection::OtherStory,
             };
-            let plan = plan_word_placement(&place, WordInsertion::Citation { code: "field".into(), footnote });
+            let plan = plan_word_placement(&place, WordInsertion::Citation { code: "field".into(), footnote, raised: false });
             if place.selection == WordSelection::OtherStory {
                 assert!(plan.is_none());
             } else {
@@ -483,6 +512,7 @@ mod tests {
                 WordInsertion::Citation {
                     code: "cite".into(),
                     footnote: false,
+                    raised: false,
                 },
             )
             .unwrap();

@@ -234,6 +234,11 @@ impl Formatter {
     pub fn style_writes_notes(id: &str) -> Result<bool, FormatError> {
         input::style_writes_notes(id)
     }
+    /// Whether the style `id` cites with raised numbers, which stand right
+    /// after their word.
+    pub fn style_raises_numbers(id: &str) -> Result<bool, FormatError> {
+        input::style_raises_numbers(id)
+    }
     /// Whether the style `id` sets its bibliography with a hanging indent.
     pub fn style_hangs_entries(id: &str) -> Result<bool, FormatError> {
         input::style_hangs_entries(id)
