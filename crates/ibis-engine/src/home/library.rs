@@ -588,7 +588,8 @@ impl Browse {
             })
         };
         let within_limit = count <= SELECTION_LIMIT;
-        let selection = if request.select_all == Some(true) {
+        let all = request.select_all == Some(true);
+        let selection = if all {
             if !within_limit {
                 return Err(ErrorCode::BadInput.into());
             }
@@ -645,10 +646,12 @@ impl Browse {
             .and_then(|id| order.iter().map(|&i| record(i)).find(|r| &r.id == id))
             .map(|r| row(r, true))
             .transpose()?;
+        // Select All answers with every row it chose, so the list shows all that a command on them will change.
+        let (offset, page) = if all { (0, count) } else { (query.offset, PAGE_ROWS) };
         let rows = order
             .iter()
-            .skip(query.offset)
-            .take(PAGE_ROWS)
+            .skip(offset)
+            .take(page)
             .map(|&i| row(record(i), false))
             .collect::<Result<_, _>>()?;
         let matches = if let Some(problem) = problem {
