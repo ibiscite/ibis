@@ -37,6 +37,8 @@ pub struct Hooks {
     pub open_picker: Box<dyn Fn()>,
     pub look_up: Box<dyn Fn(PickerIntent, Option<String>)>,
     pub use_library: Box<dyn Fn(String)>,
+    /// Offers the ways to a library, or starts a new file with this name.
+    pub choose_library: Box<dyn Fn(Option<String>)>,
 }
 
 /// `apply` makes exactly the change shown. Its row number is
@@ -350,12 +352,15 @@ impl IbisWindow {
         home.render();
     }
 
-    /// `read` says that this library was still being read when the window last asked for it.
+    /// `read` says that this library was chosen just now, or was still being read when the window
+    /// last asked for it. Zotero has no file, so a new choice can look the same.
     pub fn set_library_file(&self, file: Option<String>, read: bool) {
         let other = self.0.library_file.borrow().as_ref() != file.as_ref();
         if other {
             self.0.reviewing.take();
             self.0.library_file.replace(file);
+        }
+        if other || read {
             self.0.overview.take();
         }
         if other || read {
@@ -780,54 +785,29 @@ impl Home {
         self.model.borrow().as_ref().map(|model| read(&model.words))
     }
 
-    /// A new, empty `.bib` where the person says. The engine writes it and chooses it.
     fn start_references(self: &Rc<Self>) {
-        let Some(name) = self.words(|words| format!("{}.bib", words.references_filename)) else {
-            return;
-        };
-        let home = Rc::downgrade(self);
-        crate::settings::start_file(&self.window, &name, move |choice| {
-            use crate::settings::FileChoice::*;
-            let Some(home) = home.upgrade() else { return };
-            match choice {
-                Selected(file) => home.start_file(file),
-                Unavailable => home.library_problem(word("picker-native-request-failed")),
-                Dismissed => {}
-            }
-        });
-    }
-
-    fn start_file(self: &Rc<Self>, file: String) {
-        use ibis_core::contract::settings::SettingsChangeRequest;
-        if self.busy.replace(true) {
-            return;
+        if let Some(name) = self.words(|words| format!("{}.bib", words.references_filename)) {
+            (self.hooks.choose_library)(Some(name));
         }
-        self.render();
-        let home = self.clone();
-        glib::spawn_future_local(async move {
-            let request = SettingsChangeRequest::StartFile { file: file.clone() };
-            let answer = home.call(move |stream| stream.request_settings_change(&request)).await;
-            match answer {
-                Ok(_) => {
-                    home.library_file.replace(Some(file.clone()));
-                    home.overview.take();
-                    home.overview_stale.set(true);
-                    home.library.stale.set(true);
-                    (home.hooks.use_library)(file);
-                    home.end(HomeSection::Library);
-                }
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) => {
-                    home.end(HomeSection::Library);
-                    home.library_problem(problem(&error));
-                }
-            }
-        });
     }
 
-    fn library_problem(self: &Rc<Self>, text: String) {
-        self.messages.borrow_mut()[slot(HomeSection::Library)] = Some(text);
-        self.render();
+    /// In place of an empty list while nothing is chosen.
+    fn library_offer(self: &Rc<Self>) {
+        let choose = gtk::Button::builder()
+            .label(word("picker-choose-library-menu"))
+            .halign(gtk::Align::Center)
+            .css_classes(["pill", "suggested-action"])
+            .build();
+        self.on_click(&choose, |home| (home.hooks.choose_library)(None));
+        self.page.append(
+            &adw::StatusPage::builder()
+                .icon_name("folder-open-symbolic")
+                .title(word("settings-welcome-choices-title"))
+                .description(word("picker-native-choose-hint"))
+                .child(&choose)
+                .vexpand(true)
+                .build(),
+        );
     }
 
     fn launch_result(self: &Rc<Self>) -> impl FnOnce(Result<(), glib::Error>) + 'static {
@@ -1571,6 +1551,15 @@ impl Home {
 
     fn library_page(self: &Rc<Self>, model: &HomeModel) {
         let words = &model.words;
+        // Without a library the overview has no kind of one.
+        if self
+            .overview
+            .borrow()
+            .as_ref()
+            .is_some_and(|overview| overview.kind.is_empty())
+        {
+            return self.library_offer();
+        }
         self.library_section(model);
         if self.library.detail.get() {
             return;
@@ -2116,6 +2105,7 @@ mod tests {
                 open_picker: Box::new(|| unreachable!()),
                 look_up: Box::new(|_, _| unreachable!()),
                 use_library: Box::new(|_| unreachable!()),
+                choose_library: Box::new(|_| unreachable!()),
             },
         )
         .0;

@@ -1058,14 +1058,13 @@ pub enum LibraryWay {
     Folder,
 }
 
-/// The engine's Choose Library sheet as a GNOME dialog, with the same rows as Welcome.
+/// The engine's Choose Library sheet, with the same rows as Welcome.
 pub fn offer_sources(
     parent: &impl IsA<gtk::Widget>,
     sheet: &SettingsLibrarySources,
     chosen: impl Fn(LibraryWay) + 'static,
 ) {
-    let dialog = adw::AlertDialog::new(Some(&sheet.title), Some(&sheet.hint));
-    dialog.set_prefer_wide_layout(true);
+    let dialog = adw::Dialog::builder().title(&sheet.title).content_width(560).build();
     let picked = Rc::new(Cell::new(None));
     let rows = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::None)
@@ -1091,18 +1090,52 @@ pub fn offer_sources(
         }
         rows.append(&row);
     }
-    let content = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_GROUP);
+    let content = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(design::GAP_GROUP)
+        .margin_top(design::GAP_RELATED)
+        .margin_bottom(design::GAP_GROUP)
+        .margin_start(design::GAP_GROUP)
+        .margin_end(design::GAP_GROUP)
+        .build();
+    let hint = gtk::Label::builder()
+        .label(&sheet.hint)
+        .wrap(true)
+        .xalign(0.0)
+        .css_classes(["dim-label"])
+        .build();
+    content.append(&hint);
     content.append(&rows);
     content.append(&manager_line(&sheet.manager));
-    dialog.set_extra_child(Some(&content));
-    dialog.add_response("cancel", &sheet.cancel);
-    dialog.set_close_response("cancel");
+    let cancel = gtk::Button::with_label(&sheet.cancel);
+    cancel.connect_clicked(glib::clone!(
+        #[weak]
+        dialog,
+        move |_| {
+            dialog.close();
+        }
+    ));
+    let header = adw::HeaderBar::builder()
+        .show_start_title_buttons(false)
+        .show_end_title_buttons(false)
+        .build();
+    header.pack_start(&cancel);
+    let view = adw::ToolbarView::new();
+    view.add_top_bar(&header);
+    let scroller = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .propagate_natural_height(true)
+        .child(&content)
+        .build();
+    view.set_content(Some(&scroller));
+    dialog.set_child(Some(&view));
     AdwDialogExt::set_focus(&dialog, rows.first_child().as_ref());
-    dialog.choose(Some(parent), gio::Cancellable::NONE, move |_| {
+    dialog.connect_closed(move |_| {
         if let Some(way) = picked.take() {
             chosen(way);
         }
     });
+    dialog.present(Some(parent));
 }
 
 /// One way to a library: what it is, and what happens to the references in it.
@@ -1123,7 +1156,7 @@ fn source_icon(id: SettingsLibrarySourceId) -> &'static str {
     match id {
         Zotero | PreviousZotero => "accessories-dictionary-symbolic",
         ZoteroWeb => "network-server-symbolic",
-        File => "document-open-symbolic",
+        File => "text-x-generic-symbolic",
         NewFile => "document-new-symbolic",
     }
 }
@@ -1132,7 +1165,7 @@ fn source_icon(id: SettingsLibrarySourceId) -> &'static str {
 fn folder_button(row: &adw::ActionRow) -> gtk::Button {
     let name = word("intake-folder");
     let button = gtk::Button::builder()
-        .icon_name("folder-open-symbolic")
+        .icon_name("folder-symbolic")
         .tooltip_text(&name)
         .css_classes(["flat"])
         .valign(gtk::Align::Center)

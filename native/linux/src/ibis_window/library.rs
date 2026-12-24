@@ -675,20 +675,6 @@ impl Home {
             view.can_add,
             Box::new(|home| home.intake_dialog(None)),
         );
-        command(
-            &add,
-            "folder",
-            &model.words.choose_folder,
-            view.can_add,
-            Box::new(|home| {
-                let weak = Rc::downgrade(home);
-                gtk::FileDialog::new().select_folder(Some(&home.window), gio::Cancellable::NONE, move |picked| {
-                    if let (Some(home), Some(path)) = (weak.upgrade(), picked.ok().and_then(local_path)) {
-                        home.import_paths(vec![path]);
-                    }
-                });
-            }),
-        );
         let (prompt, extensions) = (words.import_files.clone(), model.library_import_extensions.clone());
         command(
             &add,

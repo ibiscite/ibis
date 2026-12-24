@@ -326,8 +326,7 @@ impl Libraries {
             .subtitle(&later)
             .use_markup(false)
             .build();
-        let using_icon = symbol_small("object-select-symbolic");
-        using_icon.set_visible(false);
+        let using_icon = symbol_small("radio-symbolic");
         using.add_prefix(&using_icon);
         let problem = adw::ActionRow::builder().use_markup(false).visible(false).build();
         let group = adw::PreferencesGroup::builder()
@@ -364,7 +363,11 @@ impl Libraries {
     fn saved(&self, state: &SettingsResult) {
         self.problem.set_visible(false);
         self.choices.set_sensitive(true);
-        self.using_icon.set_visible(!state.libraries.is_empty());
+        self.using_icon.set_icon_name(Some(if state.libraries.is_empty() {
+            "radio-symbolic"
+        } else {
+            "object-select-symbolic"
+        }));
         if let Some(library) = state.libraries.first() {
             self.using.set_title(&library.name);
             self.using.set_subtitle(&library.status);
