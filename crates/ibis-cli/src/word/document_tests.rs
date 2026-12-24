@@ -22,6 +22,8 @@ struct Paper {
     /// Headings placed above new bibliographies.
     headings: Vec<String>,
     unconfirmed_write: bool,
+    /// What a note says beside its citation, by the citation's id.
+    prose: std::collections::BTreeMap<String, String>,
 }
 
 impl Paper {
@@ -126,10 +128,25 @@ impl Document for Paper {
         Ok(changed)
     }
 
-    fn convert(&mut self, notes: bool, ids: &[String]) -> Result<(), Problem> {
-        let positions: Vec<_> = ids.iter().map(|id| self.index(id)).collect();
-        for index in positions {
-            self.noted[index] = notes;
+    fn places(&mut self, _notes: bool, ids: &[String]) -> Result<Vec<CitationPlace>, Problem> {
+        Ok(ids
+            .iter()
+            .map(|id| CitationPlace {
+                ids: vec![id.clone()],
+                outside: Some(self.prose.get(id).cloned().unwrap_or_default()),
+                ..CitationPlace::default()
+            })
+            .collect())
+    }
+
+    fn convert(&mut self, steps: &[MoveStep]) -> Result<(), Problem> {
+        for step in steps {
+            let (id, noted) = match step {
+                MoveStep::ToNote { id, .. } => (id, true),
+                MoveStep::ToText { citations } => (&citations[0].id, false),
+            };
+            let index = self.index(id);
+            self.noted[index] = noted;
         }
         Ok(())
     }
@@ -397,13 +414,19 @@ fn a_restyle_moves_citations_between_the_text_and_footnotes() {
     )
     .unwrap();
     assert_eq!(paper.noted.iter().filter(|noted| **noted).count(), 2);
+    paper.prose.insert("n2.1".into(), " See , for contrast.".into());
     run(&mut paper, Command::Refresh, Some("apa"), true, &mut ask(&engine)).unwrap();
-    assert!(paper.noted.iter().all(|noted| !noted), "{:?}", paper.noted);
+    // The second note says something of its own, so its citation stays there.
+    assert_eq!(paper.noted, [false, false, true]);
     assert!(
         paper.fields[0].1.contains("(Vale & Øster, 2024)"),
         "{}",
         paper.fields[0].1
     );
+    let noted = paper.noted.clone();
+    paper.prose.clear();
+    run(&mut paper, Command::Refresh, None, false, &mut ask(&engine)).unwrap();
+    assert_eq!(paper.noted, noted, "a refresh in an in-text style leaves notes alone");
 }
 
 #[test]
