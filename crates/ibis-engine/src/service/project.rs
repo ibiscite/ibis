@@ -1,6 +1,7 @@
 //! A project `.bib` beside the libraries, never among them: its keys are
 //! compared exactly as the citation would emit them, and it owns no records.
 use super::*;
+use crate::chosen::{Chosen, NamedByApp};
 use crate::write::{self, Proposals, WriteError, WriteProblem};
 use ibis_os::sync::MutexExt;
 use std::path::{Path, PathBuf};
@@ -459,6 +460,44 @@ impl Engine {
     pub(crate) fn file_path(&self, library: &LibraryId) -> Result<Option<PathBuf>, EngineError> {
         let registry = self.shared.sources.recover_lock();
         Ok(registry.file_path(library))
+    }
+
+    /// Where a path an AI app named is read, and whether it is the person's
+    /// own choice: an open library file or a project's `.bib`. The choices and
+    /// their folders are the real places seen when the person made them, so a
+    /// link pointed elsewhere since then carries nothing along. Any other path
+    /// comes back as named, for a reader that refuses every link.
+    pub fn named_by_app(&self, named: &NamedByApp) -> (PathBuf, bool) {
+        let open = self.shared.sources.recover_lock().file_paths();
+        let mut chosen: Vec<Chosen> = open
+            .into_iter()
+            .filter_map(|(path, library)| {
+                let real = Chosen::file(&path).ok()?;
+                let same = real
+                    .canonicalize()
+                    .is_ok_and(|seen| ibis_sources::library_id(&seen) == library);
+                same.then_some(real)
+            })
+            .collect();
+        if let Some(settings) = self.online_settings.as_deref()
+            && let Ok(saved) = crate::settings::load(settings).cites()
+        {
+            let projects = &saved.device.writings;
+            chosen.extend(
+                projects
+                    .iter()
+                    .filter_map(|project| project.bibliography.as_deref())
+                    .map(Chosen::saved)
+                    .filter(Chosen::stands),
+            );
+        }
+        match named.beside(&chosen) {
+            Some(real) => {
+                let own = chosen.iter().any(|file| **file == *real);
+                (real, own)
+            }
+            None => (named.as_named().to_owned(), false),
+        }
     }
 
     pub(crate) fn proposal_path(&self, library: &LibraryId) -> Option<PathBuf> {

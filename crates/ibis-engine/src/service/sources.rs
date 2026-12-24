@@ -100,6 +100,15 @@ impl Registry {
             .map(|slot| slot.path.clone())
     }
 
+    /// Every open library file, as the person named it, with its identity:
+    /// the real place it was read from.
+    pub(super) fn file_paths(&self) -> Vec<(PathBuf, LibraryId)> {
+        self.slots
+            .values()
+            .map(|slot| (slot.path.clone(), slot.loaded.library.clone()))
+            .collect()
+    }
+
     /// The path a proposal for `library` may be written to: that of a file
     /// read as this library whose reader declared proposals. The permission
     /// and the destination always come from the same read.

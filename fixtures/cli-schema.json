@@ -438,6 +438,11 @@
                 "type": "string"
               },
               {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -2300,6 +2305,11 @@
               {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
+                "type": "string"
+              },
+              {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
                 "type": "string"
               },
               {
@@ -4170,6 +4180,11 @@
                 "type": "string"
               },
               {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -5523,6 +5538,11 @@
               {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
+                "type": "string"
+              },
+              {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
                 "type": "string"
               },
               {
@@ -7445,6 +7465,11 @@
               {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
+                "type": "string"
+              },
+              {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
                 "type": "string"
               },
               {
@@ -11899,6 +11924,11 @@
                 "type": "string"
               },
               {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -13379,6 +13409,11 @@
               {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
+                "type": "string"
+              },
+              {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
                 "type": "string"
               },
               {
@@ -15482,6 +15517,11 @@
                 "type": "string"
               },
               {
+                "const": "link-moved",
+                "description": "The file the person chose is now reached through a link, or leads elsewhere.",
+                "type": "string"
+              },
+              {
                 "const": "not-downloaded",
                 "description": "None of the free PDFs a change would save could be downloaded.",
                 "type": "string"
@@ -16357,6 +16397,11 @@
               {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
+                "type": "string"
+              },
+              {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
                 "type": "string"
               },
               {
@@ -17911,6 +17956,11 @@
               {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
+                "type": "string"
+              },
+              {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
                 "type": "string"
               },
               {
@@ -20602,6 +20652,11 @@
                 "type": "string"
               },
               {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -21735,6 +21790,11 @@
                 "type": "string"
               },
               {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -22828,6 +22888,11 @@
                 "type": "string"
               },
               {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -23880,6 +23945,11 @@
               {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
+                "type": "string"
+              },
+              {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
                 "type": "string"
               },
               {
@@ -25205,6 +25275,11 @@
                 "type": "string"
               },
               {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -26297,6 +26372,11 @@
                 "type": "string"
               },
               {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -27379,6 +27459,11 @@
               {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
+                "type": "string"
+              },
+              {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
                 "type": "string"
               },
               {
@@ -28530,6 +28615,11 @@
               {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
+                "type": "string"
+              },
+              {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
                 "type": "string"
               },
               {
@@ -29759,6 +29849,11 @@
               {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
+                "type": "string"
+              },
+              {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
                 "type": "string"
               },
               {
@@ -35800,6 +35895,11 @@
                 "type": "string"
               },
               {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -41696,6 +41796,11 @@
               {
                 "const": "kept-by-better-bibtex",
                 "description": "Better BibTeX rewrites this `.bib` from Zotero, so an added entry would be lost.",
+                "type": "string"
+              },
+              {
+                "const": "link-moved",
+                "description": "The file the person chose is now reached through a link, or leads elsewhere.",
                 "type": "string"
               },
               {

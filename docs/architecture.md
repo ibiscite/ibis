@@ -45,6 +45,15 @@ Documents are parsed in `ibis __document`. Those readers are behind the
 [CLI reference](cli.md) for CLI, JSON-RPC and MCP contracts.
 Library results carry `source_health` from the state they read; later refresh
 failures cannot change it.
+The engine opens a document without following any link. A file a person names
+or picks becomes a `Chosen` first: its links are followed once, there, and the
+real place is what is used and saved. A link that leads off this computer's
+disks or to another kind of file is an error, never a guess. Only code that
+holds the person's own choice makes a `Chosen`; it can't be read from a request.
+A path from a document or a library never becomes one. In `check` and
+`bib_check` a path from an AI app is a `NamedByApp`, which is read where it says,
+refusing links, unless it leads into the folder of an open library or a
+project's `.bib`.
 
 The [Python stdio client](../GUIDE.md#test) is a reference consumer
 of `ibis serve --stdio`. It frames requests and reads replies through the CLI process.

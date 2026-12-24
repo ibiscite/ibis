@@ -1,5 +1,6 @@
 //! Append a citation's entries as one guarded write, with one exact undo.
 use super::{Proposals, Target, WriteError, WriteProblem, bib};
+use crate::chosen::Chosen;
 use crate::{Cancellation, Doubt, KeyCheck, ProjectRead, settings};
 use ibis_core::contract::{Fingerprint, Language, Record, picker::ProjectAppendUndo};
 use ibis_sources::bibtex_edit::BibFile;
@@ -16,7 +17,7 @@ pub(crate) fn saved_target(store: &Proposals, name: &str) -> Result<Target, Writ
     let settings = loaded.cites().map_err(|_| WriteProblem::NotOpen)?;
     let writing = settings::writings::find(settings, name).map_err(|_| WriteProblem::NotOpen)?;
     let path = writing.bibliography.as_deref().ok_or(WriteProblem::NoTarget)?;
-    bib::target(path)
+    bib::target(Chosen::saved(path))
 }
 
 pub(crate) fn undo_notice(project: String, token: Fingerprint, language: Language) -> ProjectAppendUndo {
@@ -32,7 +33,7 @@ pub(crate) fn append(
     cancel: &Cancellation,
 ) -> Result<Option<Appended>, WriteError> {
     let _lock = store.lock()?;
-    let target = bib::target(path)?;
+    let target = bib::target(Chosen::saved(path))?;
     let before = bib::read(path)?;
     let file = BibFile::read(&before).map_err(bib::problem)?;
     let read = ProjectRead::read(path, None);

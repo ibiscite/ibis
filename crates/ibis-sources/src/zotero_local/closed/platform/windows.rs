@@ -100,20 +100,34 @@ pub(super) fn preflight(path: &Path) -> Result<Option<()>, ClosedError> {
     }
 }
 
+/// Whether the drive holding a checked path is on this computer. Only the
+/// drive's kind is asked for: nothing on it is probed.
+fn local_drive(letter: u16) -> bool {
+    let root = [letter, 58, 92, 0];
+    // SAFETY: root is a drive root with a trailing slash and NUL.
+    let kind = unsafe { GetDriveTypeW(root.as_ptr()) };
+    // DRIVE_REMOVABLE, DRIVE_FIXED, DRIVE_CDROM, DRIVE_RAMDISK. Numeric
+    // constants avoid enabling System_WindowsProgramming just for names.
+    matches!(kind, 2 | 3 | 5 | 6)
+}
+
+/// Whether `path` is a plain path on a drive of this computer.
+pub(super) fn on_local_drive(path: &Path) -> bool {
+    checked_path(path)
+        .ok()
+        .and_then(|value| Some(value[windows_drive_path(&value[..value.len() - 1])?]))
+        .is_some_and(local_drive)
+}
+
 pub(super) fn local(path: &Path, control: &Control) -> Result<(), ClosedError> {
     control.check()?;
     let value = checked_path(path)?;
     let disk = windows_drive_path(&value[..value.len() - 1]).ok_or(ClosedError::UnsafeSource)?;
-    let root = [value[disk], 58, 92, 0];
     let mut current = value[..disk + 3].to_vec();
     current.push(0);
     control.check()?;
-    // SAFETY: root is a drive root with a trailing slash and NUL. This
-    // classification precedes every attribute probe, including the root.
-    let kind = unsafe { GetDriveTypeW(root.as_ptr()) };
-    // DRIVE_REMOVABLE, DRIVE_FIXED, DRIVE_CDROM, DRIVE_RAMDISK. Numeric
-    // constants avoid enabling System_WindowsProgramming just for names.
-    if !matches!(kind, 2 | 3 | 5 | 6) {
+    // This precedes every attribute probe, including the root.
+    if !local_drive(value[disk]) {
         return Err(ClosedError::UnsafeSource);
     }
     let check = |path: &[u16]| {
@@ -282,6 +296,29 @@ mod tests {
             },
             0
         );
+    }
+
+    #[test]
+    fn a_file_chosen_through_a_junction_is_read_at_its_real_place() {
+        use crate::zotero_local::closed::Chosen;
+        let parent = scratch();
+        // A scratch folder may be spelled with short names; junctions keep them.
+        let target = parent.path().join("target");
+        std::fs::create_dir(&target).unwrap();
+        std::fs::write(target.join("draft.md"), "mine").unwrap();
+        let link = parent.path().join("junction");
+        junction(&link, &target);
+        let read = |path: &Path| crate::document::read_text(path, 64, std::sync::Arc::new(|| false));
+        let given = link.join("draft.md");
+        assert_eq!(read(&given), Err(crate::document::Refusal::NotLocal));
+        let chosen = Chosen::file(&given).unwrap();
+        assert_eq!(*chosen, *target.join("draft.md"));
+        assert_eq!(read(&chosen).as_deref(), Ok("mine"));
+        std::fs::remove_dir(&link).unwrap();
+        // A junction to a network share is refused, unprobed.
+        junction(&link, Path::new(r"UNC\server.invalid\share"));
+        assert_eq!(Chosen::file(&given), Err(ClosedError::UnsafeSource));
+        std::fs::remove_dir(&link).unwrap();
     }
 
     #[test]

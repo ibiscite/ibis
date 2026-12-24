@@ -1,5 +1,6 @@
 //! Shared review, duplicate check, save and undo for explicit library additions.
 use super::{Answer, answer, input, lookup_snapshot};
+use crate::chosen::Chosen;
 use crate::{Cancellation, Engine, write};
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::change::ChangeSet;
@@ -152,7 +153,7 @@ fn add_reference(engine: &Engine, request: AddRequest, cancel: &Cancellation) ->
         ),
         Destination::Bibtex { path } => {
             let (path, _) = bibliography(&path)?;
-            let file = write::bib::target(&path).map_err(EngineError::from)?;
+            let file = write::bib::target(Chosen::saved(&path)).map_err(EngineError::from)?;
             (write::Destination::Bibtex { file, project: None }, None)
         }
         Destination::Library { library } => {

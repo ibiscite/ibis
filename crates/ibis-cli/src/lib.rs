@@ -1246,8 +1246,7 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
         let path = Path::new(target);
         let is_file = path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("pdf")) || path.is_file();
         let target = if is_file {
-            std::path::absolute(path)
-                .map_err(|_| EngineError::new(ErrorCode::BadInput))?
+            commands::real(path)?
                 .into_os_string()
                 .into_string()
                 .map_err(|_| EngineError::new(ErrorCode::BadInput))?
@@ -1544,10 +1543,10 @@ fn open_libraries_using(
     // it names itself, as LaTeX, Pandoc or Typst would build it.
     if !named
         && !matches.get_flag("app-libraries")
-        && let Some(own) = matches
-            .subcommand_matches("check")
-            .and_then(|check| check.get_one::<PathBuf>("document"))
-            .and_then(|document| ibis_engine::own_bibliography(document))
+        && let Some(check) = matches.subcommand_matches("check")
+        // Beside the real manuscript, wherever the person's link to it is.
+        && let Some(document) = commands::chosen(check, "document")?
+        && let Some(own) = ibis_engine::own_bibliography(&document)
     {
         files.push(own);
         named = true;

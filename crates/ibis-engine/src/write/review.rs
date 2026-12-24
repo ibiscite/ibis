@@ -133,7 +133,7 @@ pub(crate) fn state(settings_path: &Path, language: Language, offset: usize) -> 
                 .map_or_else(|| word("ai-add-verified", &[]), |reason| reason.message(language));
             let detail = [
                 source.name.as_str(),
-                proposal.target.name(),
+                &proposal.target.place(),
                 &evidence(proposal),
                 &reason,
             ]
@@ -176,7 +176,7 @@ pub(crate) fn state(settings_path: &Path, language: Language, offset: usize) -> 
                 "ai-add-confirm-message",
                 &[
                     ("reference", &title),
-                    ("library", proposal.target.name()),
+                    ("library", &proposal.target.place()),
                     ("reason", &reason),
                 ],
             ),

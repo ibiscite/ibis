@@ -5,6 +5,7 @@
 //! The answer names keys and places, never the manuscript's text.
 use super::*;
 use ibis_core::contract::TextKind;
+use ibis_engine::chosen::NamedByApp;
 use ibis_engine::{CheckRequest, CheckResult, DocumentChecked, Finding};
 
 /// Findings one answer lists at most; `more` counts the rest.
@@ -92,16 +93,16 @@ pub(super) fn check(
         (Some(path), None) => {
             let path = path
                 .as_str()
-                .map(std::path::Path::new)
-                .filter(|path| path.is_absolute())
+                .and_then(NamedByApp::new)
                 .ok_or_else(|| Refusal::bad(ToolProblem::ManuscriptPath, &[]))?;
             if arguments.contains_key("kind") {
                 return Err(Refusal::bad(ToolProblem::ManuscriptKind, &[]));
             }
+            let (path, _) = engine.named_by_app(&path);
             match set {
-                Some(_) => engine.check_file(path, set, cancel)?,
+                Some(_) => engine.check_file(&path, set, cancel)?,
                 None => check(CheckRequest {
-                    document: Some(path.to_owned()),
+                    document: Some(path),
                     ..Default::default()
                 })?,
             }
@@ -212,15 +213,9 @@ pub(super) fn check_bib(
     let path = arguments
         .get("path")
         .and_then(Value::as_str)
-        .map(std::path::PathBuf::from)
-        .filter(|path| path.is_absolute())
+        .and_then(NamedByApp::new)
         .ok_or_else(|| Refusal::bad(ToolProblem::BibPath, &[]))?;
-    let request = ibis_engine::request::BibRequest::Check { path };
-    let ibis_engine::write::bibtools::BibResult::Checked { findings } =
-        engine.call::<methods::Bib>(request, cancel)?.data
-    else {
-        return Err(Refusal::bad(ToolProblem::BibPath, &[]));
-    };
+    let findings = engine.check_named_bib(&path, cancel)?;
     let shown: Vec<_> = findings
         .iter()
         .filter(|finding| finding.key.as_deref().is_none_or(keylike))

@@ -248,7 +248,7 @@ impl EngineError {
                 ErrorReason::DuplicateKey => R::ReviewLibrary,
                 ErrorReason::AmbiguousKey => R::SearchReferences,
                 ErrorReason::DamagedEntry => R::ReviewLibrary,
-                ErrorReason::MissingFile => R::LocateFile,
+                ErrorReason::MissingFile | ErrorReason::LinkRefused => R::LocateFile,
                 ErrorReason::FileReadTimeout => R::Retry,
                 ErrorReason::OnlineOnlyFile => R::DownloadFile,
                 ErrorReason::FileChanging | ErrorReason::FilePermission => R::Retry,

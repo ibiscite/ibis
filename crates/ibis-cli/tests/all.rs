@@ -21,6 +21,8 @@ mod for_app;
 mod formatted;
 mod import_preflight;
 mod latex_manuscripts;
+#[cfg(unix)]
+mod linked_files;
 mod mcp;
 mod mcp_reading;
 mod obsidian;

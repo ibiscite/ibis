@@ -109,10 +109,7 @@ pub(super) fn share<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         .map(std::path::absolute)
         .transpose()
         .map_err(|_| EngineError::because(ErrorCode::BadInput, ErrorReason::DestinationUnwritable))?;
-    let document = args
-        .get_one::<PathBuf>("document")
-        .map(std::path::absolute)
-        .transpose()
+    let document = chosen(args, "document")
         .map_err(|_| EngineError::because(ErrorCode::BadInput, ErrorReason::DocumentCitations))?;
     let mut params = json!({
         "style": args.get_one::<String>("style"),

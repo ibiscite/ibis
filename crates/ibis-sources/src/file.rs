@@ -1041,7 +1041,7 @@ pub fn openable_file(path: &Path) -> Option<PathBuf> {
 /// A resolved path in the form other apps take: on Windows, `\\?\C:\` becomes
 /// `C:\` and `\\?\UNC\server\share` becomes `\\server\share`.
 #[cfg(windows)]
-fn plain_path(path: &Path) -> PathBuf {
+pub fn plain_path(path: &Path) -> PathBuf {
     use std::path::{Component, Prefix};
     let mut parts = path.components();
     if let Some(Component::Prefix(prefix)) = parts.next()
@@ -1057,7 +1057,7 @@ fn plain_path(path: &Path) -> PathBuf {
 }
 
 #[cfg(not(windows))]
-fn plain_path(path: &Path) -> PathBuf {
+pub fn plain_path(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 

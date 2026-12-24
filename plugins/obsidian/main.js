@@ -2681,7 +2681,7 @@ class CiteModal extends SuggestModal {
       const keyOf = (record) => record?.citation_keys?.[0]?.value;
       if (first.destination === "existing") return reopen(keyOf(first.record) || identifier);
       // The library by the name the person knows, as the change names it.
-      const library = where.kind === "bibtex" ? where.path.split(/[\\/]/).pop() : first.preview.changes?.file || "Zotero";
+      const library = first.preview.changes?.file || "Zotero";
       const yes = await new Promise((resolve) => new AddModal(this.plugin.app, first.preview, library, resolve).open());
       if (!yes) return reopen(identifier);
       const added = await this.plugin.engine.call("add", { record: found.record, destination: where, confirm: first.preview.changes.confirm });

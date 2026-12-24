@@ -211,6 +211,31 @@ fn an_unreadable_writing_bibliography_is_a_warning() {
 }
 
 #[test]
+#[cfg(unix)]
+fn a_project_follows_its_link_again_only_when_its_file_is_chosen_again() {
+    use std::os::unix::fs::symlink;
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let (link, real) = (root.join("link.bib"), root.join("real.bib"));
+    std::fs::write(&real, "").unwrap();
+    let mut settings = Settings::default();
+    let format = |name: &str| OutputSpec::Preset { name: name.into() };
+    let kept = Some(link.clone());
+    writings::create(&mut settings, "Atlas".into(), format("pandoc"), kept.clone()).unwrap();
+    // The saved place became a link.
+    symlink(&real, &link).unwrap();
+    let mut save = |name: &str, append| {
+        writings::update(&mut settings, "Atlas", format(name), kept.clone(), append)
+            .unwrap()
+            .bibliography
+            .unwrap()
+    };
+    assert_eq!(save("apa", None), link);
+    assert_eq!(save("apa", Some(true)), link);
+    assert_eq!(save("apa", None), real);
+}
+
+#[test]
 fn settings_contention_and_outside_edits_have_distinct_retryable_diagnostics() {
     use ibis_core::contract::{FocusTarget, Problem, Recovery};
     use ibis_engine::settings::SettingsError;

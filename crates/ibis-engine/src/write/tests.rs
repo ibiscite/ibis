@@ -63,6 +63,20 @@ impl Fixture {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
+fn nothing_is_written_through_a_link_off_this_computers_disks() {
+    // `/proc` stands in for a network folder: it is no disk of this computer,
+    // so a path there stays as typed, and `self` and `root` in it are links.
+    let work = Fixture::new();
+    let real = work.bib.canonicalize().unwrap();
+    let through = Path::new("/proc/self/root").join(real.strip_prefix("/").unwrap());
+    let typed = Chosen::file(&through).unwrap();
+    assert_eq!(*typed, *through);
+    assert_eq!(Target::standing(typed).unwrap_err(), WriteProblem::LinkMoved.into());
+    assert!(Target::standing(Chosen::file(&real).unwrap()).is_ok());
+}
+
+#[test]
 fn unverified_ai_addition_confirms_once_and_undo_preserves_crlf_and_later_entries() {
     use AiAdditionDecision::*;
     let fixture = Fixture::new();
@@ -279,7 +293,7 @@ fn a_person_and_an_ai_app_add_with_one_key_rule_dialect_duplicate_rule_and_undo(
     .unwrap()
     .clone();
     let target = Destination::Bibtex {
-        file: bib::target(&bib.canonicalize().unwrap()).unwrap(),
+        file: bib::target(Chosen::saved(&bib.canonicalize().unwrap())).unwrap(),
         project: None,
     };
     let add = |review| {

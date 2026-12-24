@@ -3,6 +3,7 @@
 //! and the one undo puts them back only while the file is as the change left it.
 use super::{Proposals, Target, WriteError, WriteProblem, bib};
 use crate::Cancellation;
+use crate::chosen::Chosen;
 use ibis_core::contract::Fingerprint;
 use std::path::Path;
 
@@ -18,12 +19,7 @@ pub(crate) fn target(path: &Path) -> Result<Target, WriteError> {
     if !path.is_absolute() || !plain {
         return Err(WriteProblem::Invalid.into());
     }
-    let resolved = std::fs::canonicalize(path).map_err(|_| WriteProblem::Unreadable)?;
-    Ok(Target {
-        library: ibis_sources::library_id(&resolved),
-        path: path.to_owned(),
-        resolved,
-    })
+    Target::standing(Chosen::saved(path))
 }
 
 fn key_char(c: char) -> bool {

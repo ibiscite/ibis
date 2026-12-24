@@ -204,13 +204,7 @@ impl Work {
         use HomeLibraryChange::*;
         let change = match change {
             ReadIntake { paths, text, target } => {
-                let inputs = intake::Inputs {
-                    paths,
-                    text,
-                    destination: target,
-                    online: false,
-                };
-                return self.read_intake(inputs, false, vec![]);
+                return self.read_intake(intake::Inputs::given(paths, text, target)?, false, vec![]);
             }
             LookUpIntake { revision, picks } => {
                 use ibis_os::sync::MutexExt;

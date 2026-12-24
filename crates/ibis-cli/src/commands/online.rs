@@ -13,7 +13,7 @@ pub(super) fn lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     let Run { args, .. } = run;
     Ok(Step::Ask(
         json!({"identifier": args.get_one::<String>("identifier").map_or("", String::as_str),
-    "pdf": args.get_one::<PathBuf>("pdf"), "style": args.get_one::<String>("style")}),
+    "pdf": chosen(args, "pdf")?, "style": args.get_one::<String>("style")}),
     ))
 }
 
@@ -82,13 +82,13 @@ pub(super) fn declare_add_lookup(subcommand: Command) -> Command {
 
 pub(super) fn add_lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     let Run { args, input, .. } = run;
-    let destination = args.get_one::<PathBuf>("bib").map_or_else(
+    let destination = chosen(args, "bib")?.map_or_else(
         || json!({"kind":"zotero", "library":args.get_one::<String>("library")}),
         |path| json!({"kind":"bibtex", "path":path}),
     );
     Ok(Step::Ask(
         json!({"record":stdin_json(input)?, "destination":destination,
-    "pdf":args.get_one::<PathBuf>("pdf"), "confirm":args.get_one::<String>("confirm")}),
+    "pdf":chosen(args, "pdf")?, "confirm":args.get_one::<String>("confirm")}),
     ))
 }
 
