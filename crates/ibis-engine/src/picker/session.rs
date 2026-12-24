@@ -78,23 +78,14 @@ struct CachedPreview {
 #[derive(Clone, Default)]
 pub(super) struct Typed {
     text: String,
-    picked: Option<Picked>,
+    pub(super) picked: Option<Picked>,
 }
 
-/// A row the person moved to, and what found it.
+/// A row the person moved to, kept while the search holds the words that found it.
 #[derive(Clone)]
-struct Picked {
-    item: ItemRef,
+pub(super) struct Picked {
+    pub(super) item: ItemRef,
     words: String,
-    typed: String,
-}
-
-impl Typed {
-    /// The row moved to, while the search still holds the words it was found with.
-    pub(super) fn chosen(&self, words: &str) -> Option<&ItemRef> {
-        let picked = self.picked.as_ref()?;
-        (picked.words == words.trim() || self.text.trim().starts_with(&picked.typed)).then_some(&picked.item)
-    }
 }
 
 #[derive(Default)]
@@ -329,7 +320,6 @@ impl PickerSession {
             if self.query == resume.query && self.chosen.is_none() {
                 self.highlight = resume.highlight.take();
                 self.chosen = resume.chosen.take();
-                self.typed = std::mem::take(&mut resume.typed);
             }
             self.resume_citation(engine, resume);
         }
@@ -1374,26 +1364,18 @@ impl PickerSession {
                 .as_ref()
                 .is_some_and(|id| self.rows().any(|row| &row.id == id))
         {
-            let words = self.searched.as_deref().unwrap_or_default();
             // A search in between can miss the row, for a page not yet typed out.
-            let back = self.typed.last().and_then(|typing| typing.chosen(words));
-            let back = back.and_then(|item| self.rows().find(|row| &row.id == item));
+            let back = self.typed.last().and_then(|typing| typing.picked.as_ref());
+            let back = back.and_then(|picked| self.rows().find(|row| row.id == picked.item));
             self.chosen = back.map(|row| row.id.clone());
             self.highlight = self
                 .chosen
                 .clone()
                 .or_else(|| self.rows().next().map(|row| row.id.clone()));
         }
-        // The choice holds for the words as they grow, not for a page behind them.
-        if let Some(typing) = self.typed.last_mut()
-            && let typed = typing.text.trim()
-            && let Some(picked) = &mut typing.picked
-            && self.chosen.as_ref() == Some(&picked.item)
-            && typed.starts_with(&picked.typed)
-            && self.searched.as_deref().is_some_and(|words| words.trim() == typed)
-        {
-            picked.typed = typed.to_owned();
-            picked.words = typed.to_owned();
+        // What stays selected is still the choice, for the words as they are now.
+        if self.chosen.is_some() && self.chosen == self.highlight {
+            self.keep_choice();
         }
         Ok(())
     }
@@ -1402,13 +1384,19 @@ impl PickerSession {
     fn pick(&mut self, item: ItemRef) {
         self.focused_occurrence = None;
         self.highlight = Some(item.clone());
-        self.chosen = Some(item.clone());
+        self.chosen = Some(item);
+        self.keep_choice();
+    }
+
+    /// Keep the chosen row with the words that found it, but not with a page behind them.
+    fn keep_choice(&mut self) {
         let words = self.searched.as_deref().unwrap_or_default().trim();
         if let Some(typing) = self.typed.last_mut() {
-            typing.picked = (!words.is_empty()).then(|| Picked {
+            let text = typing.text.trim();
+            let words = if text.contains(words) { words } else { text };
+            typing.picked = self.chosen.clone().filter(|_| !words.is_empty()).map(|item| Picked {
                 item,
                 words: words.to_owned(),
-                typed: typing.text.trim().to_owned(),
             });
         }
     }
@@ -1431,7 +1419,7 @@ impl PickerSession {
         let mut edited = before.split_off(start);
         self.typed = before;
         for text in &texts[start..texts.len() - end] {
-            let holds = |picked: &Picked| text.contains(&picked.typed);
+            let holds = |picked: &Picked| text.contains(&picked.words);
             let from = edited.iter().position(|typed| typed.picked.as_ref().is_some_and(holds));
             self.typed.push(Typed {
                 text: (*text).to_owned(),

@@ -1084,13 +1084,13 @@ pub(crate) fn search(
             })
             .collect()
     };
-    let search_one = |query: &str, sort| {
+    let search_up_to = |query: &str, sort, limit| {
         engine.search_with_sort(
             &crate::request::SearchRequest {
                 display: None,
                 context: None,
                 query: engine.picker_reference(query).unwrap_or_else(|| query.to_owned()),
-                limit: 50,
+                limit,
                 libraries: None,
                 tag: None,
                 collection: None,
@@ -1105,6 +1105,7 @@ pub(crate) fn search(
             },
         )
     };
+    let search_one = |query: &str, sort| search_up_to(query, sort, 50);
     let segment = |complete, result: &crate::service::SearchResult| {
         let read = result.shorthand.as_ref();
         let best = result.hits.first().filter(|hit| {
@@ -1173,14 +1174,22 @@ pub(crate) fn search(
         let mut finished = segment(true, &found);
         // A row the person moved to is what they cite, not the best match for its words.
         // A pasted list cites every reference it names.
-        let words = found.shorthand.as_ref().map_or(piece, |read| &read.search);
         if finished.list.is_none()
-            && let Some(item) = chosen.get(index).and_then(|typed| typed.chosen(words))
-            && let mut rows = found.hits.iter().filter_map(|hit| row(&hit.item, language, details))
-            && let Some(row) = rows.find(|row| &row.id == item)
+            && let Some(picked) = chosen.get(index).and_then(|typed| typed.picked.as_ref())
         {
-            finished.row = Some(row);
-            finished.unresolved = false;
+            let among = |hits: &[crate::service::SearchHit]| {
+                let mut rows = hits.iter().filter_map(|hit| row(&hit.item, language, details));
+                rows.find(|row| row.id == picked.item)
+            };
+            // A list sorted another way can offer a row far down this one.
+            let row = match among(&found.hits) {
+                None if found.hits.len() == 50 => among(&search_up_to(piece, PickerSort::Relevance, 1000)?.0.hits),
+                row => row,
+            };
+            if row.is_some() {
+                finished.row = row;
+                finished.unresolved = false;
+            }
         }
         if finished.unresolved && status.is_empty() {
             status.push(blocking(&unmatched(piece, &found), &found));

@@ -3298,7 +3298,9 @@ impl Picker {
             self,
             move |_| picker.enqueue(Input::UndoReset(token))
         ));
-        settings.map_or(&self.toasts, |view| view.toasts()).add_toast(toast);
+        let toasts = settings.map_or(&self.toasts, |view| view.toasts());
+        toasts.dismiss_all();
+        toasts.add_toast(toast);
     }
 
     fn settings_saved(self: &Rc<Self>, state: &SettingsResult) {
@@ -3723,6 +3725,13 @@ impl Picker {
     }
 
     fn enqueue(self: &Rc<Self>, input: Input) {
+        // Another library starts with an empty Search. What is typed from here on is a search in it.
+        if matches!(
+            input,
+            Input::ChooseLibrary(_) | Input::ChooseZotero | Input::RestoreNightly | Input::UndoReset(_)
+        ) {
+            self.search.set_text("");
+        }
         match &input {
             Input::Edit(intent) if !intent.is_passive() => self.cancel_return(),
             Input::Command(_)
@@ -4145,9 +4154,9 @@ impl Picker {
                         | Input::ClearHistory
                         | Input::UndoReset(_)
                         | Input::PauseAi(_)
+                        | Input::Edit(PickerIntent::Type { .. })
                 )
             });
-            picker.search.set_text("");
             picker.settings_saved(&saved);
         }
         let _ = picker.search.activate_action("app.library-changed", Some(&completing.to_variant()));
