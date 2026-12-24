@@ -6013,12 +6013,15 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
         "settings/change",
         json!({"operation":"save-project","name":"Invented project","format":"apa","bibliography":picked}),
     );
+    // All an app is ever told, its error output included.
+    let told = std::cell::RefCell::new(String::new());
     let ask = |tool: &str, arguments: Value| {
         let mut process = home
             .command()
             .args(["mcp", "--app-libraries", "--settings-client", "cursor"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
             .spawn()
             .unwrap();
         writeln!(process.stdin.take().unwrap(), "{}", json!({
@@ -6030,6 +6033,9 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
         })).unwrap();
         let output = process.wait_with_output().unwrap();
         assert!(output.status.success());
+        for said in [&output.stdout, &output.stderr] {
+            told.borrow_mut().push_str(&String::from_utf8_lossy(said));
+        }
         serde_json::from_slice::<Value>(&output.stdout).unwrap()
     };
     let propose = || ask("project_append", json!({"ref":"lantern","project":"Invented project"}));
@@ -6076,10 +6082,23 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
     desktop.close();
     assert_eq!(pending["state"]["confirmation"]["id"], id);
     let explanation = pending["state"]["confirmation"]["explanation"].as_str().unwrap();
-    for text in ["Invented project", "kept.bib"] {
+    let place = Path::new("real").join("kept.bib");
+    for text in ["Invented project", place.to_str().unwrap()] {
         assert!(explanation.contains(text), "{explanation}");
     }
-    assert!(!outcome.to_string().contains("kept.bib"), "{outcome}");
+    let listed = |status: &str| {
+        let answer = ask("additions", json!({}));
+        let additions = answer["result"]["structuredContent"]["additions"].as_array().unwrap();
+        let mine = additions.iter().find(|addition| addition["addition"] == id);
+        assert_eq!(mine.unwrap()["status"], status, "{answer}");
+    };
+    listed("pending");
+    let added = ask(
+        "add_reference",
+        json!({"fields":{"type":"book","title":"Invented Harbour"}}),
+    );
+    assert_eq!(added["result"]["structuredContent"]["status"], "pending", "{added}");
+    ask("libraries", json!({}));
     // The link pointed elsewhere takes neither the project nor its permission.
     #[cfg(unix)]
     {
@@ -6093,6 +6112,7 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
 
     let decide = |choice| json!({"action":"review-ai-addition","decision":{"choice":choice,"id":id}});
     assert_eq!(shell.call("system/reference-change", decide("add"))["completed"], true);
+    listed("applied");
     let receipt = shell.call("write/lookup", json!({"operation":id}));
     assert_eq!(receipt["outcome"]["target"], "project");
     assert_eq!(receipt["outcome"]["undo"], id);
@@ -6113,8 +6133,21 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
         shell.call("write/lookup", json!({"operation":id}))["outcome"]["status"],
         "undone"
     );
+    listed("undone");
     assert!(std::fs::read_to_string(&destination).unwrap().is_empty());
     assert_eq!(std::fs::read_to_string(&library).unwrap(), LANTERN);
+    // The saved place is now reached through a link, or gone.
+    std::fs::rename(&real, home.0.path().join("before")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("before", &real).unwrap();
+    let refused = propose();
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    // The review shows the person the whole place. The app never learns it.
+    let told = told.take();
+    let folder = home.0.path().file_name().unwrap().to_str().unwrap();
+    for place in ["kept.bib", "invented.bib", folder] {
+        assert!(!told.contains(place), "{place}: {told}");
+    }
     shell.close();
 }
 
