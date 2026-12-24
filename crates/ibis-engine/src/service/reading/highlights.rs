@@ -77,13 +77,15 @@ impl Engine {
                 attachment: None,
             };
             if let Ok((source, revision, _)) = self.preview_snapshot(target, cancel) {
-                let marks = crate::preview::passages::read(
-                    settings,
-                    &source.identity,
-                    &revision,
-                    ibis_sources::pdf::MAX_PAGES,
-                )?;
-                for mark in marks {
+                let paper = crate::preview::marks::Paper {
+                    reference: source.reference.as_ref().or(Some(id)),
+                    unowned: false,
+                    slot: &source.identity,
+                    revision: &revision,
+                    pages: ibis_sources::pdf::MAX_PAGES,
+                };
+                for found_mark in crate::preview::marks::read(settings, &paper)? {
+                    let mark = found_mark.mark;
                     let text = Some(mark.quote).filter(|s| !s.is_empty());
                     found.push(HighlightEntry {
                         kind: if text.is_some() {
@@ -93,7 +95,7 @@ impl Engine {
                         },
                         text,
                         comment: Some(mark.note).filter(|s| !s.is_empty()),
-                        page: mark.printed,
+                        page: found_mark.anchor.and_then(|anchor| anchor.printed),
                         color: None,
                         citation: None,
                         zotero_uri: None,

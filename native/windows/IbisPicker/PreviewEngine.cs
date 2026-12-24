@@ -72,7 +72,7 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
             onCancelled: _ => throw new OperationCanceledException(),
             onEmpty: Keep, onFailure: failure => throw new PreviewFailure(failure),
             onLink: Keep, onLinked: Keep, onOpen: Keep, onPage: Keep, onTile: Keep,
-            onOutline: Keep, onHits: Keep, onGoTo: Keep, onText: Keep, onSelection: Keep,
+            onOutline: Keep, onHits: Keep, onGoTo: Keep, onText: Keep, onHighlights: Keep, onSelection: Keep,
             onEffect: Keep, onKeys: Keep, onWords: Keep);
     }
 

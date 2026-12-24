@@ -1211,6 +1211,7 @@ impl<'a> Connection<'a> {
             | ShellMethod::PreviewAct
             | ShellMethod::PreviewLink
             | ShellMethod::PreviewPlace
+            | ShellMethod::PreviewHighlights
             | ShellMethod::PreviewClose
             | ShellMethod::PreviewCancel
             | ShellMethod::PreviewKeys

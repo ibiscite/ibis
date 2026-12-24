@@ -340,6 +340,7 @@ pub(super) async fn present(reader: Rc<Reader>, window: &adw::ApplicationWindow,
                 | Reply::Selection { .. }
                 | Reply::Effect { .. }
                 | Reply::Keys { .. }
+                | Reply::Highlights { .. }
                 | Reply::Words { .. },
             ) => word("picker-native-request-failed"),
         };

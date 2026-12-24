@@ -3066,6 +3066,7 @@ fn shell_replies_are_captured_for_the_shells() {
         ("preview-text", "preview/text", json!({"doc":doc,"page":1})),
         ("preview-find", "preview/find", json!({"doc":doc,"query":"herons"})),
         ("preview-go-to", "preview/go-to", json!({"doc":doc,"printed":"xiv"})),
+        ("preview-highlights", "preview/highlights", json!({"doc":doc})),
         (
             "preview-select",
             "preview/select",
