@@ -13,6 +13,8 @@ pub(super) struct Browser {
     updating: Cell<bool>,
     pub detail: Cell<bool>,
     pub stale: Cell<bool>,
+    /// What a change did, until the list that offers its Undo is read.
+    pub done: RefCell<Option<String>>,
     /// The page asks again soon for what a read beside it finds.
     pub waiting: Cell<bool>,
     pub reading: Cell<bool>,
@@ -21,7 +23,7 @@ pub(super) struct Browser {
     updating_search: Cell<bool>,
 }
 
-type Run = Box<dyn Fn(&Rc<Home>)>;
+pub(super) type Run = Box<dyn Fn(&Rc<Home>)>;
 
 struct Widgets {
     root: gtk::Box,
@@ -215,9 +217,20 @@ impl Home {
                         if let Some(overview) = overview {
                             home.overview.replace(Some(overview));
                         }
+                        let undo = view.undo.as_ref().map(|undo| undo.change.clone());
+                        let label = view.undo.as_ref().map(|undo| undo.label.clone());
                         home.library.query.replace(view.query.clone());
                         home.library.view.replace(Some(view));
                         home.update_rows();
+                        if let Some(done) = home.library.done.take() {
+                            let offer = label.as_deref().zip(undo).map(|(label, change)| {
+                                let run: Run = Box::new(move |home| {
+                                    home.change_library(HomeLibraryChange::Undo { change: change.clone() })
+                                });
+                                (label, run)
+                            });
+                            home.say(&done, offer);
+                        }
                     }
                     Err(error) if error.kind() == io::ErrorKind::Interrupted => return,
                     Err(error) => home.messages.borrow_mut()[slot(destination)] = Some(problem(&error)),

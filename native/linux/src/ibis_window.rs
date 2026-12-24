@@ -27,6 +27,7 @@ mod findings;
 mod intake_review;
 mod library;
 mod record_fields;
+use library::Run;
 pub(crate) use library::reference_rows;
 mod share;
 
@@ -695,8 +696,7 @@ impl Home {
             match result {
                 Ok(state) => {
                     if authorizing && let Some(text) = &state.zotero_status {
-                        home.toast
-                            .add_toast(adw::Toast::builder().title(text).use_markup(false).build());
+                        home.say(text, None);
                     }
                     crate::tray::set_ai_additions(&state);
                     home.ai_additions.replace(Some(state));
@@ -800,6 +800,21 @@ impl Home {
                 home.render();
             }
         }
+    }
+
+    /// What was done, for a moment, over any page. `offer` is what the person can do next.
+    fn say(self: &Rc<Self>, text: &str, offer: Option<(&str, Run)>) {
+        let toast = adw::Toast::builder().title(text).use_markup(false).build();
+        if let Some((label, run)) = offer {
+            toast.set_button_label(Some(label));
+            let home = Rc::downgrade(self);
+            toast.connect_button_clicked(move |_| {
+                if let Some(home) = home.upgrade() {
+                    run(&home);
+                }
+            });
+        }
+        self.toast.add_toast(toast);
     }
 
     fn reveal(self: &Rc<Self>, path: &str) {
@@ -1032,13 +1047,20 @@ impl Home {
                 }
                 return;
             }
+            HomeResult::Report { report } if matches!(work, HomeWork::ExportReferences { .. }) => {
+                let shown = self
+                    .model
+                    .borrow()
+                    .as_ref()
+                    .map(|model| model.words.reveal_file.clone());
+                let offer = report.saved.zip(shown.as_deref()).map(|(path, label)| {
+                    let run: Run = Box::new(move |home| home.reveal(&path));
+                    (label, run)
+                });
+                self.say(&report.message, offer);
+            }
             HomeResult::Report { report }
-                if matches!(
-                    work,
-                    HomeWork::ExportDocument { .. }
-                        | HomeWork::ExportReferences { .. }
-                        | HomeWork::FinishDocument { .. }
-                ) =>
+                if matches!(work, HomeWork::ExportDocument { .. } | HomeWork::FinishDocument { .. }) =>
             {
                 self.output_reports.borrow_mut()[slot(destination)] = Some(report);
             }
@@ -1100,7 +1122,10 @@ impl Home {
                 self.window
                     .clipboard()
                     .set_content(Some(&crate::citation_content(&text, html.as_deref(), rtf.as_deref())))
-                    .map_or_else(|_| say(word("picker-native-request-failed")), |()| say(message));
+                    .map_or_else(
+                        |_| say(word("picker-native-request-failed")),
+                        |()| self.say(&message, None),
+                    );
             }
             HomeResult::Bibliography { text, html, rtf } => {
                 if (destination != HomeSection::Cited || !self.cited_refresh_pending.get()) && !text.trim().is_empty() {
@@ -1123,10 +1148,20 @@ impl Home {
                 if let Some(dialog) = self.library.saving.take() {
                     dialog.force_close();
                 }
-                say(message);
-                self.library.chosen.borrow_mut().clear();
-                self.library.query.borrow_mut().selected = item;
+                // Said with its Undo once the changed list is here.
+                self.library.done.replace(Some(message));
+                let same_works = matches!(
+                    work,
+                    HomeWork::LibraryChange {
+                        change: HomeLibraryChange::CreateCollection { .. } | HomeLibraryChange::SaveSearch { .. }
+                    }
+                );
+                if !same_works {
+                    self.library.chosen.borrow_mut().clear();
+                    self.library.query.borrow_mut().selected = item;
+                }
                 self.library.stale.set(true);
+                self.overview_stale.set(true);
             }
             HomeResult::Open { uri } => {
                 gtk::UriLauncher::new(&uri).launch(Some(&self.window), gio::Cancellable::NONE, self.launch_result());

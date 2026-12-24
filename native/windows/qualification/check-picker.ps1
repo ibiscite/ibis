@@ -264,7 +264,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                           exportFocused = [bool]($focused -and $focused.Current.ProcessId -eq $Owner -and
                                                   $focused.Current.Name -ceq 'Export References' -and
                                                   $focused.Current.HelpText -ceq 'Visual Studio Code')
-                          exported = [bool]((Find-Named 'Saved the cited references.'))
+                          exported = [bool]((Find-Named 'Saved the references.'))
                           existing = [bool]($existing -and -not $existing.Current.IsOffscreen)
                           empty = [bool]($empty -and -not $empty.Current.IsOffscreen) }
             }
