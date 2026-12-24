@@ -396,6 +396,7 @@ class WriterApp:
         self.front()
         key("ctrl+s")
         wait(lambda: not self.document.isModified(), "Writer did not save", seconds=20)
+        time.sleep(1)  # Writer drops a key that comes while it writes the file.
 
     def reopen(self):
         self.save()
