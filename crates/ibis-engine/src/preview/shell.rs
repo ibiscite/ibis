@@ -1172,6 +1172,8 @@ impl View {
             own.read_changed_files(&Cancellation::default());
         }
         let engine = self.explicit.as_ref().unwrap_or(cx.engine);
+        // Another window can have deleted the reference from Ibis's own library.
+        let _ = engine.refresh_committed(cx.settings);
         if let Some(doc) = &self.info
             && let Ok(now) = doc.current(engine)
         {

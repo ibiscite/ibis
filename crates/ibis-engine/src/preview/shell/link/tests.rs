@@ -1759,3 +1759,40 @@ fn a_window_with_its_own_library_cites_what_the_file_says_now() {
     copied(left_open.act(Act::new(1, Action::Cite), &mut f.context()).unwrap());
     assert_eq!(title(&left_open), "Right Title");
 }
+
+/// Nobody could find a highlight on a reference that is gone.
+#[test]
+fn a_window_left_open_takes_no_highlight_once_its_reference_is_deleted() {
+    let f = Fixture::new("");
+    let mut local = LocalLibrary::open_in(f.root.path()).unwrap();
+    let fields = serde_json::from_value(serde_json::json!({"type":"book","title":"Tide Tables"})).unwrap();
+    let bytes = fs::read(&f.file).unwrap();
+    let item = local.add(fields, None, Some(&bytes)).unwrap().item;
+    f.engine.accept_source(&f.settings).unwrap();
+    let target = PreviewTarget::Item {
+        item: ItemSelector::Id(item.clone()),
+        attachment: None,
+    };
+    let (source, revision, _) = f.engine.preview_snapshot(target, &Cancellation::default()).unwrap();
+    let mut view = f.view();
+    view.links = Default::default();
+    let mut info = (**view.info.as_ref().unwrap()).clone();
+    (info.source, info.revision) = (source, revision);
+    view.info = Some(Arc::new(info));
+    let highlight = |view: &mut View| {
+        let act = decode(serde_json::json!({"doc":1,"action":"highlight","selection":9})).unwrap();
+        view.act(act, &mut f.context()).map(drop)
+    };
+    let saved = || {
+        let count = "SELECT count(*) FROM highlights";
+        local.db.query_row(count, [], |row| row.get::<_, i64>(0)).unwrap()
+    };
+    highlight(&mut view).unwrap();
+    assert_eq!(saved(), 1);
+    // As "Delete Permanently" does in the Library window. Its highlights go with it.
+    local.db.execute("DELETE FROM objects", []).unwrap();
+    view.selection.as_mut().unwrap().text = "Another passage".into();
+    assert!(highlight(&mut view).is_err());
+    assert!(view.act(Act::new(1, Action::Cite), &mut f.context()).is_err());
+    assert_eq!(saved(), 0);
+}
