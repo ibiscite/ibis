@@ -194,8 +194,6 @@ pub enum ErrorReason {
     /// A project can't have this name: another has it, or it is empty, too
     /// long or has characters no one can see.
     ProjectName,
-    /// The highlight's note was changed in another window or app since it was shown.
-    HighlightChanged,
     /// The operating system did not let Ibis open the library file.
     FilePermission,
     /// The path goes through a link Ibis can't follow: it leaves this

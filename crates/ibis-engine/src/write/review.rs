@@ -259,9 +259,12 @@ impl Engine {
                     permit_commit(settings, &proposal, |_| Ok(()))?;
                     let identity = Identity::new(&proposal.fields);
                     match self.plan_add(settings, &proposal, &identity, None, cancel)? {
-                        Planned::New(plan) => self
-                            .commit_add(settings, &store, &mut proposal, *plan, cancel)
-                            .map(|_| ()),
+                        Planned::New(plan) => {
+                            self.commit_add(settings, &store, &mut proposal, *plan, cancel)?;
+                            let library = proposal.target.library();
+                            let _ = self.reload_libraries(Some(library), &Cancellation::default());
+                            Ok(())
+                        }
                         Planned::Existing(_) => Err(WriteProblem::AlreadyInLibrary.into()),
                     }
                 })();
@@ -338,6 +341,19 @@ impl Engine {
         id: &str,
         cancel: &Cancellation,
     ) -> Result<Proposal, WriteError> {
+        let undone = self.take_out(settings, store, id, cancel)?;
+        let _ = self.reload_libraries(Some(undone.target.library()), &Cancellation::default());
+        Ok(undone)
+    }
+
+    /// [`Engine::remove_addition`], for a caller that reads the library again itself.
+    pub(super) fn take_out(
+        &self,
+        settings: &Path,
+        store: &Proposals,
+        id: &str,
+        cancel: &Cancellation,
+    ) -> Result<Proposal, WriteError> {
         let proposal = store.get(id)?;
         if !matches!(proposal.status, Status::Applied | Status::Kept) {
             return Err(WriteProblem::Decided.into());
@@ -364,9 +380,7 @@ impl Engine {
             }
             _ => return Err(WriteProblem::Invalid.into()),
         }
-        let undone = store.decide(id, Status::Undone)?;
-        let _ = self.reload_libraries(Some(proposal.target.library()), &Cancellation::default());
-        Ok(undone)
+        store.decide(id, Status::Undone)
     }
 }
 

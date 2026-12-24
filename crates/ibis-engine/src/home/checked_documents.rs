@@ -36,7 +36,7 @@ impl CheckedDocuments {
         }
     }
 
-    pub(crate) fn show(&self, engine: &crate::Engine, language: Language, item: &ItemRef, peek: &mut PickerPeek) {
+    pub(crate) fn show(&self, language: Language, item: &ItemRef, peek: &mut PickerPeek) {
         let titles = self.titles(item);
         if titles.is_empty() {
             return;

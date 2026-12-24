@@ -1055,6 +1055,38 @@ impl Shell {
 }
 
 
+impl PreviewSource {
+    fn handle_key(&self, revision: &Fingerprint, link_source: Option<&Fingerprint>) -> Fingerprint {
+        // The apps keep an open window whose key is the same. So the key holds all a citation from
+        // it depends on: the PDF, its reference, and what the reference says. The rest of the
+        // library may change. The file stamp checked by check_snapshot counts even for
+        // byte-identical replacements.
+        let stamp = self.stamp.map(|stamp| stamp.fingerprint());
+        if self.selected.is_some() {
+            return Fingerprint::of_bytes(
+                format!(
+                    "{}:{}:{}:{}:{}:{}",
+                    self.identity.as_str(),
+                    revision.as_str(),
+                    stamp.as_ref().map_or("", Fingerprint::as_str),
+                    self.cite.as_ref().map_or("", Fingerprint::as_str),
+                    self.reference.as_ref().map_or("", |item| item.library.as_str()),
+                    self.reference.as_ref().map_or("", |item| item.key.as_str()),
+                )
+                .as_bytes(),
+            );
+        }
+        let key = format!(
+            "{}:{}:{}:{}",
+            self.identity.as_str(),
+            revision.as_str(),
+            stamp.as_ref().map_or("", Fingerprint::as_str),
+            link_source.map_or("", Fingerprint::as_str),
+        );
+        Fingerprint::of_bytes(key.as_bytes())
+    }
+}
+
 impl View {
     /// The open PDF, still the file that was opened and still its reference's.
     fn authorize(&self, engine: &Engine) -> Result<Arc<PreviewDocument>, EngineError> {

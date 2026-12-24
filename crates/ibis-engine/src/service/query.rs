@@ -150,17 +150,14 @@ pub(super) fn read<'a, 'q>(
 
 impl Engine {
     /// Which of the Library window's rows `text` finds, best first.
-    pub(crate) fn find_rows<'a>(
-        &self,
-        index: &'a SnapshotIndex,
-        text: &str,
-        rows: &HashSet<&ItemRef>,
-    ) -> Result<Vec<&'a ItemRef>, EngineError> {
+    pub(crate) fn find_rows(&self, text: &str, rows: &HashSet<&ItemRef>) -> Result<Vec<ItemRef>, EngineError> {
+        let state = self.state()?;
+        let index = &state.index;
         let scope = SearchScope {
             libraries: None,
             items: Some(rows),
         };
-        let found = read(self, &*self.state()?, index, text, scope, &Cancellation::default())?;
+        let found = read(self, &state, index, text, scope, &Cancellation::default())?;
         let hits = match found.pasted {
             _ if !found.jumped.is_empty() => found.jumped,
             Some(list) => list.hits,
@@ -175,7 +172,7 @@ impl Engine {
                     .0
             }
         };
-        Ok(hits.into_iter().map(|hit| hit.item.object.id()).collect())
+        Ok(hits.into_iter().map(|hit| hit.item.object.id().clone()).collect())
     }
 }
 

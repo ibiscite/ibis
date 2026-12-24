@@ -11,6 +11,7 @@ mod references;
 mod review;
 
 pub(crate) use checked_documents::CheckedDocuments;
+pub(crate) use library::record_form;
 use offers::{Change, Memory, Offers};
 pub(crate) use offers::{Rename, Target};
 
@@ -18,7 +19,6 @@ pub(crate) use references::clear_old_packs;
 
 use crate::catalogue::{self, Audience};
 use crate::events::Subscription;
-use crate::library::store::LocalLibrary;
 use crate::write::WriteProblem;
 use crate::{Cancellation, Engine, settings};
 use ibis_core::contract::home::*;
@@ -150,14 +150,13 @@ impl Session {
         let loaded = settings::load(&settings);
         let defaults = settings::Settings::default();
         let saved = loaded.cites().unwrap_or(&defaults);
-        let explicit = request.library_file.is_some();
         let source = library_source(request.library_file, saved)?;
         let work = Work::local(&settings, Words(request.language), engine);
         let profile = saved.device.zotero_profile.as_deref();
         let read = work
             .engine
             .open_chosen(source.as_ref(), profile, &work.cancel);
-        self.show(work, source.as_ref(), read.err(), explicit)
+        self.show(work, source.as_ref(), read.err())
     }
 
     /// The overview of a library that is open in `engine`, or still `reading`.
@@ -172,7 +171,7 @@ impl Session {
     ) -> Result<HomeLibraryOverview, EngineError> {
         let unread = reading && engine.snapshot()?.objects().is_empty();
         let work = Work::local(settings, Words(language), engine);
-        let mut overview = self.show(work, Some(source), problem, false)?;
+        let mut overview = self.show(work, Some(source), problem)?;
         if unread {
             // The rows say how many are known. The source's own count follows.
             overview.references = None;
@@ -186,7 +185,6 @@ impl Session {
         work: Work,
         source: Option<&settings::LibrarySetting>,
         problem: Option<EngineError>,
-        explicit: bool,
     ) -> Result<HomeLibraryOverview, EngineError> {
         let mut overview = work.library_overview(source, problem);
         overview.actions = self
@@ -195,26 +193,19 @@ impl Session {
             .memory
             .overview(work.words, work.library_tools(&overview))?;
         self.browse.reading = false;
-        self.browse.connected.clear();
-        self.browse.zotero = None;
-        self.browse.listed.clear();
+        self.browse.libraries.clear();
         self.browse.problem = overview.problem.clone();
         self.browse.engine = Some(work.engine.clone());
-        if !explicit && source.is_some() && overview.problem.is_none() {
-            for info in work.engine.libraries()?.libraries {
-                if info.kind == ibis_core::contract::LibraryKind::Snapshot {
-                    continue;
-                }
-                if info.kind == ibis_core::contract::LibraryKind::Zotero {
-                    self.browse.zotero = Some(work.engine.clone());
-                }
-                let name = work
+        for info in work.engine.libraries()?.libraries {
+            let library = library::Connected {
+                name: work
                     .engine
                     .picker_library_name(&info.id)
-                    .unwrap_or_else(|| overview.name.clone());
-                self.browse.connected.insert(info.id.as_str().to_owned(), name);
-            }
-            self.browse.listed = work.engine.listed_attachments();
+                    .unwrap_or_else(|| overview.name.clone()),
+                kind: info.kind,
+                file: work.engine.file_path(&info.id)?,
+            };
+            self.browse.libraries.insert(info.id, library);
         }
         Ok(overview)
     }
@@ -440,6 +431,7 @@ impl Session {
         let engine = engine()?.with_online_settings(settings.clone());
         let work = Work {
             intake: self.intake.clone(),
+            last: self.browse.last.clone(),
             revision: id,
             offers: offers::revision()?,
             targets: Default::default(),
@@ -552,6 +544,7 @@ type Manuscript = (String, Fingerprint, Vec<std::ops::Range<usize>>);
 
 struct Work {
     intake: library::intake::Pending,
+    last: library::Last,
     checked_path: std::cell::Cell<Option<String>>,
     // All rename previews use the same bytes. Only the fingerprint survives the job.
     manuscript: std::cell::OnceCell<Option<Manuscript>>,
@@ -571,6 +564,7 @@ impl Work {
     fn local(settings: &Path, words: Words, engine: Engine) -> Self {
         Self {
             intake: Default::default(),
+            last: Default::default(),
             revision: 0,
             offers: 0,
             targets: Default::default(),
@@ -638,22 +632,6 @@ impl Work {
         Ok(result)
     }
 
-    /// Whether the work names references, all of Ibis's own library.
-    fn all_own(&self, work: &HomeWork) -> bool {
-        use HomeWork::*;
-        let items = match work {
-            CopyCitation { items, .. } | ReviewBibliography { items, .. } | ExportReferences { items, .. } => items,
-            Share {
-                source: HomePackSource::Draft { items } | HomePackSource::Selection { items },
-                ..
-            } => items,
-            OpenReference { item } => std::slice::from_ref(item),
-            _ => return false,
-        };
-        let own = settings::library_root(&self.settings).and_then(|root| LocalLibrary::own_id(&root));
-        matches!(own, Ok(Some(own)) if !items.is_empty() && items.iter().all(|item| item.library == own))
-    }
-
     fn execute(
         &self,
         request: HomeStartRequest,
@@ -670,13 +648,7 @@ impl Work {
         let defaults = settings::Settings::default();
         let saved = loaded.cites().unwrap_or(&defaults);
         let work = request.work;
-        if let LibraryChange { change } = work {
-            return self.change_library(change).map_err(|error| self.words.error(error));
-        }
-        // References of Ibis's own library are read there, whatever file is open beside it.
-        let file = (request.library_file).filter(|_| !self.all_own(&work));
-        let explicit = file.is_some();
-        let source = library_source(file, saved).map_err(|error| self.words.error(error))?;
+        let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
         if !matches!(work, ChooseDocument { .. } | StartReferences { .. })
             && !matches!(target, Some(Target::Archive { .. }))
         {
@@ -687,7 +659,7 @@ impl Work {
                 .map_err(|error| self.words.error(error))?;
         }
         match work {
-            LibraryChange { .. } => unreachable!("handled before loading sources"),
+            LibraryChange { change } => self.change_library(change),
             ChooseDocument { path } => Ok(HomeResult::Document {
                 document: self.document(path)?,
             }),

@@ -960,7 +960,7 @@ impl Engine {
             if !change.not_saved.is_empty() {
                 let file = BibFile::read(&plan.without_pdfs).map_err(|_| bad_input())?;
                 let saved: Vec<FreePdf> = downloaded.iter().map(|(pdf, _)| pdf.clone()).collect();
-                after = saved::attach(&file, &saved);
+                after = saved::attach(&file, &saved::places(&saved));
                 change.free_pdfs = saved;
             }
             Alongside::Saved(downloaded)
@@ -1061,7 +1061,7 @@ fn write(
         }
         Alongside::Saved(downloaded) => {
             bib::check_write(&target, before, cancel)?;
-            let done = saved::save(path, downloaded)?;
+            let done = saved::save(path, downloaded.into_iter().map(|(pdf, file)| (pdf.to, file)))?;
             bib::replace(store, &target, before, after, cancel)
                 .map(|token| saved::token(&token, &done))
                 .inspect_err(|_| saved::remove(&done))

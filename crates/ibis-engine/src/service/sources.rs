@@ -369,7 +369,7 @@ impl Engine {
         let _operation = self.resources.operation.recover_lock();
         let mut source = self.resources.zotero.recover_lock();
         let mut groups = self.resources.closed_groups.recover_lock();
-        let mut registry = self.shared.sources.recover_lock();
+        let registry = self.shared.sources.recover_lock();
         let _publication = self.shared.publication.recover_lock();
         let mut state = self.shared.state.write().map_err(|_| error(ErrorCode::Internal))?;
         prepared.cancel.check()?;
@@ -758,6 +758,15 @@ impl Engine {
             let keys = |library: &LibraryInfo| library.duplicate_keys.len() + library.damaged_keys.len();
             state.libraries.values().map(keys).sum()
         })
+    }
+
+    /// What the entries of the open files said when Ibis read them, by their key.
+    pub(crate) fn entries_said(&self) -> BTreeMap<String, Fingerprint> {
+        let registry = self.shared.sources.recover_lock();
+        let entries = registry.slots.values().flat_map(|slot| &slot.loaded.entries);
+        entries
+            .filter_map(|(key, said)| Some((key.strip_prefix("record:")?.to_owned(), said.clone())))
+            .collect()
     }
 
     /// A reference as its library file had it when it was loaded.

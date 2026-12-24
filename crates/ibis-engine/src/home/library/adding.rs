@@ -1,0 +1,134 @@
+//! New references, saved where the library keeps its own: Zotero or the `.bib`.
+use super::*;
+use crate::write::{self, Destination, WriteError, WriteProblem};
+use ibis_core::contract::Fingerprint;
+use ibis_os::sync::MutexExt;
+use std::sync::Mutex;
+
+/// The last addition of this window, while it can be taken back.
+pub(in crate::home) type Last = Arc<Mutex<Option<Added>>>;
+
+pub(in crate::home) struct Added {
+    offer: HomeLibraryUndo,
+    undo: write::BatchUndo,
+}
+
+pub(super) fn offered(last: &Last) -> Option<HomeLibraryUndo> {
+    last.recover_lock().as_ref().map(|added| added.offer.clone())
+}
+
+impl Work {
+    pub(in crate::home) fn change_library(&self, change: HomeLibraryChange) -> Result<HomeResult, String> {
+        use HomeLibraryChange::*;
+        let read = |inputs, why, decided| {
+            self.read_intake(inputs, why, decided)
+                .map_err(|error| self.words.error(error))
+        };
+        match change {
+            ReadIntake { paths, text } => {
+                let inputs = intake::Inputs::given(paths, text).map_err(|error| self.words.error(error))?;
+                read(inputs, None, Default::default())
+            }
+            LookUpIntake { revision, picks } => {
+                let (mut inputs, decided) = self.again(revision, &picks)?;
+                inputs.online = true;
+                read(inputs, None, decided)
+            }
+            SaveIntake { revision, picks } => match self.save_intake(revision, &picks) {
+                Err(error) if error.kind() == WriteProblem::Changed => {
+                    // Something changed since the review: show it again as it is now.
+                    let (mut inputs, decided) = self.again(revision, &picks)?;
+                    inputs.send_nothing();
+                    read(inputs, Some("intake-changed"), decided)
+                }
+                Err(error) => Err(self.words.problem(error.into())),
+                Ok(saved) => saved,
+            },
+            Save { draft } => self.save_new(draft),
+            Undo { change } => self.take_back(&change),
+        }
+    }
+
+    fn again(&self, revision: u64, picks: &[usize]) -> Result<(intake::Inputs, intake::Decisions), String> {
+        let pending = self.intake.recover_lock();
+        let again = pending.as_ref().map(|proposal| proposal.again(revision, picks));
+        again.unwrap_or_else(|| Err(stale())).map_err(|error| self.words.error(error))
+    }
+
+    /// Where a new reference goes.
+    pub(super) fn adds_to(&self) -> Result<Destination, WriteError> {
+        let library = self.engine.add_library().ok_or(WriteProblem::NoTarget)?;
+        self.engine.add_destination(&self.settings, Some(&library))
+    }
+
+    fn save_new(&self, draft: RecordDraft) -> Result<HomeResult, String> {
+        let mut form = fields::form(self.words, Some(draft));
+        let Some((csl, key)) = fields::checked(&mut form, self.words) else {
+            return Ok(HomeResult::RecordProblems { form: Box::new(form) });
+        };
+        let added = self
+            .adds_to()
+            .and_then(|to| self.engine.add_new(&self.settings, to, csl.to_map(), key, &self.cancel));
+        match added {
+            Ok(added) => Ok(self.added(added, "home-add-reference")),
+            Err(error) => {
+                let text = self.words.problem(error.clone().into());
+                let key = form.fields.iter_mut().find(|field| field.id == fields::KEY);
+                match (error.kind(), key) {
+                    (WriteProblem::KeyTaken, Some(field)) if !field.value.trim().is_empty() => {
+                        field.problem = Some(self.words.get("record-duplicate-key"));
+                    }
+                    _ => form.problem = Some(text),
+                }
+                Ok(HomeResult::RecordProblems { form: Box::new(form) })
+            }
+        }
+    }
+
+    /// What was added, and its Undo.
+    pub(super) fn added(&self, batch: write::Batch, action: &str) -> HomeResult {
+        let mut message = vec![self.words.counted("intake-saved", &[("count", batch.added)])];
+        if batch.without_pdf > 0 {
+            message.push(self.words.counted("intake-no-pdf", &[("count", batch.without_pdf)]));
+        }
+        // What was added stays, and the rest can be tried again.
+        message.extend(batch.stopped.map(|error| self.words.problem(error.into())));
+        let offer = HomeLibraryUndo {
+            change: Fingerprint::of_bytes(format!("{:?}", batch.undo).as_bytes()),
+            label: self
+                .words
+                .with("home-local-undo", &[("action", self.words.get(action).trim_end_matches('…'))]),
+        };
+        *self.last.recover_lock() = Some(Added {
+            offer: offer.clone(),
+            undo: batch.undo,
+        });
+        HomeResult::LibraryChanged {
+            message: message.join(" "),
+            item: batch.item,
+            undo: Some(offer),
+        }
+    }
+
+    fn take_back(&self, change: &Fingerprint) -> Result<HomeResult, String> {
+        let added = {
+            let mut last = self.last.recover_lock();
+            last.take_if(|added| added.offer.change == *change)
+        };
+        let added = added.ok_or_else(|| self.words.error(stale()))?;
+        match self.engine.undo_works(&self.settings, added.undo, &self.cancel) {
+            Ok(()) => Ok(HomeResult::LibraryChanged {
+                message: self.words.get("home-local-undone"),
+                item: None,
+                undo: None,
+            }),
+            Err((error, undo)) => {
+                *self.last.recover_lock() = Some(Added {
+                    offer: added.offer,
+                    undo,
+                });
+                Err(self.words.problem(error.into()))
+            }
+        }
+    }
+}

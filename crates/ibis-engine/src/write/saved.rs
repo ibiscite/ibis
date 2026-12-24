@@ -97,12 +97,17 @@ pub(super) fn plan(bib: &Path, text: &str, found: &BTreeMap<String, OpenAccess>)
             license: access.license.clone(),
         });
     }
-    (attach(&file, &pdfs), pdfs)
+    (attach(&file, &places(&pdfs)), pdfs)
 }
 
-/// `file`'s text with each of `pdfs` attached to its entry, after any file
-/// the entry names, written as the file writes attachments.
-pub(super) fn attach(file: &BibFile<'_>, pdfs: &[FreePdf]) -> String {
+/// Each PDF's entry and its path from the library's folder.
+pub(super) fn places(pdfs: &[FreePdf]) -> Vec<(String, String)> {
+    pdfs.iter().map(|pdf| (pdf.key.clone(), pdf.to.clone())).collect()
+}
+
+/// `file`'s text with each of `pdfs`, by key and path, attached to its entry,
+/// after any file the entry names, written as the file writes attachments.
+pub(super) fn attach(file: &BibFile<'_>, pdfs: &[(String, String)]) -> String {
     let jabref = tools::field_values(file, "file")
         .iter()
         .any(|(_, value)| value.starts_with(':'));
@@ -111,12 +116,17 @@ pub(super) fn attach(file: &BibFile<'_>, pdfs: &[FreePdf]) -> String {
         .iter()
         .enumerate()
         .filter_map(|(index, entry)| {
-            let pdf = pdfs.iter().find(|pdf| pdf.key == entry.key)?;
-            let token = if jabref {
-                format!(":{}:PDF", pdf.to)
-            } else {
-                pdf.to.clone()
-            };
+            let own = pdfs.iter().filter(|(key, _)| *key == entry.key).map(|(_, to)| {
+                if jabref {
+                    format!(":{to}:PDF")
+                } else {
+                    to.clone()
+                }
+            });
+            let token = own.collect::<Vec<_>>().join(";");
+            if token.is_empty() {
+                return None;
+            }
             let value = match entry.literal("file") {
                 Some(Ok(existing)) if !existing.trim().is_empty() => format!("{existing};{token}"),
                 _ => token,
@@ -127,16 +137,73 @@ pub(super) fn attach(file: &BibFile<'_>, pdfs: &[FreePdf]) -> String {
     file.with_entries(&replaced)
 }
 
-/// Put each downloaded PDF at its place, never over a file; all or none.
-/// Each saved file comes back with its fingerprint, for the undo token.
+/// The PDFs of new entries, copied beside the library and not yet in place.
+pub(super) struct Copies {
+    base: PathBuf,
+    folder: String,
+    directory: PathBuf,
+    claimed: BTreeSet<String>,
+    /// By key, as the undo token names them.
+    files: BTreeMap<String, Vec<(String, tempfile::NamedTempFile)>>,
+}
+
+impl Copies {
+    pub(super) fn new(bib: &Path, file: &BibFile<'_>) -> Result<Self, WriteError> {
+        let base = folder(bib).ok_or(WriteProblem::Changed)?;
+        let folder = attachments_folder(&base, file);
+        let directory = joined(&base, &folder)
+            .or_else(|| folder.is_empty().then(|| base.clone()))
+            .ok_or(WriteProblem::Invalid)?;
+        Ok(Self {
+            base,
+            folder,
+            directory,
+            claimed: BTreeSet::new(),
+            files: BTreeMap::new(),
+        })
+    }
+
+    pub(super) fn add(
+        &mut self,
+        key: &str,
+        fields: &serde_json::Map<String, serde_json::Value>,
+        pdf: &super::Pdf,
+    ) -> Result<(), WriteError> {
+        let name = crate::service::fields_file_name(fields, Path::new("new.pdf"));
+        let name = free_name(&self.directory, &self.folder, None, &name, &mut self.claimed);
+        let name = name.ok_or(WriteProblem::NotWritten)?;
+        // Beside the library, which is there: its folder for PDFs may not be.
+        let file = super::batch::staged(&self.base, &pdf.bytes)?;
+        let to = format!("{}{name}", self.folder);
+        self.files.entry(key.to_owned()).or_default().push((to, file));
+        Ok(())
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.files.is_empty()
+    }
+
+    pub(super) fn places(&self) -> Vec<(String, String)> {
+        let each = self.files.iter();
+        each.flat_map(|(key, files)| files.iter().map(|(to, _)| (key.clone(), to.clone())))
+            .collect()
+    }
+
+    pub(super) fn staged(self) -> impl Iterator<Item = (String, tempfile::NamedTempFile)> {
+        self.files.into_values().flatten()
+    }
+}
+
+/// Put each new PDF at its path from the library's folder, never over a file;
+/// all or none. Each comes back with its fingerprint, for the undo token.
 pub(super) fn save(
     bib: &Path,
-    downloaded: Vec<(FreePdf, tempfile::NamedTempFile)>,
+    staged: impl IntoIterator<Item = (String, tempfile::NamedTempFile)>,
 ) -> Result<Vec<(PathBuf, Fingerprint)>, WriteError> {
     let base = folder(bib).ok_or(WriteProblem::Changed)?;
     let mut saved = Vec::new();
-    for (pdf, file) in downloaded {
-        let placed = place(&base, &pdf.to, file);
+    for (to, file) in staged {
+        let placed = place(&base, &to, file);
         match placed {
             Ok(done) => saved.push(done),
             Err(error) => {

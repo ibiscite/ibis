@@ -25,7 +25,6 @@ impl Engine {
             let cancel = cancel.clone();
             Arc::new(move || cancel.is_cancelled())
         };
-        let mut saved_hash = None;
         let library_revision = self.reader_revision()?;
         let (path, expected, mut source) = match target {
             PreviewTarget::File(path) => {
@@ -89,7 +88,6 @@ impl Engine {
                     });
                 };
                 let (path, stamp) = found.file.map_err(PreviewError::File)?;
-                saved_hash = found.saved;
                 source.path.clone_from(&path);
                 source.identity = found.id.clone();
                 source.selected = Some(found.id);
@@ -104,9 +102,6 @@ impl Engine {
         }
         source.stamp = Some(stamp);
         let revision = Fingerprint::of_bytes(&bytes);
-        if saved_hash.is_some_and(|hash| hash != revision) {
-            return Err(PreviewError::Stale);
-        }
         cancel.check()?;
         Ok((source, revision, bytes))
     }
@@ -248,19 +243,17 @@ impl Engine {
                 id,
                 title: attachment_title(&listed.title),
                 file,
-                saved: saved.map(|(_, hash)| hash),
             });
         }
         Ok(found)
     }
 }
 
-/// One PDF of a reference. `saved` is what Ibis's own copy must hold.
+/// One PDF of a reference.
 struct Located {
     id: Fingerprint,
     title: Option<String>,
     file: Result<(std::path::PathBuf, ibis_sources::pdf::PdfStamp), TextAvailability>,
-    saved: Option<Fingerprint>,
 }
 
 pub(crate) fn pdf_changed() -> EngineError {

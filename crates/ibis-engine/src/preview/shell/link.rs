@@ -1,6 +1,5 @@
 use super::*;
 use crate::service::reading::{Because, Said};
-use crate::service::verification::ConfirmedWork;
 use contract::{PreviewLinkCommand as Command, PreviewLinkDialog, PreviewLinkRequest, PreviewLinkRow};
 use ibis_core::contract::{Csl, LibraryKind, SnapshotObject, picker::PickerRow};
 

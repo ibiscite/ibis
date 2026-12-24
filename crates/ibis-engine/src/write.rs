@@ -2,6 +2,7 @@
 //! checks the destination, and journals only appends. Native review can remove
 //! an unchanged entry created by this journal.
 
+mod batch;
 pub(crate) mod bib;
 pub mod bibtools;
 mod files;
@@ -15,6 +16,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 pub(crate) mod zotero;
+pub(crate) use batch::{Batch, BatchUndo, MAX_ZOTERO, NewWork};
 pub(crate) use zotero::Pdf;
 pub use zotero::{CollectionReceipt, CollectionReport, Route};
 
@@ -24,7 +26,7 @@ pub use ibis_core::contract::write::{
     MAX_PENDING, MAX_PROPOSAL_BYTES, WriteOutcome, WriteProblem, WriteStatus, WriteTarget,
 };
 pub use key::citation_key;
-pub(crate) use key::{ImportKeys, KeyStyle};
+pub(crate) use key::KeyStyle;
 pub(crate) use review::{authorize_zotero, state as review_state};
 pub use store::{MAX_BACKUPS, Proposals};
 
@@ -33,7 +35,9 @@ use crate::settings::{self, agent_access};
 use crate::{Cancellation, Engine};
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::change::ChangeSet;
-use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, LibraryId, Problem, Record};
+use ibis_core::contract::{
+    EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, LibraryId, Problem, Record, usable_citation_key,
+};
 use ibis_core::{identifier, zotero::Library as ZoteroLibrary};
 use ibis_sources::bibtex_edit::BibFile;
 use schemars::JsonSchema;
@@ -548,6 +552,23 @@ impl Engine {
         pdf: Option<Pdf>,
         cancel: &Cancellation,
     ) -> Result<AddOutcome, WriteError> {
+        let library = proposal.target.library().clone();
+        let outcome = self.add_unread(settings_path, proposal, review, pdf, cancel)?;
+        if matches!(&outcome, AddOutcome::Added { proposal, .. } if proposal.receipt.is_some()) {
+            let _ = self.reload_libraries(Some(&library), &Cancellation::default());
+        }
+        Ok(outcome)
+    }
+
+    /// [`Engine::add`], for a caller that reads the library again itself.
+    fn add_unread(
+        &self,
+        settings_path: &Path,
+        proposal: Proposal,
+        review: Review,
+        pdf: Option<Pdf>,
+        cancel: &Cancellation,
+    ) -> Result<AddOutcome, WriteError> {
         let store = Proposals::beside(settings_path);
         let _lock = store.lock()?;
         permit_commit(settings_path, &proposal, |_| Ok(()))?;
@@ -650,14 +671,7 @@ impl Engine {
             Destination::Bibtex { file, .. } => {
                 let before = bib::read(&file.path)?;
                 let bibliography = BibFile::read(&before).map_err(bib::problem)?;
-                let current = ibis_sources::load_text(file.library.clone(), "library.bib", &before)
-                    .map_err(|_| WriteProblem::Damaged)?;
-                if !current.duplicate_keys.is_empty() {
-                    return Err(WriteProblem::Repeated.into());
-                }
-                if current.cut_short || !current.damaged_keys.is_empty() {
-                    return Err(WriteProblem::Damaged.into());
-                }
+                let current = bib::sound(file, &before)?;
                 if let Some(record) = existing(current.snapshot.objects(), identity, cancel)? {
                     return Ok(Planned::Existing(record));
                 }
@@ -706,7 +720,14 @@ impl Engine {
                         .ok_or(WriteProblem::AlreadyInLibrary)?;
                     return Ok(Planned::Existing(Box::new(record.clone())));
                 }
-                let plan = client.prepare(*zotero, version, &proposal.fields, proposal.source.is_some(), pdf)?;
+                let plan = client.prepare(
+                    *zotero,
+                    version,
+                    &proposal.fields,
+                    proposal.preferred_key.as_deref(),
+                    proposal.source.is_some(),
+                    pdf,
+                )?;
                 Ok(Planned::New(Box::new(Plan::Zotero { client, plan })))
             }
         }
@@ -779,13 +800,31 @@ impl Engine {
         }
         proposal.status = status;
         let _ = store.save(proposal);
-        let _ = self.reload_libraries(Some(proposal.target.library()), &Cancellation::default());
         Ok(attachment_saved)
     }
 
     /// The desktop write API of the Zotero this engine reads.
     pub(crate) fn zotero_root(&self) -> String {
         zotero::root(self.zotero_port())
+    }
+
+    fn zotero_library(&self) -> Option<LibraryId> {
+        let libraries = self.libraries().ok()?.libraries.into_iter();
+        libraries
+            .filter(|info| info.zotero.is_some() || info.zotero_web.is_some())
+            .min_by_key(|info| {
+                (
+                    info.zotero.is_none(),
+                    info.zotero != Some(ZoteroLibrary::User)
+                        && !matches!(info.zotero_web, Some(ibis_core::zotero::WebLibrary::User(_))),
+                )
+            })
+            .map(|info| info.id)
+    }
+
+    /// The library new references go to when the person names none.
+    pub(crate) fn add_library(&self) -> Option<LibraryId> {
+        self.default_add_library().or_else(|| self.zotero_library())
     }
 
     /// The Zotero library a person's addition goes to: the one named, or
@@ -797,21 +836,7 @@ impl Engine {
     ) -> Result<Destination, WriteError> {
         let id = match library {
             Some(id) => id.clone(),
-            None => {
-                let libraries = self.libraries().map_err(|_| WriteProblem::NoTarget)?.libraries;
-                let mut zotero: Vec<_> = libraries
-                    .into_iter()
-                    .filter(|info| info.zotero.is_some() || info.zotero_web.is_some())
-                    .collect();
-                zotero.sort_by_key(|info| {
-                    (
-                        info.zotero.is_none(),
-                        info.zotero != Some(ZoteroLibrary::User)
-                            && !matches!(info.zotero_web, Some(ibis_core::zotero::WebLibrary::User(_))),
-                    )
-                });
-                zotero.first().ok_or(WriteProblem::NoTarget)?.id.clone()
-            }
+            None => self.zotero_library().ok_or(WriteProblem::NoTarget)?,
         };
         match self.add_destination(settings, Some(&id))? {
             destination @ Destination::Zotero { .. } => Ok(destination),
@@ -1149,11 +1174,6 @@ pub(crate) fn held<'a>(
     existing(objects, &Identity::new(fields), &Cancellation::default())
         .ok()
         .flatten()
-}
-
-/// Whether two records are the same work, by the one duplicate rule.
-pub(crate) fn same_work(one: &Record, other: &Record) -> bool {
-    Identity::of(one).matches(&Identity::of(other))
 }
 
 /// The one duplicate rule: the first record among `objects` that is the

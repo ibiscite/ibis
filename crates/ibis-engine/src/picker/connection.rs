@@ -936,7 +936,6 @@ impl<'a> Connection<'a> {
         let reads = self.services.checks.reads.clone();
         let source = source.clone();
         let checking = source.clone();
-        let settings = self.settings.clone();
         let within_budget = self.next_full.is_none_or(|at| at <= Instant::now());
         let cancel = Cancellation::default();
         let stop = cancel.clone();
@@ -1574,10 +1573,10 @@ impl<'a> Connection<'a> {
                 answer::<shell_methods::HomeModel>(params, |request| Ok(crate::home::model(request)))
             }
             ShellMethod::HomeRecord => {
-                answer::<shell_methods::HomeRecord>(params, |request| self.home.browse.record(request, &self.settings))
+                answer::<shell_methods::HomeRecord>(params, |request| Ok(crate::home::record_form(request)))
             }
             ShellMethod::HomeBrowse => {
-                answer::<shell_methods::HomeBrowse>(params, |request| self.home.browse.read(request, &self.settings))
+                answer::<shell_methods::HomeBrowse>(params, |request| self.home.browse.read(request))
             }
             ShellMethod::HomeOverview => {
                 answer::<shell_methods::HomeOverview>(params, |request| self.home_overview(request))
@@ -1771,7 +1770,7 @@ impl<'a> Connection<'a> {
         if !history.enabled(&self.settings) {
             return;
         }
-        history.checked_documents.show(&self.engine, self.language, item, peek);
+        history.checked_documents.show(self.language, item, peek);
         if !include_deliveries {
             return;
         }

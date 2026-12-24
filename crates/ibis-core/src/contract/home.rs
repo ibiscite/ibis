@@ -372,7 +372,7 @@ pub enum HomeResult {
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HomeBrowseRequest {
-    /// Choose every match, up to 1,000: the rows and the revision pairs are then of all of them, from one reading.
+    /// Choose every match, up to 1,000: the rows are then all of them, from one reading.
     pub select_all: Option<bool>,
     pub language: Language,
     pub query: HomeLibraryQuery,
@@ -385,9 +385,6 @@ pub struct HomeLibraryQuery {
     pub source: Option<String>,
     pub year: Option<String>,
     pub query: String,
-    pub trash: bool,
-    pub collection: Option<String>,
-    pub saved_search: Option<String>,
     pub selected: Option<ItemRef>,
     pub sort: Option<HomeLibrarySort>,
     pub pdf: Option<HomeLibraryPdf>,
@@ -417,13 +414,6 @@ pub struct HomeLibrarySource {
     pub problem: Option<String>,
 }
 
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct HomeLibraryItem {
-    pub item: ItemRef,
-    pub revision: Fingerprint,
-}
-
 /// The change Undo takes back. Sending its name means a newer change is never
 /// taken back in its place.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -439,15 +429,16 @@ pub struct HomeLibraryView {
     pub total: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub undo: Option<HomeLibraryUndo>,
-    pub selection: Vec<HomeLibraryItem>,
+    pub selection: Vec<ItemRef>,
     pub can_select_all: bool,
+    /// New references can be added where this library is kept.
     pub can_add: bool,
+    /// Whether Ibis knows which references have a PDF, so they can be told apart.
+    pub knows_pdfs: bool,
     pub sort: HomeLibrarySort,
     pub query: HomeLibraryQuery,
     pub rows: Vec<HomeLibraryRow>,
     pub selected: Option<HomeLibraryRow>,
-    pub collections: Vec<HomeLibraryChoice>,
-    pub saved_searches: Vec<HomeLibraryChoice>,
     pub matches: String,
     pub words: HomeLibraryWords,
 }
@@ -459,7 +450,6 @@ pub struct HomeLibraryRow {
     pub venue: String,
     pub sources: Vec<String>,
     pub item: ItemRef,
-    pub revision: Fingerprint,
     pub title: String,
     pub author: String,
     pub year: String,
@@ -467,15 +457,9 @@ pub struct HomeLibraryRow {
     pub told_apart: String,
     pub details: Vec<RecordProperty>,
     pub has_pdf: bool,
-    pub pdf_actions: Vec<LibraryPdfAction>,
-    pub collections: Vec<String>,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct HomeLibraryChoice {
-    pub revision: Option<Fingerprint>,
-    pub id: String,
-    pub title: String,
+    /// Where to change it: the reference in Zotero, or its library file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit: Option<HomeAction>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -485,38 +469,17 @@ pub struct HomeLibraryWords {
     pub venue: String,
     pub source: String,
     pub files: String,
-    pub merge: String,
-    pub keep: String,
-    pub preview: String,
     pub open: String,
     pub export: String,
     pub share: String,
     pub clear_filters: String,
     pub select_all: String,
-    pub remove_from_collection: String,
-    pub rename_collection: String,
-    pub delete_collection: String,
-    pub delete_permanently: String,
-    pub confirm_delete: String,
-    pub apply_venue: String,
-
     pub search: String,
     pub add: String,
-    pub save: String,
-    pub edit: String,
     pub title: String,
     pub author: String,
     pub year: String,
     pub cite: String,
-    pub trash: String,
-    pub move_to_trash: String,
-    pub restore: String,
-    pub collections: String,
-    pub new_collection: String,
-    pub add_to_collection: String,
-    pub saved_searches: String,
-    pub save_search: String,
-    pub name: String,
     pub all: String,
     pub sort: String,
     pub date_added: String,
@@ -536,14 +499,12 @@ pub struct HomeLibraryWords {
 #[serde(deny_unknown_fields)]
 pub struct HomeRecordRequest {
     pub language: Language,
-    pub item: Option<ItemRef>,
     pub draft: Option<RecordDraft>,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RecordDraft {
-    pub original: Option<HomeLibraryItem>,
     pub item_type: String,
     pub people: Vec<RecordPerson>,
     pub values: Vec<RecordValue>,
@@ -567,8 +528,6 @@ pub enum RecordRole {
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RecordPerson {
-    /// Index in the original list, independent of the current order and role.
-    pub origin: Option<usize>,
     pub role: RecordRole,
     pub name: RecordName,
 }
@@ -626,13 +585,11 @@ pub struct RecordCreator {
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct RecordForm {
-    pub original: Option<HomeLibraryItem>,
     pub item_type: String,
     pub types: Vec<RecordTypeChoice>,
     pub roles: Vec<RecordRoleChoice>,
     pub people: Vec<RecordCreator>,
     pub fields: Vec<RecordField>,
-    pub kept: Option<String>,
     pub problem: Option<String>,
     pub words: RecordWords,
 }
@@ -661,62 +618,14 @@ pub struct RecordWords {
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum HomeLibraryChange {
+    /// Add the reference typed in the form.
     Save {
         draft: RecordDraft,
-    },
-    Trash {
-        items: Vec<HomeLibraryItem>,
-    },
-    Restore {
-        items: Vec<HomeLibraryItem>,
-    },
-    DeletePermanently {
-        items: Vec<HomeLibraryItem>,
-        confirmed: bool,
-    },
-    SetVenue {
-        items: Vec<HomeLibraryItem>,
-        venue: String,
-    },
-    Merge {
-        keep: HomeLibraryItem,
-        retire: HomeLibraryItem,
     },
     Undo {
         change: Fingerprint,
     },
-    CreateCollection {
-        name: String,
-    },
-    RenameCollection {
-        collection: String,
-        revision: Fingerprint,
-        name: String,
-    },
-    DeleteCollection {
-        collection: String,
-        revision: Fingerprint,
-    },
-    AddToCollection {
-        items: Vec<HomeLibraryItem>,
-        collection: String,
-    },
-    RemoveFromCollection {
-        items: Vec<HomeLibraryItem>,
-        collection: String,
-    },
-    SaveSearch {
-        name: String,
-        query: HomeLibraryQuery,
-    },
-    PreferPdf {
-        file: HomeLibraryItem,
-    },
-    UnlinkPdf {
-        file: HomeLibraryItem,
-    },
     ReadIntake {
-        target: Option<HomeLibraryItem>,
         paths: Vec<String>,
         text: String,
     },
@@ -724,27 +633,13 @@ pub enum HomeLibraryChange {
     /// a PDF or a search could name. The picks stay as they are.
     LookUpIntake {
         revision: u64,
-        picks: Vec<IntakePick>,
+        picks: Vec<usize>,
     },
     SaveIntake {
         revision: u64,
-        picks: Vec<IntakePick>,
+        /// The ticked rows, by their place.
+        picks: Vec<usize>,
     },
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct LibraryPdfAction {
-    pub label: String,
-    pub target: HomeLibraryItem,
-    pub operation: LibraryPdfOperation,
-}
-
-#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum LibraryPdfOperation {
-    Choose,
-    Prefer,
-    Unlink,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -765,7 +660,8 @@ pub enum IntakeState {
     Selected,
     /// Can be saved, and starts unticked.
     Available,
-    Unreadable,
+    /// Cannot be saved: it is there already, or Ibis could not read it.
+    Blocked,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -774,27 +670,6 @@ pub struct IntakeRow {
     pub state: IntakeState,
     pub reason: String,
     pub details: Vec<RecordProperty>,
-    pub choices: Vec<IntakeOption>,
-}
-
-#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
-#[serde(rename_all = "kebab-case")]
-pub enum IntakeChoice {
-    Fill,
-    Both,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct IntakeOption {
-    pub choice: IntakeChoice,
-    pub label: String,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct IntakePick {
-    pub index: usize,
-    pub choice: Option<IntakeChoice>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

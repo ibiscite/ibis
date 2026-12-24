@@ -1491,7 +1491,6 @@ impl State {
             )
             .map_err(|_| error(ErrorCode::BadInput))?;
         let combined = Arc::new(combined);
-        let entries_web = entries.iter().any(|(info, _)| info.kind == LibraryKind::ZoteroWeb);
         let read_zotero = entries.iter().any(|(info, _)| info.kind == LibraryKind::Zotero);
         let zotero_ready = old.zotero_ready || read_zotero;
         let mut libraries = old.libraries.clone();

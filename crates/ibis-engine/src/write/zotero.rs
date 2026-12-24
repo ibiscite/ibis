@@ -9,12 +9,11 @@ use ibis_core::contract::change::{ChangePresentation, ChangeSet, EntryChange, En
 use ibis_core::contract::{Fingerprint, ItemRef, LibraryId};
 use ibis_core::zotero::{Library, WebLibrary};
 use ibis_os::atomic_file::{lock_within, open_private};
-use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
 use ureq::http::Response;
@@ -304,6 +303,7 @@ impl Client {
         library: Library,
         version: u64,
         fields: &Map<String, Value>,
+        citation_key: Option<&str>,
         marked: bool,
         pdf: Option<Pdf>,
     ) -> Result<Plan, WriteError> {
@@ -338,6 +338,15 @@ impl Client {
             {
                 extra.push(format!("{name}: {value}"));
             }
+        }
+        // Zotero has a field for it since version 8. Before, Better BibTeX reads
+        // it from Extra, and Zotero moves it from there when it is updated.
+        match citation_key {
+            Some(key) if template.contains_key("citationKey") => {
+                item_fields.insert("citationKey".into(), json!(key));
+            }
+            Some(key) => extra.push(format!("Citation Key: {key}")),
+            None => {}
         }
         item_fields.retain(|name, _| template.contains_key(name));
         if !extra.is_empty() && template.contains_key("extra") {
@@ -1725,7 +1734,7 @@ pub(super) mod tests {
         let version = client.library_version(library).unwrap();
         let fields = json!({"type":"book","title":"Invented atlas","author":[{"family":"Vale"}]});
         let plan = client
-            .prepare(library, version, fields.as_object().unwrap(), true, None)
+            .prepare(library, version, fields.as_object().unwrap(), None, true, None)
             .unwrap();
         // Only the route and receipt go in the review journal. The
         // reusable key belongs to the native store and authenticated client.
@@ -1901,7 +1910,7 @@ pub(super) mod tests {
             bytes,
         };
         let plan = client
-            .prepare(library, version, fields.as_object().unwrap(), false, Some(pdf))
+            .prepare(library, version, fields.as_object().unwrap(), None, false, Some(pdf))
             .unwrap();
         let Receipt::Zotero {
             key,

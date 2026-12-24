@@ -183,7 +183,7 @@ pub(crate) fn perform(
             return Ok(SystemActionResult::DesktopResults { rows: Vec::new() });
         }
         SystemAction::SpotlightPage { offset, revision } => {
-            return spotlight.page(settings, saved, engine, offset, revision, &cancel);
+            return spotlight.page(saved, engine, offset, revision, &cancel);
         }
         SystemAction::DesktopReferences { .. } if !desktop_enabled(saved) => {
             return Ok(SystemActionResult::DesktopResults { rows: Vec::new() });
@@ -694,7 +694,6 @@ fn empty_page() -> SystemActionResult {
 impl Spotlight {
     fn page(
         &mut self,
-        settings: &Path,
         saved: &settings::Settings,
         engine: impl FnOnce() -> Result<Engine, EngineError>,
         offset: usize,
