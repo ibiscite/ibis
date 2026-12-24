@@ -543,6 +543,7 @@ pub(crate) fn carry(document: &mut dyn Document, app: FieldsApp) -> Result<Outco
         written: edits.len(),
         kept: 0,
         changed: 0,
+        edited: 0,
         unresolved: 0,
         outdated: false,
     })
