@@ -2738,7 +2738,7 @@ fn what_was_collected_for_an_editor_comes_along_to_another_app() {
     for closes in [true, false] {
         // One citation was waiting already when the editor asked.
         picker.call("library/open", json!({"language":"en-US","resume":true}));
-        picker.call("picker/act", json!({"intent":"clear-draft"}));
+        picker.call("picker/act", json!({"intent":"start-over"}));
         let waiting = cited(&add(&mut picker, "lantern p. 3"));
         let socket = editor_http(port, "format=pandoc", "");
         let mut request = desktop_event(&mut wait, "editor");
@@ -2768,7 +2768,7 @@ fn what_was_collected_for_an_editor_comes_along_to_another_app() {
     }
 
     // Another request in between and a new engine lose neither of the two.
-    picker.call("picker/act", json!({"intent":"clear-draft"}));
+    picker.call("picker/act", json!({"intent":"start-over"}));
     let waiting = cited(&add(&mut picker, "lantern p. 3"));
     let mut collected = Vec::new();
     for query in ["bridge p. 5", ""] {
@@ -2792,7 +2792,7 @@ fn what_was_collected_for_an_editor_comes_along_to_another_app() {
     assert_eq!(cited(&undone), waiting);
 
     // What the editor has got is never offered again, also when Ibis can't record it.
-    picker.call("picker/act", json!({"intent":"clear-draft"}));
+    picker.call("picker/act", json!({"intent":"start-over"}));
     let socket = editor_http(port, "format=pandoc", "");
     let mut request = desktop_event(&mut wait, "editor");
     while request["request"].is_null() {
