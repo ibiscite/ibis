@@ -63,7 +63,6 @@ pub enum SettingsAct {
     OpenFile,
     Reset,
     ClearHistory,
-    Undo(u64),
     SetEditorEndpoint(bool),
     SetUnpaywallEmail(Option<String>),
     Read,
@@ -651,6 +650,10 @@ impl Settings {
         self.window.is_visible()
     }
 
+    pub fn toasts(&self) -> &adw::ToastOverlay {
+        &self.toast
+    }
+
     pub fn copy_diagnostics(&self, text: &str) {
         self.window.clipboard().set_text(text);
         self.toast
@@ -674,17 +677,6 @@ impl Settings {
     }
 
     pub fn saved(&self, state: &SettingsResult) {
-        if let Some(undo) = &state.reset_undo {
-            let toast = adw::Toast::builder()
-                .title(undo.text.as_str())
-                .button_label(undo.label.as_str())
-                .timeout(undo.seconds)
-                .build();
-            let token = undo.token;
-            let settings_act = Rc::clone(&self.settings_act);
-            toast.connect_button_clicked(move |_| settings_act(SettingsAct::Undo(token)));
-            self.toast.add_toast(toast);
-        }
         for preference in &self.preferences {
             preference.confirm(&state.preferences.value(preference.key));
             if let Some(key) = preference.depends_on

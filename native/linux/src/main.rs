@@ -1510,6 +1510,9 @@ struct Picker {
     empty_icon: gtk::Image,
     empty_card: gtk::Box,
     empty_actions: adw::WrapBox,
+    toasts: adw::ToastOverlay,
+    /// The settings change Undo was last offered for.
+    undo_offered: Cell<u64>,
     /// The library button finds a missing file rather than choosing another.
     locating: Cell<bool>,
     /// The chosen library's file, for Locate and Open Library.
@@ -1979,7 +1982,9 @@ impl Picker {
             .propagate_natural_height(true)
             .child(&content)
             .build();
-        toolbar.set_content(Some(&body));
+        let toasts = adw::ToastOverlay::new();
+        toasts.set_child(Some(&body));
+        toolbar.set_content(Some(&toasts));
         let window = adw::ApplicationWindow::builder()
             .application(app)
             .title(if cfg!(feature = "nightly") {
@@ -2092,6 +2097,8 @@ impl Picker {
             empty_icon,
             empty_card,
             empty_actions,
+            toasts,
+            undo_offered: Cell::default(),
             locating: Cell::new(false),
             library_file: RefCell::default(),
             practice_button,
@@ -3053,7 +3060,6 @@ impl Picker {
                         settings::SettingsAct::OpenFile => Input::OpenSettingsFile,
                         settings::SettingsAct::Reset => Input::ResetSettings,
                         settings::SettingsAct::ClearHistory => Input::ClearHistory,
-                        settings::SettingsAct::Undo(token) => Input::UndoReset(token),
                         settings::SettingsAct::SetEditorEndpoint(on) => Input::SetEditorEndpoint(on),
                         settings::SettingsAct::SetUnpaywallEmail(email) => Input::SetUnpaywallEmail(email),
                         settings::SettingsAct::Read => Input::ReadSettings,
@@ -3199,6 +3205,26 @@ impl Picker {
         }
     }
 
+    /// Offers Undo once, in the window the person made the change in.
+    fn offer_undo(self: &Rc<Self>, undo: Option<&ibis_core::contract::settings::SettingsUndo>) {
+        let Some(undo) = undo.filter(|undo| self.undo_offered.replace(undo.token) != undo.token) else {
+            return;
+        };
+        let settings = self.settings.get().filter(|view| view.is_visible());
+        let toast = adw::Toast::builder()
+            .title(undo.text.as_str())
+            .button_label(undo.label.as_str())
+            .timeout(undo.seconds)
+            .build();
+        let token = undo.token;
+        toast.connect_button_clicked(glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            move |_| picker.enqueue(Input::UndoReset(token))
+        ));
+        settings.map_or(&self.toasts, |view| view.toasts()).add_toast(toast);
+    }
+
     fn settings_saved(self: &Rc<Self>, state: &SettingsResult) {
         self.delivery.configured(state);
         self.copy_confirmation.replace(state.copy_confirmation.clone());
@@ -3214,6 +3240,7 @@ impl Picker {
         if let Some(view) = self.welcome.get() {
             view.saved(state);
         }
+        self.offer_undo(state.reset_undo.as_ref());
         self.tell_newer_settings(state);
         if let Some(sheet) = &state.library_sources
             && self.offering_sources.replace(false)
@@ -4759,7 +4786,7 @@ impl Picker {
             let mut others = offered
                 .iter()
                 .copied()
-                .filter(|action| choose.is_none_or(|choose| choose.id != action.id) && runs_from_empty(action.id))
+                .filter(|action| choose.is_none_or(|choose| choose.id != action.id))
                 // An identifier with no match offers to cite it at once.
                 .chain(state.screen.no_match_actions.iter());
             for (button, slot) in self.empty_others.iter().zip(&self.empty_other_actions) {
@@ -5908,7 +5935,8 @@ impl Picker {
                 (!picker.practice.get() && !picker.editor_delivering.get()).then_some((DropPlace::Picker, ()))
             },
             move |(), answer| {
-                let Some(picker) = used.upgrade().filter(|picker| !picker.closed.get()) else {
+                // Escape while the engine reads the files leaves them alone.
+                let Some(picker) = used.upgrade().filter(|picker| picker.search.is_mapped()) else {
                     return;
                 };
                 match answer {
@@ -6854,15 +6882,6 @@ fn display_markup(display: &DisplayTree, text: &str) -> Option<String> {
                 markup
             })
             .collect(),
-    )
-}
-
-/// The empty screen's choices the picker runs itself; Practice has its own button.
-fn runs_from_empty(id: PickerActionId) -> bool {
-    use PickerActionId::*;
-    matches!(
-        id,
-        ChooseLibrary | LocateLibrary | AllowFileAccess | OpenSource | ClearSearch | Reload | Settings | AddReference
     )
 }
 

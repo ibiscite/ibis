@@ -58,6 +58,7 @@ struct Bibliography {
     rtf: Option<String>,
 }
 
+#[derive(Clone)]
 enum Undo {
     Manuscript { path: String, token: Fingerprint },
     Bib { undo: HomeChange, recheck: Option<String> },
@@ -1012,6 +1013,9 @@ impl Home {
             self.end(destination);
             return;
         };
+        if matches!(work, HomeWork::UndoRename { .. }) {
+            self.receipt.take();
+        }
         let say = |text: String| self.messages.borrow_mut()[slot(destination)] = Some(text);
         // A library check contributes one preview for its file.
         let fixes = match &result {
@@ -1315,8 +1319,11 @@ impl Home {
         if self.busy.get() {
             return;
         }
-        let Some(receipt) = self.receipt.take() else { return };
-        match receipt.undo {
+        // A refused Undo stays on offer. One that worked takes its row away.
+        let Some(undo) = self.receipt.borrow().as_ref().map(|receipt| receipt.undo.clone()) else {
+            return;
+        };
+        match undo {
             Undo::Manuscript { path, token } => {
                 self.run_in(HomeWork::UndoRename { path, token }, HomeSection::ThisDocument);
             }
@@ -1328,6 +1335,7 @@ impl Home {
                 glib::spawn_future_local(async move {
                     if let Some(result) = home.bib(undo, destination).await {
                         if matches!(result, HomeChangeResult::Undone {}) {
+                            home.receipt.take();
                             home.bib_changed(changed, recheck, destination);
                         } else {
                             home.end(destination);
