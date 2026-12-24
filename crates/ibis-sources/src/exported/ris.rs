@@ -83,6 +83,100 @@ pub(crate) fn load(library: &LibraryId, text: &str, previous: Option<&Snapshot>)
     Ok(records.finish())
 }
 
+/// EndNote tagged text (.enw) uses percent tags instead of RIS tags.
+/// Keep the same name, date, serial, field validation and warning rules.
+pub(crate) fn tagged(
+    library: &LibraryId,
+    text: &str,
+    previous: Option<&Snapshot>,
+) -> Result<ParsedLibrary, SourceError> {
+    if text.contains('\0') {
+        return Err(SourceError::Unreadable);
+    }
+    let mut records = Records::new(library, previous, "enw");
+    let mut fields: Vec<(&str, String)> = vec![];
+    let mut start = 0;
+    for (number, line) in lines(text).chain([(0, "%0")]) {
+        if line.starts_with("%0") {
+            if start != 0 {
+                match csl(&fields) {
+                    Ok((data, dropped)) => records.push(data, start, dropped),
+                    Err(problem) => records.skip(start, problem),
+                }
+            }
+            if number == 0 || !records.start(number) {
+                break;
+            }
+            start = number;
+            fields.clear();
+        }
+        if line.trim().is_empty() {
+            continue;
+        }
+        let Some(tag) = line.get(..2).filter(|tag| tag.starts_with('%')) else {
+            if let Some((_, value)) = fields.last_mut() {
+                value.push(' ');
+                value.push_str(line.trim());
+            }
+            continue;
+        };
+        let value = line[2..].trim();
+        let tag = match tag {
+            "%0" => {
+                let kind = match value {
+                    "Journal Article" => "JOUR",
+                    "Book" => "BOOK",
+                    "Book Section" => "CHAP",
+                    "Edited Book" => "EDBOOK",
+                    "Conference Paper" => "CPAPER",
+                    "Thesis" => "THES",
+                    "Report" => "RPRT",
+                    "Web Page" | "Electronic Article" => "WEB",
+                    "Dataset" => "DATA",
+                    "Magazine Article" => "MGZN",
+                    "Newspaper Article" => "NEWS",
+                    "Generic" => "GEN",
+                    "Manuscript" => "MANSCPT",
+                    "Unpublished Work" => "UNPB",
+                    "Computer Program" => "COMP",
+                    "Patent" => "PAT",
+                    "Map" => "MAP",
+                    _ => "UNKNOWN",
+                };
+                fields.push(("TY", kind.into()));
+                continue;
+            }
+            "%A" => "AU",
+            "%E" => "ED",
+            "%T" => "TI",
+            "%D" => "PY",
+            "%J" => "JF",
+            "%B" => "T2",
+            "%V" => "VL",
+            "%N" => "IS",
+            "%P" => "SP",
+            "%I" => "PB",
+            "%C" => "CY",
+            "%7" => "ET",
+            "%@" => "SN",
+            "%R" => "DO",
+            "%U" => "UR",
+            "%X" => "AB",
+            "%K" => "KW",
+            "%Z" => "N1",
+            "%G" => "LA",
+            "%S" => "T3",
+            "%!" => "ST",
+            _ => "OTHER",
+        };
+        fields.push((tag, value.to_owned()));
+    }
+    if start == 0 {
+        return Err(SourceError::InvalidData);
+    }
+    Ok(records.finish())
+}
+
 /// Lines split at `\r\n`, `\n` or `\r`, numbered from 1.
 fn lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
     let mut rest = Some(text);
@@ -303,6 +397,16 @@ fn csl(fields: &[(&str, String)]) -> Result<(BTreeMap<String, Value>, bool), Rec
         let (value, lost) = serials(kind, &all(&["SN"]));
         text(&mut csl, kind.field(), value.as_deref());
         dropped |= lost;
+    }
+    // To search and read, as in a .bib. Notes stay out: databases fill them.
+    for (field, tags, between) in [("abstract", &["AB", "N2"][..], "\n\n"), ("keyword", &["KW"], ", ")] {
+        let mut parts = all(tags);
+        parts.dedup();
+        text(
+            &mut csl,
+            field,
+            (!parts.is_empty()).then(|| parts.join(between)).as_deref(),
+        );
     }
     let dois = all(&["DO"]);
     if let Some(first) = dois.first() {

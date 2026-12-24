@@ -98,6 +98,8 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             include_pdfs: words.get("home-include-pdfs"),
             save_pack: words.get("home-save-pack"),
             start_references: words.get("home-start-references"),
+            review_intake: words.get("intake-review"),
+            choose_folder: words.get("intake-folder"),
             paste_to_add: words.get("home-paste-to-add"),
             reference_input: words.get("home-reference-input"),
             add_reference: words.get("home-add-reference"),
@@ -189,6 +191,7 @@ impl Session {
 pub(crate) struct Session {
     pub(crate) browse: library::Browse,
     pub(crate) checked_documents: CheckedDocuments,
+    intake: library::intake::Pending,
     next: u64,
     state: Arc<Mutex<State>>,
 }
@@ -217,8 +220,11 @@ struct Job {
 fn writes(work: &HomeWork) -> bool {
     use HomeWork::*;
     match work {
-        LibraryChange { .. }
-        | UndoRename { .. }
+        LibraryChange { change } => !matches!(
+            change,
+            HomeLibraryChange::ReadIntake { .. } | HomeLibraryChange::LookUpIntake { .. }
+        ),
+        UndoRename { .. }
         | ExportDocument { .. }
         | FinishDocument { .. }
         | ExportReferences { .. }
@@ -399,6 +405,7 @@ impl Session {
         }
         let engine = engine()?.with_online_settings(settings.clone());
         let work = Work {
+            intake: self.intake.clone(),
             revision: id,
             offers: offers::revision()?,
             targets: Default::default(),
@@ -508,6 +515,7 @@ impl Session {
             job.changes.clear_job();
         }
         state.memory = Memory::default();
+        self.intake = Default::default();
     }
 }
 
@@ -515,6 +523,7 @@ struct Work {
     checked_library: std::cell::RefCell<Option<checked_library::CheckedLibrary>>,
     /// The problems the person left as they are, once read.
     left: std::cell::OnceCell<Vec<Fingerprint>>,
+    intake: library::intake::Pending,
     checked_path: std::cell::Cell<Option<String>>,
     // All rename previews use the same bytes. Only their fingerprint survives the job.
     manuscript: std::cell::OnceCell<Option<(String, Fingerprint)>>,
@@ -533,6 +542,7 @@ struct Work {
 impl Work {
     fn local(settings: &Path, words: Words, engine: Engine) -> Self {
         Self {
+            intake: Default::default(),
             revision: 0,
             offers: 0,
             targets: Default::default(),
