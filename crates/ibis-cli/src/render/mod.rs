@@ -28,7 +28,7 @@ fn limits() -> nix::Result<()> {
     Ok(())
 }
 
-fn library() -> Option<PathBuf> {
+pub(crate) fn library() -> Option<PathBuf> {
     let name = Pdfium::pdfium_platform_library_name();
     if let Some(path) = std::env::var_os("IBIS_PDFIUM") {
         let path = PathBuf::from(path);
@@ -39,6 +39,10 @@ fn library() -> Option<PathBuf> {
         return Some(if path.is_dir() { path.join(name) } else { path });
     }
     let exe = std::env::current_exe().ok()?;
+    // Homebrew and Nix put a link to `ibis` on the PATH, which the Mac reports
+    // as the program itself. The library sits beside the real one.
+    #[cfg(unix)]
+    let exe = exe.canonicalize().ok()?;
     let dir = exe.parent()?;
     #[cfg(target_os = "macos")]
     if dir.ends_with("Contents/MacOS") {
@@ -47,7 +51,7 @@ fn library() -> Option<PathBuf> {
     Some(dir.join(name))
 }
 
-fn open<'a>(pdfium: &'a Pdfium, bytes: &'a [u8]) -> Result<PdfDocument<'a>, RenderError> {
+pub(crate) fn open<'a>(pdfium: &'a Pdfium, bytes: &'a [u8]) -> Result<PdfDocument<'a>, RenderError> {
     let document = pdfium.load_pdf_from_byte_slice(bytes, None).map_err(|err| match err {
         PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::PasswordError) => RenderError::Password,
         _ => RenderError::Damaged,

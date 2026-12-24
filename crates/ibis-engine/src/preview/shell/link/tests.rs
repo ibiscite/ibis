@@ -1,10 +1,6 @@
 use super::*;
 use crate::{library::store::LocalLibrary, settings::LibrarySetting};
-use ibis_sources::pdf::PdfDetails;
-use ibis_sources::pdf::{
-    checked_details,
-    read_details::{details, invented_pdf_with_details},
-};
+use ibis_sources::pdf::{PdfDetails, Said, checked_details, invented::invented_pdf_with_details, read_details::stated};
 use std::fs;
 
 struct Fixture {
@@ -29,8 +25,9 @@ impl Fixture {
             engine.open_file_id(&path, &Cancellation::default()).unwrap();
         }
         let file = root.path().join("loose.pdf");
+        let pages = ["Cover", "East wind"];
         let bytes = invented_pdf_with_details(
-            &["Cover", "East wind"],
+            &pages,
             &[
                 ("Title", "Invented Tides"),
                 ("Author", "Ada Vale"),
@@ -38,7 +35,15 @@ impl Fixture {
             ],
             None,
         );
-        let details = checked_details(details(&bytes).unwrap()).unwrap();
+        let (info, xmp) = stated(&bytes);
+        let text = pages.map(String::from).to_vec();
+        let said = Said {
+            pages: 2,
+            info,
+            xmp,
+            text,
+        };
+        let details = checked_details(said).unwrap();
         fs::write(&file, bytes).unwrap();
         Self {
             root,
@@ -399,6 +404,33 @@ fn the_citation_that_asked_for_a_link_goes_on_once_it_is_made() {
     assert!(call(ShellMethod::PreviewAct, resume).is_err());
     let text = copied(call(ShellMethod::PreviewAct, cite).unwrap());
     assert!(text.contains("xiv"));
+}
+
+#[test]
+fn a_pdf_the_library_lists_belongs_to_its_reference() {
+    let listed = "@book{a,title={Reed Lamps},year={2042},file={loose.pdf}}\n";
+    let f = Fixture::new(&format!(
+        "{listed}@book{{b,title={{Invented Tides}},file={{other/loose.pdf}}}}"
+    ));
+    let mut view = f.view();
+    // Opening it is enough: no dialog, and the reference is the one that lists it.
+    let Reply::Linked { title, .. } = f.prepare(&mut view, &f.context(), true) else {
+        panic!()
+    };
+    assert_eq!(title, "Reed Lamps");
+    // The same bytes under another path are nobody's yet.
+    let mut copy = f.another_file();
+    assert!(matches!(f.prepare(&mut copy, &f.context(), true), Reply::Empty {}));
+    // Another work under the same key, in a library not loaded again yet, is not it.
+    let library = f.root.path().join("voyages.bib");
+    fs::write(&library, "@book{b,title={Reed Lamps},file={loose.pdf}}").unwrap();
+    assert!(f.engine.pdf_owner(&f.file, &Cancellation::default()).unwrap().is_none());
+    // Two references that list it leave the choice to a person.
+    let f = Fixture::new(&format!(
+        "{listed}@book{{b,title={{Invented Tides}},file={{loose.pdf}}}}"
+    ));
+    assert!(matches!(f.prepare(&mut f.view(), &f.context(), true), Reply::Empty {}));
+    assert_eq!(f.begin(&mut f.view()).rows.len(), 1);
 }
 
 #[test]
@@ -1203,9 +1235,10 @@ fn a_reference_without_a_title_or_doi_keeps_its_link_until_it_changes() {
     assert!(f.restored().info.unwrap().source.reference.is_some());
     fs::write(
         f.root.path().join("voyages.bib"),
-        "@book{a,author={Fen, Rue},year={2024}}",
+        "@book{a,author={Fen, Rue},year={2024},file={loose.pdf}}",
     )
     .unwrap();
+    // Listing the PDF does not replace what a person confirmed.
     assert!(f.restored().info.unwrap().source.reference.is_none());
 }
 

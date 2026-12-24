@@ -31,7 +31,7 @@ Every package also carries `THIRD-PARTY-NOTICES.txt`, generated at build time,
 with the copyright and licence texts for the Rust crates and Fluent UI assets
 compiled into Ibis.
 
-The isolated PDF preview helper uses **pdfium-render** (MIT OR Apache-2.0).
+Ibis reads and draws PDFs with **pdfium-render** (MIT OR Apache-2.0).
 The native **PDFium** distribution comes from
 [bblanchon/pdfium-binaries](https://github.com/bblanchon/pdfium-binaries).
 Its MIT packaging licence and PDFium and third-party licences accompany

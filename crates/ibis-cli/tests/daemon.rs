@@ -1722,7 +1722,7 @@ fn a_dropped_pdf_is_reviewed_saved_citable_and_undone_in_one_picker_connection()
     let xmp = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:prism="http://prismstandard.org/namespaces/basic/2.0/" prism:doi="10.5555/synthetic.pdf"/></rdf:RDF></x:xmpmeta>"#;
     std::fs::write(
         &unmatched,
-        ibis_sources::pdf::read_details::invented_pdf_with_details(
+        ibis_sources::pdf::invented::invented_pdf_with_details(
             &["Invented DOI fixture"],
             &[("Title", "Unmatched invented PDF")],
             Some(xmp),

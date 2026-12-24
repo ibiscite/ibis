@@ -31,7 +31,18 @@ fn read_sync(path: &Path) -> Result<String, WriteError> {
     String::from_utf8(bytes).map_err(|_| WriteProblem::Unreadable.into())
 }
 
+/// One writer for each file: Better BibTeX would replace a change to `file`,
+/// a canonical path it exports to.
+pub(super) fn ours(file: &Path) -> Result<(), WriteProblem> {
+    if ibis_sources::zotero_source::kept_by_better_bibtex(file) {
+        return Err(WriteProblem::KeptByBetterBibtex);
+    }
+    Ok(())
+}
+
+/// The last look before every write: an export can start after a review opened.
 pub(super) fn check_write(target: &Target, text: &str, cancel: &Cancellation) -> Result<(), WriteProblem> {
+    ours(&target.resolved)?;
     if std::fs::canonicalize(&target.path).ok().as_ref() != Some(&target.resolved) {
         return Err(WriteProblem::NotOpen);
     }
@@ -75,16 +86,7 @@ pub(crate) fn target(path: &Path) -> Result<Target, WriteError> {
     if !path.is_absolute() || !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")) {
         return Err(WriteProblem::Invalid.into());
     }
-    let resolved = std::fs::canonicalize(path).map_err(|_| WriteProblem::Unreadable)?;
-    // One writer for each file: Better BibTeX would replace the change.
-    if ibis_sources::zotero_source::kept_by_better_bibtex(&resolved) {
-        return Err(WriteProblem::KeptByBetterBibtex.into());
-    }
-    Ok(Target {
-        library: ibis_sources::library_id(&resolved),
-        path: path.to_owned(),
-        resolved,
-    })
+    Target::of(path.to_owned())
 }
 
 /// Names one replacement of `before` by `after`, kept in `backup`.

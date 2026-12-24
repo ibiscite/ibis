@@ -10,7 +10,7 @@ use crate::method::methods::{CheckIdentifiers, OpenAccess, SuggestNames};
 use crate::online::{CheckOnlineRequest, CheckScope, OpenAccessStatus, SuggestedChange, Suggestions};
 use crate::settings::{LibrarySetting, Settings};
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, LibraryObject};
-use ibis_core::search::{SearchScope, SnapshotIndex, query::ParsedQuery};
+use ibis_core::search::SnapshotIndex;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -293,7 +293,6 @@ use crate::library::{
 };
 use ibis_core::{
     contract::{Attachment, Availability, Collection, Csl, ItemRef, Record, Snapshot, SnapshotObject, home::*},
-    search::SearchOptions,
     summary::{RecordSummary, capped},
 };
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
@@ -312,6 +311,8 @@ pub(crate) struct Browse {
     pub(super) connected: BTreeMap<String, String>,
     pub(super) problem: Option<String>,
     pub(super) zotero: Option<crate::Engine>,
+    /// What the overview read, for a search to use as the picker does.
+    pub(super) engine: Option<crate::Engine>,
     /// What the connected references file lists for each reference.
     pub(super) listed: BTreeMap<ItemRef, Vec<Attachment>>,
     local: Option<LocalLibrary>,
@@ -322,7 +323,9 @@ struct Cache {
     version: Option<u64>,
     objects: Vec<LibraryObject>,
     review: merge::Review,
+    /// Every row, with the collections, tags and files `source` gives them.
     index: Option<SnapshotIndex>,
+    source: Option<Arc<Snapshot>>,
     order: Option<(HomeLibraryQuery, Vec<usize>)>,
 }
 
@@ -340,13 +343,15 @@ impl Browse {
         let version = self.watch.current(&crate::settings::library_root(settings)?)?;
         let read = library.db.unchecked_transaction().map_err(unavailable)?;
         if self.cache.as_ref().is_none_or(|c| c.version != version) {
-            let objects = read_objects(&read, &library.id)?;
+            let mut objects = read_objects(&read, &library.id)?;
             let review = merge::review_objects(&read, &library.id, &objects)?;
+            review.follow(&mut objects);
             self.cache = Some(Cache {
                 version,
                 objects,
                 review,
                 index: None,
+                source: None,
                 order: None,
             });
         }
@@ -359,7 +364,13 @@ impl Browse {
         let problem = self.problem.clone();
         let zotero = self.zotero.clone();
         let listed = self.listed.clone();
+        let engine = self.engine.clone();
+        let source = engine.as_ref().map(crate::Engine::snapshot).transpose()?;
         let (read, cache) = self.snapshot(settings)?;
+        if cache.source.as_ref().map(Arc::as_ptr) != source.as_ref().map(Arc::as_ptr) {
+            (cache.index, cache.order) = (None, None);
+            cache.source = source;
+        }
         let objects = &cache.objects;
         let review = &cache.review;
         let words = Words(request.language);
@@ -438,16 +449,19 @@ impl Browse {
             .source
             .as_ref()
             .and_then(|id| sources.iter().find(|s| &s.id == id).and_then(|s| s.problem.clone()));
-        let matches = |record: &Record| {
-            let live = if query.trash {
+        let live = |record: &Record| {
+            if query.trash {
                 review.trashed.contains(&record.id)
             } else {
                 review.resolve(&record.id) == Some(&record.id)
-            };
-            live && query
-                .source
-                .as_ref()
-                .is_none_or(|source| links.get(&record.id.key).is_some_and(|ids| ids.contains(source)))
+            }
+        };
+        let matches = |record: &Record| {
+            live(record)
+                && query
+                    .source
+                    .as_ref()
+                    .is_none_or(|source| links.get(&record.id.key).is_some_and(|ids| ids.contains(source)))
                 && query.collection.as_ref().is_none_or(|collection| {
                     membership
                         .get(&record.id)
@@ -462,7 +476,7 @@ impl Browse {
         key.selected = None;
         let records: Vec<_> = objects.iter().filter_map(LibraryObject::as_record).collect();
         let record = |i: usize| records[i];
-        for r in &records {
+        for r in records.iter().filter(|r| live(r)) {
             if let Some(year) = ibis_core::summary::issued_year(r.csl.get("issued")) {
                 years.insert(year.to_string());
             }
@@ -487,30 +501,21 @@ impl Browse {
                 .collect();
             if searching {
                 if cache.index.is_none() {
+                    let own: BTreeSet<_> = objects.iter().map(LibraryObject::id).collect();
+                    let rows = cache.source.iter().flat_map(|source| source.objects());
+                    let given = rows
+                        .map(|row| &row.object)
+                        .filter(|object| object.as_record().is_none() && !own.contains(object.id()));
                     cache.index = Some(SnapshotIndex::new(Arc::new(
-                        Snapshot::new(objects.clone()).map_err(unavailable)?,
+                        Snapshot::new(objects.iter().chain(given).cloned().collect()).map_err(unavailable)?,
                     )));
                 }
                 let index = cache.index.as_ref().ok_or(ErrorCode::SourceUnavailable)?;
-                let ids = order.iter().map(|&i| &record(i).id).collect();
-                let parsed = ParsedQuery::parse(&query.query, &|| false).ok_or(ErrorCode::BadInput)?;
-                let (hits, _) = index
-                    .search_parsed(
-                        &parsed,
-                        order.len(),
-                        SearchScope {
-                            items: Some(&ids),
-                            libraries: None,
-                        },
-                        SearchOptions::default(),
-                        &|| false,
-                    )
-                    .ok_or(ErrorCode::BadInput)?;
+                let rows = order.iter().map(|&i| &record(i).id).collect();
+                let engine = engine.map_or_else(crate::Engine::new, Ok)?;
+                let found = engine.find_rows(index, &query.query, &rows)?;
                 let by_id: BTreeMap<_, _> = order.into_iter().map(|i| (&record(i).id, i)).collect();
-                order = hits
-                    .into_iter()
-                    .filter_map(|hit| by_id.get(hit.item.object.id()).copied())
-                    .collect();
+                order = found.into_iter().filter_map(|id| by_id.get(id).copied()).collect();
             } else {
                 order.sort_unstable_by_key(|&i| &record(i).id);
             }

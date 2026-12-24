@@ -61,6 +61,20 @@ pub struct Target {
     pub resolved: PathBuf,
 }
 
+impl Target {
+    /// The existing file at `path`. Every way of adding to one starts here:
+    /// Better BibTeX would replace a change to a file it exports.
+    fn of(path: PathBuf) -> Result<Self, WriteError> {
+        let resolved = std::fs::canonicalize(&path).map_err(|_| WriteProblem::Unreadable)?;
+        bib::ours(&resolved)?;
+        Ok(Self {
+            library: ibis_sources::library_id(&resolved),
+            path,
+            resolved,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Destination {
@@ -399,7 +413,7 @@ impl Engine {
                 let path = saved
                     .and_then(|saved| project_file(saved, &project))
                     .ok_or(WriteProblem::NoTarget)?;
-                let resolved = path.canonicalize().map_err(|_| WriteProblem::Unreadable)?;
+                let file = Target::of(path)?;
                 let snapshot = self.snapshot().map_err(|_| WriteProblem::UnknownReference)?;
                 let record = snapshot
                     .get(&item)
@@ -417,11 +431,7 @@ impl Engine {
                     .and_then(|id| id.public_link());
                 (
                     Destination::Bibtex {
-                        file: Target {
-                            library: ibis_sources::library_id(&resolved),
-                            path,
-                            resolved,
-                        },
+                        file,
                         project: Some(project),
                     },
                     identifier,
@@ -567,12 +577,10 @@ impl Engine {
             });
         }
         let path = self.proposal_path(&info.id).ok_or(WriteProblem::LibraryKind)?;
-        let resolved = path.canonicalize().map_err(|_| WriteProblem::Unreadable)?;
         Ok(Destination::Bibtex {
             file: Target {
                 library: info.id,
-                path,
-                resolved,
+                ..Target::of(path)?
             },
             project: None,
         })

@@ -103,7 +103,7 @@ fn cancelled_and_superseded_workers_cannot_publish_a_late_document() {
     // Hold a check at its first progress notification. Finish it explicitly
     // after each transition, independent of the OS scheduler.
     let changes = fixture.changes.clone();
-    let pending = |id| Job::new(id, Words(Language::default()), changes.clone(), true);
+    let pending = |id| Job::new(id, Words(Language::default()), changes.clone(), true, false);
     let document = |name: &str| HomeDocument {
         path: name.into(),
         name: name.into(),
@@ -1383,4 +1383,46 @@ fn a_reference_from_the_chosen_file_opens_the_pdf_beside_it_even_after_a_key_rep
     let twice = "@book{twice,title={Invented Tide},year={2021}}\n".repeat(2);
     fs::write(&fixture.library, format!("{atlas}{twice}")).unwrap();
     open(&mut fixture);
+}
+
+#[test]
+fn a_change_saved_as_cancel_arrives_is_reported_as_saved() {
+    let mut fixture = Fixture::new();
+    let changes = fixture.changes.clone();
+    let session = &mut fixture.jobs;
+    let mut finish = |id, saved: Result<HomeResult, String>| {
+        let work = HomeWork::LibraryChange {
+            change: HomeLibraryChange::Undo {},
+        };
+        session.next = id;
+        session.state.recover_lock().last = Some(Job::new(
+            id,
+            Words(Language::default()),
+            changes.clone(),
+            false,
+            writes(&work),
+        ));
+        let worker = Progress {
+            id,
+            session: Arc::downgrade(&session.state),
+        };
+        session.cancel(id).unwrap();
+        worker.finish(saved.map(|result| (result, None)), |_| {});
+        let state = session.state.recover_lock().last.as_ref().unwrap().state.clone();
+        assert!(!state.running);
+        state
+    };
+    let state = finish(
+        1,
+        Ok(HomeResult::LibraryChanged {
+            message: "Undo".into(),
+            item: None,
+        }),
+    );
+    assert_ne!(state.status, "Canceled.");
+    assert!(matches!(state.result, Some(HomeResult::LibraryChanged { .. })));
+    // Stopped in time: nothing was saved.
+    let state = finish(2, Err("An invented problem".into()));
+    assert_eq!(state.status, "Canceled.");
+    assert!(state.result.is_none());
 }

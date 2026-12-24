@@ -1,5 +1,5 @@
 use super::fixtures::*;
-use ibis_sources::pdf::{read::invented_scan, render::*};
+use ibis_sources::pdf::{invented::invented_scan, render::*};
 use std::{path::Path, sync::Arc};
 
 fn renderer(bytes: Vec<u8>) -> Result<Renderer, RenderError> {
@@ -22,56 +22,6 @@ fn text(child: &mut Renderer, n: u32) -> PageText {
         panic!()
     };
     text
-}
-
-#[test]
-#[ignore = "requires the pinned PDFium library and reports extractor parity gaps"]
-fn pdfium_extractor_parity() {
-    use ibis_sources::pdf::{checked_details, read::extract, read_details::details};
-
-    let bytes = parity_paper();
-    let indexed = extract(&bytes, false).unwrap();
-    let indexed_text = indexed.text.unwrap();
-    let indexed_labels = indexed.labels.unwrap();
-    assert_eq!(indexed_text.len(), indexed.pages as usize);
-    assert_eq!(indexed_labels.len(), indexed_text.len());
-    let said = details(&bytes).unwrap();
-    eprintln!("S3 pages: {indexed_text:?}\nS3 labels: {indexed_labels:?}");
-    let mut child = renderer(bytes).expect("run with IBIS_PDFIUM set to the pinned library");
-    assert_eq!(indexed.pages, child.pages());
-    let mut differences = Vec::new();
-    let mut rendered = Vec::new();
-    for (i, (indexed_text, label)) in indexed_text.iter().zip(indexed_labels).enumerate() {
-        let n = i as u32 + 1;
-        let info = page(&mut child, n);
-        let page_text = text(&mut child, n).text;
-        let label = label.filter(|value| !value.is_empty());
-        if info.label != label {
-            differences.push(format!("page {n} labels: S3 {label:?}, PDFium {:?}", info.label));
-        }
-        // Ignore line-ending conventions but preserve word and line order.
-        if indexed_text.trim() != page_text.replace("\r\n", "\n").trim() {
-            differences.push(format!("page {n} text: S3 {indexed_text:?}, PDFium {page_text:?}"));
-        }
-        rendered.push(page_text);
-    }
-    // The PDFium child exposes page text only. Keep the same Info and XMP,
-    // and compare what the details checker derives from each text source.
-    let mut candidate = said.clone();
-    candidate.text = rendered.into_iter().take(said.text.len()).collect();
-    let existing_details = checked_details(said).unwrap();
-    assert_eq!(existing_details.page_doi.as_deref(), Some("10.5555/invented.tides"));
-    let trial_details = checked_details(candidate).map(|mut details| {
-        // The revision hashes the raw reply, so even CRLF changes it.
-        details.revision = existing_details.revision.clone();
-        details
-    });
-    if trial_details.as_ref() != Ok(&existing_details) {
-        differences.push(format!(
-            "details: S3 {existing_details:?}, PDFium text {trial_details:?}"
-        ));
-    }
-    assert!(differences.is_empty(), "{}", differences.join("\n"));
 }
 
 #[test]

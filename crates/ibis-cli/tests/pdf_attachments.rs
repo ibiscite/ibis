@@ -32,7 +32,7 @@ impl Library {
         let home = TestHome::new().unwrap();
         let root = home.path().to_path_buf();
         std::fs::create_dir_all(root.join("papers")).unwrap();
-        let pdf = ibis_sources::pdf::read::invented_pdf(
+        let pdf = ibis_sources::pdf::invented::invented_pdf(
             &[
                 "Invented preface.",
                 "Invented chapter opening.",
@@ -272,7 +272,7 @@ fn a_linked_pdf_is_never_followed() {
 #[test]
 fn contradicting_pdf_labels_give_no_cite_pages_in_outline_read_or_find_in() {
     let library = Library::new();
-    let pdf = ibis_sources::pdf::read::invented_pdf(
+    let pdf = ibis_sources::pdf::invented::invented_pdf(
         &["Invented preface.\niv", "78\nAn invented brass lantern."],
         Some(&[(0, Some("r"), "", 5), (1, Some("D"), "", 79)]),
     );
@@ -298,7 +298,7 @@ fn quote_uses_a_verified_printed_label_or_a_page_supplied_by_the_reader() {
         "Invented text: A brass  lan-\ntern shines.",
     ];
     let labels = &[(0, None, "Cover", 1), (1, Some("D"), "", 417)];
-    std::fs::write(&path, ibis_sources::pdf::read::invented_pdf(&pages, Some(labels))).unwrap();
+    std::fs::write(&path, ibis_sources::pdf::invented::invented_pdf(&pages, Some(labels))).unwrap();
     let outline = || {
         library.json(&["attachments", "atlas2026"])["data"]["attachments"][0]["id"]
             .as_str()
@@ -330,7 +330,7 @@ fn quote_uses_a_verified_printed_label_or_a_page_supplied_by_the_reader() {
     assert_eq!(result["data"]["pdf_page"], 2);
     assert_eq!(result["data"]["cite_page"], "417");
 
-    std::fs::write(&path, ibis_sources::pdf::read::invented_pdf(&pages, None)).unwrap();
+    std::fs::write(&path, ibis_sources::pdf::invented::invented_pdf(&pages, None)).unwrap();
     let (status, _, _) = library.run(&["quote", &id, words]);
     assert_ne!(status, 0, "a replaced PDF retires the previous attachment id");
     let id = outline();
@@ -364,7 +364,7 @@ fn image_only_pdfs_say_they_have_no_text_to_search() {
     let library = library.without_page_helper();
     std::fs::write(
         library.root.join("papers/atlas.pdf"),
-        ibis_sources::pdf::read::invented_scan(),
+        ibis_sources::pdf::invented::invented_scan(),
     )
     .unwrap();
     let outline = library.json(&["attachments", "atlas2026"]);
@@ -519,7 +519,7 @@ fn a_page_is_read_without_a_windows_package() {
         .stdout(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    let pdf = ibis_sources::pdf::read::invented_pdf(&["An invented brass lantern"], None);
+    let pdf = ibis_sources::pdf::invented::invented_pdf(&["An invented brass lantern"], None);
     helper.stdin.take().unwrap().write_all(&pdf).unwrap();
     let output = helper.wait_with_output().unwrap();
     assert!(output.status.success());
