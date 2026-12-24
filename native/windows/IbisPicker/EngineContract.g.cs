@@ -4562,7 +4562,7 @@ public sealed partial record PickerPreviewResult(
     [property: JsonPropertyName("rtf")] string? Rtf = null);
 
 [JsonConverter(typeof(PickerProblemKindConverter))]
-public enum PickerProblemKind { NoLibrary, LibraryMissing, LibraryUnreadable, LibraryRefreshFailed, LibraryWarnings, UnmatchedReference, ProjectBibliographyRequired, FormatUnavailable, InvalidLocator, InvalidCitation, NoSelection, OrderUnavailable, NothingToUndo, NothingToRedo, NoDraft, NoMissingFile, TextSizeLimit, NoSearch, NoScreenText, NoNotice, PasteNotAllowed, SettingsUnreadable }
+public enum PickerProblemKind { NoLibrary, LibraryMissing, LibraryUnreadable, LibraryRefreshFailed, LibraryWarnings, UnmatchedReference, FormatUnavailable, InvalidLocator, InvalidCitation, NoSelection, OrderUnavailable, NothingToUndo, NothingToRedo, NoDraft, NoMissingFile, TextSizeLimit, NoSearch, NoScreenText, NoNotice, PasteNotAllowed, SettingsUnreadable }
 
 internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKind>
 {
@@ -4574,7 +4574,6 @@ internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKi
         "library-refresh-failed" => PickerProblemKind.LibraryRefreshFailed,
         "library-warnings" => PickerProblemKind.LibraryWarnings,
         "unmatched-reference" => PickerProblemKind.UnmatchedReference,
-        "project-bibliography-required" => PickerProblemKind.ProjectBibliographyRequired,
         "format-unavailable" => PickerProblemKind.FormatUnavailable,
         "invalid-locator" => PickerProblemKind.InvalidLocator,
         "invalid-citation" => PickerProblemKind.InvalidCitation,
@@ -4601,7 +4600,6 @@ internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKi
         PickerProblemKind.LibraryRefreshFailed => "library-refresh-failed",
         PickerProblemKind.LibraryWarnings => "library-warnings",
         PickerProblemKind.UnmatchedReference => "unmatched-reference",
-        PickerProblemKind.ProjectBibliographyRequired => "project-bibliography-required",
         PickerProblemKind.FormatUnavailable => "format-unavailable",
         PickerProblemKind.InvalidLocator => "invalid-locator",
         PickerProblemKind.InvalidCitation => "invalid-citation",

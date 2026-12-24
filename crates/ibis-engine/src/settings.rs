@@ -344,12 +344,10 @@ macro_rules! preference_default {
 macro_rules! defaults {
     ($($variant:ident $field:ident: $type:ident $control:tt $row:tt,)*) => {
         pub struct Defaults {
-            pub menu_bar: bool,
             $(pub $field: $type,)*
         }
 
         pub const DEFAULTS: Defaults = Defaults {
-            menu_bar: true,
             $($field: preference_default!($field: $type $control),)*
         };
     };
@@ -392,28 +390,11 @@ macro_rules! resolved {
     };
 }
 
-/// Picker content size in logical pixels and optional top-left position as
-/// fractions of the display's usable width and height. Keys are native stable
-/// display IDs.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct PickerWindow {
-    pub width: u32,
-    pub height: u32,
-    pub custom_size: bool,
-    #[serde(default)]
-    pub position: Option<(f64, f64)>,
-}
-
 /// Quiet, device-local feedback. No reference text or library paths are stored.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct Delights {
-    pub first_run: [i32; 3],
     pub paste_count: u32,
-    pub paste_tip: bool,
-    pub welcome: bool,
-    pub libraries: BTreeMap<String, u8>,
-    pub fact_index: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub citation_milestone: Option<u32>,
     #[serde(skip_serializing_if = "is_default")]
@@ -488,9 +469,6 @@ macro_rules! portable {
             /// leaves in a backup or in diagnostics.
             #[serde(skip_serializing_if = "Option::is_none")]
             pub unpaywall_email: Option<String>,
-            /// The menu bar item; absent means shown.
-            #[serde(skip_serializing_if = "Option::is_none")]
-            pub menu_bar: Option<bool>,
             $(
                 #[serde(skip_serializing_if = "Option::is_none")]
                 pub $field: Option<<$type as native::Saved>::As>,
@@ -508,7 +486,6 @@ macro_rules! portable {
                     key_output: None,
                     pinned_styles: Vec::new(),
                     citation_locale: None,
-                    menu_bar: None,
                     online_services: None,
                     unpaywall_email: None,
                     $($field: None,)*
@@ -517,7 +494,6 @@ macro_rules! portable {
         }
 
         impl Portable {
-            pub fn menu_bar(&self) -> bool { self.menu_bar.unwrap_or(DEFAULTS.menu_bar) }
             $(resolved!($field: $type);)*
         }
     };
@@ -585,9 +561,6 @@ pub struct Device {
     /// channel this build came from.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub update_channel: Option<ibis_core::contract::settings::UpdateChannel>,
-    /// Frames explicitly dragged by the person, indexed by display.
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub picker_windows: BTreeMap<String, PickerWindow>,
     /// Libraries whose attachment text AI apps may read through `ibis mcp`,
     /// stored as the complete opaque library ids from `ibis libraries --json`.
     /// A library not listed stays closed to them. It is a
@@ -862,9 +835,6 @@ macro_rules! interface_preferences {
             pub output: Option<String>,
             pub key_output: Option<String>,
             $(pub $field: Option<<$type as native::Saved>::As>,)*
-            pub menu_bar: Option<bool>,
-            pub delights: Option<Delights>,
-            pub picker_windows: BTreeMap<String, PickerWindow>,
         }
         impl From<&Settings> for Interface {
             fn from(settings: &Settings) -> Self {
@@ -875,15 +845,11 @@ macro_rules! interface_preferences {
                     output: crate::format::documents(settings).id,
                     key_output: portable.key_output.clone(),
                     $($field: portable.$field.clone(),)*
-                    menu_bar: portable.menu_bar,
-                    delights: settings.device.delights.clone(),
-                    picker_windows: settings.device.picker_windows.clone(),
                 }
             }
         }
 
         impl Interface {
-            pub fn menu_bar(&self) -> bool { self.menu_bar.unwrap_or(DEFAULTS.menu_bar) }
             $(resolved!($field: $type);)*
         }
     };
@@ -1569,7 +1535,7 @@ mod tests {
                 started.send(()).unwrap_or_else(|error| panic!("{error}"));
                 held.recv_timeout(Duration::from_secs(5))
                     .unwrap_or_else(|error| panic!("{error}"));
-                settings.portable.menu_bar = Some(false);
+                settings.portable.monochrome_menu_bar = Some(false);
             })
         });
         holding.recv_timeout(Duration::from_secs(5))?;
@@ -1599,7 +1565,10 @@ mod tests {
         let reopened = load(&path);
         assert!(reopened.problem.is_none(), "{:?}", reopened.problem);
         assert_eq!(reopened.settings, expected);
-        assert_eq!(load(&backup_path(&path)).settings.portable.menu_bar, Some(false));
+        assert_eq!(
+            load(&backup_path(&path)).settings.portable.monochrome_menu_bar,
+            Some(false)
+        );
         Ok(())
     }
 
