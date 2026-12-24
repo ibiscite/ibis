@@ -67,10 +67,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private lazy var panel: PickerPanel = {
         let panel = PickerPanel(store: store, chooseLibrary: { [weak self] missing in
             self?.chooseLibrary(missing: missing, fromPicker: true)
-        }, useLibrary: { [weak self] file in
-            guard let self, !self.panel.choosingLibrary, !self.store.isDelivering else { return }
-            self.useLibrary(.file(file), fromSettings: false)
         }, defaults: UserDefaults.standard)
+        panel.dropped = { [weak self] in _ = self?.use($0) }
         panel.openSettings = { [weak self] in self?.showSettings() }
         panel.openCited = { [weak self] in self?.showHome(section: .cited) }
         panel.addReference = { [weak self] in self?.addReference() }
@@ -370,7 +368,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             previews.forEach { _ = answerPreview($0) }
         } else if let launchDocument {
             self.launchDocument = nil
-            openDroppedDocument(launchDocument)
+            use([launchDocument])
         } else if let launchSystemOpening {
             self.launchSystemOpening = nil
             _ = openFromSystem(launchSystemOpening)
@@ -516,16 +514,33 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }
 
     private func dropOnBird(_ content: StatusItemDrop.Content) -> Bool {
-        guard !updates.restarting, !panel.choosingLibrary, !store.isDelivering, !store.isCapturingScreen else { return false }
         switch content {
-        case let .library(url):
-            useLibrary(.file(url), fromSettings: false)
-        case let .text(text):
-            return openFromSystem(.picker(text))
-        case let .pdf(url):
-            return openDroppedDocument(url)
+        case let .files(files): use(files)
+        case let .text(text): openFromSystem(.picker(text))
         }
+    }
+
+    /// The engine says what files dropped on the picker or the bird, or opened with Ibis, are for.
+    @discardableResult
+    private func use(_ files: [URL]) -> Bool {
+        guard !updates.restarting, !panel.choosingLibrary, !store.isDelivering, !store.isCapturingScreen else { return false }
+        route(files)
         return true
+    }
+
+    /// The Finder's Open With comes here too, whatever the picker is doing.
+    private func route(_ files: [URL]) {
+        Task {
+            do {
+                switch try await engine.dropped(files, on: .picker) {
+                case let .openLibrary(path): useLibrary(.file(URL(fileURLWithPath: path)), fromSettings: false)
+                case let .lookUpPdf(path): _ = panel.beginLookup(.lookupPdf(path: path))
+                case let .openDocument(path): showHome(document: URL(fileURLWithPath: path))
+                case let .refused(text): panel.refuse(text)
+                case .`import`: throw LinkError.invalidFrame
+                }
+            } catch { panel.refuse(pickerError(error)) }
+        }
     }
 
     func application(_ application: NSApplication, openFile filename: String) -> Bool {
@@ -541,7 +556,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             guard !updates.restarting else { return false }
             let document = URL(fileURLWithPath: filename)
             if launchToggleRequests != nil { launchDocument = document }
-            else { openDroppedDocument(document) }
+            else { route([document]) }
             return true
         }
         if launchToggleRequests != nil {
@@ -701,17 +716,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         homeWindow?.store.openAddReference()
     }
 
-    @discardableResult
-    private func openDroppedDocument(_ url: URL) -> Bool {
-        guard !updates.restarting else { return false }
-        if url.pathExtension.lowercased() == "pdf" {
-            return panel.lookUpPDF(url)
-        } else {
-            showHome(document: url)
-            return true
-        }
-    }
-
     private func reloadLibrary() {
         guard !reloadingLibrary, !libraries.isReplacing else { return }
         if panel.pickerIsOpen {
@@ -797,9 +801,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 self?.panel.chooseReferencesForHome()
             }, useLibrary: { [weak self] file in
                 self?.useLibrary(.file(file), fromSettings: true)
-            }, dropPDF: { [weak self] in _ = self?.openDroppedDocument($0) }, lookup: { [weak self] text in
-                _ = self?.lookUpReference(text)
-            })
+            }, dropPDF: { [weak self] in _ = self?.panel.beginLookup(.lookupPdf(path: $0)) })
             home.syncPending = syncPending
             home.reviewSync = { [weak self] in self?.showSyncReview() }
             home.didAppendProject = { [weak self] in self?.statusMenu.projectAppend = $0 }

@@ -54,11 +54,7 @@ pub enum Message<'a, M = Method> {
 }
 
 /// Borrowing avoids taking recursive ownership of values rejected at this boundary.
-pub fn parse_message(message: &Value) -> Message<'_> {
-    parse_message_for(message, |name| Method::parse(name).ok())
-}
-
-pub fn parse_message_for<M>(message: &Value, parse: impl FnOnce(&str) -> Option<M>) -> Message<'_, M> {
+pub fn parse_message<M>(message: &Value, parse: impl FnOnce(&str) -> Option<M>) -> Message<'_, M> {
     if protocol::validate_shape(message).is_err() {
         return Message::Reply(invalid_request(None));
     }

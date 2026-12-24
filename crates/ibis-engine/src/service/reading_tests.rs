@@ -308,7 +308,7 @@ fn a_files_pdf_is_read_by_the_child_and_only_while_the_file_holds_the_reference(
     )
     .unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let engine = engine.with_pdf_reader(program);
+    let engine = engine.with_pdf_reader(ibis_sources::pdf::PdfReader::new(program));
     let found = outline(&engine, "atlas").unwrap();
     assert_eq!(found.attachments[0].text, TextAvailability::Missing);
     std::fs::write(directory.path().join("atlas.pdf"), "%PDF-1.7\n").unwrap();
@@ -362,7 +362,7 @@ fn rereading_an_unchanged_library_keeps_attachment_ids_and_a_failed_read_says_so
     // The file's presence is library content: take the id once it is read.
     std::fs::write(directory.path().join("atlas.pdf"), "%PDF-1.7\n").unwrap();
     engine.reload_files(None, &Cancellation::default()).unwrap();
-    let engine = engine.with_pdf_reader(program.clone());
+    let engine = engine.with_pdf_reader(ibis_sources::pdf::PdfReader::new(program.clone()));
     let id = outline(&engine, "atlas").unwrap().attachments[0].id.clone();
     let read = |id: &str| {
         engine.read_attachment(
@@ -411,7 +411,7 @@ fn quoting(labels: &str, pages: &[&str]) -> (Engine, tempfile::TempDir, String) 
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
     std::fs::write(directory.path().join("atlas.pdf"), "%PDF-1.7\n").unwrap();
     engine.reload_files(None, &Cancellation::default()).unwrap();
-    let engine = engine.with_pdf_reader(program);
+    let engine = engine.with_pdf_reader(ibis_sources::pdf::PdfReader::new(program));
     let id = outline(&engine, "atlas").unwrap().attachments[0].id.clone();
     (engine, directory, id)
 }
@@ -574,7 +574,7 @@ fn a_quotation_across_pages_the_reader_numbers_cites_the_first_page_without_both
     assert_eq!(unnumbered.text, None);
     assert_eq!(
         unnumbered.notice,
-        "Found on PDF page 2. Check the printed page before citing."
+        "Found on PDF page 2. The PDF doesn’t say which printed page that is, so add it by hand."
     );
 }
 
@@ -598,7 +598,7 @@ fn a_file_outside_the_library_folder_is_listed_beside_the_others() {
     )
     .unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let engine = engine.with_pdf_reader(program);
+    let engine = engine.with_pdf_reader(ibis_sources::pdf::PdfReader::new(program));
     let found = outline(&engine, "atlas").unwrap();
     let texts: Vec<_> = found.attachments.iter().map(|attachment| attachment.text).collect();
     assert_eq!(texts, [TextAvailability::Available, TextAvailability::OutsideLibrary]);
@@ -632,7 +632,9 @@ fn a_printed_page_opens_on_the_file_page_its_label_or_a_learned_offset_names() {
         )
         .unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
-        engine.clone().with_pdf_reader(program)
+        engine
+            .clone()
+            .with_pdf_reader(ibis_sources::pdf::PdfReader::new(program))
     };
     let page = |engine: &Engine, printed: &str, places| {
         engine

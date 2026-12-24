@@ -16,7 +16,8 @@ service operated by the Ibis contributors.
 ## Data and other services
 
 The MCP server passes bibliographic data and citations to the AI client that
-started it. It excludes notes, annotations, source paths and local links. The
+started it. It excludes notes, source paths and local links, and gives your
+highlights and comments only after you turn that on for the client. The
 AI client may send what it receives to its own service, under that provider's
 terms and privacy policy. The plugin includes no Ibis project API credentials
 and does not provide an AI subscription or API credits.

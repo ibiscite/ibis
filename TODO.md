@@ -23,11 +23,10 @@ development and [Later](docs/later.md) for deferred work.
 - [ ] Generate Windows decoding for tagged replies. Cover unordered fields,
   nested finding fixes and unknown variants, then remove the JSON rewriting
   in `PickerEngine.cs`.
-- [ ] Let the engine declare the Ibis window's finding actions, navigation and
-  tool eligibility. Preserve inline review and one batch review per file.
-  Check citation order, Apply and Undo on all three systems, and make Open
-  Document on GNOME open the document itself.
-- [ ] Build the document tools on that declaration. Use the same eligibility,
+- [ ] Check the finding actions in the real apps: citation order, Apply and
+  Undo on all three systems, and Open Document on GNOME with a word processor
+  from Flathub, which must be able to save the document.
+- [ ] Build the document tools on the finding actions' offers. Use the same eligibility,
   style choices and eight export formats on all three systems. Check Finish
   and Open Reference, including reports with no findings.
 - [ ] Use the same share-pack choices for a draft, a document and a selection.

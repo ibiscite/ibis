@@ -118,7 +118,12 @@ struct HomeContent: View {
                 case .cited: HomeCitedView(store: store, words: model.words)
                 case .addedByAi:
                     if let additions = store.aiAdditions {
-                        Form { AiAdditionsSettings(additions: additions) }
+                        Form {
+                            if let message = store.messages[.addedByAi] {
+                                Label(message, systemImage: "exclamationmark.triangle")
+                            }
+                            AiAdditionsSettings(additions: additions)
+                        }
                             .formStyle(.grouped)
                     }
                 }
@@ -136,8 +141,13 @@ struct HomeContent: View {
         .dropDestination(for: URL.self, isEnabled: true) { urls, _ in
             store.drop(urls)
         }
-        .sheet(isPresented: $store.addingReference, onDismiss: store.lookUpSubmittedReference) {
-            if let words = store.model?.words { AddReferenceSheet(store: store, words: words) }
+        .dropDestination(for: String.self, isEnabled: store.section == .library && !store.busy) { strings, _ in
+            store.changeLibrary(.readIntake(paths: [], target: nil, text: strings.joined(separator: "\n")))
+        }
+        .sheet(isPresented: $store.addingReference) {
+            if let words = store.model?.words {
+                IntakeReviewSheet(store: store, words: words).id(store.intake?.revision)
+            }
             else { ProgressView().padding() }
         }
         .sheet(isPresented: $store.sharing) {
@@ -340,12 +350,12 @@ private struct HomeDocumentView: View {
                     }
                     if !report.findings.isEmpty {
                         Section(words.needsAttention) {
-                            if let action = report.batch, case let .add(entries, file, _) = action.target {
+                            if let action = report.batch, let batch = action.batch {
                                 LabeledContent {
                                     HomeActionButton(store: store, action: action)
                                 } label: {
-                                    Text(URL(fileURLWithPath: file).lastPathComponent)
-                                    Text(entries.map(\.key).joined(separator: ", "))
+                                    Text(batch.name)
+                                    Text(batch.entries)
                                 }
                                 if let review = store.inlineReview() {
                                     ReviewChangesView(store: store, review: review, words: ReviewChangesWords(words)).id(review.id)
@@ -437,39 +447,6 @@ private struct HomeBibliographySection: View {
                 }
             }
         }
-    }
-}
-
-private struct AddReferenceSheet: View {
-    @ObservedObject var store: HomeStore
-    let words: HomeWords
-    @FocusState private var inputFocused: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
-            Text(words.addReference).font(.headline)
-            if let target = store.referenceTarget { Text(target) }
-            TextField(words.referenceInput, text: $store.referenceInput, axis: .vertical)
-                .lineLimit(3...6)
-                .focused($inputFocused)
-            if store.busy { ProgressView().controlSize(.small) }
-            HStack {
-                if store.referenceTarget == nil { Button(words.startReferences) { store.startReferences() } }
-                Spacer()
-                Button(words.cancel) { store.addingReference = false }.keyboardShortcut(.cancelAction)
-                Button(words.addReference, action: store.submitReference)
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(store.referenceInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .anchor(.systemButton, if: ReviewState.requested != nil)
-            }
-        }
-        .defaultFocus($inputFocused, true)
-        .disabled(store.busy)
-        .padding(DesignTokens.gapSection)
-        .frame(width: MacLayout.sheetSize.width)
-        .onPreferenceChange(AnchorFrames.self) { store.reviewSheet = $0 }
-        .interactiveDismissDisabled(store.busy)
     }
 }
 

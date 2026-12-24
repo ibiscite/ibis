@@ -4,8 +4,8 @@
 #   scripts/dev.sh build
 #   scripts/dev.sh run [LIBRARY]
 #   scripts/dev.sh shots [OUT_DIR] [STATE_ID...]
-#   scripts/dev.sh try      build, open the picker, search and cite, on every system
-#   scripts/dev.sh verify [BASE] [--dry-run]   run the checks that cover what changed
+#   scripts/dev.sh try      build, open the picker, search, cite and use the Library, on every system
+#   scripts/dev.sh verify [BASE] [--quick] [--dry-run]   check only what changed; --quick is what a push runs
 #   scripts/dev.sh check [rust|tests [NEXTEST_ARGS...]|scripts|native|release]
 #     Default: Rust format, Clippy and tests. Release compares Zotero Quick Copy.
 #   scripts/dev.sh library COUNT [OUT]        write a large invented .bib, messy like a real one
@@ -22,6 +22,11 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 if [[ ${1:-} == shots ]]; then export IBIS_TEST_PROFILE="${IBIS_TEST_PROFILE:-shots}"
 else export IBIS_TEST_PROFILE="${IBIS_TEST_PROFILE:-1}"; fi
 
+# A push first runs the quick checks. GitHub runs its own.
+if [[ ! ${CI:-} ]] && ! git config core.hooksPath >/dev/null 2>&1; then
+  git config core.hooksPath scripts/hooks 2>/dev/null || true
+fi
+
 command=${1:-}
 shift || true
 case "$(uname -s)" in
@@ -31,7 +36,29 @@ case "$(uname -s)" in
   *) echo "Unknown system: $(uname -s)" >&2; exit 2 ;;
 esac
 
+# What the tests need and a new checkout or a cloud machine may lack.
+test_tools() {
+  if [[ ! ${IBIS_PDFIUM:-} ]]; then
+    local folder library build
+    build=$(sed -n 's/.*"build": "\(.*\)".*/\1/p' scripts/pdfium.json)
+    folder=${CARGO_TARGET_DIR:-$PWD/target}/pdfium-$build
+    mkdir -p "$folder"
+    find_library() { find "$folder" -maxdepth 1 -name '*pdfium.*' -type f; }
+    library=$(find_library)
+    if [[ ! $library ]] && "${PYTHON:-python3}" scripts/pdfium.py --output "$folder" >&2; then library=$(find_library); fi
+    if [[ $library && $system == windows ]]; then library=$(cygpath -w "$library"); fi
+    if [[ $library ]]; then export IBIS_PDFIUM=$library; fi
+  fi
+  if [[ $system == linux && ! ${XDG_RUNTIME_DIR:-} ]]; then
+    export XDG_RUNTIME_DIR=/tmp/ibis-run-$UID
+    mkdir -p -m 700 "$XDG_RUNTIME_DIR"
+  fi
+  # Plugin tests need a current Node. The cloud has one beside an older default.
+  if [[ -d /opt/node24/bin && $(node -v 2>/dev/null) == v2[0-3].* ]]; then PATH=/opt/node24/bin:$PATH; fi
+}
+
 if [[ $command == package ]]; then exec bash scripts/package.sh "$system" "$@"; fi
+if [[ $command == verify || $command == check ]]; then test_tools; fi
 if [[ $command == verify ]]; then exec "${PYTHON:-python3}" scripts/verify.py "$@"; fi
 if [[ $command == library ]]; then exec "${PYTHON:-python3}" scripts/library.py "$@"; fi
 if [[ $command == compare ]]; then exec "${PYTHON:-python3}" scripts/compare-shots.py "$@"; fi
@@ -48,7 +75,7 @@ if [[ $command == check ]]; then
       fi
       exec cargo nextest run --locked --no-fail-fast "$@" ;;
     scripts)
-      node scripts/gen.mjs --check
+      if [[ ${1:-} != --no-gen ]]; then node scripts/gen.mjs --check; fi
       node --test scripts/*.test.mjs
       for test in scripts/*.test.py; do "${PYTHON:-python3}" -B "$test"; done
       exit ;;

@@ -601,9 +601,10 @@ pub(crate) fn snapshot(db: &Connection, objects: Vec<LibraryObject>) -> Result<S
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Offer {
-    /// What the picker, the Library window, commands and AI apps show.
+    /// What the picker, the Library window, commands and AI apps show. What is
+    /// away answers only to its ID, for a citation being built.
     Library,
-    /// With what is away, for the citations a document already has.
+    /// What is away answers to its key too, for the citations a document has.
     Document,
 }
 
@@ -625,10 +626,7 @@ pub(crate) fn offered(review: Review, mut objects: Vec<LibraryObject>, offer: Of
     }
     objects.retain(|o| {
         let id = o.id();
-        !review.blocked.contains(id)
-            && !review.trashed.contains(id)
-            && (offer == Offer::Document || !review.away.contains(id))
-            && !review.redirects.contains_key(id)
+        !review.blocked.contains(id) && !review.trashed.contains(id) && !review.redirects.contains_key(id)
     });
     review.follow(&mut objects);
     for object in &mut objects {
@@ -648,7 +646,20 @@ pub(crate) fn offered(review: Review, mut objects: Vec<LibraryObject>, offer: Of
             r.aliases.retain(|key| theirs(key));
         }
     }
+    let mut away = Vec::new();
+    if offer == Offer::Library {
+        (away, objects) = objects.into_iter().partition(|object| {
+            let parent = match object {
+                LibraryObject::Attachment(file) => file.parent.as_ref(),
+                LibraryObject::Note(note) => note.parent.as_ref(),
+                _ => None,
+            };
+            review.away.contains(parent.unwrap_or(object.id()))
+        });
+    }
     Ok(Snapshot::new(objects)
+        .map_err(unavailable)?
+        .with_away(away)
         .map_err(unavailable)?
         .with_redirects(review.redirects))
 }
@@ -880,7 +891,7 @@ impl LocalLibrary {
 
 /// The observation stored with a source link is local to this device. Exclude
 /// the provider key so a rename can still match an unchanged import.
-#[derive(Serialize, Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Base {
     csl: ibis_core::contract::Csl,
     warnings: Vec<ibis_core::contract::CitationWarningCode>,
