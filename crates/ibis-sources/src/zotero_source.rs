@@ -1021,7 +1021,7 @@ impl ZoteroReading {
         };
         let mut transport = LocalZotero::on_port(port)
             .with_deadline(Duration::from_secs(10))
-            .with_byte_budget(64 * 1024 * 1024);
+            .with_byte_budget(256 * 1024 * 1024);
         let deadline = Instant::now() + Duration::from_secs(30);
         let stop = || cancelled() || Instant::now() >= deadline;
         self.search_children = Arc::new(

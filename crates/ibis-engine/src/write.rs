@@ -5,6 +5,7 @@
 mod batch;
 pub(crate) mod bib;
 pub mod bibtools;
+mod citation_keys;
 mod files;
 mod folder;
 mod key;
@@ -17,7 +18,10 @@ mod store;
 mod tests;
 pub(crate) mod zotero;
 pub(crate) use batch::{Batch, BatchUndo, MAX_ZOTERO, NewWork};
+pub(crate) use citation_keys::SuggestedKey;
 pub(crate) use zotero::Pdf;
+#[cfg(test)]
+pub(crate) use zotero::serve_zotero;
 pub use zotero::{CollectionReceipt, CollectionReport, Route};
 
 pub(crate) use folder::csl as pdf_fields;

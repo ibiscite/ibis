@@ -195,6 +195,9 @@ macro_rules! picker_commands {
     AddLookupZotero => { "picker-online-zotero", symbol("plus", "\u{E710}", "list-add-symbolic"), "settings-online-actions", 68,
         |_| true, Select,
         destination: Some(PickerRowAction::AddLookupZotero), online: Some(|o| o.unsaved), run: Run::Online }
+    SaveCitationKeys => { PickerFix::SaveCitationKeys.label_id(), symbol("key", "\u{E8D7}", "dialog-password-symbolic"), "settings-online-actions", 71,
+        |_| true, Select,
+        online: Some(|o| o.keyless), run: Run::Online }
     UndoLookup => { "picker-online-undo", symbol("arrow.uturn.backward", "\u{E7A7}", "edit-undo-symbolic"), "settings-online-actions", 69,
         |_| true, Select,
         online: Some(|o| o.undo), run: Run::Online }

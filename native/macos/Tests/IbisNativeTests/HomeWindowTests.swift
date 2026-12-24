@@ -74,10 +74,10 @@ final class HomeWindowTests: XCTestCase {
         await store.load()
         try await eventually { store.library != nil }
 
-        store.setLibraryFilter(\.query, to: "Invented reeds")
+        store.setLibraryFilter(\.query, to: "Quillfeather")
         store.setLibraryFilter(\.sort, to: .title)
         try await eventually { !store.libraryLoading && store.library?.query.sort == .title }
-        XCTAssertEqual(store.library?.query.query, "Invented reeds")
+        XCTAssertEqual(store.library?.query.query, "Quillfeather")
         XCTAssertEqual(store.libraryRows.count, 0)
 
         store.clearFilters()

@@ -82,8 +82,8 @@ fn library_sources(result: &SettingsResult) -> SettingsLibrarySources {
     let hint = match (previous, zotero) {
         (Some(PreviousNightlyZotero::Unreadable), _) => "picker-native-previous-zotero-unreadable",
         (_, None) => "app-failure-find-zotero",
-        (None, Some(ZoteroPresence::Absent)) => "settings-zotero-web-row-line",
-        _ => "choice-zotero-help",
+        // Each way says for itself what it does.
+        _ => "",
     };
     let mut sources = Vec::new();
     if matches!(previous, Some(PreviousNightlyZotero::Available)) {
@@ -109,7 +109,7 @@ fn library_sources(result: &SettingsResult) -> SettingsLibrarySources {
     sources.sort_by_key(|(id, _)| *id as u8);
     SettingsLibrarySources {
         title: say("picker-native-choose-title"),
-        hint: say(hint),
+        hint: if hint.is_empty() { String::new() } else { say(hint) },
         sources: sources
             .into_iter()
             .map(|(id, label)| SettingsLibrarySource {
@@ -1787,7 +1787,10 @@ fn library_row(library: &LibrarySetting, opened: Option<&Opened>) -> SettingsLib
         LibrarySetting::Bibtex(path) => {
             let probe = path.clone();
             (
-                path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+                crate::picker::library_display_name(
+                    ibis_core::contract::LibraryKind::File,
+                    &path.file_name().unwrap_or_default().to_string_lossy(),
+                ),
                 Some(path.to_string_lossy().into_owned()),
                 ibis_sources::inspect_io(move || probe.try_exists().ok()) == Some(Some(false)),
             )
@@ -2279,7 +2282,7 @@ mod tests {
         };
         result.zotero_presence = Some(ZoteroPresence::Absent);
         assert_eq!(ids(&result), [File, NewFile, ZoteroWeb]);
-        assert!(library_sources(&result).hint.contains("zotero.org"));
+        assert_eq!(library_sources(&result).hint, "");
         // Zotero that could not be checked may still be here.
         result.zotero_presence = None;
         assert_eq!(ids(&result), [Zotero, File, NewFile, ZoteroWeb]);
@@ -2777,7 +2780,7 @@ mod tests {
         assert_eq!(saved.libraries[0].status, "Ready · 7 references");
         let kept: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(kept["search_glyph"], "magnifier");
-        assert_eq!(saved.libraries[0].name, "another.bib");
+        assert_eq!(saved.libraries[0].name, "another");
     }
 
     #[test]

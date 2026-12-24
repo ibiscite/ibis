@@ -790,7 +790,6 @@ enum PickerWord {
     case settingsStartup
     case settingsStartupWords
     case settingsSurprisesWords
-    case settingsSync
     case settingsTextSizeWords
     case settingsTipsWords
     case settingsToolInstalled
@@ -953,7 +952,6 @@ enum PickerWord {
     case previewPageText
     case previewPageThumbnail
     case previewPages
-    case previewPassages
     case previewPreviousMatch
     case previewPreviousPage
     case previewPrint
@@ -1830,7 +1828,6 @@ enum PickerWords {
             .settingsStartup: "بدء التشغيل",
             .settingsStartupWords: "بدء التشغيل الإطلاق إعادة التشغيل تسجيل الدخول startup launch login",
             .settingsSurprisesWords: "مفاجأة متعة بيضة عيد الفصح delight easter egg fun",
-            .settingsSync: "المزامنة",
             .settingsTextSizeWords: "حجم النص الخط أكبر أصغر تكبير text size font zoom",
             .settingsTipsWords: "هل تعلم تلميح مساعدة تعلّم tip hint help",
             .settingsToolInstalled: "ثُبّتت أداة سطر الأوامر.",
@@ -1993,7 +1990,6 @@ enum PickerWords {
             .previewPageText: "نص الصفحة",
             .previewPageThumbnail: "صورة مصغّرة للصفحة",
             .previewPages: "الصفحات",
-            .previewPassages: "المقتطفات",
             .previewPreviousMatch: "النتيجة السابقة",
             .previewPreviousPage: "الصفحة السابقة",
             .previewPrint: "طباعة…",
@@ -2802,7 +2798,6 @@ enum PickerWords {
             .settingsStartup: "Startup",
             .settingsStartupWords: "startup launch restart login",
             .settingsSurprisesWords: "delight easter egg fun",
-            .settingsSync: "Sync",
             .settingsTextSizeWords: "text size font bigger smaller larger zoom",
             .settingsTipsWords: "did you know hint help learn",
             .settingsToolInstalled: "Command-line tool installed.",
@@ -2965,7 +2960,6 @@ enum PickerWords {
             .previewPageText: "Page Text",
             .previewPageThumbnail: "Page thumbnail",
             .previewPages: "Pages",
-            .previewPassages: "Passages",
             .previewPreviousMatch: "Previous Match",
             .previewPreviousPage: "Previous Page",
             .previewPrint: "Print…",
@@ -3774,7 +3768,6 @@ enum PickerWords {
             .settingsStartup: "Inicio",
             .settingsStartupWords: "inicio iniciar reiniciar iniciar sesión",
             .settingsSurprisesWords: "sorpresa hito divertido",
-            .settingsSync: "Sincronización",
             .settingsTextSizeWords: "tamaño texto letra fuente ampliar reducir zoom",
             .settingsTipsWords: "consejo pista ayuda aprender sabías",
             .settingsToolInstalled: "Se instaló la herramienta de línea de comandos.",
@@ -3937,7 +3930,6 @@ enum PickerWords {
             .previewPageText: "Texto de la página",
             .previewPageThumbnail: "Miniatura de página",
             .previewPages: "Páginas",
-            .previewPassages: "Pasajes",
             .previewPreviousMatch: "Coincidencia anterior",
             .previewPreviousPage: "Página anterior",
             .previewPrint: "Imprimir…",
@@ -4746,7 +4738,6 @@ enum PickerWords {
             .settingsStartup: "スタートアップ",
             .settingsStartupWords: "起動 開く 再起動 ログイン",
             .settingsSurprisesWords: "サプライズ イースターエッグ 楽しみ",
-            .settingsSync: "同期",
             .settingsTextSizeWords: "文字 サイズ フォント 拡大 縮小 ズーム",
             .settingsTipsWords: "豆知識 ヒント ヘルプ 学習",
             .settingsToolInstalled: "コマンドラインツールをインストールしました。",
@@ -4909,7 +4900,6 @@ enum PickerWords {
             .previewPageText: "ページのテキスト",
             .previewPageThumbnail: "ページのサムネイル",
             .previewPages: "ページ",
-            .previewPassages: "抜粋",
             .previewPreviousMatch: "前の検索結果",
             .previewPreviousPage: "前のページ",
             .previewPrint: "印刷…",
@@ -5718,7 +5708,6 @@ enum PickerWords {
             .settingsStartup: "启动",
             .settingsStartupWords: "启动 开机 重新启动 登录 startup launch restart login",
             .settingsSurprisesWords: "惊喜 彩蛋 趣味 delight easter egg fun",
-            .settingsSync: "同步",
             .settingsTextSizeWords: "文字 大小 字体 放大 缩小 缩放 text size font bigger smaller larger zoom",
             .settingsTipsWords: "你知道吗 提示 帮助 学习 did you know hint help learn",
             .settingsToolInstalled: "命令行工具已安装。",
@@ -5881,7 +5870,6 @@ enum PickerWords {
             .previewPageText: "页面文本",
             .previewPageThumbnail: "页面缩略图",
             .previewPages: "页面",
-            .previewPassages: "摘录",
             .previewPreviousMatch: "上一个匹配项",
             .previewPreviousPage: "上一页",
             .previewPrint: "打印…",

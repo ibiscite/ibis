@@ -356,8 +356,22 @@ public sealed partial class IbisWindow
                 BindAction(button, edit);
                 actions.Children.Add(button);
             }
+            if (row.CanAttach)
+                AutomationProperties.SetAutomationId(
+                    AddLibraryButton(actions, words.AttachPdf, () => AttachPdfAsync(row.Item, words)), "LibraryAttachPdf");
         }
         LayoutLibraryBrowser();
+    }
+
+    private async Task AttachPdfAsync(ItemRef item, HomeLibraryWords words)
+    {
+        if (busy) return;
+        try
+        {
+            if (LibraryFilePicker.Pick(this, ["pdf"], null, button: words.AttachPdf.TrimEnd('…')) is { } path)
+                await ChangeLibraryAsync(new HomeLibraryChangeAttachPdf(item, path));
+        }
+        catch (COMException) { ShowProblem(SettingsDeclaration.Text("requestFailed")); }
     }
 
     private static Button AddLibraryButton(Panel panel, string label, Func<Task> action)

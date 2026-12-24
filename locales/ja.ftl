@@ -3593,7 +3593,6 @@ preview-copy-selection = コピー
 preview-copy = コピー
 preview-copy-with-citation = 引用付きでコピー
 preview-review-scan = 認識したテキストを確認
-preview-passages = 抜粋
 preview-recognized = 認識したテキスト
 preview-error-print = このPDFをプリントできませんでした
 preview-error-scan = このページのテキストを認識できませんでした
@@ -3680,7 +3679,6 @@ cli-set-collection = ibis libraries に表示されるライブラリで原稿�
 cli-set-confirm = プレビューのトークンでコレクションを作成
 
 settings-welcome-try-citation = 引用を試す
-settings-sync = 同期
 settings-matching = 「{ $value }」に一致する設定
 settings-clear-query = 検索をクリア
 shortcuts-configure = ショートカットを設定…

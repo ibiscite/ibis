@@ -3777,7 +3777,6 @@ preview-copy-selection = نسخ
 preview-copy = نسخ
 preview-copy-with-citation = انسخ مع الاستشهاد
 preview-review-scan = مراجعة النص المتعرّف عليه
-preview-passages = المقتطفات
 preview-recognized = نص متعرّف عليه
 preview-error-print = تعذّرت طباعة ملف PDF هذا
 preview-error-scan = تعذّر التعرّف على النص في هذه الصفحة
@@ -3864,7 +3863,6 @@ cli-set-collection = عاين مجموعة باسم المخطوطة في الم
 cli-set-confirm = أنشئ المجموعة باستخدام رمز المعاينة
 
 settings-welcome-try-citation = تجربة استشهاد
-settings-sync = المزامنة
 settings-matching = الإعدادات المطابقة لعبارة «{ $value }»
 settings-clear-query = مسح البحث
 shortcuts-configure = إعداد الاختصار…

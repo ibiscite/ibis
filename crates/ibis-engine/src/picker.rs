@@ -8,7 +8,7 @@ use ibis_core::contract::*;
 use ibis_core::destination::{AppId, CopyReason};
 use ibis_core::model::strip_markup;
 use ibis_core::summary::{Author, full_date_text, website_host};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -402,6 +402,8 @@ pub(crate) struct PickerSearchResult {
     pub hint: Option<String>,
     /// What found these rows: the search without the prefix and locator read around it.
     pub words: String,
+    /// The page a row's highlight gives, for rows found only by one.
+    pub pages: HashMap<ItemRef, Locator>,
 }
 
 /// Facts captured when opening a library. The session keeps them for later replies.
@@ -1286,6 +1288,8 @@ pub(crate) fn search(
         status,
         segments,
         words,
+        // Search by highlight fills this in.
+        pages: HashMap::new(),
     })
 }
 
@@ -1375,6 +1379,7 @@ fn preview(
     let status = |problem: Problem| {
         use PickerProblemKind as P;
         let (cause, fix) = match problem.info.recovery() {
+            _ if problem.info.message.id == "problem-missing-key" => (P::NoCitationKey, Some(PickerFix::ChooseFormat)),
             Recovery::ChooseOutput | Recovery::ChooseStyle => (P::FormatUnavailable, Some(PickerFix::ChooseFormat)),
             Recovery::EditLocator => (P::InvalidLocator, Some(PickerFix::EditLocator)),
             Recovery::ChooseForm | Recovery::EditCitation => (P::InvalidCitation, Some(PickerFix::EditCitation)),

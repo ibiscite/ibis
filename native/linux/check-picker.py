@@ -665,6 +665,15 @@ def click(root, label, *, item=False):
     assert actions.doAction(index), f"{label} could not be activated"
 
 
+def take_way(root, label):
+    """Presses one of the ways to a library. It is a list row, which GTK gives no accessible action."""
+    row = wait(lambda: next((node for node in walk(root) if plain(node.name) == label
+                             and node.getRole() == pyatspi.ROLE_LIST_ITEM
+                             and node.getState().contains(pyatspi.STATE_SHOWING)), None), f"{label} was not offered")
+    tab_until(row, label)
+    key("Return")
+
+
 def citing_settings(desktop, app_id, environment):
     return settings_page(desktop, app_id, environment, "settings-citing")
 
@@ -1265,6 +1274,8 @@ class LibraryPage:
             return False
 
     def take(self, name):
+        if name == say("choice-library-file"):
+            return take_way(self.frame, name)
         click(self.frame, name)
         if name == say("picker-commands"):  # GTK holds a button pressed this way down for a moment first.
             wait(lambda: named(self.frame, say("palette-search-actions")), "Commands did not open")
@@ -1483,7 +1494,7 @@ def zotero_first(binary, look):
                 settings = settings_page(desktop, app_id, environment, "settings-libraries")
                 click(settings, say("picker-choose-library-menu"))
                 wait(lambda: named(desktop, say("picker-native-choose-title")), "Settings did not offer the choices")
-                click(desktop, use)
+                take_way(settings, use)
                 wait(lambda: any(plain(node.name).startswith("Zotero ·") and node.getState().contains(pyatspi.STATE_SHOWING)
                                  for node in walk(settings)), "Settings did not show Zotero as the library in use")
                 assert database.read_bytes() == before, "choosing Zotero changed its library"

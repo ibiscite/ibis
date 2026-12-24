@@ -297,7 +297,6 @@ fn filter_items<'a>(
             // An unknown inventory proves neither presence nor absence.
             *negated
                 && kind.is_none_or(|kind| {
-                    let item = item;
                     !state
                         .libraries
                         .get(&item.library)

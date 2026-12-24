@@ -1128,6 +1128,7 @@ pub struct FoundLibrary {
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SettingsLibrarySources {
     pub title: String,
+    /// Only what the rows do not say, else empty.
     pub hint: String,
     pub sources: Vec<SettingsLibrarySource>,
     pub manager: SettingsManagerLine,

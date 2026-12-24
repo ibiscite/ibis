@@ -378,6 +378,8 @@ pub enum PickerProblemKind {
     FormatUnavailable,
     InvalidLocator,
     InvalidCitation,
+    /// The format cites by key, and a chosen reference has none.
+    NoCitationKey,
     NoSelection,
     OrderUnavailable,
     NothingToUndo,
@@ -440,6 +442,8 @@ pub enum PickerFix {
     AllowFileAccess,
     /// Deliver the citation once more, as Return does.
     DeliverAgain,
+    /// Save the keys the notice names in Zotero.
+    SaveCitationKeys,
 }
 
 impl PickerFix {
@@ -459,6 +463,7 @@ impl PickerFix {
             Self::AllowAutomation => "picker-allow-automation",
             Self::AllowFileAccess => "picker-allow-file-access",
             Self::DeliverAgain => "picker-try-again",
+            Self::SaveCitationKeys => "picker-save-citation-keys",
         }
     }
 }

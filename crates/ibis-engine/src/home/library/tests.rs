@@ -1254,3 +1254,73 @@ fn a_failed_intake_save_can_be_tried_again() {
     page.change(save(vec![0]));
     assert_eq!(page.all().total, 1);
 }
+
+/// A small file that begins as a PDF does, where `path` says.
+fn pdf(path: &Path) -> String {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, b"%PDF-1.4\n% invented\n%%EOF\n").unwrap();
+    path.to_str().unwrap().into()
+}
+
+#[test]
+fn a_pdf_is_named_in_its_entry_where_it_is_and_undo_only_takes_out_the_name() {
+    const BIB: &str =
+        "% kept\n@book{moon,\n  title = {Invented moon},\n}\n\n@book{reed,\n  title = {Invented reed},\n}\n";
+    let mut page = Page::new(BIB);
+    let elsewhere = tempfile::tempdir().unwrap();
+    let elsewhere = elsewhere.path().canonicalize().unwrap();
+    for (path, written) in [
+        (
+            page.path("papers/Moon; one: two.pdf"),
+            Some("papers/Moon\\; one\\: two.pdf"),
+        ),
+        (elsewhere.join("Moon.pdf"), None),
+    ] {
+        // A file name on Windows has no colon.
+        if cfg!(windows) && written.is_some() {
+            continue;
+        }
+        let path = pdf(&path);
+        let item = page.all().rows.into_iter().find(|row| row.key == "moon").unwrap();
+        assert!(item.can_attach && !item.has_pdf);
+        let attach = || AttachPdf {
+            item: item.item.clone(),
+            path: path.clone(),
+        };
+        page.change(attach());
+        let text = page.text();
+        if let Some(written) = written {
+            assert!(text.contains(&format!("file = {{{written}}}")), "{text}");
+        }
+        assert!(text.starts_with("% kept\n") && text.ends_with("@book{reed,\n  title = {Invented reed},\n}\n"));
+        let rows = page.all().rows;
+        let with: Vec<_> = rows.iter().filter(|row| row.has_pdf).map(|row| &row.key).collect();
+        assert_eq!(with, ["moon"]);
+        // Again changes nothing, and leaves Undo for the change that was made.
+        page.change(attach());
+        assert_eq!(page.text(), text);
+        page.take_back();
+        assert_eq!(page.text(), BIB);
+        assert!(Path::new(&path).is_file(), "the PDF is the person's own");
+    }
+}
+
+#[test]
+fn only_a_pdf_that_is_there_is_attached() {
+    let mut page = Page::new("@book{moon,title={Invented moon}}\n");
+    let item = page.all().rows.remove(0).item;
+    let text = page.path("moon.txt");
+    std::fs::write(&text, "notes").unwrap();
+    for path in [page.path("gone.pdf"), text, page.path("")] {
+        let path = path.to_str().unwrap().to_owned();
+        assert!(
+            page.work
+                .change_library(AttachPdf {
+                    item: item.clone(),
+                    path
+                })
+                .is_err()
+        );
+    }
+    assert_eq!(page.text(), "@book{moon,title={Invented moon}}\n");
+}

@@ -144,6 +144,8 @@ pub(crate) fn append(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileToken {
     pub written: String,
+    /// Where the file is on this computer, in full or from the library's folder.
+    pub path: Option<String>,
     pub relative: Option<String>,
 }
 
@@ -155,26 +157,29 @@ pub fn file_tokens(field: &str) -> Vec<FileToken> {
         if tokens.len() >= MAX_RECORD_TOKENS {
             break;
         }
-        let relative = decode(&written.replace("\\;", ";")).and_then(|(_, location, _)| {
-            (matches!(location_kind(&location), LocationKind::File)
-                && !Path::new(&location).is_absolute()
-                && !windows_drive(&location)
-                && !location.starts_with(['/', '\\']))
-            .then_some(location)
+        let path = decode(&written.replace("\\;", ";"))
+            .and_then(|(_, location, _)| matches!(location_kind(&location), LocationKind::File).then_some(location));
+        let relative = path.clone().filter(|location| {
+            !Path::new(location).is_absolute() && !windows_drive(location) && !location.starts_with(['/', '\\'])
         });
         tokens.push(FileToken {
             written: written.to_owned(),
+            path,
             relative,
         });
     }
     tokens
 }
 
+/// `path` as a `file` field writes it.
+pub fn written_path(path: &str) -> String {
+    path.replace(':', "\\:").replace(';', "\\;")
+}
+
 /// `token` naming `new` where it named the relative path `old`, when `old`
 /// is written there plainly, once.
 pub fn relocated(token: &str, old: &str, new: &str) -> Option<String> {
-    let escape = |path: &str| path.replace(':', "\\:").replace(';', "\\;");
-    let (old, new) = (escape(old), escape(new));
+    let (old, new) = (written_path(old), written_path(new));
     (token.matches(old.as_str()).count() == 1).then(|| token.replacen(old.as_str(), &new, 1))
 }
 

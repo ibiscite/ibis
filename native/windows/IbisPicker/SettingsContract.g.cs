@@ -1256,13 +1256,13 @@ internal static partial class SettingsDeclaration {
                             null
                         )
                     ],
-                    "settings-backup"
+                    null
                 )
             ],
             SettingsPageId.Sync,
             "settings-reset-page",
             "Sync",
-            "settings-sync"
+            "settings-backup"
         ),
         new SettingsPage(
             "settings-changed",
@@ -3162,7 +3162,6 @@ internal static partial class SettingsDeclaration {
             ["settings-startup"] = "بدء التشغيل",
             ["settings-startup-words"] = "بدء التشغيل الإطلاق إعادة التشغيل تسجيل الدخول startup launch login",
             ["settings-surprises-words"] = "مفاجأة متعة بيضة عيد الفصح delight easter egg fun",
-            ["settings-sync"] = "المزامنة",
             ["settings-text-size-words"] = "حجم النص الخط أكبر أصغر تكبير text size font zoom",
             ["settings-tips-words"] = "هل تعلم تلميح مساعدة تعلّم tip hint help",
             ["settings-tool-installed"] = "ثُبّتت أداة سطر الأوامر.",
@@ -3333,7 +3332,6 @@ internal static partial class SettingsDeclaration {
             ["preview-page-uncitable"] = "صفحة PDF رقم {$page} من {$count} · «{$label}» · بلا رقم مطبوع",
             ["preview-page-unknown"] = "صفحة PDF رقم {$page} من {$count} · بلا رقم مطبوع",
             ["preview-pages"] = "الصفحات",
-            ["preview-passages"] = "المقتطفات",
             ["preview-pdf-page"] = "صفحة PDF رقم {$page}",
             ["preview-previous-match"] = "النتيجة السابقة",
             ["preview-previous-page"] = "الصفحة السابقة",
@@ -4017,7 +4015,6 @@ internal static partial class SettingsDeclaration {
             ["settings-startup"] = "Startup",
             ["settings-startup-words"] = "startup launch restart login",
             ["settings-surprises-words"] = "delight easter egg fun",
-            ["settings-sync"] = "Sync",
             ["settings-text-size-words"] = "text size font bigger smaller larger zoom",
             ["settings-tips-words"] = "did you know hint help learn",
             ["settings-tool-installed"] = "Command-line tool installed.",
@@ -4188,7 +4185,6 @@ internal static partial class SettingsDeclaration {
             ["preview-page-uncitable"] = "PDF page {$page} of {$count} · “{$label}” · no printed page",
             ["preview-page-unknown"] = "PDF page {$page} of {$count} · no printed page",
             ["preview-pages"] = "Pages",
-            ["preview-passages"] = "Passages",
             ["preview-pdf-page"] = "PDF page {$page}",
             ["preview-previous-match"] = "Previous Match",
             ["preview-previous-page"] = "Previous Page",
@@ -4872,7 +4868,6 @@ internal static partial class SettingsDeclaration {
             ["settings-startup"] = "Inicio",
             ["settings-startup-words"] = "inicio iniciar reiniciar iniciar sesión",
             ["settings-surprises-words"] = "sorpresa hito divertido",
-            ["settings-sync"] = "Sincronización",
             ["settings-text-size-words"] = "tamaño texto letra fuente ampliar reducir zoom",
             ["settings-tips-words"] = "consejo pista ayuda aprender sabías",
             ["settings-tool-installed"] = "Se instaló la herramienta de línea de comandos.",
@@ -5043,7 +5038,6 @@ internal static partial class SettingsDeclaration {
             ["preview-page-uncitable"] = "Página {$page} de {$count} del PDF · «{$label}» · sin número impreso",
             ["preview-page-unknown"] = "Página {$page} de {$count} del PDF · sin número impreso",
             ["preview-pages"] = "Páginas",
-            ["preview-passages"] = "Pasajes",
             ["preview-pdf-page"] = "Página {$page} del PDF",
             ["preview-previous-match"] = "Coincidencia anterior",
             ["preview-previous-page"] = "Página anterior",
@@ -5727,7 +5721,6 @@ internal static partial class SettingsDeclaration {
             ["settings-startup"] = "スタートアップ",
             ["settings-startup-words"] = "起動 開く 再起動 ログイン",
             ["settings-surprises-words"] = "サプライズ イースターエッグ 楽しみ",
-            ["settings-sync"] = "同期",
             ["settings-text-size-words"] = "文字 サイズ フォント 拡大 縮小 ズーム",
             ["settings-tips-words"] = "豆知識 ヒント ヘルプ 学習",
             ["settings-tool-installed"] = "コマンドラインツールをインストールしました。",
@@ -5898,7 +5891,6 @@ internal static partial class SettingsDeclaration {
             ["preview-page-uncitable"] = "PDF {$page} / {$count}ページ · 「{$label}」 · 印刷ページ番号なし",
             ["preview-page-unknown"] = "PDF {$page} / {$count}ページ · 印刷ページ番号なし",
             ["preview-pages"] = "ページ",
-            ["preview-passages"] = "抜粋",
             ["preview-pdf-page"] = "PDFの{$page}ページ目",
             ["preview-previous-match"] = "前の検索結果",
             ["preview-previous-page"] = "前のページ",
@@ -6582,7 +6574,6 @@ internal static partial class SettingsDeclaration {
             ["settings-startup"] = "启动",
             ["settings-startup-words"] = "启动 开机 重新启动 登录 startup launch restart login",
             ["settings-surprises-words"] = "惊喜 彩蛋 趣味 delight easter egg fun",
-            ["settings-sync"] = "同步",
             ["settings-text-size-words"] = "文字 大小 字体 放大 缩小 缩放 text size font bigger smaller larger zoom",
             ["settings-tips-words"] = "你知道吗 提示 帮助 学习 did you know hint help learn",
             ["settings-tool-installed"] = "命令行工具已安装。",
@@ -6753,7 +6744,6 @@ internal static partial class SettingsDeclaration {
             ["preview-page-uncitable"] = "PDF 第 {$page} 页，共 {$count} 页 · “{$label}” · 无印刷页码",
             ["preview-page-unknown"] = "PDF 第 {$page} 页，共 {$count} 页 · 无印刷页码",
             ["preview-pages"] = "页面",
-            ["preview-passages"] = "摘录",
             ["preview-pdf-page"] = "PDF 第 {$page} 页",
             ["preview-previous-match"] = "上一个匹配项",
             ["preview-previous-page"] = "上一页",
