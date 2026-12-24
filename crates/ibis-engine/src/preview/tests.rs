@@ -142,7 +142,8 @@ fn resolves_the_exact_attachment_without_extraction_and_refuses_replacements() {
     )
     .unwrap();
     engine.open_file_id(&path, &cancel).unwrap();
-    assert_eq!(read_other().unwrap_err(), PreviewError::Stale);
+    // An open window's name for a PDF still finds it, wherever it is listed.
+    assert_eq!(read_other().unwrap().0.path, new.path);
     let (reordered, reordered_revision, bytes) = engine.preview_snapshot(target(None), &cancel).unwrap();
     assert_eq!(reordered.identity, new.identity);
     assert_eq!(reordered_revision, revision);

@@ -203,7 +203,7 @@ impl Fixture {
             ..self.context()
         };
         self.prepare(&mut view, &cx, true);
-        assert!(view.info.as_ref().unwrap().attachment_current(&fresh).unwrap());
+        assert!(view.info.as_ref().unwrap().current(&fresh).is_ok());
         view
     }
 }
