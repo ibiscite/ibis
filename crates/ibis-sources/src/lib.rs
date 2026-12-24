@@ -97,7 +97,10 @@ pub enum WarningCode {
     /// key of their own have none rather than a guessed one.
     CitationKeysUnavailable,
     Syntax,
+    /// Several records share an id, so none of them is read.
     DuplicateKey,
+    /// An earlier entry of a `.bib` has this key and is the one that is read.
+    RepeatedKey,
     Field,
     WorkLimit,
     InvalidAttachment,
@@ -109,7 +112,7 @@ pub enum WarningCode {
 pub struct SourceWarning {
     pub code: WarningCode,
     pub line: Option<usize>,
-    /// The repeated citation key or CSL `id`, for `duplicate-key` only. It is the person's
+    /// The repeated citation key or CSL `id`, for `duplicate-key` and `repeated-key` only. It is the person's
     /// own data and is shown only in their library diagnostics. Display text
     /// is bounded to 256 characters plus a truncation marker.
     #[serde(default, skip_serializing_if = "Option::is_none")]

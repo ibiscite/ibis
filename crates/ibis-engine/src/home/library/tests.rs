@@ -944,14 +944,18 @@ fn the_library_says_how_many_entries_it_left_out() {
     let dir = tempfile::tempdir().unwrap();
     let (w, source, _) = edited_source(dir.path());
     let lantern = "@book{lantern,title={Invented Lantern}}";
-    std::fs::write(dir.path().join("tide.bib"), format!("{lantern}\n{lantern}\n{SOURCE}")).unwrap();
+    std::fs::write(
+        dir.path().join("tide.bib"),
+        format!("{lantern}\n@book{{lantern,title={{Another}}}}\n{lantern}\n{SOURCE}"),
+    )
+    .unwrap();
     let overview = w.library_overview(
         Some(&source),
         crate::settings::load(&w.settings).cites().unwrap(),
         false,
     );
     assert_eq!(overview.problem, None);
-    let expected = [("home-library-references", 1), ("home-library-unread", 1)];
+    let expected = [("home-library-references", 2), ("home-library-unread", 1)];
     let expected = expected.map(|(id, count)| w.words.counted(id, &[("count", count)]));
     assert_eq!(overview.references, Some(expected.join(" · ")));
 }

@@ -206,7 +206,7 @@ fn watcher_refreshes_search_and_notifies_without_mutating_prior_snapshots() {
 }
 
 #[test]
-fn a_repeated_key_is_named_and_selects_nothing_until_it_is_fixed() {
+fn a_repeated_key_is_named_and_selects_the_first_entry() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("synthetic.bib");
     let engine = Engine::new().unwrap().without_file_watches();
@@ -232,7 +232,6 @@ fn a_repeated_key_is_named_and_selects_nothing_until_it_is_fixed() {
             &cancel,
         )
     };
-    let repeated = EngineError::because(ErrorCode::NotFound, ErrorReason::DuplicateKey);
     for copies in [2, 3] {
         let key = if copies == 2 { "twin".into() } else { "twin".repeat(80) };
         let label = if copies == 2 {
@@ -258,15 +257,18 @@ fn a_repeated_key_is_named_and_selects_nothing_until_it_is_fixed() {
             .filter(|warning| warning.key.as_deref() == Some(&label))
             .filter_map(|warning| warning.line)
             .collect();
-        // Every entry under the key is named, the first included.
-        assert_eq!(lines, (2..2 + copies).collect::<Vec<_>>(), "{copies} copies");
-        assert_eq!(show(&key).unwrap_err(), repeated);
-        assert_eq!(cite(&key).unwrap_err(), repeated);
+        // Every entry that is left out is named.
+        assert_eq!(lines, (3..2 + copies).collect::<Vec<_>>(), "{copies} copies");
+        let shown = serde_json::to_value(show(&key).unwrap()).unwrap().to_string();
+        assert!(shown.contains("Synthetic copy 0"));
+        assert_eq!(cite(&key).unwrap().copy_content(1).unwrap().text, format!("[@{key}]"));
         assert!(show("kept").is_ok());
         // A key nobody wrote is still simply missing.
         assert_eq!(show("absent").unwrap_err(), EngineError::new(ErrorCode::NotFound));
     }
-    std::fs::write(&path, "@article{twin,title={Synthetic copy}}\n").unwrap();
+    // The same entry twice, word for word, is one entry.
+    let twin = "@article{twin,title={Synthetic copy}}\n";
+    std::fs::write(&path, twin.repeat(2)).unwrap();
     engine
         .dispatch(Method::Libraries, &json!({"action":"reload"}), &cancel)
         .unwrap();

@@ -189,3 +189,17 @@ fn every_source_gives_the_same_references() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// Every key BibTeX would answer to, and a warning only where two entries differ.
+#[test]
+fn a_messy_library_offers_the_first_entry_under_each_key() {
+    let loaded = crate::load_file(&folder().join("messy.bib")).unwrap();
+    let title = |key: &str| {
+        let id = loaded.snapshot.unique_key_owner(key).expect(key);
+        let record = loaded.snapshot.get(id).unwrap().object.as_record().unwrap();
+        record.csl["title"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(title("messy-samekey"), "Clockwork harbors, measured at low tide");
+    assert_eq!(title("messy-twin"), "Clockwork twins under one key");
+    assert_eq!(loaded.duplicate_keys.keys().collect::<Vec<_>>(), ["messy-samekey"]);
+}
