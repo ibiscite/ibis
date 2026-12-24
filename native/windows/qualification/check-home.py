@@ -122,7 +122,7 @@ class LibraryPage:
     def act(self, *entries):
         self.open_menu(self.home, "MoreButton", *entries)
 
-    def undo(self):
+    def undo(self, _button):
         self.bar("LibraryUndo")
 
     def press(self, name):

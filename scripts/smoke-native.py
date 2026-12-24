@@ -400,10 +400,10 @@ class LibraryPage:
     def back(self):
         pass  # The details stand beside the list.
 
-    def undo(self):
+    def undo(self, button):
         # A change can clear the choice or keep what is left of it.
-        wait_for(lambda: any(self.native.helper("menu", self.native.app.pid, str(count), say("picker-undo"))["done"]
-                             for count in range(3)), "Undo is available")
+        wait_for(lambda: any(self.native.helper("menu", self.native.app.pid, str(count), button)["done"]
+                             for count in range(3)), f"{button} is available")
 
     def said(self, message):
         wait_for(lambda: message in self.native.ibis_strings(), "the Library says what changed")
