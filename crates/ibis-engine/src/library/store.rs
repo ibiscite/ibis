@@ -47,13 +47,15 @@ pub(super) enum Kept {
     History,
     /// A person's own work: every row goes in the backup and comes back.
     Rows,
+    /// Where references came from. The backup keeps it without Zotero's data.
+    Sources,
     /// Belongs to this computer, to a connection or to one undo.
     Here,
 }
 
 /// Every table in the library. Nothing else creates one, so a new table has to
 /// say here whether a backup keeps it.
-pub(super) const TABLES: [(&str, Kept, &str); 14] = [
+pub(super) const TABLES: [(&str, Kept, &str); 15] = [
     (
         "library",
         Kept::History,
@@ -83,7 +85,7 @@ pub(super) const TABLES: [(&str, Kept, &str); 14] = [
     ),
     (
         "source_links",
-        Kept::Here,
+        Kept::Sources,
         "source TEXT NOT NULL, external TEXT NOT NULL, item TEXT NOT NULL REFERENCES objects(id),
          base TEXT NOT NULL, projection TEXT, PRIMARY KEY(source, external), UNIQUE(source, item)",
     ),
@@ -91,8 +93,14 @@ pub(super) const TABLES: [(&str, Kept, &str); 14] = [
     // One a person made or claimed has no row, so no source can take it away.
     (
         "source_items",
-        Kept::Here,
+        Kept::Sources,
         "item TEXT PRIMARY KEY NOT NULL REFERENCES objects(id) ON DELETE CASCADE, gone INTEGER NOT NULL",
+    ),
+    // The one source whose references show beside the person's own.
+    (
+        "connected",
+        Kept::Here,
+        "singleton INTEGER PRIMARY KEY CHECK(singleton=1), source TEXT NOT NULL",
     ),
     (
         "zotero_writers",

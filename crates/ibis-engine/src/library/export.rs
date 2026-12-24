@@ -1,4 +1,4 @@
-//! A backup is a portable ZIP, independent of settings and source links.
+//! A backup is a portable ZIP, independent of settings and of what Zotero holds.
 //! It holds every history and every row of a person's own work: `TABLES` says
 //! which tables those are. The journal is authoritative. Plain files can be edited separately and
 //! offered for review, never silently applied by restore.
@@ -12,7 +12,7 @@ use ibis_core::contract::{
     EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, LibraryId, LibraryObject, Note, SnapshotObject,
 };
 use ibis_sources::pdf;
-use rusqlite::{Connection, TransactionBehavior, types::ValueRef};
+use rusqlite::{Connection, TransactionBehavior, params, types::ValueRef};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -32,6 +32,79 @@ struct Backup {
     histories: Vec<History>,
     /// The rows of every table that is a person's own work, by table name.
     rows: BTreeMap<String, Vec<Vec<Cell>>>,
+    /// The references that came from a source, and whether it had lost them.
+    borrowed: BTreeMap<String, bool>,
+    links: Vec<Link>,
+}
+
+/// The entry of a source that a reference is recognized by when that source is
+/// connected again.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Link {
+    source: String,
+    external: String,
+    item: String,
+    /// What the entry last said. Zotero supplies its own again.
+    base: Option<String>,
+}
+
+fn read_links(db: &Connection) -> Result<Vec<Link>> {
+    db.prepare(
+        "SELECT source, external, item, iif(projection IS NULL, base, NULL) FROM source_links ORDER BY source, external",
+    )
+    .and_then(|mut rows| {
+        rows.query_map([], |row| {
+            Ok(Link {
+                source: row.get(0)?,
+                external: row.get(1)?,
+                item: row.get(2)?,
+                base: row.get(3)?,
+            })
+        })?
+        .collect()
+    })
+    .map_err(unavailable)
+}
+
+fn read_borrowed(db: &Connection) -> Result<BTreeMap<String, bool>> {
+    db.prepare("SELECT item, gone FROM source_items")
+        .and_then(|mut rows| rows.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect())
+        .map_err(unavailable)
+}
+
+/// No source is connected after a restore, so what came from one stays away
+/// until it is connected again.
+fn write_sources(db: &Connection, backup: &Backup) -> Result<()> {
+    for link in &backup.links {
+        let projection = match link.base {
+            Some(_) => None,
+            None => Some(
+                db.query_row("SELECT data FROM objects WHERE id=?1", [&link.item], |row| {
+                    row.get::<_, String>(0)
+                })
+                .map_err(|_| ErrorCode::BadInput)?,
+            ),
+        };
+        let base = match &link.base {
+            Some(base) => base.clone(),
+            None => serde_json::to_string(&merge::Base::default()).map_err(unavailable)?,
+        };
+        db.execute(
+            "INSERT INTO source_links(source, external, item, base, projection) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![link.source, link.external, link.item, base, projection],
+        )
+        .map_err(|_| ErrorCode::BadInput)?;
+    }
+    for (item, gone) in &backup.borrowed {
+        // Zotero's own reference has nothing to show until Zotero is read.
+        db.execute(
+            "INSERT INTO source_items VALUES (?1, ?2 OR EXISTS(SELECT 1 FROM source_links WHERE item=?1 AND projection IS NOT NULL))",
+            params![item, gone],
+        )
+        .map_err(|_| ErrorCode::BadInput)?;
+    }
+    Ok(())
 }
 
 /// One stored value, as SQLite holds it.
@@ -139,12 +212,14 @@ impl Backup {
 impl LocalLibrary {
     pub fn backup<W: Write + Seek>(&self, output: W) -> Result<W> {
         let backup = Backup {
-            version: 2,
+            version: 3,
             library: self.id.clone(),
             histories: self.histories()?,
             rows: own_tables()
                 .map(|table| Ok((table.to_owned(), read_rows(&self.db, table)?)))
                 .collect::<Result<_>>()?,
+            borrowed: read_borrowed(&self.db)?,
+            links: read_links(&self.db)?,
         };
         let mut zip = ZipWriter::new(output);
         let history = serde_json::to_vec(&backup).map_err(unavailable)?;
@@ -179,7 +254,7 @@ impl LocalLibrary {
             return Err(ErrorCode::BadInput.into());
         }
         let backup: Backup = serde_json::from_slice(&raw).map_err(|_| ErrorCode::BadInput)?;
-        if backup.version != 2
+        if backup.version != 3
             || !backup
                 .rows
                 .keys()
@@ -209,6 +284,7 @@ impl LocalLibrary {
         for (table, rows) in &backup.rows {
             write_rows(&tx, table, rows)?;
         }
+        write_sources(&tx, &backup)?;
         let view = merge::snapshot(&tx, read_objects(&tx, &backup.library)?)?;
         for (name, hash) in backup.pdfs()? {
             let data = entry(&mut zip, &name, pdf::MAX_FILE_BYTES)?;
