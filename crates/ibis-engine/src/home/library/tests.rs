@@ -403,6 +403,36 @@ fn hundred_thousand_works_sort_before_paging() {
 }
 
 #[test]
+fn sorting_by_name_goes_by_family_and_ignores_accents() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = window(dir.path());
+    let text = "@book{a,title={Invented yard},author={Reed, Ada}}\n@book{b,title={{\\'E}cluse},author={Álvarez, Zoë}}\n\
+        @book{c,title={Invented zone}}\n@book{d,title={Invented dune},author={Fen, Mira}}";
+    let all = pasted(&work, text);
+    let shown = all.rows.iter().find(|row| row.title == "Écluse").unwrap();
+    assert!(
+        shown.details.iter().any(|detail| detail.value == "Écluse"),
+        "{}",
+        json!(shown)
+    );
+    work.change_library(ticked(&all)).unwrap();
+    let sorted = |sort| {
+        let query = HomeLibraryQuery {
+            sort: Some(sort),
+            ..Default::default()
+        };
+        read(&work, query)
+            .rows
+            .into_iter()
+            .map(|row| row.title)
+            .collect::<Vec<_>>()
+    };
+    let by_author = ["Écluse", "Invented dune", "Invented yard", "Invented zone"];
+    assert_eq!(sorted(HomeLibrarySort::Author), by_author);
+    assert_eq!(sorted(HomeLibrarySort::Title), by_author);
+}
+
+#[test]
 fn a_key_rename_keeps_the_alias_and_replaces_the_other_windows_undo() {
     let dir = tempfile::tempdir().unwrap();
     let w = window(dir.path());
@@ -944,14 +974,18 @@ fn the_library_says_how_many_entries_it_left_out() {
     let dir = tempfile::tempdir().unwrap();
     let (w, source, _) = edited_source(dir.path());
     let lantern = "@book{lantern,title={Invented Lantern}}";
-    std::fs::write(dir.path().join("tide.bib"), format!("{lantern}\n{lantern}\n{SOURCE}")).unwrap();
+    std::fs::write(
+        dir.path().join("tide.bib"),
+        format!("{lantern}\n@book{{lantern,title={{Another}}}}\n{lantern}\n{SOURCE}"),
+    )
+    .unwrap();
     let overview = w.library_overview(
         Some(&source),
         crate::settings::load(&w.settings).cites().unwrap(),
         false,
     );
     assert_eq!(overview.problem, None);
-    let expected = [("home-library-references", 1), ("home-library-unread", 1)];
+    let expected = [("home-library-references", 2), ("home-library-unread", 1)];
     let expected = expected.map(|(id, count)| w.words.counted(id, &[("count", count)]));
     assert_eq!(overview.references, Some(expected.join(" · ")));
 }
@@ -1148,6 +1182,23 @@ fn a_reference_comes_back_with_its_source_and_its_documents_never_lost_it() {
             ("Lamp, River, Upstream".into(), "".into())
         );
     }
+    // One moved with its entries unchanged is the same file.
+    let elsewhere = dir.path().join("elsewhere.bib");
+    let lamp = |snapshot: &Snapshot| snapshot.unique_key_owner("tide").cloned();
+    let before = lamp(&choose(Some(&second), LibraryView::App));
+    std::fs::rename(&other, &elsewhere).unwrap();
+    let moved = choose(Some(&LibrarySetting::Bibtex(elsewhere.clone())), LibraryView::App);
+    assert_eq!((lamp(&moved), titles("")), (before, "Lamp, River, Upstream".into()));
+    std::fs::rename(&elsewhere, &other).unwrap();
+    choose(Some(&second), LibraryView::App);
+    // Nor does it take anything away while another program holds it.
+    std::fs::write(&w.settings, json!({"library":second}).to_string()).unwrap();
+    let locked = window(dir.path()).engine;
+    let refused = Some(Err(ErrorCode::SourceUnavailable.into()));
+    locked
+        .finish_chosen(&w.settings, LibraryView::App, refused, &Default::default())
+        .unwrap();
+    assert_eq!(titles(""), "Lamp, River, Upstream");
     // Out of reach, a file still answers with what it last said.
     std::fs::remove_file(&other).unwrap();
     let offline = choose(Some(&second), LibraryView::App);
@@ -1526,6 +1577,48 @@ fn intake_keeps_a_review_when_something_else_changes_and_names_a_taken_key() {
 }
 
 #[test]
+fn intake_offers_both_papers_under_one_key_and_gives_the_second_its_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = window(dir.path());
+    let path = dir.path().join("refs.bib");
+    let text = "@book{reed,title={Invented reeds},year=2024} @book{reed,title={Invented sedges},year=2025}\n\
+                @book{reed,title={Invented reeds},year=2024}\n@book{reed,title={Invented";
+    std::fs::write(&path, text).unwrap();
+    let open = review(
+        &work,
+        ReadIntake {
+            target: None,
+            paths: vec![path.display().to_string()],
+            text: String::new(),
+        },
+    );
+    let offered: Vec<_> = open
+        .rows
+        .iter()
+        .filter(|row| row.state == IntakeState::Selected)
+        .collect();
+    assert_eq!(
+        offered.iter().map(|row| row.title.as_str()).collect::<Vec<_>>(),
+        ["Invented reeds", "Invented sedges"]
+    );
+    let new_key = work.words.get("intake-key");
+    assert!(!offered[0].reason.contains(&new_key) && offered[1].reason.contains(&new_key));
+    work.change_library(ticked(&open)).unwrap();
+    let library = LocalLibrary::open_in(&crate::settings::library_root(&work.settings).unwrap()).unwrap();
+    let snapshot = library.engine().snapshot().unwrap();
+    let keys: std::collections::BTreeMap<_, _> = read(&work, Default::default())
+        .rows
+        .iter()
+        .map(|row| {
+            let record = snapshot.get(&row.item).unwrap().object.as_record().unwrap();
+            (row.title.clone(), record.citation_key().unwrap().unwrap().to_owned())
+        })
+        .collect();
+    assert_eq!(keys["Invented reeds"], "reed");
+    assert_ne!(keys["Invented sedges"], "reed");
+}
+
+#[test]
 fn intake_changed_file_rolls_back_previous_rows_then_refreshes() {
     let dir = tempfile::tempdir().unwrap();
     let work = window(dir.path());
@@ -1778,4 +1871,35 @@ fn intake_completes_a_merged_reference() {
     );
     w.change_library(ticked(&more)).unwrap();
     assert_eq!(stored(dir.path(), &page.rows[kept].item).csl["publisher"], "Reed");
+}
+
+#[test]
+fn a_key_that_ibis_makes_up_is_never_one_a_document_may_already_cite() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = window(dir.path());
+    let open = |name: &str, text: &str| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, text).unwrap();
+        let source = LibrarySetting::Bibtex(path);
+        std::fs::write(&w.settings, json!({"library":source}).to_string()).unwrap();
+        let engine = window(dir.path()).engine;
+        engine
+            .open_chosen(&w.settings, Some(&source), None, LibraryView::App, &Default::default())
+            .unwrap();
+        read(&w, Default::default())
+            .rows
+            .into_iter()
+            .map(|row| row.key)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        open(
+            "first.bib",
+            "@book{ash2024tides,title={Tides},author={Ash, Mo},year={2024}}"
+        ),
+        ["ash2024tides"]
+    );
+    // RIS has no keys, so Ibis gives one. The first file's reference is away.
+    let ris = "TY  - BOOK\nTI  - Tides Again\nAU  - Ash, Mo\nPY  - 2024\nER  - \n";
+    assert_eq!(open("second.ris", ris), ["ash2024tidesa"]);
 }

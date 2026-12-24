@@ -445,13 +445,30 @@ fn return_saves_the_reviewed_addition_and_offers_undo() {
     assert!(!addition.save_label.is_empty());
     assert!(std::fs::read_to_string(&path).unwrap().is_empty());
 
+    // Clicking a reference is about that reference, not about the addition beside it.
+    let clicked = act(PickerIntent::Enter {
+        press: None,
+        shown: None,
+        variant: Default::default(),
+        copy: false,
+        seen: None,
+        clicked: review.highlight.clone(),
+        page: None,
+        run_action: true,
+    });
+    assert!(clicked.screen.addition.is_some());
+
     let saved = act(PickerIntent::Enter {
+        press: None,
+        shown: Some(clicked.revision),
+        variant: Default::default(),
+        copy: false,
         seen: review.highlight,
         clicked: None,
         page: None,
         run_action: true,
     });
-    assert!(!saved.deliver && saved.screen.addition.is_none());
+    assert!(saved.deliver.is_none() && saved.screen.addition.is_none());
     assert!(matches!(saved.screen.enter_action, Some(PickerEnterAction::Deliver)));
     assert_eq!(saved.screen.notice.unwrap().command, Some(PickerActionId::UndoLookup));
     assert!(
@@ -1196,7 +1213,12 @@ fn the_picker_palette_keeps_the_online_input_and_result_until_search_resumes() {
     };
     assert_eq!(state.palette.unwrap().action, Some(command));
     assert!(server.requests.lock().unwrap().is_empty());
-    let mut state = picker.act(&engine, PickerIntent::RunPalette { item: None }).unwrap();
+    let mut state = picker
+        .act(
+            &engine,
+            serde_json::from_value(serde_json::json!({"intent":"enter","run_action":true})).unwrap(),
+        )
+        .unwrap();
     assert_eq!(state.query, "10.5555/lanterns");
     assert!(state.palette.is_none());
     if command == PickerActionId::AddReference {
@@ -2022,7 +2044,7 @@ fn free_pdfs_are_saved_beside_the_library_attached_and_removed_by_undo_while_unc
     let bib = "@article{lee2026,\n  title = {Lantern Use},\n  author = {Lee, Ana},\n  year = 2026,\n  doi = {10.5555/lanterns},\n}\n\n\
         @article{fen2023,\n  title = {Gated},\n  author = {Fen, Tavi},\n  year = 2023,\n  doi = {10.5555/gated},\n}\n\n\
         @article{kai2021,\n  title = {Kept},\n  author = {Kai, Rho},\n  year = 2021,\n  doi = {10.5555/kept},\n  file = {papers/kai.pdf},\n}\n";
-    let path = folder.path().join("refs.bib");
+    let path = folder.path().canonicalize().unwrap().join("refs.bib");
     std::fs::write(&path, bib).unwrap();
     std::fs::create_dir(folder.path().join("papers")).unwrap();
     std::fs::write(folder.path().join("papers/kai.pdf"), "%PDF-1.4 kept").unwrap();

@@ -76,8 +76,8 @@ Operating-system signing and updater signatures are separate; see
   once more
   ([code signing](code-signing.md), [first run](first-run.md)).
   Open Ibis from Applications after copying it off the disk image. To allow
-  pasting, turn on that copy in **Accessibility**. If it is missing, drag the
-  icon from the small Ibis window beside System Settings into the list. If
+  pasting, turn on that copy in **Accessibility**. If it is missing, press
+  **+** below the list and choose Ibis in Applications. If
   Ibis still asks after you switch it on, quit and reopen Ibis. Until the
   grant is visible, Ibis copies citations for Command-V. If macOS turns off
   the grant during an update, Ibis shows its permission alert after the
@@ -128,7 +128,7 @@ and at most 64 MiB. Skipped records produce warnings with line numbers.
 
 | File | Citation keys | Notes |
 | --- | --- | --- |
-| BibTeX/BibLaTeX (`.bib`, `.bibtex`, `.biblatex`) | Entry keys | Duplicate keys make all entries under that key unavailable. |
+| BibTeX/BibLaTeX (`.bib`, `.bibtex`, `.biblatex`) | Entry keys | Of several entries under one key the first is read, as in BibTeX and Biber. |
 | CSL-JSON (`.json`, `.csljson`) | Only `citation-key` | `id` identifies a record, not its citation key. |
 | RIS (`.ris`, `.txt`) | None | Formatted citations only. |
 | [EndNote XML](#endnote) (`.xml`) | None | Formatted citations only. |

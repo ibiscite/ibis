@@ -23,6 +23,12 @@ security-framework = "3.7.0"
 [target.'cfg(windows)'.dependencies]
 # Keys the person gives Ibis, kept in Credential Manager.
 keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
+# Which app has a file in a folder open.
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_System_RestartManager",
+    "Win32_System_Threading",
+] }
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 # Keys the person gives Ibis, kept by the Secret Service (GNOME Keyring, KWallet).
@@ -37,5 +43,13 @@ zbus = { version = "5.19.0", default-features = false, features = ["p2p"] }
 [dev-dependencies]
 tempfile = "3.27.0"
 
-[lints]
-workspace = true
+# Deny unsafe except in the scoped boundary: asking Windows which app holds a folder.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+panic = "deny"
+unused_result_ok = "deny"
+expect_used = "warn"
