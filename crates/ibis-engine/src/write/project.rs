@@ -1,7 +1,7 @@
 //! Append a citation's entries as one guarded write, with one exact undo.
-use super::{Proposals, WriteError, WriteProblem, bib};
+use super::{Proposals, Target, WriteError, WriteProblem, bib};
 use crate::chosen::Chosen;
-use crate::{Cancellation, Doubt, KeyCheck, ProjectRead};
+use crate::{Cancellation, Doubt, KeyCheck, ProjectProblem, ProjectRead};
 use ibis_core::contract::{Fingerprint, Language, Record, picker::ProjectAppendUndo};
 use ibis_sources::{bibtex_edit::BibFile, project::another_work};
 use std::collections::BTreeMap;

@@ -571,6 +571,8 @@ impl History {
 /// Snapshot the target at grant time. Re-entry can change the picker
 /// before a held write finishes, and an uncertain write is not a success.
 struct Delivered {
+    /// The library its citation was collected in.
+    library: Option<settings::LibrarySetting>,
     items: Vec<ItemRef>,
     citation: Option<(PickerDraft, SystemCitation, Option<SystemCitation>)>,
     reference_list: Option<(super::reference_list::AppReferenceList, Arc<()>)>,
@@ -1189,17 +1191,14 @@ impl<'a> Connection<'a> {
                                 }
                                 self.session.forget_preview();
                             }
-                            DeliveryEffect::Unknown { .. } => {
-                                self.session.delivery_closed();
-                                self.keep();
-                            }
+                            DeliveryEffect::Unknown { .. } => self.citation_left(delivered.library),
                             _ => {
                                 if let Some(owed) = owed {
                                     owed.arrived();
                                 }
+                                let library = delivered.library.clone();
                                 self.record_delivery(delivered);
-                                self.session.delivery_closed();
-                                self.keep();
+                                self.citation_left(library);
                             }
                         }
                         DeliveryAck::Held
@@ -1211,8 +1210,8 @@ impl<'a> Connection<'a> {
                     }
                 }
                 let grant = self.last_delivery.take().ok_or(ErrorCode::BadInput)?;
-                let receipt = grant.finish(request, &self.owner().view().settings.portable);
-                self.session.set_receipt(&receipt);
+                let mut receipt = grant.finish(request, &self.owner().view().settings.portable);
+                self.session.set_receipt(&mut receipt);
                 Ok(receipt)
             }),
             ShellMethod::Bib => answer::<shell_methods::Bib>(params, |request| {
@@ -3213,6 +3212,7 @@ impl<'a> Connection<'a> {
                         (self.session.delivery_draft(), citation, bibliography)
                     });
                     let delivered = Delivered {
+                        library: self.citing.clone(),
                         items,
                         citation,
                         reference_list,
@@ -3258,6 +3258,7 @@ impl<'a> Connection<'a> {
             identity,
             name,
             document,
+            library: _,
             owed: _,
         } = delivered;
         let settings = self.settings.clone();
@@ -3312,6 +3313,20 @@ impl<'a> Connection<'a> {
         let since = SystemTime::now() - resume.dismissed_for.unwrap_or_default();
         self.waiting.retain(|(waits_for, ..)| *waits_for != library);
         self.waiting.push((library, resume, since));
+    }
+
+    /// The citation collected in `library` is in a document, or may be. Another library can be open by the
+    /// time a slow insertion answers, and that one's citation stays.
+    fn citation_left(&mut self, library: Option<settings::LibrarySetting>) {
+        if library == self.citing {
+            self.session.delivery_closed();
+            self.keep();
+            return;
+        }
+        self.waiting.retain(|(waits_for, ..)| *waits_for != library);
+        if !self.memory_only_draft {
+            let _ = self.drafts.save(library.as_ref(), &PickerDraft::default());
+        }
     }
 
     fn waiting_citation(&mut self, library: Option<&settings::LibrarySetting>, fresh: bool) -> Option<PickerResume> {
@@ -3628,6 +3643,52 @@ mod tests {
             picker.choose(&second);
             assert_eq!(cited(&picker.open(true).1.state), []);
         }
+    }
+
+    #[test]
+    fn a_press_in_another_app_right_after_a_library_change_finds_its_citation() {
+        let rig = Switching::new();
+        let first = rig.file("harbour.bib", "@book{atlas,title={Island Atlas},author={Vale, Ann}}");
+        let second = rig.file("river.bib", "@book{delta,title={River Delta},author={Fen, Bo}}");
+        std::fs::write(&rig.settings, json!({"library":{"bibtex":first}}).to_string()).unwrap();
+        let mut picker = rig.picker();
+        let mut pressed = 0;
+        let mut press = || {
+            pressed += 1;
+            json!({"language":"en-US","resume":true,"summoned":true,"app":format!("invented-{pressed}.exe")})
+        };
+        picker.open(false);
+        picker.act(PickerIntent::Type {
+            query: "vale 17".into(),
+        });
+        let harbour = cited(&picker.act(PickerIntent::Add));
+        assert_eq!(harbour.len(), 1);
+
+        // Pressed before the picker has opened the chosen library.
+        picker.choose(&second);
+        picker.act(PickerIntent::Dismiss);
+        assert_eq!(cited(&picker.open_with(press()).1.state), []);
+        picker.act(PickerIntent::Type { query: "fen 13".into() });
+        let river = cited(&picker.act(PickerIntent::Add));
+        assert_eq!(river.len(), 1);
+
+        // Pressed while that library is still being read.
+        picker.choose(&first);
+        picker.call(
+            ShellMethod::Open,
+            json!({"language":"en-US","resume":true,"summoned":false,"reload":true}),
+        );
+        picker.act(PickerIntent::Dismiss);
+        assert_eq!(cited(&picker.open_with(press()).1.state), harbour);
+
+        // Pressed right after Undo, before the picker is back in the library.
+        picker.choose(&second);
+        picker.open(true);
+        picker.act(PickerIntent::Undo);
+        picker.act(PickerIntent::Dismiss);
+        assert_eq!(cited(&picker.open_with(press()).1.state), harbour);
+        picker.choose(&second);
+        assert_eq!(cited(&picker.open_with(press()).1.state), river);
     }
 
     #[test]

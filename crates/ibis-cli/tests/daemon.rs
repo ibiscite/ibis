@@ -5027,6 +5027,55 @@ fn a_refused_word_write_keeps_the_draft_with_a_fresh_ticket() {
 }
 
 #[test]
+fn a_late_word_receipt_ends_the_citation_of_its_own_library_alone() {
+    for (outcome, left) in [("word-inserted", 0), ("write-failed", 1)] {
+        let home = Home::new();
+        let lanterns = home.library();
+        let rivers = home.0.path().join("rivers.bib");
+        std::fs::write(
+            &rivers,
+            "@book{delta,title={River Delta},author={Fen, Bo},year={2026}}\n",
+        )
+        .unwrap();
+        let (mut shell, mut request) = word_turn(&home, "__picker_stdio");
+        let added = shell.call("picker/act", json!({"intent":"add"}));
+        for proof in ["ticket", "content_hash"] {
+            request[proof] = added["screen"]["preview"][proof].clone();
+        }
+        let grant = shell.call("picker/deliver", request);
+        assert!(grant["word"].is_object(), "{grant}");
+        write_frame(&mut shell.input, &json!("held")).unwrap();
+
+        // Word is still inserting when another library is opened and cited from.
+        let open = |shell: &mut PrivateEngine, file: &Path| {
+            let request = json!({"language":"en-US","file":file,"resume":true,"presentation":{"word_pane":true}});
+            shell.call("library/open", request)["state"].clone()
+        };
+        let titles = |state: &Value| -> Vec<Value> {
+            let citation = state["citation"].as_array().unwrap().iter();
+            let added = citation.filter(|entry| entry["added"] == true);
+            added.map(|entry| entry["row"]["title"].clone()).collect()
+        };
+        assert_eq!(titles(&open(&mut shell, &rivers)), Vec::<Value>::new());
+        shell.call("picker/act", json!({"intent":"type","query":"delta"}));
+        shell.call("picker/act", json!({"intent":"add"}));
+        let mut receipt = word_receipt(WORD_ID);
+        receipt["effect"] = json!({"outcome":outcome});
+        shell.call("picker/delivery-receipt", receipt);
+
+        assert_eq!(
+            titles(&shell.call("picker/format", json!({}))),
+            ["River Delta"],
+            "{outcome}"
+        );
+        // What is in the document isn't offered again. What isn't there is.
+        assert_eq!(titles(&open(&mut shell, &lanterns)).len(), left, "{outcome}");
+        assert_eq!(titles(&open(&mut shell, &rivers)), ["River Delta"], "{outcome}");
+        shell.close();
+    }
+}
+
+#[test]
 fn private_word_reenters_and_keeps_its_fence_against_a_second_engine() {
     let home = Home::new();
     home.library();
