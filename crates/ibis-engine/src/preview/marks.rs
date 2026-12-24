@@ -79,7 +79,8 @@ pub(super) struct Deleted {
     anchors: Vec<(String, Vec<u8>)>,
 }
 
-// Bound storage read per active document, including the geometry sent to native views.
+/// One highlight's words and note, or its place. There is no limit on all of
+/// a PDF's together: one more would hide the rest, and then none could go.
 const MAX_BYTES: usize = 1024 * 1024;
 
 fn valid(mark: &Mark, anchor: &Anchor, count: u32) -> bool {
@@ -240,7 +241,6 @@ fn list(db: &Connection, paper: &Paper<'_>) -> Result<Vec<Highlight>, EngineErro
         .query([paper.revision.as_str(), paper.slot.as_str()])
         .map_err(store::unavailable)?;
     let mut found = Vec::new();
-    let mut remaining = MAX_BYTES;
     while let Some(row) = rows.next().map_err(store::unavailable)? {
         let get = |index| row.get::<_, Option<String>>(index).map_err(store::unavailable);
         let theirs = match (get(1)?.zip(get(2)?), &owner) {
@@ -256,9 +256,6 @@ fn list(db: &Connection, paper: &Paper<'_>) -> Result<Vec<Highlight>, EngineErro
         }
         let blob = |index| row.get::<_, Option<Vec<u8>>>(index).map_err(store::unavailable);
         let (data, place) = (blob(4)?.unwrap_or_default(), blob(5)?);
-        remaining = remaining
-            .checked_sub(data.len() + place.as_ref().map_or(0, Vec::len))
-            .ok_or(ErrorCode::ResourceLimit)?;
         let mark: Mark = serde_json::from_slice(&data).map_err(store::unavailable)?;
         let anchor: Option<Anchor> = place
             .map(|data| serde_json::from_slice(&data).map_err(store::unavailable))
@@ -357,6 +354,18 @@ mod tests {
         decide(Some(&book));
         assert_eq!(quotes(&kept), "book, chapter");
         decide(None);
+        assert_eq!(quotes(&kept), "book");
+
+        // However much is marked in one book, all of it shows and can be deleted.
+        let long = "Tidal pools ".repeat(30_000);
+        for start in ["a", "b", "c", "d"] {
+            mark(&kept, &format!("{start} {long}"));
+        }
+        let all = read(&settings, &kept).unwrap();
+        assert_eq!(all.len(), 5);
+        for found in all.into_iter().filter(|found| found.mark.quote.len() > 9) {
+            change(&settings, &kept, Change::Delete { id: found.id }).unwrap();
+        }
         assert_eq!(quotes(&kept), "book");
 
         // Deleting the reference for good takes its highlights with it.
