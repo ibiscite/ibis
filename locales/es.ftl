@@ -453,7 +453,7 @@ settings-project-none = Sin proyecto
 settings-online-actions-help = Cuando solicitas una consulta, solo los servicios que has seleccionado reciben un identificador, un enlace o una frase de búsqueda.
 settings-online-actions-words = privacidad internet red PubMed Crossref OpenAlex Wayback retractación buscar comprobar enlaces archivar
 settings-online-services = Servicios en línea
-settings-online-services-line = Ibis solo envía datos a los servicios que actives.
+settings-online-services-line = Ibis solo envía datos a los servicios activados.
 settings-online-services-words = privacidad internet red servicios Crossref DataCite PubMed arXiv Open Library OpenAlex Internet Archive Wayback Unpaywall ORCID acceso abierto correo electrónico PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify software pódcast
 settings-online-service-crossref = Crossref y DataCite
 settings-online-service-crossref-line = Envía un DOI o un título y un año a doi.org, Crossref y DataCite para buscar o verificar referencias y comprobar si se han retractado.
@@ -1253,6 +1253,7 @@ picker-word-refused =
         [citation] No se insertó. El estilo de cita del documento no puede dar formato a esta cita.
         [locator] No se insertó. El estilo de cita del documento no permite mostrar la página o sección que has introducido.
         [style] No se insertó. Ibis no puede usar el estilo de cita de este documento. Elige otro estilo para el documento.
+        [too-large] No se insertó. { word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
 picker-word-inserted-changed =
@@ -1532,7 +1533,7 @@ review-not-checked = { $count ->
 home-check-link-dead = Enlace roto: { $url }
 home-check-link-unavailable = No se pudo comprobar este enlace: { $url }
 home-check-link-refused = Este enlace no está permitido por las reglas de enlaces en línea.
-home-exported = Se han guardado las referencias citadas.
+home-exported = Se han guardado las referencias.
 home-export-partial = Se guardaron las referencias que Ibis podía exportar. Algunas citas necesitan atención.
 home-export-empty = No hay referencias identificadas que se puedan exportar.
 home-finished =
@@ -2026,6 +2027,7 @@ picker-native-access-why = { $app } necesita permiso de Accesibilidad para pulsa
 picker-native-access-turn-on = Activa { $app } en la lista
 picker-native-access-drag = Si no está en la lista, arrastra este icono hasta ella.
 picker-native-move-earlier = Mover a una posición anterior
+picker-native-main-menu = Menú principal
 picker-native-move-later = Mover a una posición posterior
 picker-native-reference-count = Selección: { $count }
 picker-native-read-locator = { $term } { $value }
@@ -2604,6 +2606,8 @@ word-pane-refusal-reference = Ibis no pudo encontrar una referencia en tu biblio
 word-pane-refusal-citation = Este estilo no permite citar una de las referencias de la forma indicada.
 word-pane-refusal-locator-not-printed = Este estilo no permite mostrar la página o sección que has introducido.
 word-pane-refusal-style-cannot-write = Este estilo de cita no puede dar formato a las citas del documento.
+word-pane-refusal-stalled = Ibis se detuvo porque la escritura de las citas no avanzó durante 30 segundos. Revisa el documento y vuelve a intentarlo.
+word-pane-refusal-too-large = Este documento tiene más citas de las que Ibis puede escribir a la vez.
 # After a work's authors in the results, when the document cites it more than once.
 word-pane-cited-times =
     { $count ->
@@ -2738,7 +2742,7 @@ libreoffice-addon-no-ibis = Ibis no está instalado o la extensión no lo encuen
 libreoffice-addon-no-picker = Ibis no pudo abrir el selector. Abre Ibis y pulsa su atajo de teclado.
 libreoffice-addon-failed = Ibis no pudo terminar. No se hizo ningún cambio.
 libreoffice-addon-selection = Coloca el cursor en el texto principal o en una nota al pie y vuelve a intentarlo.
-libreoffice-addon-word-plain = Las citas del archivo de Word son texto sin formato, porque Ibis no pudo mantenerlas activas. Vuelve a guardar el documento antes de cerrarlo.
+libreoffice-addon-word-plain = Las citas del archivo de Word son texto sin formato, porque Ibis no pudo mantenerlas activas. Vuelve a guardar el documento antes de cerrarlo. Si no funciona, guárdalo como .odt, que las mantiene activas.
 libreoffice-addon-format-plain = Este formato de archivo no admite citas activas, así que en el archivo son texto sin formato. Para mantenerlas activas, guarda también el documento como .odt o .docx.
 libreoffice-addon-on-clipboard = La cita está en el portapapeles. Puedes pegarla en su lugar.
 
@@ -2766,6 +2770,7 @@ home-upload-changed = La cuenta o el paquete ha cambiado. Revisa el paquete de n
 home-upload-limit = Este paquete supera los límites del servicio. Revisa un paquete más pequeño.
 home-zenodo-token-help = Crea un token de Zenodo solo con el permiso deposit:write
 home-uploaded-zenodo = Se creó un borrador en Zenodo con { $files } archivos. Solo tú puedes verlo. Ábrelo, añade los autores y pulsa Publicar en Zenodo cuando esté listo.
+home-check-hint = { $finding }. { $hint }
 home-check-near = ¿Querías decir { $keys }?
 home-check-candidate = Puede que sea { $work }.
 home-fix-add = Añadir a { $file }
@@ -2904,7 +2909,7 @@ home-library-checked = { $changes ->
 }
 
 settings-library-details-description = Qué contiene cada biblioteca y cómo reparar las que Ibis no puede leer.
-settings-online-services-help = No se envía nada a un servicio hasta que lo actives. Con las acciones en línea activadas, los enlaces a software o contenido multimedia se consultan en el sitio de origen: PyPI, npm, CRAN, GitHub, Zenodo, YouTube, Vimeo, Spotify o Apple Podcasts.
+settings-online-services-help = Ibis solo envía datos a los servicios activados, y solo cuando buscas, compruebas o añades una referencia. Con las acciones en línea activadas, los enlaces a software o contenido multimedia se consultan en el sitio de origen: PyPI, npm, CRAN, GitHub, Zenodo, YouTube, Vimeo, Spotify o Apple Podcasts.
 settings-permissions-access = Acceso
 settings-word-refresh-blocked = Hay que actualizar el complemento de Word · macOS impide que Ibis acceda a la carpeta de Word. Pulsa Mostrar archivos para abrir ambas carpetas. Arrastra el nuevo ibis-word.xml sobre el anterior, elige Reemplazar y reinicia Word.
 settings-word-show-files = Mostrar archivos
@@ -3812,6 +3817,7 @@ record-length = Acorta el texto y elimina los caracteres nulos.
 intake-review = Revisar referencias
 intake-folder = Elegir carpeta…
 intake-changed = Cambió un archivo o tu biblioteca. Ibis volvió a leerlo. Revisa la lista actualizada antes de guardar.
+intake-two-works = Dos obras distintas no pueden completar la misma referencia. Guarda una de ellas como referencia nueva.
 intake-no-title = Esta referencia no tiene título.
 intake-folder-empty = Ibis no encontró referencias ni PDF legibles en esta carpeta.
 intake-unreadable = Ibis no pudo leer esta entrada. Revisa el formato y la puntuación.
@@ -3819,11 +3825,26 @@ intake-limit = Ibis no pudo leer todo. Prueba con menos archivos o archivos más
 intake-repeat = Aparece dos veces en esta lista, con datos distintos
 intake-key = Otra referencia ya usa su clave de cita, así que esta recibirá una nueva
 intake-summary = Nuevas: { $new }. Ya en tu biblioteca: { $held }. No se pudieron leer: { $unread }.
+intake-no-pdf = PDF que Ibis no pudo abrir: { $count }.
 intake-conflict = En tu biblioteca con datos distintos
 intake-existing = Ya está en tu biblioteca
 intake-fill = Añadir datos y archivos que faltan
 intake-both = Guardar como referencia nueva
 intake-new = Referencia nueva
+intake-rest = { $count ->
+    [one] { $count } referencia más
+    [many] { $count } de referencias más
+   *[other] { $count } referencias más
+ }
+intake-rest-reason = { $saves ->
+    [0] No se guarda ninguna de ellas.
+   *[other] Se guardan { $saves }.
+ }{ $left ->
+    [0] {""}
+   *[other] { " " }Se dejan fuera { $left } que ya están en tu biblioteca o necesitan tu decisión. Importa el archivo otra vez para ver esas primero
+ }
+intake-trashed = En la papelera
+intake-restore = Sacar de la papelera
 intake-saved = Referencias guardadas: { $count }
 intake-attach = Adjuntar PDF…
 intake-prefer = Abrir primero

@@ -602,8 +602,8 @@ settings-project-none = No Project
 settings-online-actions-help = Only selected services receive an identifier, link, or search phrase when you ask.
 settings-online-actions-words = privacy internet network PubMed Crossref OpenAlex Wayback retraction lookup check links archive
 settings-online-services = Online services
-settings-online-services-line = Nothing is sent to a service until you switch it on.
-settings-online-services-help = Nothing is sent to a service until you switch it on. With Online actions on, a link to software or media is looked up where it lives: PyPI, npm, CRAN, GitHub, Zenodo, YouTube, Vimeo, Spotify or Apple Podcasts.
+settings-online-services-line = Ibis sends data only to the services that are on.
+settings-online-services-help = Ibis sends data only to the services that are on, and only when you look up, check or add a reference. With Online actions on, a link to software or media is looked up where it lives: PyPI, npm, CRAN, GitHub, Zenodo, YouTube, Vimeo, Spotify or Apple Podcasts.
 settings-online-services-words = privacy internet network services Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback archive Unpaywall ORCID email open access software PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify podcast
 settings-online-service-crossref = Crossref and DataCite
 settings-online-service-crossref-line = Sends a DOI or a title and year to doi.org, Crossref and DataCite to look up, check, or check for retractions.
@@ -1667,6 +1667,7 @@ picker-word-refused =
         [citation] Not inserted. The document’s citation style can’t format this citation.
         [locator] Not inserted. The document’s citation style can’t show the page or section you entered.
         [style] Not inserted. Ibis can’t use this document’s citation style. Choose another style for the document.
+        [too-large] Not inserted. { word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
 # $count: citations elsewhere in the document whose text changed while Ibis worked.
@@ -1911,6 +1912,7 @@ home-local-check = Checked offline. Turn on Online actions to check links and DO
 home-incomplete-check = Part of the document couldn’t be checked.
 home-check-marker = Unreadable citation marker
 home-check-missing = { $key } isn’t in your library
+home-check-hint = { $finding }. { $hint }
 home-check-near = Did you mean { $keys }?
 home-check-candidate = Perhaps { $work }.
 home-fix-add = Add to { $file }
@@ -2044,7 +2046,7 @@ review-not-checked = { $count ->
 home-check-link-dead = Broken link: { $url }
 home-check-link-unavailable = Couldn’t check this link: { $url }
 home-check-link-refused = This link isn’t allowed by the online link rules
-home-exported = Saved the cited references.
+home-exported = Saved the references.
 home-export-partial = Saved the references Ibis could export. Some citations need attention.
 home-export-empty = There are no resolved references to export.
 home-finished =
@@ -2809,6 +2811,7 @@ picker-citation-missing =
 picker-chosen-references = Chosen references
 picker-chosen-count = { $count } chosen
 picker-keyboard-help = Keyboard Shortcuts
+picker-native-main-menu = Main Menu
 picker-key-move = Move Highlight
 picker-key-run-action = Run Action
 picker-key-next-control = Next Control
@@ -3155,7 +3158,7 @@ libreoffice-addon-no-ibis = Ibis isn’t installed, or this add-on can’t find 
 libreoffice-addon-no-picker = Ibis couldn’t open its picker. Open Ibis, then press its shortcut.
 libreoffice-addon-failed = Ibis couldn’t finish. Nothing was changed.
 libreoffice-addon-selection = Put the cursor in the main text or a footnote, then try again.
-libreoffice-addon-word-plain = The citations in the Word file are plain text, because Ibis couldn’t keep them live. Save the document again before you close it.
+libreoffice-addon-word-plain = The citations in the Word file are plain text, because Ibis couldn’t keep them live. Save the document again before you close it. If that doesn’t help, save it as .odt, which keeps them live.
 libreoffice-addon-format-plain = This file format can’t hold live citations, so the file has them as plain text. To keep them live, also save the document as .odt or .docx.
 libreoffice-addon-on-clipboard = The citation is on the clipboard, so you can paste it instead.
 
@@ -3694,6 +3697,8 @@ word-pane-refusal-reference = Ibis couldn’t find a reference in your library.
 word-pane-refusal-citation = This citation style can’t format one of the references as requested.
 word-pane-refusal-locator-not-printed = This citation style can’t show the page or section you entered.
 word-pane-refusal-style-cannot-write = This citation style can’t format the document’s citations.
+word-pane-refusal-stalled = Ibis stopped, because writing the citations got no further for 30 seconds. Check the document, then try again.
+word-pane-refusal-too-large = This document has more citations than Ibis can write at once.
 # After a work's authors in the results, when the document cites it more than once.
 word-pane-cited-times =
     { $count ->
@@ -3952,6 +3957,7 @@ record-length = Shorten this text and remove any null characters.
 intake-review = Review References
 intake-folder = Choose Folder…
 intake-changed = A file or your Library changed. Ibis read it again. Review the updated list before saving.
+intake-two-works = Two different works can’t complete the same reference. Save one of them as a new reference.
 intake-no-title = This reference doesn’t have a title.
 intake-folder-empty = Ibis couldn’t find any readable references or PDFs in this folder.
 intake-unreadable = Ibis couldn’t read this entry. Check its format and punctuation.
@@ -3959,11 +3965,25 @@ intake-limit = Ibis couldn’t read everything. Try fewer files or smaller files
 intake-repeat = In this list twice, with different details
 intake-key = Another reference already uses its citation key, so this one gets a new key
 intake-summary = New: { $new }. Already in your Library: { $held }. Couldn’t read: { $unread }.
+intake-no-pdf = PDFs Ibis couldn’t open: { $count }.
 intake-conflict = In your Library with different details
 intake-existing = Already in your Library
 intake-fill = Add Missing Details and Files
 intake-both = Save as a New Reference
 intake-new = New reference
+intake-rest = { $count ->
+    [one] { $count } more reference
+   *[other] { $count } more references
+ }
+intake-rest-reason = { $saves ->
+    [0] None of these is saved.
+   *[other] Saves { $saves } of them.
+ }{ $left ->
+    [0] {""}
+   *[other] { " " }Leaves out { $left } that are already in your Library or need your decision. Import the file again to see those first
+ }
+intake-trashed = In the Trash
+intake-restore = Take Out of the Trash
 intake-saved = References saved: { $count }
 intake-attach = Attach PDF…
 intake-prefer = Open First
