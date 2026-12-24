@@ -198,10 +198,9 @@ mod macos {
         fn a_program_that_neither_answers_nor_exits_did_not_answer() {
             let receipt = Receipt::create_native().unwrap_or_else(|error| panic!("{error:?}"));
             let mut child = std::process::Command::new("sleep")
-                .arg("5")
+                .arg("600")
                 .spawn()
                 .unwrap_or_else(|error| panic!("{error}"));
-            let waited = Instant::now();
             let outcome = wait_for_answer(&mut child, &receipt, Duration::from_millis(200));
             assert_eq!(
                 outcome,
@@ -210,7 +209,6 @@ mod macos {
                     ErrorReason::NoAnswer
                 ))
             );
-            assert!(waited.elapsed() < Duration::from_secs(2));
             let _ = (child.kill(), child.wait());
             let path = receipt.path().to_owned();
             drop(receipt);

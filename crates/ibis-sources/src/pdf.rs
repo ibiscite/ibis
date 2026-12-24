@@ -260,10 +260,10 @@ impl PdfReader {
         self
     }
 
-    /// The same reader with a shorter deadline, for tests.
+    /// The same reader with another deadline, for tests.
     #[cfg(all(test, unix))]
     fn with_deadline(mut self, deadline: Duration) -> Self {
-        self.deadline = deadline.min(DEADLINE);
+        self.deadline = deadline;
         self
     }
 
@@ -1023,28 +1023,44 @@ mod tests {
         );
     }
 
+    /// Returns once the child that wrote its process id to `file` is gone. The
+    /// caller is released a moment earlier; nextest ends a wait for one that stays.
+    #[cfg(unix)]
+    fn gone(file: &Path) {
+        let pid = std::fs::read_to_string(file).unwrap().trim().parse().unwrap();
+        while nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None).is_ok() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     #[allow(
         clippy::disallowed_methods,
         reason = "Polls only the invented child fixture's ready marker."
     )]
-    fn cancelling_a_running_pdf_child_releases_the_caller() {
+    fn cancelling_a_running_pdf_child_releases_the_caller_and_stops_it() {
         use std::os::unix::fs::PermissionsExt;
         let folder = tempfile::tempdir().unwrap();
         let root = crate::zotero_local::closed::trusted_folder(folder.path());
         let program = root.join("cancelled-ibis");
         // The child signals entry, then stays busy until cancellation kills it.
-        std::fs::write(&program, "#!/bin/sh\n: > \"$0.ready\"\nexec sleep 30\n").unwrap();
+        std::fs::write(
+            &program,
+            "#!/bin/sh\necho $$ > \"$0.pid\"\n: > \"$0.ready\"\nexec sleep 600\n",
+        )
+        .unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
         let file = root.join("invented.pdf");
         std::fs::write(&file, "%PDF-1.7\n").unwrap();
-        let started = Instant::now();
         let ready = program.with_file_name("cancelled-ibis.ready");
+        let pid = program.with_file_name("cancelled-ibis.pid");
+        let started = Instant::now();
         let reader = PdfReader::new(program);
         let stop = Arc::new(move || ready.exists());
         assert_eq!(reader.read(&file, false, stop), Err(Refusal::TimedOut));
-        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(started.elapsed() < DEADLINE, "ended by the deadline, not by cancelling");
+        gone(&pid);
     }
 
     #[cfg(unix)]
@@ -1060,16 +1076,15 @@ mod tests {
         let program = root.join("stalled-ibis");
         // No read from stdin. Exec keeps one child rather than leaving a shell
         // descendant holding the pipes.
-        std::fs::write(&program, "#!/bin/sh\n: > \"$0.ready\"\nexec /bin/sleep 30\n").unwrap();
+        std::fs::write(&program, "#!/bin/sh\n: > \"$0.ready\"\nexec /bin/sleep 600\n").unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
         let ready = program.with_extension("ready");
-        let reader = PdfReader::new(program).with_deadline(Duration::from_secs(5));
+        let reader = PdfReader::new(program).with_deadline(Duration::from_secs(3600));
         let bytes = Arc::new(vec![0; 4 * 1024 * 1024]);
         let started = Instant::now();
         let stop = || ready.exists() && started.elapsed() >= Duration::from_millis(100);
         let result = reader.run(PdfInput::Snapshot(bytes.clone()), Ask::Text, started, &stop);
         assert!(matches!(result, Err(Refusal::TimedOut)));
-        assert!(started.elapsed() < Duration::from_secs(3));
         assert_eq!(Arc::strong_count(&bytes), 1);
     }
 
@@ -1084,7 +1099,8 @@ mod tests {
         }
         // Written, so each block is resident and committed.
         let blocks: Vec<Vec<u8>> = (0..64).map(|_| vec![1u8; 16 * 1024 * 1024]).collect();
-        std::thread::sleep(Duration::from_secs(30));
+        // Longer than nextest lets a test run: only being stopped ends it in time.
+        std::thread::sleep(Duration::from_secs(600));
         drop(blocks);
     }
 
@@ -1098,9 +1114,7 @@ mod tests {
             &["--exact", "pdf::tests::synthetic_growing_child", "--ignored", "--quiet"],
             128 * 1024 * 1024,
         );
-        let started = Instant::now();
         assert_eq!(reader.read(&file, false, Arc::new(|| false)), Err(Refusal::TooLarge));
-        assert!(started.elapsed() < Duration::from_secs(9));
     }
 
     #[cfg(unix)]
@@ -1110,14 +1124,15 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let root = crate::zotero_local::closed::trusted_folder(folder.path());
         let program = root.join("slow-ibis");
-        std::fs::write(&program, "#!/bin/sh\nexec sleep 30\n").unwrap();
+        std::fs::write(&program, "#!/bin/sh\nexec sleep 600\n").unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
         let file = root.join("invented.pdf");
         std::fs::write(&file, "%PDF-1.7\n").unwrap();
-        let started = Instant::now();
         let reader = PdfReader::new(program).with_deadline(Duration::from_millis(300));
-        assert_eq!(reader.read(&file, false, Arc::new(|| false)), Err(Refusal::TimedOut));
-        assert!(started.elapsed() < Duration::from_secs(5));
+        // `run` waits for the child, so it answers this soon only by stopping it.
+        let input = PdfInput::File(std::fs::File::open(&file).unwrap());
+        let result = reader.run(input, Ask::Text, Instant::now(), &|| false);
+        assert!(matches!(result, Err(Refusal::TimedOut)));
     }
 
     #[cfg(unix)]

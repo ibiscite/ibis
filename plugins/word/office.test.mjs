@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
 import { call, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, fields, findClues, run, survey, unlink, workKey } from "./client.mjs";
+import { served } from "./served.mjs";
 import { document as wordDocument, otherManagers, spaceAfter, textDocument } from "./office.mjs";
 
 const executable = process.env.IBIS;
@@ -18,15 +19,20 @@ const LIBRARY = `@book{vale2024, author = {Vale, Avery}, title = {Lanterns of th
 `;
 let folder;
 let library;
+let engine;
 before(async () => {
   folder = await mkdtemp(join(tmpdir(), "ibis-word-"));
   library = join(folder, "refs.bib");
   await writeFile(library, LIBRARY);
+  engine = served(executable, ["--file", library]);
 });
-after(() => rm(folder, { recursive: true, force: true }));
+after(async () => {
+  engine.close();
+  await rm(folder, { recursive: true, force: true });
+});
 
 function ibis(params) {
-  return fields(executable, ["--file", library], params);
+  return engine.call("fields", params);
 }
 
 const asked = new Map();
@@ -75,7 +81,7 @@ async function lookup(params) {
   return JSON.parse(stdout).data;
 }
 
-const placement = (request) => call(executable, [], "placement", request);
+const placement = (request) => engine.call("placement", request);
 const document = (context, plan = placement) => wordDocument(context, plan);
 
 // Word's object model, as far as office.mjs uses it. The main text is a list

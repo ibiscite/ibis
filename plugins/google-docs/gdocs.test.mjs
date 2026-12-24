@@ -8,12 +8,12 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import vm from "node:vm";
 import { FakeDoc, mountSidebar } from "./fake.mjs";
-import { call, citations, documentStyle, fields, run, survey, returnToWord } from "../word/client.mjs";
+import { call, citations, documentStyle, run, survey, returnToWord } from "../word/client.mjs";
+import { served } from "../word/served.mjs";
 import { googleDocument } from "./gdocs.mjs";
 import { pickerSession } from "../word/session.mjs";
 
 const folder = mkdtempSync(join(tmpdir(), "ibis-google-docs-"));
-after(() => rmSync(folder, { recursive: true, force: true }));
 process.env.IBIS_CONFIG_DIR = join(folder, "config");
 process.env.IBIS_TEST_PROFILE = "1";
 const bib = join(folder, "invented.bib");
@@ -22,17 +22,22 @@ writeFileSync(bib, [
   "@book{vale2024, author={Vale, Avery}, title={Lanterns of the North}, year={2024}, publisher={Imaginary Press}}",
   "@article{fen2023, author={Fen, Rowan}, title={Clouds over invented hills}, journal={Journal of Made-up Weather}, year={2023}, volume={4}, pages={1--9}}",
 ].join("\n"));
-const ibis = params => fields(binary, ["--file", bib], params);
+const engine = served(binary, ["--file", bib]);
+after(() => {
+  engine.close();
+  rmSync(folder, { recursive: true, force: true });
+});
+const ibis = params => engine.call("fields", params);
 
 class Doc extends FakeDoc {
-  adapter() {
+  adapter(ask = engine.call) {
     return googleDocument(async (name, ...args) => {
       if (name === "applyEdits") {
         this.writes++;
         this.beforeWrite?.();
       }
       return structuredClone(this.context[name](...structuredClone(args)));
-    }, (method, params) => call(binary, ["--file", bib], method, params));
+    }, ask);
   }
   command(command, values = {}) {
     return run(command, { style: "apa", defaultStyle: true, ...values }, this.adapter(), ibis);
@@ -51,6 +56,13 @@ test("a fresh tab can read a copy without properties and cannot commit the sourc
   assert.deepEqual(await citations(doc.adapter()), original);
   delete doc.data.names[Object.keys(doc.data.names).at(-1)];
   await assert.rejects(doc.command("refresh"), /missing/);
+});
+
+test("a command starts Ibis itself, as in use", async () => {
+  const doc = new Doc();
+  const ask = (method, params) => call(binary, ["--file", bib], method, params);
+  await run("insert", { key: "vale2024", page: "7", style: "apa", defaultStyle: true }, doc.adapter(ask), params => ask("fields", params));
+  assert.equal(doc.line.value, "(Vale, 2024, p. 7)");
 });
 
 test("notes and text restyle through the same refresh and retain the page", async () => {
@@ -723,7 +735,7 @@ test("characters that Docs strips from inserted text do not pull the next words 
     }
     return batch.call(this, body, id);
   };
-  const own = params => fields(binary, ["--file", odd], params);
+  const own = params => call(binary, ["--file", odd], "fields", params);
   await run("insert", { style: "apa", key: "mora2022" }, doc.adapter(), own);
   doc.offset = doc.line.value.length;
   await run("bibliography", { style: "apa", defaultStyle: true }, doc.adapter(), own);
