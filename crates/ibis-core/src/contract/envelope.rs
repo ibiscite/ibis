@@ -320,6 +320,9 @@ pub enum ErrorReason {
     /// The app's settings file isn't valid JSON or isn't a settings file
     /// this version reads; Settings shows it and can reset it.
     SettingsInvalid,
+    /// The app's settings couldn't be read or saved for a moment, such as
+    /// while another Ibis saves them. Nothing changed.
+    SettingsUnavailable,
 }
 
 /// A fixed database identifier, never a name supplied by an untrusted source.

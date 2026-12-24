@@ -194,6 +194,7 @@ reason-store-ambiguous = Several keys match this account. Remove them and add on
 reason-store-failed = The password store couldn’t complete the request. Check the account before trying again.
 reason-zotero-web-unfinished = The zotero.org sync is incomplete. Ibis will resume it on the next sync.
 reason-settings-invalid = Ibis couldn’t read its settings file. Open Settings to see what’s wrong or reset them. Your library is unchanged.
+reason-settings-unavailable = Ibis couldn’t read or save its settings just now. Nothing was changed. Try again.
 reason-source-failed = The source adapter didn’t read the library: it couldn’t, it stopped, it took too long, or it answered in a way Ibis doesn’t accept.
     .cli = Try again; ibis sources check shows what the adapter answers.
     .agent = Ask the person to run ibis sources check for this source.
