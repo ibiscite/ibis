@@ -270,6 +270,19 @@ pub fn change_settings(
                 .map_err(EngineError::from)?;
             return result(&saved, owner.path(), opened);
         }
+        SettingsChangeRequest::SetAiHighlights { app, enabled } => {
+            if !super::agent_access::adding_app(&app) {
+                return Err(ErrorCode::BadInput.into());
+            }
+            let (saved, ()) = owner
+                .change(|settings| {
+                    settings.device.ai_grants.entry(app).or_default().highlights =
+                        enabled.then(|| super::agent_access::attribution(SettingsGrantActor::Settings));
+                    Ok::<_, SettingsError>(())
+                })
+                .map_err(EngineError::from)?;
+            return result(&saved, owner.path(), opened);
+        }
         SettingsChangeRequest::SetProjectAppend { name, enabled } => {
             let (saved, ()) = owner
                 .change(|settings| super::writings::set_append(settings, &name, enabled))
@@ -2468,6 +2481,7 @@ mod tests {
                 | SettingsChangeRequest::SetAiSearch { .. }
                 | SettingsChangeRequest::SetAiOutputs { .. }
                 | SettingsChangeRequest::SetAiAdding { .. }
+                | SettingsChangeRequest::SetAiHighlights { .. }
                 | SettingsChangeRequest::SetProjectAppend { .. }
                 | SettingsChangeRequest::SetAiQueryLog { .. }
                 | SettingsChangeRequest::SetOnlineService { .. }

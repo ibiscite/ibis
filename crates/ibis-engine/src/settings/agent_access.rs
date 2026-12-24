@@ -28,6 +28,10 @@ pub struct AppGrants {
     pub outputs: Option<Attribution>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub outputs_denied: bool,
+    /// Reading what the person marked and wrote in their files. Off until they
+    /// allow it, and never implied by leave to read the files.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub highlights: Option<Attribution>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub attachment_text: BTreeMap<LibraryId, Attachment>,
 }
@@ -106,6 +110,16 @@ pub fn outputs_enabled(settings: &Settings, app: &str) -> bool {
             .ai_grants
             .get(app)
             .is_some_and(|grants| grants.outputs_denied)
+}
+
+/// `None` is an app the person set up by hand.
+pub fn highlights_enabled(settings: &Settings, app: Option<&str>) -> bool {
+    active(settings, app)
+        && settings
+            .device
+            .ai_grants
+            .get(app.unwrap_or(MANUAL))
+            .is_some_and(|grants| grants.highlights.is_some())
 }
 
 pub const MANUAL: &str = "manual";
@@ -236,6 +250,7 @@ pub fn note_connection(path: &Path, app: &str, connected: bool, by: Actor) -> Re
         } else {
             grants.search = None;
             grants.outputs = None;
+            grants.highlights = None;
             for grant in grants.attachment_text.values_mut() {
                 *grant = Attachment {
                     grant: Grant::Off,
@@ -359,6 +374,21 @@ mod tests {
                 connected
             );
             assert!(take_attachment_grant(path, None, &library).unwrap());
+            // Neither connecting nor file access brings highlights with it, and
+            // connecting again doesn't bring back a choice made before.
+            assert!(!highlights_enabled(saved, Some("cursor")));
+            if connected {
+                super::super::transaction(path, |settings| {
+                    let grants = settings.device.ai_grants.get_mut("cursor").unwrap();
+                    grants.highlights = Some(attribution(Actor::Settings));
+                    Ok::<_, SettingsError>(())
+                })
+                .unwrap();
+            }
+            let loaded = load(path);
+            let saved = loaded.cites().unwrap();
+            assert_eq!(highlights_enabled(saved, Some("cursor")), connected);
+            assert!(!highlights_enabled(saved, None));
         }
     }
 

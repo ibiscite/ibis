@@ -1570,7 +1570,9 @@ runs, Ibis asks Zotero; while it is closed, it reads its private copy of
 Zotero's database. Highlights are read only when asked, never during search.
 In `--json`, `zotero_uri` opens the attachment in Zotero at the highlight, and
 `next` gives `--from` for the rest. AI apps get the same list from the
-`highlights` tool under the same per-library permission as attachment text.
+`highlights` tool, only once "Read your highlights and comments" is on for the
+app in Settings. It is off by default and needed as well as the library's
+Read files permission.
 
 ### A pack of references
 
@@ -1869,6 +1871,12 @@ reflects the current choice. A call to a disabled attachment tool points to
 the permission in Ibis settings. The `ibis attachments`,
 `ibis read`, `ibis find` and `ibis quote` commands do not need this choice.
 
+`highlights` is listed only when the person has also turned on "Read your
+highlights and comments" for the app that is asking, or for manually
+configured apps. That choice is per app, off by default, stays on this
+computer and ends when the app is disconnected. The `ibis highlights` command
+does not need it.
+
 Two prompts start the common jobs from a client's prompt list or slash menu:
 `cite` (a `reference`, by key or words, and an optional `style`) and
 `check-manuscript` (the manuscript's `kind`). `completion/complete` offers
@@ -1932,8 +1940,8 @@ over 50,000 characters to a file. The first answer, to `server/discover` or
 `initialize`, names the server with its icons inline as `data:` URIs, so no
 client fetches them from the network.
 
-MCP excludes notes, annotations, source paths, local links and credentialed
-addresses. Bibliographic field overrides in Extra still count as fields.
+MCP excludes notes, source paths, local links and credentialed addresses, and
+gives highlights and comments only through the `highlights` tool. Bibliographic field overrides in Extra still count as fields.
 Search/show remove markup and unsafe invisible characters; cite returns the
 printed citation. Values and answers are bounded (256 KiB per answer). Raw
 CLI search/show JSON uses a different projection. With Online actions enabled, identifier lookup can contact the catalogue. An AI client can send received data to its own service.
