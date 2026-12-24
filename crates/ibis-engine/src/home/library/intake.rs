@@ -137,6 +137,17 @@ fn names(objects: &[LibraryObject]) -> crate::write::ImportKeys {
     }
     keys
 }
+/// The same work in the Trash, under the key this one states or without a key
+/// stated. Saving takes it back out, so documents that cite it find it again.
+fn returning<'a>(objects: &'a [LibraryObject], review: &merge::Review, c: &Candidate) -> Option<&'a Record> {
+    let stated = c.record.citation_key().ok().flatten();
+    objects.iter().filter_map(LibraryObject::as_record).find(|record| {
+        review.trashed.contains(&record.id)
+            && !review.away.contains(&record.id)
+            && stated.is_none_or(|key| record.answers_to(key))
+            && Identity::of(record).matches(&c.same)
+    })
+}
 fn matching<'a>(works: &[(Identity, &'a Record)], same: &Identity) -> Option<&'a Record> {
     works.iter().find(|(other, _)| same.matches(other)).map(|(_, r)| *r)
 }
@@ -814,6 +825,8 @@ impl Read<'_> {
                 row.details
                     .extend(fields::details(prior, words, &[], review, &[], &[], &[]));
                 reasons.push(reason);
+            } else if returning(objects, review, c).is_some() {
+                reasons.push(words.get("intake-trashed"));
             } else {
                 reasons.push(words.get("intake-new"));
                 if let Ok(Some(key)) = c.record.citation_key()
@@ -969,6 +982,25 @@ impl Proposal {
                     merge::save(tx, obj)?;
                     changed.insert(id.clone());
                 }
+                id
+            } else if let Some(old) = returning(objects, revs.review, c)
+                .filter(|record| !changed.contains(&record.id))
+                .cloned()
+            {
+                let id = old.id.clone();
+                let mut record = c.record.clone();
+                record.id = id.clone();
+                record.citation_keys = old.citation_keys.clone();
+                record.aliases = old.aliases.clone();
+                record.added_at = old.added_at.clone();
+                let object = LibraryObject::Record(record);
+                merge::save(tx, &object)?;
+                merge::decide_in(tx, revs.review, &id, Decision::Trash(false))?;
+                reverse.push(Reverse::Trash(id.clone(), true));
+                reverse.push(Reverse::Save(LibraryObject::Record(old)));
+                *objects.iter_mut().find(|o| o.id() == &id).ok_or_else(stale_edit)? = object;
+                affected.insert(id.clone());
+                changed.insert(id.clone());
                 id
             } else {
                 let id = ItemRef {

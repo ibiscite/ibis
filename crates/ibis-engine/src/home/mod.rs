@@ -18,6 +18,7 @@ pub(crate) use references::clear_old_packs;
 
 use crate::catalogue::{self, Audience};
 use crate::events::Subscription;
+use crate::library::LocalLibrary;
 use crate::write::WriteProblem;
 use crate::{Cancellation, Engine, LibraryView, settings};
 use ibis_core::contract::home::*;
@@ -635,6 +636,22 @@ impl Work {
         Ok(result)
     }
 
+    /// Whether the work names references, all of Ibis's own library.
+    fn all_own(&self, work: &HomeWork) -> bool {
+        use HomeWork::*;
+        let items = match work {
+            CopyCitation { items, .. } | ReviewBibliography { items, .. } | ExportReferences { items, .. } => items,
+            Share {
+                source: HomePackSource::Draft { items } | HomePackSource::Selection { items },
+                ..
+            } => items,
+            OpenReference { item } => std::slice::from_ref(item),
+            _ => return false,
+        };
+        let own = settings::library_root(&self.settings).and_then(|root| LocalLibrary::own_id(&root));
+        matches!(own, Ok(Some(own)) if !items.is_empty() && items.iter().all(|item| item.library == own))
+    }
+
     fn execute(
         &self,
         request: HomeStartRequest,
@@ -654,8 +671,10 @@ impl Work {
         if let LibraryChange { change } = work {
             return self.change_library(change).map_err(|error| self.words.error(error));
         }
-        let explicit = request.library_file.is_some();
-        let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
+        // References of Ibis's own library are read there, whatever file is open beside it.
+        let file = (request.library_file).filter(|_| !self.all_own(&work));
+        let explicit = file.is_some();
+        let source = library_source(file, saved).map_err(|error| self.words.error(error))?;
         if !matches!(work, ChooseDocument { .. } | StartReferences { .. })
             && !matches!(target, Some(Target::Archive { .. }))
         {

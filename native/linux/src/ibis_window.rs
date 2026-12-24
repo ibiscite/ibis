@@ -887,14 +887,7 @@ impl Home {
             if generation != home.generation.get() {
                 return;
             }
-            let library = if matches!(work, HomeWork::LibraryChange { .. })
-                || destination == HomeSection::Library
-                    && matches!(work, HomeWork::CopyCitation { .. } | HomeWork::OpenReference { .. })
-            {
-                None
-            } else {
-                home.library_file.borrow().clone()
-            };
+            let library = home.library_file.borrow().clone();
             if matches!(work, HomeWork::Cited {} | HomeWork::CitedSinceOpening {}) {
                 let library = library.clone();
                 match home.call(move |stream| stream.home_overview(library, false)).await {

@@ -1465,6 +1465,65 @@ fn titles(review: &IntakeReview) -> Vec<&str> {
 }
 
 #[test]
+fn own_references_are_exported_while_another_file_is_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = window(dir.path());
+    add(&work, "reed2024");
+    let item = read(&work, Default::default()).rows[0].item.clone();
+    let open = dir.path().join("open.bib");
+    std::fs::write(&open, "@book{lake2020,title={Invented lake},year=2020}").unwrap();
+    let saved = dir.path().join("saved.bib");
+    let request = HomeStartRequest {
+        language: Language::English,
+        library_file: Some(open.display().to_string()),
+        work: HomeWork::ExportReferences {
+            items: vec![item],
+            format: HomeExportFormat::Bibtex,
+            destination: saved.display().to_string(),
+            style: None,
+        },
+    };
+    work.execute(request, None, None).map(drop).unwrap();
+    assert!(std::fs::read_to_string(saved).unwrap().contains("reed2024"));
+}
+
+#[test]
+fn intake_takes_a_work_back_out_of_the_trash_with_its_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = window(dir.path());
+    let entry = "@book{own2020,title={Invented delta},year=2020}";
+    let keys = |work: &Work| -> Vec<String> {
+        let library = LocalLibrary::open_in(&crate::settings::library_root(&work.settings).unwrap()).unwrap();
+        let snapshot = library.engine().snapshot().unwrap();
+        let rows = read(work, Default::default()).rows;
+        rows.iter()
+            .map(|row| {
+                let record = snapshot.get(&row.item).unwrap().object.as_record().unwrap();
+                record.citation_key().unwrap().unwrap().to_owned()
+            })
+            .collect()
+    };
+    work.change_library(ticked(&pasted(&work, entry))).unwrap();
+    let first = read(&work, Default::default()).rows[0].item.clone();
+    work.change_library(Undo {}).unwrap();
+    assert_eq!(read(&work, Default::default()).total, 0);
+
+    let again = pasted(&work, "@book{own2020,title={Invented delta},year=2020,publisher={Reed}}");
+    assert!(again.rows[0].reason.contains(&work.words.get("intake-trashed")));
+    work.change_library(ticked(&again)).unwrap();
+    assert_eq!(keys(&work), ["own2020"]);
+    assert_eq!(read(&work, Default::default()).rows[0].item, first);
+
+    // Undo puts it back as it was, and another paper never takes its key.
+    work.change_library(Undo {}).unwrap();
+    assert_eq!(read(&work, Default::default()).total, 0);
+    let other = pasted(&work, "@book{own2020,title={Invented mountain},year=2020}");
+    assert!(!other.rows[0].reason.contains(&work.words.get("intake-trashed")));
+    work.change_library(ticked(&other)).unwrap();
+    assert_ne!(keys(&work), ["own2020"]);
+}
+
+#[test]
 fn intake_mixes_sources_compares_without_writing_and_undoes_once() {
     let dir = tempfile::tempdir().unwrap();
     let work = window(dir.path());
