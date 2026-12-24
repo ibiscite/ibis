@@ -995,6 +995,7 @@ fn resolve(
     Ok((fields, Some(reason)))
 }
 
+#[derive(Clone)]
 pub(crate) struct Identity {
     ids: Vec<identifier::Identifier>,
     title: String,

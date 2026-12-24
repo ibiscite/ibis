@@ -137,22 +137,30 @@ fn names(objects: &[LibraryObject]) -> crate::write::ImportKeys {
     }
     keys
 }
-fn matching<'a>(works: &[(Identity, &'a Record)], same: &Identity) -> Option<&'a Record> {
-    works.iter().find(|(other, _)| same.matches(other)).map(|(_, r)| *r)
-}
-/// The one reference that has this very PDF already, whatever it is called.
-fn owner<'a>(
+/// The saved reference a candidate is: the same work, or for a PDF the only
+/// reference that already has this very file.
+fn matching<'a>(
     works: &[(Identity, &'a Record)],
     c: &Candidate,
     objects: &[LibraryObject],
     review: &merge::Review,
 ) -> Option<&'a Record> {
+    if let Some((_, record)) = works.iter().find(|(other, _)| c.same.matches(other)) {
+        return Some(record);
+    }
     let (Origin::Pdf, [file]) = (c.origin, c.files.as_slice()) else {
         return None;
     };
+    let parents: BTreeSet<_> = objects
+        .iter()
+        .filter_map(|o| match o {
+            LibraryObject::Attachment(a) if a.content_hash.as_ref() == Some(&file.hash) => a.parent.as_ref(),
+            _ => None,
+        })
+        .collect();
     let mut owners = works
         .iter()
-        .filter(|(_, r)| has_file(objects, review, &r.id, &file.hash));
+        .filter(|(_, r)| parents.contains(&r.id) && has_file(objects, review, &r.id, &file.hash));
     owners.next().filter(|_| owners.next().is_none()).map(|(_, r)| *r)
 }
 fn evidence(record: &Record, objects: &[LibraryObject], review: &merge::Review) -> Result<Target> {
@@ -768,7 +776,7 @@ impl Read<'_> {
         for c in &mut self.proposal.candidates {
             self.work.cancel.check()?;
             if destination.is_none()
-                && let Some(prior) = matching(&saved, &c.same).or_else(|| owner(&saved, c, objects, review))
+                && let Some(prior) = matching(&saved, c, objects, review)
             {
                 c.target = Some(evidence(prior, objects, review)?);
             }
@@ -778,6 +786,7 @@ impl Read<'_> {
             .candidates
             .sort_by_key(|c| c.target.is_none() && !c.repeat);
         let mut rows = vec![];
+        let mut filled_by = BTreeSet::new();
         for c in &self.proposal.candidates {
             self.work.cancel.check()?;
             let mut row = IntakeRow {
@@ -818,7 +827,8 @@ impl Read<'_> {
                         row.choices.push(IntakeOption { choice, label });
                     }
                 }
-                if !adds {
+                // Two rows for one reference aren't the same work: a person says which is.
+                if !filled_by.insert(id) || !adds {
                     row.state = IntakeState::Available;
                 }
                 let reason = words.get(if disagree(&c.record, prior) {
@@ -909,7 +919,7 @@ impl Proposal {
     /// What it takes to read this review again without losing a decision.
     pub(super) fn again(&self, revision: u64, picks: &[IntakePick]) -> Option<(Inputs, Vec<Decided>)> {
         let decided = self.candidates.iter().enumerate().map(|(index, c)| Decided {
-            same: Identity::of(&c.record),
+            same: c.same.clone(),
             files: c.files.iter().map(|file| file.path.clone()).collect(),
             pick: picks.iter().find(|pick| pick.index == index).cloned(),
         });
@@ -953,7 +963,7 @@ impl Proposal {
                 _ => return Err(bad()),
             };
             if attach.is_none() {
-                let now = matching(&saved, &c.same)
+                let now = matching(&saved, c, objects, revs.review)
                     .map(|r| evidence(r, objects, revs.review))
                     .transpose()?;
                 if now != c.target {
