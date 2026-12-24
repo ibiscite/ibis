@@ -1132,6 +1132,8 @@ impl Home {
                 self.library.chosen.borrow_mut().clear();
                 self.library.query.borrow_mut().selected = item;
                 self.library.stale.set(true);
+                // What needed attention may be mended.
+                self.overview_stale.set(true);
             }
             HomeResult::Open { uri } => {
                 gtk::UriLauncher::new(&uri).launch(Some(&self.window), gio::Cancellable::NONE, self.launch_result());
