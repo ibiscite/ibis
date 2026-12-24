@@ -458,7 +458,7 @@ enum ReviewState: String, CaseIterable {
                     return
                 } else {
                     let tidy = { store.overview?.actions.first { $0.labelId == "home-tidy-file" } }
-                    await waitFor("Tidy File") { tidy() != nil && !store.busy }
+                    await waitFor("the library tools") { tidy() != nil && !store.busy }
                     if let action = tidy() { store.perform(action) }
                 }
                 await waitFor("the Review Changes sheet") {

@@ -85,8 +85,8 @@ development and [Later](docs/later.md) for deferred work.
   restarting Ibis, and how many Undo steps bibliography insertion takes.
   Check the heading and hanging indent via the pane, picker and CLI. Try
   Update Citations and Restyle from the picker.
-- [ ] Run the Swift tests. Check Tab adding and clearing the search, Escape
-  clearing the search and then the basket, and Obsidian readiness in Welcome and Editors.
+- [ ] Check Tab adding and clearing the search, Escape clearing the search and
+  then the basket, and Obsidian readiness in Welcome and Editors.
 
 ### Windows
 

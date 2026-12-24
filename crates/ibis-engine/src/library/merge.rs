@@ -880,7 +880,7 @@ impl LocalLibrary {
 
 /// The observation stored with a source link is local to this device. Exclude
 /// the provider key so a rename can still match an unchanged import.
-#[derive(Serialize, Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Base {
     csl: ibis_core::contract::Csl,
     warnings: Vec<ibis_core::contract::CitationWarningCode>,
