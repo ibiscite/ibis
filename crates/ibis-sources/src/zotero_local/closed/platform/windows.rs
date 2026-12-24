@@ -5,8 +5,8 @@ use std::io;
 use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
 use std::path::Path;
 use windows_sys::Win32::Storage::FileSystem::{
-    BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_NO_RECALL, GetDriveTypeW,
-    GetFileAttributesW, GetFileInformationByHandle, GetFinalPathNameByHandleW, INVALID_FILE_ATTRIBUTES,
+    BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_NO_RECALL,
+    GetDriveTypeW, GetFileAttributesW, GetFileInformationByHandle, GetFinalPathNameByHandleW, INVALID_FILE_ATTRIBUTES,
 };
 const PATH_CAPACITY: usize = 32_768;
 
@@ -97,6 +97,14 @@ pub(super) fn preflight(path: &Path) -> Result<Option<()>, ClosedError> {
         Ok(attributes) => require_resident(attributes).map(Some),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(_) => Err(ClosedError::Unreadable),
+    }
+}
+
+/// Refuse anything but a folder, by the entry's own attributes.
+pub(super) fn folder(path: &Path) -> Result<(), ClosedError> {
+    match path_attributes(path) {
+        Ok(attributes) if attributes & FILE_ATTRIBUTE_DIRECTORY != 0 => Ok(()),
+        _ => Err(ClosedError::UnsafeSource),
     }
 }
 
