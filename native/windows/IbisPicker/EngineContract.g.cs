@@ -1799,7 +1799,7 @@ internal sealed class ErrorCodeConverter : JsonConverter<ErrorCode>
 }
 
 [JsonConverter(typeof(ErrorReasonConverter))]
-public enum ErrorReason { OnlineActionsOff, OnlineService, OnlineNotFound, OnlineInput, OnlinePdf, OnlineZotero, OnlineBib, AiAddingDisabled, AdditionDuplicate, AdditionChanged, ZoteroAddAuthorization, PdfIndexing, ImportFormat, StoreLocked, StoreUnavailable, StoreDenied, StoreAmbiguous, StoreFailed, StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, PdfChanged, ProjectName, HighlightChanged, FilePermission, LinkRefused, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, OnlineServiceOff, UnpaywallEmailMissing, OnlineOffline, OnlineLimited, OnlinePath, ReferenceGone, UploadSignIn, NoLibraryChosen, ZoteroSharingOff, ZoteroUpdateNeeded, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, ZoteroReferenceNeeded, ZoteroPdfMissing, ZoteroPdfChoiceNeeded, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, NoPdfText, AttachmentOutsideLibrary, NoSuchPages, QuoteNotFound, QuoteNeedsPdf, QuoteMultiplePages, PageImagesUnavailable, DestinationExists, DestinationChanged, DestinationUnwritable, DocumentCitations, NoDocumentCitations, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed, ZoteroWebKeyNeeded, ZoteroWebKeyRefused, ZoteroWebUnfinished, SettingsInvalid, SettingsUnavailable }
+public enum ErrorReason { OnlineActionsOff, OnlineService, OnlineNotFound, OnlineInput, OnlinePdf, OnlineZotero, OnlineBib, AiAddingDisabled, AdditionDuplicate, AdditionChanged, ZoteroAddAuthorization, PdfIndexing, ImportFormat, StoreLocked, StoreUnavailable, StoreDenied, StoreAmbiguous, StoreFailed, StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, PdfChanged, ProjectName, HighlightChanged, FilePermission, LinkRefused, AppMissing, NotIbis, NoAnswer, NotTaken, SettingsReadTimeout, OnlineServiceOff, UnpaywallEmailMissing, OnlineOffline, OnlineLimited, OnlinePath, ReferenceGone, UploadSignIn, NoLibraryChosen, ZoteroSharingOff, ZoteroUpdateNeeded, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, ZoteroReferenceNeeded, ZoteroPdfMissing, ZoteroPdfChoiceNeeded, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, NoPdfText, AttachmentOutsideLibrary, NoSuchPages, QuoteNotFound, QuoteNeedsPdf, QuoteMultiplePages, PageImagesUnavailable, DestinationExists, DestinationChanged, DestinationUnwritable, DocumentCitations, NoDocumentCitations, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed, ZoteroWebKeyNeeded, ZoteroWebKeyRefused, ZoteroWebUnfinished, SettingsInvalid, SettingsUnavailable }
 
 internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 {
@@ -1843,6 +1843,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         "app-missing" => ErrorReason.AppMissing,
         "not-ibis" => ErrorReason.NotIbis,
         "no-answer" => ErrorReason.NoAnswer,
+        "not-taken" => ErrorReason.NotTaken,
         "settings-read-timeout" => ErrorReason.SettingsReadTimeout,
         "online-service-off" => ErrorReason.OnlineServiceOff,
         "unpaywall-email-missing" => ErrorReason.UnpaywallEmailMissing,
@@ -1933,6 +1934,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         ErrorReason.AppMissing => "app-missing",
         ErrorReason.NotIbis => "not-ibis",
         ErrorReason.NoAnswer => "no-answer",
+        ErrorReason.NotTaken => "not-taken",
         ErrorReason.SettingsReadTimeout => "settings-read-timeout",
         ErrorReason.OnlineServiceOff => "online-service-off",
         ErrorReason.UnpaywallEmailMissing => "unpaywall-email-missing",
@@ -3982,7 +3984,8 @@ public sealed partial record PickerDelivery(
     [property: JsonPropertyName("content_hash"), JsonRequired] string ContentHash,
     [property: JsonPropertyName("intent"), JsonRequired] DeliveryIntent Intent,
     [property: JsonPropertyName("press"), JsonRequired] ulong Press,
-    [property: JsonPropertyName("ticket"), JsonRequired] string Ticket);
+    [property: JsonPropertyName("ticket"), JsonRequired] string Ticket,
+    [property: JsonPropertyName("waiting")] string? Waiting = null);
 
 public sealed partial record PickerDeliveryReceiptRequest(
     [property: JsonPropertyName("delivery"), JsonRequired] string Delivery,
@@ -4171,7 +4174,7 @@ public sealed partial record PickerFilter(
     [property: JsonPropertyName("start"), JsonRequired] ulong Start);
 
 [JsonConverter(typeof(PickerFixConverter))]
-public enum PickerFix { ChooseLibrary, LocateLibrary, ReloadLibrary, ClearSearch, ChooseFormat, EditLocator, EditCitation, AllowScreenRecording, UseCopiedScreenshot, OpenZotero, AllowPaste, AllowAutomation, AllowFileAccess }
+public enum PickerFix { ChooseLibrary, LocateLibrary, ReloadLibrary, ClearSearch, ChooseFormat, EditLocator, EditCitation, AllowScreenRecording, UseCopiedScreenshot, OpenZotero, AllowPaste, AllowAutomation, AllowFileAccess, DeliverAgain }
 
 internal sealed class PickerFixConverter : JsonConverter<PickerFix>
 {
@@ -4190,6 +4193,7 @@ internal sealed class PickerFixConverter : JsonConverter<PickerFix>
         "allow-paste" => PickerFix.AllowPaste,
         "allow-automation" => PickerFix.AllowAutomation,
         "allow-file-access" => PickerFix.AllowFileAccess,
+        "deliver-again" => PickerFix.DeliverAgain,
         _ => null,
     };
 
@@ -4208,6 +4212,7 @@ internal sealed class PickerFixConverter : JsonConverter<PickerFix>
         PickerFix.AllowPaste => "allow-paste",
         PickerFix.AllowAutomation => "allow-automation",
         PickerFix.AllowFileAccess => "allow-file-access",
+        PickerFix.DeliverAgain => "deliver-again",
         _ => throw new JsonException($"Unknown PickerFix {value}"),
     };
 
@@ -4758,7 +4763,7 @@ public sealed partial record PickerPreviewResult(
     [property: JsonPropertyName("rtf")] string? Rtf = null);
 
 [JsonConverter(typeof(PickerProblemKindConverter))]
-public enum PickerProblemKind { NoLibrary, LibraryMissing, LibraryUnreadable, LibraryRefreshFailed, LibraryWarnings, UnmatchedReference, FormatUnavailable, InvalidLocator, InvalidCitation, NoSelection, OrderUnavailable, NothingToUndo, NothingToRedo, NoDraft, NoMissingFile, TextSizeLimit, NoSearch, NoScreenText, NoNotice, PasteNotAllowed, SettingsUnreadable }
+public enum PickerProblemKind { NoLibrary, LibraryMissing, LibraryUnreadable, LibraryRefreshFailed, LibraryWarnings, UnmatchedReference, FormatUnavailable, InvalidLocator, InvalidCitation, NoSelection, OrderUnavailable, NothingToUndo, NothingToRedo, NoDraft, NoMissingFile, TextSizeLimit, NoSearch, NoScreenText, NoNotice, NotTaken, PasteNotAllowed, SettingsUnreadable }
 
 internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKind>
 {
@@ -4783,6 +4788,7 @@ internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKi
         "no-search" => PickerProblemKind.NoSearch,
         "no-screen-text" => PickerProblemKind.NoScreenText,
         "no-notice" => PickerProblemKind.NoNotice,
+        "not-taken" => PickerProblemKind.NotTaken,
         "paste-not-allowed" => PickerProblemKind.PasteNotAllowed,
         "settings-unreadable" => PickerProblemKind.SettingsUnreadable,
         _ => null,
@@ -4809,6 +4815,7 @@ internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKi
         PickerProblemKind.NoSearch => "no-search",
         PickerProblemKind.NoScreenText => "no-screen-text",
         PickerProblemKind.NoNotice => "no-notice",
+        PickerProblemKind.NotTaken => "not-taken",
         PickerProblemKind.PasteNotAllowed => "paste-not-allowed",
         PickerProblemKind.SettingsUnreadable => "settings-unreadable",
         _ => throw new JsonException($"Unknown PickerProblemKind {value}"),

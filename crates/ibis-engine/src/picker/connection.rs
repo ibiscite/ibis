@@ -3113,6 +3113,7 @@ impl<'a> Connection<'a> {
                         (!session.paste_ready()).then_some(CopyReason::PasteUnavailable)
                     }
                 }),
+                promised_editable: session.promises_editable(),
                 shares_references: session.shares_references(),
                 language: self.language,
                 editor: editor.map(|request| PickerEditorDelivery {
@@ -3270,6 +3271,9 @@ impl<'a> Connection<'a> {
                     crate::citations::SessionError::Engine(error) => error,
                     _ => ErrorCode::Cancelled.into(),
                 };
+                if error.reason == Some(ErrorReason::NotTaken) {
+                    self.session.not_taken();
+                }
                 Ok(Turned::Reply(Err(self.refusal(error))))
             }
         }

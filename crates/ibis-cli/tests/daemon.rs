@@ -7586,17 +7586,16 @@ fn an_engine_lost_while_writer_takes_a_citation_leaves_the_doubt_on_record() {
 #[cfg(target_os = "linux")]
 #[test]
 fn writer_takes_a_citation_without_permission_to_paste() {
-    for (settings, claims, shown, sent) in [
-        ("{}", true, "paste", true),
-        // Writer never answered: the citation is copied, with the reason.
-        ("{}", false, "paste", false),
+    for (settings, taking, shown, sent) in [
+        ("{}", ": > \"$taken\"", "paste", true),
+        // A busy computer: Writer takes three seconds.
+        ("{}", "sleep 3; : > \"$taken\"", "paste", true),
         // Someone who turned paste off keeps a copy.
-        (r#"{"paste":false}"#, true, "copy", false),
+        (r#"{"paste":false}"#, ": > \"$taken\"", "copy", false),
         // Plain-text citations are pasted, never inserted as fields.
-        (r#"{"word_fields":false}"#, true, "copy", false),
+        (r#"{"word_fields":false}"#, ": > \"$taken\"", "copy", false),
     ] {
         let home = Home::new();
-        let taking = if claims { ": > \"$taken\"" } else { "true" };
         let (mut picker, requests, warmed) = engine_over_writer(&home, settings, taking);
         let state = picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
         let screen = &state["screen"];
@@ -7617,7 +7616,7 @@ fn writer_takes_a_citation_without_permission_to_paste() {
         assert_eq!(
             grant["destination_send"].is_string(),
             sent,
-            "{settings} {claims}: {grant}"
+            "{settings} {taking}: {grant}"
         );
         // Ibis never asks this desktop to send keys.
         assert_eq!(grant["plan"]["action"], "copy", "{grant}");
@@ -7629,12 +7628,71 @@ fn writer_takes_a_citation_without_permission_to_paste() {
                 .filter(|entry| entry.path().extension().is_some_and(|kind| kind == "json"))
                 .count(),
             usize::from(sent),
-            "{settings} {claims}"
+            "{settings} {taking}"
         );
         // Opening over Writer loads the add-on ahead of Return, unless paste is off.
         assert_eq!(warmed.exists(), settings != r#"{"paste":false}"#, "{settings}");
         picker.close();
     }
+}
+
+/// The button promised an editable citation. When Writer never takes it, nothing goes
+/// in: not into the document, not onto the clipboard, and the picker keeps it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_silent_writer_leaves_the_citation_in_the_picker_to_try_again() {
+    let home = Home::new();
+    let answers = home.0.path().join("answers");
+    let taking = format!("[ -e '{}' ] && : > \"$taken\"", answers.display());
+    let (mut picker, requests, _) = engine_over_writer(&home, "{}", &taking);
+    picker.call("picker/act", json!({"intent":"type","query":"lantern p. 4"}));
+    let state = picker.call("picker/act", json!({"intent":"add"}));
+    let cited = |state: &Value| {
+        let entry = &state["citation"][0];
+        json!([entry["row"]["title"], entry["note"], entry["added"]])
+    };
+    let citation = cited(&state);
+    assert_eq!(citation, json!(["Invented Lantern", "p. 4", true]));
+    let deliver = |screen: &Value, delivery: &str| {
+        json!({
+            "ticket":screen["preview"]["ticket"], "content_hash":screen["preview"]["content_hash"],
+            "intent":{"action":"return","shown":"paste"}, "refusal":"paste-unavailable", "delivery":delivery.repeat(32)
+        })
+    };
+    // The setting went off after the button was drawn: no plain text either.
+    let settings = home.config().join(PICKER_PROFILE).join("settings.json");
+    let before = std::fs::read(&settings).unwrap();
+    std::fs::write(&settings, r#"{"word_fields":false}"#).unwrap();
+    let stale = picker.reply("picker/deliver", deliver(&state["screen"], "c"));
+    assert!(stale["error"].is_object(), "{stale}");
+    std::fs::write(&settings, before).unwrap();
+    let state = picker.call("picker/format", json!({}));
+    let refused = picker.reply("picker/deliver", deliver(&state["screen"], "a"));
+    assert_eq!(refused["error"]["data"]["reason"], "not-taken", "{refused}");
+    let waiting = std::fs::read_dir(&requests).into_iter().flatten().flatten();
+    assert_eq!(
+        waiting
+            .filter(|entry| entry.path().extension().is_some_and(|kind| kind == "json"))
+            .count(),
+        0,
+        "Writer can't take it any more"
+    );
+    let kept = picker.call("picker/format", json!({}));
+    assert_eq!(cited(&kept), citation);
+    let notice = &kept["screen"]["notice"];
+    // The app's name keeps its own direction, between two marks nobody sees.
+    let said = notice["text"].as_str().unwrap().replace(['\u{2068}', '\u{2069}'], "");
+    assert_eq!(
+        said,
+        "Not inserted. LibreOffice didn’t answer. The citation is still in the picker."
+    );
+    assert_eq!(notice["action_label"], "Try Again");
+    assert_eq!(notice["command"], "deliver");
+    std::fs::write(&answers, "").unwrap();
+    let grant = picker.call("picker/deliver", deliver(&kept["screen"], "b"));
+    assert_eq!(grant["destination_send"], "unconfirmed", "{grant}");
+    write_frame(&mut picker.input, &json!("written")).unwrap();
+    picker.close();
 }
 
 #[test]

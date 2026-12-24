@@ -779,6 +779,9 @@ public sealed partial class PickerWindow : Window
         bool shownSuperseded = captureSuperseded;
         CopyReason? refusal = sameCapture || toEditor ? null : CopyReason.TargetChanged;
         uint request = toEditor ? 0 : NativePaste.Begin(openingCapture);
+        using var answered = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
+        if (press.Waiting is { } waiting)
+            _ = SayWaiting(waiting, source, input, answered.Token);
         try
         {
             delivered = await engine.DeliverAsync(press, refusal, grant =>
@@ -837,6 +840,14 @@ public sealed partial class PickerWindow : Window
                 return new WordInsertionRefused(WordRefusal.NotInFront);
             }, pressStarted);
         }
+        catch (PickerRequestException refusalReply) when (refusalReply.Error.Reason == ErrorReason.NotTaken)
+        {
+            answered.Cancel();
+            // The engine's own notice says so and offers to try again.
+            if (IsCurrent(source, input))
+                ApplyReply(await engine.PickerFormatAsync(new(), closing.Token), source, input);
+            return;
+        }
         catch (PickerRequestException refusalReply)
         {
             if (editorDelivering)
@@ -851,6 +862,7 @@ public sealed partial class PickerWindow : Window
         }
         finally
         {
+            answered.Cancel();
             editorDelivering = false;
             if (reopen && IsCurrent(source, input))
                 ReopenPinnedPicker();
@@ -1030,6 +1042,15 @@ public sealed partial class PickerWindow : Window
                 _ = ReviewAddition(review, source, input);
         }
         AnnounceState(state, noticeOpened);
+    }
+
+    /// <summary>The app takes the citation itself and is slow to: say what the picker waits for.</summary>
+    private async Task SayWaiting(string words, long source, long input, CancellationToken answered)
+    {
+        try { await Task.Delay(500, answered); }
+        catch (OperationCanceledException) { return; }
+        if (!answered.IsCancellationRequested && IsCurrent(source, input) && AppWindow.IsVisible)
+            SetStatus(words);
     }
 
     private void SetStatus(string message)

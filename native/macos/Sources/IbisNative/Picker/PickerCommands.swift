@@ -312,6 +312,7 @@ extension PickerStore {
         case .useCopiedScreenshot: useCopiedScreenshot()
         case .allowAutomation: Self.openPrivacy("Privacy_Automation")
         case .allowFileAccess: Self.openPrivacy("Privacy_FilesAndFolders")
+        case .deliverAgain: deliver()
         case nil: break
         }
     }

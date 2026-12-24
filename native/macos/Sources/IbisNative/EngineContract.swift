@@ -1745,6 +1745,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case appMissing = "app-missing"
     case notIbis = "not-ibis"
     case noAnswer = "no-answer"
+    case notTaken = "not-taken"
     case settingsReadTimeout = "settings-read-timeout"
     case onlineServiceOff = "online-service-off"
     case unpaywallEmailMissing = "unpaywall-email-missing"
@@ -3978,12 +3979,14 @@ struct PickerDelivery: Codable, Hashable, Sendable {
     let intent: DeliveryIntent
     let press: UInt64
     let ticket: String
+    let waiting: String?
 
     enum CodingKeys: String, CodingKey {
         case contentHash = "content_hash"
         case intent = "intent"
         case press = "press"
         case ticket = "ticket"
+        case waiting = "waiting"
     }
 }
 
@@ -4175,6 +4178,7 @@ enum PickerFix: String, Codable, Hashable, Sendable {
     case allowPaste = "allow-paste"
     case allowAutomation = "allow-automation"
     case allowFileAccess = "allow-file-access"
+    case deliverAgain = "deliver-again"
 }
 
 struct PickerForm: Codable, Hashable, Sendable {
@@ -4981,6 +4985,7 @@ enum PickerProblemKind: String, Codable, Hashable, Sendable {
     case noSearch = "no-search"
     case noScreenText = "no-screen-text"
     case noNotice = "no-notice"
+    case notTaken = "not-taken"
     case pasteNotAllowed = "paste-not-allowed"
     case settingsUnreadable = "settings-unreadable"
 }
