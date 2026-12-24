@@ -1362,8 +1362,8 @@ cites. Entries are sorted by citation key and keep the key their library gives
 them, so the same references always give the same bytes. Run it again after
 any change: a file that is already current is left untouched, so Overleaf's
 Git or Dropbox sync sees no edit, and a changed file is replaced all at once.
-Ibis replaces only a file it wrote (its first line says so); it refuses a
-`.bib` you wrote by hand. References without a usable key are left out and
+Ibis replaces only a file it wrote and nobody changed since: a line at the top
+holds a check of the rest. It refuses a `.bib` you wrote or edited by hand. References without a usable key are left out and
 reported. Without `--to`, the BibTeX is printed for pasting into Overleaf.
 
 The file follows the project. It is biblatex, with `journaltitle` and `date`
