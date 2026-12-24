@@ -832,6 +832,19 @@ mod picker {
             settings::Owner::open(self.directory.path().join("settings.json"))
         }
 
+        /// Keep a `.bib` of the open library, as chosen in Settings.
+        pub fn keep_bib(&self) -> PathBuf {
+            let path = self.directory.path().join("kept.bib");
+            let file = ibis_engine::kept::accepts(&path).unwrap();
+            self.settings()
+                .change(|saved| {
+                    saved.device.kept_bib = Some(file);
+                    Ok::<_, settings::SettingsError>(())
+                })
+                .unwrap();
+            path
+        }
+
         /// Run `body` with a connection whose engines count themselves.
         pub fn connect<T>(&self, body: impl FnOnce(&mut Picker<'_>) -> T) -> T {
             self.connect_to(&self.server, body)
@@ -883,7 +896,7 @@ mod picker {
     }
 
     impl Picker<'_> {
-        fn call(&mut self, method: ShellMethod, params: Value) -> Value {
+        pub fn call(&mut self, method: ShellMethod, params: Value) -> Value {
             match self.inner.answer(
                 method,
                 &params,
@@ -991,6 +1004,11 @@ mod picker {
                     return (changed, problem, titles);
                 }
             }
+        }
+
+        pub fn browse_only(&mut self) {
+            let browse = json!({"language": "en-US", "query": {"query": "", "trash": false, "offset": 0}});
+            self.call(ShellMethod::HomeBrowse, browse);
         }
 
         /// `picker/deliver` of the state's citation, copying: whether it was written.
@@ -1236,15 +1254,9 @@ fn the_library_window_never_waits_for_a_read() {
         assert_eq!(titles.len(), known.len() + 1);
         assert!(titles.contains(&harbour_title));
 
-        // A visit with nothing new in Zotero leaves the rows alone. When the window took up
-        // what a read saved before the read reported, the first visit reads it once more.
-        let mut visit = || {
-            assert!(window.window(false).0);
-            let (changed, problem, shown) = window.settled_window();
-            assert_eq!((problem, &shown), (None, &titles));
-            changed
-        };
-        assert!(!visit() || !visit());
+        // A visit with nothing new in Zotero leaves the rows alone.
+        assert!(window.window(false).0);
+        assert_eq!(window.settled_window(), (false, None, titles.clone()));
 
         // Another source and back again.
         let file = shared.directory.path().join("invented.bib");
@@ -1264,6 +1276,44 @@ fn the_library_window_never_waits_for_a_read() {
         assert_eq!(lamp, ["Invented lamp"]);
         choose(LibrarySetting::Zotero(ZoteroLibrary::User.into()));
         assert_eq!(window.window(false).3, titles);
+    });
+}
+
+/// The save makes the read that is going on out of date, so Ibis reads again.
+#[test]
+fn a_reference_added_in_zotero_is_shown_also_when_something_is_saved_meanwhile() {
+    let mut shared = picker::Shared::new();
+    shared.connect(|picker| assert!(picker.open(false).0));
+    shared.restart();
+    *shared.server.added.lock().unwrap() = Some(harbour());
+    shared.server.pause.store(true, Ordering::SeqCst);
+    shared.connect(|window| {
+        window.call(ibis_engine::ShellMethod::ChangesSubscribe, json!({}));
+        window.window(false);
+        let start = Instant::now();
+        while !shared.server.paused.load(Ordering::SeqCst) {
+            assert!(start.elapsed() < Duration::from_secs(10) && window.window(true).0);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let browse = json!({"language": "en-US", "query": {"query": "atlas", "trash": false, "offset": 0}});
+        let row = window.call(ibis_engine::ShellMethod::HomeBrowse, browse)["rows"][0].clone();
+        let change = json!({"action": "trash", "items": [{"item": row["item"], "revision": row["revision"]}]});
+        let work = json!({"action": "library-change", "change": change});
+        window.call(
+            ibis_engine::ShellMethod::HomeStart,
+            json!({"language": "en-US", "work": work}),
+        );
+        let start = Instant::now();
+        while window.window(true).3.contains(&"Invented atlas".to_owned()) {
+            assert!(start.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // The look after the save takes it up.
+        assert!(window.window(true).0);
+        shared.server.pause.store(false, Ordering::SeqCst);
+        let (changed, problem, titles) = window.settled_window();
+        assert!(changed && problem.is_none());
+        assert_eq!(titles, ["Invented harbour charts"]);
     });
 }
 
@@ -1853,4 +1903,75 @@ fn a_kept_bib_takes_better_bibtexs_own_entries_while_it_answers_and_never_flips_
         (ibis["better_bibtex"].clone(), ibis["written"].clone()),
         (json!(false), json!(true))
     );
+}
+
+fn until(path: &std::path::Path, what: &str) -> bool {
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(5) {
+        if std::fs::read_to_string(path).unwrap_or_default().contains(what) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    false
+}
+
+/// The Library window stays open while the picker takes in a newer reference.
+#[test]
+fn a_window_with_an_earlier_read_never_writes_the_kept_bib() {
+    let shared = picker::Shared::new();
+    let path = shared.keep_bib();
+    shared.connect(|window| {
+        window.window(false);
+        window.settled_window();
+        assert!(until(&path, "atlas"), "first write");
+        *shared.server.added.lock().unwrap() = Some(harbour());
+        shared.connect(|picker| {
+            assert!(picker.open(false).0);
+            picker.inner.finish_check();
+            assert_eq!(picker.search("harbour"), ["Invented harbour charts"]);
+            assert!(until(&path, "Harbour2026"), "picker keeps it");
+            window.browse_only();
+            std::thread::sleep(Duration::from_millis(1500));
+            let now = std::fs::read_to_string(&path).unwrap();
+            assert!(now.contains("Harbour2026"), "a click in the Library window: {now}");
+        });
+    });
+}
+
+#[test]
+fn a_window_that_held_another_library_never_writes_the_kept_bib() {
+    use ibis_engine::settings::{LibrarySetting, SettingsError};
+    let shared = picker::Shared::new();
+    let path = shared.keep_bib();
+    shared.connect(|window| {
+        window.window(false);
+        window.settled_window();
+        assert!(until(&path, "atlas"), "first write");
+        let file = shared.directory.path().join("invented.bib");
+        std::fs::write(&file, "@book{lamp,title={Invented lamp}}").unwrap();
+        shared
+            .settings()
+            .change(|saved| {
+                saved.portable.library = Some(LibrarySetting::Bibtex(file));
+                Ok::<_, SettingsError>(())
+            })
+            .unwrap();
+        shared.connect(|picker| {
+            assert!(picker.open(false).0);
+            assert_eq!(picker.search("lamp"), ["Invented lamp"]);
+            assert!(until(&path, "lamp"), "picker keeps the new library");
+            assert_eq!(
+                window.window(false).3,
+                ["Invented lamp"],
+                "the window shows the new library"
+            );
+            std::thread::sleep(Duration::from_millis(1500));
+            let now = std::fs::read_to_string(&path).unwrap();
+            assert!(
+                now.contains("lamp") && !now.contains("atlas"),
+                "the library before: {now}"
+            );
+        });
+    });
 }

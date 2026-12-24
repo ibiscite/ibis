@@ -120,10 +120,15 @@ impl Selection {
     fn stands(&self, settings: &Path) -> Result<(), EngineError> {
         let saved = settings::load(settings);
         let choice = saved.cites().map_err(settings::SettingsError::code)?;
-        if choice.chosen() != Some(&self.source) || Self::new(self.source.clone(), Some(choice)) != *self {
+        if !self.is_chosen(choice) {
             return Err(ErrorCode::Cancelled.into());
         }
         Ok(())
+    }
+
+    /// Whether this is the library these settings choose, read as they say.
+    fn is_chosen(&self, saved: &settings::Settings) -> bool {
+        saved.chosen() == Some(&self.source) && Self::new(self.source.clone(), Some(saved)) == *self
     }
 }
 
@@ -297,6 +302,8 @@ enum Found {
     Zotero(crate::service::sources::picker::Check, Instant),
     File(PreparedFileReload),
     Healthy,
+    /// Something was saved while it read, so what it read is out of date.
+    Retired,
     Failed(EngineError),
 }
 
@@ -604,6 +611,8 @@ pub struct Connection<'a> {
     last_known: Option<Selection>,
     /// What the window's rows come from changed since its last overview.
     rows_changed: bool,
+    /// The last check read something out of date and has to read again.
+    retired: bool,
     preview: crate::preview::shell::Shell,
     preview_picker_open: bool,
     spotlight: crate::system_actions::Spotlight,
@@ -679,6 +688,7 @@ impl<'a> Connection<'a> {
             home: crate::home::Session::default(),
             last_known: None,
             rows_changed: false,
+            retired: false,
             preview: Default::default(),
             preview_picker_open: false,
             spotlight: crate::system_actions::Spotlight::default(),
@@ -957,6 +967,7 @@ impl<'a> Connection<'a> {
                     Err(WorkerError::TimedOut) => {
                         Found::Failed(crate::library::worker_error(&source, WorkerError::TimedOut))
                     }
+                    Ok(Err(_)) if !stop.is_cancelled() => Found::Retired,
                     _ => return,
                 };
                 *found.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((started, result));
@@ -985,14 +996,15 @@ impl<'a> Connection<'a> {
         }
         match found {
             Some((started, Found::Zotero(check, at))) => {
-                if check.full {
-                    self.next_full = Some(at);
-                }
                 let changed = check.read.is_some();
                 if let Some(read) = check.read
-                    && self.engine.accept_zotero_reload(read).is_err()
+                    && let Err(failure) = self.engine.accept_zotero_reload(read)
                 {
+                    self.retired = failure.code == ErrorCode::Cancelled;
                     return false;
+                }
+                if check.full {
+                    self.next_full = Some(at);
                 }
                 if check.healthy && check.observed {
                     self.looked = Some(started);
@@ -1006,12 +1018,19 @@ impl<'a> Connection<'a> {
                     self.retained_failure = None;
                     true
                 }
-                Err(failure) if failure.code == ErrorCode::Cancelled => false,
+                Err(failure) if failure.code == ErrorCode::Cancelled => {
+                    self.retired = true;
+                    false
+                }
                 Err(failure) => {
                     self.retained_failure = Some(failure);
                     true
                 }
             },
+            Some((_, Found::Retired)) => {
+                self.retired = true;
+                false
+            }
             Some((_, Found::Healthy)) => self.retained_failure.take().is_some() || web_changed,
             Some((_, Found::Failed(failure))) => {
                 self.retained_failure = Some(failure);
@@ -1575,20 +1594,30 @@ impl<'a> Connection<'a> {
         {
             self.services.problems.note(method.as_str(), *error);
         }
-        // Never from a file opened for one citation, nor while the chosen
-        // library could not be opened: the file would lose its references.
-        let whole = match &self.selection {
-            Some(selection) => !selection.explicit,
-            None => self.checked.is_none() && self.session.has_library(),
-        };
-        if whole
-            && self.retained_failure.is_none()
-            && let Some(file) = self.owner().view().settings.device.kept_bib.as_deref()
-            && let Some(looked) = self.looked_at_source()
-        {
-            crate::kept::check(&self.engine, file, looked);
-        }
+        self.keep_bib();
         Ok(Turned::Reply(result.map_err(|error| self.refusal(error))))
+    }
+
+    /// Only from the library chosen in Settings now, whole: never from a file
+    /// opened for one citation, from the library this window showed before
+    /// another was chosen, nor while the chosen one could not be opened.
+    fn keep_bib(&self) {
+        let saved = self.owner().view();
+        let Ok(settings) = saved.cites() else { return };
+        let Some(file) = settings.device.kept_bib.as_deref() else {
+            return;
+        };
+        let chosen = match &self.selection {
+            Some(selection) => selection.is_chosen(settings),
+            None => settings.chosen().is_none() && self.checked.is_none() && self.session.has_library(),
+        };
+        if chosen
+            && self.retained_failure.is_none()
+            && let Some(looked) = self.looked_at_source()
+            && let Ok(library) = serde_json::to_string(&self.selection)
+        {
+            crate::kept::check(&self.engine, &library, file, looked);
+        }
     }
 
     fn record_write(&self, outcome: crate::write::WriteOutcome) -> Result<(), EngineError> {
@@ -1944,9 +1973,10 @@ impl<'a> Connection<'a> {
         if open {
             self.last_known = None;
             self.rows_changed |= self.take_found(true);
-            // A check saves what it read before it reports, so the rows can arrive here first.
+            // Another opening may have saved what it read.
             self.rows_changed |= self.engine.refresh_committed(&self.settings)?;
-            if !request.again {
+            let retired = std::mem::take(&mut self.retired);
+            if !request.again || retired {
                 // Unlike a picker opening, a visit is rare enough to always read a changed file.
                 self.next_full = None;
                 self.start_check(&selection.source, true);
@@ -2479,11 +2509,8 @@ impl<'a> Connection<'a> {
                 self.session.set_refresh_problem(status);
                 self.session.refresh(&self.engine);
             }
-            if let Some(source) = self
-                .source()
-                .cloned()
-                .filter(|_| self.loading.is_none() && self.retained_failure.is_some())
-            {
+            let again = std::mem::take(&mut self.retired) || self.retained_failure.is_some();
+            if let Some(source) = self.source().cloned().filter(|_| again && self.loading.is_none()) {
                 self.start_check(&source, whole);
             }
         }
