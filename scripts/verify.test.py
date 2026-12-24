@@ -1,38 +1,59 @@
-"""The diff gate selects the CLI plugin tests once."""
+"""A change runs the tests it can break, and leaves the slow ones it cannot to GitHub."""
 
 import unittest
-from unittest.mock import patch
 
 import verify
 
 
-@patch.object(verify, "crates", return_value={"ibis": ("crates/ibis-cli", set())})
-class PluginChecks(unittest.TestCase):
-    def test_plugin_changes_use_one_filtered_cli_run(self, _crates):
-        steps, _ = verify.plan(["plugins/word/session.mjs", "plugins/obsidian/main.js"], "linux")
-        self.assertEqual(steps[0][1][-1], "design_scale")
-        self.assertEqual(steps[1:], [("plugin tests", [
-            "cargo", "test", "--locked", "-p", "ibis", "--test", "all", "--", "--exact",
-            "plugins::word", "plugins::obsidian", "plugins::google_docs",
-        ])])
+def ran(filter, test):
+    """Whether TEST is chosen: named before the tests left out, and not among them."""
+    chosen, _, left = filter.partition(") - (")
+    return test in chosen and test not in left
 
-    def test_every_system_has_the_app_command_verify_runs(self, _crates):
+
+class Selection(unittest.TestCase):
+    def test_slow_tests_run_only_for_their_area(self):
+        writer = verify.tests(["crates/ibis-engine/src/write/bib.rs"], quick=False)
+        self.assertIn("rdeps(=ibis-engine)", writer)
+        self.assertFalse(ran(writer, "plugins::word"))
+        pane = verify.tests(["plugins/word/session.mjs"], quick=False)
+        self.assertTrue(ran(pane, "plugins::word"))
+        self.assertTrue(ran(pane, "plugins::google_docs"))
+        self.assertFalse(ran(pane, "plugins::libreoffice"))
+        self.assertNotIn(") - (", verify.tests(["Cargo.lock"], quick=False))
+
+    def test_a_push_runs_the_tests_beside_the_change(self):
+        quick = verify.tests(["crates/ibis-engine/src/write/bib.rs", "crates/ibis-cli/tests/records.rs"], quick=True)
+        self.assertIn("(package(=ibis-engine) & test(/^write(::|_tests::)/))", quick)
+        self.assertIn("(package(=ibis) & test(/^records(::|_tests::)/))", quick)
+        self.assertNotIn("rdeps", quick)
+        self.assertEqual(verify.near("crates/ibis-cli/tests/daemon.rs"), "binary_id(=ibis::daemon)")
+
+    def test_an_app_change_checks_the_lists_every_app_must_match(self):
+        self.assertIn(verify.LISTS, verify.tests(["native/macos/Sources/IbisNative/App.swift"], quick=True))
+        self.assertIsNone(verify.tests(["GUIDE.md"], quick=False))
+
+    def test_every_area_still_exists(self):
+        """A renamed folder would leave its slow tests out for good."""
+        for name, (_, places) in verify.AREAS.items():
+            for place in places:
+                with self.subTest(name=name, place=place):
+                    self.assertTrue([*verify.ROOT.glob(f"{place.rstrip('/')}*")])
+
+    def test_a_core_change_runs_the_tests_of_every_app_built_from_it(self):
+        for system in ("macos", "windows", "linux"):
+            _, steps, devices = verify.plan(["crates/ibis-sources/src/pdf.rs"], system)
+            self.assertIn(f"{system} app tests", dict(steps))
+            self.assertEqual(sum("app: run scripts/dev.sh verify there" in line for line in devices), 2)
+        _, steps, devices = verify.plan(["crates/ibis-sources/tests/file_sources.rs"], "macos")
+        self.assertEqual(([name for name, _ in steps], devices), (["lint", "tests"], []))
+
+    def test_every_system_has_the_app_commands_verify_runs(self):
         script = (verify.ROOT / "scripts" / "dev.sh").read_text(encoding="utf-8")
         for system, name in (("macos", "mac"), ("windows", "windows"), ("linux", "linux")):
-            steps, _ = verify.plan(["scripts/dev.sh"], system)
-            command = dict(steps)[f"{system} app"][2]
-            self.assertRegex(script, rf"(?m)^  (?:[\w:|]+\|)?{name}:{command}[|)]")
-
-    def test_sidebar_changes_run_only_google_docs(self, _crates):
-        steps, devices = verify.plan(["plugins/google-docs/sidebar.mjs"], "linux")
-        self.assertEqual([name for name, _ in steps], ["plugin tests"])
-        self.assertEqual(steps[-1][1][-1], "plugins::google_docs")
-        self.assertTrue(any("Google Docs" in device for device in devices))
-
-    def test_full_cli_run_already_covers_plugins(self, _crates):
-        steps, _ = verify.plan(["crates/ibis-cli/Cargo.toml", "plugins/word/session.mjs"], "linux")
-        self.assertIn(("Rust tests", ["bash", "scripts/dev.sh", "check", "tests", "-p", "ibis"]), steps)
-        self.assertNotIn("plugin tests", [name for name, _ in steps])
+            _, steps, _ = verify.plan(["scripts/dev.sh"], system)
+            for command in (command[2] for step, command in steps if "app" in step):
+                self.assertRegex(script, rf"(?m)^  (?:[\w:|]+\|)?{name}:{command}[|)]")
 
 
 if __name__ == "__main__":

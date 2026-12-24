@@ -412,6 +412,14 @@ impl Session {
         })
     }
 
+    fn can_read_highlights(&self) -> bool {
+        self.access_path().is_some_and(|path| {
+            ibis_engine::settings::load(path).cites().is_ok_and(|saved| {
+                ibis_engine::settings::agent_access::highlights_enabled(saved, self.settings_client.as_deref())
+            })
+        })
+    }
+
     fn can_add(&self) -> bool {
         self.access_path()
             .is_some_and(|path| ibis_engine::write::enabled(path, self.settings_client.as_deref()))
