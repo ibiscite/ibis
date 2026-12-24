@@ -1,0 +1,6 @@
+<!-- A XAML file of its own, so XAML knows the type and gives it the toolkit card's look. -->
+<controls:SettingsCard
+    x:Class="IbisPicker.PressCard"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls" />

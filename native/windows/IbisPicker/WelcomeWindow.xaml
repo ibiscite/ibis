@@ -25,8 +25,11 @@
                 <Setter Property="CornerRadius" Value="{ThemeResource OverlayCornerRadius}" />
                 <Setter Property="Padding" Value="{StaticResource GapSectionInset}" />
             </Style>
+            <Style x:Key="WelcomeBird" TargetType="BitmapIcon">
+                <Setter Property="Foreground" Value="{ThemeResource PickerMarkBrush}" />
+                <Setter Property="HorizontalAlignment" Value="Left" />
+            </Style>
             <Style x:Key="WelcomeSymbol" TargetType="FontIcon">
-                <Setter Property="FontSize" Value="32" />
                 <Setter Property="HorizontalAlignment" Value="Left" />
                 <Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}" />
             </Style>
@@ -45,25 +48,44 @@
         <TextBlock x:Name="Progress" Grid.Row="1" Margin="{StaticResource WelcomePageInset}"
                    Style="{StaticResource CaptionTextBlockStyle}"
                    AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
-        <!-- Only text sizes too large for the window make the middle scroll; the buttons stay below it. -->
+        <!-- Only text too large for the screen makes the middle scroll; the buttons stay below it. Both sides
+             start one page gap under the step's number, so nothing moves from step to step or as a choice adds rows. -->
         <ScrollViewer x:Name="PageScroll" Grid.Row="2"
                       HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
-            <Grid Padding="{StaticResource WelcomePageInset}" ColumnSpacing="{StaticResource GapPage}">
+            <Grid x:Name="Sides" ColumnSpacing="{StaticResource GapPage}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition x:Name="Beside" />
                     <ColumnDefinition x:Name="Controls" />
                 </Grid.ColumnDefinitions>
-                <StackPanel x:Name="BesidePanel" Spacing="{StaticResource GapGroup}" VerticalAlignment="Center">
+                <StackPanel Spacing="{StaticResource GapGroup}" VerticalAlignment="Top">
                     <ContentControl x:Name="Hero" VerticalContentAlignment="Bottom" IsTabStop="False" AutomationProperties.AccessibilityView="Raw" />
-                    <TextBlock x:Name="Heading" Style="{StaticResource TitleTextBlockStyle}"
-                               AutomationProperties.HeadingLevel="Level1" TextWrapping="Wrap" />
-                    <TextBlock x:Name="Line" Style="{StaticResource WelcomeQuiet}" />
+                    <Grid>
+                        <StackPanel Spacing="{StaticResource GapGroup}">
+                            <TextBlock x:Name="Heading" Style="{StaticResource TitleTextBlockStyle}"
+                                       AutomationProperties.HeadingLevel="Level1" TextWrapping="Wrap" />
+                            <TextBlock x:Name="Line" Style="{StaticResource WelcomeQuiet}" />
+                        </StackPanel>
+                        <!-- What practice says before or after the citation, whichever isn't shown. The taller
+                             of the two keeps the room, so the ticked steps stay where they are. -->
+                        <StackPanel x:Name="Unsaid" Spacing="{StaticResource GapGroup}" Opacity="0" IsHitTestVisible="False">
+                            <TextBlock x:Name="UnsaidHeading" Style="{StaticResource TitleTextBlockStyle}"
+                                       AutomationProperties.AccessibilityView="Raw" TextWrapping="Wrap" />
+                            <TextBlock x:Name="UnsaidLine" Style="{StaticResource WelcomeQuiet}"
+                                       AutomationProperties.AccessibilityView="Raw" />
+                        </StackPanel>
+                    </Grid>
                     <ContentControl x:Name="StepShown" HorizontalContentAlignment="Stretch" IsTabStop="False" />
                     <InfoBar x:Name="Status" Severity="Error" IsClosable="False"
                              AutomationProperties.LiveSetting="Polite" />
                 </StackPanel>
-                <ContentControl x:Name="StepRows" Grid.Column="1" VerticalAlignment="Center"
-                                HorizontalContentAlignment="Stretch" IsTabStop="False" />
+                <ContentControl x:Name="StepRows" Grid.Column="1" VerticalAlignment="Top"
+                                HorizontalContentAlignment="Stretch" IsTabStop="False">
+                    <ContentControl.Resources>
+                        <!-- The column is narrower than Settings: keep a card's control beside its words, never under them. -->
+                        <x:Double x:Key="SettingsCardWrapThreshold">0</x:Double>
+                        <x:Double x:Key="SettingsCardWrapNoIconThreshold">0</x:Double>
+                    </ContentControl.Resources>
+                </ContentControl>
             </Grid>
         </ScrollViewer>
         <Border Grid.Row="3" BorderThickness="0,1,0,0"
