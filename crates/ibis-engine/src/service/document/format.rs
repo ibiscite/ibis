@@ -223,7 +223,7 @@ impl Engine {
                             form: cited.narrative.then_some(CitationForm::Narrative),
                             locator: cite.locator.clone(),
                             prefix: affix(&cite.prefix, cited.scan)?,
-                            suffix: affix(&cite.suffix, cited.scan)?,
+                            suffix: suffix(cite, cited.scan)?,
                             suppress_author: cite.suppress_author,
                             annotation: None,
                             expected_annotation_cite: None,
@@ -387,6 +387,14 @@ pub(super) fn affix(text: &str, scan: bool) -> Result<RichText, EngineError> {
             .ok_or_else(|| EngineError::citation(CitationError::InvalidRichText));
     }
     Ok(plain(text))
+}
+
+/// The words after a citation, with the comma the document writes before them.
+pub(super) fn suffix(cite: &ibis_core::contract::Cite, scan: bool) -> Result<RichText, EngineError> {
+    if cite.comma {
+        return Ok(plain(&format!(", {}", cite.suffix)));
+    }
+    affix(&cite.suffix, scan)
 }
 
 fn plain(text: &str) -> RichText {

@@ -282,6 +282,11 @@ function Write-Edits($doc, $edits) {
     $result = $field.Result
     $result.Font.Italic = 0
     $result.Font.Bold = 0
+    # Word gives new text the look of the text it replaces.
+    $result.Font.SmallCaps = 0
+    $result.Font.Underline = 0
+    $result.Font.Superscript = 0
+    $result.Font.Subscript = 0
     if ($null -ne $edit.indent) {
       $result.ParagraphFormat.LeftIndent = $edit.indent.left_points
       $result.ParagraphFormat.FirstLineIndent = $edit.indent.first_line_points
@@ -425,11 +430,14 @@ $undo = $null
       $switched = $switched -or $window.Hwnd -ne $request.window -or
         [Ibis.WordFocus]::GetForegroundWindow().ToInt32() -ne $request.window
     }
-    if ($request.action -in 'placement', 'placeholder', 'places', 'convert') {
-      $switched = $switched -or $doc.ReadOnly -or $doc.ProtectionType -ne -1
-    }
     if ($switched) {
       [Console]::Out.WriteLine('{"switched":true}')
+      [Console]::Out.Flush()
+      continue
+    }
+    if ($request.action -in 'placement', 'placeholder', 'places', 'convert' -and
+        ($doc.ReadOnly -or $doc.ProtectionType -ne -1)) {
+      [Console]::Out.WriteLine('{"protected":true}')
       [Console]::Out.Flush()
       continue
     }

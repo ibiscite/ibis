@@ -67,6 +67,9 @@ pub struct Cite {
     pub locator: Option<Locator>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub suffix: String,
+    /// The document writes a comma before `suffix`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub comma: bool,
     /// `-@key`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub suppress_author: bool,

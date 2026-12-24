@@ -428,7 +428,7 @@ mod tests {
     fn size_and_framing_are_checked_before_allocating() {
         let raw = request("/pair", "", "{}");
         let send = |s: &str| send_request(s, &fresh().1, &Mutex::default());
-        let too_big = format!("Length: {}", protocol::MAX_REQUEST_BYTES + 1);
+        let too_big = format!("Length: {}", super::super::MAX_DOCUMENT_BYTES + 1);
         assert_eq!(send(&raw.replace("Length: 2", &too_big)), Err("size"));
         assert_eq!(
             send(&request("/pair", "Transfer-Encoding: chunked\r\n", "{}")),

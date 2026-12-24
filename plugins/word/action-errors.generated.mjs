@@ -3,7 +3,6 @@
 export default {
   "actionAutomationCode": "Word couldn’t finish this action (error {code}).",
   "actionAutomationFailed": "Word couldn’t finish this action.",
-  "actionChooseLanguage": "Choose a language from the list.",
   "actionCitationChanged": "The selected citation changed. Read the citations again.",
   "actionCluesChanged": "The document changed. Find Placeholders again.",
   "actionCluesNotFormatted": "Ibis didn’t format every selected placeholder.",
@@ -18,6 +17,8 @@ export default {
   "actionNeedField": "Use --field to choose a citation listed by read.",
   "actionNeedKey": "Specify the reference with --key.",
   "actionPlaceholderChanged": "The document changed after placing the new field. Run it again.",
+  "actionProtected": "This document is protected or read-only. Allow editing in Word, then try again.",
+  "actionSelection": "Ibis can’t add this here. Click in the main text, then try again.",
   "actionStylePlacement": "Choose a style that keeps citations in the same place, in the text or in notes.",
   "actionUnknownCommand": "Unknown command: {command}",
   "actionUnknownField": "No such field: {id}",

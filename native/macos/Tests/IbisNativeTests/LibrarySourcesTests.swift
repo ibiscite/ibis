@@ -139,4 +139,27 @@ final class LibrarySourcesTests: XCTestCase {
         XCTAssertEqual(libraries.saved?.file, replacement.path)
         XCTAssertNil(libraries.replacementMessage)
     }
+
+    @MainActor
+    func testAnotherLibraryIsAChangeAndTheFirstReadingIsNot() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        let libraries = LibrarySources()
+        var changes = 0
+        let watch = libraries.changes.sink { changes += 1 }
+        defer { watch.cancel() }
+        func settle() async throws { try await Task.sleep(for: .milliseconds(50)) }
+
+        // Nothing is chosen yet: Ibis's own library is what an open window shows.
+        libraries.read(try await engine.readSettings())
+        try await settle()
+        XCTAssertEqual(changes, 0)
+        _ = try await libraries.replace(with: .file(fixture.library), using: engine)
+        try await settle()
+        XCTAssertEqual(changes, 1, "The first file chosen is another library too.")
+        _ = try await libraries.replace(with: .file(fixture.library), using: engine)
+        try await settle()
+        XCTAssertEqual(changes, 1, "The same file again changes nothing.")
+    }
 }

@@ -296,6 +296,10 @@ impl Http {
 
     pub(super) fn get(&self, url: &Url, accept: &str) -> Result<Response<Body>, EngineError> {
         self.check_catalogue(url)?;
+        // Whatever is asked of a catalogue passes here, a title from a library too.
+        for (_, asked) in url.query_pairs() {
+            super::place::may_leave(&asked)?;
+        }
         self.catalogue_request(url, |target, remaining| {
             let mut request = self.agent.get(target.as_str()).header("Accept", accept);
             if url.host_str() == Some("www.wikidata.org") {

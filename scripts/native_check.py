@@ -448,7 +448,7 @@ def matches(app, look):
             until(lambda: app.listed(atlas, census)[:1] == [census], "the whole word first")
             app.chosen(cited[census])
         app.press_return()
-        assert app.cited() == cited[census], "Return did not cite the first row shown"
+        assert (text := app.cited()) == cited[census], f"Return cited {text}, not the first row shown"
     # A row the person moved to stays, while they finish the word and add a page, another work, or both. Then without a pause.
     for start, rest, pause in (("quar", ", p. 23", True), ("quart", "z, p. 23", True), ("quart", "z, p. 23", False),
                                ("quart", "z p. 23", False), ("mineral, quart", "z, p. 23", False),
@@ -530,6 +530,7 @@ def left_library(app, look, switch_to):
     app.row("Paper kites and DNA")
     switch_to(chosen)
     app.library_again()
+    app.search("DNA")  # The Mac starts another library with an empty Search, and Ibis's own references come first.
     app.row("Paper boats and DNA")
     app.gone("Paper kites and DNA")
     look(app.picture)
@@ -613,8 +614,8 @@ class Try:
 
     def begin(self):
         """The last pass is invalidated before build, even on an uncatchable interruption."""
-        for old in self.pictures.glob("*.png"):
-            old.unlink()
+        for name in STEPS:
+            (self.pictures / f"{name}.png").unlink(missing_ok=True)
         self.save()
         # A container has no Git, so its caller says which code this is.
         self.report["revision"] = os.environ.get("IBIS_REVISION") or revision()
@@ -650,10 +651,10 @@ class Try:
             row.update(result="pass")
             del row["reason"]
         except Exception as error:
+            print(f"{self.report['system']} {name}: {type(error).__name__}: {error}", file=sys.stderr)
             if not alone or isinstance(error, Unavailable):
                 raise
             row["reason"] = "check-failed" if isinstance(error, AssertionError) else "error"
-            print(f"{self.report['system']} {name}: {type(error).__name__}: {error}", file=sys.stderr)
         finally:
             row["seconds"] = round(monotonic() - then, 3)
             if self.screen and row["result"] != "pass":

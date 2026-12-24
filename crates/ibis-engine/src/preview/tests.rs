@@ -323,7 +323,7 @@ fn terminal_replies_reject_missing_fields_and_unknown_tags() {
         json!({"kind":"open","value":{"doc":3}}),
         json!({"kind":"page","value":{"page":4}}),
         json!({"kind":"selection","value":{"id":1}}),
-        json!({"kind":"failure","error":"preview-error-slow"}),
+        json!({"kind":"failure","message":"This PDF took too long to open"}),
         json!({"kind":"tile","value":{"lease":1}}),
         json!({"kind":"outline","value":{"inferred":false}}),
         json!({"kind":"effect","value":{"kind":"uri"}}),

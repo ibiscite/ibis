@@ -12,7 +12,6 @@ use ibis_engine::{
 };
 use serde::Serialize;
 
-use super::styled;
 
 /// The code of a citation field before the engine fills it in.
 pub(super) const PLACEHOLDER: &str = " ADDIN ZOTERO_ITEM CSL_CITATION {} ";
@@ -245,8 +244,11 @@ pub(crate) enum Problem {
     /// The engine could not be asked.
     Engine,
     /// The selection is not in the main text.
-    #[cfg(windows)]
+    #[cfg(any(target_os = "macos", windows))]
     Selection,
+    /// The document is read-only or protected against editing.
+    #[cfg(any(target_os = "macos", windows))]
+    Protected,
     /// macOS has not let Ibis control Word (Apple Events error -1743).
     #[cfg(target_os = "macos")]
     Automation,
@@ -262,8 +264,10 @@ impl Problem {
             Self::Automation => WordRefusal::Automation,
             #[cfg(target_os = "macos")]
             Self::ReadTimedOut => WordRefusal::Failed,
-            #[cfg(windows)]
+            #[cfg(any(target_os = "macos", windows))]
             Self::Selection => WordRefusal::Selection,
+            #[cfg(any(target_os = "macos", windows))]
+            Self::Protected => WordRefusal::Protected,
             Self::NoDocument => WordRefusal::NoDocument,
             Self::Switched => WordRefusal::NotInFront,
             Self::Changed => WordRefusal::Changed,
@@ -285,6 +289,10 @@ impl Problem {
     /// Whether the document was found to be another, or changed, before
     /// anything was done to it.
     fn refused(&self) -> bool {
+        #[cfg(any(target_os = "macos", windows))]
+        if matches!(self, Self::Selection | Self::Protected) {
+            return true;
+        }
         matches!(self, Self::Switched | Self::Changed | Self::NoDocument)
     }
 
@@ -310,8 +318,12 @@ impl Problem {
             Self::Refused(reason) => ibis_engine::catalogue::text(&format!("word-pane-refusal-{reason}"), None, &[])
                 .unwrap_or_else(|| format!("Ibis could not write this citation: {reason}.")),
             Self::Engine => "Ibis could not be asked.".to_owned(),
-            #[cfg(windows)]
-            Self::Selection => "Put the cursor in the main text, then try again.".to_owned(),
+            #[cfg(any(target_os = "macos", windows))]
+            Self::Selection => ibis_engine::catalogue::text("word-pane-action-selection", None, &[])
+                .unwrap_or_else(|| Self::Changed.sentence()),
+            #[cfg(any(target_os = "macos", windows))]
+            Self::Protected => ibis_engine::catalogue::text("word-pane-action-protected", None, &[])
+                .unwrap_or_else(|| Self::Changed.sentence()),
             #[cfg(target_os = "macos")]
             Self::Automation => "macOS hasn’t let Ibis control Word. In System Settings → Privacy & Security → \
                                  Automation, turn on Microsoft Word under Ibis."
@@ -444,17 +456,16 @@ fn run_steps(
     if !command.refreshes() && !matches!(command, Command::Revise(..)) {
         document.capture_placement(matches!(command, Command::Bibliography))?;
     }
-    let style = style.filter(|_| restyle || snapshot.prefs.is_none());
-    let current = styled::current(&snapshot);
-    let current = current.as_deref();
     let mut ask_with =
         |snapshot: &Snapshot, set: Option<(&str, FieldSet)>, adopt_zotero, places| -> Result<FieldsAnswer, Problem> {
             let request = FieldsRequest {
                 adopt_zotero,
                 current_library,
                 app,
-                prefs: current.map(str::to_owned),
+                prefs: snapshot.prefs.clone(),
                 style: style.map(str::to_owned),
+                default_style: !restyle,
+                locale: None,
                 places,
                 fields: snapshot
                     .fields()
@@ -490,7 +501,7 @@ fn run_steps(
                 return Err(Problem::Changed);
             }
             let answer = ask(&snapshot, Some((&original.id, set)), false)?;
-            return store(document, &snapshot, current, &answer, None);
+            return store(document, &snapshot, &answer, None);
         }
         Command::Refresh | Command::RefreshFromLibrary => {
             let answer = match ask(&snapshot, None, false) {
@@ -498,12 +509,12 @@ fn run_steps(
                     document.confirm_zotero()?;
                     // Consent applies only to the unchanged snapshot. Never
                     // move notes or retry a host write on its strength.
-                    return store(document, &snapshot, current, &ask(&snapshot, None, true)?, None);
+                    return store(document, &snapshot, &ask(&snapshot, None, true)?, None);
                 }
                 result => result?,
             };
             if answer.move_fields.is_empty() {
-                return store(document, &snapshot, current, &answer, None);
+                return store(document, &snapshot, &answer, None);
             }
             // Field numbers are positions. A newly inserted field must never
             // inherit a move intended for the previous occupant.
@@ -514,14 +525,14 @@ fn run_steps(
             // itself can stop it.
             let answer = ask_with(&snapshot, None, false, Some(places))?;
             if answer.steps.is_empty() {
-                return store(document, &snapshot, current, &answer, None);
+                return store(document, &snapshot, &answer, None);
             }
             let written = match document.convert(&answer.steps) {
                 Err(problem) if problem.refused() => return Err(problem),
                 converted => converted.and_then(|()| {
                     let moved = document.read()?;
                     let answer = snapshot.follow(&moved, answer)?;
-                    store(document, &moved, current, &answer, None)
+                    store(document, &moved, &answer, None)
                 }),
             };
             return written.map_err(|problem| stopped(document, &snapshot, problem));
@@ -584,7 +595,7 @@ fn run_steps(
             return Err(Problem::Changed);
         }
         let answer = ask(&next, Some((&id, set)), false)?;
-        store(document, &next, current, &answer, Some(&id))
+        store(document, &next, &answer, Some(&id))
     })();
     // A timed-out Apple Event may still write the field. Leave it for review.
     if written
@@ -634,7 +645,6 @@ pub(crate) fn carry(document: &mut dyn Document, app: FieldsApp) -> Result<Outco
 fn store(
     document: &mut dyn Document,
     snapshot: &Snapshot,
-    current: Option<&str>,
     answer: &FieldsAnswer,
     inserted: Option<&str>,
 ) -> Result<Outcome, Problem> {
@@ -667,12 +677,6 @@ fn store(
     };
     if inserted.is_some_and(|id| changed.iter().any(|changed| changed == id)) {
         return Err(Problem::Changed);
-    }
-    if let Some(old) = current.filter(|old| **old != *answer.prefs && !snapshot.fields.is_empty()) {
-        let differs = edits
-            .iter()
-            .any(|edit| edit.code != edit.expect || (!edit.code_only && edit.text != edit.old_text));
-        styled::remember(snapshot, old, &answer.prefs, differs);
     }
     Ok(Outcome::Written {
         written: edits.len() - changed.len(),
