@@ -176,6 +176,7 @@ fn shell_sources() -> Vec<std::path::PathBuf> {
     files.retain(|path| {
         let name = path.file_name().unwrap().to_string_lossy();
         let generated_or_test = name.contains(".test.")
+            || name.contains(".browser.")
             || name.ends_with(".Tests.cs")
             || path.components().any(|part| part.as_os_str() == "vendor");
         !(generated_or_test

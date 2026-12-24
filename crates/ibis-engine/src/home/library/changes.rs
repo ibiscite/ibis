@@ -222,6 +222,18 @@ pub(super) struct Batch {
     guards: Vec<HomeLibraryItem>,
     reverse: Vec<Reverse>,
 }
+impl Batch {
+    pub(super) fn offer(&self, change: Fingerprint, words: Words) -> HomeLibraryUndo {
+        HomeLibraryUndo {
+            // "Attach PDF…" opened a window; taking it back does not.
+            label: words.with(
+                "home-local-undo",
+                &[("action", words.get(&self.action).trim_end_matches('…'))],
+            ),
+            change,
+        }
+    }
+}
 /// The last change, by its name, while nothing it touched has changed since.
 pub(super) fn undo(db: &Connection, revs: &Revisions) -> Result<Option<(Fingerprint, Batch)>, EngineError> {
     let data: Option<String> = db
@@ -662,6 +674,7 @@ impl Work {
             tx.execute("DELETE FROM library_undo", []).map_err(unavailable)?;
         }
         let mut after = read_objects(&tx, &local.id)?;
+        let mut undo = None;
         if !reverse.is_empty() {
             let review = merge::review_objects(&tx, &local.id, &after)?;
             review.follow(&mut after);
@@ -682,11 +695,10 @@ impl Work {
                 guards,
                 reverse,
             };
-            tx.execute(
-                "INSERT INTO library_undo VALUES(1,?)",
-                [serde_json::to_string(&batch).map_err(unavailable)?],
-            )
-            .map_err(unavailable)?;
+            let data = serde_json::to_string(&batch).map_err(unavailable)?;
+            tx.execute("INSERT INTO library_undo VALUES(1,?)", [&data])
+                .map_err(unavailable)?;
+            undo = Some(batch.offer(Fingerprint::of_bytes(data.as_bytes()), self.words));
         }
         // A change that cannot be read back is not saved. Nothing after the
         // commit can fail, so a saved change is never reported as a problem.
@@ -699,6 +711,7 @@ impl Work {
         Ok(HomeResult::LibraryChanged {
             item: selected,
             message: message(count),
+            undo,
         })
     }
 }

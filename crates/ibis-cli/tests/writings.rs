@@ -148,7 +148,8 @@ fn settings_chosen_at_the_same_moment_are_all_saved() {
         ("text_size", "larger"),
         ("show_tips", "false"),
         ("small_surprises", "false"),
-        ("paste", "true"),
+        // Not what the system starts with, which is not saved.
+        ("paste", if cfg!(target_os = "linux") { "true" } else { "false" }),
         ("learn_search", "false"),
         ("recent_citations", "false"),
     ];

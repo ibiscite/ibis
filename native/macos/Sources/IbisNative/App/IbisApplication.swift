@@ -264,6 +264,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private lazy var libraries = LibrarySources(sessionFile: launch.file)
     private lazy var menuState = StatusItemMenu.State(libraries: libraries)
     private var menuCatalog: AnyCancellable?
+    private var usedLibrary: AnyCancellable?
     private var reloadingLibrary = false
     private lazy var statusMenu = StatusItemMenu(snapshot: { [unowned self] in
         .init(shortcut: shortcuts.active, shortcutIssue: shortcuts.registrationIssue, secureInput: PermissionHelper.shared.secureInputEnabled,
@@ -298,6 +299,11 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
         ibis_native_watch_own_copies()
         AccessibilityWindow.warmUp()
+        // Every way to choose a library ends in `libraries`, so an open window never keeps an earlier one.
+        usedLibrary = libraries.changes.sink { [weak self] in
+            guard let self else { return }
+            homeWindow?.show(homeStore(libraryFile: libraries.sessionFile))
+        }
         let loginItem = PickerOpening.launchedAsLoginItem(NSAppleEventManager.shared().currentAppleEvent)
         let afterUpdate = UpdateRelaunch.consume()
         // Packs copied in an earlier session are no longer on the clipboard as files.
@@ -807,24 +813,28 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         return response == .alertSecondButtonReturn
     }
 
+    private func homeStore(libraryFile: URL?) -> HomeStore {
+        let home = HomeStore(engine: engine.separateConnection(), libraryFile: libraryFile, openPicker: { [weak self] in
+            self?.panel.chooseReferencesForHome()
+        }, useLibrary: { [weak self] file in
+            self?.useLibrary(.file(file), fromSettings: true)
+        }, dropPDF: { [weak self] in _ = self?.panel.beginLookup(.lookupPdf(path: $0)) })
+        home.syncPending = syncPending
+        home.reviewSync = { [weak self] in self?.showSyncReview() }
+        home.didAppendProject = { [weak self] in self?.statusMenu.projectAppend = $0 }
+        home.openPreview = { [weak self] item in
+            self?.showPreview(PreviewOpenRequest(target: .item(item)))
+        }
+        return home
+    }
+
     private func showHome(document: URL? = nil, references: [HomeReference] = [], section: HomeSection? = nil,
                           shareDraft: Bool = false) {
         guard !updates.restarting else { return }
         let draft = store.citation.filter(\.added).map { $0.row.id }
         activateAppWindow()
         if homeWindow == nil {
-            let home = HomeStore(engine: engine.separateConnection(), libraryFile: store.file, openPicker: { [weak self] in
-                self?.panel.chooseReferencesForHome()
-            }, useLibrary: { [weak self] file in
-                self?.useLibrary(.file(file), fromSettings: true)
-            }, dropPDF: { [weak self] in _ = self?.panel.beginLookup(.lookupPdf(path: $0)) })
-            home.syncPending = syncPending
-            home.reviewSync = { [weak self] in self?.showSyncReview() }
-            home.didAppendProject = { [weak self] in self?.statusMenu.projectAppend = $0 }
-            home.openPreview = { [weak self] item in
-                self?.showPreview(PreviewOpenRequest(target: .item(item)))
-            }
-            homeWindow = HomeWindow(store: home, additions: aiAdditions) { [weak self] in self?.homeWindow = nil }
+            homeWindow = HomeWindow(store: homeStore(libraryFile: store.file), additions: aiAdditions) { [weak self] in self?.homeWindow = nil }
         }
         guard let window = homeWindow else { return }
         window.store.setDraft(draft)
