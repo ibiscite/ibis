@@ -51,6 +51,8 @@ with `-p`: Cargo then builds every outside package again. Use invented data. The
 mode runs the Zotero Quick Copy comparison before every release.
 For speed and long lists, `scripts/dev.sh library 10000` writes the same invented
 10,000 references on every machine. Try 100,000 too.
+A new way to save gets a test in `crates/ibis-cli/tests/stopped`, which stops it at
+every step by a crash, a full disk and a lost drive.
 After a large change, `node scripts/leftovers.mjs` lists core code only
 tests reach.
 
@@ -58,10 +60,13 @@ CI, the scripts and test fixtures set `IBIS_TEST_PROFILE=1` for offline tests.
 Set `0` to try real lookups. `scripts/dev.sh shots` uses the real defaults offline.
 
 Quick check runs Rust and script tests on Linux. A pull request also builds
-Windows and GNOME, and runs the Mac tests when it changes the Mac app. GitHub may
-have no free Mac: `Checks` then passes with a warning, and main tests the Mac app
-after the merge. Fix a red main before anything else. On Mac, Windows and Ubuntu,
-open the picker, search, cite in a text editor and Word, and open Settings.
+Windows and GNOME, and runs the Mac tests when it changes the Mac app or the core.
+GitHub may have no free Mac: `Checks` then passes with a warning. The "Mac" status
+on main's last commit stays yellow until one has passed it; GitHub asks for one
+twice an hour, or run `scripts/dev.sh check main` on a Mac. Main checks one merge at a
+time and then the newest, so a merge in between is cancelled: not tested, not passed.
+Fix a red main before anything else. On Mac, Windows and Ubuntu, open the picker,
+search, cite in a text editor and Word, and open Settings.
 Compare the same screens side by side.
 
 ## Sharing one machine

@@ -3,8 +3,7 @@
 //!
 //! Better BibTeX keeps keys in Zotero's `citationKey` field, which both
 //! readers map. For read-only groups it keeps keys in `better-bibtex/read-only.json`.
-//! Ibis reads a private copy of that file while Zotero is closed. While Zotero
-//! runs, Better BibTeX's JSON-RPC endpoint on Zotero's own loopback port gives
+//! Ibis reads that file with Zotero's database. While Zotero answers, Better BibTeX's JSON-RPC endpoint on Zotero's own loopback port gives
 //! the keys it serves for any library. Only the read-only methods
 //! `user.groups` and `item.citationkey` are called, with no proxy and no
 //! redirect (maintainer decision on #1231). The picker's suggestion also asks
