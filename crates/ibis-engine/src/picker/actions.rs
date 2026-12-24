@@ -220,6 +220,7 @@ impl ScreenInput<'_> {
                             press: None,
                             shown: None,
                             variant: DeliveryVariant::Primary,
+                            copy: false,
                             seen: None,
                             clicked: Some(super::session::palette::command_id(id)),
                             page: None,

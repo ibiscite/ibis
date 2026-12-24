@@ -702,7 +702,6 @@ pub enum DeliveryVariant {
     Primary,
     Copy,
     Bibliography,
-    CopyBibliography,
     /// Everything cited in this app since Ibis opened.
     ReferenceList,
 }
@@ -1312,6 +1311,9 @@ pub enum PickerIntent {
         shown: Option<u64>,
         #[serde(default)]
         variant: DeliveryVariant,
+        /// The keys that make Return copy were down, for a key or a click alike.
+        #[serde(default)]
+        copy: bool,
         /// For a pane without revisions: the highlight on screen when Return
         /// was pressed, if the rows shown were for the current query.
         #[serde(default)]

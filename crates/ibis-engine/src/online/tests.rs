@@ -445,10 +445,24 @@ fn return_saves_the_reviewed_addition_and_offers_undo() {
     assert!(!addition.save_label.is_empty());
     assert!(std::fs::read_to_string(&path).unwrap().is_empty());
 
+    // Clicking a reference is about that reference, not about the addition beside it.
+    let clicked = act(PickerIntent::Enter {
+        press: None,
+        shown: None,
+        variant: Default::default(),
+        copy: false,
+        seen: None,
+        clicked: review.highlight.clone(),
+        page: None,
+        run_action: true,
+    });
+    assert!(clicked.screen.addition.is_some());
+
     let saved = act(PickerIntent::Enter {
         press: None,
         shown: None,
         variant: Default::default(),
+        copy: false,
         seen: review.highlight,
         clicked: None,
         page: None,

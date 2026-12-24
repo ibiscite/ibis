@@ -3164,6 +3164,29 @@ fn a_pending_citation_follows_the_rows_and_never_an_older_search() {
 }
 
 #[test]
+fn a_return_typed_ahead_of_a_refused_search_delivers_nothing() {
+    let home = Home::new();
+    let mut picker = PrivateEngine::start(&home);
+    picker.call("library/open", json!({"file":home.library(),"language":"en-US"}));
+    let shown = picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
+    let enter = |revision: &Value| json!({"intent":"enter","press":1,"shown":revision,"run_action":true});
+    let too_long = json!({"intent":"type","query":"lantern ".repeat(8193)});
+    assert!(picker.reply("picker/act", too_long)["error"].is_object());
+    assert!(
+        picker.reply("picker/act", enter(&shown["revision"]))["error"].is_object(),
+        "typed ahead of the refusal"
+    );
+    let kept = picker.call("picker/format", json!({}));
+    assert_eq!(kept["query"], "lantern");
+    assert!(
+        picker.call("picker/act", enter(&shown["revision"]))["deliver"].is_null(),
+        "pressed before the kept search was on screen"
+    );
+    assert!(picker.call("picker/act", enter(&kept["revision"]))["deliver"].is_object());
+    picker.close();
+}
+
+#[test]
 fn picker_announcements_name_citation_edits_once_per_occurrence() {
     let home = Home::new();
     let mut engine = PrivateEngine::start(&home);
@@ -4669,8 +4692,8 @@ fn an_open_picker_updates_why_it_copies_when_paste_is_enabled() {
         json!({
             "ticket":preview["ticket"],"content_hash":preview["content_hash"],
             "delivery":"0123456789abcdef0123456789abcdef",
-            "intent":{"action":"return","shown":shown["action"],"shown_reason":shown["reason"],
-                      "refusal":"paste-unavailable"}
+            "intent":{"action":"return","shown":shown["action"],"shown_reason":shown["reason"]},
+            "refusal":"paste-unavailable"
         }),
     );
     assert_eq!(grant["plan"]["action"], "copy");
@@ -6091,7 +6114,7 @@ fn writer_takes_a_citation_without_permission_to_paste() {
             "picker/deliver",
             json!({
                 "ticket":screen["preview"]["ticket"], "content_hash":screen["preview"]["content_hash"],
-                "intent":{"action":"return","shown":shown,"refusal":"paste-unavailable"},
+                "intent":{"action":"return","shown":shown}, "refusal":"paste-unavailable",
                 "delivery":"0123456789abcdef0123456789abcdef"
             }),
         );

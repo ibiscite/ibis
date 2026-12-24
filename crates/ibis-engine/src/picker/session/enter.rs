@@ -5,23 +5,35 @@ pub(super) struct Shown {
     revision: u64,
     query: String,
     highlight: Option<ItemRef>,
-    plan: (DeliveryAction, Option<CopyReason>),
+    plan: Plan,
     /// What the reference list row said it does.
-    list: Option<(DeliveryAction, Option<CopyReason>)>,
+    list: Option<Plan>,
 }
+
+type Plan = (DeliveryAction, Option<CopyReason>);
 
 /// A press, with what was on screen when it was made.
 pub(super) struct Press {
     id: Option<u64>,
     variant: DeliveryVariant,
+    copy: bool,
     seen: Option<ItemRef>,
-    action: DeliveryAction,
-    reason: Option<CopyReason>,
+    plan: Option<Plan>,
+    list: Option<Plan>,
 }
 
 impl Press {
     pub(super) fn with_command(self, variant: DeliveryVariant, seen: Option<ItemRef>) -> Self {
         Self { variant, seen, ..self }
+    }
+
+    /// What the screen said this delivery does. One it did not show copies.
+    fn said(&self) -> Plan {
+        match self.variant {
+            DeliveryVariant::ReferenceList => self.list,
+            _ => self.plan,
+        }
+        .unwrap_or((DeliveryAction::Copy, None))
     }
 }
 
@@ -46,34 +58,40 @@ impl PickerSession {
         });
     }
 
+    /// `state` replaced what was on screen without the person asking to see it: a
+    /// press ran a command, or a refused search was taken back. A press made on an
+    /// earlier screen meant that one, so it does nothing here. Typing starts afresh.
+    pub(in crate::picker) fn retire_presses(&mut self, state: &PickerState) {
+        self.presses_from = state.revision;
+    }
+
     /// A screen the engine no longer knows showed nothing: the press copies,
-    /// and only what the engine is sure of.
+    /// and only what the engine is sure of. `None` for a press on a retired screen.
     pub(super) fn press(
         &self,
         id: Option<u64>,
         shown: Option<u64>,
         variant: DeliveryVariant,
+        copy: bool,
         seen: Option<ItemRef>,
-    ) -> Press {
+    ) -> Option<Press> {
+        if shown.is_some_and(|revision| revision < self.presses_from) {
+            return None;
+        }
         let screen = shown.and_then(|revision| self.shown.iter().rfind(|screen| screen.revision == revision));
-        let (action, reason) = screen
-            .and_then(|screen| match variant {
-                DeliveryVariant::ReferenceList => screen.list,
-                _ => Some(screen.plan),
-            })
-            .unwrap_or((DeliveryAction::Copy, None));
-        Press {
+        Some(Press {
             id,
             variant,
+            copy,
             seen: match shown {
                 None => seen,
                 Some(_) => screen
                     .filter(|screen| screen.query == self.query)
                     .and_then(|screen| screen.highlight.clone()),
             },
-            action,
-            reason,
-        }
+            plan: screen.map(|screen| screen.plan),
+            list: screen.and_then(|screen| screen.list),
+        })
     }
 
     /// Return decides here, once, for every shell. It never delivers a row the
@@ -88,11 +106,12 @@ impl PickerSession {
         run_action: bool,
     ) -> Result<PickerState, EngineError> {
         if self.palette_input().is_some() {
-            return if run_action {
-                self.run_palette(engine, clicked.as_ref(), press)
-            } else {
-                Ok(self.state(engine))
-            };
+            if !run_action {
+                return Ok(self.state(engine));
+            }
+            let state = self.run_palette(engine, clicked.as_ref(), press)?;
+            self.retire_presses(&state);
+            return Ok(state);
         }
         if press.variant == DeliveryVariant::ReferenceList {
             self.prepare_reference_list(engine)?;
@@ -101,7 +120,8 @@ impl PickerSession {
             return Ok(state);
         }
         let mut state = self.state(engine);
-        if run_action {
+        // A clicked reference delivers itself; only Return follows what the screen offers next.
+        if run_action && clicked.is_none() {
             match state.screen.enter_action {
                 Some(PickerEnterAction::ConfirmAddition) => {
                     let review = state
@@ -110,7 +130,9 @@ impl PickerSession {
                         .and_then(|addition| addition.review)
                         .ok_or_else(crate::online::input)?;
                     self.confirm_lookup(engine, review.confirm)?;
-                    return Ok(self.state(engine));
+                    let state = self.state(engine);
+                    self.retire_presses(&state);
+                    return Ok(state);
                 }
                 Some(PickerEnterAction::Recovery) => {
                     state.effect = state
@@ -119,6 +141,7 @@ impl PickerSession {
                         .as_ref()
                         .and_then(|empty| empty.primary.as_ref())
                         .map(|primary| PickerEffect::Run { action: primary.id });
+                    self.retire_presses(&state);
                     return Ok(state);
                 }
                 Some(PickerEnterAction::Deliver) => {}
@@ -149,18 +172,18 @@ impl PickerSession {
 
     fn grant(state: &PickerState, press: Press) -> Option<PickerDelivery> {
         let preview = state.screen.preview.as_ref()?;
-        let (shown, shown_reason) = (press.action, press.reason);
+        let (shown, shown_reason) = press.said();
         Some(PickerDelivery {
             press: press.id.unwrap_or_default(),
             ticket: preview.ticket.clone(),
             content_hash: preview.content_hash.clone(),
-            intent: match press.variant {
-                DeliveryVariant::Primary | DeliveryVariant::ReferenceList => {
+            intent: match (press.variant, press.copy) {
+                (DeliveryVariant::Bibliography, true) => DeliveryIntent::CopyBibliography {},
+                (DeliveryVariant::Bibliography, false) => DeliveryIntent::ReturnBibliography { shown, shown_reason },
+                (DeliveryVariant::Copy, _) | (_, true) => DeliveryIntent::Copy {},
+                (DeliveryVariant::Primary | DeliveryVariant::ReferenceList, false) => {
                     DeliveryIntent::Return { shown, shown_reason }
                 }
-                DeliveryVariant::Copy => DeliveryIntent::Copy {},
-                DeliveryVariant::Bibliography => DeliveryIntent::ReturnBibliography { shown, shown_reason },
-                DeliveryVariant::CopyBibliography => DeliveryIntent::CopyBibliography {},
             },
         })
     }

@@ -1185,8 +1185,10 @@ impl<'a> Connection<'a> {
             ShellMethod::Act => answer::<shell_methods::Act>(params, |intent| self.act_announced(intent)),
             ShellMethod::Format => answer::<shell_methods::Format>(params, |_| {
                 let mut state = self.read_format()?;
-                // The shell now shows what is really there, so the next key means that.
-                self.session.refused = None;
+                // The shell now shows what is really there. What is pressed on that means it.
+                if self.session.refused.take().is_some() {
+                    self.session.retire_presses(&state);
+                }
                 self.session
                     .announcements
                     .update(&mut state, Change::Refresh, self.language);

@@ -2638,14 +2638,7 @@ impl Picker {
                     .map_or(gdk::ModifierType::empty(), |keyboard| keyboard.modifier_state());
                 let held = held & gtk::accelerator_get_default_mod_mask();
                 let copies = keys::matches(&picker.copy_keys.borrow(), gdk::Key::Return, held);
-                picker.submit(
-                    None,
-                    if copies {
-                        DeliveryVariant::Copy
-                    } else {
-                        DeliveryVariant::Primary
-                    },
-                );
+                picker.press(None, DeliveryVariant::Primary, copies, false);
             }
         ));
         if let Some(view) = self.results.adjustment() {
@@ -3588,6 +3581,10 @@ impl Picker {
     /// The engine knows what each screen showed. It decides whether this
     /// delivers, now or once the library is read.
     fn submit(self: &Rc<Self>, clicked: Option<ItemRef>, variant: DeliveryVariant) {
+        self.press(clicked, variant, false, variant == DeliveryVariant::Primary);
+    }
+
+    fn press(self: &Rc<Self>, clicked: Option<ItemRef>, variant: DeliveryVariant, copy: bool, run_action: bool) {
         if self.composing.get() {
             return;
         }
@@ -3599,10 +3596,11 @@ impl Picker {
                 press: Some(press),
                 shown: Some(self.revision.get()),
                 variant,
+                copy,
                 seen: None,
                 clicked,
                 page: None,
-                run_action: variant == DeliveryVariant::Primary,
+                run_action,
             },
         ));
     }

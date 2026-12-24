@@ -601,8 +601,8 @@ public sealed partial class PickerWindow : Window
 
     /// <summary>A click with the modifiers that make Return copy also copies, as the button's tooltip says.</summary>
     private void CopyClicked(object sender, RoutedEventArgs args) =>
-        Press(PickerKeys.Pressed(Windows.System.VirtualKey.Enter, 0) is { } pressed &&
-            PickerKeys.Has(Action(PickerActionId.Copy)?.Keys, pressed) ? DeliveryVariant.Copy : DeliveryVariant.Primary);
+        Press(copy: PickerKeys.Pressed(Windows.System.VirtualKey.Enter, 0) is { } pressed &&
+            PickerKeys.Has(Action(PickerActionId.Copy)?.Keys, pressed));
 
     private long BeginInput()
     {
@@ -685,13 +685,15 @@ public sealed partial class PickerWindow : Window
         }
     }
 
-    /// <summary>Show what the engine kept after it refused an input. A press made since meant something else.</summary>
+    /// <summary>Show what the engine kept after it refused an input, unless the person has typed since.
+    /// Whatever they pressed meanwhile meant the search that is going away.</summary>
     private async Task RecoverPicker(PickerEngine engine, long source, long input, PickerRequestException refusal)
     {
         if (!IsCurrent(source, input))
             return;
+        string refused = Search.Text;
         var state = await engine.PickerFormatAsync(new(), closing.Token);
-        if (!IsCurrent(source, input))
+        if (!IsCurrent(source, formatOpen ? input : inputRevision) || Search.Text != refused)
             return;
         ApplyReply(state, source, BeginInput());
         if (formatOpen)
@@ -705,8 +707,8 @@ public sealed partial class PickerWindow : Window
 
     /// <summary>Return, the main button, or a clicked command. The engine knows what each screen showed and
     /// decides whether this delivers, now or once the library is read.</summary>
-    private void Press(DeliveryVariant variant = DeliveryVariant.Primary, ItemRef? clicked = null, bool runAction = false,
-        Control? origin = null)
+    private void Press(DeliveryVariant variant = DeliveryVariant.Primary, ItemRef? clicked = null, bool copy = false,
+        bool runAction = false, Control? origin = null)
     {
         if (Practicing)
         {
@@ -717,7 +719,7 @@ public sealed partial class PickerWindow : Window
         QueryChanged(Search, null);
         long input = inputRevision, source = libraryRevision;
         pressStarted = PickerEngine.TimingStart();
-        var intent = new PickerIntentEnter(RunAction: runAction, Clicked: clicked, Press: (ulong)input,
+        var intent = new PickerIntentEnter(RunAction: runAction, Clicked: clicked, Copy: copy, Press: (ulong)input,
             Shown: shownState?.Revision, Variant: variant);
         Enqueue(async engine =>
         {

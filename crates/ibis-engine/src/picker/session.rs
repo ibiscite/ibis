@@ -89,6 +89,8 @@ pub struct PickerSession {
     scope: Option<PickerFormatScope>,
     held: Option<String>,
     held_return: Option<enter::Press>,
+    /// Presses made on screens before this revision mean nothing any more.
+    presses_from: u64,
     /// Why the last search or move was refused. What was typed ahead of the
     /// answer meant other rows, so it is refused too until the shell shows these.
     pub(super) refused: Option<EngineError>,
@@ -954,6 +956,7 @@ impl PickerSession {
                 if !accepts_query(&query) {
                     return Err(ErrorCode::BadInput.into());
                 }
+                self.presses_from = 0;
                 self.clear_suggestion();
                 self.palette_feedback = None;
                 self.notice_tip = None;
@@ -1031,12 +1034,15 @@ impl PickerSession {
                 press,
                 shown,
                 variant,
+                copy,
                 seen,
                 clicked,
                 page,
                 run_action,
             } => {
-                let press = self.press(press, shown, variant, seen);
+                let Some(press) = self.press(press, shown, variant, copy, seen) else {
+                    return Ok(self.state(engine));
+                };
                 if self.opening.loading()
                     && self.palette_input().is_none()
                     && clicked.is_none()
