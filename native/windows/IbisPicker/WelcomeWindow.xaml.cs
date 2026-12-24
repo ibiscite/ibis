@@ -1,9 +1,11 @@
+using CommunityToolkit.WinUI;
 using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Input;
 using Windows.Graphics;
@@ -62,11 +64,11 @@ public sealed partial class WelcomeWindow : Window
         practised = Sentence();
         preview = Sentence();
         previewLine = Quiet();
+        var inset = Progress.Margin;
+        Sides.Padding = inset with { Top = DesignTokens.GapPage - inset.Bottom };
         // The two sides keep their share of the window, which grows with the text.
         Beside.Width = new GridLength(LayoutTokens.WelcomeSidePercent, GridUnitType.Star);
         Controls.Width = new GridLength(100 - LayoutTokens.WelcomeSidePercent, GridUnitType.Star);
-        // Every step's side is as tall, so the title stays where it is on Continue.
-        BesidePanel.MinHeight = LayoutTokens.WelcomeSideHeight;
         Hero.Height = LayoutTokens.WelcomeMark;
         Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening)
         {
@@ -91,7 +93,7 @@ public sealed partial class WelcomeWindow : Window
         var bird = new BitmapIcon
         {
             UriSource = new Uri("ms-appx:///Assets/PickerMark.png"),
-            ShowAsMonochrome = false,
+            Style = Own<Style>("WelcomeBird"),
             Width = LayoutTokens.WelcomeMark,
             Height = LayoutTokens.WelcomeMark,
         };
@@ -120,7 +122,14 @@ public sealed partial class WelcomeWindow : Window
         }
         var tips = Stack(DesignTokens.GapTight);
         foreach (var tip in Words.Moves)
-            tips.Children.Add(new SettingsCard { Header = Text(tip.Title), Description = Text(tip.Line), Content = tip.Keys });
+            tips.Children.Add(new SettingsCard
+            {
+                Header = Text(tip.Title),
+                Description = Text(tip.Line),
+                Content = tip.Keys,
+                Padding = (Thickness)Application.Current.Resources["WelcomeCardInset"],
+                MinHeight = 0,
+            });
         moves.Header = Text(Words.MovesTitle);
         moves.Content = tips;
         return new(Symbol("\uE70F"), steps, Stack(DesignTokens.GapSection, Card(practised), moves));
@@ -271,6 +280,9 @@ public sealed partial class WelcomeWindow : Window
         bool practisedNow = WaitingForShortcut && landed is not null;
         Heading.Text = Text(practisedNow ? Words.TryDoneTitle : step.Title);
         Line.Text = Text(practisedNow ? Words.TryDone : step.Line);
+        Unsaid.Visibility = WaitingForShortcut ? Visibility.Visible : Visibility.Collapsed;
+        UnsaidHeading.Text = Text(practisedNow ? step.Title : Words.TryDoneTitle);
+        UnsaidLine.Text = Text(practisedNow ? step.Line : Words.TryDone);
         Hero.Content = shown.Hero;
         StepShown.Content = shown.Beside;
         StepRows.Content = shown.Controls;
@@ -322,7 +334,12 @@ public sealed partial class WelcomeWindow : Window
     private static TextBlock Caption(string id) => new() { Text = Text(id), TextWrapping = TextWrapping.Wrap, Style = Look("BodyStrongTextBlockStyle") };
     private TextBlock Quiet() => new() { Style = Own<Style>("WelcomeQuiet") };
     private TextBlock Sentence() => (TextBlock)Own<DataTemplate>("WelcomeSentence").LoadContent();
-    private FontIcon Symbol(string glyph) => new() { Glyph = glyph, Style = Own<Style>("WelcomeSymbol") };
+    private FontIcon Symbol(string glyph) => new()
+    {
+        Glyph = glyph,
+        FontSize = LayoutTokens.WelcomeMark,
+        Style = Own<Style>("WelcomeSymbol"),
+    };
 
     /// <summary>The line's three runs: the words before, the citation and what follows.</summary>
     private static string Write(TextBlock sentence, string? citation)
@@ -355,6 +372,33 @@ public sealed partial class WelcomeWindow : Window
         var size = AppWindow.Size;
         AppWindow.Move(new PointInt32(work.X + Math.Max(0, (work.Width - size.Width) / 2),
             work.Y + Math.Max(0, (work.Height - size.Height) / 2)));
+        Next.Focus(FocusState.Programmatic);
+        Activated += (_, change) =>
+        {
+            if (change.WindowActivationState != WindowActivationState.Deactivated)
+                DispatcherQueue.TryEnqueue(StartAtNext);
+        };
+        if (PageScroll.FindDescendant<ScrollBar>(bar => bar.Name == "VerticalScrollBar") is { } bar)
+        {
+            bar.RegisterPropertyChangedCallback(ScrollBar.IndicatorModeProperty, (_, _) => DispatcherQueue.TryEnqueue(KeepScrollBar));
+            bar.RegisterPropertyChangedCallback(RangeBase.MaximumProperty, (_, _) => DispatcherQueue.TryEnqueue(KeepScrollBar));
+            KeepScrollBar();
+        }
+    }
+
+    /// <summary>The main button has the keyboard until the person moves on. A window that opens behind others
+    /// loses it when it comes forward.</summary>
+    private void StartAtNext()
+    {
+        if (Layout.XamlRoot is { } root && FocusManager.GetFocusedElement(root) is null or ScrollViewer)
+            Next.Focus(FocusState.Programmatic);
+    }
+
+    /// <summary>Windows hides a scroll bar until the pointer moves. While part of a step is out of sight, this one stays.</summary>
+    private void KeepScrollBar()
+    {
+        if (PageScroll.ScrollableHeight > 0)
+            VisualStateManager.GoToState(PageScroll, "MouseIndicator", false);
     }
 
     private void GoBack(object sender, RoutedEventArgs args) => Show(index - 1);

@@ -86,9 +86,9 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     /// <summary>A tighter card, where a window shows all its rows at once.</summary>
     internal Thickness? CardInset { get; init; }
 
-    private SettingsCard NewCard(string header, string line)
+    private PressCard NewCard(string header, string line)
     {
-        var card = new SettingsCard { Header = header, Description = line };
+        var card = new PressCard { Header = header, Description = line };
         if (CardInset is { } inset)
             card.Padding = inset;
         return card;
@@ -316,9 +316,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     /// <summary>A card that opens a page, as Windows Settings does: its state dimmed, then a chevron.
     /// It opens the target page where there is one, and the row's detail otherwise.</summary>
-    private SettingsCard Link(SettingsCard card, SettingsPageId? target, Action? detail, SettingsRowId? stated)
+    private SettingsCard Link(PressCard card, SettingsPageId? target, Action? detail, SettingsRowId? stated)
     {
-        card.IsClickEnabled = true;
         var state = new TextBlock
         {
             Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
@@ -327,7 +326,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         card.Content = state;
         if (stated is { } id)
             rowStates.Add((id, state));
-        card.Click += (_, _) =>
+        card.Press = () =>
         {
             if (target is { } page && Navigate is { } navigate)
                 navigate(page);
@@ -694,12 +693,11 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         {
             var card = NewCard(name, line);
             card.HeaderIcon = new SymbolIcon(symbol);
-            card.IsClickEnabled = true;
             AutomationProperties.SetName(card, name);
             AutomationProperties.SetHelpText(card, line);
             if (file is not null)
                 ToolTipService.SetToolTip(card, file);
-            card.Click += (_, _) => choose();
+            card.Press = choose;
             panel.Children.Add(card);
         }
     }
@@ -757,8 +755,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         {
             if (showing || closed)
                 return;
+            // It stays enabled while it saves, as the rows do: a disabled switch loses the keyboard's place.
             pendingPreferences++;
-            all.IsEnabled = false;
             ShowProblem(null);
             submit(this, new SettingsChangeRequestUseRecommended(login?.IsOn == true, all.IsOn));
         };
@@ -1117,7 +1115,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         {
             if (closed || updating)
                 return;
-            toggle.IsEnabled = false;
+            // Until Windows answers, a second press waits; a disabled switch would lose the keyboard's place.
+            updating = true;
             await WindowsLoginItem.UpdateAsync(toggle.IsOn);
         };
         window.Activated += async (_, args) =>
