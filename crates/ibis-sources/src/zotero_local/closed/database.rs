@@ -898,7 +898,7 @@ fn column_shape(table: &str, column: &str, declared: &str) -> bool {
         "dateAdded" | "dateModified" => matches!(affinity, "text" | "numeric"),
         "schema" | "type" | "name" | "key" | "typeName" | "fieldName" | "firstName" | "lastName" | "creatorType"
         | "setting" | "contentType" | "path" | "collectionName" | "text" | "pageLabel" | "note" | "comment"
-        | "color" | "sortIndex" => affinity == "text",
+        | "color" | "sortIndex" | "position" => affinity == "text",
         _ => affinity == "integer",
     }
 }
