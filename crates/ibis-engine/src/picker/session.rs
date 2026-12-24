@@ -1364,6 +1364,16 @@ impl PickerSession {
                 .clone()
                 .or_else(|| self.rows().next().map(|row| row.id.clone()));
         }
+        // The choice holds for the words as they grow, not for a page behind them.
+        let typed = self.query.trim();
+        if let Some(picked) = &mut self.picked
+            && self.chosen.as_ref() == Some(&picked.item)
+            && typed.starts_with(&picked.typed)
+            && self.searched.as_deref().is_some_and(|words| words.trim() == typed)
+        {
+            picked.typed = typed.to_owned();
+            picked.words = typed.to_owned();
+        }
         Ok(())
     }
 
@@ -1383,21 +1393,24 @@ impl PickerSession {
     /// The typed search. A page still being typed after a chosen row's words is not
     /// searched for: `lantern, p` would find other references than `lantern, p. 23`.
     fn settled_query(&self) -> &str {
-        self.picked
-            .as_ref()
-            .filter(|picked| self.chosen.as_ref() == Some(&picked.item) && self.chosen == self.highlight)
-            .and_then(|picked| {
-                let rest = self.query.trim_start().strip_prefix(picked.typed.as_str())?;
-                let tail = rest.trim_start().strip_prefix(',')?;
-                match ibis_core::locator::settled(tail)? {
-                    "" => Some(picked.typed.as_str()),
-                    whole => {
-                        let unread = tail.len() - whole.len();
-                        Some(&self.query[..self.query.len() - unread])
-                    }
-                }
+        let read = || {
+            self.chosen
+                .as_ref()
+                .filter(|item| self.highlight.as_ref() == Some(*item))?;
+            let words = self
+                .searched
+                .as_deref()
+                .map(str::trim)
+                .filter(|words| !words.is_empty())?;
+            let end = self.query.find(words)? + words.len();
+            let tail = self.query[end..].trim_start().strip_prefix(',')?;
+            let whole = ibis_core::locator::settled(tail)?;
+            Some(match whole {
+                "" => &self.query[..end],
+                _ => &self.query[..self.query.len() - (tail.len() - whole.len())],
             })
-            .unwrap_or(&self.query)
+        };
+        read().unwrap_or(&self.query)
     }
 
     pub(super) fn palette_input(&self) -> Option<&str> {

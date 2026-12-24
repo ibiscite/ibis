@@ -4166,14 +4166,14 @@ fn new_words_select_their_first_match() {
     }
     // Typed fast: the last screen the person saw was for fewer words.
     let early = typed(&mut picker, &engine, "lan");
-    let last = typed(&mut picker, &engine, "keepers");
+    let last = typed(&mut picker, &engine, "marsh");
     assert_ne!(early.highlight, last.highlight);
     let state = act(
         &mut picker,
         &engine,
         json!({"intent":"enter","seen":early.highlight,"run_action":false}),
     );
-    assert_eq!(state.citation[0].row.title, "The Lantern Keepers");
+    assert_eq!(state.citation[0].row.title, "Marsh Lanterns");
     assert!(state.deliver.is_some());
 }
 
