@@ -221,6 +221,10 @@ fn main() -> ExitCode {
                 Direction::LeftToRight => gtk::TextDirection::Ltr,
                 Direction::RightToLeft => gtk::TextDirection::Rtl,
             });
+            // A message that can be copied is not highlighted when it takes the focus.
+            if let Some(settings) = gtk::Settings::default() {
+                settings.set_gtk_label_select_on_focus(false);
+            }
             picker.start(app.upcast_ref())
         }
     ));
@@ -1549,6 +1553,8 @@ struct Picker {
     seeded: Cell<bool>,
     /// The key whose press ran a command. GTK reports a held key as new presses.
     held_key: Cell<Option<u32>>,
+    /// Backspace is held since there was text to delete, so it removes no reference.
+    deleting: Cell<bool>,
     status: gtk::Label,
     /// The notice's one fix and its Dismiss, as on the Mac.
     notice_fix: gtk::Button,
@@ -2128,6 +2134,7 @@ impl Picker {
             add_key: RefCell::default(),
             seeded: Cell::default(),
             held_key: Cell::default(),
+            deleting: Cell::default(),
             status,
             empty_title,
             empty_detail,
@@ -2857,6 +2864,15 @@ impl Picker {
                 if !modifiers.is_empty() {
                     return glib::Propagation::Proceed;
                 }
+                if key == gdk::Key::BackSpace {
+                    if !picker.search.text().is_empty() {
+                        picker.deleting.set(true);
+                    } else if !picker.deleting.get() && picker.remove_last() {
+                        picker.held_key.set(Some(code));
+                        return glib::Propagation::Stop;
+                    }
+                    return glib::Propagation::Proceed;
+                }
                 let step = match key {
                     gdk::Key::Up => -1,
                     gdk::Key::Down => 1,
@@ -2872,6 +2888,9 @@ impl Picker {
             move |_, key, code, _| {
                 if matches!(key, gdk::Key::Alt_L | gdk::Key::Alt_R) {
                     picker.hold_numbers(false);
+                }
+                if key == gdk::Key::BackSpace {
+                    picker.deleting.set(false);
                 }
                 if picker.held_key.get() == Some(code) {
                     picker.held_key.set(None);
@@ -2889,6 +2908,7 @@ impl Picker {
                     picker.held_key.set(None);
                 }
                 picker.hold_numbers(false);
+                picker.deleting.set(false);
             }
         ));
         self.search.add_controller(focus);
@@ -2918,6 +2938,22 @@ impl Picker {
         }
         self.select_search();
         self.enqueue(Input::Edit(PickerIntent::Add));
+    }
+
+    /// Takes the last reference out of the citation, as Backspace does in an empty search.
+    fn remove_last(self: &Rc<Self>) -> bool {
+        let last = self
+            .entries
+            .borrow()
+            .iter()
+            .rfind(|entry| entry.added)
+            .map(|entry| PickerIntent::Remove {
+                item: entry.row.id.clone(),
+                occurrence: entry.edit_target.occurrence,
+            });
+        let Some(remove) = last else { return false };
+        self.enqueue(Input::Edit(remove));
+        true
     }
 
     /// Selects the search so that typing replaces it. Copy does not take it for the person's own.
