@@ -1541,19 +1541,25 @@ pub(super) fn actions(
     };
     add(Choose, "intake-attach", &record.id, "")?;
     let preferred = LocalLibrary::preferred_pdf(db, &record.id)?;
-    for object in objects {
-        if let LibraryObject::Attachment(a) = object
-            && a.parent.as_ref() == Some(&record.id)
-            && a.media_type == "application/pdf"
-            && a.content_hash.is_some()
-            && revs.review.resolve(&a.id) == Some(&a.id)
-        {
-            if preferred.as_ref() != Some(&a.id.key) {
-                add(Prefer, "intake-prefer", &a.id, &a.title)?;
-            }
-            add(Choose, "intake-replace", &a.id, &a.title)?;
-            add(Unlink, "intake-unlink", &a.id, &a.title)?;
+    let files: Vec<_> = (objects.iter())
+        .filter_map(|object| match object {
+            LibraryObject::Attachment(a) => Some(a),
+            _ => None,
+        })
+        .filter(|a| {
+            a.parent.as_ref() == Some(&record.id)
+                && a.media_type == "application/pdf"
+                && a.content_hash.is_some()
+                && revs.review.resolve(&a.id) == Some(&a.id)
+        })
+        .collect();
+    for a in &files {
+        // One PDF alone always opens first.
+        if files.len() > 1 && preferred.as_ref() != Some(&a.id.key) {
+            add(Prefer, "intake-prefer", &a.id, &a.title)?;
         }
+        add(Choose, "intake-replace", &a.id, &a.title)?;
+        add(Unlink, "intake-unlink", &a.id, &a.title)?;
     }
     Ok(actions)
 }

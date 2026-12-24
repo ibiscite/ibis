@@ -5499,7 +5499,14 @@ impl Picker {
             .attachment
             .as_ref()
             .map(|name| format!("{} · {name}", review.attachment_label));
-        let dialog = adw::AlertDialog::new(Some(&review.target), attachment.as_deref());
+        // A path is too long for a heading, so the file's name stands there.
+        let path = std::path::Path::new(&review.target);
+        let name = path.file_name().map(|name| name.to_string_lossy());
+        let body: Vec<_> = [Some(review.target.clone()), attachment]
+            .into_iter()
+            .flatten()
+            .collect();
+        let dialog = adw::AlertDialog::new(Some(name.as_deref().unwrap_or(&review.target)), Some(&body.join("\n")));
         let text = gtk::Label::builder()
             .label(review.contents.trim())
             .selectable(true)
