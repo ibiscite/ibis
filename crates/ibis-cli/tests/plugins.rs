@@ -21,8 +21,14 @@ fn obsidian() {
 #[test]
 fn libreoffice() {
     // The add-on suite needs a visible Writer window. The headless suite can
-    // skip its document round trips when Writer with Python is unavailable.
+    // skip its document round trips where Writer with Python is unavailable,
+    // which is never so on GitHub's Linux.
     node_tests("libreoffice", "writer.test.mjs", true);
+}
+
+#[test]
+fn citations_stay_live_between_word_files_and_writer() {
+    node_tests("libreoffice", "word_files.test.mjs", true);
 }
 
 #[test]
@@ -96,6 +102,7 @@ fn uninstall_plans_writer_cleanup_and_gives_recovery_when_the_extension_tool_is_
 }
 
 fn node_tests(plugin: &str, files: &str, allow_skips: bool) {
+    let allow_skips = allow_skips && !(cfg!(target_os = "linux") && std::env::var_os("CI").is_some());
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins").join(plugin);
     let home = TestHome::new().unwrap();
     let out = home
@@ -116,7 +123,8 @@ fn node_tests(plugin: &str, files: &str, allow_skips: bool) {
             .lines()
             .find_map(|line| line.strip_prefix(&format!("# {name} "))?.parse::<u32>().ok())
     };
-    assert!(count("pass").is_some_and(|pass| pass > 0), "{report}");
+    let ran = count("pass").unwrap_or(0) + if allow_skips { count("skipped").unwrap_or(0) } else { 0 };
+    assert!(ran > 0, "{report}");
     assert_eq!(count("todo"), Some(0), "{report}");
     if !allow_skips {
         assert_eq!(count("skipped"), Some(0), "{report}");
