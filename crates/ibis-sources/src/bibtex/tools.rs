@@ -860,4 +860,15 @@ mod tests {
         );
         assert_eq!(extract(&read(text), &["alpha".into(), "zed".into()]).0, extracted);
     }
+
+    #[test]
+    fn merging_two_windows_files_keeps_their_line_ends() {
+        let ours = "@misc{alpha,\r\n  title = {A},\r\n}\r\n";
+        let theirs = "@misc{beta,\r\n  title = {B},\r\n}\r\n";
+        let merged = merge(&read(ours), &read(theirs)).unwrap_or_else(|problem| panic!("{problem:?}"));
+        assert_eq!(merged.text, format!("{ours}\r\n{theirs}"));
+        let unix = ours.replace("\r\n", "\n");
+        let merged = merge(&read(&unix), &read(theirs)).unwrap_or_else(|problem| panic!("{problem:?}"));
+        assert_eq!(merged.text, format!("{unix}\n{}", theirs.replace("\r\n", "\n")));
+    }
 }
