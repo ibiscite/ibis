@@ -136,6 +136,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             engine: engine, shortcuts: shortcuts, loginItem: loginItem,
             libraries: libraries,
             reloadLibrary: { [weak self] in self?.reloadLibrary() },
+            chooseLibrary: { [weak self] window in self?.chooseLibrary(missing: nil, in: window) },
             aiAdditions: aiAdditions,
             updates: updates.status ?? ReviewState.requested?.updateStatus,
             applied: { [weak self] saved in

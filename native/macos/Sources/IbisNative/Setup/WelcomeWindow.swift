@@ -325,21 +325,27 @@ private struct WelcomeView: View {
 
     private var choices: some View {
         Section(text(declaration.choicesTitle)) {
+            // A Zotero found here goes before the files found here.
+            sources { $0.first }
             FoundLibraryRows(model: model, libraries: libraries, limit: declaration.foundLimit)
-            ForEach(model.librarySources, id: \.id) { source in
-                Button { useSource(source.id) } label: {
-                    LabeledContent {
-                        Image(systemName: "chevron.forward").foregroundStyle(.tertiary).accessibilityHidden(true)
-                    } label: {
-                        Text(source.label)
-                        Text(source.line)
-                    }
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-            }
+            sources { !$0.first }
         }
         .disabled(locked)
+    }
+
+    private func sources(where shown: (SettingsLibrarySource) -> Bool) -> some View {
+        ForEach(model.librarySources.filter(shown), id: \.id) { source in
+            Button { useSource(source.id) } label: {
+                LabeledContent {
+                    Image(systemName: "chevron.forward").foregroundStyle(.tertiary).accessibilityHidden(true)
+                } label: {
+                    Text(source.label)
+                    Text(source.line)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+        }
     }
 
     // MARK: Practice

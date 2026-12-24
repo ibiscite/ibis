@@ -16,6 +16,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
          libraries: LibrarySources? = nil,
          pasteAccess: @escaping () -> Bool = { ibis_native_paste_granted() },
          reloadLibrary: @escaping () -> Void = {},
+         chooseLibrary: @escaping (NSWindow) -> Void = { _ in },
          aiAdditions: AiAdditions? = nil,
          updates: UpdateStatus? = nil,
          openFile: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
@@ -31,6 +32,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
         self.model = model
         let window = SettingsHostWindow(shortcuts: shortcuts)
         model.hostWindow = window
+        model.chooseLibrary = { [weak window] in if let window { chooseLibrary(window) } }
         window.recordPickerKey = { [weak model] event in model?.recordKey(event) ?? false }
         window.isReleasedWhenClosed = false
         super.init(window: window)
@@ -231,6 +233,8 @@ final class SettingsModel: ObservableObject {
     private var restoreNativeReset: (() -> Void)?
     private var undoExpiry: Task<Void, Never>?
     private var choosingFile = false
+    /// Opens the picker's Choose Library sheet over this window.
+    var chooseLibrary: () -> Void = {}
     /// The settings file, named even when it cannot be read so it can be repaired.
     @Published private(set) var file: SettingsFile?
     @Published private(set) var pasteGranted = false

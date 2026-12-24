@@ -1,6 +1,6 @@
 use super::*;
 use crate::layout_tokens::{WELCOME_HEIGHT, WELCOME_MARK, WELCOME_SIDE_PERCENT, WELCOME_WIDTH};
-use ibis_core::contract::settings::{FoundLibrary, WritingPlace};
+use ibis_core::contract::settings::{FoundLibrary, SettingsLibrarySource, WritingPlace};
 use ibis_engine::settings::declaration::{Onboarding, OnboardingStep, OnboardingStepId, RowId};
 
 const LEFT: i32 = (WELCOME_WIDTH * WELCOME_SIDE_PERCENT / 100) as i32;
@@ -397,20 +397,7 @@ impl Libraries {
         for (_, row) in self.rows.take() {
             self.choices.remove(&row);
         }
-        for library in found {
-            let file = library.file.clone();
-            let select = Rc::clone(&self.select);
-            self.choice(
-                "folder-documents-symbolic",
-                &library.name,
-                &library.found_in,
-                Some(&library.file),
-                move || {
-                    select(LibraryChoice::File(file.clone()));
-                },
-            );
-        }
-        for source in &sheet.sources {
+        let offer = |source: &SettingsLibrarySource| {
             use SettingsLibrarySourceId::*;
             let icon = match source.id {
                 MyLibrary => "user-home-symbolic",
@@ -439,7 +426,23 @@ impl Libraries {
                     });
                 }
             });
+        };
+        // A Zotero found here goes before the files found here.
+        sheet.sources.iter().filter(|source| source.first).for_each(offer);
+        for library in found {
+            let file = library.file.clone();
+            let select = Rc::clone(&self.select);
+            self.choice(
+                "folder-documents-symbolic",
+                &library.name,
+                &library.found_in,
+                Some(&library.file),
+                move || {
+                    select(LibraryChoice::File(file.clone()));
+                },
+            );
         }
+        sheet.sources.iter().filter(|source| !source.first).for_each(offer);
         self.choices.set_visible(!self.rows.borrow().is_empty());
     }
 

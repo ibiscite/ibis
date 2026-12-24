@@ -542,8 +542,8 @@ struct SettingsRowView: View {
             }
         case .shortcut:
             if case let .pickerKey(command) = row.binding { keyRecorder(command) } else { shortcutRecorder }
-        case .library:
-            library
+        case let .library(choose):
+            library(choose: choose)
         case .editorEndpoint:
             if let endpoint = model.saved?.editorEndpoint {
                 Toggle(isOn: Binding(get: { model.saved?.editorEndpoint.on == true }, set: model.setEditorEndpoint)) {
@@ -702,14 +702,18 @@ struct SettingsRowView: View {
         }
     }
 
-    @ViewBuilder private var library: some View {
+    @ViewBuilder private func library(choose: String) -> some View {
         LabeledContent {
-            if let saved = libraries.saved {
-                SpotlightSettings(library: saved).focused(focus, equals: row.id)
+            VStack(alignment: .trailing, spacing: DesignTokens.gapRelated) {
+                Button(SettingsDeclaration.text(choose), action: model.chooseLibrary)
+                    .focused(focus, equals: row.id)
+                    .disabled(model.busy || libraries.isReplacing)
+                if let saved = libraries.saved { SpotlightSettings(library: saved) }
             }
         } label: {
             SavedLibrarySummary(libraries: libraries)
         }
+        if let problem = libraries.replacementMessage { SettingsWarning(message: problem) }
         FoundLibraryRows(model: model, libraries: libraries)
     }
 

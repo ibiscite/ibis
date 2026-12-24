@@ -31,6 +31,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     private SettingsResult? saved;
     private Action<SettingsEditorEndpoint?, bool>? showEditorEndpoint;
     private SettingsCard? libraryCard;
+    private Button? chooseLibrary;
     private readonly TextBlock libraryStatus = new() { TextWrapping = TextWrapping.Wrap };
     private MenuFlyoutItem? reload;
     // The engine's Choose Library choices, the same on every system, after a discovery read.
@@ -200,9 +201,9 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                 };
                 focus = OpeningControls(card, label, helpLine, openingWarning);
             },
-            onLibrary: _ =>
+            onLibrary: control =>
             {
-                LibraryStatus(card);
+                focus = LibraryStatus(card, Text(control.Choose));
                 library = true;
             },
             onDetail: detail =>
@@ -642,11 +643,12 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             Record(editable ? recording : null);
     }
 
-    private void LibraryStatus(SettingsCard card)
+    private Button LibraryStatus(SettingsCard card, string choose)
     {
         libraryCard = card;
         card.HeaderIcon = new SymbolIcon(Symbol.Library);
-        card.Content = libraryStatus;
+        card.Description = libraryStatus;
+        card.Content = chooseLibrary = Button(choose, ChooseLibrary);
         AutomationProperties.SetLiveSetting(libraryStatus, AutomationLiveSetting.Polite);
         reload = AddChoice(Text("tryAgain"), reloadLibrary);
         libraryChoices.Closed += (_, _) =>
@@ -656,6 +658,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             chooseFileAfterMenu = false;
             window.DispatcherQueue.TryEnqueue(() => chooseFile(window, this, null));
         };
+        return chooseLibrary;
     }
 
     /// <summary>Welcome's ways to a library, as cards: the ones found on this computer, then what the engine offers.</summary>
@@ -670,24 +673,29 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             .Where(library => !string.Equals(library.File, chosen, StringComparison.OrdinalIgnoreCase)).Take(foundLimit).ToArray();
         var offered = saved?.LibrarySources?.Sources ?? [];
         // The same cards stay, so focus does too.
-        string shown = string.Join('\n', found.Select(library => library.File).Concat(offered.Select(source => source.Label)));
+        string shown = string.Join('\n', found.Select(library => library.File).Concat(offered.Select(source => source.Label + source.Line)));
         if (shown != shownLibraries)
         {
             shownLibraries = shown;
             panel.Children.Clear();
+            // A Zotero found here goes before the files found here.
+            foreach (var source in offered.Where(source => source.First))
+                Offer(source);
             foreach (var library in found)
                 AddCard(library.Name, library.FoundIn, Symbol.Library, () => SubmitLibrary(new SettingsChangeRequestChooseFile(library.File)), library.File);
-            foreach (var source in offered)
-                AddCard(source.Label, source.Line, source.Id switch
-                {
-                    SettingsLibrarySourceId.MyLibrary => Symbol.Home,
-                    SettingsLibrarySourceId.ZoteroWeb => Symbol.World,
-                    SettingsLibrarySourceId.File => Symbol.OpenFile,
-                    _ => Symbol.Library,
-                }, SourceAction(source.Id, () => chooseFile(window, this, null)));
+            foreach (var source in offered.Where(source => !source.First))
+                Offer(source);
         }
         foreach (var card in panel.Children.OfType<SettingsCard>())
             card.IsEnabled = connected && editable && !choosing;
+
+        void Offer(SettingsLibrarySource source) => AddCard(source.Label, source.Line, source.Id switch
+        {
+            SettingsLibrarySourceId.MyLibrary => Symbol.Home,
+            SettingsLibrarySourceId.ZoteroWeb => Symbol.World,
+            SettingsLibrarySourceId.File => Symbol.OpenFile,
+            _ => Symbol.Library,
+        }, SourceAction(source.Id, () => chooseFile(window, this, null)));
 
         void AddCard(string name, string line, Symbol symbol, Action choose, string? file = null)
         {
@@ -836,11 +844,9 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     {
         if (!connected)
             reloadLibrary();
-        else if (saved?.Libraries.FirstOrDefault() is { Fix.Id: PickerFix.LocateLibrary, File: { } missing })
-            chooseFile(window, this, missing);
         else if (sources is null && reload?.Visibility != Visibility.Visible)
             chooseFile(window, this, null);
-        else if (libraryCard is { } action)
+        else if (chooseLibrary is { } action)
             libraryChoices.ShowAt(action);
     }
 
@@ -862,7 +868,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     private void OfferRequestedChoice()
     {
-        if (!chooseWhenReady || !checkedSources || !editable || libraryCard is not { IsEnabled: true } button)
+        if (!chooseWhenReady || !checkedSources || !editable || chooseLibrary is not { IsEnabled: true } button)
             return;
         chooseWhenReady = false;
         window.DispatcherQueue.TryEnqueue(() =>
@@ -881,7 +887,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         UpdateLibrary();
         window.DispatcherQueue.TryEnqueue(() =>
         {
-            if (!closed && libraryCard is { IsLoaded: true, IsEnabled: true } action)
+            if (!closed && chooseLibrary is { IsLoaded: true, IsEnabled: true } action)
                 action.Focus(FocusState.Programmatic);
         });
     }
@@ -939,6 +945,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         ShowFound();
         if (libraryCard is not { } card)
             return;
+
+        chooseLibrary!.IsEnabled = !choosing && (editable || !connected);
 
         var source = saved?.Libraries.FirstOrDefault();
         card.Header = source?.Name ?? Text("noLibrarySelected");

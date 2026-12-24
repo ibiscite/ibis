@@ -1,12 +1,13 @@
 """Drive the GTK picker and read its accessible state and clipboard."""
 import argparse
-from contextlib import contextmanager, nullcontext
+from contextlib import closing, contextmanager, nullcontext
 import json
 import os
 from pathlib import Path
 import re
 import signal
 import socket
+import sqlite3
 import struct
 import subprocess
 import sys
@@ -665,14 +666,18 @@ def click(root, label, *, item=False):
 
 
 def citing_settings(desktop, app_id, environment):
+    return settings_page(desktop, app_id, environment, "settings-citing")
+
+
+def settings_page(desktop, app_id, environment, page):
     output("gapplication", "action", app_id, "settings", env=environment)
     settings = wait(lambda: named(desktop, say("shortcuts-command-settings"), pyatspi.ROLE_FRAME),
                     "Settings did not open")
     sidebar = wait(lambda: named(settings, say("shortcuts-command-settings"), pyatspi.ROLE_LIST),
                    "the Settings sidebar was missing")
-    citing = [index for index in range(sidebar.childCount)
-              if plain(sidebar.getChildAtIndex(index).name) == say("settings-citing")]
-    assert citing and sidebar.querySelection().selectChild(citing[0]), "Citing could not be selected"
+    rows = [index for index in range(sidebar.childCount)
+            if plain(sidebar.getChildAtIndex(index).name) == say(page)]
+    assert rows and sidebar.querySelection().selectChild(rows[0]), f"{say(page)} could not be selected"
     return settings
 
 
@@ -1466,6 +1471,67 @@ def first_run(binary, look):
                     app.wait(timeout=5)
 
 
+def invented_zotero(home):
+    """A closed Zotero with an invented library, and a library JabRef has open, in a disposable home."""
+    folder, data = Path(home) / ".zotero/zotero/invented", Path(home) / "Zotero"
+    folder.mkdir(parents=True)
+    data.mkdir()
+    (folder.parent / "profiles.ini").write_text("[Profile0]\nName=Invented\nIsRelative=1\nPath=invented\n")
+    (folder / "prefs.js").write_text(
+        f'user_pref("extensions.zotero.dataDir", {json.dumps(str(data))});\n'
+        'user_pref("extensions.zotero.useDataDir", true);\n')
+    fixtures = ROOT / "crates/ibis-sources/fixtures/zotero/closed"
+    with closing(sqlite3.connect(data / "zotero.sqlite")) as database:
+        for script in ("schema.sql", "zotero10.sql"):
+            database.executescript((fixtures / script).read_text())
+    opened = Path(home) / "Lanterns.bib"
+    opened.write_text("@book{lantern2026, title = {Lanterns}, author = {Taylor, Avery}, year = {2026}}\n")
+    jabref = Path(home) / ".java/.userPrefs/org/jabref/prefs.xml"
+    jabref.parent.mkdir(parents=True)
+    jabref.write_text(f'<map MAP_XML_VERSION="1.0"><entry key="lastEdited" value="{opened}"/></map>\n')
+    return data / "zotero.sqlite", opened
+
+
+def zotero_first(binary, look):
+    """Someone with Zotero is offered it first in Welcome, and in Settings through the same choices."""
+    with tempfile.TemporaryDirectory(prefix="ibis-gtk-zotero-") as profile:
+        environment = isolated_environment(profile)
+        database, opened = invented_zotero(profile)
+        before = database.read_bytes()
+        app_id = output(binary, "--application-id", env=environment).strip()
+
+        with subprocess.Popen([binary], env=environment) as app:
+            try:
+                desktop = pyatspi.Registry.getDesktop(0)
+                welcome = wait(lambda: named(desktop, say("onboarding-title"), pyatspi.ROLE_FRAME),
+                               "the Welcome window did not open")
+                use = say("choice-use-zotero")
+                wait(lambda: named(welcome, use), "Welcome did not offer Zotero")
+                wait(lambda: named(welcome, say("choice-zotero-found-line")), "Welcome did not say Zotero was found")
+                offered = [plain(node.name) for node in walk(welcome) if node.getRole() == pyatspi.ROLE_LIST_ITEM]
+                choices = [name for name in offered if name in (use, opened.name, opened.stem, say("choice-library-file"))]
+                assert len(choices) == 3 and choices[0] == use, f"Zotero did not come first: {offered}"
+                assert named(welcome, say("home-my-library")), "a library was chosen without asking"
+                look()
+                click(welcome, say("onboarding-card-close"))
+                wait(lambda: not welcome.getState().contains(pyatspi.STATE_SHOWING), "Welcome did not close")
+
+                settings = settings_page(desktop, app_id, environment, "settings-libraries")
+                click(settings, say("picker-choose-library-menu"))
+                wait(lambda: named(desktop, say("picker-native-choose-title")), "Settings did not offer the choices")
+                click(desktop, use)
+                wait(lambda: any(plain(node.name).startswith("Zotero ·") and node.getState().contains(pyatspi.STATE_SHOWING)
+                                 for node in walk(settings)), "Settings did not show Zotero as the library in use")
+                assert database.read_bytes() == before, "choosing Zotero changed its library"
+                print("Zotero was offered first in Welcome, and used from Settings without changing it.")
+            finally:
+                if daemon := daemon_pid(environment["XDG_RUNTIME_DIR"]):
+                    os.kill(daemon, signal.SIGTERM)
+                if app.poll() is None:
+                    app.terminate()
+                    app.wait(timeout=5)
+
+
 # The editor opens with its caret inside this.
 SENTENCE = ("An invented claim ", ".")
 
@@ -1822,6 +1888,8 @@ def x11_check(build, paste, first_citation):
                 exercise(build, library, row_menu_keys, "app.quit", text_scale=2, step="large-text")
             with ATTEMPT.step("welcome") as look:
                 first_run(build, look)
+            with ATTEMPT.step("zotero-first") as look:
+                zotero_first(build, look)
             x11_paste(build)
             exercise(
                 build, "website/sample.bib",

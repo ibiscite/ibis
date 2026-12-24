@@ -6818,6 +6818,7 @@ public sealed partial record SettingsLibrary(
     [property: JsonPropertyName("fix")] SettingsFix? Fix = null);
 
 public sealed partial record SettingsLibrarySource(
+    [property: JsonPropertyName("first"), JsonRequired] bool First,
     [property: JsonPropertyName("id"), JsonRequired] SettingsLibrarySourceId Id,
     [property: JsonPropertyName("label"), JsonRequired] string Label,
     [property: JsonPropertyName("line"), JsonRequired] string Line);

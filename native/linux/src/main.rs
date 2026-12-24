@@ -3131,6 +3131,7 @@ impl Picker {
                     #[weak(rename_to = picker)]
                     self,
                     move |act| picker.enqueue(match act {
+                        settings::SettingsAct::ChooseLibrary => return picker.open_chooser(false),
                         settings::SettingsAct::OpenFile => Input::OpenSettingsFile,
                         settings::SettingsAct::Reset => Input::ResetSettings,
                         settings::SettingsAct::ClearHistory => Input::ClearHistory,
@@ -3417,7 +3418,21 @@ impl Picker {
         }
     }
 
+    /// Where a library is being chosen: Settings while it is in front, otherwise the picker.
+    fn chooser_window(&self) -> Option<gtk::Window> {
+        match self.settings.get().filter(|view| view.is_visible() && !self.search.is_mapped()) {
+            Some(view) => Some(view.window().clone().upcast()),
+            None => self.search.root().and_downcast(),
+        }
+    }
+
     fn show_library_problem(&self, text: &str) {
+        if let Some(view) = self.welcome.get().filter(|view| view.is_visible()) {
+            return view.reject_library(text);
+        }
+        if let Some(view) = self.settings.get().filter(|view| view.is_visible()) {
+            return view.library.reject(text);
+        }
         self.choose_library.set_sensitive(true);
         self.choose_library.grab_focus();
         self.set_status(text);
@@ -4768,13 +4783,7 @@ impl Picker {
                         }
                     } else if choosing_library {
                         picker.choose_library.set_sensitive(true);
-                        if let Some(view) = picker.welcome.get().filter(|view| view.is_visible()) {
-                            view.reject_library(&error.to_string());
-                        } else if let Some(view) = picker.settings.get().filter(|view| view.is_visible()) {
-                            view.library.reject(&error.to_string());
-                        } else {
-                            picker.show_library_problem(&error.to_string());
-                        }
+                        picker.show_library_problem(&error.to_string());
                     } else if !reading_format && picker.format.reference_query() == submitted_query {
                         // The engine's own words for what it refused.
                         picker.set_status(&error.to_string());
@@ -6006,10 +6015,10 @@ impl Picker {
         self.open_file_chooser(self.library_file.borrow().as_deref());
     }
 
-    /// The engine's Choose Library sheet over the picker.
+    /// The engine's Choose Library sheet, over the picker or Settings.
     fn offer_sources(self: &Rc<Self>, sheet: &ibis_core::contract::settings::SettingsLibrarySources) {
         use ibis_core::contract::settings::SettingsLibrarySourceId as Id;
-        let Some(window) = self.search.root().and_downcast::<gtk::Window>() else {
+        let Some(window) = self.chooser_window() else {
             return;
         };
         settings::offer_sources(
@@ -6067,7 +6076,7 @@ impl Picker {
     }
 
     fn open_file_chooser(self: &Rc<Self>, file: Option<&str>) {
-        let Some(window) = self.search.root().and_downcast::<gtk::Window>() else {
+        let Some(window) = self.chooser_window() else {
             return;
         };
         let folder = file

@@ -3089,6 +3089,7 @@ choice-my-library = استخدم مكتبتي
 choice-my-library-line = الأوراق التي تضيفها في Ibis فقط. لا تتغير مكتبتك الأخرى.
 choice-previous-zotero-line = مكتبة Zotero التي استخدمتها مع Ibis سابقًا
 choice-zotero-line = تبقى مراجعك في Zotero، مفتوحًا كان أو مغلقًا
+choice-zotero-found-line = عُثر عليه على هذا الحاسوب. تبقى مراجعك في Zotero.
 choice-zotero-web-line = تُقرأ عبر الإنترنت دون تطبيق Zotero
 choice-file-line = ‏BibTeX أو RIS أو EndNote. يبقى الملف في مكانه.
 settings-welcome-try-done = ويعمل بالطريقة نفسها في مستنداتك.

@@ -2017,6 +2017,7 @@ choice-my-library = Use My Library
 choice-my-library-line = Only the papers you add in Ibis. Your other library stays as it is.
 choice-previous-zotero-line = The Zotero library you used with Ibis before
 choice-zotero-line = Your references stay in Zotero, open or closed
+choice-zotero-found-line = Found on this computer. Your references stay in Zotero.
 choice-zotero-web-line = Read online, without the Zotero app
 choice-file-line = BibTeX, RIS or EndNote. The file stays where it is.
 settings-welcome-try-done = It works the same way in your own documents.

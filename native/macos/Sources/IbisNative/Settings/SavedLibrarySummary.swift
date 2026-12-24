@@ -23,12 +23,6 @@ struct SavedLibrarySummary: View {
                 .foregroundStyle(supportingInk)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel { label in
-            VStack {
-                label
-                if let message = libraries.replacementMessage { Text(verbatim: message) }
-            }
-        }
     }
 }
 
