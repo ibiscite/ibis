@@ -751,15 +751,23 @@ def repeated_page(frame, _citation, _reopen, _app):
     wait(locator, "the shortcut did not open the original")
     click(frame, say("picker-native-repeat-reference"))
     wait(lambda: not locator() and shelf(), "Repeat did not close the editor")
-    for route, expected, value in [("ctrl+l", "", "47"), ("Menu", "47", "51"), ("ctrl+k", "51", "63")]:
+    for route, expected, value in [("ctrl+l", "", "47"), ("Menu", "47", "51"), ("ctrl+k", "51", "63"),
+                                   ("Russian ctrl+k", "63", "71")]:
         if route != "ctrl+l":
             assert shelf().queryAction().doAction(0)
             wait(lambda: selected(frame, title), "the shelf did not open")
             key("Down")
-        key(route)
+        if route.startswith("Russian"):
+            # The same physical key, pressed by its number, as this layout types no k.
+            output("setxkbmap", "-layout", "ru,us")
+            key("ctrl+45")
+            wait(lambda: named(frame, say("palette-search-actions")), "Commands did not open on a Russian keyboard")
+            output("setxkbmap", "-layout", "us")
+        else:
+            key(route)
         if route == "Menu":
             click(frame, say("picker-native-edit-page"))
-        elif route == "ctrl+k":
+        elif route.endswith("ctrl+k"):
             type_text("edit page")
             wait(lambda: selected(frame, say("picker-native-edit-page")), "Page missing in Commands")
             key("Return")

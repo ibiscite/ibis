@@ -104,7 +104,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         peek.runReaderShortcut = { [weak self] event in
             guard let self else { return false }
             let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
-            switch store.matchingAction(event.charactersIgnoringModifiers?.lowercased(), modifiers: flags) {
+            switch store.matchingAction(event.shortcutCharacter?.lowercased(), modifiers: flags) {
             case .peek: focusSearch(); store.togglePeek(); return true
             case .quickLookPdf:
                 peek.openReader()
@@ -626,7 +626,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
         let key = event.specialKey
         let isReturn = key == .carriageReturn || key == .enter
-        let character = isReturn ? "\r" : event.charactersIgnoringModifiers?.lowercased()
+        let character = isReturn ? "\r" : event.shortcutCharacter?.lowercased()
         let searchFocused = store.searchField?.hasFocus == true
         if modifiers.isEmpty, character == "\u{1b}" {
             if !event.isARepeat, !store.escape(returningToSearch: !searchFocused) { dismiss() }

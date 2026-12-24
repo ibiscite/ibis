@@ -1284,7 +1284,7 @@ impl KeyRows {
         let pressed = gtk::EventControllerKey::new();
         pressed.set_propagation_phase(gtk::PropagationPhase::Capture);
         let weak = Rc::downgrade(&keys);
-        pressed.connect_key_pressed(move |_, key, _, state| {
+        pressed.connect_key_pressed(move |_, key, code, state| {
             let Some(keys) = weak.upgrade() else {
                 return glib::Propagation::Proceed;
             };
@@ -1298,6 +1298,7 @@ impl KeyRows {
             if key == gdk::Key::Escape && modifiers.is_empty() {
                 keys.record(None);
             } else {
+                let key = crate::keys::latin(key, code, modifiers);
                 keys.change(command, Some(crate::keys::binding(key, modifiers)));
             }
             glib::Propagation::Stop

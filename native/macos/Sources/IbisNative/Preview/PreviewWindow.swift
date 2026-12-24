@@ -536,7 +536,7 @@ final class PreviewReader: ObservableObject {
 
     func opensFullPreview(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.option, .shift, .command, .control])
-        let character = event.keyCode == 76 ? "\r" : event.charactersIgnoringModifiers
+        let character = event.keyCode == 76 ? "\r" : event.shortcutCharacter
         guard let open = keys.first(where: { $0.id == "open-preview" }) else { return false }
         return PickerActionKey(open.key)?.matches(character, modifiers: modifiers) == true
     }
@@ -673,13 +673,13 @@ final class PreviewReader: ObservableObject {
             if showGo { showGo = false; return true }
             return false
         }
-        if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "c",
+        if modifiers == .command, event.shortcutCharacter?.lowercased() == "c",
            (window?.firstResponder as? NSTextView)?.isFieldEditor != true,
            selection?.text.isEmpty == false {
             act(.copy, withSelection: true)
             return true
         }
-        let character = event.keyCode == 76 ? "\r" : event.charactersIgnoringModifiers
+        let character = event.keyCode == 76 ? "\r" : event.shortcutCharacter
         guard let key = keys.first(where: {
             $0.id != "open-preview" && PickerActionKey($0.key)?.matches(character, modifiers: modifiers) == true
         }) else { return false }

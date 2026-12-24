@@ -138,8 +138,28 @@ internal static class PickerKeys
         if (count != 1)
             return null;
         string typed = buffer[0].ToString();
-        return IsSymbol(typed) || char.IsAsciiDigit(typed[0]) ? typed : null;
+        if (IsSymbol(typed) || char.IsAsciiDigit(typed[0]))
+            return typed;
+        return !char.IsAscii(typed[0]) && (IsDown(VirtualKey.Control) || IsDown(VirtualKey.Menu)) ? Symbol(key, shift) : null;
     }
+
+    /// <summary>
+    /// The symbol a key has on an American keyboard. Russian and other layouts without Latin
+    /// letters type a letter there, so Ctrl and that key still reach the shortcut.
+    /// </summary>
+    internal static string? Symbol(VirtualKey key, bool shift) => (int)key switch
+    {
+        0xBA => shift ? ":" : ";",
+        0xBC => shift ? "<" : ",",
+        0xBE => shift ? ">" : ".",
+        0xBF => shift ? "?" : "/",
+        0xC0 => shift ? "~" : "`",
+        0xDB => shift ? "{" : "[",
+        0xDC => shift ? "|" : "\\",
+        0xDD => shift ? "}" : "]",
+        0xDE => shift ? "\"" : "'",
+        _ => null,
+    };
 
     /// <summary>One printable ASCII character that is neither a letter nor a digit, as the engine reads punctuation.</summary>
     private static bool IsSymbol(string name) =>
