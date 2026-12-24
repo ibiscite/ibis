@@ -16,7 +16,7 @@ pub const SETTINGS_MIN_HEIGHT: u32 = 240;
 pub const SETTINGS_SIDEBAR: u32 = 200;
 pub const SETTINGS_SIDEBAR_BREAKPOINT: u32 = 680;
 pub const WELCOME_WIDTH: u32 = 760;
-pub const WELCOME_HEIGHT: u32 = 520;
+pub const WELCOME_HEIGHT: u32 = 540;
 pub const WELCOME_SIDE_PERCENT: u32 = 38;
 pub const WELCOME_MARK: u32 = 44;
 

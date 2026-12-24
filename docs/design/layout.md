@@ -32,7 +32,7 @@ space to the field and its error.
 | Picker | 640 wide on the Mac, 680 on Windows and GNOME; 432 high |
 | Compact and Large picker | 560 wide on the Mac and 600 elsewhere; 760 × 600 |
 | Settings | 760 × 540 (840 wide on Windows), minimum 320 × 240; the sidebar folds below 680 |
-| Welcome | 760 × 520 |
+| Welcome | 760 × 540 |
 
 ## Picker
 

@@ -189,7 +189,7 @@ private struct WelcomeView: View {
                     form
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .padding([.horizontal, .top], -Self.formMargin)
+                .padding(-Self.formMargin)
             }
             .padding(.top, DesignTokens.gapPage)
             .id(setup.step)
