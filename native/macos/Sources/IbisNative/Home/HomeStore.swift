@@ -129,6 +129,8 @@ final class HomeStore: ObservableObject {
     private let useLibrary: (URL) -> Void
     private let dropPDF: (String) -> Void
     private var libraryFile: URL?
+    /// Counts the libraries this window has shown, so an answer about an earlier one is dropped.
+    private var libraryGeneration: UInt64 = 0
     private var draft: [ItemRef] = []
     private var task: Task<Void, Never>?
     private var pendingDocument: (url: URL, checkOnline: Bool)?
@@ -309,6 +311,21 @@ final class HomeStore: ObservableObject {
         dropTask?.cancel()
         pendingLibraryFiles.removeAll()
         Task { [engine] in await engine.closeHome() }
+    }
+
+    /// Ibis uses another library now, whoever chose it. This window follows, and forgets what it knew of the old one.
+    func libraryChanged(to file: String?) {
+        guard file == nil || libraryFile?.path != file else { return }
+        libraryGeneration &+= 1
+        libraryFile = nil
+        overviewTask?.cancel()
+        overview = nil
+        reports[.library] = nil
+        savedFiles[.library] = nil
+        messages[.library] = nil
+        if reviewing?.section == .library, !busy { reviewing = nil }
+        clearFilters()
+        readOverview()
     }
 
     func refresh() {
@@ -550,7 +567,12 @@ final class HomeStore: ObservableObject {
                 guard let self else { return }
                 libraryRows = rows
                 library = result
-                if all { chosen = Dictionary(uniqueKeysWithValues: result.selection.map { ($0.item, $0) }) }
+                if all {
+                    chosen = Dictionary(uniqueKeysWithValues: result.selection.map { ($0.item, $0) })
+                    // One reference's details would hide that every other one is chosen too.
+                    librarySelection = nil
+                    showingLibraryDetail = false
+                }
                 libraryReadError = nil
                 libraryLoading = false
                 selectingAll = false
@@ -680,12 +702,13 @@ final class HomeStore: ObservableObject {
         reviewing = nil
         busy = true
         messages[destination] = nil
+        let library = libraryGeneration
         Task {
             defer { end(section: destination) }
             do {
                 switch try await engine.requestBibRun(.offered(apply: nil, offer: offer)) {
                 case let .preview(apply, changes):
-                    guard section == destination else { return }
+                    guard section == destination, destination != .library || library == libraryGeneration else { return }
                     switch changes.presentation {
                     case .unchanged: messages[destination] = changes.summary
                     case .inline, .diff, .batch:
@@ -983,6 +1006,7 @@ final class HomeStore: ObservableObject {
         default:
             source = libraryFile
         }
+        let library = libraryGeneration
         task = Task { [weak self, startHome] in
             do {
                 let request = HomeStartRequest(language: PickerWords.language, libraryFile: source?.path, work: work)
@@ -991,6 +1015,10 @@ final class HomeStore: ObservableObject {
                     if let opened = answer.openedDocument, self?.job?.openedDocument == nil {
                         if destination == .thisDocument { self?.section = .thisDocument }
                         self?.setDocument(opened)
+                    }
+                    if !answer.running, destination == .library, case .report = answer.result, self?.libraryGeneration != library {
+                        self?.end(section: destination)
+                        return
                     }
                     if !answer.running {
                         self?.complete(answer, work: work, section: destination,
