@@ -151,11 +151,7 @@ jobs:
         run: scripts/dev.sh check native --skip-shell-replies
       - name: Test the core on a Mac
         timeout-minutes: 15
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: '1'
-        run: |
-          brew install --quiet pandoc # A test compares with it.
-          cargo test --locked --no-fail-fast -p ibis-core -p ibis-engine -p ibis-native -p ibis-os -p ibis-sources
+        run: cargo test --locked --no-fail-fast -p ibis-core -p ibis-engine -p ibis-native -p ibis-os -p ibis-sources
       # The native suite runs in parallel with Quick check. If this attempt's
       # capture is unavailable at replay time, the script captures locally.
       - name: Fetch checked engine replies from this attempt
