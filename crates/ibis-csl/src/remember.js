@@ -39,10 +39,12 @@
     disambiguate: words("true"), position: words("first subsequent ibid ibid-with-locator near-note"), version: words("1.0 1.0.1 1.0.2"),
   };
   // What a style reads that changes with other citations, or nothing when it
-  // does more than CSL. The processor's own parser reads it, as it reads the
+  // does more than CSL. The processor's own reader opens it, as it opens the
   // style it runs, so a name counts however the file spells it.
   const traits = (source) => {
-    const read = new Set(), pending = [CSL.parseXml(source)];
+    const { dataObj: style } = CSL.setupXml(source);
+    if (style?.name !== "style") return null;
+    const read = new Set(), pending = [style];
     while (pending.length) {
       const { name, attrs, children } = pending.pop();
       if (!ELEMENTS.has(name)) return null;

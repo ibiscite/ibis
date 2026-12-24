@@ -182,6 +182,20 @@ fn a_number_written_with_a_character_code_is_still_a_number() {
     }
 }
 
+/// The processor drops space before the style; without that, a locale inside
+/// it is the first thing its parser takes for a whole file.
+#[test]
+fn a_style_file_that_starts_with_a_space_is_read_whole() {
+    let number = r#"<text variable="citation-number" suffix=". "/>"#;
+    for start in [" ", "\n\t"] {
+        let xml = format!(
+            r#"{start}<style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0"><info><title>Invented</title><id>invented</id><updated>2026-01-01T00:00:00+00:00</updated></info><locale xml:lang="en"/><citation><layout delimiter="; ">{number}</layout></citation><bibliography><layout>{number}<text variable="title"/></layout></bibliography></style>"#
+        );
+        let style = ResolvedOutput::custom("invented", xml.into(), None, None).unwrap();
+        assert_as_from_nothing(&style, &[&[0, 2, 4], &[0, 4, 2], &[4, 2]]);
+    }
+}
+
 #[test]
 fn an_entry_that_counts_its_books_chapters_counts_them_again() {
     let types = "book chapter article-journal legal_case webpage";
