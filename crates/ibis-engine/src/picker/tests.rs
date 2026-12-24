@@ -4773,6 +4773,56 @@ fn an_emptied_search_selects_the_first_recent_reference() {
     );
 }
 
+/// The next opening starts at what was cited last, not at the row the closed list started with.
+#[test]
+fn the_next_opening_starts_at_the_last_citation() {
+    let (_dir, engine) = two_books();
+    let (vale, fen) = ids(&engine);
+    let mut picker = with_recent(&engine, Vec::new());
+    let cite = |picker: &mut PickerSession, words: &[&str], recent: &[&ItemRef]| {
+        for word in words {
+            act(picker, &engine, json!({"intent":"type","query":word}));
+            if words.len() > 1 {
+                act(picker, &engine, json!({"intent":"add"}));
+            }
+        }
+        picker.delivered();
+        // The closed picker empties its search, over the recent list from before.
+        act(picker, &engine, json!({"intent":"type","query":""}));
+        let resume = picker.take_resume(true);
+        let recent = recent.iter().map(|id| (*id).clone()).collect();
+        picker.open(
+            &engine,
+            ready_library(),
+            scope("apa"),
+            recent,
+            Language::English,
+            resume,
+        )
+    };
+    let state = cite(&mut picker, &["vale"], &[&vale]);
+    assert_eq!(state.highlight.as_ref(), Some(&vale));
+    let state = cite(&mut picker, &["fen"], &[&fen, &vale]);
+    assert_eq!(state.highlight.as_ref(), Some(&fen), "cited last");
+    let state = cite(&mut picker, &["fen", "vale"], &[&vale, &fen]);
+    assert_eq!(state.highlight.as_ref(), Some(&vale), "two in one citation");
+
+    // A row the person moved to is still theirs after Escape.
+    act(&mut picker, &engine, json!({"intent":"highlight","item":fen}));
+    picker.dismiss_at(std::time::SystemTime::now());
+    let resume = picker.take_resume(true);
+    let recent = vec![vale.clone(), fen.clone()];
+    let state = picker.open(
+        &engine,
+        ready_library(),
+        scope("apa"),
+        recent,
+        Language::English,
+        resume,
+    );
+    assert_eq!(state.highlight.as_ref(), Some(&fen), "moved to, then closed");
+}
+
 #[test]
 fn a_locator_starts_at_the_kind_that_suits_the_reference_until_one_is_chosen() {
     let (_dir, engine) = library(vec![

@@ -579,7 +579,7 @@ impl PickerSession {
             citation: self.draft(),
             query: self.reference_query().to_owned(),
             query_offered: self.query_offered || dismissed_for.is_some(),
-            highlight: self.highlight.clone(),
+            highlight: self.moved_to().cloned(),
             chosen: self.chosen.clone(),
             typed: self.typed.clone(),
             dismissed_for,
@@ -599,12 +599,17 @@ impl PickerSession {
         }
     }
 
+    /// The highlighted row, when the person moved to it. The first row of a list is only
+    /// where the list starts, and the next list can start with another.
+    fn moved_to(&self) -> Option<&ItemRef> {
+        self.highlight.as_ref().filter(|row| self.chosen.as_ref() == Some(*row))
+    }
+
     /// What a closed picker keeps, and Start Over clears.
     fn has_draft(&self) -> bool {
         let moved_highlight = || {
-            self.highlight
-                .as_ref()
-                .is_some_and(|highlight| self.rows().next().is_some_and(|first| &first.id != highlight))
+            self.moved_to()
+                .is_some_and(|row| self.rows().next().is_some_and(|first| &first.id != row))
         };
         !self.query.is_empty() || self.has_citation() || self.held.is_some() || moved_highlight()
     }
