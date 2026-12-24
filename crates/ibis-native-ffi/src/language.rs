@@ -26,6 +26,17 @@ unsafe extern "C" fn ibis_native_language(preferred: IbisUtf8, out: *mut u8, cap
     unsafe { give(tag, out, capacity) }
 }
 
+/// Why this build may not open the person's own Ibis folder, copied into `out`:
+/// a test build without a test profile. The shell shows it and quits. Its
+/// length, or 0 when Ibis may start.
+// SAFETY: This symbol is unique. The caller keeps `out` writable for
+// `capacity` bytes for the duration of the call.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ibis_native_refusal(out: *mut u8, capacity: usize) -> usize {
+    // SAFETY: The caller keeps `out` writable for `capacity` bytes.
+    ibis_os::paths::refusal().map_or(0, |refusal| unsafe { give(refusal, out, capacity) })
+}
+
 /// Whether the interface runs right to left in this language, as its tag
 /// names it: the language list's direction, or `ar-XB`'s in a review build.
 // SAFETY: This symbol is unique. The caller keeps `language` readable for the

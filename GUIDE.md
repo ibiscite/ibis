@@ -63,6 +63,11 @@ every step by a crash, a full disk and a lost drive.
 After a large change, `node scripts/leftovers.mjs` lists core code only
 tests reach.
 
+A build that no release run or package manager made refuses the real Ibis folder of
+the person at the computer. Tests, `cargo run` and `scripts/dev.sh` use a profile inside the
+checkout. For anything else, name one with `IBIS_CONFIG_DIR=/full/path`.
+`IBIS_OWN_LIBRARY=1` opens the real one; only the person it belongs to sets that.
+
 CI, the scripts and test fixtures set `IBIS_TEST_PROFILE=1` for offline tests.
 Set `0` to try real lookups. `scripts/dev.sh shots` uses the real defaults offline.
 

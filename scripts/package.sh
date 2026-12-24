@@ -46,6 +46,7 @@ case "$system" in
     esac
     bash scripts/native-macos.sh package "$target" "$notices"
     bin=target/$target/release
+    app=$bin/bundle/macos/Ibis.app
     cp "$bin/bundle/dmg/Ibis.dmg" "$dist/Ibis-$platform.dmg"
     export COPYFILE_DISABLE=1
     tar -czf "$dist/Ibis-$platform.app.tar.gz" -C "$bin/bundle/macos" Ibis.app
@@ -73,7 +74,8 @@ case "$system" in
     fi
     # Use the executable from the verified ZIP in the standalone CLI archive.
     bin=$work/installed
-    "$python" "$packager" verify "${verify_flags[@]}" "$zip" "$bin" "$IBIS_VERSION" ;;
+    "$python" "$packager" verify "${verify_flags[@]}" "$zip" "$bin" "$IBIS_VERSION"
+    app=$bin ;;
   linux)
     target=x86_64-unknown-linux-gnu platform=Linux renderer=linux-x64
     [[ $(uname -m) == x86_64 ]] || { echo 'The Linux package requires x86_64.' >&2; exit 2; }
@@ -90,12 +92,22 @@ case "$system" in
     # Reuse the verified inventory, including native notices and PDFium.
     dpkg-deb -x "$deb" "$work/linux"
     payload=$(dirname "$(find "$work/linux/usr/lib" -type f -name ibis-gtk -print -quit)")
+    app=$payload
     cp "$work/linux/usr/share/doc/"*/{LICENSE,NOTICE.md,THIRD-PARTY-NOTICES.txt} "$payload/"
     cp brand/exports/png/ibis-app-icon-512.png "$payload/ibis.png"
     "$python" -c 'import shutil,sys; shutil.make_archive(sys.argv[1], "zip", sys.argv[2])' "$dist/Ibis-Linux-x64" "$payload"
     "$python" scripts/installer.py "$bin/ibis-install" "$dist/Ibis-Linux-x64.zip" "$dist/Ibis-Linux-x64.run"
     chmod +x "$dist/Ibis-Linux-x64.run" ;;
 esac
+
+# Only a build that refuses the person's own library holds this sentence
+# (crates/ibis-os/src/paths.rs). A release must never refuse it, in any program.
+refusing=$(grep -rlaF 'This is a test build of Ibis' "$app" "$bin/$binary" || true)
+if [[ ${IBIS_BUNDLE_VERSION:-}${IBIS_PACKAGER:-} ]]; then
+  [[ -z $refusing ]] || { printf 'These would refuse the person'"'"'s own library:\n%s\n' "$refusing" >&2; exit 1; }
+else
+  [[ -n $refusing ]] || { echo 'A local package must refuse the person'"'"'s own library.' >&2; exit 1; }
+fi
 
 # The app and standalone CLI each ship the renderer and its notices.
 cp "$bin/$binary" "$cli/"

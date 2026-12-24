@@ -36,6 +36,9 @@ size_t ibis_native_diagnostics_unreachable(IbisUtf8 facts, uint8_t *out, size_t 
 // of tags, best first), as the engine negotiates it: its tag copied into out
 // as UTF-8. Returns its length, or 0 when unread or too long.
 size_t ibis_native_language(IbisUtf8 preferred, uint8_t *out, size_t capacity);
+// Why this test build may not open the person's own Ibis folder, copied into
+// out as UTF-8. Returns its length, or 0 when Ibis may start.
+size_t ibis_native_refusal(uint8_t *out, size_t capacity);
 // Whether IBIS_PSEUDO_LANGUAGE turns on a pseudo-language for review.
 bool ibis_native_pseudo_on(void);
 // Whether that pseudo-language runs right to left (ar-XB).
