@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,7 +19,7 @@ STEPS = ("welcome", "shortcut", "search", "cite", "undo", "home", *LIBRARY, "set
 ROWS = {"welcome": "G1", "shortcut": "B1", "search": "B1", "cite": "B1", "undo": "B8", "library-add": "E1",
         "library-edit": "E1", "library-found": "E1", "library-import": "E2", "library-collection": "E4",
         "library-trash": "E5", "settings": "G2"}
-WHOLE = {"E2", "E5"}
+WHOLE = {"E2", "E4", "E5"}
 
 # The words every app reads, so wording changes cannot strand a check.
 _FTL = (ROOT / "locales/en-US.ftl").read_text(encoding="utf-8")
@@ -171,11 +172,13 @@ def library(app, step):
     with step("library-import") as look:
         # A real file has accents written two ways, a key used twice and an entry somebody broke.
         file = app.folder / "Invented import.bib"
-        file.write_text(f"@article{{tide, title = {{{tide}}}, author = {{Okoro, Sam}}, year = {{2030}}, keywords = {{harbour}}}}\n"
-                        "@book{cafe, title = {Invented caf{\\'e} ledger}, author = {Ångström, Zo{\\\"e}}, year = {2029}}\n"
+        file.write_text(f"@article{{tide, title = {{{tide}}}, author = {{Okoro, Sam}}, year = {{2030}}, keywords = {{harbour}}, "
+                        "file = {tide.pdf}}\n"
+                        "@book{cafe, title = {Invented caf{\\'e} ledger}, author = {Ångström, Zo{\\\"e}}, year = {2029}, keywords = {harbour}}\n"
                         "@book{twice, title = {Invented first twin}, year = {2028}}\n"
                         "@book{twice, title = {Invented second twin}, year = {2027}}\n"
                         "@book{broken, title = {Invented gap, year = {2026}\n", encoding="utf-8")
+        shutil.copy(ROOT / "fixtures" / "native-macos" / "tidal-notebook.pdf", app.folder / "tide.pdf")
         before = file.read_bytes()
         app.menu(add, say("home-local-import"))
         app.pick(file)
@@ -205,7 +208,8 @@ def library(app, step):
         app.order(cafe, edited, tide)
         app.sort(say("home-local-author"))
         app.order(cafe, tide, edited)
-        app.search("#harbour")
+        app.search("#harbour has:pdf")
+        app.gone(cafe)
         app.gone(edited)
         app.keep_search(saved)
         app.search("")
