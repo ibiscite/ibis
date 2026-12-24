@@ -234,20 +234,31 @@ fn folded(text: &str) -> String {
 
 /// Reserve all old names before assigning any new ones in an import.
 #[derive(Default)]
-pub(crate) struct ImportKeys(std::collections::HashSet<String>);
+pub(crate) struct ImportKeys {
+    used: std::collections::HashSet<String>,
+    /// Keys of references that are away. A source can still name another work
+    /// by one, but Ibis never hands one out: a document may cite it.
+    away: std::collections::HashSet<String>,
+}
 
 impl ImportKeys {
     pub(crate) fn reserve(&mut self, record: &Record) {
-        self.0.extend(record.lookup_keys().map(str::to_ascii_lowercase));
+        self.used.extend(record.lookup_keys().map(str::to_ascii_lowercase));
+    }
+
+    pub(crate) fn keep_away(&mut self, record: &Record) {
+        self.away.extend(record.lookup_keys().map(str::to_ascii_lowercase));
     }
 
     pub(crate) fn taken(&self, key: &str) -> bool {
-        self.0.contains(&key.to_ascii_lowercase())
+        self.used.contains(&key.to_ascii_lowercase())
     }
 
     fn generate(&self, record: &mut Record) -> Result<(), EngineError> {
         let fields = CitableFields::new(record.csl.to_map());
-        let value = citation_key(&fields, |key| self.taken(key));
+        let value = citation_key(&fields, |key| {
+            self.taken(key) || self.away.contains(&key.to_ascii_lowercase())
+        });
         Self::set(record, value);
         Ok(())
     }

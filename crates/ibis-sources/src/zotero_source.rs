@@ -948,6 +948,7 @@ pub(crate) fn map_zotero_items<'a>(
         duplicate_keys: parsed.duplicate_keys,
         cut_short: false,
         damaged_keys: Default::default(),
+        repeats: vec![],
     });
     Ok(loaded)
 }
