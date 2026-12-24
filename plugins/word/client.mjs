@@ -19,7 +19,7 @@ export class TimedOut extends Error {
  * when the server sent headers or trickles out the JSON one byte at a time. */
 export async function engineCall(method, params, send, unavailable, budget) {
   const name = method === "picker" ? params.frame?.method ?? "picker/deliver"
-    : ["placement", "field-review", "disconnect"].includes(method) ? "fields" : method;
+    : ["field-review", "disconnect"].includes(method) ? "fields" : method;
   const ms = budget ?? deadlineMs[name];
   if (ms === undefined) throw new Error(unavailable);
   if (ms <= 0) throw new TimedOut(unavailable);
@@ -107,16 +107,19 @@ function desktopEdit(edit, oldText) {
 }
 
 /** Ask `ibis call fields` with the given library options. */
-export async function fields(command, options, params) {
+export const fields = (command, options, params) => call(command, options, "fields", params);
+
+/** One engine method through `ibis call`. */
+export async function call(command, options, method, params) {
   // The Office task pane loads this module in a browser.
   const { execFile } = await import("node:child_process");
   const { promisify } = await import("node:util");
   let out;
   try {
-    const request = promisify(execFile)(command, ["call", "fields", "--stdin", "--json", ...options], {
+    const request = promisify(execFile)(command, ["call", method, "--stdin", "--json", ...options], {
       encoding: "utf8",
       maxBuffer: 64 << 20,
-      timeout: deadlineMs.fields,
+      timeout: deadlineMs[method],
       killSignal: "SIGKILL",
     });
     request.child.stdin.on("error", () => {}); // Early exit is reported by execFile.
@@ -548,7 +551,10 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
   // A restyle between note and in-text styles: move the citations, as Zotero
   // does, then ask again, since note numbers and places changed.
   if (!doc.convert) throw new WordActionError("actionStylePlacement");
-  await doc.convert(answer.notes, answer.move_fields, snapshot);
+  const places = await doc.places(answer.notes, answer.move_fields, snapshot);
+  const { steps } = await doc.placement({ kind: "move", notes: answer.notes, places });
+  if (!steps.length) return store(doc, snapshot, answer);
+  await doc.convert(steps, snapshot);
   const moved = await doc.read();
   return store(doc, moved, await update(moved));
 }
