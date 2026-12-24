@@ -448,7 +448,7 @@ def matches(app, look):
             until(lambda: app.listed(atlas, census)[:1] == [census], "the whole word first")
             app.chosen(cited[census])
         app.press_return()
-        assert app.cited() == cited[census], "Return did not cite the first row shown"
+        assert (text := app.cited()) == cited[census], f"Return cited {text}, not the first row shown"
     # A row the person moved to stays, while they finish the word and add a page, another work, or both. Then without a pause.
     for start, rest, pause in (("quar", ", p. 23", True), ("quart", "z, p. 23", True), ("quart", "z, p. 23", False),
                                ("quart", "z p. 23", False), ("mineral, quart", "z, p. 23", False),
