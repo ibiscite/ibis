@@ -186,6 +186,9 @@ impl crate::preview_client::Client {
     pub async fn request_preview_place(&self, params: &<PreviewPlace as ShellRow>::Params, current: impl Fn() -> bool) -> io::Result<<PreviewPlace as ShellRow>::Result> {
         self.request::<PreviewPlace>(params, current).await
     }
+    pub async fn request_preview_highlights(&self, params: &<PreviewHighlights as ShellRow>::Params, current: impl Fn() -> bool) -> io::Result<<PreviewHighlights as ShellRow>::Result> {
+        self.request::<PreviewHighlights>(params, current).await
+    }
     pub async fn request_preview_close(&self, params: &<PreviewClose as ShellRow>::Params, current: impl Fn() -> bool) -> io::Result<<PreviewClose as ShellRow>::Result> {
         self.request::<PreviewClose>(params, current).await
     }

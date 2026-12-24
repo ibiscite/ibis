@@ -536,6 +536,10 @@ impl Engine {
         self
     }
 
+    pub(crate) fn settings_path(&self) -> Option<&std::path::Path> {
+        self.online_settings.as_deref()
+    }
+
     /// Check the current, usable setting at the point of a request.
     pub fn online_actions_enabled(&self) -> bool {
         self.online_settings.as_deref().is_some_and(|path| {

@@ -3,10 +3,12 @@ use super::{
     LookupRequest, http, input, legal, lookup_arxiv, lookup_crossref, lookup_open_library, lookup_openalex,
     lookup_pubmed, lookup_websites, lookup_wikidata, normalize_record, software,
 };
+use crate::service::reading::Said;
 use crate::{Cancellation, Engine};
 use ibis_core::citable::PublicUrl;
-use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, LibraryObject, Record};
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, LibraryObject, Record};
 use ibis_core::identifier::{Identifier, arxiv_doi, arxiv_from_doi, of_record, parse_lookup, parse_query};
+use ibis_sources::pdf::PdfReader;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -321,31 +323,34 @@ pub(crate) fn local_pdf_reference(
     cancel.check()?;
     let details = details.map_err(|_| pdf_error())?;
     let id = pdf_identifier(&details);
-    let held = engine.pdf_owner(&path, cancel)?;
-    let snapshot = engine.snapshot()?;
-    let mut matches = snapshot.objects().iter().filter_map(|object| {
-        let LibraryObject::Record(record) = &object.object else {
-            return None;
-        };
-        let matched = if let Some(id) = &id {
-            of_record(record).contains(id)
-        } else {
-            details.title.as_deref().is_some_and(|title| {
-                record
-                    .csl
-                    .get("title")
-                    .and_then(Value::as_str)
-                    .is_some_and(|held| held.eq_ignore_ascii_case(title))
-            })
-        };
-        matched.then_some(record)
-    });
-    let existing = held.or_else(|| {
-        let found = matches.next()?;
-        matches.next().is_none().then(|| found.clone())
-    });
-    let lookup = if existing.is_none() { id } else { None };
     let fields = pdf_draft(Some(&details), &path);
+    let said = Said::new(Some(&details));
+    let hash = std::cell::OnceCell::new();
+    let bytes = || {
+        let read = || {
+            let stop = cancel.clone();
+            let bytes = PdfReader::attachment_bytes(&path, Arc::new(move || stop.is_cancelled())).ok()?;
+            Some(Fingerprint::of_bytes(&bytes))
+        };
+        hash.get_or_init(read).clone()
+    };
+    let told = match (engine.settings_path(), bytes()) {
+        (Some(settings), Some(bytes)) => crate::preview::told(engine, settings, &path, &bytes)?,
+        _ => None,
+    };
+    let item = match told {
+        Some(Ok(row)) => Some(row.object.id().clone()),
+        Some(Err(_)) => None,
+        None => {
+            let owners = engine.pdf_owners(&path, bytes, Some(&said), cancel)?;
+            // Adding refuses a likely one by the same rule, so it is offered as the one to cite.
+            let likely = || (owners.all.len() == 1).then(|| &owners.all[0].item);
+            owners.certain().or_else(likely).cloned()
+        }
+    };
+    let snapshot = engine.snapshot()?;
+    let existing = item.and_then(|item| snapshot.get(&item)?.object.as_record().cloned());
+    let lookup = if existing.is_none() { id } else { None };
     let record = if let Some(found) = &existing
         && found
             .csl
