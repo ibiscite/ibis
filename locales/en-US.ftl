@@ -1818,6 +1818,7 @@ home-checking-identifiers = Checking DOIs and ISBNs…
 home-checking-names = Asking ORCID for fuller names…
 home-checking-free-copies = Looking for free copies…
 home-free-copy = A free copy of “{ $title }”
+home-key-reused = “{ $key }” cites “{ $now }”. In another source it was “{ $before }”, so check the documents that use this key.
 home-library-checked = { $changes ->
     [0] No changes to suggest
     [one] 1 change to review
@@ -2137,6 +2138,7 @@ source-warning-cloud-synced-directory = The library is in a cloud-synced folder,
 source-warning-citation-keys-unavailable = Better BibTeX keys couldn’t be read, so items without a Citation Key field in Zotero have none.
 source-warning-syntax = An entry couldn’t be read, so Ibis skips it.
 source-warning-duplicate-key = More than one entry uses the same key or id, so Ibis skips them all.
+source-warning-repeated-key = An earlier entry has the same key, so Ibis uses that one, as LaTeX does.
 source-warning-field = A field couldn’t be fully converted; check this entry.
 source-warning-work-limit = The library is too large to read in full.
 source-warning-invalid-attachment = An attachment link isn’t valid.
@@ -2545,6 +2547,7 @@ cli-warning-names = { $subject } couldn’t be fully read; Ibis uses the names i
 cli-warning-fields-kept = { $subject } couldn’t be fully converted; Ibis kept the reference with the fields it could read
 cli-warning-syntax-field = { $subject } couldn’t be read; Ibis skips this entry
 cli-warning-duplicate-key-named = more than one entry uses '{ $key }' as its key or id, so Ibis skips them all
+cli-warning-repeated-key = an earlier entry already uses '{ $key }', so Ibis uses that one, as LaTeX does
 cli-search-stale-at = note: { $name } couldn’t be refreshed; showing results from { $time }
 cli-search-stale = note: { $name } couldn’t be refreshed; showing the last successful read
 cli-file-unopened = can’t open { $path }: { $reason }

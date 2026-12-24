@@ -80,6 +80,7 @@ pub(super) fn search<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
                             warning.code,
                             ibis_engine::WarningCode::Syntax
                                 | ibis_engine::WarningCode::DuplicateKey
+                                | ibis_engine::WarningCode::RepeatedKey
                                 | ibis_engine::WarningCode::WorkLimit
                         )
                     }))

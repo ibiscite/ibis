@@ -10,7 +10,7 @@ use ibis_core::contract::picker::PickerActionId;
 use ibis_core::destination::System;
 use ibis_engine::keys;
 use ibis_engine::settings::declaration::{self, Platform};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const SYSTEMS: [(System, Platform, &str); 3] = [
     (System::Macos, Platform::MacOS, "mac"),
@@ -511,6 +511,67 @@ fn every_message_is_asked_for() {
     );
 }
 
+/// Views and window methods that only their own declaration names. Compilers
+/// say nothing about them: "Libraries found on this computer" once lost its
+/// calls in a merge and was missing for two weeks. Rust's `dead_code` already
+/// covers GNOME.
+fn undrawn(sources: &[(String, String)]) -> Vec<String> {
+    let comment = regex::Regex::new(r"//[^\n]*").unwrap();
+    let word = regex::Regex::new(r"\w+").unwrap();
+    let swift =
+        regex::Regex::new(r"struct (\w+)(?:<[^{]*?>)?: [^{]*\b(?:View|ViewModifier|NS\w+Representable)\b").unwrap();
+    let windows =
+        regex::Regex::new(r"(?m)^    (?:private|internal) (?:static |async )*[\w<>?,\[\]. ()]+? (\w+)(?:\(| =>)")
+            .unwrap();
+    let mut unused = Vec::new();
+    for (extension, declared) in [("swift", swift), ("cs", windows)] {
+        let texts: Vec<_> = sources
+            .iter()
+            .filter(|(path, _)| path.ends_with(extension) || extension == "cs" && path.ends_with("xaml"))
+            .map(|(_, text)| comment.replace_all(text, ""))
+            .collect();
+        let mut said = BTreeMap::<&str, usize>::new();
+        for name in texts.iter().flat_map(|text| word.find_iter(text)) {
+            *said.entry(name.as_str()).or_default() += 1;
+        }
+        let names = texts.iter().flat_map(|text| declared.captures_iter(text));
+        let names = names.map(|found| found.get(1).unwrap().as_str());
+        unused.extend(names.filter(|name| said[name] == 1).map(str::to_owned));
+    }
+    unused
+}
+
+#[test]
+fn every_view_and_window_method_is_used() {
+    let sources: Vec<_> = shell_sources()
+        .into_iter()
+        .map(|path| {
+            (
+                path.to_string_lossy().into_owned(),
+                std::fs::read_to_string(&path).unwrap(),
+            )
+        })
+        .collect();
+    let unused = undrawn(&sources);
+    assert!(
+        unused.is_empty(),
+        "Nothing uses these. Call them again, or delete them if the feature left on purpose:\n{}",
+        unused.join("\n")
+    );
+    let lost = [
+        (
+            "a.swift",
+            "struct FoundRows: View {}\nstruct Shown: View { let x = 1 }\nShown()",
+        ),
+        (
+            "b.cs",
+            "    private StackPanel FoundPanel()\n    private void Shown() => Run();\n    internal void Run() => Shown();",
+        ),
+    ];
+    let lost = lost.map(|(path, text)| (path.to_owned(), text.to_owned()));
+    assert_eq!(undrawn(&lost), ["FoundRows", "FoundPanel"]);
+}
+
 /// A missing message shows its raw id. The Mac's picker asks through a
 /// generated enum, so its compiler checks this already.
 #[test]
@@ -642,6 +703,9 @@ fn missing_windows_runners(source: &str) -> Vec<PickerActionId> {
         if ibis_engine::test_support::engine_runs(command) {
             return execute.contains("SubmitAct(intent,");
         }
+        if ibis_engine::test_support::engine_delivers(command) {
+            return execute.contains("?.Deliver is { } variant") && execute.contains("Press(variant);");
+        }
         let variant = format!("{command:?}");
         runners.contains(variant.as_str())
     })
@@ -685,6 +749,9 @@ fn gnome_runs_every_available_picker_command() {
         if ibis_engine::test_support::engine_runs(command) {
             return commands.contains("Input::Command(command)") && GNOME_PICKER.contains("action.intent.as_deref()");
         }
+        if ibis_engine::test_support::engine_delivers(command) {
+            return commands.contains("action.deliver") && commands.contains("self.submit(None, variant)");
+        }
         runners.contains(&format!("{command:?}"))
     });
     assert!(missing.is_empty(), "GNOME needs picker runners for {missing:?}");
@@ -703,6 +770,9 @@ fn mac_runs_every_available_picker_command() {
     let missing = missing_runners(System::Macos, |command| {
         if ibis_engine::test_support::engine_runs(command) {
             return run.contains("action(command)?.intent") && run.contains("send(intent)");
+        }
+        if ibis_engine::test_support::engine_delivers(command) {
+            return run.contains("action(command)?.deliver { deliver(variant)");
         }
         if command == PickerActionId::RespondToNotice {
             return run.contains("notice.command == command {\n            actOnNotice(notice)");
