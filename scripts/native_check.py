@@ -13,7 +13,7 @@ import tempfile
 from time import monotonic, sleep
 
 ROOT = Path(__file__).resolve().parents[1]
-LIBRARY = ("library-switch", "library-add", "library-edit", "library-import", "library-collection", "library-trash",
+LIBRARY = ("library-switch", "library-add", "library-edit", "library-import", "reader-text", "library-collection", "library-trash",
            "library-found", "library-many", "matches", "library-undo")
 STEPS = ("welcome", "shortcut", "search", "cite", "undo", "home", *LIBRARY, "settings", "quit")
 # The rows of the testers' table that steps are about. A step proves only part of its row, unless the row is in WHOLE.
@@ -148,6 +148,8 @@ def library(app, step):
     delivered in that time, if anything. command(words) runs one of its commands, choose_library(file) answers the dialog,
     offered(*names) says whether one of these buttons is on screen, take(name) presses it, and to_library() goes back.
     tool(name) runs a command on the library's own file, from the Library.
+    page_text(title) opens a paper's PDF and its Page Text, can_highlight() says whether Save Highlight can be pressed (None
+    while it is not there), select_text() selects the text, and leave_reader() closes both.
     """
     title, edited, collection = "Invented lamp survey", "Invented lantern census", "Invented shelf"
     tide, cafe, saved = "Invented tide tables", "Invented café ledger", "Invented harbour search"
@@ -227,6 +229,14 @@ def library(app, step):
         app.gone("Invented gap")
         assert file.read_bytes() == before, "The import changed the person's file"
         look(app.picture)
+    with step("reader-text", alone=True) as look:
+        app.page_text(tide)
+        until(lambda: app.can_highlight() is not None, "Save Highlight in Page Text")
+        look(app.picture)
+        assert app.can_highlight() is False, "Save Highlight could be pressed with nothing selected"
+        app.select_text()
+        until(app.can_highlight, "Save Highlight once text is selected")
+        app.leave_reader()
     with step("library-collection") as look:
         app.menu(add, say("home-local-new-collection"))
         app.fill(say("home-local-name"), collection)

@@ -1199,6 +1199,38 @@ class LibraryPage:
         subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"before the citation", check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
 
+    def reader(self):
+        # The page's own text has the same name as the command.
+        return next((frame for frame in walk(self.desktop) if frame.getRole() == pyatspi.ROLE_FRAME
+                     and named(frame, say("preview-page-text"))), None)
+
+    def page_text(self, title):
+        self.choose(title)
+        self.press(say("home-open-reference"))
+        frame = wait(self.reader, "the Reader did not show the PDF")
+        output("xdotool", "windowactivate", "--sync", output("xdotool", "search", "--onlyvisible", "--name", f"^{frame.name}$"))
+        click(frame, say("preview-window"))
+        # Each page has a part by this name too, so look for the one in the menu.
+        beside = wait(lambda: named(frame, say("preview-passages")), "the Reader's commands did not open")
+        click(beside.parent, say("preview-page-text"))
+
+    def can_highlight(self):
+        # The strip over the page has this button too, hidden until something is selected there.
+        try:
+            save = next((save for node in walk(self.reader()) if node.getRole() in (pyatspi.ROLE_DIALOG, pyatspi.ROLE_ALERT)
+                         and (save := named(node, say("preview-highlight")))), None)
+            return save and save.getState().contains(pyatspi.STATE_SENSITIVE)
+        except GLib.Error:
+            return None
+
+    def select_text(self):
+        key("ctrl+a")
+
+    def leave_reader(self):
+        key("Escape")
+        key("alt+F4")
+        wait(lambda: not self.reader(), "the Reader did not close")
+
     def tool(self, name):
         self.press(name)
 
