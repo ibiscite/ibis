@@ -546,6 +546,12 @@ impl Engine {
         }
     }
 
+    /// The same engine with nothing of any library in it, for an AI app the
+    /// person keeps out of their libraries.
+    pub fn without_libraries(&self) -> Result<Self, EngineError> {
+        self.isolated()
+    }
+
     pub(crate) fn settings_path(&self) -> Option<&std::path::Path> {
         self.online_settings.as_deref()
     }
