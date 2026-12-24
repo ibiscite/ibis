@@ -33,8 +33,6 @@ enum MacLayout {
     /// A free-text field or progress bar in a Settings row's trailing column.
     static let settingsFieldWidth: CGFloat = 240
     static let settingsProgressWidth = settingsFieldWidth / 2
-    /// The app icon the permission guide asks people to drag.
-    static let dragIconWidth = appIconWidth + DesignTokens.gapRelated
     /// The new entry's BibTeX in the picker's addition card.
     static let codePreviewHeight: CGFloat = 128
     /// Every Settings row is this tall at least: a title and its one help line.

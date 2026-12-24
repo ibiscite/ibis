@@ -57,10 +57,10 @@ switch for each library.
 
 Sparkle downloads and verifies an update in the background. Ibis installs it and
 relaunches, quietly, once the picker is hidden with no citation in progress and no
-window or permission guide is open. No update window opens by itself. Settings ›
+window or permission alert is open. No update window opens by itself. Settings ›
 General › Updates shows each phase with its one button. A waiting update shows
 **Restart to Update** in the menu bar and one picker offer. If macOS dropped the
-paste permission during an update, the permission guide opens after the relaunch,
+paste permission during an update, the permission alert opens after the relaunch,
 but only when it had been on before.
 
 ## Planned
