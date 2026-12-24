@@ -380,6 +380,7 @@ class LibraryPage:
 
     def merge(self, keep, _other):
         self.act(say("local-merge"), keep)
+        self.press(say("local-merge"))  # The dialog names the reference that goes and the one that stays.
 
     def restore(self):
         self.act(say("home-local-restore"))
