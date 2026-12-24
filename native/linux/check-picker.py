@@ -1542,8 +1542,17 @@ def x11_paste(binary):
                         type_text("Synthetic signals")
                         key("Return")
                         cited = (expected * count).join(SENTENCE)
-                        wait(lambda: editor_text() == cited,
-                             f"Return right after typing{' over a miss' if missed else ''} did not paste")
+                        try:
+                            wait(lambda: editor_text() == cited, "")
+                        except AssertionError:
+                            # Copied only, cited twice and still open each have another cause.
+                            shown = frame.getState().contains(pyatspi.STATE_SHOWING)
+                            words = {node.name for node in walk(frame)
+                                     if node.name and node.getState().contains(pyatspi.STATE_SHOWING)} if shown else ()
+                            raise AssertionError(
+                                f"Return right after typing{' over a miss' if missed else ''} did not paste: the editor "
+                                f"has {editor_text()!r}, the clipboard {clipboard()!r}, the picker shows {sorted(words)}"
+                            ) from None
                 print(f"X11 Return hid the picker and pasted into the invented editor: {expected}")
                 subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"before Alt+Enter",
                                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
