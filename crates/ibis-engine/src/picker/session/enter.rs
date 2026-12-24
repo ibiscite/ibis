@@ -20,7 +20,7 @@ pub(super) struct Press {
 }
 
 impl Press {
-    pub(super) fn from_commands(self, variant: DeliveryVariant, seen: Option<ItemRef>) -> Self {
+    pub(super) fn with_command(self, variant: DeliveryVariant, seen: Option<ItemRef>) -> Self {
         Self { variant, seen, ..self }
     }
 }

@@ -871,7 +871,7 @@ impl PickerSession {
         match (self.refused, intent) {
             (
                 Some(refused),
-                Add { .. } | Toggle { .. } | ToggleHighlighted | Move { .. } | Highlight { .. } | Enter { .. },
+                Add | Toggle { .. } | ToggleHighlighted | Move { .. } | Highlight { .. } | Enter { .. },
             ) => Err(refused),
             _ => Ok(()),
         }

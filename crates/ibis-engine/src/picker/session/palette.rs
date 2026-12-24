@@ -30,7 +30,7 @@ impl PickerSession {
         }
         if let Run::Deliver(variant) = crate::picker::commands::command(action).run {
             // The reference was on screen before Commands covered it, and is still the one.
-            let press = press.from_commands(variant, self.highlight.clone());
+            let press = press.with_command(variant, self.highlight.clone());
             return self.enter(engine, press, None, None, false);
         }
 
