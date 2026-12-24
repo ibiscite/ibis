@@ -159,13 +159,13 @@ class MacOS:
     def text(self, text):
         self.helper("type", text)
 
-    def ibis_focused(self, value=None):
-        """The picker is on screen and the system's focus is Ibis's search field.
+    def ibis_focused(self, value=None, field="Search references"):
+        """The picker is on screen and the system's focus is Ibis's search field, or its other `field`.
 
         Keys are posted only after this, so they cannot reach another app."""
         picker = self.helper("picker", self.app.pid)
         self.last_picker = {"onscreen": self.picker_title in picker["onscreen"], "role": picker["role"],
-                            "search": picker["label"] == "Search references",
+                            "search": picker["label"] == field,
                             "system_focus_is_ibis": picker["system_pid"] == self.app.pid,
                             "value_matches": value is None or picker["value"] == value}
         return all(self.last_picker[key] for key in ("onscreen", "search", "system_focus_is_ibis", "value_matches"))
@@ -543,7 +543,8 @@ class LibraryPage:
         prime_clipboard(self.native)
 
     def typed(self, text):
-        assert self.native.ibis_focused(), "the picker lost the keyboard"
+        # With the list of commands open, the same field searches that.
+        assert self.native.ibis_focused() or self.native.ibis_focused(field="Search commands"), "the picker lost the keyboard"
         self.native.helper("type", text)
 
     def rub_out(self):
