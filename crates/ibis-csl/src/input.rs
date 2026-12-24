@@ -17,6 +17,8 @@ pub(crate) struct StyleTraits {
     pub citation_has_issued: bool,
     /// Citations are notes: outside a document, the full first note.
     pub note: bool,
+    /// Its citations are raised numbers.
+    pub raised: bool,
     pub bibliography: bool,
     /// The bibliography indents each entry's lines after the first.
     pub hanging_indent: bool,
@@ -33,8 +35,8 @@ pub(crate) fn style_traits(xml: &str) -> StyleTraits {
     let mut reader = Reader::from_str(xml);
     reader.config_mut().expand_empty_elements = true;
     let mut traits = StyleTraits::default();
-    let mut stack = Vec::<(&str, Option<Arc<str>>)>::new();
-    let mut dependencies = BTreeMap::<Arc<str>, Vec<Arc<str>>>::new();
+    let mut stack = Vec::<(&str, Option<Arc<str>>, bool)>::new();
+    let mut dependencies = BTreeMap::<Arc<str>, Vec<(Arc<str>, bool)>>::new();
     let mut issued = Vec::new();
     let mut numbers = Vec::new();
     while let Ok(event) = reader.read_event() {
@@ -55,8 +57,13 @@ pub(crate) fn style_traits(xml: &str) -> StyleTraits {
                 .ok()
         };
         let parent = stack.last();
-        let mut scope = parent.and_then(|(_, scope)| scope.clone());
-        if name == "category" && parent.is_some_and(|(name, _)| *name == "info") {
+        let mut scope = parent.and_then(|(_, scope, _)| scope.clone());
+        let raised = match attr("vertical-align").as_deref() {
+            Some("sup") => true,
+            Some(_) => false,
+            None => parent.is_some_and(|(.., raised)| *raised),
+        };
+        if name == "category" && parent.is_some_and(|(name, ..)| *name == "info") {
             // Labels need not be document citation numbers; only numeric falls back.
             traits.numeric |= attr("citation-format").as_deref() == Some("numeric");
         }
@@ -72,7 +79,7 @@ pub(crate) fn style_traits(xml: &str) -> StyleTraits {
         }
         if name == "macro" {
             scope = attr("name").map(|name| Arc::<str>::from(name.as_ref()));
-        } else if name == "layout" && parent.is_some_and(|(name, _)| *name == "citation") {
+        } else if name == "layout" && parent.is_some_and(|(name, ..)| *name == "citation") {
             scope = Some(Arc::from("")); // Citation layout, excluding its sort keys.
         }
         let variable = attr("variable");
@@ -87,13 +94,13 @@ pub(crate) fn style_traits(xml: &str) -> StyleTraits {
                 issued.push(scope.clone());
             }
             if name == "text" && variable == "citation-number" {
-                numbers.push(scope.clone());
+                numbers.push((scope.clone(), raised));
             }
             if let Some(called) = attr("macro") {
                 dependencies
                     .entry(scope.clone())
                     .or_default()
-                    .push(Arc::from(called.as_ref()));
+                    .push((Arc::from(called.as_ref()), raised));
             }
         }
         let parent_name: &str = match name {
@@ -101,15 +108,19 @@ pub(crate) fn style_traits(xml: &str) -> StyleTraits {
             "citation" => "citation",
             _ => "",
         };
-        stack.push((parent_name, scope));
+        stack.push((parent_name, scope, raised));
     }
-    let mut pending: Vec<Arc<str>> = vec![Arc::from("")];
+    let mut pending: Vec<(Arc<str>, bool)> = vec![(Arc::from(""), false)];
     let mut seen = std::collections::BTreeSet::new();
-    while let Some(scope) = pending.pop() {
-        if seen.insert(scope.clone()) {
+    while let Some((scope, raised)) = pending.pop() {
+        if seen.insert((scope.clone(), raised)) {
             traits.citation_has_issued |= issued.contains(&scope);
-            traits.numeric |= numbers.contains(&scope);
-            pending.extend(dependencies.get(&scope).into_iter().flatten().cloned());
+            for (_, itself) in numbers.iter().filter(|(place, _)| *place == scope) {
+                traits.numeric = true;
+                traits.raised |= raised || *itself;
+            }
+            let calls = dependencies.get(&scope).into_iter().flatten();
+            pending.extend(calls.map(|(called, itself)| (called.clone(), raised || *itself)));
         }
     }
     traits
@@ -223,6 +234,10 @@ pub(crate) fn style_writes_entries(id: &str) -> Result<bool, FormatError> {
 
 pub(crate) fn style_writes_notes(id: &str) -> Result<bool, FormatError> {
     Ok(catalog::resolve(id)?.traits.note)
+}
+
+pub(crate) fn style_raises_numbers(id: &str) -> Result<bool, FormatError> {
+    Ok(catalog::resolve(id)?.traits.raised)
 }
 
 pub(crate) fn style_hangs_entries(id: &str) -> Result<bool, FormatError> {
@@ -939,6 +954,33 @@ mod tests {
         assert!(traits.hanging_indent);
         assert!(traits.year_suffix);
         assert!(traits.short_journals);
+    }
+
+    #[test]
+    fn raised_numbers_are_found_on_the_layout_around_the_number_and_through_macros() {
+        let raised = |layout: &str, called: &str| {
+            style_traits(&format!(
+                r#"<style class="in-text"><macro name="number">{called}</macro><citation>{layout}</citation>
+                <bibliography><layout><text variable="citation-number" vertical-align="sup"/></layout></bibliography></style>"#
+            ))
+            .raised
+        };
+        let number = r#"<text variable="citation-number"/>"#;
+        let sup = r#"vertical-align="sup""#;
+        assert!(raised(&format!("<layout {sup}>{number}</layout>"), ""));
+        assert!(raised(&format!("<layout><group {sup}>{number}</group></layout>"), ""));
+        assert!(raised(
+            &format!(r#"<layout><text macro="number" {sup}/></layout>"#),
+            number
+        ));
+        assert!(!raised(&format!("<layout>{number}</layout>"), ""));
+        // Only what stands beside the number is raised.
+        let baseline = r#"<text variable="citation-number" vertical-align="baseline" prefix="["/>"#;
+        assert!(!raised(&format!("<layout {sup}>{baseline}</layout>"), ""));
+        assert!(!raised(
+            &format!(r#"<layout>{number}<text value="*" {sup}/></layout>"#),
+            ""
+        ));
     }
 
     #[test]

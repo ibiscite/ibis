@@ -504,7 +504,7 @@ async function insertCitation(context, placement, target, original, notes, forma
   const edit = answer.edits.find((edit) => edit.id === replacement.id && edit.expect === PLACEHOLDER);
   if (!edit) throw new WordActionError("actionFieldMissing");
   const { found: current, range: currentRange, paragraph, steps, caret: currentCaret } = await readyToInsert(context, placement, target, original,
-    { kind: "citation", code: edit.code, footnote: notes });
+    { kind: "citation", code: edit.code, footnote: notes, raised: Boolean(answer.raised) });
   if (caret.footnotes !== currentCaret.footnotes || caret.key.some((part, at) => part !== currentCaret.key[at])) {
     throw new WordActionError("actionDocumentChanged");
   }
@@ -514,18 +514,17 @@ async function insertCitation(context, placement, target, original, notes, forma
 }
 
 /** Put the bibliography's placeholder at the verified selection. */
-async function placeholder(context, placement, code, heading, target, original, beginWrite) {
-  const { range, paragraph, steps } = await readyToInsert(context, placement, target, original,
-    { kind: "bibliography", code, heading });
+async function placeholder(context, placement, insert, target, original, beginWrite) {
+  const { range, paragraph, steps } = await readyToInsert(context, placement, target, original, insert);
   beginWrite();
   const { field, note, space, titled } = placeSteps(range, paragraph, steps);
   await context.sync();
-  const found = (await locate(context)).fields.filter((entry) => entry.field.code === code);
+  const found = (await locate(context)).fields.filter((entry) => entry.field.code === insert.code);
   const places = found.map((entry) => entry.result.compareLocationWith(field.result));
   await context.sync();
   const at = places.findIndex((place) => place.value === "Equal");
   if (at < 0) throw new WordActionError("actionFieldMissing");
-  return { id: found[at].id, made: { field, note, space, code, titled } };
+  return { id: found[at].id, made: { field, note, space, code: insert.code, titled } };
 }
 
 /** Take away a placeholder Ibis made, and its footnote, if it still holds only the empty field. */
@@ -744,8 +743,8 @@ export function document(context, placement) {
       ready.replacements.forEach((replacement, at) => Object.assign(replacement, { font: fonts[at] }));
       return writeAll(context, now.found, snapshot(now.found), answer, ready.replacements);
     },
-    async placeholder(code, _footnote, heading, target, original, beginWrite) {
-      const { id, made } = await placeholder(context, placement, code, heading ?? "", target, original, beginWrite);
+    async placeholder(insert, target, original, beginWrite) {
+      const { id, made } = await placeholder(context, placement, insert, target, original, beginWrite);
       placed.set(id, made);
       return id;
     },
@@ -843,7 +842,7 @@ export function textDocument(office, { rows = false, nowhere, unsaved, around = 
     app: "word",
     type,
     read,
-    async placeholder(code) {
+    async placeholder({ code }) {
       const id = `t${stored().fields.length + pending.length + 1}`;
       pending.push({ id, code, text: "", note: 0 });
       return id;

@@ -36,7 +36,7 @@ fn word_fixture(name: &str) -> FieldsRequest {
 
 fn answer(engine: &Engine, request: &FieldsRequest) -> FieldsAnswer {
     match engine.document_fields(request, &Cancellation::default()).unwrap() {
-        FieldsResult::Refreshed(answer) => answer,
+        FieldsResult::Refreshed(answer) => *answer,
         FieldsResult::Refused(refusal) => panic!("refused: {refusal:?}"),
     }
 }
@@ -1356,6 +1356,40 @@ fn a_word_document_whose_citations_writer_saved_as_text_says_so() {
     request.prefs = Some(known);
     request.app = FieldsApp::Libreoffice;
     assert!(!answer(&engine, &request).lost);
+}
+
+#[test]
+fn damaged_citations_are_repaired_one_at_a_time_and_the_last_one_settles_the_document() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request = numbered(&engine, &["vale2024", "fen2023", "vale2024"]);
+    let list = request.fields[3].clone();
+    request.fields[0].code.truncate(120);
+    stored(&mut request, 1, |item| {
+        item.as_object_mut().unwrap().remove("itemData");
+    });
+    let named = [0, 1].map(|index: usize| request.fields[index].id.clone());
+    assert_eq!(
+        refused(&engine, &request),
+        FieldsRefusal::UnreadableField(named[0].clone())
+    );
+    // Repairing the second leaves the first, and everything else, alone.
+    request.fields[1].set = Some(FieldSet::Revise {
+        index: 0,
+        item: Some(cite("fen2023", None).item),
+        locator: None,
+    });
+    let one = answer(&engine, &request);
+    assert_eq!(one.damaged, named[..1]);
+    assert_eq!(one.edits.iter().map(|edit| &edit.id).collect::<Vec<_>>(), [&named[1]]);
+    apply(&mut request, &one);
+    assert_eq!(request.fields[3], list);
+    request.fields[0].set = Some(FieldSet::Citation(vec![cite("fen2023", None)]));
+    let last = answer(&engine, &request);
+    assert!(last.damaged.is_empty());
+    apply(&mut request, &last);
+    let texts: Vec<_> = request.fields.iter().map(|field| field.text.as_str()).collect();
+    assert_eq!(texts[..3], ["[1]", "[1]", "[2]"]);
+    assert!(texts[3].starts_with("[1]") && texts[3].contains("[2]"), "{}", texts[3]);
 }
 
 #[test]

@@ -8,7 +8,7 @@ use ibis_core::contract::picker::{WordInsertion, WordRefusal};
 use ibis_core::contract::{DisplayRun, Script};
 use ibis_engine::{
     CitationPlace, Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRequest,
-    FieldsResult, KeptReason, MoveStep,
+    FieldsResult, KeptReason, MoveStep, WordInsertion as Insertion,
 };
 use serde::Serialize;
 
@@ -340,11 +340,10 @@ pub(crate) trait Document {
     fn capture_placement(&mut self, _bibliography: bool) -> Result<(), Problem> {
         Ok(())
     }
-    /// Adds an empty field with `code` at the end of the selection, in a new
-    /// footnote when `footnote`, and returns its id. A bibliography with a
-    /// `heading` gets its own paragraph under that heading, unless one the
-    /// person wrote is just above.
-    fn placeholder(&mut self, code: &str, footnote: bool, heading: Option<&str>) -> Result<String, Problem>;
+    /// Adds an empty field with `insert`'s code at the end of the selection and
+    /// returns its id. A bibliography with a heading gets its own paragraph
+    /// under it, unless one the person wrote is just above.
+    fn placeholder(&mut self, insert: Insertion) -> Result<String, Problem>;
     /// Removes the placeholder `id`, only while it is still empty.
     fn remove(&mut self, id: &str, code: &str) -> Result<(), Problem>;
     /// Writes each edit into a field that still has the code and text it was
@@ -475,7 +474,7 @@ fn run_steps(
                     .collect(),
             };
             match fields(&request)? {
-                FieldsResult::Refreshed(answer) => Ok(answer),
+                FieldsResult::Refreshed(answer) => Ok(*answer),
                 FieldsResult::Refused(refusal) => Err(Problem::Refused(
                     serde_json::to_value(&refusal)
                         .ok()
@@ -565,12 +564,19 @@ fn run_steps(
         }
         planned => planned?,
     };
-    // A new bibliography goes under a heading of its own, as the style names its list.
-    let (notes, heading) = match set {
-        FieldSet::Bibliography => (false, Some(planned.bibliography_heading)),
-        _ => (planned.notes, None),
+    let insert = match set {
+        // A new bibliography goes under a heading of its own, as the style names its list.
+        FieldSet::Bibliography => Insertion::Bibliography {
+            code: code.into(),
+            heading: planned.bibliography_heading,
+        },
+        _ => Insertion::Citation {
+            code: code.into(),
+            footnote: planned.notes,
+            raised: planned.raised,
+        },
     };
-    let id = document.placeholder(code, notes, heading.as_deref())?;
+    let id = document.placeholder(insert)?;
     let written = (|| {
         let next = document.read()?;
         let existing: Vec<_> = next.fields.iter().filter(|field| field.id != id).collect();
@@ -593,7 +599,7 @@ fn run_steps(
     if written
         .as_ref()
         .is_err_and(|error| *error != Problem::ChangeUnconfirmed)
-        && document.remove(&id, code).is_err()
+        && document.remove(&id, &code).is_err()
     {
         return Err(Problem::ChangeUnconfirmed);
     }

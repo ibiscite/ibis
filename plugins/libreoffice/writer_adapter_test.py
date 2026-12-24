@@ -179,7 +179,7 @@ class StoppedEditTest(unittest.TestCase):
             return next(at for at, name in enumerate(entries) if all(word in name.lower() for word in style.split()))
 
         # What a restyle never asks for.
-        unused = dict.fromkeys(["selected", "placeholder", "remove", "after"])
+        unused = dict.fromkeys(["selected", "preceding", "placeholder", "remove", "after"])
         writer = Mock(wraps=paper, document=paper, **unused)
         with patch.dict(self.addon, frames=frames):
             return self.addon["run"](writer, "restyle", title="Restyle", dialog=dialog)[1]

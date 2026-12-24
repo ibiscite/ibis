@@ -119,6 +119,7 @@ def run(writer, command, *args, title="", moved=None, **asked):
         "selected": writer.selected,
         "places": writer.places,
         "convert": writer.convert,
+        "preceding": writer.preceding,
         "placeholder": writer.placeholder,
         "remove": writer.remove,
         "write": writer.apply,

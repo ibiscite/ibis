@@ -220,14 +220,14 @@ class WriterLiveTest(unittest.TestCase):
         self.assertIn("Clouds over Hills", self.listed())
 
     def test_citing_with_the_cursor_in_a_citation_keeps_that_citation_whole(self):
-        for place in (5, 7):  # In a word, where the space goes in first, and after a space.
+        for place in (1, 5, 7):  # After the bracket, in a word and after a space.
             with self.subTest(place=place):
                 self.body.setString("")
                 self.type("Claim.")
                 self.cite(VALE)
                 self.view().gotoRange(self.within(self.mark(), place), False)
                 self.cite(FEN)
-                self.assertIn("(Vale, 2024)", self.body.getString())
+                self.assertEqual(self.body.getString(), "Claim. (Vale, 2024) (Fen, 2023)")
 
     def test_citing_right_after_a_moved_citation(self):
         self.type("Claim. ")

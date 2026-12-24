@@ -660,14 +660,22 @@ class Writer:
         except Exception:  # They are not in one text.
             return False
 
-    def placeholder(self, name, bibliography, footnote, heading=None):
+    def insertion(self):
         self.check()
-        if self.live:
-            cursor = self.cursor()
-        else:
-            cursor = self.paragraph_cursor()
+        return self.cursor() if self.live else self.paragraph_cursor()
+
+    def preceding(self):
+        """The character before a new citation. Ibis says what goes between them."""
+        cursor = self.insertion()
+        self.step_out(cursor)
+        before = cursor.getText().createTextCursorByRange(cursor)
+        before.goLeft(1, True)
+        return before.String
+
+    def placeholder(self, name, bibliography, footnote, heading=None, space=""):
+        cursor = self.insertion()
         with self.changing():
-            return self.place(cursor, name, bibliography, footnote, heading)
+            return self.place(cursor, name, bibliography, footnote, heading, space)
 
     def paragraph_cursor(self):
         paragraphs = []
@@ -687,7 +695,7 @@ class Writer:
             raise WriterError("paragraph")
         return self.body.createTextCursorByRange(paragraphs[self.at - 1 if self.at else -1].getEnd())
 
-    def place(self, cursor, name, bibliography, footnote, heading=None):
+    def place(self, cursor, name, bibliography, footnote, heading=None, space=""):
         section = cursor.TextSection
         if not bibliography and section and section.Name.startswith(BIBLIOGRAPHY):
             # Rebuilding the bibliography would also erase the new citation.
@@ -708,13 +716,9 @@ class Writer:
             note = self.document.createInstance(TEXT + "Footnote")
             text.insertTextContent(cursor, note, False)
             cursor = note.createTextCursor()
-        else:
-            # A citation is spaced from the word or citation before it.
-            before = text.createTextCursorByRange(cursor)
-            before.goLeft(1, True)
-            if before.String and not before.String.isspace() and before.String not in "([{“‘":
-                text.insertString(cursor, " ", False)
-                cursor.collapseToEnd()
+        elif space:
+            text.insertString(cursor, space, False)
+            cursor.collapseToEnd()
         self.placeholder_name = name
         self.attach(cursor, name, bibliography)
         return next(field["id"] for field, _ in self.fields() if field["code"] == name)

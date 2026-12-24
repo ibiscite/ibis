@@ -34,6 +34,7 @@ use ibis_core::contract::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
 use std::hash::{BuildHasher, Hasher};
 use works::Works;
@@ -233,6 +234,18 @@ impl Field {
         self.review().issues.contains(&"manual")
     }
 
+    fn damaged(&self) -> bool {
+        self.code.contains(CITATION) && self.review().issues.contains(&"missing")
+    }
+
+    /// Whether what is asked of this field gives it a reference again.
+    fn repaired(&self) -> bool {
+        matches!(
+            self.set,
+            Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_) | FieldSet::Revise { item: Some(_), .. })
+        ) && self.damaged()
+    }
+
     fn review(&self) -> FieldReview {
         let mut review = FieldReview {
             issues: Vec::new(),
@@ -299,7 +312,7 @@ pub struct FieldCite {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "kebab-case")]
 pub enum FieldsResult {
-    Refreshed(FieldsAnswer),
+    Refreshed(Box<FieldsAnswer>),
     Refused(FieldsRefusal),
 }
 
@@ -311,6 +324,9 @@ pub struct FieldsAnswer {
     /// The style writes notes: put a new citation in the text into a new
     /// footnote. `move_fields` names those a restyle puts on the other side.
     pub notes: bool,
+    /// The style cites with raised numbers, which stand right after their word.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub raised: bool,
     /// Citations on the other side of the text than `notes` asks. Before
     /// writing anything, measure where they stand and ask again with `places`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -334,6 +350,10 @@ pub struct FieldsAnswer {
     /// field keeps it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unprinted: Vec<String>,
+    /// Damaged citations left alone while another one was cited anew. The rest
+    /// of the document waits too: the last one's repair settles it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub damaged: Vec<String>,
     /// The current library could not be read, so the document's own details were used.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub outdated: bool,
@@ -421,6 +441,21 @@ pub enum FieldsRefusal {
     TooLarge,
 }
 
+impl FieldsRequest {
+    /// The other damaged citations of a document whose damaged citation is
+    /// being repaired. They would refuse the repair, and each the other's.
+    fn damaged_beside_a_repair(&self) -> Vec<String> {
+        if !self.fields.iter().any(Field::repaired) {
+            return Vec::new();
+        }
+        let others = self
+            .fields
+            .iter()
+            .filter(|field| field.set.is_none() && field.damaged());
+        others.map(|field| field.id.clone()).collect()
+    }
+}
+
 impl Engine {
     /// The Word server also needs a searchable snapshot for its key checks.
     pub fn open_document_library(&self) -> Result<(), EngineError> {
@@ -451,8 +486,16 @@ impl Engine {
         if request.fields.len() > MAX_FIELDS {
             return Ok(FieldsResult::Refused(FieldsRefusal::TooLarge));
         }
-        match refresh(self, request, cancel, moved)? {
-            Ok(answer) => Ok(FieldsResult::Refreshed(answer)),
+        let damaged = request.damaged_beside_a_repair();
+        let mut request = Cow::Borrowed(request);
+        if !damaged.is_empty() {
+            request.to_mut().fields.retain(|field| !damaged.contains(&field.id));
+        }
+        match refresh(self, &request, !damaged.is_empty(), cancel, moved)? {
+            Ok(mut answer) => {
+                answer.damaged = damaged;
+                Ok(FieldsResult::Refreshed(Box::new(answer)))
+            }
             Err(refusal) => Ok(FieldsResult::Refused(refusal)),
         }
     }
@@ -475,9 +518,12 @@ impl Engine {
     }
 }
 
+/// Only the fields with an operation change while `waits`, as they do when the
+/// document delays its updates.
 fn refresh(
     engine: &Engine,
     request: &FieldsRequest,
+    waits: bool,
     cancel: &Cancellation,
     moved: &mut dyn FnMut(u32, u32),
 ) -> Result<Result<FieldsAnswer, FieldsRefusal>, EngineError> {
@@ -518,6 +564,7 @@ fn refresh(
         Err(failure) => return Err(formatter_error(failure)),
     };
     let notes = ibis_csl::Formatter::style_writes_notes(&prefs.written.style).map_err(formatter_error)?;
+    let raised = ibis_csl::Formatter::style_raises_numbers(&prefs.written.style).map_err(formatter_error)?;
 
     let mut ids = HashSet::new();
     let mut citation_ids = HashSet::new();
@@ -629,7 +676,7 @@ fn refresh(
     }
 
     let places = request.places.as_deref().unwrap_or_default();
-    let steps = plan_moves(notes, places);
+    let steps = plan_moves(notes, raised, places);
     let numbers = numbers_after(&request.fields, places, &steps);
 
     let current = request.current_library.then(|| engine.state()).transpose()?;
@@ -697,7 +744,7 @@ fn refresh(
             if let Some(state) = &current {
                 if state.outdated(state.document_record(&uri).map(|(record, _)| &record.id)) {
                     return Ok(match engine.embedded_fields(request, cancel, moved)? {
-                        FieldsResult::Refreshed(answer) => Ok(answer),
+                        FieldsResult::Refreshed(answer) => Ok(*answer),
                         FieldsResult::Refused(refusal) => Err(refusal),
                     });
                 }
@@ -849,7 +896,7 @@ fn refresh(
 
     // During an insertion or revision, leave the other fields untouched.
     // An explicit refresh has no set operations and settles the whole document.
-    let delayed = prefs.delay_updates && count != 0;
+    let delayed = (waits || prefs.delay_updates) && count != 0;
     let mut edits = Vec::new();
     let mut kept = Vec::new();
     let mut entries = Vec::new();
@@ -1067,12 +1114,14 @@ fn refresh(
             _ => prefs.xml,
         },
         notes,
+        raised,
         move_fields,
         steps,
         edits,
         kept,
         unresolved,
         unprinted,
+        damaged: Vec::new(),
         outdated: false,
         entries,
     }))
