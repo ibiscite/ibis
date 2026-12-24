@@ -233,6 +233,46 @@ fn a_duplicate_written_while_confirmation_waits_is_refused() {
 }
 
 #[test]
+fn an_addition_that_could_not_be_written_still_waits() {
+    use AiAdditionDecision::*;
+    let fixture = Fixture::new();
+    let id = fixture.add("codex", "Quiet signals").unwrap().id;
+    let add = || fixture.decide(Add { id: id.clone() });
+    // The drive with the library is away for a moment.
+    let away = fixture.bib.with_extension("away");
+    fs::rename(&fixture.bib, &away).unwrap();
+    assert_eq!(add().unwrap_err().kind, WriteProblem::Unreadable);
+    fs::rename(&away, &fixture.bib).unwrap();
+    // Then no backup can be made, which only shows while writing.
+    let backups = fixture.settings.with_file_name("library-backups");
+    fs::write(&backups, "in the way").unwrap();
+    assert_eq!(add().unwrap_err().kind, WriteProblem::BackupFailed);
+    fs::remove_file(&backups).unwrap();
+    assert_eq!(fixture.state().confirmation.unwrap().id, id);
+    add().unwrap();
+    assert!(fs::read_to_string(&fixture.bib).unwrap().contains("Quiet signals"));
+}
+
+#[test]
+fn an_addition_stopped_before_it_was_written_still_waits() {
+    let fixture = Fixture::new();
+    let mut proposal = fixture.add("codex", "Quiet signals").unwrap();
+    // What a crash leaves after the journal is told and before the library is.
+    proposal.status = Status::Writing;
+    proposal.receipt = Some(Receipt::Bibtex {
+        key: "celik2024".into(),
+        entry: Fingerprint::of_bytes(b"invented"),
+        offset: BIB.len(),
+        length: 8,
+        appended: Fingerprint::of_bytes(b"invented"),
+    });
+    Proposals::beside(&fixture.settings).save(&proposal).unwrap();
+    assert_eq!(fixture.state().confirmation.unwrap().id, proposal.id);
+    fixture.decide(AiAdditionDecision::Add { id: proposal.id }).unwrap();
+    assert!(fs::read_to_string(&fixture.bib).unwrap().contains("Quiet signals"));
+}
+
+#[test]
 fn a_changed_addition_cannot_be_removed_and_keep_all_skips_unverified_entries() {
     use AiAdditionDecision::*;
     let fixture = Fixture::new();
