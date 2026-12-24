@@ -25,7 +25,8 @@ struct Mount {
 }
 
 // Unknown and layered/user-space filesystems fail closed. In particular,
-// FUSE, autofs, overlay and clustered/network filesystems are unsupported.
+// FUSE, autofs, overlay and clustered/network filesystems are unsupported,
+// except the overlay a computer runs from: see `linux_table`.
 fn local_kind(kind: &str) -> bool {
     matches!(
         kind.trim(),
@@ -113,9 +114,14 @@ fn linux_table(bytes: &[u8]) -> Option<Vec<Mount>> {
             return None;
         }
         let kind = std::str::from_utf8(fields.get(separator + 1)?).ok()?;
+        // Fedora's image-based systems, live systems and containers run from an
+        // overlay at `/`, with home folders on it or on a disk mounted below.
+        // Ibis itself is running from it, so walking through it can't be what
+        // first reaches a network. Any other mount still answers for itself.
+        let system = kind == "overlay" && point == Path::new("/");
         mounts.push(Mount {
             point,
-            local: local_kind(kind),
+            local: system || local_kind(kind),
         });
     }
     complete(mounts)
@@ -314,6 +320,24 @@ mod tests {
             assert_eq!(checked, Err(ClosedError::UnsafeSource), "{kind}");
             assert_eq!(probes.get(), 1);
         }
+    }
+
+    #[test]
+    fn an_overlay_the_computer_runs_from_is_passed_but_no_other() {
+        let table = |root: &str| {
+            let table = format!(
+                "1 0 0:1 / / ro - {root} composefs ro\n2 1 0:2 / /var rw - btrfs /dev/synthetic rw\n3 1 0:3 / /var/mnt/remote rw - nfs synthetic rw\n4 1 0:4 / /srv/layered rw - overlay overlay rw\n"
+            );
+            linux_table(table.as_bytes()).unwrap_or_else(|| panic!("synthetic table"))
+        };
+        let mounts = table("overlay");
+        for local in ["/", "/home", "/var/home/person/Zotero"] {
+            assert!(eligible(Path::new(local), &mounts), "{local}");
+        }
+        for refused in ["/var/mnt/remote/Zotero", "/srv/layered/Zotero"] {
+            assert!(!eligible(Path::new(refused), &mounts), "{refused}");
+        }
+        assert!(!eligible(Path::new("/var/home/person/Zotero"), &table("nfs")));
     }
 
     #[test]

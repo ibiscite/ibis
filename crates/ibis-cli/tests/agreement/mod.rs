@@ -7,7 +7,7 @@
 //! see. The Trash is left out: showing deleted references is its purpose.
 use super::*;
 use proptest::{prelude::*, test_runner::RngSeed};
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::LazyLock};
 
 /// Few keys, titles and DOIs, so files written by hand repeat them, share them
 /// and move them from one entry to another.
@@ -17,6 +17,18 @@ struct Entry {
     name: u8,
     doi: Option<u8>,
 }
+
+/// The entries of the shared messy library that a search for "invented" finds:
+/// repeated keys and DOIs, half-filled entries, odd names and scripts.
+static MESS: LazyLock<Vec<String>> = LazyLock::new(|| {
+    include_str!("../../../../fixtures/shared-sources/messy.bib")
+        .replace("Clockwork", "Invented")
+        .replace("clockwork", "invented")
+        .split("\n\n")
+        .filter(|block| block.starts_with('@') && block.to_lowercase().contains("title") && block.contains("nvented"))
+        .map(|block| format!("{block}\n"))
+        .collect()
+});
 
 fn entry() -> impl Strategy<Value = Entry> {
     (0..5u8, 0..6u8, proptest::option::of(0..3u8)).prop_map(|(key, name, doi)| Entry { key, name, doi })
@@ -31,9 +43,9 @@ enum Step {
     Restore(u8),
     Delete(u8),
     Undo,
-    /// Another program writes the `.bib` file, and may leave the last entry
-    /// half written.
-    File(Vec<Entry>, bool),
+    /// Another program writes the `.bib` file, with some of `MESS`, and may
+    /// leave the last entry half written.
+    File(Vec<Entry>, Vec<prop::sample::Index>, bool),
     /// The person chooses the other file as their library.
     OtherFile,
     /// The `.bib` file is gone, as when a drive is unplugged.
@@ -49,8 +61,8 @@ fn step() -> impl Strategy<Value = Step> {
         2 => number.clone().prop_map(Step::Restore),
         2 => number.clone().prop_map(Step::Delete),
         2 => Just(Step::Undo),
-        5 => (proptest::collection::vec(entry(), 0..5), proptest::bool::weighted(0.2))
-            .prop_map(|(entries, broken)| Step::File(entries, broken)),
+        5 => (proptest::collection::vec(entry(), 0..5), proptest::collection::vec(any::<prop::sample::Index>(), 0..4), proptest::bool::weighted(0.2))
+            .prop_map(|(entries, mess, broken)| Step::File(entries, mess, broken)),
         1 => Just(Step::OtherFile),
         1 => Just(Step::Unplug),
     ]
@@ -95,7 +107,7 @@ impl People {
                 name: number,
                 doi: None,
             };
-            write_bib(file, &[entry], false);
+            write_bib(file, &[entry], &[], false);
         }
         let daemon = Process(spawn_copy(home.command().arg("daemon")));
         home.connect(Path::new(IBIS));
@@ -179,7 +191,7 @@ impl People {
                 }
             }
             Step::Undo => self.change(json!({"action":"undo"})),
-            Step::File(entries, broken) => write_bib(&self.files[self.chosen], entries, *broken),
+            Step::File(entries, mess, broken) => write_bib(&self.files[self.chosen], entries, mess, *broken),
             Step::OtherFile => {
                 self.chosen = 1 - self.chosen;
                 let file = &self.files[self.chosen];
@@ -270,11 +282,22 @@ fn missing(reply: &Value) -> bool {
 
 fn titles(rows: &Value, title: &str) -> BTreeSet<String> {
     let rows = rows.as_array().into_iter().flatten();
-    rows.map(|row| row.pointer(title).and_then(Value::as_str).unwrap_or("?").to_owned())
+    rows.map(|row| words(row.pointer(title).and_then(Value::as_str).unwrap_or("?")))
         .collect()
 }
 
-fn write_bib(file: &Path, entries: &[Entry], broken: bool) {
+/// A title as it reads. Programs get CSL's markup in it, and people don't. AI
+/// apps get an accent and its letter as one character.
+fn words(title: &str) -> String {
+    let title = title.replace("e\u{301}", "é");
+    let mut parts = title.split('<');
+    let first = parts.next().unwrap_or_default().to_owned();
+    parts.fold(first, |words, part| {
+        words + part.split_once('>').map_or(part, |(_, rest)| rest)
+    })
+}
+
+fn write_bib(file: &Path, entries: &[Entry], mess: &[prop::sample::Index], broken: bool) {
     let mut text: String = entries
         .iter()
         .map(|Entry { key, name, doi }| {
@@ -282,6 +305,7 @@ fn write_bib(file: &Path, entries: &[Entry], broken: bool) {
             let doi = doi.map_or_else(String::new, |doi| format!(",doi={{10.1234/invented{doi}}}"));
             format!("@book{{file{key},title={{{title}}},author={{Vale, Ada}},year={{2026}}{doi}}}\n")
         })
+        .chain(mess.iter().map(|index| index.get(&MESS).clone()))
         .collect();
     if broken {
         text.truncate(text.trim_end().len().saturating_sub(1));
