@@ -203,7 +203,7 @@ impl Fixture {
             ..self.context()
         };
         self.prepare(&mut view, &cx, true);
-        assert!(view.info.as_ref().unwrap().attachment_current(&fresh).unwrap());
+        assert!(view.info.as_ref().unwrap().current(&fresh).is_ok());
         view
     }
 }
@@ -1053,7 +1053,7 @@ fn restore_checks_the_work_even_when_the_key_survives() {
 
 #[test]
 fn restoring_a_link_compares_dois_only_when_both_are_present() {
-    let f = Fixture::new("@book{a,title={Invented Tides},author={Vale, Ada},year={2026},doi={10.5555/first}}");
+    let f = Fixture::new("@book{a,title={Invented Tides},author={Vale, Ada},year={2026},doi={10.5555/tides}}");
     let mut view = f.view();
     f.begin(&mut view);
     f.confirm(&mut view);
@@ -1061,7 +1061,7 @@ fn restoring_a_link_compares_dois_only_when_both_are_present() {
     for (record, same) in [
         ("title={Invented Tides}", true),
         (
-            "title={Another Book},author={Tern, Kai},year={2025},doi={10.5555/FIRST}",
+            "title={Another Book},author={Tern, Kai},year={2025},doi={10.5555/TIDES}",
             true,
         ),
         (
@@ -1089,7 +1089,8 @@ fn restored_links_follow_projected_files_and_local_merges() {
     let mut local = LocalLibrary::open_in(f.root.path()).unwrap();
     assert_eq!(reference.library, local.id);
     let mut other = f.another_file();
-    f.begin(&mut other);
+    // The copy Ibis keeps is named after the file it comes from.
+    assert_eq!(f.begin(&mut other).rows[0].source, "voyages");
     f.send(&mut other, Command::Create {}).unwrap();
     let retired = f.confirm(&mut other);
     use crate::library::merge::Decision;
@@ -1365,6 +1366,77 @@ fn explicit_key_never_searches_or_installs_into_the_visible_picker() {
 }
 
 #[test]
+fn a_listed_pdf_ibis_cannot_show_says_why_and_offers_what_can_be_opened() {
+    let f = Fixture::new("@book{both,title={Both},doi={10.5555/both},file={page.pdf;torn.pdf}}");
+    let folder = f.root.path().canonicalize().unwrap();
+    let library = folder.join("other.bib");
+    fs::write(
+        &library,
+        "@book{gone,title={Gone},file={gone.pdf}}\n@book{web,title={Web},file={gone.pdf},url={https://example.org/web}}\n\
+         @book{torn,title={Torn},file={torn.pdf}}\n@book{page,title={Page},file={page.pdf}}\n@book{bare,title={Bare}}\n\
+         @book{two,title={Two},file={page.pdf;torn.pdf}}",
+    )
+    .unwrap();
+    fs::write(folder.join("torn.pdf"), "%PDF-1.7\n1 0 obj\n<</Type/Catalog").unwrap();
+    fs::write(folder.join("page.pdf"), "<html>Sign in to read this</html>").unwrap();
+    let mut shell = Shell::default();
+    let (tx, rx) = std::sync::mpsc::channel();
+    shell.subscribe(Arc::new(move || tx.send(()).unwrap()));
+    let file = |name: &str| String::from(url::Url::from_file_path(folder.join(name)).unwrap());
+    let library_uri = file("other.bib");
+    let another = "Open in Another App";
+    let mut fails = |target: serde_json::Value, library: Option<&std::path::Path>| {
+        let open = serde_json::json!({"target":target,"library_file":library});
+        let Reply::Started { job } = shell.call(ShellMethod::PreviewOpen, open, f.context()).unwrap() else {
+            panic!()
+        };
+        rx.recv_timeout(OPEN_TIME).unwrap();
+        let Reply::Failure {
+            title, error, recovery, ..
+        } = shell.finish(job, &mut f.context()).unwrap()
+        else {
+            panic!()
+        };
+        (title, error, recovery.map(|button| (button.label, button.uri)))
+    };
+    for (key, title, error, offered) in [
+        ("gone", "Gone", "missing", Some(("Open Library File", library_uri))),
+        (
+            "web",
+            "Web",
+            "missing",
+            Some(("Open Link", "https://example.org/web".into())),
+        ),
+        ("torn", "Torn", "damaged", Some((another, file("torn.pdf")))),
+        ("page", "Page", "damaged", Some((another, file("page.pdf")))),
+        ("bare", "Bare", "no-pdf", None),
+        // The first is no PDF, so the second is the one that was tried.
+        ("two", "Two", "damaged", Some((another, file("torn.pdf")))),
+    ] {
+        let said = fails(serde_json::json!({"kind":"key","key":key}), Some(&library));
+        let offered = offered.map(|(label, uri)| (label.to_owned(), uri));
+        assert_eq!(said, (title.into(), format!("preview-error-{error}"), offered), "{key}");
+    }
+    // A DOI finds the reference for the failure as it does for the PDF.
+    let torn = Some((another.to_owned(), file("torn.pdf")));
+    let doi = fails(serde_json::json!({"kind":"key","key":"10.5555/both"}), None);
+    assert_eq!(doi, ("Both".into(), "preview-error-damaged".into(), torn));
+    // Of several PDFs, the one the person chose.
+    let item = ItemSelector::Key("both".into());
+    let target = PreviewTarget::Item {
+        item: item.clone(),
+        attachment: None,
+    };
+    let (source, _, _) = f.engine.preview_snapshot(target, &Cancellation::default()).unwrap();
+    let chosen = serde_json::json!({"kind":"item","item":item,"attachment":source.attachments[0].id});
+    let page = Some((another.to_owned(), file("page.pdf")));
+    assert_eq!(
+        fails(chosen, None),
+        ("Both".into(), "preview-error-damaged".into(), page)
+    );
+}
+
+#[test]
 fn a_row_of_the_picker_opens_in_the_library_the_picker_shows() {
     let f = Fixture::new("@book{shared,title={Picker Book}}");
     let other = f.root.path().join("other.bib");
@@ -1637,4 +1709,90 @@ fn an_untouched_page_field_is_the_number_the_page_has() {
     ] {
         assert_eq!(typed(text, filled).as_deref(), Some(text));
     }
+}
+
+/// A window opened outside the picker reads the library file for itself.
+#[test]
+fn a_window_with_its_own_library_cites_what_the_file_says_now() {
+    let f = Fixture::new("");
+    let bib = f.root.path().join("other.bib");
+    let write = |title: &str, more: &str| {
+        let entry = format!("@book{{tides,title={{{title}}},author={{Vale, Ada}},year={{2020}},file={{loose.pdf}}}}");
+        fs::write(&bib, format!("{entry}\n{more}")).unwrap();
+    };
+    // As `Shell::open` does for a request that names a library file.
+    let open = || {
+        let engine = f.engine.isolated().unwrap();
+        engine.open_file_id(&bib, &Cancellation::default()).unwrap();
+        let target = PreviewTarget::Item {
+            item: ItemSelector::Key("tides".into()),
+            attachment: None,
+        };
+        let (source, revision, _) = engine.preview_snapshot(target, &Cancellation::default()).unwrap();
+        let mut view = f.view();
+        view.links = Default::default();
+        let mut info = (**view.info.as_ref().unwrap()).clone();
+        info.source = source;
+        info.revision = revision;
+        view.info = Some(Arc::new(info));
+        view.explicit = Some(engine);
+        view
+    };
+    let key = |view: &View| {
+        let info = view.info.as_ref().unwrap();
+        info.source.handle_key(&info.revision, None)
+    };
+    let title = |view: &View| view.info.as_ref().unwrap().source.title.clone().unwrap();
+    write("Wrong Title", "");
+    let mut left_open = open();
+    // Another reference changes nothing here, so the window stays.
+    write("Wrong Title", "@book{lamp,title={Invented Lamp}}");
+    assert_eq!(key(&left_open), key(&open()));
+    write("Right Title", "@book{lamp,title={Invented Lamp}}");
+    // Opened again, the window takes the corrected reference.
+    assert_ne!(key(&left_open), key(&open()));
+    // Left open, it cites the corrected reference too.
+    copied(left_open.act(Act::new(1, Action::Cite), &mut f.context()).unwrap());
+    assert_eq!(title(&left_open), "Right Title");
+    // A file that can't be read now leaves what was read.
+    fs::remove_file(&bib).unwrap();
+    copied(left_open.act(Act::new(1, Action::Cite), &mut f.context()).unwrap());
+    assert_eq!(title(&left_open), "Right Title");
+}
+
+/// Nobody could find a highlight on a reference that is gone.
+#[test]
+fn a_window_left_open_takes_no_highlight_once_its_reference_is_deleted() {
+    let f = Fixture::new("");
+    let mut local = LocalLibrary::open_in(f.root.path()).unwrap();
+    let fields = serde_json::from_value(serde_json::json!({"type":"book","title":"Tide Tables"})).unwrap();
+    let bytes = fs::read(&f.file).unwrap();
+    let item = local.add(fields, None, Some(&bytes)).unwrap().item;
+    f.engine.accept_source(&f.settings).unwrap();
+    let target = PreviewTarget::Item {
+        item: ItemSelector::Id(item.clone()),
+        attachment: None,
+    };
+    let (source, revision, _) = f.engine.preview_snapshot(target, &Cancellation::default()).unwrap();
+    let mut view = f.view();
+    view.links = Default::default();
+    let mut info = (**view.info.as_ref().unwrap()).clone();
+    (info.source, info.revision) = (source, revision);
+    view.info = Some(Arc::new(info));
+    let highlight = |view: &mut View| {
+        let act = decode(serde_json::json!({"doc":1,"action":"highlight","selection":9})).unwrap();
+        view.act(act, &mut f.context()).map(drop)
+    };
+    let saved = || {
+        let count = "SELECT count(*) FROM highlights";
+        local.db.query_row(count, [], |row| row.get::<_, i64>(0)).unwrap()
+    };
+    highlight(&mut view).unwrap();
+    assert_eq!(saved(), 1);
+    // As "Delete Permanently" does in the Library window. Its highlights go with it.
+    local.db.execute("DELETE FROM objects", []).unwrap();
+    view.selection.as_mut().unwrap().text = "Another passage".into();
+    assert!(highlight(&mut view).is_err());
+    assert!(view.act(Act::new(1, Action::Cite), &mut f.context()).is_err());
+    assert_eq!(saved(), 0);
 }

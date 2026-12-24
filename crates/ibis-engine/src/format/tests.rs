@@ -126,6 +126,7 @@ fn projects_are_offered_once_an_app_has_a_second_format_or_one_exists() {
     // A saved project is never hidden, in any app or none.
     let mut settings = Settings::default();
     settings.device.writings.push(Writing {
+        followed: false,
         allow_append: false,
         append_to_bibliography: None,
         name: "Thesis".into(),

@@ -170,7 +170,7 @@ fn change(
         _ => Edit::Refresh,
     };
     let libraries = Libraries::new(engine, matches, defaults);
-    let mut fields = |request: &ibis_engine::FieldsRequest| libraries.fields(request);
+    let mut fields = |request: &ibis_engine::FieldsRequest| libraries.fields(request).map_err(|_| Problem::Engine);
     document::run_in(
         writer,
         FieldsApp::Libreoffice,
@@ -331,10 +331,10 @@ fn sentence(problem: &Problem) -> String {
         {
             reason.clone()
         }
-        Problem::Word(_) | Problem::ChangeUnconfirmed => "unfinished".to_owned(),
         Problem::NoDocument => "open-first".to_owned(),
         Problem::Changed | Problem::Switched => "field-changed".into(),
         Problem::Refused(reason) => format!("refusal-{reason}"),
-        _ => "unfinished".into(),
+        // The add-on takes back whatever a stopped edit had changed.
+        _ => "failed".into(),
     }
 }

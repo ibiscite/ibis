@@ -183,6 +183,7 @@ struct AiAdditionsSettings: View {
                         }
                     }
                 }
+                if let status = state.zoteroStatus { Text(status).foregroundStyle(.secondary) }
                 if state.authorizeZotero {
                     Button(PickerWords.text(.aiAuthorizeZotero)) { additions.authorizeZotero() }
                 }

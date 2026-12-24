@@ -8,16 +8,13 @@ use super::contract::{
     PreviewGoToRequest as GoToRequest, PreviewHighlight, PreviewHighlightChange, PreviewHighlightOwner,
     PreviewHighlights, PreviewHighlightsRequest, PreviewHit, PreviewHits, PreviewOpenRequest as Open, PreviewOutline,
     PreviewPageChoice, PreviewPageChoices, PreviewPageField, PreviewPageReply, PreviewPageRequest as PageRequest,
-    PreviewPlaceRequest as Place, PreviewPoint as Point, PreviewReply as Reply, PreviewSelectRequest as Select,
-    PreviewSelection, PreviewSelectionMode as Mode, PreviewSelectionPage, PreviewTargetRequest as Target, PreviewTile,
-    PreviewTileRequest as TileRequest,
+    PreviewPlaceRequest as Place, PreviewPoint as Point, PreviewRecovery, PreviewReply as Reply,
+    PreviewSelectRequest as Select, PreviewSelection, PreviewSelectionMode as Mode, PreviewSelectionPage,
+    PreviewTargetRequest as Target, PreviewTile, PreviewTileRequest as TileRequest,
 };
 use super::*;
-use crate::chosen;
-use crate::{
-    ShellMethod, catalogue,
-    request::{ZoteroLinkRequest, ZoteroLinkTarget},
-};
+use crate::picker::session::palette::Links;
+use crate::{ShellMethod, catalogue, chosen};
 use ibis_core::contract::{
     CitationForm, CitationItem, CitationRequest, DEFAULT_STYLE, ErrorCode, ErrorReason, Locator, LocatorTerm,
     OutputSpec,
@@ -40,9 +37,6 @@ enum ReplyTo {
     Open {
         title: String,
         requested: Option<String>,
-        item: Option<ItemSelector>,
-        library_file: Option<PathBuf>,
-        standalone_file: Option<PathBuf>,
         peek: Option<u64>,
         handoff: Option<Box<IssuedAnchor>>,
     },
@@ -140,18 +134,12 @@ pub(crate) struct Shell {
 struct IssuedAnchor {
     item: ItemRef,
     picker: u64,
-    library: Option<Fingerprint>,
     anchor: PreviewAnchor,
 }
 
 impl IssuedAnchor {
     fn issued(&self, item: &ItemRef, picker: u64, anchor: &PreviewAnchor) -> bool {
         &self.item == item && self.picker == picker && &self.anchor == anchor
-    }
-
-    /// Whether the library and the PDF are still the ones the Peek read.
-    fn current(&self, library: &Option<Fingerprint>, pdf: &Fingerprint) -> bool {
-        &self.library == library && &self.anchor.revision == pdf
     }
 }
 
@@ -316,11 +304,11 @@ fn failure(error: PreviewError) -> &'static str {
     use TextAvailability as F;
     match error {
         PreviewError::Scan => "preview-error-scan",
-        PreviewError::NoPdf | PreviewError::File(F::NoFile | F::NotPdf) => "preview-error-no-pdf",
+        PreviewError::NoPdf | PreviewError::File(F::NoFile) => "preview-error-no-pdf",
         PreviewError::File(F::Missing) => "preview-error-missing",
         PreviewError::File(F::CloudOnly | F::NotDownloaded | F::NotLocal) => "preview-error-cloud",
         PreviewError::File(F::Locked) | PreviewError::Renderer(R::Password) => "preview-error-password",
-        PreviewError::File(F::Damaged) | PreviewError::Renderer(R::Damaged) => "preview-error-damaged",
+        PreviewError::File(F::Damaged | F::NotPdf) | PreviewError::Renderer(R::Damaged) => "preview-error-damaged",
         PreviewError::File(F::TooLarge) | PreviewError::Renderer(R::TooLarge) => "preview-error-large",
         PreviewError::File(F::TimedOut) | PreviewError::Renderer(R::Timeout) => "preview-error-slow",
         PreviewError::Renderer(R::Page) => "preview-error-page",
@@ -598,10 +586,6 @@ impl Shell {
             PreviewTarget::Item { item, .. } => Some(item.clone()),
             PreviewTarget::File(_) => None,
         };
-        let standalone_file = match &target {
-            PreviewTarget::File(path) => Some(path.clone()),
-            PreviewTarget::Item { .. } => None,
-        };
         let (printed, quote, handoff) = match (open.peek, open.handoff) {
             (Some(revision), handoff) => {
                 let Some(ItemSelector::Id(id)) = &item else {
@@ -626,14 +610,22 @@ impl Shell {
                 Some(ItemSelector::Id(id)) => cx.engine.snapshot()?.resolve_record(id).is_some(),
                 _ => false,
             };
-        let picker_file = from_picker.then(|| open.library_file.take()).flatten();
+        if from_picker {
+            open.library_file = None;
+        }
+        // A reference added since the picker read its library is only in the saved one.
+        let added_since = cx.picker.is_some()
+            && !from_picker
+            && open.peek.is_none()
+            && open.library_file.is_none()
+            && matches!(item, Some(ItemSelector::Id(_)));
         let mut view = View::default();
         if item.is_none() {
             view.links = std::mem::take(&mut cx.links);
             if let Some(file) = open.library_file.take() {
                 view.links.selection = Some(LibrarySelection::file(file.into()));
             }
-        } else if open.peek.is_none() && open.library_file.is_some() {
+        } else if added_since || open.peek.is_none() && open.library_file.is_some() {
             view.explicit = Some(cx.engine.isolated()?);
         }
         let view_kind = crate::LibraryView::app(open.library_file.is_some());
@@ -647,11 +639,8 @@ impl Shell {
         };
         // A new Reader connection can have a saved Library but no linked
         // source. Peek already has the picker snapshot and must keep it.
-        let load_saved = open.peek.is_none() && cx.picker.is_none() && matches!(item, Some(ItemSelector::Id(_)));
-        let library_file = match &library {
-            Some(crate::settings::LibrarySetting::Bibtex(path)) => Some(path.clone()),
-            _ => picker_file.map(PathBuf::from),
-        };
+        let load_saved =
+            added_since || open.peek.is_none() && cx.picker.is_none() && matches!(item, Some(ItemSelector::Id(_)));
         let session = self.session.get_or_insert_with(|| pool.session(cx.engine));
         session.use_engine(view.explicit.as_ref().unwrap_or(cx.engine));
         let handle = session.view().map_err(|_| unavailable())?;
@@ -673,9 +662,6 @@ impl Shell {
                 requested: printed,
                 peek: open.peek,
                 handoff,
-                item,
-                library_file,
-                standalone_file,
             },
         );
         if result.is_err() {
@@ -814,10 +800,14 @@ impl Shell {
             return Ok(Reply::Cancelled {});
         };
         let session = self.session.as_mut().ok_or_else(unavailable)?;
+        let mut tried = Tried::default();
         let result = if matches!(pending.reply, ReplyTo::Link(_)) && !session.pending(pending.job) {
             Ok(PreviewResult::NoLink)
         } else {
-            session.finish(pending.job).and_then(|reply| reply.result)
+            session.finish(pending.job).and_then(|reply| {
+                tried = reply.tried;
+                reply.result
+            })
         };
         if let (ReplyTo::Open { peek, handoff, .. }, Ok(PreviewResult::Opened(info))) = (&pending.reply, &result) {
             let source = &info.source;
@@ -839,56 +829,19 @@ impl Shell {
         if let Err(error) = result {
             let word = failure(error);
             return match pending.reply {
-                ReplyTo::Open {
-                    mut title,
-                    item,
-                    library_file,
-                    standalone_file,
-                    ..
-                } => {
-                    let engine = view.explicit.as_ref().unwrap_or(cx.engine);
-                    let recovery_uri = item
-                        .and_then(|item| {
-                            if title.is_empty()
-                                && let Ok(reference) = engine.show(&crate::request::ShowRequest { item: item.clone() })
-                                && let ibis_core::contract::LibraryObject::Record(record) = reference.object
-                                && let Some(label) = record.csl.get("title").and_then(Value::as_str)
-                            {
-                                title = label.to_owned();
-                            }
-                            reveal(engine, item)
-                        })
-                        .or_else(|| {
-                            let path = library_file?;
-                            (word == "preview-error-missing")
-                                .then(|| url::Url::from_file_path(path).ok().map(String::from))
-                                .flatten()
-                        })
-                        .or_else(|| {
-                            if !matches!(
-                                word,
-                                "preview-error-password"
-                                    | "preview-error-damaged"
-                                    | "preview-error-large"
-                                    | "preview-error-slow"
-                                    | "preview-error-unavailable"
-                            ) {
-                                return None;
-                            }
-                            Some(url::Url::from_file_path(standalone_file?).ok()?.into())
-                        });
+                ReplyTo::Open { title, .. } => {
                     self.close(pending.doc);
                     Ok(Reply::Failure {
-                        title,
+                        title: tried.title.take().unwrap_or(title),
                         error: word.into(),
-                        recovery_uri,
+                        recovery: recovery(tried, word),
                         retry: matches!(word, "preview-error-slow" | "preview-error-unavailable"),
                     })
                 }
                 _ => Ok(Reply::Failure {
                     title: String::new(),
                     error: word.into(),
-                    recovery_uri: None,
+                    recovery: None,
                     retry: false,
                 }),
             };
@@ -928,7 +881,7 @@ impl Shell {
                     .or(remembered_place)
                     .unwrap_or(PreviewPlace { page: 1, y: 0 });
                 let expanded = handoff.is_some();
-                let handoff = handoff.filter(|peek| peek.current(&source.library_revision, &info.revision));
+                let handoff = handoff.filter(|peek| peek.anchor.revision == info.revision);
                 let anchor = handoff.map(|peek| peek.anchor).unwrap_or_else(|| PreviewAnchor {
                     revision: info.revision.clone(),
                     place: info.hit.as_ref().map_or(at, |hit| hit.place),
@@ -939,7 +892,6 @@ impl Shell {
                     self.last_peek = Some(IssuedAnchor {
                         item: item.clone(),
                         picker,
-                        library: source.library_revision.clone(),
                         anchor: anchor.clone(),
                     });
                 }
@@ -950,7 +902,13 @@ impl Shell {
                 let zotero = source
                     .reference
                     .clone()
-                    .and_then(|id| reveal(view.explicit.as_ref().unwrap_or(cx.engine), ItemSelector::Id(id)))
+                    .and_then(|id| {
+                        Links::reveal(
+                            view.explicit.as_ref().unwrap_or(cx.engine),
+                            &id,
+                            &Cancellation::default(),
+                        )
+                    })
                     .is_some();
                 let reply = Reply::Open {
                     value: Box::new(Opened {
@@ -1169,7 +1127,10 @@ impl Reading {
 
 impl PreviewSource {
     fn handle_key(&self, revision: &Fingerprint, link_source: Option<&Fingerprint>) -> Fingerprint {
-        // Include the file stamp checked by check_snapshot even for byte-identical replacements.
+        // The apps keep an open window whose key is the same. So the key holds all a citation from
+        // it depends on: the PDF, its reference, and what the reference says. The rest of the
+        // library may change. The file stamp checked by check_snapshot counts even for
+        // byte-identical replacements.
         let stamp = self.stamp.map(|stamp| stamp.fingerprint());
         if self.selected.is_some() {
             return Fingerprint::of_bytes(
@@ -1177,8 +1138,8 @@ impl PreviewSource {
                     "{}:{}:{}:{}:{}:{}",
                     self.identity.as_str(),
                     revision.as_str(),
-                    self.library_revision.as_ref().map_or("", Fingerprint::as_str),
                     stamp.as_ref().map_or("", Fingerprint::as_str),
+                    self.cite.as_ref().map_or("", Fingerprint::as_str),
                     self.reference.as_ref().map_or("", |item| item.library.as_str()),
                     self.reference.as_ref().map_or("", |item| item.key.as_str()),
                 )
@@ -1197,16 +1158,27 @@ impl PreviewSource {
 }
 
 impl View {
-    fn authorize(&self, engine: &Engine) -> Result<&PreviewDocument, EngineError> {
-        let doc = self.info.as_deref().ok_or(ErrorCode::NotFound)?;
+    /// The open PDF, still the file that was opened and still its reference's.
+    fn authorize(&self, engine: &Engine) -> Result<Arc<PreviewDocument>, EngineError> {
+        let doc = self.info.as_ref().ok_or(ErrorCode::NotFound)?;
         check_snapshot(&doc.source)?;
-        if !doc.attachment_current(self.explicit.as_ref().unwrap_or(engine))? {
-            return Err(EngineError::because(
-                ErrorCode::SourceUnavailable,
-                ErrorReason::FileChanging,
-            ));
+        doc.current(self.explicit.as_ref().unwrap_or(engine))
+    }
+
+    /// What is done with a PDF uses what its reference says now.
+    fn catch_up(&mut self, cx: &Context<'_>) {
+        // A library opened for this window alone has no one else to follow its file.
+        if let Some(own) = &self.explicit {
+            own.read_changed_files(&Cancellation::default());
         }
-        Ok(doc)
+        let engine = self.explicit.as_ref().unwrap_or(cx.engine);
+        // Another window can have deleted the reference from Ibis's own library.
+        let _ = engine.refresh_committed(cx.settings);
+        if let Some(doc) = &self.info
+            && let Ok(now) = doc.current(engine)
+        {
+            self.info = Some(now);
+        }
     }
 
     fn passage_action(&mut self, act: Act, cx: &Context<'_>) -> Result<Reply, EngineError> {
@@ -1284,6 +1256,7 @@ impl View {
         cx: &Context<'_>,
     ) -> Result<PreviewHighlights, EngineError> {
         use PreviewHighlightChange as Wire;
+        self.catch_up(cx);
         let doc = &self.info.clone().ok_or(ErrorCode::NotFound)?;
         let paper = marks::Paper::of(doc);
         match change {
@@ -1295,8 +1268,10 @@ impl View {
             }
             Some(change) => {
                 let (change, name) = match change {
-                    Wire::EditNote { id, note } => (marks::Change::Note { id, note }, "preview-undo-highlight-note"),
-                    Wire::Delete { id } => (marks::Change::Delete { id }, "preview-undo-highlight-delete"),
+                    Wire::EditNote { id, note, seen } => {
+                        (marks::Change::Note { id, note, seen }, "preview-undo-highlight-note")
+                    }
+                    Wire::Delete { id, seen } => (marks::Change::Delete { id, seen }, "preview-undo-highlight-delete"),
                     Wire::Undo {} => return Err(ErrorCode::Internal.into()),
                 };
                 if let Some(back) = marks::change(cx.settings, &paper, change)? {
@@ -1617,6 +1592,7 @@ impl View {
     }
 
     fn action(&mut self, act: Act, cx: &mut Context<'_>) -> Result<link::Turn, EngineError> {
+        self.catch_up(cx);
         let ready = |reply| Ok(link::Turn::Ready(reply));
         let page = act.page.or_else(|| self.place.map(|p| p.page)).unwrap_or(1);
         let info = self.info.as_ref().ok_or(ErrorCode::NotFound)?;
@@ -1691,7 +1667,7 @@ impl View {
                         .source
                         .reference
                         .clone()
-                        .and_then(|id| reveal(engine, ItemSelector::Id(id))),
+                        .and_then(|id| Links::reveal(engine, &id, &Cancellation::default())),
                 };
                 return ready(effect(uri.map_or(Effect::None {}, |uri| Effect::Uri { uri })));
             }
@@ -1829,17 +1805,24 @@ fn default_output() -> OutputSpec {
     }
 }
 
-fn reveal(engine: &Engine, item: ItemSelector) -> Option<String> {
-    engine
-        .zotero_link(
-            &ZoteroLinkRequest {
-                item,
-                target: ZoteroLinkTarget::Reveal {},
-            },
-            &Cancellation::default(),
-        )
-        .ok()
-        .map(|reply| reply.value.uri)
+/// What opens instead of the PDF that was tried: Zotero, which keeps its own
+/// files; the PDF in the person's own app; or, for one that is not there, the
+/// reference's web page or the library file that names it.
+fn recovery(tried: Tried, error: &str) -> Option<PreviewRecovery> {
+    let link = |label, uri: Option<String>| {
+        uri.map(|uri| PreviewRecovery {
+            label: word(label, &[]),
+            uri,
+        })
+    };
+    let file = |label, path: Option<PathBuf>| link(label, Some(url::Url::from_file_path(path?).ok()?.into()));
+    link("preview-open-zotero", tried.zotero).or_else(|| match error {
+        "preview-error-no-pdf" => None,
+        "preview-error-missing" => {
+            link("picker-row-open-link", tried.web).or_else(|| file("preview-open-library-file", tried.library_file))
+        }
+        _ => file("preview-open-elsewhere", tried.file),
+    })
 }
 
 fn check_snapshot(source: &PreviewSource) -> Result<(), EngineError> {
@@ -2169,9 +2152,12 @@ mod tests {
         source.title = Some("Atlas".into());
         assert_eq!(key, source.handle_key(&revision, None));
         assert_ne!(key, source.handle_key(&Fingerprint::of_bytes(b"new bytes"), None));
+        // The library can change elsewhere while the PDF stays open.
         source.library_revision = Some(Fingerprint::of_bytes(b"second"));
+        assert_eq!(key, source.handle_key(&revision, None));
+        let said = source.cite.replace(Fingerprint::of_bytes(b"corrected"));
         assert_ne!(key, source.handle_key(&revision, None));
-        source.library_revision = Some(Fingerprint::of_bytes(b"first"));
+        source.cite = said;
         source.reference.as_mut().unwrap().key = "map".into();
         assert_ne!(key, source.handle_key(&revision, None));
         source.reference.as_mut().unwrap().key = "atlas".into();
@@ -2327,13 +2313,13 @@ mod tests {
         assert_eq!((quotes(&all).len(), all.undo.as_deref()), (2, None));
 
         let id = &all.highlights[0].id;
-        let edited = json!({"kind":"edit-note","id":id,"note":"Kept"});
+        let edited = json!({"kind":"edit-note","id":id,"note":"Kept","seen":all.highlights[0].note});
         let shown = list(&mut moved, Some(edited), &cx).unwrap();
         assert_eq!(shown.highlights[0].note, "Kept");
         assert_eq!(shown.undo.as_deref(), Some("Undo Edit Note"));
         let shown = list(&mut moved, Some(json!({"kind":"undo"})), &cx).unwrap();
         assert_eq!((shown.highlights, shown.undo), (all.highlights.clone(), None));
-        let deleted = json!({"kind":"delete","id":id});
+        let deleted = json!({"kind":"delete","id":id,"seen":all.highlights[0].note});
         let shown = list(&mut moved, Some(deleted.clone()), &cx).unwrap();
         assert_eq!(quotes(&shown).len(), 1);
         // Another window can have deleted it first.
@@ -2477,6 +2463,99 @@ mod tests {
         let marks = list();
         assert_eq!(marks[0].text.as_deref(), Some("North wind"));
         assert!(marks[0].page.is_none() && marks[0].citation.is_none());
+    }
+
+    #[test]
+    fn an_open_reader_goes_on_citing_while_its_library_changes() {
+        let root = crate::test_support::scratch().unwrap();
+        let settings = root.path().join("settings.json");
+        let bib = root.path().join("voyage.bib");
+        std::fs::write(root.path().join("sea.pdf"), b"%PDF-1.7\ninvented").unwrap();
+        let choose = |path: &std::path::Path, entries: &str| {
+            std::fs::write(path, entries).unwrap();
+            let source = crate::settings::LibrarySetting::Bibtex(path.to_owned());
+            std::fs::write(&settings, json!({"library":source}).to_string()).unwrap();
+            let view = crate::LibraryView::App;
+            // The picker reads a chosen library into a new engine.
+            let engine = Engine::new().unwrap().without_file_watches();
+            engine
+                .open_chosen(&settings, Some(&source), None, view, &Cancellation::default())
+                .unwrap();
+            engine
+        };
+        let tide = |title: &str, file: &str| {
+            format!("@book{{tide,title={{{title}}},author={{Vale, Ada}},year={{2026}},file={{{file}}}}}\n")
+        };
+        let engine = choose(&bib, &tide("Wind", ":sea.pdf:PDF"));
+        let target = PreviewTarget::Item {
+            item: ItemSelector::Key("tide".into()),
+            attachment: None,
+        };
+        let (source, revision, _) = engine.preview_snapshot(target, &Cancellation::default()).unwrap();
+        let mut view = View {
+            info: Some(Arc::new(PreviewDocument {
+                source,
+                revision,
+                pages: 3,
+                first: Err(RenderError::Page),
+                at: None,
+                hit: None,
+                shown: None,
+            })),
+            labels: Some(vec![None, None, Some("xiv".into())]),
+            ..View::default()
+        };
+        let mut cite = |engine: Engine| {
+            let mut cx = Context {
+                engine: &engine,
+                settings: &settings,
+                picker: None,
+                places: None,
+                library: None,
+                links: Default::default(),
+                profile: None,
+                output: crate::outputs::find("chicago-notes-bibliography").map(|found| found.output.clone()),
+                output_locale: None,
+            };
+            let act = decode(json!({"doc":1,"action":"cite","page":3})).unwrap();
+            view.act(act, &mut cx).map(|reply| match reply {
+                Reply::Effect {
+                    value: Effect::Copy { text, .. },
+                    ..
+                } => text,
+                _ => panic!(),
+            })
+        };
+        assert!(cite(engine).unwrap().contains("Wind"));
+        // Another reference comes and the PDF gets a neighbor.
+        let files = ":notes.pdf:PDF;:sea.pdf:PDF";
+        let other = "@book{lamp,title={Lamp},author={Marlowe, Neri},year={2011}}";
+        let engine = choose(&bib, &(tide("Wind", files) + other));
+        assert!(cite(engine).unwrap().contains("Wind"));
+        // A corrected title is cited without opening the PDF again.
+        let engine = choose(&bib, &tide("North Wind", files));
+        assert!(cite(engine).unwrap().contains("North Wind"));
+        // Another library is chosen, and then this one again.
+        let engine = choose(&root.path().join("other.bib"), other);
+        assert!(cite(engine).unwrap().contains("North Wind"));
+        let engine = choose(&bib, &tide("North Wind", files));
+        assert!(cite(engine).unwrap().contains("North Wind"));
+        // Another of its PDFs can't be reached, which says nothing about this one.
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("far.pdf", root.path().join("far.pdf")).unwrap();
+            let engine = choose(&bib, &tide("North Wind", ":far.pdf:PDF;:sea.pdf:PDF"));
+            assert!(cite(engine).unwrap().contains("North Wind"));
+            let engine = choose(&bib, &tide("North Wind", ":far.pdf:PDF;:notes.pdf:PDF"));
+            assert_eq!(cite(engine).unwrap_err().reason, Some(ErrorReason::FileChanging));
+            // Another file of its name took its place, in a folder that can't be reached.
+            std::os::unix::fs::symlink("new", root.path().join("new")).unwrap();
+            let engine = choose(&bib, &tide("North Wind", ":new/sea.pdf:PDF"));
+            assert_eq!(cite(engine).unwrap_err().reason, Some(ErrorReason::FileChanging));
+        }
+        // The entry no longer has this PDF, so its pages say nothing here.
+        let engine = choose(&bib, &tide("North Wind", ":notes.pdf:PDF"));
+        assert_eq!(cite(engine).unwrap_err().reason, Some(ErrorReason::FileChanging));
     }
 
     #[test]
@@ -2647,7 +2726,6 @@ mod tests {
             library: LibraryId::digest(b"invented"),
             key: "A".into(),
         };
-        let library = Some(Fingerprint::of_bytes(b"library"));
         let pdf = Fingerprint::of_bytes(b"pdf");
         let mut anchor = PreviewAnchor {
             revision: pdf.clone(),
@@ -2658,14 +2736,10 @@ mod tests {
         let issued = IssuedAnchor {
             item: item.clone(),
             picker: 8,
-            library: library.clone(),
             anchor: anchor.clone(),
         };
         assert!(issued.issued(&item, 8, &anchor));
         assert!(!issued.issued(&item, 9, &anchor));
-        assert!(issued.current(&library, &pdf));
-        assert!(!issued.current(&None, &pdf));
-        assert!(!issued.current(&library, &Fingerprint::of_bytes(b"replacement")));
         anchor.place.page = 2;
         assert!(!issued.issued(&item, 8, &anchor));
     }
