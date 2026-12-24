@@ -299,7 +299,7 @@ pub(crate) fn undo(engine: &Engine, request: UndoRequest, cancel: &Cancellation)
     answer(Undone { key }, text, false)
 }
 
-pub(super) fn bibliography(path: &Path) -> Result<(PathBuf, String), EngineError> {
+fn bibliography(path: &Path) -> Result<(PathBuf, String), EngineError> {
     if !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")) {
         return Err(write::WriteProblem::LibraryKind.into());
     }

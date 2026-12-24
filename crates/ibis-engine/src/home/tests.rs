@@ -955,6 +955,59 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
 }
 
 #[test]
+fn a_manuscript_opens_only_its_own_folder_or_a_file_the_person_chose_to_changes() {
+    let mut fixture = Fixture::new();
+    let folder = fixture.library.parent().unwrap().to_owned();
+    fs::write(
+        &fixture.library,
+        format!("{LIBRARY}@book{{bridges2024, author={{Fen, Tavi}}, title={{Invented Bridges}}, year={{2024}}}}\n"),
+    )
+    .unwrap();
+    fs::create_dir(folder.join("paper")).unwrap();
+    for place in ["other.bib", "paper/refs.bib"] {
+        fs::write(folder.join(place), "").unwrap();
+    }
+    let path = fixture.path("paper/draft.tex");
+    let library = fixture.library.file_stem().unwrap().to_str().unwrap().to_owned();
+    for (named, offered) in [
+        ("refs", true),
+        ("../other", false),
+        (folder.join("other").to_str().unwrap(), false),
+        // The library that is open is the person's choice already.
+        (&format!("../{library}"), true),
+    ] {
+        let text = format!("\\cite{{vale2026lantern,fen2024bridges}}\n\\bibliography{{{named}}}\n");
+        fs::write(&path, text).unwrap();
+        let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+        assert_eq!(report.batch.is_some(), offered, "{named}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_document_swapped_for_a_link_since_it_was_checked_is_not_exported() {
+    use std::os::unix::fs::symlink;
+    let mut fixture = Fixture::new();
+    let path = fixture.path("draft.md");
+    let other = fixture.path("other.md");
+    fs::write(&path, "As shown [@lantern2026].\n").unwrap();
+    fs::write(&other, "Someone else's words [@lantern2026].\n").unwrap();
+    fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    fs::remove_file(&path).unwrap();
+    symlink(&other, &path).unwrap();
+    let destination = fixture.path("cited.bib");
+    let refused = fixture.run(HomeWork::ExportDocument {
+        path,
+        format: HomeExportFormat::Bibtex,
+        style: None,
+        destination: destination.clone(),
+    });
+    assert!(refused.result.is_none(), "{}", refused.status);
+    assert!(refused.status.contains("Choose it again"), "{}", refused.status);
+    assert!(!Path::new(&destination).exists());
+}
+
+#[test]
 fn multiple_missing_keys_offer_one_batch_for_the_manuscripts_file() {
     use ibis_core::contract::change::ChangePresentation;
 

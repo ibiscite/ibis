@@ -371,13 +371,8 @@ impl From<Chosen> for PathBuf {
 pub struct NamedByApp(PathBuf);
 
 impl NamedByApp {
-    pub fn new(path: &str) -> Option<Self> {
-        Some(Self(path.into())).filter(|named| named.0.is_absolute())
-    }
-
-    /// The path as it was named, for a reader that refuses every link.
-    pub fn as_named(&self) -> &Path {
-        &self.0
+    pub fn new(path: &Path) -> Option<Self> {
+        path.is_absolute().then(|| Self(path.to_owned()))
     }
 
     /// The real place this leads to, when that is one of the files the person

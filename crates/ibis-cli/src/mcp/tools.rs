@@ -448,6 +448,8 @@ pub(super) fn call(
     arguments: &Value,
     cancel: &Cancellation,
 ) -> Value {
+    // Whatever a tool passes on, the engine treats its paths as the app's.
+    let engine = &engine.for_ai_app();
     let answered = answer(engine, session, tool, arguments, cancel).and_then(|(mut data, text)| {
         let media = media(&mut data);
         // The bound is on what is sent: the summary and the structured

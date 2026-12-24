@@ -108,7 +108,7 @@ fn records(engine: &Engine, target: CheckScope, cancel: &Cancellation) -> Result
             }
             ((*engine.snapshot()?).clone(), library)
         }
-        CheckScope::Bib { path } => (super::bib_snapshot(&path)?, None),
+        CheckScope::Bib { path } => (super::bib_snapshot(engine, &path, cancel)?, None),
         CheckScope::One { .. } | CheckScope::Manuscript { .. } => return Err(input()),
     };
     let mut records = Vec::new();
