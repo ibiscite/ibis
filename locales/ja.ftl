@@ -444,7 +444,7 @@ settings-project-none = プロジェクトなし
 settings-online-actions-help = 検索を依頼したときに、選択したサービスだけが識別子、リンク、または検索語句を受け取ります。
 settings-online-actions-words = プライバシー インターネット ネットワーク PubMed Crossref OpenAlex Wayback 撤回 照会 リンク 確認 アーカイブ
 settings-online-services = オンラインサービス
-settings-online-services-line = サービスをオンにしない限り、サービスには何も送信されません。
+settings-online-services-line = Ibisは、オンになっているサービスにのみデータを送信します。
 settings-online-services-words = プライバシー インターネット ネットワーク サービス Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback アーカイブ Unpaywall ORCID メール オープンアクセス PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify ソフトウェア ポッドキャスト
 settings-online-service-crossref = Crossrefと DataCite
 settings-online-service-crossref-line = 参考文献の照会や確認、撤回情報の確認のため、DOIまたはタイトルと出版年をdoi.org、Crossref、DataCiteに送信します。
@@ -1231,6 +1231,7 @@ picker-word-refused =
         [citation] 挿入されませんでした。書類の引用スタイルでは、この引用の書式を設定できません。
         [locator] 挿入されませんでした。書類の引用スタイルでは、入力したページや節を表示できません。
         [style] 挿入されませんでした。Ibisはこの書類の引用スタイルを使用できません。書類に別のスタイルを選択してください。
+        [too-large] 挿入されませんでした。{ word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
 picker-word-inserted-changed =
@@ -1974,6 +1975,7 @@ picker-native-access-why = { $app } が元のアプリで ⌘V を押すには�
 picker-native-access-turn-on = リストで{ $app }をオンにする
 picker-native-access-drag = リストに表示されていない場合は、このアイコンをリストにドラッグしてください。
 picker-native-move-earlier = 前に移動
+picker-native-main-menu = メインメニュー
 picker-native-move-later = 後ろに移動
 picker-native-reference-count = { $count }件を選択中
 picker-native-read-locator = { $term } { $value }
@@ -2534,6 +2536,8 @@ word-pane-refusal-reference = 参考文献がライブラリに見つかりま�
 word-pane-refusal-citation = この引用スタイルでは、一部の参考文献を指定どおりに引用できません。
 word-pane-refusal-locator-not-printed = この引用スタイルでは、入力したページや節を表示できません。
 word-pane-refusal-style-cannot-write = この引用スタイルでは、書類内の引用の書式を設定できません。
+word-pane-refusal-stalled = 引用の書き込みが30秒間進まなかったため、Ibisは処理を中止しました。書類を確認してからやり直してください。
+word-pane-refusal-too-large = この書類には、Ibisが一度に書き込める数を超える引用があります。
 # After a work's authors in the results, when the document cites it more than once.
 word-pane-cited-times =
     { $count ->
@@ -2660,7 +2664,7 @@ libreoffice-addon-no-ibis = Ibisが未インストールか、拡張機能がIbi
 libreoffice-addon-no-picker = Ibisピッカーを開けませんでした。Ibisを開いてショートカットを押してください。
 libreoffice-addon-failed = Ibisが処理を完了できませんでした。変更はありません。
 libreoffice-addon-selection = 本文または脚注にカーソルを置いてやり直してください。
-libreoffice-addon-word-plain = Ibisが引用を更新可能なまま保存できなかったため、Wordファイル内の引用は通常のテキストになっています。書類を閉じる前に、もう一度保存してください。
+libreoffice-addon-word-plain = Ibisが引用を更新可能なまま保存できなかったため、Wordファイル内の引用は通常のテキストになっています。書類を閉じる前に、もう一度保存してください。それでも直らない場合は、引用を更新可能なまま残せる.odtで保存してください。
 libreoffice-addon-format-plain = このファイル形式は更新可能な引用を保存できないため、ファイル内の引用は通常のテキストになっています。更新可能なまま残すには、書類を.odtまたは.docxでも保存してください。
 libreoffice-addon-on-clipboard = 引用はクリップボードにあるので、代わりに貼り付けることができます。
 
@@ -2688,6 +2692,7 @@ home-upload-changed = アカウントまたはパックが変更されました�
 home-upload-limit = サービスの上限を超えています。小さいパックにして再確認してください。
 home-zenodo-token-help = 権限をdeposit:writeに限定してZenodoトークンを作成
 home-uploaded-zenodo = ファイル { $files } 件を含むZenodoの下書きを作成しました。自分だけが閲覧できます。開いて著者を追加し、準備ができたらZenodoで「公開」を押してください。
+home-check-hint = { $finding }。{ $hint }
 home-check-near = { $keys } のことですか？
 home-check-candidate = { $work } かもしれません。
 home-fix-add = { $file } に追加
@@ -2810,7 +2815,7 @@ home-library-checked = { $changes ->
 }
 
 settings-library-details-description = 各ライブラリの内容とIbisが読み込めない場合の修復方法です。
-settings-online-services-help = 有効にするまで各サービスにデータは送信されません。オンライン操作をオンにすると、ソフトウェアやメディアのリンクを掲載元のPyPI、npm、CRAN、GitHub、Zenodo、YouTube、Vimeo、Spotify、Apple Podcastsで照会します。
+settings-online-services-help = Ibisは、オンになっているサービスにのみ、参考文献を検索、確認、追加するときだけデータを送信します。オンライン操作をオンにすると、ソフトウェアやメディアのリンクを掲載元のPyPI、npm、CRAN、GitHub、Zenodo、YouTube、Vimeo、Spotify、Apple Podcastsで照会します。
 settings-permissions-access = アクセス
 settings-word-refresh-blocked = Wordアドインの更新が必要です · macOSがWordフォルダへのアクセスを制限しています。「ファイルを表示」で両方のフォルダを開き、新しいibis-word.xmlを古いファイルにドラッグして「置き換える」を選び、Wordを再起動してください。
 settings-word-show-files = ファイルを表示
@@ -3702,6 +3707,7 @@ record-length = テキストを短くし、ヌル文字を削除してくださ�
 intake-review = 参考文献を確認
 intake-folder = フォルダを選択…
 intake-changed = ファイルまたはライブラリが変更されたため、再度読み込みました。保存する前に更新された一覧を確認してください。
+intake-two-works = 異なる2つの文献で同じ参考文献を補完することはできません。どちらか一方を新しい参考文献として保存してください。
 intake-no-title = この参考文献にはタイトルがありません。
 intake-folder-empty = このフォルダに読み込める参考文献やPDFが見つかりませんでした。
 intake-unreadable = この項目を読み込めませんでした。形式と句読点を確認してください。
@@ -3709,11 +3715,24 @@ intake-limit = すべてを読み込めませんでした。ファイルの数�
 intake-repeat = この一覧に2回あり、情報が異なります
 intake-key = 引用キーが別の参考文献で使われているため、新しいキーを付けます
 intake-summary = 新規：{ $new }。ライブラリにあるもの：{ $held }。読み込めなかったもの：{ $unread }。
+intake-no-pdf = Ibisが開けなかったPDF: { $count }。
 intake-conflict = ライブラリの情報と異なります
 intake-existing = ライブラリにあります
 intake-fill = 不足している情報とファイルを追加
 intake-both = 新しい参考文献として保存
 intake-new = 新しい参考文献
+intake-rest = { $count ->
+   *[other] ほか { $count } 件の文献
+ }
+intake-rest-reason = { $saves ->
+    [0] これらは保存されません。
+   *[other] このうち { $saves } 件を保存します。
+ }{ $left ->
+    [0] {""}
+   *[other] ライブラリにすでにあるもの、または確認が必要なもの { $left } 件は除きます。もう一度ファイルを読み込むと、それらが先に表示されます
+ }
+intake-trashed = ゴミ箱にあります
+intake-restore = ゴミ箱から出す
 intake-saved = 保存した参考文献：{ $count }
 intake-attach = PDFを添付…
 intake-prefer = 最初に開く
