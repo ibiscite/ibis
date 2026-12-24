@@ -716,6 +716,46 @@ pub(crate) fn review(db: &Connection, id: &LibraryId) -> Result<Review> {
     inspect(db, id)
 }
 
+/// A key that cites `now`, and cited another work, `before`, in a source that
+/// is not connected. A document that has it may name the wrong one.
+pub(crate) struct ReusedKey {
+    pub key: String,
+    pub now: Record,
+    pub before: Record,
+}
+
+pub(crate) fn reused_keys(db: &Connection, id: &LibraryId) -> Result<Vec<ReusedKey>> {
+    let tx = db.unchecked_transaction().map_err(unavailable)?;
+    let objects = read_objects(&tx, id)?;
+    let review = Review::collect(&tx, &objects)?;
+    let records: BTreeMap<_, _> = objects
+        .iter()
+        .filter_map(LibraryObject::as_record)
+        .map(|record| (&record.id, record))
+        .collect();
+    let mut found = Vec::new();
+    for before in records
+        .values()
+        .filter(|r| review.away.contains(&r.id) && !review.set_aside(&r.id))
+    {
+        for key in before.lookup_keys() {
+            let owner = review.owners.get(&key.to_ascii_lowercase());
+            if let Some(now) = owner
+                .filter(|id| !review.away.contains(*id))
+                .and_then(|id| records.get(id))
+                && !crate::write::same_work(now, before)
+            {
+                found.push(ReusedKey {
+                    key: key.to_owned(),
+                    now: (*now).clone(),
+                    before: (*before).clone(),
+                });
+            }
+        }
+    }
+    Ok(found)
+}
+
 pub(crate) fn histories(db: &Connection) -> Result<Vec<History>> {
     let mut stmt = db
         .prepare("SELECT history FROM objects ORDER BY id")

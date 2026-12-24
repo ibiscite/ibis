@@ -157,7 +157,7 @@ final class PickerTests: XCTestCase {
             try await eventually { store.settled && store.canRun(.deliver) }
             XCTAssertEqual(store.deliveryTitle, "Insert Editable Citation")
             store.deliver()
-            try await eventually { !store.isDelivering }
+            try await eventually { !store.returnPending && !store.isDelivering }
             if expected == .writeFailed {
                 XCTAssertNotNil(store.clientProblem)
             } else if expected == .wordInserted {
@@ -527,7 +527,8 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && store.catalog != nil }
         // A refused query does not resubmit, and a later search is not delivered by the earlier press.
         store.deliver()
-        XCTAssertFalse(store.returnPending)
+        try await eventually { !store.returnPending }
+        XCTAssertFalse(store.isDelivering)
         store.type("north")
         try await eventually { store.settled && store.canRun(.deliver) }
         XCTAssertFalse(store.isDelivering)
