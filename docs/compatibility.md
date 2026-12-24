@@ -128,7 +128,7 @@ and at most 64 MiB. Skipped records produce warnings with line numbers.
 
 | File | Citation keys | Notes |
 | --- | --- | --- |
-| BibTeX/BibLaTeX (`.bib`, `.bibtex`, `.biblatex`) | Entry keys | Duplicate keys make all entries under that key unavailable. |
+| BibTeX/BibLaTeX (`.bib`, `.bibtex`, `.biblatex`) | Entry keys | Of several entries under one key the first is read, as in BibTeX and Biber. |
 | CSL-JSON (`.json`, `.csljson`) | Only `citation-key` | `id` identifies a record, not its citation key. |
 | RIS (`.ris`, `.txt`) | None | Formatted citations only. |
 | [EndNote XML](#endnote) (`.xml`) | None | Formatted citations only. |
