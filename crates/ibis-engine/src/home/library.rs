@@ -157,6 +157,27 @@ impl Work {
         let mut findings = Vec::new();
         let mut notes = Vec::new();
         let mut suggested: Vec<SuggestedChange> = Vec::new();
+        let reused = crate::settings::library_root(&self.settings)
+            .and_then(|root| LocalLibrary::connect(&root))
+            .and_then(|local| crate::library::merge::reused_keys(&local.db, &local.id))
+            .map_err(|error| self.words.error(error))?;
+        findings.extend(reused.iter().map(|reused| {
+            let title = |record: &Record| {
+                record
+                    .csl
+                    .get("title")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_owned()
+            };
+            let (now, before) = (title(&reused.now), title(&reused.before));
+            let words = [("key", reused.key.as_str()), ("now", &now), ("before", &before)];
+            self.library_finding(
+                HomeFindingKind::Citation,
+                self.words.with("home-key-reused", &words),
+                None,
+            )
+        }));
 
         self.phase("home-checking-identifiers")?;
         let review = self

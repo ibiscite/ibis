@@ -3929,4 +3929,14 @@ fn a_citation_being_built_keeps_its_reference_when_the_library_switches() {
     let state = act(&mut picker, PickerIntent::Preview);
     let shown = json!(state.screen.preview).to_string();
     assert!(shown.contains("Vale") && !shown.contains("Marlowe"), "{shown}");
+    // Its key now names the other book, so where keys are written it waits.
+    call(
+        &mut picker,
+        ShellMethod::Open,
+        json!({"language":"en-US","resume":true,"app":"code"}),
+    );
+    let state = act(&mut picker, PickerIntent::Preview);
+    assert!(state.screen.preview.is_none());
+    let shown = json!(state).to_string();
+    assert!(shown.contains("pandoc") && !shown.contains("@tide"));
 }

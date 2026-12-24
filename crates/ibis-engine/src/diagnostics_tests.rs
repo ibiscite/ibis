@@ -123,7 +123,7 @@ fn a_report_of_an_invented_library_holds_no_titles_keys_or_paths() {
         "library 1: file (closed read), findings, ",
         "library-ids: not-checked ids-this-run\n",
         "refresh failed source-unavailable (missing-file)",
-        "duplicate-key 2",
+        "repeated-key 1",
         "  settings/change zotero-not-found\n  picker/forms not-found\n",
         "last connection error: redacted\n",
         "last update failure: redacted 2001 at 2025-11-24T16:00Z\n",

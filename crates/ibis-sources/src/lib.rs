@@ -97,7 +97,10 @@ pub enum WarningCode {
     /// key of their own have none rather than a guessed one.
     CitationKeysUnavailable,
     Syntax,
+    /// Several records share an id, so none of them is read.
     DuplicateKey,
+    /// An earlier entry of a `.bib` has this key and is the one that is read.
+    RepeatedKey,
     Field,
     WorkLimit,
     InvalidAttachment,
@@ -109,7 +112,7 @@ pub enum WarningCode {
 pub struct SourceWarning {
     pub code: WarningCode,
     pub line: Option<usize>,
-    /// The repeated citation key or CSL `id`, for `duplicate-key` only. It is the person's
+    /// The repeated citation key or CSL `id`, for `duplicate-key` and `repeated-key` only. It is the person's
     /// own data and is shown only in their library diagnostics. Display text
     /// is bounded to 256 characters plus a truncation marker.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -300,6 +303,9 @@ pub struct LoadedLibrary {
     /// so a lookup can say why the key selects nothing. Warnings themselves
     /// carry no source text beyond duplicate keys; this never serializes.
     pub damaged_keys: BTreeMap<String, SourceWarning>,
+    /// Later entries under a key an earlier one has. The library never shows
+    /// them, but a person can add one, and then it gets a key of its own.
+    pub repeats: Vec<Record>,
 }
 impl LoadedLibrary {
     /// A library read in full with nothing to report, such as one built in memory.
@@ -318,6 +324,7 @@ impl LoadedLibrary {
             cut_short: false,
             duplicate_keys: BTreeMap::new(),
             damaged_keys: BTreeMap::new(),
+            repeats: vec![],
         }
     }
 }
@@ -342,6 +349,9 @@ struct ParsedLibrary {
     duplicate_keys: BTreeMap<String, Vec<SourceWarning>>,
     /// `LoadedLibrary::damaged_keys`.
     damaged_keys: BTreeMap<String, SourceWarning>,
+    /// `LoadedLibrary::repeats`, and what their file fields name.
+    repeats: Vec<Record>,
+    repeat_files: Vec<(ItemRef, String, Option<usize>)>,
 }
 
 impl ParsedLibrary {

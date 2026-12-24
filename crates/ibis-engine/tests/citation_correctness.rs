@@ -241,7 +241,7 @@ fn mapped_zotero_matches_every_existing_formatting_golden_without_a_socket() {
 }
 
 #[test]
-fn duplicate_bibtex_keys_refuse_instead_of_pasting_the_first_entry() {
+fn a_repeated_bibtex_key_cites_the_first_entry_as_latex_does() {
     let snapshot = bib(
         "@article{work,title={First imagined river},year={2026}}\n@article{work,title={Second imagined river},year={2026}}",
     );
@@ -257,23 +257,25 @@ fn duplicate_bibtex_keys_refuse_instead_of_pasting_the_first_entry() {
         },
         &Cancellation::default(),
     );
-    assert_eq!(result.unwrap_err().code, ErrorCode::NotFound);
+    assert_eq!(result.unwrap().value.text, "(First Imagined River, 2026)");
 }
 
 #[test]
-fn duplicate_inheritance_parents_cannot_silently_supply_either_entries_fields() {
+fn a_repeated_parent_supplies_the_first_entrys_fields() {
     let formatter = Formatter::new().unwrap();
     for parent in ["proceedings", "xdata"] {
-        let source = bib(&format!(
-            "@{parent}{{parent,title={{First invented parent}},year={{2020}},publisher={{First Press}}}}\n\
-             @{parent}{{parent,title={{Second invented parent}},year={{2021}},publisher={{Second Press}}}}\n\
-             @inproceedings{{child,title={{Imagined child}},{reference}={{parent}}}}",
-            reference = if parent == "xdata" { "xdata" } else { "crossref" }
-        ));
-        assert_eq!(source.objects().len(), 1);
-        let expected = csl(json!({"type":"paper-conference","title":"Imagined child"}));
+        let second =
+            format!("@{parent}{{parent,title={{Second invented parent}},year={{2021}},publisher={{Second Press}}}}\n");
+        let read = |second: &str| {
+            bib(&format!(
+                "@{parent}{{parent,title={{First invented parent}},year={{2020}},publisher={{First Press}}}}\n\
+             {second}@inproceedings{{child,title={{Imagined child}},{reference}={{parent}}}}",
+                reference = if parent == "xdata" { "xdata" } else { "crossref" }
+            ))
+        };
         for form in [CitationForm::Normal, CitationForm::BibliographyOnly] {
-            same_paste(&format(&formatter, &source, form), &format(&formatter, &expected, form));
+            let [once, twice] = ["", second.as_str()].map(|second| format(&formatter, &read(second), form));
+            same_paste(&twice, &once);
         }
     }
 }

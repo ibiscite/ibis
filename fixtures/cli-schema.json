@@ -1473,7 +1473,7 @@
                 ]
               },
               "key": {
-                "description": "The repeated citation key or CSL `id`, for `duplicate-key` only. It is the person's\nown data and is shown only in their library diagnostics. Display text\nis bounded to 256 characters plus a truncation marker.",
+                "description": "The repeated citation key or CSL `id`, for `duplicate-key` and `repeated-key` only. It is the person's\nown data and is shown only in their library diagnostics. Display text\nis bounded to 256 characters plus a truncation marker.",
                 "type": [
                   "string",
                   "null"
@@ -1630,7 +1630,6 @@
                 "enum": [
                   "cloud-synced-directory",
                   "syntax",
-                  "duplicate-key",
                   "field",
                   "work-limit",
                   "invalid-attachment"
@@ -1645,6 +1644,16 @@
               {
                 "const": "citation-keys-unavailable",
                 "description": "Better BibTeX keeps keys this read could not get, so items without a\nkey of their own have none rather than a guessed one.",
+                "type": "string"
+              },
+              {
+                "const": "duplicate-key",
+                "description": "Several records share an id, so none of them is read.",
+                "type": "string"
+              },
+              {
+                "const": "repeated-key",
+                "description": "An earlier entry of a `.bib` has this key and is the one that is read.",
                 "type": "string"
               },
               {
@@ -40782,7 +40791,7 @@
                 ]
               },
               "key": {
-                "description": "The repeated citation key or CSL `id`, for `duplicate-key` only. It is the person's\nown data and is shown only in their library diagnostics. Display text\nis bounded to 256 characters plus a truncation marker.",
+                "description": "The repeated citation key or CSL `id`, for `duplicate-key` and `repeated-key` only. It is the person's\nown data and is shown only in their library diagnostics. Display text\nis bounded to 256 characters plus a truncation marker.",
                 "type": [
                   "string",
                   "null"
@@ -41579,7 +41588,6 @@
                 "enum": [
                   "cloud-synced-directory",
                   "syntax",
-                  "duplicate-key",
                   "field",
                   "work-limit",
                   "invalid-attachment"
@@ -41594,6 +41602,16 @@
               {
                 "const": "citation-keys-unavailable",
                 "description": "Better BibTeX keeps keys this read could not get, so items without a\nkey of their own have none rather than a guessed one.",
+                "type": "string"
+              },
+              {
+                "const": "duplicate-key",
+                "description": "Several records share an id, so none of them is read.",
+                "type": "string"
+              },
+              {
+                "const": "repeated-key",
+                "description": "An earlier entry of a `.bib` has this key and is the one that is read.",
                 "type": "string"
               },
               {

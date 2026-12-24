@@ -1032,16 +1032,13 @@ fn restore_checks_the_work_even_when_the_key_survives() {
             );
         }
     }
-    for damaged in ["@book{a,title={Broken", "@book{a,title={First}}@book{a,title={Second}}"] {
-        fs::write(&path, format!("@book{{b,title={{Other}}}}\n{damaged}")).unwrap();
-        let view = f.restored();
-        let proposal = dialog(view.link_reply(1).unwrap());
-        assert_eq!(
-            proposal.notice,
-            Some(word("preview-link-missing", &[("title", "Invented Tides")]))
-        );
-        assert!(proposal.create_enabled);
-    }
+    fs::write(&path, "@book{b,title={Other}}\n@book{a,title={Broken").unwrap();
+    let proposal = dialog(f.restored().link_reply(1).unwrap());
+    assert_eq!(
+        proposal.notice,
+        Some(word("preview-link-missing", &[("title", "Invented Tides")]))
+    );
+    assert!(proposal.create_enabled);
     for (doi, title) in [("first", "Invented Tides"), ("second", "Another Book")] {
         let bib = format!("@book{{a,title={{Another Book}},author={{Tern, Kai}},doi={{10.5555/{doi}}}}}");
         fs::write(&path, bib).unwrap();

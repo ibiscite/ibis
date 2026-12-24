@@ -296,6 +296,14 @@ fn key_problem(failure: &EngineError) -> Problem {
 fn select_cited<'a>(state: &'a State, cite: &Cite, scan: bool) -> Result<&'a SnapshotObject, EngineError> {
     let snapshot = state.index.snapshot();
     if !scan {
+        // The first entry answers, but the text may mean another one.
+        if state
+            .libraries
+            .values()
+            .any(|info| info.duplicate_keys.contains_key(&cite.key))
+        {
+            return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::DuplicateKey));
+        }
         return select(snapshot, &state.libraries, &ItemSelector::Key(cite.key.clone()));
     }
     let (origin, key) = ibis_core::syntax::scannable::scan_id(&cite.key).ok_or_else(|| error(ErrorCode::BadInput))?;

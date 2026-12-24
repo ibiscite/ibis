@@ -29,12 +29,12 @@ use std::cell::Cell;
 
 use biblatex::Bibliography;
 
-use crate::candidates::Candidates;
 use crate::{ParsedLibrary, SourceWarning, WarningCause, WarningCode};
 use ibis_core::contract::{LibraryId, Record, Snapshot};
 use ibis_os::panic_guard;
 use lexer::{Block, RawEntry, header_key, parse_entry, parse_string, split_blocks};
 use resolve::Resolver;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Why an entry was skipped or one of its fields needs checking: a fixed
 /// cause and the field's name, never the entry's own text.
@@ -253,24 +253,16 @@ pub(crate) fn load_with_budget(
     let mut groups = groups::Groups::default();
     let mut entries: Vec<RawEntry<'_>> = Vec::new();
     let mut raw_texts: Vec<&str> = Vec::new();
-    let candidates = Candidates::collect(blocks, |block| {
-        let claims = (!matches!(block.kind.as_str(), "comment" | "preamble" | "string"))
-            .then(|| header_key(block.body))
-            .flatten()
-            .map(|key| (format!("record:{key}"), Some(block.line)))
-            .into_iter()
-            .collect();
-        (claims, block)
-    });
-    let mut duplicates = Vec::new();
-    let blocks = candidates.finish(&mut result.duplicate_keys, &mut duplicates);
+    let mut repeats = Vec::new();
+    let later = drop_copies(&mut blocks, &mut result.duplicate_keys, &mut repeats);
+    let later = |text: &str| later.contains(&text.as_ptr());
     for block in &blocks {
         let warn = |code| SourceWarning::at(code, Some(block.line));
         let skip = |problem: Problem| warn(WarningCode::Syntax).because(problem.cause, problem.field);
         if !budget.charge(block.text.len().saturating_mul(4).saturating_add(2048)) {
             result.warnings.push(warn(WarningCode::WorkLimit));
             result.cut_short = true;
-            result.warnings.extend(duplicates);
+            result.warnings.extend(repeats);
             return result;
         }
         match block.kind.as_str() {
@@ -292,6 +284,9 @@ pub(crate) fn load_with_budget(
             }
             _ => {}
         }
+        if !block.complete && later(block.text) {
+            continue;
+        }
         if !block.complete {
             result.skip(
                 header_key(block.body),
@@ -300,6 +295,7 @@ pub(crate) fn load_with_budget(
             continue;
         }
         match parse_entry(block) {
+            Err(_) if later(block.text) => {}
             Err(problem) => result.skip(header_key(block.body), skip(problem)),
             Ok(mut entry) => {
                 entry.macro_epoch = macros.len();
@@ -339,6 +335,17 @@ pub(crate) fn load_with_budget(
                 .push(SourceWarning::at(WarningCode::WorkLimit, Some(entry.line)));
             result.cut_short = true;
             break;
+        }
+        if later(raw_texts[i]) {
+            if let Ok(Ok(LoadedEntry { mut record, file, .. })) = outcome {
+                // No key holds a comma, so this names no reference in the file.
+                record.id.key.push_str(&format!(",{i}"));
+                result
+                    .repeat_files
+                    .extend(file.map(|file| (record.id.clone(), file, Some(entry.line))));
+                result.repeats.push(record);
+            }
+            continue;
         }
         match outcome {
             Ok(Ok(LoadedEntry {
@@ -382,8 +389,43 @@ pub(crate) fn load_with_budget(
         result.warnings.push(SourceWarning::at(WarningCode::WorkLimit, None));
     }
     result.collections = groups.collections(source);
-    result.warnings.extend(duplicates);
+    result.warnings.extend(repeats);
     result
+}
+
+/// BibTeX and Biber both use the first entry under a key and skip the rest. A
+/// word-for-word copy costs nothing and goes. A different one is named, and
+/// kept beside the library for a person who adds from the file: the answer says
+/// where each of those starts.
+fn drop_copies(
+    blocks: &mut Vec<Block<'_>>,
+    keys: &mut BTreeMap<String, Vec<SourceWarning>>,
+    repeats: &mut Vec<SourceWarning>,
+) -> HashSet<*const u8> {
+    let mut first = HashMap::new();
+    let mut later = HashSet::new();
+    blocks.retain(|block| {
+        let entry = !matches!(block.kind.as_str(), "comment" | "preamble" | "string");
+        let Some(key) = entry.then(|| header_key(block.body)).flatten() else {
+            return true;
+        };
+        let Some(kept) = first.get(key) else {
+            first.insert(key.to_owned(), block.text);
+            return true;
+        };
+        if block.text.split_whitespace().eq(kept.split_whitespace()) {
+            return false;
+        }
+        let warning = SourceWarning {
+            key: Some(crate::diagnostic_label(key)),
+            ..SourceWarning::at(WarningCode::RepeatedKey, Some(block.line))
+        };
+        keys.entry(key.to_owned()).or_default().push(warning.clone());
+        repeats.push(warning);
+        later.insert(block.text.as_ptr());
+        true
+    });
+    later
 }
 
 struct LoadedEntry {
@@ -465,7 +507,7 @@ mod tests {
     }
 
     #[test]
-    fn damaged_identity_claims_also_quarantine_reused_records() {
+    fn a_later_entry_never_replaces_the_first_under_its_key() {
         use ibis_core::contract::LibraryObject;
         let library = LibraryId::digest(b"invented duplicate headers");
         let prefix = "@book{same,title={Invented first}}\n@book{other,title={Invented neighbor}}\n";
@@ -485,15 +527,14 @@ mod tests {
             let text = format!("{prefix}{contender}");
             let parsed = load_with_budget(&library, &text, Budget::for_input(text.len()), Some(&previous));
             assert!(parsed.records.is_empty());
-            assert_eq!(parsed.reused.len(), 1);
-            assert_eq!(previous.objects()[parsed.reused[0]].object.id().key, "record:other");
+            assert_eq!(parsed.reused.len(), 2);
             assert_eq!(
                 parsed
                     .warnings
                     .iter()
-                    .filter(|warning| warning.code == WarningCode::DuplicateKey)
+                    .filter(|warning| warning.code == WarningCode::RepeatedKey)
                     .count(),
-                2
+                1
             );
         }
     }
@@ -510,21 +551,20 @@ mod tests {
                 .iter()
                 .map(|record| record.id.key.as_str())
                 .collect::<Vec<_>>(),
-            ["record:two"]
+            ["record:one", "record:two"]
         );
         assert_eq!(
             result.warnings.iter().map(|warning| warning.line).collect::<Vec<_>>(),
-            [Some(2), Some(1), Some(4)]
+            [Some(2), Some(4)]
         );
-        // Both entries under the repeated key are named, the first included.
         assert_eq!(
             result
                 .warnings
                 .iter()
-                .filter(|warning| warning.code == WarningCode::DuplicateKey)
+                .filter(|warning| warning.code == WarningCode::RepeatedKey)
                 .map(|warning| (warning.line, warning.key.as_deref()))
                 .collect::<Vec<_>>(),
-            [(Some(1), Some("one")), (Some(4), Some("one"))]
+            [(Some(4), Some("one"))]
         );
     }
 }
