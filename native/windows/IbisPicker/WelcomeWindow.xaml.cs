@@ -347,12 +347,25 @@ public sealed partial class WelcomeWindow : Window
         AppWindow.Move(new PointInt32(work.X + Math.Max(0, (work.Width - size.Width) / 2),
             work.Y + Math.Max(0, (work.Height - size.Height) / 2)));
         Next.Focus(FocusState.Programmatic);
+        Activated += (_, change) =>
+        {
+            if (change.WindowActivationState != WindowActivationState.Deactivated)
+                DispatcherQueue.TryEnqueue(StartAtNext);
+        };
         if (PageScroll.FindDescendant<ScrollBar>(bar => bar.Name == "VerticalScrollBar") is { } bar)
         {
             bar.RegisterPropertyChangedCallback(ScrollBar.IndicatorModeProperty, (_, _) => DispatcherQueue.TryEnqueue(KeepScrollBar));
             bar.RegisterPropertyChangedCallback(RangeBase.MaximumProperty, (_, _) => DispatcherQueue.TryEnqueue(KeepScrollBar));
             KeepScrollBar();
         }
+    }
+
+    /// <summary>The main button has the keyboard until the person moves on. A window that opens behind others
+    /// loses it when it comes forward.</summary>
+    private void StartAtNext()
+    {
+        if (Layout.XamlRoot is { } root && FocusManager.GetFocusedElement(root) is null or ScrollViewer)
+            Next.Focus(FocusState.Programmatic);
     }
 
     /// <summary>Windows hides a scroll bar until the pointer moves. While part of a step is out of sight, this one stays.</summary>
