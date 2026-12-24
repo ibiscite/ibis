@@ -36,6 +36,9 @@ pub(crate) struct Snapshot {
     pub name: String,
     pub prefs: Option<String>,
     pub fields: Vec<DocField>,
+    /// Every footnote and endnote, with or without a citation.
+    #[serde(skip)]
+    pub notes: usize,
 }
 
 impl Snapshot {
@@ -50,7 +53,19 @@ impl Snapshot {
             name,
             prefs: (!prefs.is_empty()).then_some(prefs),
             fields,
+            notes: 0,
         }
+    }
+
+    fn fields(&self) -> impl Iterator<Item = Field> + '_ {
+        self.fields.iter().map(|field| Field {
+            id: field.id.clone(),
+            code: field.code.clone(),
+            text: field.text.clone(),
+            note: field.note,
+            endnote: field.id.starts_with('e'),
+            set: None,
+        })
     }
 
     fn check(&self, now: &Self) -> Result<(), Problem> {
@@ -219,6 +234,12 @@ pub(crate) enum Problem {
 }
 
 impl Problem {
+    /// Whether the document was found to be another, or changed, before
+    /// anything was done to it.
+    fn refused(&self) -> bool {
+        matches!(self, Self::Switched | Self::Changed | Self::NoDocument)
+    }
+
     pub(crate) fn sentence(&self) -> String {
         match self {
             Self::Word(Some(code)) => format!("Word did not do it (error {code})."),
@@ -229,17 +250,14 @@ impl Problem {
             Self::Switched => "Another document came to the front; nothing more was changed.".to_owned(),
             Self::Changed => "The document changed while Ibis worked. Try again.".to_owned(),
             Self::ChangeUnconfirmed => "Word didn’t confirm the change. Check the document before retrying.".to_owned(),
-            #[cfg(target_os = "macos")]
-            Self::Halfway => "Word stopped partway through the change. Choose Undo until the document is as it was, \
-                              then try again."
-                .to_owned(),
-            #[cfg(not(target_os = "macos"))]
-            Self::Halfway => "Word stopped partway through the change. Choose Undo once to put the document back, \
-                              then try again."
-                .to_owned(),
+            Self::Halfway => ibis_engine::catalogue::text("word-pane-action-halfway", None, &[])
+                .unwrap_or_else(|| Self::Changed.sentence()),
             Self::Refused(reason) if reason == "zotero-confirmation" => {
                 ibis_engine::catalogue::text("word-pane-refusal-zotero-confirmation", None, &[])
                     .unwrap_or_else(|| reason.clone())
+            }
+            Self::Refused(reason) if reason == "citations-lost" => {
+                ibis_engine::catalogue::text("word-pane-citations-lost", None, &[]).unwrap_or_else(|| reason.clone())
             }
             Self::Refused(reason) if reason == "no-citations" => "This document has no citations yet.".to_owned(),
             Self::Refused(reason) if reason == "no-style" => {
@@ -273,14 +291,15 @@ pub(crate) trait Document {
     fn placeholder(&mut self, code: &str, footnote: bool, heading: Option<&str>) -> Result<String, Problem>;
     /// Removes the placeholder `id`, only while it is still empty.
     fn remove(&mut self, id: &str, code: &str) -> Result<(), Problem>;
-    /// Writes the preference pieces, when given, then each edit into a field
-    /// that still has the code and text it was read with. Returns the ids it
-    /// skipped because they changed.
+    /// Writes each edit into a field that still has the code and text it was
+    /// read with, then the preference pieces, when given: Undo does not bring
+    /// those back. Returns the ids it skipped because they changed.
     fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<Vec<String>, Problem>;
     /// What stands around the citations `ids`, in document order: each in the
     /// text when they go into `notes`, or else by the note holding them.
     fn places(&mut self, notes: bool, ids: &[String]) -> Result<Vec<CitationPlace>, Problem>;
-    /// Carries out the engine's steps in order. Each field keeps its code and text.
+    /// Carries out the engine's steps in order. Each field keeps its code and
+    /// text. A refusal means that none was carried out.
     fn convert(&mut self, steps: &[MoveStep]) -> Result<(), Problem>;
     /// Starts (`true`) or ends one Undo step around a command's writes, where
     /// the app can group them.
@@ -366,7 +385,8 @@ fn run_steps(
     fields: &mut dyn FnMut(&FieldsRequest) -> Result<FieldsResult, Problem>,
 ) -> Result<Outcome, Problem> {
     let snapshot = document.read()?;
-    if command.refreshes() && !restyle && snapshot.fields.is_empty() {
+    let empty = command.refreshes() && !restyle && snapshot.fields.is_empty();
+    if empty && snapshot.prefs.is_none() {
         return Err(Problem::Refused("no-citations".into()));
     }
     let current_library = matches!(command, Command::RefreshFromLibrary);
@@ -384,18 +404,13 @@ fn run_steps(
                 style: style.map(str::to_owned),
                 places,
                 fields: snapshot
-                    .fields
-                    .iter()
-                    .map(|field| Field {
-                        id: field.id.clone(),
-                        code: field.code.clone(),
-                        text: field.text.clone(),
-                        note: field.note,
-                        endnote: field.id.starts_with('e'),
-                        set: set
+                    .fields()
+                    .map(|mut field| {
+                        field.set = set
                             .as_ref()
                             .filter(|(id, _)| *id == field.id)
-                            .map(|(_, set)| set.clone()),
+                            .map(|(_, set)| set.clone());
+                        field
                     })
                     .collect(),
             };
@@ -410,6 +425,12 @@ fn run_steps(
             }
         };
     let mut ask = |snapshot: &Snapshot, set: Option<(&str, FieldSet)>, adopt| ask_with(snapshot, set, adopt, None);
+    if empty {
+        let lost = ask(&snapshot, None, false).is_ok_and(|answer| answer.lost);
+        return Err(Problem::Refused(
+            if lost { "citations-lost" } else { "no-citations" }.into(),
+        ));
+    }
     let (code, set) = match command {
         Command::Revise(original, set) => {
             if !snapshot.fields.contains(&original) {
@@ -442,11 +463,14 @@ fn run_steps(
             if answer.steps.is_empty() {
                 return store(document, &snapshot, &answer, None);
             }
-            let written = document.convert(&answer.steps).and_then(|()| {
-                let moved = document.read()?;
-                let answer = snapshot.follow(&moved, answer)?;
-                store(document, &moved, &answer, None)
-            });
+            let written = match document.convert(&answer.steps) {
+                Err(problem) if problem.refused() => return Err(problem),
+                converted => converted.and_then(|()| {
+                    let moved = document.read()?;
+                    let answer = snapshot.follow(&moved, answer)?;
+                    store(document, &moved, &answer, None)
+                }),
+            };
             return written.map_err(|problem| stopped(document, &snapshot, problem));
         }
         Command::Insert(references) => (PLACEHOLDER, FieldSet::Citation(references)),
@@ -520,22 +544,34 @@ fn run_steps(
     written
 }
 
-/// What to say when a change failed: `problem` while the document holds nothing
-/// of it, or else that a part of the change is in it.
+/// What to say when a change failed after it began: `problem` while the
+/// document holds nothing of it, or else that a part of the change is in it. A
+/// note made for a citation that never got there counts too.
 fn stopped(document: &mut dyn Document, before: &Snapshot, problem: Problem) -> Problem {
-    let Ok(now) = document.read() else {
-        return Problem::Halfway;
-    };
-    // A person's own change refuses the first move, and none of it is Ibis's.
-    let moved = now.fields.iter().any(|field| {
-        let mut same = before.fields.iter().filter(|old| old.code == field.code).peekable();
-        same.peek().is_some() && same.all(|old| (old.note == 0) != (field.note == 0))
-    });
-    if before.check(&now).is_ok() || problem == Problem::Changed && !moved {
-        problem
-    } else {
-        Problem::Halfway
+    match document.read() {
+        Ok(now) if before.check(&now).is_ok() && before.notes == now.notes => problem,
+        _ => Problem::Halfway,
     }
+}
+
+/// Stores the document's citations the way `app` does, for a file on its way
+/// between Writer and Word. Nothing a person reads changes.
+pub(crate) fn carry(document: &mut dyn Document, app: FieldsApp) -> Result<Outcome, Problem> {
+    let snapshot = document.read()?;
+    let fields: Vec<_> = snapshot.fields().collect();
+    let (prefs, edits) = Field::carry(app, snapshot.prefs.as_deref(), &fields);
+    let prefs = prefs.filter(|prefs| Some(prefs) != snapshot.prefs.as_ref());
+    let edits: Vec<_> = edits.iter().map(|edit| Edit::new(edit, &edit.text)).collect();
+    if !edits.is_empty() || prefs.is_some() {
+        document.write(prefs.as_deref().map(pref_pieces).as_deref(), &edits)?;
+    }
+    Ok(Outcome::Written {
+        written: edits.len(),
+        kept: 0,
+        changed: 0,
+        unresolved: 0,
+        outdated: false,
+    })
 }
 
 /// Writes the answer into the document read as `snapshot`, and only if it
@@ -566,6 +602,7 @@ fn store(
     let changed = if prefs.is_some() || !edits.is_empty() {
         match document.write(prefs.as_deref(), &edits) {
             Err(_) if inserted.is_some() => return Err(Problem::ChangeUnconfirmed),
+            Err(problem) if problem.refused() => return Err(problem),
             Err(problem) => return Err(stopped(document, snapshot, problem)),
             Ok(changed) => changed,
         }

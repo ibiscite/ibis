@@ -5,13 +5,15 @@ use crate::picker::connection::{LibrarySession, Selection as LibrarySelection};
 use super::contract::{
     PreviewActRequest as Act, PreviewAction as Action, PreviewAnchor, PreviewCatalogueWord, PreviewCommand,
     PreviewCommandNeeds, PreviewDocument as Opened, PreviewEffect as Effect, PreviewFindRequest as Find, PreviewGoTo,
-    PreviewGoToRequest as GoToRequest, PreviewHit, PreviewHits, PreviewOpenRequest as Open, PreviewOutline,
-    PreviewPageChoice, PreviewPageChoices, PreviewPageReply, PreviewPageRequest as PageRequest,
+    PreviewGoToRequest as GoToRequest, PreviewHighlight, PreviewHighlightChange, PreviewHighlightOwner,
+    PreviewHighlights, PreviewHighlightsRequest, PreviewHit, PreviewHits, PreviewOpenRequest as Open, PreviewOutline,
+    PreviewPageChoice, PreviewPageChoices, PreviewPageField, PreviewPageReply, PreviewPageRequest as PageRequest,
     PreviewPlaceRequest as Place, PreviewPoint as Point, PreviewReply as Reply, PreviewSelectRequest as Select,
     PreviewSelection, PreviewSelectionMode as Mode, PreviewSelectionPage, PreviewTargetRequest as Target, PreviewTile,
     PreviewTileRequest as TileRequest,
 };
 use super::*;
+use crate::chosen;
 use crate::{
     ShellMethod, catalogue,
     request::{ZoteroLinkRequest, ZoteroLinkTarget},
@@ -21,6 +23,7 @@ use ibis_core::contract::{
     OutputSpec,
     picker::{PickerPdfPlaceRequest, PickerPrintedPage},
 };
+use ibis_core::locator::read_field;
 use ibis_sources::pdf::citable_label;
 use serde_json::Value;
 use std::{
@@ -83,13 +86,11 @@ struct View {
     place: Option<PreviewPlace>,
     leases: BTreeMap<u64, TileLease>,
     selection: Option<Selection>,
+    /// Takes back the last change to a highlight here, and its name.
+    undo: Option<(marks::Change, &'static str)>,
     reading: Option<Reading>,
     /// Where the last citation began. Citing through a page starts here.
     cited_from: Option<u32>,
-    /// A citation that waits for the number printed on a page.
-    asking: Option<Asking>,
-    /// Where the citation whose question was just answered begins.
-    answered_from: Option<u32>,
     /// A citation that waits for the reference chosen in the link dialog.
     after_link: Option<Act>,
     /// Pages as the window last heard of them.
@@ -104,11 +105,10 @@ struct View {
     shown: Option<Vec<Option<String>>>,
 }
 
-/// Citing another page meanwhile must not move where this citation begins.
-struct Asking {
-    act: Act,
-    page: u32,
-    start: u32,
+/// What a citation changes once it is made.
+pub struct Made {
+    start: Option<u32>,
+    learned: Option<(u32, String)>,
 }
 
 struct Selection {
@@ -116,6 +116,8 @@ struct Selection {
     text: String,
     first: u32,
     last: u32,
+    /// The printed pages it is on, as the window last heard of them.
+    pages: String,
     rects: Vec<PreviewSelectionPage>,
     region: Option<PreviewRect>,
 }
@@ -188,7 +190,7 @@ fn commands() -> Vec<PreviewCommand> {
             Needs::Text,
             true,
         ),
-        (Action::CiteSelection, "preview-cite-selection", Needs::Selection, true),
+        (Action::Cite, "preview-cite-selection", Needs::Selection, true),
         (Action::CiteThrough, "preview-cite-through-page", Needs::Page, true),
         (Action::Highlight, "preview-highlight", Needs::Selection, false),
         (Action::ReadPage, "preview-page-text", Needs::Page, false),
@@ -264,8 +266,7 @@ fn words() -> Vec<PreviewCatalogueWord> {
         "preview-page-loading",
         "preview-page-failed",
         "preview-page-thumbnail",
-        "preview-use-printed-page",
-        "preview-use-page",
+        "preview-since-cited",
         "preview-page-indicator",
         "preview-page-unknown",
         "preview-page-uncitable",
@@ -403,6 +404,12 @@ impl Shell {
                 view.remember(place.page, None, &mut cx);
                 return Ok(Reply::Empty {});
             }
+            ShellMethod::PreviewHighlights => {
+                let request: PreviewHighlightsRequest = decode(params)?;
+                return view
+                    .highlights(request.change, &cx)
+                    .map(|value| Reply::Highlights { value });
+            }
             ShellMethod::PreviewFind => {
                 let find: Find = decode(params)?;
                 let from = find.from.unwrap_or_default();
@@ -473,23 +480,7 @@ impl Shell {
             }
             ShellMethod::PreviewAct => {
                 let mut act: Act = decode(params)?;
-                if matches!(act.action, Action::AnswerPage) {
-                    // A newer citation can have replaced the question this answers.
-                    let page = act.page.ok_or(ErrorCode::BadInput)?;
-                    if view.asking.as_ref().is_none_or(|asked| asked.page != page) {
-                        return Err(ErrorCode::NotFound.into());
-                    }
-                    let printed = act.printed.as_deref().unwrap_or_default().trim();
-                    let Some(label) = citable_label(printed) else {
-                        return Ok(effect(ask(page, Some("preview-page-not-citable"))));
-                    };
-                    let asked = view.asking.take().ok_or(ErrorCode::NotFound)?;
-                    view.remember(page, Some(label), &mut cx);
-                    view.answered_from = Some(asked.start);
-                    act = asked.act;
-                } else if act.printed.is_some() {
-                    return Err(ErrorCode::BadInput.into());
-                } else if matches!(act.action, Action::Resume) {
+                if matches!(act.action, Action::Resume) {
                     act = info
                         .source
                         .reference
@@ -587,10 +578,12 @@ impl Shell {
             return Err(unavailable());
         };
         let (target, title) = match open.target {
+            // Only a file the person picked comes this way; a reference's own
+            // file is asked for by its item and is never followed.
             Target::File { path } => {
                 let path = PathBuf::from(path);
                 let title = path.file_name().and_then(|s| s.to_str()).unwrap_or_default().to_owned();
-                (PreviewTarget::File(path), title)
+                (PreviewTarget::File(chosen::file(&path)?.into()), title)
             }
             Target::Item { item, attachment } => (PreviewTarget::Item { item, attachment }, String::new()),
             Target::Key { key } => (
@@ -1035,7 +1028,7 @@ impl Shell {
                 })
             }
             (ReplyTo::Select(select), PreviewResult::Inspected(pages)) => {
-                let selection = select_pages(id, &select, &pages);
+                let mut selection = select_pages(id, &select, &pages);
                 for (page, _) in pages {
                     view.keep(page);
                 }
@@ -1043,15 +1036,13 @@ impl Shell {
                     view.selection = None;
                     return Ok(Reply::Empty {});
                 }
-                let (from, to, unknown) = view.range(selection.first, selection.last);
+                selection.pages = view.range(selection.first, selection.last).unwrap_or_default();
                 let result = Reply::Selection {
                     value: PreviewSelection {
                         id,
                         text: selection.text.clone(),
                         rects_by_page: selection.rects.clone(),
-                        from,
-                        to,
-                        unknown_page: unknown,
+                        pages: selection.pages.clone(),
                     },
                 };
                 view.selection = Some(selection);
@@ -1074,10 +1065,11 @@ impl Shell {
                 view.print = Some((id, file));
                 Ok(effect(Effect::Print { path, lease: id }))
             }
-            (ReplyTo::Cite, PreviewResult::Cited(reply, start)) => {
-                view.cited_from = start.or(view.cited_from);
+            (ReplyTo::Cite, PreviewResult::Cited(reply, made)) => {
+                view.cited(made, cx);
                 Ok(view.relabel(*reply))
             }
+            (ReplyTo::Cite, PreviewResult::NoLink) => Err(view.unlink()),
             (ReplyTo::Change, result) => view.finish_link(pending.doc, cx, result),
             (ReplyTo::Link(act), result) => {
                 let reply = view.finish_link(pending.doc, cx, result)?;
@@ -1218,7 +1210,8 @@ impl View {
     }
 
     fn passage_action(&mut self, act: Act, cx: &Context<'_>) -> Result<Reply, EngineError> {
-        let doc = self.authorize(cx.engine)?;
+        self.authorize(cx.engine)?;
+        let doc = &self.info.clone().ok_or(ErrorCode::NotFound)?;
         let mark = if matches!(act.action, Action::Highlight) {
             let id = act.selection.ok_or(ErrorCode::BadInput)?;
             let (quote, pages, scanned) = if let Some(range) = act.review {
@@ -1239,43 +1232,30 @@ impl View {
             };
             let first = pages.first().ok_or(ErrorCode::BadInput)?.page;
             let last = pages.last().ok_or(ErrorCode::BadInput)?.page;
-            let (from, to, unknown) = self.range(first, last);
-            let printed = from
-                .filter(|_| unknown.is_none())
-                .map(|from| to.map_or_else(|| from.clone(), |to| format!("{from}–{to}")));
-            Some(passages::Passage {
-                pages,
+            let printed = self.range(first, last);
+            let mark = marks::Mark {
                 quote,
                 note: act.note.unwrap_or_default(),
-                printed,
                 scanned,
+            };
+            Some(marks::Change::Add {
+                mark,
+                anchor: marks::Anchor { pages, printed },
             })
         } else {
             None
         };
-        let marks = passages::passages(cx.settings, doc, mark.as_ref())?;
+        let paper = marks::Paper::of(doc);
+        if let Some(mark) = mark
+            && let Some(back) = marks::change(cx.settings, &paper, mark)?
+        {
+            self.undo = Some((back, "preview-undo-highlight"));
+        }
+        let list = self.listed(marks::read(cx.settings, &paper)?, doc.pages);
         let mut pages = Vec::new();
         let mut text = String::new();
-        for mark in marks {
-            let start = mark.pages[0].page;
-            let last = mark.pages.last().map_or(start, |p| p.page);
-            let physical = if start == last {
-                start.to_string()
-            } else {
-                format!("{start}–{last}")
-            };
-            let title = if let Some(label) = mark.printed {
-                word(
-                    "reader-indicator",
-                    &[
-                        ("printed", &label),
-                        ("index", &physical),
-                        ("count", &doc.pages.to_string()),
-                    ],
-                )
-            } else {
-                word("preview-pdf-page", &[("page", &physical)])
-            };
+        for mark in list.highlights {
+            let title = mark.page.unwrap_or_else(|| word("preview-highlight-unplaced", &[]));
             text.push_str(&format!("## {title}\n\n"));
             if mark.scanned {
                 text.push_str(&format!("*{}*\n\n", word("preview-recognized", &[])));
@@ -1287,15 +1267,82 @@ impl View {
                 text.push_str(&format!("\n{}\n", markdown(&mark.note)));
             }
             text.push('\n');
-            pages.extend(mark.pages);
+            pages.extend(mark.places);
         }
-        if matches!(act.action, Action::ExportPassages) && !pages.is_empty() {
+        if matches!(act.action, Action::ExportPassages) && !text.is_empty() {
             return self.export("md", |file| file.write_all(text.as_bytes()));
         }
-        if pages.is_empty() {
+        if text.is_empty() {
             text = word("preview-empty-passages", &[]);
         }
         Ok(effect(Effect::Passages { pages, text }))
+    }
+
+    fn highlights(
+        &mut self,
+        change: Option<PreviewHighlightChange>,
+        cx: &Context<'_>,
+    ) -> Result<PreviewHighlights, EngineError> {
+        use PreviewHighlightChange as Wire;
+        let doc = &self.info.clone().ok_or(ErrorCode::NotFound)?;
+        let paper = marks::Paper::of(doc);
+        match change {
+            None => {}
+            Some(Wire::Undo {}) => {
+                let (back, _) = self.undo.clone().ok_or(ErrorCode::NotFound)?;
+                marks::change(cx.settings, &paper, back)?;
+                self.undo = None;
+            }
+            Some(change) => {
+                let (change, name) = match change {
+                    Wire::EditNote { id, note } => (marks::Change::Note { id, note }, "preview-undo-highlight-note"),
+                    Wire::Delete { id } => (marks::Change::Delete { id }, "preview-undo-highlight-delete"),
+                    Wire::Undo {} => return Err(ErrorCode::Internal.into()),
+                };
+                if let Some(back) = marks::change(cx.settings, &paper, change)? {
+                    self.undo = Some((back, name));
+                }
+            }
+        }
+        Ok(self.listed(marks::read(cx.settings, &paper)?, doc.pages))
+    }
+
+    fn listed(&self, found: Vec<marks::Highlight>, count: u32) -> PreviewHighlights {
+        let row = |found: marks::Highlight| {
+            let places = found
+                .anchor
+                .as_ref()
+                .map_or_else(Vec::new, |anchor| anchor.pages.clone());
+            let page = found.anchor.map(|anchor| {
+                let (first, last) = (places[0].page, places[places.len() - 1].page);
+                let index = if first == last {
+                    first.to_string()
+                } else {
+                    format!("{first}–{last}")
+                };
+                // What the page shows now, or what it showed when it was marked.
+                match self.range(first, last).or(anchor.printed) {
+                    Some(printed) => word(
+                        "reader-indicator",
+                        &[("printed", &printed), ("index", &index), ("count", &count.to_string())],
+                    ),
+                    None => word("preview-pdf-page", &[("page", &index)]),
+                }
+            });
+            PreviewHighlight {
+                id: found.id,
+                owner: PreviewHighlightOwner::Ibis,
+                quote: found.mark.quote,
+                note: found.mark.note,
+                scanned: found.mark.scanned,
+                page,
+                places,
+            }
+        };
+        PreviewHighlights {
+            highlights: found.into_iter().map(row).collect(),
+            undo: self.undo.as_ref().map(|(_, name)| word(name, &[])),
+        }
     }
 
     fn release(&mut self, id: u64) -> bool {
@@ -1423,6 +1470,10 @@ impl View {
             height: info.height,
             rotation: info.rotation,
             label,
+            through: self
+                .cited_from
+                .filter(|start| *start != info.page)
+                .and_then(|start| self.range(start, info.page)),
             indicator,
             description,
         }
@@ -1459,8 +1510,41 @@ impl View {
         }
     }
 
-    /// Sends every page the window shows with an old number, whatever changed it.
+    /// The number a citation of `page` gives it. The PDF's own number stays.
+    fn learned(&self, page: u32, pages: &Locator) -> Option<String> {
+        let own = self.labels.as_ref().map_or_else(
+            || self.own_label(page).and_then(citable_label),
+            |labels| labels.get((page - 1) as usize).cloned().flatten(),
+        );
+        citable_label(pages.value.trim())
+            .filter(|label| own.is_none() && pages.term == LocatorTerm::Page && !spans(label))
+            .filter(|label| self.label(page).as_ref() != Some(label))
+    }
+
+    /// Only a citation that was made changes a number, or is one to cite through from.
+    fn cited(&mut self, made: Made, cx: &mut Context<'_>) {
+        if let Some((page, label)) = made.learned {
+            self.remember(page, Some(label), cx);
+        }
+        // Nothing continues from a page without a number.
+        if let Some(start) = made.start {
+            self.renumbered = true;
+            self.cited_from = self.label(start).is_some().then_some(start);
+        }
+    }
+
+    /// Sends every page the window shows with an old number or range, whatever changed it.
     fn relabel(&mut self, mut reply: Reply) -> Reply {
+        let pages = self
+            .selection
+            .as_ref()
+            .map(|s| self.range(s.first, s.last).unwrap_or_default());
+        if let (Reply::Effect { selected, .. }, Some(selection), Some(pages)) = (&mut reply, &mut self.selection, pages)
+            && selection.pages != pages
+        {
+            selection.pages.clone_from(&pages);
+            *selected = Some(pages);
+        }
         if let Reply::Effect { relabeled, .. } = &mut reply
             && std::mem::take(&mut self.renumbered)
             && let Some(count) = self.info.as_ref().map(|info| info.pages)
@@ -1475,17 +1559,21 @@ impl View {
         reply
     }
 
-    fn range(&self, first: u32, last: u32) -> (Option<String>, Option<String>, Option<u32>) {
-        let from = self.label(first);
-        let to = (last != first).then(|| self.label(last)).flatten();
-        let unknown = if from.is_none() {
-            Some(first)
-        } else if last != first && to.is_none() {
-            Some(last)
-        } else {
-            None
+    /// The printed pages from one page through another, in either order.
+    fn range(&self, one: u32, other: u32) -> Option<String> {
+        self.range_with(one, other, None)
+    }
+
+    fn range_with(&self, one: u32, other: u32, learned: Option<&(u32, String)>) -> Option<String> {
+        let label = |page| match learned {
+            Some((known, label)) if *known == page => Some(label.clone()),
+            _ => self.label(page),
         };
-        (from, to, unknown)
+        let first = label(one.min(other))?;
+        if one == other {
+            return Some(first);
+        }
+        Some(format!("{first}–{}", label(one.max(other))?))
     }
 
     fn export(
@@ -1505,6 +1593,15 @@ impl View {
         }))
     }
 
+    /// The link no longer holds, so the next Cite asks.
+    fn unlink(&mut self) -> EngineError {
+        self.linked = None;
+        if let Some(info) = &mut self.info {
+            Arc::make_mut(info).source.reference = None;
+        }
+        links::changed()
+    }
+
     #[cfg(test)]
     fn act(&mut self, act: Act, cx: &mut Context<'_>) -> Result<Reply, EngineError> {
         match self.action(act, cx)? {
@@ -1512,6 +1609,7 @@ impl View {
             link::Turn::Work(task) => {
                 match task.run(cx.engine, &Cancellation::default(), Instant::now() + OPEN_TIME, || None)? {
                     PreviewResult::Cited(reply, _) => Ok(*reply),
+                    PreviewResult::NoLink => Err(self.unlink()),
                     _ => unreachable!(),
                 }
             }
@@ -1519,11 +1617,10 @@ impl View {
     }
 
     fn action(&mut self, act: Act, cx: &mut Context<'_>) -> Result<link::Turn, EngineError> {
-        let answered_from = self.answered_from.take();
         let ready = |reply| Ok(link::Turn::Ready(reply));
+        let page = act.page.or_else(|| self.place.map(|p| p.page)).unwrap_or(1);
         let info = self.info.as_ref().ok_or(ErrorCode::NotFound)?;
         let engine = self.explicit.as_ref().unwrap_or(cx.engine);
-        let page = act.page.or_else(|| self.place.map(|p| p.page)).unwrap_or(1);
         if matches!(
             act.action,
             Action::Highlight | Action::Passages | Action::ExportPassages
@@ -1542,7 +1639,6 @@ impl View {
         match act.action {
             Action::RestoreLink
             | Action::LinkReference
-            | Action::AnswerPage
             | Action::Resume
             | Action::Print
             | Action::ReadPage
@@ -1599,43 +1695,55 @@ impl View {
                 };
                 return ready(effect(uri.map_or(Effect::None {}, |uri| Effect::Uri { uri })));
             }
-            Action::Cite | Action::CiteThrough | Action::CiteSelection | Action::CopyWithCitation => {}
+            Action::Cite | Action::CiteThrough | Action::CopyWithCitation => {}
         }
         let item = info.source.reference.clone().ok_or(ErrorCode::BadInput)?;
+        let (first, last) = selection.map_or((page, page), |selection| (selection.first, selection.last));
+        let quotes = matches!(act.action, Action::CopyWithCitation);
+        let typed = act.pages.as_ref().and_then(PreviewPageField::typed);
+        let typed = match typed.filter(|typed| !typed.is_empty()) {
+            None => typed.map(|_| None),
+            Some(typed) => match read_field(LocatorTerm::Page, typed) {
+                // A quotation is found again by its page, not by a chapter.
+                Ok(pages) if !quotes || pages.term == LocatorTerm::Page => Some(Some(pages)),
+                _ => return ready(refused("preview-page-not-citable")),
+            },
+        };
+        let learned = typed
+            .iter()
+            .flatten()
+            .filter(|_| first == last)
+            .find_map(|pages| Some((first, self.learned(first, pages)?)));
+        let printed = |pages: String| Locator {
+            term: LocatorTerm::Page,
+            value: pages,
+        };
         // Each further "through" keeps the start, so 2 through 5 and then 8
         // is 2 through 8. With nothing cited yet, this page is the start.
-        let start = match (&act.action, selection) {
-            (Action::CiteThrough, _) => answered_from.or(self.cited_from).unwrap_or(page),
-            (_, Some(selection)) => selection.first,
-            _ => page,
+        let (start, locator) = if matches!(act.action, Action::CiteThrough) {
+            let from = self.cited_from.unwrap_or(page);
+            (from, self.range_with(from, page, learned.as_ref()).map(printed))
+        } else {
+            let known = || self.range(first, last).map(printed);
+            (first, typed.clone().unwrap_or_else(known))
         };
-        let (first, last) = match (&act.action, selection) {
-            (Action::CiteThrough, _) | (_, None) => (page.min(start), page.max(start)),
-            (_, Some(selection)) => (selection.first, selection.last),
-        };
-        let (from, to, unknown) = self.range(first, last);
-        if let Some(page) = unknown {
-            self.asking = Some(Asking { act, page, start });
-            return ready(effect(ask(page, None)));
+        // Only a person can say that a citation has no page, and a quotation needs one.
+        let alone = matches!(act.action, Action::Cite) && matches!(typed, Some(None));
+        if locator.is_none() && !alone {
+            return ready(refused("reader-printed-tip"));
         }
-        let Some(from) = from else {
-            return Err(ErrorCode::Internal.into());
-        };
-        let value = to.map_or_else(|| from.clone(), |to| format!("{from}–{to}"));
-        let locator = Locator {
-            term: LocatorTerm::Page,
-            value,
-        };
         self.authorize(cx.engine)?;
-        // Only a citation that was made is one to cite through from.
-        let start = (!matches!(act.action, Action::CopyWithCitation)).then_some(start);
+        let made = Made {
+            start: (!quotes).then_some(start),
+            learned,
+        };
         if self.explicit.is_none()
             && info.source.selected.is_some()
-            && !matches!(act.action, Action::CopyWithCitation)
+            && !quotes
             && let Some(picker) = &mut cx.picker
         {
-            picker.stage_preview(cx.engine, &item, locator.clone())?;
-            self.cited_from = start;
+            picker.stage_preview(cx.engine, &item, locator)?;
+            self.cited(made, cx);
             return ready(effect(Effect::Added {}));
         }
         let request = CitationRequest {
@@ -1645,7 +1753,7 @@ impl View {
             output: cx.output.clone().unwrap_or_else(default_output),
             items: vec![CitationItem {
                 item,
-                locator: Some(locator),
+                locator,
                 expected_cite: info.source.cite.clone(),
                 form: None,
                 prefix: Default::default(),
@@ -1657,19 +1765,17 @@ impl View {
             input_language: None,
             output_locale: cx.output_locale.clone(),
         };
-        let quote = selection
-            .filter(|_| matches!(act.action, Action::CopyWithCitation))
-            .map(|s| format!("“{}”", s.text.trim()));
+        let quote = selection.filter(|_| quotes).map(|s| format!("“{}”", s.text.trim()));
         if info.source.selected.is_none() {
             let binding = self.linked.clone().ok_or_else(links::changed)?;
             return Ok(link::Turn::Work(self.task(
                 info,
                 cx.settings,
-                link::Operation::Cite(Box::new(request), quote, binding, start),
+                link::Operation::Cite(Box::new(request), quote, binding, made),
             )));
         }
         let reply = copy_citation(engine, &request, quote, &Cancellation::default())?;
-        self.cited_from = start.or(self.cited_from);
+        self.cited(made, cx);
         Ok(link::Turn::Ready(reply))
     }
 }
@@ -1694,18 +1800,26 @@ fn copy_citation(
     }))
 }
 
-fn ask(page: u32, problem: Option<&str>) -> Effect {
-    Effect::Ask {
-        page,
-        question: word("preview-print-page", &[("page", &page.to_string())]),
-        problem: problem.map(|id| word(id, &[])),
-    }
+/// Whether a typed number is several pages: `12-15` and `xii-xv`, not `A-3`.
+fn spans(label: &str) -> bool {
+    let kind = |side: &str| side.chars().next().map(char::is_numeric);
+    label
+        .split_once('-')
+        .is_some_and(|(from, to)| kind(from).is_some() && kind(from) == kind(to))
+}
+
+/// The page field needs another value.
+fn refused(problem: &str) -> Reply {
+    effect(Effect::Page {
+        problem: word(problem, &[]),
+    })
 }
 
 fn effect(value: Effect) -> Reply {
     Reply::Effect {
         value,
         relabeled: Vec::new(),
+        selected: None,
     }
 }
 
@@ -1955,6 +2069,7 @@ fn select_pages(id: u64, select: &Select, pages: &[(PageInfo, Option<PageText>)]
         text: text.join("\n"),
         first: select.from.page,
         last: select.to.page,
+        pages: String::new(),
         rects,
         region,
     }
@@ -2033,6 +2148,7 @@ fn quote_rtf(quote: &str, citation: &str) -> Option<String> {
 mod tests {
     use super::*;
     use ibis_core::contract::LibraryId;
+    use serde_json::json;
 
     #[test]
     fn reader_handle_key_tracks_the_authorized_snapshot() {
@@ -2175,7 +2291,7 @@ mod tests {
             else {
                 panic!()
             };
-            assert_eq!(pages.len(), 1);
+            assert_eq!(pages.len(), 1, "the same words marked twice are one highlight");
             assert_eq!(pages[0].rects, [rect]);
             assert!(text.contains("xiv") && text.contains("10000") && text.contains("> 🦆"));
             assert!(!text.contains("](file:"));
@@ -2198,25 +2314,52 @@ mod tests {
         };
         let text = std::fs::read_to_string(md).unwrap();
         assert!(text.contains("proo") && text.contains("🦆") && !text.contains("invented.pdf"));
-        let empty = |view: &mut View, cx: &mut Context<'_>| {
-            assert!(
-                matches!(view.act(request("passages"),cx).unwrap(),Reply::Effect{value:Effect::Passages{pages,..},..} if pages.is_empty())
-            );
+        let list = |view: &mut View, change: Option<Value>, cx: &Context<'_>| {
+            let change = change.map(|change| serde_json::from_value(change).unwrap());
+            view.highlights(change, cx)
         };
+        let quotes = |list: &PreviewHighlights| list.highlights.iter().map(|h| h.quote.clone()).collect::<Vec<_>>();
+        // The same PDF moved elsewhere shows the same highlights.
         let twin = root.path().join("twin.pdf");
         std::fs::write(&twin, bytes).unwrap();
-        empty(&mut open(&twin), &mut cx);
+        let mut moved = open(&twin);
+        let all = list(&mut moved, None, &cx).unwrap();
+        assert_eq!((quotes(&all).len(), all.undo.as_deref()), (2, None));
+
+        let id = &all.highlights[0].id;
+        let edited = json!({"kind":"edit-note","id":id,"note":"Kept"});
+        let shown = list(&mut moved, Some(edited), &cx).unwrap();
+        assert_eq!(shown.highlights[0].note, "Kept");
+        assert_eq!(shown.undo.as_deref(), Some("Undo Edit Note"));
+        let shown = list(&mut moved, Some(json!({"kind":"undo"})), &cx).unwrap();
+        assert_eq!((shown.highlights, shown.undo), (all.highlights.clone(), None));
+        let deleted = json!({"kind":"delete","id":id});
+        let shown = list(&mut moved, Some(deleted.clone()), &cx).unwrap();
+        assert_eq!(quotes(&shown).len(), 1);
+        // Another window can have deleted it first.
+        assert_eq!(
+            list(&mut view, Some(deleted), &cx).unwrap_err().code,
+            ErrorCode::NotFound
+        );
+        let shown = list(&mut moved, Some(json!({"kind":"undo"})), &cx).unwrap();
+        assert_eq!(shown.highlights, all.highlights);
+        assert!(list(&mut moved, Some(json!({"kind":"undo"})), &cx).is_err());
+
+        // A changed PDF says what was marked in it, and draws nothing.
         std::fs::write(&path, b"%PDF-replaced").unwrap();
         assert!(view.authorize(&engine).is_err());
-        empty(&mut open(&path), &mut cx);
-        std::fs::write(&path, bytes).unwrap();
-        let restored = open(&path);
-        assert_eq!(
-            passages::passages(&settings, restored.info.as_ref().unwrap(), None)
-                .unwrap()
-                .len(),
-            2
-        );
+        let mut replaced = open(&path);
+        let unplaced = list(&mut replaced, None, &cx).unwrap().highlights;
+        assert_eq!(unplaced.len(), 2);
+        assert!(unplaced.iter().all(|h| h.places.is_empty() && h.page.is_none()));
+        let Reply::Effect {
+            value: Effect::Passages { pages, text },
+            ..
+        } = replaced.act(request("passages"), &mut cx).unwrap()
+        else {
+            panic!()
+        };
+        assert!(pages.is_empty() && text.contains("another version") && text.contains("🦆"));
     }
 
     #[test]
@@ -2263,6 +2406,7 @@ mod tests {
                 first: 3,
                 last: 3,
                 region: None,
+                pages: String::new(),
                 rects: vec![PreviewSelectionPage {
                     page: 3,
                     rects: vec![PreviewRect {
@@ -2290,7 +2434,7 @@ mod tests {
         assert!(matches!(
             view.act(act("cite", 2), &mut cx).unwrap(),
             Reply::Effect {
-                value: Effect::Ask { page: 2, .. },
+                value: Effect::Page { .. },
                 ..
             }
         ));
@@ -2329,7 +2473,10 @@ mod tests {
                 .is_some_and(|s| s.contains("North wind") && s.contains("xiv"))
         );
         std::fs::write(pdf, b"%PDF-replaced edition").unwrap();
-        assert!(list().is_empty());
+        // Still theirs, but on no page of this one.
+        let marks = list();
+        assert_eq!(marks[0].text.as_deref(), Some("North wind"));
+        assert!(marks[0].page.is_none() && marks[0].citation.is_none());
     }
 
     #[test]

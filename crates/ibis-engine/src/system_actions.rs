@@ -67,6 +67,53 @@ pub fn picker_link(url: &str) -> Option<String> {
     .then(|| text.to_owned())
 }
 
+/// A file's name decides, as its import does, once it is known not to be a folder.
+/// Only the Library takes several files.
+fn dropped(language: Language, place: DropPlace, paths: Vec<String>) -> DroppedFiles {
+    let refused = |id| DroppedFiles::Refused {
+        text: crate::catalogue::say(language, id, &[]),
+    };
+    let named = |path: &str, names: &[&str]| {
+        Path::new(path)
+            .extension()
+            .is_some_and(|ext| names.iter().any(|name| ext.eq_ignore_ascii_case(name)))
+    };
+    let pdf = |path: &str| named(path, &["pdf"]);
+    let library = |path: &str| crate::names_a_library(Path::new(path));
+    // The review in the Library names what it could not read, so one file it
+    // can use is enough.
+    let imports = |path: &String| is_folder(path) || pdf(path) || library(path) || named(path, &["txt"]);
+    if place == DropPlace::Library && paths.iter().any(imports) {
+        return DroppedFiles::Import { paths };
+    }
+    let [path] = match <[String; 1]>::try_from(paths) {
+        Ok(one) => one,
+        Err(_) => return refused("drop-one-file"),
+    };
+    if is_folder(&path) {
+        return match place {
+            DropPlace::Picker => DroppedFiles::OpenLibrary { path },
+            _ => refused("drop-unsupported"),
+        };
+    }
+    if pdf(&path) {
+        return DroppedFiles::LookUpPdf { path };
+    }
+    if named(&path, crate::home::document::EXTENSIONS) {
+        return DroppedFiles::OpenDocument { path };
+    }
+    match place {
+        DropPlace::Picker if library(&path) => DroppedFiles::OpenLibrary { path },
+        DropPlace::Window if library(&path) => refused("drop-on-library"),
+        _ => refused("drop-unsupported"),
+    }
+}
+
+fn is_folder(path: &str) -> bool {
+    let path = PathBuf::from(path);
+    ibis_sources::inspect_io(move || path.is_dir()).unwrap_or_default()
+}
+
 pub(crate) fn perform(
     request: SystemActionRequest,
     settings: &Path,
@@ -76,6 +123,11 @@ pub(crate) fn perform(
     if let SystemAction::PickerLink { url } = request.action {
         return Ok(SystemActionResult::Text {
             text: picker_link(&url).ok_or(ErrorCode::BadInput)?,
+        });
+    }
+    if let SystemAction::DropFiles { place, paths } = request.action {
+        return Ok(SystemActionResult::DroppedFiles {
+            dropped: dropped(request.language, place, paths),
         });
     }
     if let SystemAction::FixCitation { text, review, index } = request.action {
@@ -312,6 +364,7 @@ pub(crate) fn perform(
             return Ok(SystemActionResult::Text { text: id });
         }
         SystemAction::PickerLink { .. }
+        | SystemAction::DropFiles { .. }
         | SystemAction::FixCitation { .. }
         | SystemAction::Recent { .. }
         | SystemAction::McpSetup { .. }
@@ -1003,6 +1056,57 @@ fn maintenance_dialog(
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn dropped_files_have_one_use_in_every_place() {
+        use DropPlace::*;
+        let folder = tempfile::tempdir().unwrap();
+        // A folder of PDFs stays a folder, whatever its name ends in.
+        let folder = folder.path().join("Papers.pdf");
+        fs::create_dir(&folder).unwrap();
+        let folder = folder.to_string_lossy().into_owned();
+        let one = |path: &str| path.to_owned();
+        let drop = |place, paths: &[&str]| dropped(Language::English, place, paths.iter().copied().map(one).collect());
+        for place in [Picker, Window, Library] {
+            assert_eq!(
+                drop(place, &["Notes.QMD"]),
+                DroppedFiles::OpenDocument { path: one("Notes.QMD") }
+            );
+            for refused in [&["A.docx", "B.docx"][..], &["photo.png"], &[]] {
+                assert!(
+                    matches!(drop(place, refused), DroppedFiles::Refused { .. }),
+                    "{place:?} {refused:?}"
+                );
+            }
+        }
+        for place in [Picker, Window] {
+            assert_eq!(
+                drop(place, &["Book.PDF"]),
+                DroppedFiles::LookUpPdf { path: one("Book.PDF") }
+            );
+        }
+        for library in ["refs.biblatex", "refs.csv", folder.as_str()] {
+            assert_eq!(
+                drop(Picker, &[library]),
+                DroppedFiles::OpenLibrary { path: one(library) }
+            );
+            assert!(matches!(drop(Window, &[library]), DroppedFiles::Refused { .. }));
+        }
+        for files in [
+            &["refs.bib", "Book.pdf"][..],
+            &["A.docx", "refs.bib"],
+            &["Notes.txt"],
+            &[&folder],
+        ] {
+            assert_eq!(
+                drop(Library, files),
+                DroppedFiles::Import {
+                    paths: files.iter().copied().map(one).collect()
+                }
+            );
+            assert!(matches!(drop(Window, &files[..1]), DroppedFiles::Refused { .. }) || files[0] == "A.docx");
+        }
+    }
 
     #[test]
     fn setup_picker_links_open_only_a_query_without_a_library() {

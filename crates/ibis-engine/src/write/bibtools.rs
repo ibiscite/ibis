@@ -9,6 +9,7 @@
 pub use super::files::RenamedFile;
 pub use super::saved::FreePdf;
 use super::{KeyStyle, Proposals, Target, WriteError, WriteProblem, bib, files, saved};
+use crate::chosen::{Chosen, NamedByApp};
 use crate::request::{BibRequest, EntryFields, KeyPattern, PersonName};
 use crate::{Cancellation, Engine};
 use ibis_core::citable::CitableFields;
@@ -386,7 +387,11 @@ fn read_bytes(path: &Path) -> Result<Vec<u8>, EngineError> {
 /// Each record's key and fields, as the reader reads the file.
 fn records(path: &Path) -> Result<Vec<(String, CitableFields)>, EngineError> {
     let loaded = ibis_sources::load_file(path).map_err(|_| EngineError::new(ErrorCode::SourceUnavailable))?;
-    Ok(loaded
+    Ok(keyed(&loaded))
+}
+
+fn keyed(loaded: &ibis_sources::LoadedLibrary) -> Vec<(String, CitableFields)> {
+    loaded
         .snapshot
         .objects()
         .iter()
@@ -397,18 +402,26 @@ fn records(path: &Path) -> Result<Vec<(String, CitableFields)>, EngineError> {
             let key = record.citation_key().ok().flatten()?.to_owned();
             Some((key, CitableFields::new(record.csl.to_map())))
         })
-        .collect())
+        .collect()
 }
 
-fn key_findings(path: &Path) -> Vec<Finding> {
-    let Ok(loaded) = ibis_sources::load_file(path) else {
+/// Everything wrong with the `.bib` file that holds `bytes`.
+fn findings(path: &Path, bytes: &[u8]) -> Vec<Finding> {
+    let mut findings = tools::check(bytes);
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        findings.extend(key_findings(path, text));
+    }
+    findings
+}
+
+fn key_findings(path: &Path, text: &str) -> Vec<Finding> {
+    let Ok(loaded) = ibis_sources::load_text(ibis_sources::library_id(path), "library.bib", text) else {
         return Vec::new();
     };
     let Some(style) = KeyStyle::majority(loaded.snapshot.objects()) else {
         return Vec::new();
     };
-    records(path)
-        .unwrap_or_default()
+    keyed(&loaded)
         .into_iter()
         .filter(|(key, fields)| KeyStyle::applies(fields) && !style.matches(fields, key))
         .map(|(key, fields)| Finding {
@@ -589,18 +602,41 @@ fn readable<'t>(path: &Path, text: &'t str, skipped: &mut Vec<Skipped>) -> std::
 }
 
 impl Engine {
+    /// [`BibRequest::Check`] for a path an AI app names, by the rule of
+    /// [`Engine::named_by_app`].
+    pub fn check_named_bib(&self, path: &NamedByApp, cancel: &Cancellation) -> Result<Vec<Finding>, EngineError> {
+        cancel.check()?;
+        bib_path(path.as_named())?;
+        let (path, chosen) = self.named_by_app(path);
+        let bytes = if chosen {
+            read_bytes(&path)?
+        } else {
+            let stop = cancel.clone();
+            ibis_sources::document::read(
+                &path,
+                ibis_sources::MAX_LIBRARY_BYTES,
+                std::sync::Arc::new(move || stop.is_cancelled()),
+            )
+            .map_err(|why| match why {
+                ibis_sources::document::Refusal::Missing => {
+                    EngineError::because(ErrorCode::NotFound, ibis_core::contract::ErrorReason::MissingFile)
+                }
+                _ => EngineError::new(ErrorCode::SourceUnavailable),
+            })?
+        };
+        cancel.check()?;
+        Ok(findings(&path, &bytes))
+    }
+
     /// Answer one [`BibRequest`].
     pub fn bib(&self, request: &BibRequest, cancel: &Cancellation) -> Result<BibResult, EngineError> {
         cancel.check()?;
         match request {
             BibRequest::Check { path } => {
                 let path = bib_path(path)?;
-                let bytes = read_bytes(&path)?;
-                let mut findings = tools::check(&bytes);
-                if !findings.iter().any(|finding| finding.code == FindingCode::NotUtf8) {
-                    findings.extend(key_findings(&path));
-                }
-                Ok(BibResult::Checked { findings })
+                Ok(BibResult::Checked {
+                    findings: findings(&path, &read_bytes(&path)?),
+                })
             }
             BibRequest::Undo { path, token } => {
                 let path = bib_path(path)?;
@@ -884,7 +920,11 @@ impl Engine {
         };
         // A merge's renamed keys are new entries, not renames of old ones.
         let renamed: &[RenamedKey] = if plan.in_place { &plan.renamed } else { &[] };
-        let changes = change_set(&name(path), before, &plan.after, renamed, confirm.clone());
+        // The person sees the whole place; the diff names the file alone.
+        let changes = ChangeSet {
+            file: super::place(path),
+            ..change_set(&name(path), before, &plan.after, renamed, confirm.clone())
+        };
         let mut change = BibChange {
             changes,
             undo: None,
@@ -1010,7 +1050,7 @@ fn write(
         staged.create().map_err(|_| WriteProblem::NotWritten)?;
         return Ok(undo);
     }
-    let target = bib::target(path)?;
+    let target = bib::target(Chosen::saved(path))?;
     match alongside {
         Alongside::Renamed([]) => bib::replace(store, &target, before, after, cancel),
         Alongside::Renamed(renamed) => {
@@ -1473,7 +1513,6 @@ mod tests {
             .open_file(&library, &cancel)
             .unwrap_or_else(|error| panic!("{error:?}"));
         let add = |key: &str, apply: Option<Fingerprint>| BibRequest::Add {
-            revision: None,
             path: path.clone(),
             entries: vec![crate::request::CitedAs {
                 key: key.into(),

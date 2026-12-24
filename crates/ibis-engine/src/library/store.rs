@@ -55,7 +55,12 @@ pub(super) enum Kept {
 
 /// Every table in the library. Nothing else creates one, so a new table has to
 /// say here whether a backup keeps it.
-pub(super) const TABLES: [(&str, Kept, &str); 15] = [
+pub(super) const TABLES: [(&str, Kept, &str); 14] = [
+    (
+        "preferred_pdfs",
+        Kept::Rows,
+        "parent TEXT PRIMARY KEY, attachment TEXT NOT NULL",
+    ),
     (
         "library",
         Kept::History,
@@ -71,12 +76,18 @@ pub(super) const TABLES: [(&str, Kept, &str); 15] = [
         Kept::Rows,
         "id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL, query TEXT NOT NULL",
     ),
-    // One attachment's highlights and notes, for one revision of its PDF.
+    // What a person marked, on the reference it was made on. Null before the
+    // PDF has one. `slot` is where the PDF was, so a changed one is noticed.
     (
-        "passages",
+        "highlights",
         Kept::Rows,
-        "attachment TEXT NOT NULL, revision TEXT NOT NULL, id TEXT NOT NULL, data BLOB NOT NULL,
-         PRIMARY KEY(attachment,revision,id)",
+        "id TEXT PRIMARY KEY NOT NULL, library TEXT, item TEXT, slot TEXT NOT NULL, data BLOB NOT NULL",
+    ),
+    // Where a highlight is in one exact PDF, by its contents.
+    (
+        "anchors",
+        Kept::Rows,
+        "highlight TEXT NOT NULL, revision TEXT NOT NULL, data BLOB NOT NULL, PRIMARY KEY(highlight, revision)",
     ),
     (
         "library_undo",
@@ -101,23 +112,6 @@ pub(super) const TABLES: [(&str, Kept, &str); 15] = [
         "connected",
         Kept::Here,
         "singleton INTEGER PRIMARY KEY CHECK(singleton=1), source TEXT NOT NULL",
-    ),
-    (
-        "zotero_writers",
-        Kept::Here,
-        "target TEXT PRIMARY KEY, data TEXT NOT NULL",
-    ),
-    (
-        "zotero_scopes",
-        Kept::Here,
-        "source TEXT PRIMARY KEY, target TEXT NOT NULL",
-    ),
-    (
-        "zotero_jobs",
-        Kept::Here,
-        "operation TEXT PRIMARY KEY, target TEXT NOT NULL, item TEXT NOT NULL,
-         intent TEXT NOT NULL, state TEXT NOT NULL, external TEXT, version INTEGER,
-         UNIQUE(target,item), UNIQUE(target,external)",
     ),
     (
         "zotero_collections",
@@ -238,6 +232,16 @@ impl LocalLibrary {
             tx.execute_batch(&format!("CREATE TABLE IF NOT EXISTS {name} ({columns})"))
                 .map_err(unavailable)?;
         }
+        // A highlight can also belong to a reference that only a source has,
+        // so its row can't point at `objects` and cascade, and a restore
+        // writes the tables in any order.
+        tx.execute_batch(
+            "CREATE TRIGGER IF NOT EXISTS highlights_go AFTER DELETE ON objects
+             BEGIN DELETE FROM highlights WHERE item=old.id; END;
+             CREATE TRIGGER IF NOT EXISTS anchors_go AFTER DELETE ON highlights
+             BEGIN DELETE FROM anchors WHERE highlight=old.id; END",
+        )
+        .map_err(unavailable)?;
         let id = match tx
             .query_row("SELECT id FROM library", [], |r| r.get::<_, String>(0))
             .optional()
@@ -286,25 +290,13 @@ impl LocalLibrary {
     /// input. A key is a suggestion only when the caller explicitly supplies it.
     pub fn add(&mut self, fields: Csl, key: Option<&str>, pdf: Option<&[u8]>) -> Result<Saved> {
         let hash = pdf.map(|bytes| install_pdf(&self.root, bytes)).transpose()?;
-        self.save(None, fields, key, hash, None)
-    }
-
-    /// Save offline and enqueue the chosen one-time copy in the same commit.
-    pub fn add_for_zotero(
-        &mut self,
-        fields: Csl,
-        key: Option<&str>,
-        pdf: Option<&[u8]>,
-        target: ibis_core::zotero::WebLibrary,
-    ) -> Result<Saved> {
-        let hash = pdf.map(|bytes| install_pdf(&self.root, bytes)).transpose()?;
-        self.save(None, fields, key, hash, Some(target))
+        self.save(None, fields, key, hash)
     }
 
     /// The full fingerprint protects against stale edits by a second writer.
     /// Omitting the key retains the previously assigned one.
     pub fn edit(&mut self, item: &ItemRef, expected: &Fingerprint, fields: Csl, key: Option<&str>) -> Result<Saved> {
-        self.save(Some((item, expected)), fields, key, None, None)
+        self.save(Some((item, expected)), fields, key, None)
     }
 
     fn save(
@@ -313,7 +305,6 @@ impl LocalLibrary {
         fields: Csl,
         key: Option<&str>,
         pdf: Option<Fingerprint>,
-        target: Option<ibis_core::zotero::WebLibrary>,
     ) -> Result<Saved> {
         let tx = self
             .db
@@ -322,10 +313,6 @@ impl LocalLibrary {
         let mut objects = read_objects(&tx, &self.id)?;
         let item = save_in(&tx, &self.id, &mut objects, edit, fields, key, pdf)?;
         let snapshot = merge::snapshot(&tx, objects)?;
-        if let Some(target) = target {
-            let row = snapshot.get(&item).ok_or(ErrorCode::BadInput)?;
-            crate::write::handoff::enqueue(&tx, &item, &row.fingerprints.full, target).map_err(EngineError::from)?;
-        }
         tx.commit().map_err(unavailable)?;
         Ok(Saved {
             item,
@@ -333,9 +320,20 @@ impl LocalLibrary {
         })
     }
 
+    pub(crate) fn preferred_pdf(db: &Connection, item: &ItemRef) -> Result<Option<String>> {
+        db.query_row(
+            "SELECT attachment FROM preferred_pdfs WHERE parent=?",
+            [&item.key],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(unavailable)
+    }
+
     /// Home opens the first readable PDF. Reader and Peek must also match
     /// the specific attachment they listed, even if the source changed since.
-    pub(crate) fn saved_pdf(
+    /// The PDF the Reader opens for a reference: the preferred one, or the first.
+    pub fn saved_pdf(
         settings: &Path,
         item: &ItemRef,
         listed: Option<&ibis_sources::reading::SourceAttachment>,
@@ -353,7 +351,14 @@ impl LocalLibrary {
         if snapshot.get(item).and_then(|row| row.object.as_record()).is_none() {
             return Ok(None);
         }
-        for object in snapshot.objects() {
+        let preferred = Self::preferred_pdf(&local.db, item)?;
+        let mut files = snapshot
+            .objects()
+            .iter()
+            .filter(|o| matches!(&o.object,LibraryObject::Attachment(a) if a.parent.as_ref()==Some(item)))
+            .collect::<Vec<_>>();
+        files.sort_by_key(|o| Some(&o.object.id().key) != preferred.as_ref());
+        for object in files {
             cancel.check()?;
             if let LibraryObject::Attachment(file) = &object.object
                 && file.parent.as_ref() == Some(item)
@@ -450,6 +455,8 @@ pub(crate) fn pdf_path(root: &Path, hash: &Fingerprint) -> Result<PathBuf> {
     Ok(dir.join(format!("{}.pdf", hash.as_str())))
 }
 
+/// Writes the bytes before the row that gives a right to open them. A save
+/// that fails afterwards leaves only a private file the next attempt reuses.
 pub(crate) fn install_pdf(root: &Path, bytes: &[u8]) -> Result<Fingerprint> {
     if bytes.len() as u64 > pdf::MAX_FILE_BYTES || !pdf::has_mark(bytes) {
         return Err(ErrorCode::BadInput.into());

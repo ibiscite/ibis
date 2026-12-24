@@ -67,17 +67,6 @@ impl Checks {
         }
     }
 
-    /// A read-only Library view uses the same publication as a picker.
-    pub fn open_zotero(
-        &self,
-        engine: &mut Engine,
-        libraries: &[crate::request::ZoteroLibrary],
-        profile: Option<&str>,
-        cancel: &Cancellation,
-    ) -> Result<(), EngineError> {
-        self.zotero.open(engine, libraries, profile, false, cancel).map(|_| ())
-    }
-
     /// Warm the host from disk without waiting on Zotero at startup.
     pub fn preload_zotero(&self, engine: Engine, settings: PathBuf) {
         let cache = self.zotero.clone();
@@ -87,8 +76,8 @@ impl Checks {
     }
 }
 
-/// A check reads a whole Zotero library again at most this often, as a
-/// closed Zotero's copy costs a full read every time.
+/// A check reads a whole Zotero library again at most this often: any
+/// change to a closed Zotero's file costs a full read.
 const FULL_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// The effective choice captured from one settings read. File and Web
@@ -822,6 +811,7 @@ impl<'a> Connection<'a> {
 
     /// Wait for the library check the last opening started, so the next
     /// search or opening can take up what it found.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn finish_check(&mut self) {
         if let Some((_, check)) = self.check.take() {
             let _ = check.join();
@@ -1122,15 +1112,16 @@ impl<'a> Connection<'a> {
                 Ok(receipt)
             }),
             ShellMethod::Bib => answer::<shell_methods::Bib>(params, |request| {
-                let engine = self.home.addition_engine(&request)?;
-                let result = engine
+                let change = self.home.change(request)?;
+                let result = change
+                    .engine
                     .as_ref()
                     .unwrap_or(&self.engine)
-                    .bib(&request, &Cancellation::default())?;
-                if let Some(outcome) = result.outcome(&request) {
+                    .bib(&change.request, &Cancellation::default())?;
+                if let Some(outcome) = result.outcome(&change.request) {
                     self.record_write(outcome)?;
                 }
-                Ok(result)
+                Ok(change.reply(crate::home::Words(crate::catalogue::language()), result))
             }),
             ShellMethod::ProjectUndo => answer::<shell_methods::ProjectUndo>(params, |request| {
                 let store = crate::write::Proposals::beside(&self.settings);
@@ -1220,6 +1211,7 @@ impl<'a> Connection<'a> {
             | ShellMethod::PreviewAct
             | ShellMethod::PreviewLink
             | ShellMethod::PreviewPlace
+            | ShellMethod::PreviewHighlights
             | ShellMethod::PreviewClose
             | ShellMethod::PreviewCancel
             | ShellMethod::PreviewKeys
@@ -3071,7 +3063,7 @@ mod tests {
                 };
                 let (source, _, _) = cx.engine.preview_snapshot(target, &Cancellation::default()).unwrap();
                 assert_eq!(source.reference, Some(item));
-                assert_eq!(source.path, pdf);
+                assert_eq!(source.path.canonicalize().unwrap(), pdf.canonicalize().unwrap());
                 Ok(PreviewReply::Empty {})
             })
             .unwrap();

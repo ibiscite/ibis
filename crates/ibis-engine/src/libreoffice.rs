@@ -200,7 +200,7 @@ const FRESH: Duration = Duration::from_secs(60);
 /// and the paste must still fit in the picker's paste deadline.
 const CLAIM: Duration = Duration::from_millis(900);
 
-const FILES: [(&str, &str); 6] = [
+const FILES: [(&str, &str); 9] = [
     (
         "META-INF/manifest.xml",
         include_str!("../../../plugins/libreoffice/extension/META-INF/manifest.xml"),
@@ -218,6 +218,18 @@ const FILES: [(&str, &str); 6] = [
         include_str!("../../../plugins/libreoffice/extension/Addons.xcu"),
     ),
     (
+        "Jobs.xcu",
+        include_str!("../../../plugins/libreoffice/extension/Jobs.xcu"),
+    ),
+    (
+        "python/ibis_files.py",
+        include_str!("../../../plugins/libreoffice/extension/python/ibis_files.py"),
+    ),
+    (
+        "python/pythonpath/ibis_session.py",
+        include_str!("../../../plugins/libreoffice/extension/python/pythonpath/ibis_session.py"),
+    ),
+    (
         "python/ibis.py",
         include_str!("../../../plugins/libreoffice/extension/python/ibis.py"),
     ),
@@ -225,6 +237,25 @@ const FILES: [(&str, &str); 6] = [
         "python/pythonpath/ibis_writer.py",
         include_str!("../../../plugins/libreoffice/extension/python/pythonpath/ibis_writer.py"),
     ),
+];
+
+/// Writer's file formats that keep citations live, by the name of the filter
+/// that writes them, and whose way they are stored there: Writer's own marks,
+/// or the fields Word keeps. Any other format has only their text. Writer
+/// also writes fields into an old `.doc`, but then opens it without their text.
+const FORMATS: &[(&str, &str)] = &[
+    ("writer8", "writer"),
+    ("writer8_template", "writer"),
+    ("OpenDocument Text Flat XML", "writer"),
+    ("writerglobal8", "writer"),
+    ("writerglobal8_template", "writer"),
+    ("MS Word 2007 XML", "word"),
+    ("MS Word 2007 XML Template", "word"),
+    ("MS Word 2007 XML VBA", "word"),
+    ("Office Open XML Text", "word"),
+    ("Office Open XML Text Template", "word"),
+    ("Office Open XML Text VBA", "word"),
+    ("Rich Text Format", "word"),
 ];
 
 /// The words the add-on shows, by the key its macros use.
@@ -254,6 +285,9 @@ const WORDS: &[&str] = &[
     "open-first",
     "automation",
     "on-clipboard",
+    "save-for-word",
+    "word-plain",
+    "format-plain",
 ];
 
 /// The desktop runner uses the same keys as the live add-on, in CLI English.
@@ -295,6 +329,7 @@ fn extension() -> Vec<u8> {
         ("apply", "picker-apply"),
         ("cancel", "word-pane-cancel"),
         ("refusal-invalid-locator", "problem-invalid-locator"),
+        ("not-saved", "refusal-not-written"),
     ] {
         words.insert(key.into(), word(id).into());
     }
@@ -327,9 +362,14 @@ fn extension() -> Vec<u8> {
         .ok()
         .and_then(|path| path.into_os_string().into_string().ok())
         .map_or_else(|| "None".to_owned(), |path| serde_json::Value::String(path).to_string());
+    let formats: serde_json::Map<String, serde_json::Value> = FORMATS
+        .iter()
+        .map(|(filter, kept)| ((*filter).to_owned(), (*kept).into()))
+        .collect();
     let module = format!(
-        "# Written by Ibis when it built this add-on.\nWORDS = {}\nIBIS = {ibis}\nMAX_FRAME = {}\n",
+        "# Written by Ibis when it built this add-on.\nWORDS = {}\nFORMATS = {}\nIBIS = {ibis}\nMAX_FRAME = {}\n",
         serde_json::Value::Object(words),
+        serde_json::Value::Object(formats),
         crate::protocol::MAX_RESPONSE_BYTES,
     );
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
@@ -344,6 +384,7 @@ fn extension() -> Vec<u8> {
                 .replace("@ADD_BIBLIOGRAPHY@", &xml(addon("add-bibliography")))
                 .replace("@RESTYLE@", &xml(addon("restyle")))
                 .replace("@LOCATOR@", &xml(addon("locator")))
+                .replace("@SAVE_FOR_WORD@", &xml(addon("save-for-word")))
                 .replace("@REFRESH@", &xml(addon("refresh")))
                 .replace("@REFRESH_LIBRARY@", &xml(word("word-pane-refresh-library")));
             (*name, text)
@@ -362,7 +403,7 @@ fn extension() -> Vec<u8> {
 fn version() -> String {
     let version = ibis_core::VERSION;
     let release = version.find(['-', '+']).map_or(version, |end| &version[..end]);
-    format!("{release}.6")
+    format!("{release}.7")
 }
 
 /// LibreOffice's `soffice` here, if it is installed where its installers put it.
@@ -679,7 +720,13 @@ mod tests {
         // The menu's script URLs name the add-on's file and existing functions.
         let menu = FILES.iter().find(|(name, _)| *name == "Addons.xcu").unwrap().1;
         let macros = FILES.iter().find(|(name, _)| *name == "python/ibis.py").unwrap().1;
-        for function in ["add_citation", "add_bibliography", "refresh", "restyle", "locator"] {
+        let functions: Vec<_> = menu
+            .split("ibis.py$")
+            .skip(1)
+            .map(|rest| rest.split_once('?').unwrap().0)
+            .collect();
+        assert!(functions.contains(&"save_for_word"));
+        for function in functions {
             assert!(menu.contains(&script(function).replace('&', "&amp;")), "{function}");
             assert!(macros.contains(&format!("def {function}(")), "{function}");
         }

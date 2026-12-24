@@ -1273,6 +1273,15 @@ ibis check thesis.md --file library.bib
 ibis check thesis.tex --set references.json --quotes
 ```
 
+You may name a document or `.bib` file through a link, or in a linked folder.
+Ibis follows the link once, to the real file, and a change goes there, so the
+link stays a link. A link that leads off this computer's disks, or to another
+kind of file, is refused. A project keeps the real place of its `.bib`, so
+choose the file again after pointing its link elsewhere. When an AI app checks a
+file by its path, a link is refused unless it leads into the folder of an open
+library or a project's `.bib`. A link to an attachment in a library is never
+followed.
+
 `check` reads a Markdown, Quarto, R Markdown, LaTeX or Typst manuscript, or
 a Word or OpenDocument file with Pandoc or Zotero Scan markers in its body.
 It prints one line per problem, at its line and

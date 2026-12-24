@@ -97,7 +97,10 @@ fn one_explicit_writing_controls_output_and_checks_its_bibliography() {
         serde_json::from_value::<ibis_engine::WritingCitation>(newer).unwrap(),
         result
     );
-    let ordinary = engine.cite_keys(&request, &Cancellation::default()).unwrap();
+    let ordinary = engine
+        .cite_keys_checked(&request, &Cancellation::default())
+        .unwrap()
+        .value;
     assert!(ordinary.text.contains("Vale"));
     let evidence = result.citation.receipt.as_ref().unwrap().project.as_ref().unwrap();
     assert!(!evidence.revision.is_empty());
@@ -205,6 +208,31 @@ fn an_unreadable_writing_bibliography_is_a_warning() {
     assert_eq!(result.citation.text, "[@vale2024]");
     assert_eq!(result.assessment.unwrap().state, Assessment::Ready);
     assert_eq!(result.bibliography.unwrap().keys[0].check, KeyCheck::CouldNotCheck);
+}
+
+#[test]
+#[cfg(unix)]
+fn a_project_follows_its_link_again_only_when_its_file_is_chosen_again() {
+    use std::os::unix::fs::symlink;
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let (link, real) = (root.join("link.bib"), root.join("real.bib"));
+    std::fs::write(&real, "").unwrap();
+    let mut settings = Settings::default();
+    let format = |name: &str| OutputSpec::Preset { name: name.into() };
+    let kept = Some(link.clone());
+    writings::create(&mut settings, "Atlas".into(), format("pandoc"), kept.clone()).unwrap();
+    // The saved place became a link.
+    symlink(&real, &link).unwrap();
+    let mut save = |name: &str, append| {
+        writings::update(&mut settings, "Atlas", format(name), kept.clone(), append)
+            .unwrap()
+            .bibliography
+            .unwrap()
+    };
+    assert_eq!(save("apa", None), link);
+    assert_eq!(save("apa", Some(true)), link);
+    assert_eq!(save("apa", None), real);
 }
 
 #[test]

@@ -1,9 +1,8 @@
 use super::*;
+use crate::service::reading::{Because, Said};
+use crate::service::verification::ConfirmedWork;
 use contract::{PreviewLinkCommand as Command, PreviewLinkDialog, PreviewLinkRequest, PreviewLinkRow};
-use ibis_core::{
-    contract::{Csl, LibraryKind, picker::PickerRow},
-    identifier::{Identifier, of_record},
-};
+use ibis_core::contract::{Csl, LibraryKind, SnapshotObject, picker::PickerRow};
 
 const LIMIT: usize = 50;
 
@@ -15,11 +14,11 @@ struct Candidate {
 
 #[derive(Clone)]
 pub struct Dialog {
-    prior: Option<String>,
+    prior: links::Answers,
     notice: Option<String>,
     available: bool,
     draft: Csl,
-    identifier: Option<Identifier>,
+    said: Arc<Said>,
     title: String,
     rows: Vec<Candidate>,
     query: String,
@@ -28,12 +27,17 @@ pub struct Dialog {
 }
 
 impl Dialog {
-    fn search(&mut self, source: &Engine, query: String, cancel: &Cancellation) -> Result<(), EngineError> {
+    fn search(
+        &mut self,
+        source: &Engine,
+        doc: &PreviewDocument,
+        query: String,
+        cancel: &Cancellation,
+    ) -> Result<(), EngineError> {
         if query.len() > 512 {
             return Err(ErrorCode::BadInput.into());
         }
         let mut rows = Vec::new();
-        let mut titles = Vec::new();
         let libraries = source.libraries()?.libraries;
         let candidate = |row: PickerRow, reason: Option<&str>| {
             let name = if libraries
@@ -64,31 +68,22 @@ impl Dialog {
             ..Default::default()
         };
         if query.trim().is_empty() {
-            let title = self.title.trim().to_lowercase();
-            for object in source.snapshot()?.objects() {
-                cancel.check()?;
-                let Some(record) = object.object.as_record() else {
-                    continue;
+            let snapshot = source.snapshot()?;
+            let bytes = || Some(doc.revision.clone());
+            for owner in source
+                .pdf_owners(&doc.source.path, bytes, Some(&self.said), cancel)?
+                .all
+            {
+                let reason = match owner.because {
+                    Because::Listed | Because::Kept => "preview-link-file",
+                    Because::Identifier => "preview-link-id",
+                    Because::Title => "preview-link-title",
                 };
-                let matched = |reason| {
-                    crate::picker::row(object, catalogue::language(), details).map(|row| candidate(row, Some(reason)))
-                };
-                if self
-                    .identifier
-                    .as_ref()
-                    .is_some_and(|id| of_record(record).contains(id))
-                {
-                    rows.extend(matched("preview-link-id"));
-                } else if titles.len() < LIMIT
-                    && record
-                        .csl
-                        .get("title")
-                        .and_then(Value::as_str)
-                        .is_some_and(|held| held.trim().to_lowercase() == title)
-                {
-                    titles.extend(matched("preview-link-title"));
-                }
-                if rows.len() >= LIMIT {
+                let row = snapshot
+                    .get(&owner.item)
+                    .and_then(|object| crate::picker::row(object, catalogue::language(), details));
+                rows.extend(row.map(|row| candidate(row, Some(reason))));
+                if rows.len() == LIMIT {
                     break;
                 }
             }
@@ -102,7 +97,6 @@ impl Dialog {
                     .map(|row| candidate(row, None)),
             );
         }
-        rows.extend(titles);
         rows.truncate(LIMIT);
         self.query = query;
         self.chosen = (!rows.is_empty()).then_some(0);
@@ -115,7 +109,6 @@ impl Dialog {
 /// Keep the accepted identity and action, without retaining the whole library.
 #[derive(Clone)]
 pub struct Binding {
-    saved: String,
     provider: ItemRef,
     pub(super) zotero: Option<String>,
 }
@@ -135,8 +128,8 @@ pub struct Task {
 pub(super) enum Operation {
     Prepare { restore_only: bool },
     Search(Box<Dialog>, String),
-    Save(Option<String>, links::Choice),
-    Cite(Box<CitationRequest>, Option<String>, Binding, Option<u32>),
+    Save(links::Answers, links::Choice),
+    Cite(Box<CitationRequest>, Option<String>, Binding, Made),
 }
 
 impl Task {
@@ -152,10 +145,6 @@ impl Task {
         details: impl FnOnce() -> Option<ibis_sources::pdf::PdfDetails>,
     ) -> Result<PreviewResult, EngineError> {
         let mut doc = self.doc;
-        let prior = match self.operation {
-            Operation::Prepare { .. } => links::prior(&self.settings, &doc)?,
-            _ => None,
-        };
         // Typing and a PDF that was just opened can use the picker cache.
         // Restore, confirmation and citation always ask for a fresh
         // observation, even after a failed opening.
@@ -163,35 +152,68 @@ impl Task {
             Operation::Search(..) => false,
             // That cache does not know which files Zotero stores.
             Operation::Prepare { restore_only } => {
-                prior.is_some() || !restore_only || ibis_sources::zotero_source::stored_key(&doc.source.path).is_some()
+                !links::read(&self.settings, &doc.revision)?.is_empty()
+                    || !restore_only
+                    || ibis_sources::zotero_source::stored_key(&doc.source.path).is_some()
             }
             _ => true,
         };
         let publication = self.session.reader(host, &self.settings, cancel, deadline, reload)?;
         let engine = &publication.engine;
-        let linked = |doc: Arc<PreviewDocument>, saved| {
+        // A library that cannot be read could have it too.
+        let certain = |doc: &PreviewDocument| -> Result<Option<SnapshotObject>, EngineError> {
+            if !publication.available {
+                return Ok(None);
+            }
+            let owners = engine.pdf_owners(&doc.source.path, || Some(doc.revision.clone()), None, cancel)?;
+            let snapshot = engine.snapshot()?;
+            let row = owners.certain().and_then(|owner| snapshot.get(owner));
+            Ok(row
+                .filter(|row| {
+                    let source = engine.manager_counterpart(row.object.id());
+                    source == *row.object.id()
+                        || row.object.as_record().is_some_and(|record| {
+                            links::matches_provider(&publication.provider, &source, &ConfirmedWork::read(record))
+                        })
+                })
+                .cloned())
+        };
+        let place = doc.source.identity.clone();
+        let answer = |answers: &_| links::answer(engine, Some(&publication.provider), answers, &place);
+        let linked = |doc: Arc<PreviewDocument>| {
             let item = doc.source.reference.as_ref().ok_or_else(links::changed)?;
             let binding = Binding {
-                saved,
                 provider: engine.manager_counterpart(item),
                 zotero: reveal(engine, ItemSelector::Id(item.clone())),
             };
             Ok(PreviewResult::Restored { doc, binding })
         };
+        let prior;
         let notice = match self.operation {
             Operation::Search(mut dialog, query) => {
                 dialog.available = publication.available;
-                dialog.search(engine, query, cancel)?;
+                dialog.search(engine, &doc, query, cancel)?;
                 return Ok(PreviewResult::Link(dialog));
             }
-            Operation::Cite(request, quote, binding, start) => {
-                let reply = copy_citation(engine, &request, quote, cancel)?;
-                let _guard = delivery(engine, &request.items[0].item, &binding.provider)?;
-                check_snapshot(&doc.source)?;
-                if links::prior(&self.settings, &doc)?.as_ref() != Some(&binding.saved) {
-                    return Err(links::changed());
+            Operation::Cite(request, quote, binding, made) => {
+                let cited = &request.items[0];
+                let same = |row: SnapshotObject| {
+                    *row.object.id() == cited.item && Some(&row.fingerprints.cite) == cited.expected_cite.as_ref()
+                };
+                let holds = engine.manager_counterpart(&cited.item) == binding.provider
+                    && match answer(&links::read(&self.settings, &doc.revision)?)? {
+                        Some(Ok(row)) => same(row),
+                        // Only a library that was read can take an answer back.
+                        Some(Err(_)) => !publication.available,
+                        None => certain(&doc)?.is_some_and(same),
+                    };
+                if !holds {
+                    return Ok(PreviewResult::NoLink);
                 }
-                return Ok(PreviewResult::Cited(Box::new(reply), start));
+                let reply = copy_citation(engine, &request, quote, cancel)?;
+                let _guard = delivery(engine, &cited.item, &binding.provider)?;
+                check_snapshot(&doc.source)?;
+                return Ok(PreviewResult::Cited(Box::new(reply), made));
             }
             Operation::Save(expected, choice) => {
                 let _guard = match &choice {
@@ -199,46 +221,29 @@ impl Task {
                     links::Choice::Create(_) => None,
                 };
                 check_snapshot(&doc.source)?;
-                let saved = links::save(
+                links::save(
                     &publication,
                     &self.settings,
                     Arc::make_mut(&mut doc),
-                    expected.as_deref(),
+                    &expected,
                     choice,
                     || cancel.is_cancelled() || Instant::now() >= deadline,
                 )?;
-                return linked(doc, saved);
+                return linked(doc);
             }
             Operation::Prepare { restore_only } => {
-                let notice = match &prior {
-                    Some(json) => match links::restore(&publication, Arc::make_mut(&mut doc), json)? {
-                        None => return linked(doc, json.clone()),
-                        notice => notice,
-                    },
-                    None => None,
+                prior = links::read(&self.settings, &doc.revision)?;
+                // What a person said goes first, also when that work changed since.
+                let (row, notice) = match answer(&prior)? {
+                    Some(Ok(row)) => (Some(row), None),
+                    Some(Err(stale)) => (None, Some(stale)),
+                    None => (certain(&doc)?, None),
                 };
-                // A library that has this PDF attached already says whose it is.
-                // What a person confirmed goes first, also when that work changed since.
-                let owner = if prior.is_none() {
-                    engine.pdf_owner(&doc.source.path, cancel).ok().flatten()
-                } else {
-                    None
-                };
-                cancel.check()?;
-                if let Some(owner) = owner
-                    && let Some(row) = engine.snapshot()?.get(&owner.id)
-                {
-                    let choice = links::Choice::Existing {
-                        provider: engine.manager_counterpart(&owner.id),
-                        cite: row.fingerprints.cite.clone(),
-                        item: owner.id,
-                    };
-                    let stopped = || cancel.is_cancelled() || Instant::now() >= deadline;
-                    let bound = Arc::make_mut(&mut doc);
-                    let saved = links::save(&publication, &self.settings, bound, None, choice, stopped)?;
-                    return linked(doc, saved);
+                if let Some(row) = row {
+                    Arc::make_mut(&mut doc).source.bind(&row)?;
+                    return linked(doc);
                 }
-                if restore_only && prior.is_none() {
+                if restore_only && notice.is_none() {
                     return Ok(PreviewResult::NoLink);
                 }
                 notice
@@ -249,6 +254,7 @@ impl Task {
         let details = details.as_ref();
         let fields = crate::online::pdf_draft(details, &doc.source.path);
         let title = fields["title"].as_str().unwrap_or_default().trim().to_owned();
+        let said = Said::new(details);
         let mut dialog = Dialog {
             prior,
             notice: notice.map(|(id, title)| {
@@ -261,14 +267,14 @@ impl Task {
             }),
             available: publication.available,
             draft: fields.into(),
-            identifier: details.and_then(crate::online::pdf_identifier),
+            said: Arc::new(said),
             title,
             rows: Vec::new(),
             query: String::new(),
             chosen: None,
             create: false,
         };
-        dialog.search(engine, String::new(), cancel)?;
+        dialog.search(engine, &doc, String::new(), cancel)?;
         Ok(PreviewResult::Link(Box::new(dialog)))
     }
 }

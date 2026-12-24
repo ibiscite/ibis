@@ -45,6 +45,15 @@ Documents are parsed in `ibis __document`. Those readers are behind the
 [CLI reference](cli.md) for CLI, JSON-RPC and MCP contracts.
 Library results carry `source_health` from the state they read; later refresh
 failures cannot change it.
+The engine opens a document without following any link. A file a person names
+or picks becomes a `Chosen` first: its links are followed once, there, and the
+real place is what is used and saved. A link that leads off this computer's
+disks or to another kind of file is an error, never a guess. Only code that
+holds the person's own choice makes a `Chosen`; it can't be read from a request.
+A path from a document or a library never becomes one. In `check` and
+`bib_check` a path from an AI app is a `NamedByApp`, which is read where it says,
+refusing links, unless it leads into the folder of an open library or a
+project's `.bib`.
 
 The [Python stdio client](../GUIDE.md#test) is a reference consumer
 of `ibis serve --stdio`. It frames requests and reads replies through the CLI process.
@@ -179,7 +188,9 @@ Peek returns them with the PDF. Verified page labels win over an offset.
 Every Return carries a new
 `DeliveryId`. Before granting a delivery, `ibis_engine::delivered` claims it in
 `deliveries.json` under a lock all processes share. A repeat of a recorded ID
-returns `already-delivered`, even after a restart. A held Word write stays
+returns `already-delivered`, even after a restart. The file is not
+flushed, because the person is waiting: it outlives the engine and the app, not
+a power cut. A held Word write stays
 unknown on disk until the engine receives its outcome.
 
 ## Data and identity
@@ -296,22 +307,18 @@ mapping. An older local API or database prompts the person to update Zotero.
   including unsynced edits. A matching inventory skips item reads. Better
   BibTeX keys outside Zotero’s own field are checked separately. A changed
   API instance or backwards counter forces a full read.
-- **Closed:** reuse one private file set in the per-user app cache, shared by
-  the desktop and CLI. Refresh when the database, sidecars or Better BibTeX’s
-  `read-only.json` change in size, modification time or sampled SHA-256 fingerprint.
-  Refresh stages and flushes private files, checks the source stayed unchanged,
-  then renames the set with its stamp published last under one cache lease.
-  SQLite checks and reads only the cache; the live database is never opened.
-  Changed copies are retried at most three times (5A).
+- **Closed, or running without its API:** Ibis copies Zotero's database, and
+  its log when the log holds changes, to a private temporary folder, closes
+  Zotero's files and lets SQLite read the copy. It takes no lock, writes
+  nothing beside the database and removes the copy after the read. A copy counts
+  only when the log is the same before and after, or is empty and the database
+  reads the same twice, and the database is still the same file; otherwise the
+  copy starts again, at most three times. A refresh with no change since the
+  last one copies nothing.
   Userdata schemas below 129 predate Zotero 10. Schemas above 131 read with a
   source warning after required table, column and lookup shapes validate;
   incompatible layouts are refused.
 
-The source path owner supplies the OS cache directory; the reader creates
-`ibis-zotero-closed` beneath it. All files use core's private creator (0600 on
-Unix; inherited per-user cache security on Windows). An existing lock is never
-deleted; a Windows lock Ibis cannot open reports its own error with the
-"Open Zotero, then reload" recovery.
 Missing Zotero groups fail instead of falling back; several closed profiles require a named choice. Disagreeing citation keys stay visible and block key output.
 
 Readers accept a change after two identical reads; network and unknown mounts use manual refresh and report `live-refresh-off`. Cloud placeholders (the file system's own online-only flags, or an iCloud stub name) are refused before reading with `online-only-file`, the only reason whose words ask for a download; a file still being saved reports `file-changing`, a refused open `file-permission`, a moved file `missing-file`, and any other read failure no reason. Each file load shares two seconds of waiting on filesystem calls; its own work between calls (comparing reads, settling, parsing) does not count, and a library read that delivers at least 1 MiB every two seconds keeps going, so each read at the 64 MiB limit waits at most about 130 seconds, and a reload, which reads twice, about 260. A read that runs out of time reports `file-read-timeout`. Calls share eight slots and optional attachment batches can hold at most four slots and skip immediately when capacity is unavailable, leaving availability `unknown`. Desktop loads carry the request's cancellation token through every file open and have a two-minute deadline, four per source family. Decoding is pure: the source probes attachments in one batch under the load's deadline, capped at 256, and unchecked ones stay with `unknown` availability. A failed refresh keeps the previous snapshot and reports its health; stale results cannot publish.

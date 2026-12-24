@@ -1,6 +1,7 @@
 //! Bounded reads and byte-preserving writes for bibliography files.
 use super::{Proposals, Target, WriteError, WriteProblem};
 use crate::Cancellation;
+use crate::chosen::Chosen;
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::Fingerprint;
 use ibis_core::syntax::BibDialect;
@@ -82,11 +83,11 @@ pub(super) fn entry_text(file: &BibFile<'_>, key: &str, fields: &Map<String, Val
 }
 
 /// The library file at `path`, which must be an absolute `.bib` path.
-pub(crate) fn target(path: &Path) -> Result<Target, WriteError> {
+pub(crate) fn target(path: Chosen) -> Result<Target, WriteError> {
     if !path.is_absolute() || !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")) {
         return Err(WriteProblem::Invalid.into());
     }
-    Target::of(path.to_owned())
+    Target::of(path)
 }
 
 /// Names one replacement of `before` by `after`, kept in `backup`.
@@ -138,7 +139,7 @@ pub(crate) fn undo(
     let _lock = store.lock()?;
     let current = read(path)?;
     if created(path, path, &current).as_ref() == Ok(expected) {
-        check_write(&target(path)?, &current, cancel)?;
+        check_write(&target(Chosen::saved(path))?, &current, cancel)?;
         if created(path, path, &current)? != *expected {
             return Err(WriteProblem::Changed.into());
         }
@@ -146,8 +147,8 @@ pub(crate) fn undo(
         ibis_os::atomic_file::sync_directory(path);
         return Ok(());
     }
-    let target = target(path)?;
-    let backup = store.latest_backup(&target)?.ok_or(WriteProblem::Changed)?;
+    let target = target(Chosen::saved(path))?;
+    let backup = store.latest_backup(&target, &current)?.ok_or(WriteProblem::Changed)?;
     let before = read(&backup)?;
     let text = token(&backup, &before, &current);
     if text == *expected {

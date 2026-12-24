@@ -1,14 +1,13 @@
 //! Classify the cached mount table before probing a path. `statfs(path)` can
 //! itself perform a network RPC, so it cannot be the locality gate.
 
-use std::collections::VecDeque;
 use std::ffi::OsString;
 #[cfg(target_os = "linux")]
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
+use super::links::{Last, walk};
 use super::{ClosedError, Control};
-use ibis_os::checked_file::resident;
 
 // SAFETY: one libc call that fills a buffer this module owns.
 #[cfg(target_os = "macos")]
@@ -25,7 +24,8 @@ struct Mount {
 }
 
 // Unknown and layered/user-space filesystems fail closed. In particular,
-// FUSE, autofs, overlay and clustered/network filesystems are unsupported.
+// FUSE, autofs, overlay and clustered/network filesystems are unsupported,
+// except the overlay a computer runs from: see `linux_table`.
 fn local_kind(kind: &str) -> bool {
     matches!(
         kind.trim(),
@@ -113,9 +113,14 @@ fn linux_table(bytes: &[u8]) -> Option<Vec<Mount>> {
             return None;
         }
         let kind = std::str::from_utf8(fields.get(separator + 1)?).ok()?;
+        // Fedora's image-based systems, live systems and containers run from an
+        // overlay at `/`, with home folders on it or on a disk mounted below.
+        // Ibis itself is running from it, so walking through it can't be what
+        // first reaches a network. Any other mount still answers for itself.
+        let system = kind == "overlay" && point == Path::new("/");
         mounts.push(Mount {
             point,
-            local: local_kind(kind),
+            local: system || local_kind(kind),
         });
     }
     complete(mounts)
@@ -185,10 +190,16 @@ fn cached(control: &Control) -> Result<Vec<Mount>, ClosedError> {
     mounts
 }
 
-pub(super) fn resolved(path: &Path, control: &Control) -> Result<PathBuf, ClosedError> {
+/// The real place `path` names, each step on a local mount.
+pub(super) fn resolved(path: &Path, last: Last, control: &Control) -> Result<PathBuf, ClosedError> {
     control.check()?;
     let mounts = cached(control)?;
-    let resolved = walk(path, &mounts, |path| std::fs::symlink_metadata(path));
+    let resolved = walk(
+        path,
+        last,
+        |path| eligible(path, &mounts),
+        |path| std::fs::symlink_metadata(path),
+    );
     control.check()?;
     resolved
 }
@@ -218,67 +229,6 @@ pub(super) fn local(path: &Path, control: &Control) -> Result<(), ClosedError> {
     control.check()
 }
 
-fn walk(
-    path: &Path,
-    mounts: &[Mount],
-    metadata: impl Fn(&Path) -> std::io::Result<std::fs::Metadata>,
-) -> Result<PathBuf, ClosedError> {
-    if !path.is_absolute() {
-        return Err(ClosedError::UnsafeSource);
-    }
-    let mut remaining: VecDeque<OsString> = path
-        .components()
-        .skip(1)
-        .map(|part| part.as_os_str().to_os_string())
-        .collect();
-    let mut current = PathBuf::from("/");
-    let mut links = 0;
-    if !eligible(&current, mounts) {
-        return Err(ClosedError::UnsafeSource);
-    }
-    while let Some(part) = remaining.pop_front() {
-        if part == "." {
-            continue;
-        }
-        if part == ".." {
-            current.pop();
-            continue;
-        }
-        current.push(part);
-        if !eligible(&current, mounts) {
-            return Err(ClosedError::UnsafeSource);
-        }
-        let seen = metadata(&current).map_err(|error| {
-            if error.kind() == std::io::ErrorKind::NotFound {
-                ClosedError::NotFound
-            } else {
-                ClosedError::UnsafeSource
-            }
-        })?;
-        if !resident(&seen) {
-            return Err(ClosedError::UnsafeSource);
-        }
-        if seen.file_type().is_symlink() {
-            links += 1;
-            if links > 40 {
-                return Err(ClosedError::UnsafeSource);
-            }
-            let target = std::fs::read_link(&current).map_err(|_| ClosedError::UnsafeSource)?;
-            current.pop();
-            if target.is_absolute() {
-                current = PathBuf::from("/");
-            }
-            let parts = target.components().filter(|part| !matches!(part, Component::RootDir));
-            for part in parts.collect::<Vec<_>>().into_iter().rev() {
-                remaining.push_front(part.as_os_str().to_os_string());
-            }
-        } else if !seen.is_dir() {
-            return Err(ClosedError::UnsafeSource);
-        }
-    }
-    Ok(current)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -303,17 +253,40 @@ mod tests {
                 format!("1 0 8:1 / / rw - ext4 /dev/synthetic rw\n2 1 0:2 / /mnt/remote rw - {kind} synthetic rw\n");
             let mounts = linux_table(table.as_bytes()).unwrap_or_else(|| panic!("synthetic table"));
             let probes = Cell::new(0);
-            let checked = walk(Path::new("/mnt/remote/Zotero"), &mounts, |path| {
-                probes.set(probes.get() + 1);
-                if path == Path::new("/mnt") {
-                    std::fs::metadata("/")
-                } else {
-                    panic!("remote path was probed")
-                }
-            });
+            let checked = walk(
+                Path::new("/mnt/remote/Zotero"),
+                Last::Folder,
+                |path| eligible(path, &mounts),
+                |path| {
+                    probes.set(probes.get() + 1);
+                    if path == Path::new("/mnt") {
+                        std::fs::metadata("/")
+                    } else {
+                        panic!("remote path was probed")
+                    }
+                },
+            );
             assert_eq!(checked, Err(ClosedError::UnsafeSource), "{kind}");
             assert_eq!(probes.get(), 1);
         }
+    }
+
+    #[test]
+    fn an_overlay_the_computer_runs_from_is_passed_but_no_other() {
+        let table = |root: &str| {
+            let table = format!(
+                "1 0 0:1 / / ro - {root} composefs ro\n2 1 0:2 / /var rw - btrfs /dev/synthetic rw\n3 1 0:3 / /var/mnt/remote rw - nfs synthetic rw\n4 1 0:4 / /srv/layered rw - overlay overlay rw\n"
+            );
+            linux_table(table.as_bytes()).unwrap_or_else(|| panic!("synthetic table"))
+        };
+        let mounts = table("overlay");
+        for local in ["/", "/home", "/var/home/person/Zotero"] {
+            assert!(eligible(Path::new(local), &mounts), "{local}");
+        }
+        for refused in ["/var/mnt/remote/Zotero", "/srv/layered/Zotero"] {
+            assert!(!eligible(Path::new(refused), &mounts), "{refused}");
+        }
+        assert!(!eligible(Path::new("/var/home/person/Zotero"), &table("nfs")));
     }
 
     #[test]
@@ -332,9 +305,12 @@ mod tests {
         let table = b"1 0 8:1 / / rw - ext4 /dev/synthetic rw\n2 1 0:2 / /remote rw - nfs synthetic rw\n3 2 8:1 / /remote/local-bind rw - ext4 /dev/synthetic rw\n";
         let mounts = linux_table(table).unwrap_or_else(|| panic!("table"));
         assert_eq!(
-            walk(Path::new("/remote/local-bind/Zotero"), &mounts, |_| panic!(
-                "the remote ancestor must not be probed"
-            )),
+            walk(
+                Path::new("/remote/local-bind/Zotero"),
+                Last::Folder,
+                |path| eligible(path, &mounts),
+                |_| panic!("the remote ancestor must not be probed")
+            ),
             Err(ClosedError::UnsafeSource)
         );
         assert!(linux_table(b"2 1 8:1 / /only-child rw - ext4 synthetic rw\n").is_none());

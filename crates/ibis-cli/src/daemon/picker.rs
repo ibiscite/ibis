@@ -366,7 +366,7 @@ fn serve(
         };
         let start = start.take().ok_or(io::ErrorKind::InvalidData)?;
         remaining(frame_limit(start, lease.limit()))?;
-        let request = match rpc::parse_message_for(&frame, ShellMethod::parse) {
+        let request = match rpc::parse_message(&frame, ShellMethod::parse) {
             rpc::Message::Request(request) => request,
             // A frame the table cannot answer is refused in the shell's words too.
             rpc::Message::Reply(mut reply) => {

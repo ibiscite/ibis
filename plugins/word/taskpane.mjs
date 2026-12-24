@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { bibliographyEditor, engineCall, TimedOut, citations, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
+import { bibliographyEditor, engineCall, TimedOut, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
 import { citationValues, copyText, showPickerActions, reviewCitations, watchQuery, paneRequest, resultKey, pickerEdit, pickerSession as engineSession } from "./session.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
@@ -446,7 +446,6 @@ export function mountPane(page, office, word, host, platform) {
     set(initial);
     return { box, set, read, value, label: (title) => value.setAttribute("aria-label", words.locatorFor(title)) };
   }
-  const locatorText = ({ term, value }) => term === "page" ? words.printedPage(value) : `${(words.terms[term] ?? term).toLowerCase()} ${value}`;
 
   // A work the document cites, or a placeholder's match: its title, then its people and year.
   function recordRow(node, { title, authors = [], year, summary }, { count = 0 } = {}) {
@@ -1067,15 +1066,16 @@ export function mountPane(page, office, word, host, platform) {
     if (mark < 0) body.textContent = shown;
     else body.append(shown.slice(0, mark), element("mark", null, shown.slice(mark, mark + quote.length)), shown.slice(mark + quote.length));
     const actions = element("div", "passage-actions");
-    // Ibis confirms the words are on that page of the PDF, and says when the
-    // printed page is unknown, before anything is written.
+    // Ibis confirms the words are on that page of the PDF before anything is
+    // written, and says when the printed page is unknown.
     const use = (quoting) => () => void perform(insert, async () => {
       const found = await rpc("quote", {
         attachment: pdf.attachment,
         quote: quoting ? shown.replace(/^…|…$/g, "") : quote,
         pdf_page: physical,
       });
-      citeLocator.set({ term: "page", value: String(found.cite_page ?? found.pdf_page) });
+      // Only a printed page is cited. Without one, a page the person typed stands.
+      if (found.cite_page) citeLocator.set({ term: "page", value: found.cite_page });
       pdfPanel.hidden = true;
       await insertCitation(quoting ? `“${shown.startsWith("…") ? "…" : ""}${found.quote}${shown.endsWith("…") ? "…" : ""}”` : null);
       if (found.notice) tell(found.notice, "warning");
@@ -1304,7 +1304,9 @@ export function mountPane(page, office, word, host, platform) {
   let listingRevision = 0;
   async function listCitations(atCaret = false) {
     const revision = ++listingRevision;
-    const { caret, citations: listed, bibliography: shownBibliography, others } = await withWord(survey);
+    const surveyed = await withWord(survey);
+    const { caret, citations: listed, bibliography: shownBibliography, others } = surveyed;
+    const lost = await citationsLost(surveyed, fields).catch(() => false);
     const review = await reviewCitations(listed, rpc);
     if (revision !== listingRevision) return;
     showBibliography(shownBibliography, listed.length);
@@ -1379,6 +1381,7 @@ export function mountPane(page, office, word, host, platform) {
       section.append(element("h3", "section-title", headings[at].text || words.untitledHeading), list);
       return [section];
     }));
+    get("document-empty").textContent = lost ? words.citationsLost : words.noCitations;
     get("document-empty").hidden = Boolean(rows.length);
     if (atCaret) citationList.querySelector("[data-open]")?.scrollIntoView({ block: "nearest" });
   }

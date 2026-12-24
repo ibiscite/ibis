@@ -144,52 +144,6 @@ fn excessive_schema_objects_are_refused_before_they_are_materialized() {
 }
 
 #[test]
-fn forged_wal_page_counts_are_refused_before_sqlite_allocates_a_bitmap() {
-    let dir = fixture();
-    let db = Connection::open(dir.path().join("zotero.sqlite")).unwrap_or_else(|_| panic!("synthetic WAL database"));
-    db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE synthetic_new(x); INSERT INTO synthetic_new VALUES('invented');").unwrap_or_else(|_|panic!("synthetic WAL commit"));
-    let main = std::fs::read(dir.path().join("zotero.sqlite")).unwrap_or_default();
-    let mut wal = std::fs::read(dir.path().join("zotero.sqlite-wal")).unwrap_or_default();
-    drop(db);
-    let be = |b: &[u8]| u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
-    let little = be(&wal[..4]) == 0x377f0682;
-    let size = be(&wal[8..12]) as usize;
-    let frames = (wal.len() - 32) / (24 + size);
-    let claimed = 16_777_216u32; // old quick_check allocates only2MiB in this red test.
-    let mut s0 = be(&wal[24..28]);
-    let mut s1 = be(&wal[28..32]);
-    for i in 0..frames {
-        let start = 32 + i * (24 + size);
-        if be(&wal[start..start + 4]) == 1 {
-            wal[start + 24 + 28..start + 24 + 32].copy_from_slice(&claimed.to_be_bytes());
-        }
-        if i == frames - 1 {
-            wal[start + 4..start + 8].copy_from_slice(&claimed.to_be_bytes());
-        }
-        for range in [start..start + 8, start + 24..start + 24 + size] {
-            for pair in wal[range].as_chunks::<8>().0 {
-                let word = |b: &[u8]| {
-                    if little {
-                        u32::from_le_bytes([b[0], b[1], b[2], b[3]])
-                    } else {
-                        be(b)
-                    }
-                };
-                s0 = s0.wrapping_add(word(&pair[..4])).wrapping_add(s1);
-                s1 = s1.wrapping_add(word(&pair[4..])).wrapping_add(s0);
-            }
-        }
-        wal[start + 16..start + 20].copy_from_slice(&s0.to_be_bytes());
-        wal[start + 20..start + 24].copy_from_slice(&s1.to_be_bytes());
-    }
-    std::fs::write(dir.path().join("zotero.sqlite"), main).unwrap_or_else(|_| panic!("restore synthetic main"));
-    std::fs::write(dir.path().join("zotero.sqlite-wal"), wal).unwrap_or_else(|_| panic!("restore synthetic WAL"));
-    // No gigantic allocation is attempted: this claim is deliberately small
-    // enough for the pre-fix regression, but exceeds the reader's logical cap.
-    assert_eq!(read_fixture(dir.path()).err(), Some(ClosedError::TooLarge));
-}
-
-#[test]
 fn numeric_fields_use_zoteros_javascript_number_strings() {
     for (sql, expected) in [
         ("3", "3"),

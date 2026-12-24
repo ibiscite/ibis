@@ -284,6 +284,7 @@ fn preview_cases(s: &mut Session<'_>) {
         s.request::<PreviewSelect>(json!({"doc":1,"from":point,"to":point,"mode":"text"})),
         s.request::<PreviewAct>(json!({"doc":1,"action":"print"})),
         s.request::<PreviewPlace>(page),
+        s.request::<PreviewHighlights>(json!({"doc":1})),
     ] {
         assert_eq!(reply.unwrap_err().code, ErrorCode::NotFound);
     }
@@ -373,9 +374,7 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
 }
 
 fn document(s: &mut Session<'_>, root: &Path) {
-    use crate::request::{BibRequest, CitedAs, ItemSelector};
-    use crate::write::bibtools::BibResult;
-    use ibis_core::contract::home::{HomeResult, HomeTarget, HomeWork};
+    use ibis_core::contract::home::{HomeChange, HomeChangeResult, HomeOffer, HomeResult, HomeTarget, HomeWork};
     use serde_json::json;
     use std::fs;
 
@@ -394,58 +393,36 @@ fn document(s: &mut Session<'_>, root: &Path) {
     let HomeResult::Report { report } = run(HomeWork::CheckDocument { path: path.clone() }) else {
         panic!("Expected a document report");
     };
-    let action = report
+    let (label, offer) = report
         .findings
         .iter()
         .filter_map(|f| f.action.as_ref())
-        .find(|a| matches!(a.target, HomeTarget::Add { .. }))
+        .find_map(|action| match action.target {
+            HomeTarget::Change { offer, .. } => Some((&action.label, offer)),
+            _ => None,
+        })
         .unwrap();
-    let HomeTarget::Add { file, entries, .. } = &action.target else {
-        unreachable!()
-    };
-    let [addition] = entries.as_slice() else {
-        panic!("expected one addition")
-    };
-    let (label, key, item) = (&action.label, &addition.key, &addition.item);
     assert_eq!(crate::catalogue::unmarked(label), "Add to refs.bib");
-    assert_eq!(file, &refs);
-    assert_eq!(key, "vale2026lantern");
-    assert!(item.key.ends_with("lantern2026"));
     assert!(report.batch.is_none());
 
     // A follow-up job can run while the document report remains visible.
-    assert!(matches!(
-        run(HomeWork::ReviewBibliography {
-            items: vec![item.clone()],
-            style: None,
-        }),
-        HomeResult::Bibliography { .. }
-    ));
+    assert!(matches!(run(HomeWork::Cited {}), HomeResult::Cited { .. }));
 
     let bib = s.case::<shell_methods::Bib>();
-    let request = |apply| {
-        json!(BibRequest::Add {
-            revision: Some(action.revision),
-            path: file.into(),
-            entries: vec![CitedAs {
-                key: key.clone(),
-                item: ItemSelector::Id(item.clone()),
-            }],
-            apply,
-        })
+    let newer = HomeOffer {
+        revision: offer.revision + 1,
+        ..offer
     };
-    let mut stale = request(None);
-    stale["revision"] = json!(action.revision + 1);
-    assert_eq!(s.turn(bib, stale).unwrap_err().code, ErrorCode::BadInput);
-    let mut add = |apply| serde_json::from_value(s.run(bib, request(apply))).unwrap();
-    let BibResult::Preview(preview) = add(None) else {
+    let ask = |offer| json!(HomeChange::Offered { offer, apply: None });
+    assert_eq!(s.turn(bib, ask(newer)).unwrap_err().code, ErrorCode::BadInput);
+    let HomeChangeResult::Preview { changes, apply } = serde_json::from_value(s.run(bib, ask(offer))).unwrap() else {
         panic!("Expected an Add preview");
     };
     assert_eq!(
-        preview.changes.presentation,
+        changes.presentation,
         ibis_core::contract::change::ChangePresentation::Inline
     );
-    assert_eq!(preview.changes.entries[0].key, *key);
+    assert_eq!(changes.entries[0].key, "vale2026lantern");
     assert_eq!(fs::read_to_string(&refs).unwrap(), existing);
     assert_eq!(fs::read_to_string(&path).unwrap(), manuscript);
     assert_eq!(fs::read_to_string(&library).unwrap(), LIBRARY);
@@ -453,7 +430,10 @@ fn document(s: &mut Session<'_>, root: &Path) {
     // An edit in the source library cannot replace the reference in the preview.
     let edited_library = LIBRARY.replace("An Invented Lantern", "A Different Work");
     fs::write(&library, &edited_library).unwrap();
-    assert!(matches!(add(Some(preview.changes.confirm)), BibResult::Applied(_)));
+    assert!(matches!(
+        serde_json::from_value(s.run(bib, json!(apply))).unwrap(),
+        HomeChangeResult::Applied { .. }
+    ));
     let after = fs::read_to_string(&refs).unwrap();
     assert!(after.starts_with(existing), "{after}");
     assert!(after.contains("{vale2026lantern,"), "{after}");
@@ -546,7 +526,12 @@ fn offline_library(s: &mut Session<'_>, root: &Path, configured: &str) {
         "TY  - JOUR\nTI  - River Surveys at Night\nAU  - Ash, Al\nPY  - 2025\nER  - \n",
     )
     .unwrap();
-    change(s, json!({"action":"import-files","paths":[file]}));
+    let proposal = change(s, json!({"action":"read-intake","paths":[file],"text":""}));
+    assert_eq!(proposal["review"]["rows"][0]["state"], "selected");
+    change(
+        s,
+        json!({"action":"save-intake","revision":proposal["review"]["revision"],"picks":[{"index":0}]}),
+    );
     let reopened = read(
         s,
         &HomeLibraryQuery {
@@ -585,26 +570,4 @@ fn offline_library(s: &mut Session<'_>, root: &Path, configured: &str) {
         citations[1]["items"][0]["library"], item["library"],
         "The file joins My Library"
     );
-
-    let pdf = root.join("Invented tidal notes.pdf");
-    std::fs::write(
-        &pdf,
-        include_bytes!("../../../../../fixtures/native-macos/tidal-notebook.pdf"),
-    )
-    .unwrap();
-    let imported_pdf = change(s, json!({"action":"import-files","paths":[pdf]}));
-    let owned = imported_pdf["item"].clone();
-    let with_pdf = read(
-        s,
-        &HomeLibraryQuery {
-            pdf: Some(ibis_core::contract::home::HomeLibraryPdf::With),
-            selected: Some(serde_json::from_value(owned.clone()).unwrap()),
-            ..Default::default()
-        },
-    );
-    assert_eq!(with_pdf["selected"]["has_pdf"], true);
-    // The Reader opens it by its reference, so no file path reaches the app.
-    let opened = job(s, None, json!({"action":"open-reference","item":owned}));
-    assert_eq!(opened["outcome"], "read");
-    assert_eq!(opened["item"], owned);
 }

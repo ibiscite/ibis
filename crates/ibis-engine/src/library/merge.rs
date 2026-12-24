@@ -540,6 +540,32 @@ impl Review {
     }
 }
 
+/// The references merged into `item`, also through another.
+pub(crate) fn merged_into(db: &Connection, item: &str) -> Result<BTreeSet<String>> {
+    let mut edges = BTreeMap::new();
+    let mut statement = db
+        .prepare("SELECT history FROM objects WHERE unusual")
+        .map_err(unavailable)?;
+    let mut rows = statement.query([]).map_err(unavailable)?;
+    while let Some(row) = rows.next().map_err(unavailable)? {
+        let history: History =
+            serde_json::from_slice(row.get_ref(0).map_err(unavailable)?.as_blob().map_err(unavailable)?)
+                .map_err(unavailable)?;
+        if let Some(target) = history.values()?.get("redirect").filter(|v| !selected(v).is_null()) {
+            let target: ItemRef = serde_json::from_value(selected(target).clone()).map_err(|_| ErrorCode::BadInput)?;
+            edges.insert(history.item.key, target.key);
+        }
+    }
+    let mut found = BTreeSet::from([item.to_owned()]);
+    while let Some(next) = edges
+        .iter()
+        .find(|(from, to)| found.contains(*to) && !found.contains(*from))
+    {
+        found.insert(next.0.clone());
+    }
+    Ok(found)
+}
+
 /// The connected source is a file, by its library, or Zotero as a whole.
 pub(crate) const ZOTERO: &str = "zotero";
 
@@ -601,9 +627,10 @@ pub(crate) fn snapshot(db: &Connection, objects: Vec<LibraryObject>) -> Result<S
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Offer {
-    /// What the picker, the Library window, commands and AI apps show.
+    /// What the picker, the Library window, commands and AI apps show. What is
+    /// away answers only to its ID, for a citation being built.
     Library,
-    /// With what is away, for the citations a document already has.
+    /// What is away answers to its key too, for the citations a document has.
     Document,
 }
 
@@ -625,10 +652,7 @@ pub(crate) fn offered(review: Review, mut objects: Vec<LibraryObject>, offer: Of
     }
     objects.retain(|o| {
         let id = o.id();
-        !review.blocked.contains(id)
-            && !review.trashed.contains(id)
-            && (offer == Offer::Document || !review.away.contains(id))
-            && !review.redirects.contains_key(id)
+        !review.blocked.contains(id) && !review.trashed.contains(id) && !review.redirects.contains_key(id)
     });
     review.follow(&mut objects);
     for object in &mut objects {
@@ -648,7 +672,20 @@ pub(crate) fn offered(review: Review, mut objects: Vec<LibraryObject>, offer: Of
             r.aliases.retain(|key| theirs(key));
         }
     }
+    let mut away = Vec::new();
+    if offer == Offer::Library {
+        (away, objects) = objects.into_iter().partition(|object| {
+            let parent = match object {
+                LibraryObject::Attachment(file) => file.parent.as_ref(),
+                LibraryObject::Note(note) => note.parent.as_ref(),
+                _ => None,
+            };
+            review.away.contains(parent.unwrap_or(object.id()))
+        });
+    }
     Ok(Snapshot::new(objects)
+        .map_err(unavailable)?
+        .with_away(away)
         .map_err(unavailable)?
         .with_redirects(review.redirects))
 }

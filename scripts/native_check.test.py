@@ -1,5 +1,6 @@
 """Offline checks for the shared real-desktop runner."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 import json
 import os
@@ -7,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import native_check as check
 
@@ -58,6 +59,18 @@ for key in sys.argv[1:]:
             with self.assertRaises(ValueError):
                 check.profile_environment(bad)
         self.assertFalse(list(target.iterdir()))
+
+    def test_library(self):
+        ran = []
+
+        @contextmanager
+        def step(name):
+            yield
+            ran.append(name)
+
+        check.library(MagicMock(folder=self.root), step)
+        self.assertEqual(tuple(ran), check.LIBRARY)
+        self.assertNotIn("{", check.say("home-local-changed", count="1"))
 
     def test_exclusive(self):
         with check.desktop_lock(), self.assertRaises(check.Unavailable), check.desktop_lock():

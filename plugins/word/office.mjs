@@ -182,6 +182,7 @@ function snapshot(found) {
   return {
     prefs: found.prefs,
     fields: found.fields.map(({ id, field, note, result }) => ({ id, code: field.code, text: result.text, note })),
+    notes: found.notes.length,
     others: otherManagers(found.all.map(({ field }) => field.code)),
   };
 }
@@ -301,7 +302,6 @@ export async function apply(context, original, answer) {
 }
 
 async function writeAll(context, found, snapshot, answer, replacements) {
-  if (answer.prefs !== found.stored) writePrefs(found, answer.prefs);
   const byId = new Map(found.fields.map((entry) => [entry.id, entry]));
   const newById = new Map(replacements.map((entry) => [entry.id, entry]));
   const texts = new Map(snapshot.fields.map((field) => [field.id, field.text]));
@@ -333,6 +333,8 @@ async function writeAll(context, found, snapshot, answer, replacements) {
     if (edit.code_only) continue;
     write(entry.field, edit);
   }
+  // Last, because Undo does not bring the preferences back.
+  if (answer.prefs !== found.stored) writePrefs(found, answer.prefs);
   await context.sync();
   Object.assign(styled, { stored: answer.prefs, prefs: answer.prefs });
   if (snapshot.fields.length && answer.prefs !== snapshot.prefs) await rememberSides(context, found.state, snapshot.prefs, answer.prefs);
@@ -518,12 +520,6 @@ function placeSteps(range, paragraph, steps, font) {
     }
   }
   return { field, note, space, titled };
-}
-
-export async function editableWindow(context) {
-  const editable = loadEditable(context);
-  await context.sync();
-  return editable();
 }
 
 // Treat the caret as a zero-width clue. This uses the same document order

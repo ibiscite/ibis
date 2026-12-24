@@ -72,9 +72,14 @@ impl Fixture {
         self.view_for(self.file.clone())
     }
 
+    /// Another PDF, with other contents, that names the same work.
     fn another_file(&self) -> View {
         let other = self.root.path().join("another.pdf");
-        fs::copy(&self.file, &other).unwrap();
+        fs::write(
+            &other,
+            [fs::read(&self.file).unwrap(), b"\n% another".to_vec()].concat(),
+        )
+        .unwrap();
         self.view_for(other)
     }
 
@@ -106,6 +111,7 @@ impl Fixture {
                 first: 2,
                 last: 2,
                 region: None,
+                pages: String::new(),
                 rects: vec![PreviewSelectionPage {
                     page: 2,
                     rects: vec![PreviewRect {
@@ -118,6 +124,21 @@ impl Fixture {
             }),
             ..View::default()
         }
+    }
+
+    /// The library the picker shows, in the settings.
+    fn answers(&self, view: &View) -> links::Answers {
+        links::read(&self.settings, &view.info.as_ref().unwrap().revision).unwrap()
+    }
+
+    fn choose_library(&self) {
+        let owner = crate::settings::Owner::open(self.settings.clone());
+        owner
+            .change(|saved| {
+                saved.portable.library = Some(LibrarySetting::Bibtex(self.root.path().join("voyages.bib")));
+                Ok::<_, crate::settings::SettingsError>(())
+            })
+            .unwrap();
     }
 
     fn prepare(&self, view: &mut View, cx: &Context<'_>, restore: bool) -> Reply {
@@ -187,6 +208,7 @@ impl Fixture {
     }
 }
 
+#[track_caller]
 fn copied(reply: Reply) -> String {
     match reply {
         Reply::Effect {
@@ -205,7 +227,7 @@ fn dialog(reply: Reply) -> Box<PreviewLinkDialog> {
 #[test]
 fn identifier_precedes_title_and_search_can_choose_another_row() {
     let f = Fixture::new(
-        "@book{a,title={Invented Tides},author={Reed, Bo}}
+        "@book{a,title={Invented Tides},author={Vale, Ada}}
         @book{b,title={Other Edition},doi={10.5555/TIDES}}
         @book{c,title={Northern Lights},author={Grove, Bea}}",
     );
@@ -418,19 +440,219 @@ fn a_pdf_the_library_lists_belongs_to_its_reference() {
         panic!()
     };
     assert_eq!(title, "Reed Lamps");
-    // The same bytes under another path are nobody's yet.
-    let mut copy = f.another_file();
-    assert!(matches!(f.prepare(&mut copy, &f.context(), true), Reply::Empty {}));
+    // Another PDF under another path is nobody's yet.
+    let mut other = f.another_file();
+    assert!(matches!(f.prepare(&mut other, &f.context(), true), Reply::Empty {}));
     // Another work under the same key, in a library not loaded again yet, is not it.
     let library = f.root.path().join("voyages.bib");
     fs::write(&library, "@book{b,title={Reed Lamps},file={loose.pdf}}").unwrap();
-    assert!(f.engine.pdf_owner(&f.file, &Cancellation::default()).unwrap().is_none());
+    let owners = f.engine.pdf_owners(&f.file, || None, None, &Cancellation::default());
+    assert!(owners.unwrap().all.is_empty());
     // Two references that list it leave the choice to a person.
     let f = Fixture::new(&format!(
         "{listed}@book{{b,title={{Invented Tides}},file={{loose.pdf}}}}"
     ));
     assert!(matches!(f.prepare(&mut f.view(), &f.context(), true), Reply::Empty {}));
-    assert_eq!(f.begin(&mut f.view()).rows.len(), 1);
+    let rows = f.begin(&mut f.view()).rows;
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|row| row.reason.as_deref() == Some("Has this PDF")));
+}
+
+#[test]
+fn a_listed_pdf_follows_the_library_until_a_person_answers() {
+    let list = |a: &str, b: &str| format!("@book{{a,title={{Reed Lamps}}{a}}}\n@book{{b,title={{Tide Tables}}{b}}}");
+    let f = Fixture::new(&list(",file={loose.pdf}", ""));
+    let write = |text: String| {
+        let library = f.root.path().join("voyages.bib");
+        fs::write(&library, text).unwrap();
+        f.engine.open_file_id(&library, &Cancellation::default()).unwrap();
+    };
+    let title = |view: &mut View| match f.prepare(view, &f.context(), true) {
+        Reply::Linked { title, .. } => Some(title),
+        _ => None,
+    };
+    // The picker shows the same library, with its references in Ibis's own.
+    f.choose_library();
+    f.engine.accept_source(&f.settings).unwrap();
+    let mut view = f.view();
+    assert_eq!(title(&mut view).as_deref(), Some("Reed Lamps"));
+    assert!(f.answers(&view).is_empty());
+    copied(view.act(Act::new(1, Action::Cite), &mut f.context()).unwrap());
+    // The PDF moves to the other reference: the open window does not cite the
+    // old one, and then shows the other.
+    write(list("", ",file={loose.pdf}"));
+    assert!(view.act(Act::new(1, Action::Cite), &mut f.context()).is_err());
+    assert_eq!(title(&mut view).as_deref(), Some("Tide Tables"));
+    assert_eq!(title(&mut f.view()).as_deref(), Some("Tide Tables"));
+}
+
+#[test]
+fn a_reference_in_the_trash_no_longer_owns_a_pdf_and_an_unread_library_leaves_it_open() {
+    let f = Fixture::new("");
+    let mut local = LocalLibrary::open_in(f.root.path()).unwrap();
+    let bytes = fs::read(&f.file).unwrap();
+    let mut keep = |title: &str| {
+        let fields = serde_json::from_value(serde_json::json!({"type":"book","title":title})).unwrap();
+        local.add(fields, None, Some(&bytes)).unwrap().item
+    };
+    let (kept, trashed) = (keep("Tide Tables"), keep("Reed Lamps"));
+    let certain = |hash: Option<Fingerprint>| {
+        let engine = Engine::new().unwrap().without_file_watches();
+        engine.accept_source(&f.settings).unwrap();
+        let owners = engine
+            .pdf_owners(&f.file, || hash, None, &Cancellation::default())
+            .unwrap();
+        owners.certain().cloned()
+    };
+    let hash = || Some(Fingerprint::of_bytes(&bytes));
+    assert_eq!(certain(hash()), None);
+    use crate::library::merge::Decision;
+    local
+        .decide(&local.review().unwrap(), &trashed, Decision::Trash(true))
+        .unwrap();
+    assert_eq!(certain(hash()), Some(kept));
+    // Another library that lists it cannot be read now.
+    let mut view = f.view();
+    view.links.selection = Some(LibrarySelection::file(f.root.path().join("missing.bib")));
+    assert!(matches!(f.prepare(&mut view, &f.context(), true), Reply::Empty {}));
+}
+
+#[test]
+fn the_picker_takes_the_answer_given_in_the_reader() {
+    let f = Fixture::new("@book{a,title={Reed Lamps}}\n@book{b,title={Invented Tides},doi={10.5555/tides}}");
+    let mut view = f.view();
+    f.begin(&mut view);
+    f.search(&mut view, "Reed");
+    f.confirm(&mut view);
+    let copy = f.root.path().join("copy.pdf");
+    fs::copy(&f.file, &copy).unwrap();
+    let revision = Fingerprint::of_bytes(&fs::read(&copy).unwrap());
+    let told = || links::told(&f.engine, &f.settings, &copy, &revision).unwrap().unwrap();
+    assert_eq!(told().unwrap().object.as_record().unwrap().csl["title"], "Reed Lamps");
+    // Another work took its place: ask again, and never guess the other reference.
+    let library = f.root.path().join("voyages.bib");
+    fs::write(&library, "@book{b,title={Invented Tides},doi={10.5555/tides}}").unwrap();
+    f.engine.open_file_id(&library, &Cancellation::default()).unwrap();
+    assert!(told().is_err());
+}
+
+#[test]
+fn a_corrected_title_is_cited_after_the_open_window_noticed_it() {
+    let f = Fixture::new("@book{a,title={Reed Lamps},doi={10.5555/lamps}}");
+    let mut view = f.view();
+    f.begin(&mut view);
+    f.search(&mut view, "Reed");
+    f.confirm(&mut view);
+    let path = f.root.path().join("voyages.bib");
+    fs::write(&path, "@book{a,title={Reed Lanterns},doi={10.5555/lamps}}").unwrap();
+    assert!(view.act(Act::new(1, Action::Cite), &mut f.context()).is_err());
+    let reply = f.prepare(&mut view, &f.context(), true);
+    assert!(matches!(reply, Reply::Linked { title, .. } if title == "Reed Lanterns"));
+    copied(view.act(Act::new(1, Action::Cite), &mut f.context()).unwrap());
+}
+
+#[test]
+fn a_copy_never_inherits_an_answer_whose_reference_became_another_work() {
+    let f = Fixture::new("@book{a,title={Reed Lamps}}");
+    let mut view = f.view();
+    f.begin(&mut view);
+    f.search(&mut view, "Reed");
+    f.confirm(&mut view);
+    fs::write(f.root.path().join("voyages.bib"), "@book{a,title={Tide Tables}}").unwrap();
+    let local = LocalLibrary::open_in(f.root.path()).unwrap();
+    let json = f.answers(&view).remove(0).1.replace("Reed Lamps", "Tide Tables");
+    let json = json.replace("reed lamps", "tide tables");
+    for place in ["0", "~"] {
+        local
+            .db
+            .execute("DELETE FROM reader_links WHERE attachment IN ('0', '~')", [])
+            .unwrap();
+        local
+            .db
+            .execute(
+                "INSERT INTO reader_links SELECT ?1, revision, ?2 FROM reader_links",
+                [place, json.as_str()],
+            )
+            .unwrap();
+        let copy = f.root.path().join("third.pdf");
+        fs::copy(&f.file, &copy).unwrap();
+        assert!(matches!(
+            f.prepare(&mut f.view_for(copy), &f.context(), true),
+            Reply::Link { .. }
+        ));
+    }
+}
+
+#[test]
+fn a_file_name_is_no_title_to_suggest_by() {
+    let f = Fixture::new("@book{a,title={Tides}}");
+    let named = f.root.path().join("Tides.pdf");
+    fs::copy(&f.file, &named).unwrap();
+    let dialog = f.begin(&mut f.view_for(named));
+    assert!(dialog.rows.is_empty() && dialog.chosen.is_none());
+}
+
+#[test]
+fn an_answer_holds_for_every_copy_of_a_pdf_until_two_places_disagree() {
+    let f = Fixture::new("@book{a,title={Reed Lamps}}");
+    let linked = |mut view: View| match f.prepare(&mut view, &f.context(), true) {
+        Reply::Linked { title, .. } => Some(title),
+        _ => None,
+    };
+    let copy = |name: &str| {
+        let to = f.root.path().join(name);
+        fs::copy(&f.file, &to).unwrap();
+        linked(f.view_for(to))
+    };
+    let mut view = f.view();
+    f.begin(&mut view);
+    f.search(&mut view, "Reed");
+    f.confirm(&mut view);
+    assert_eq!(copy("moved.pdf").as_deref(), Some("Reed Lamps"));
+    // A chapter and its book can share a PDF: each place keeps what was said there.
+    let local = LocalLibrary::open_in(f.root.path()).unwrap();
+    local
+        .db
+        .execute(
+            "INSERT INTO reader_links SELECT 'elsewhere', revision, item FROM reader_links",
+            [],
+        )
+        .unwrap();
+    // Two places that say the same are one answer.
+    assert_eq!(copy("third.pdf").as_deref(), Some("Reed Lamps"));
+    let other = "UPDATE reader_links SET item=json_set(item,'$.item.key','b') WHERE attachment='elsewhere'";
+    local.db.execute(other, []).unwrap();
+    assert_eq!(linked(f.view()).as_deref(), Some("Reed Lamps"));
+    assert_eq!(copy("fourth.pdf"), None);
+}
+
+#[test]
+fn a_pdf_ibis_keeps_belongs_to_its_reference_and_a_doi_only_suggests() {
+    let f = Fixture::new("@book{a,title={Reed Lamps},doi={10.5555/tides}}");
+    // A DOI in the PDF is offered, never decided: it can be a cited work's.
+    assert!(matches!(f.prepare(&mut f.view(), &f.context(), true), Reply::Empty {}));
+    let rows = f.begin(&mut f.view()).rows;
+    assert_eq!(rows[0].reason.as_deref(), Some("Matching identifier"));
+    let mut local = LocalLibrary::open_in(f.root.path()).unwrap();
+    let fields = serde_json::from_value(serde_json::json!({"type":"book","title":"Tide Tables"})).unwrap();
+    let kept = local.add(fields, None, Some(&fs::read(&f.file).unwrap())).unwrap().item;
+    let mut owners = f
+        .engine
+        .pdf_owners(
+            &f.file,
+            || panic!("nothing kept is in this library"),
+            None,
+            &Cancellation::default(),
+        )
+        .unwrap();
+    assert!(owners.all.is_empty());
+    let engine = Engine::new().unwrap().without_file_watches();
+    engine.accept_source(&f.settings).unwrap();
+    let bytes = || Some(Fingerprint::of_bytes(&fs::read(&f.file).unwrap()));
+    owners = engine
+        .pdf_owners(&f.file, bytes, None, &Cancellation::default())
+        .unwrap();
+    assert_eq!(owners.certain(), Some(&kept));
 }
 
 #[test]
@@ -492,11 +714,24 @@ fn an_answer_sends_every_page_whose_number_it_changed() {
     // The same answer changes nothing, and nothing is sent twice.
     assert_eq!(changed(&mut view), []);
     // A PDF that numbers some of its pages is not counted, so a page shows
-    // no number exactly when citing it asks for one.
+    // no number exactly when its field is empty.
     view.labels = Some(vec![Some("i".into()), None, None]);
     view.renumbered = true;
     assert_eq!(changed(&mut view), [number(1, "i"), (3, None)]);
-    assert_eq!(view.range(3, 3).2, Some(3));
+    assert_eq!(view.range(3, 3), None);
+    // Once a page is cited, every other page can continue from it.
+    view.labels = Some(vec![]);
+    let made = Made {
+        start: Some(1),
+        learned: None,
+    };
+    view.cited(made, &mut f.context());
+    changed(&mut view);
+    let through = |view: &View| [1, 2, 3].map(|page| view.served[&page].through.clone());
+    assert_eq!(
+        through(&view),
+        [None, Some("51–52".to_owned()), Some("51–53".to_owned())]
+    );
 }
 
 #[test]
@@ -637,7 +872,7 @@ fn only_an_intervening_write_prevents_replacement() {
 fn reopening_a_loose_pdf_uses_the_new_implicit_selection() {
     let f = Fixture::new("@book{a,title={Invented Tides},author={Vale, Ada}}");
     let other = f.root.path().join("other.bib");
-    fs::write(&other, "@book{b,title={Invented Tides},author={Tern, May}}").unwrap();
+    fs::write(&other, "@book{b,title={Invented Tides},author={Vale, May}}").unwrap();
     let mut shell = Shell::default();
     shell.subscribe(Arc::new(|| {}));
     let mut open = |path, author: &str| {
@@ -653,8 +888,8 @@ fn reopening_a_loose_pdf_uses_the_new_implicit_selection() {
         let info = view.info.as_ref().unwrap();
         info.source.handle_key(&info.revision, view.links.key().as_ref())
     };
-    let first = open(f.root.path().join("voyages.bib"), "Vale");
-    assert_ne!(first, open(other, "Tern"));
+    let first = open(f.root.path().join("voyages.bib"), "Ada");
+    assert_ne!(first, open(other, "May"));
 }
 
 #[test]
@@ -678,7 +913,7 @@ fn picker_search_stays_in_a_after_linking_and_citing_from_b() {
     };
     assert_eq!(search(), ["Invented Atlas"]);
     let other = f.root.path().join("other.bib");
-    fs::write(&other, "@book{b,title={Invented Tides},author={Tern, May},year={2026}}").unwrap();
+    fs::write(&other, "@book{b,title={Invented Tides},author={Vale, May},year={2026}}").unwrap();
     let mut view = f.view();
     view.links.selection = Some(LibrarySelection::file(other));
     assert_eq!(f.begin(&mut view).rows.len(), 1);
@@ -687,7 +922,7 @@ fn picker_search_stays_in_a_after_linking_and_citing_from_b() {
     let mut picker = crate::picker::PickerSession::default();
     let mut cx = f.context();
     cx.picker = Some(&mut picker);
-    assert!(copied(view.act(Act::new(1, Action::Cite), &mut cx).unwrap()).contains("Tern"));
+    assert!(copied(view.act(Act::new(1, Action::Cite), &mut cx).unwrap()).contains("Vale"));
     assert_eq!(search(), ["Invented Atlas"]);
 }
 
@@ -848,13 +1083,7 @@ fn restored_links_follow_projected_files_and_local_merges() {
     let mut view = f.view();
     f.begin(&mut view);
     f.send(&mut view, Command::Confirm {}).unwrap();
-    let owner = crate::settings::Owner::open(f.settings.clone());
-    owner
-        .change(|saved| {
-            saved.portable.library = Some(LibrarySetting::Bibtex(f.root.path().join("voyages.bib")));
-            Ok::<_, crate::settings::SettingsError>(())
-        })
-        .unwrap();
+    f.choose_library();
     f.engine.accept_source(&f.settings).unwrap();
     let mut projected = f.view();
     let Reply::Linked { reference, .. } = f.prepare(&mut projected, &f.context(), true) else {
@@ -872,6 +1101,25 @@ fn restored_links_follow_projected_files_and_local_merges() {
     let mut fresh = f.another_file();
     let reply = f.prepare(&mut fresh, &f.context(), true);
     assert!(matches!(reply, Reply::Linked { reference: item, .. } if item == reference));
+    // Two places named two references that are one now, so a third copy has its answer.
+    let engine = &f.engine;
+    let first = f.answers(&fresh).remove(0).1;
+    let second = f.answers(&projected).remove(0).1;
+    assert_ne!(first, second);
+    let shared = Fingerprint::of_bytes(b"shared");
+    for (place, json) in [("one", first), ("two", second)] {
+        local
+            .db
+            .execute(
+                "INSERT INTO reader_links VALUES (?1, ?2, ?3)",
+                [place, shared.as_str(), json.as_str()],
+            )
+            .unwrap();
+    }
+    engine.accept_source(&f.settings).unwrap();
+    let answers = links::read(&f.settings, &shared).unwrap();
+    let third = links::answer(engine, None, &answers, &Fingerprint::of_bytes(b"third")).unwrap();
+    assert!(matches!(third, Some(Ok(_))));
 }
 
 #[test]
@@ -902,7 +1150,7 @@ fn cite_joins_restore_and_gets_its_own_reply() {
     for action in [
         Action::LinkReference,
         Action::CiteThrough,
-        Action::CiteSelection,
+        Action::Cite,
         Action::CopyWithCitation,
     ] {
         let mut view = f.view();
@@ -986,11 +1234,7 @@ fn same_size_replacement_with_the_same_mtime_invalidates_confirm_and_cite() {
     assert_eq!(path.metadata().unwrap().modified().unwrap(), modified);
     assert!(f.send(&mut second, Command::Confirm {}).is_err());
     assert!(first.act(Act::new(1, Action::Cite), &mut f.context()).is_err());
-    assert!(
-        links::prior(&f.settings, second.info.as_ref().unwrap())
-            .unwrap()
-            .is_none()
-    );
+    assert!(f.answers(&second).is_empty());
 }
 
 #[test]
@@ -1243,7 +1487,7 @@ fn a_reference_without_a_title_or_doi_keeps_its_link_until_it_changes() {
 }
 
 #[test]
-fn citing_through_keeps_the_start_and_resumes_after_each_printed_number() {
+fn citing_through_keeps_the_start_and_a_typed_number_is_the_pages() {
     let f = Fixture::new("");
     let (mut view, _) = f.create();
     let info = Arc::make_mut(view.info.as_mut().unwrap());
@@ -1261,7 +1505,10 @@ fn citing_through_keeps_the_start_and_resumes_after_each_printed_number() {
     let mut call = |action, page, printed: Option<&str>| {
         let mut act = Act::new(1, action);
         act.page = Some(page);
-        act.printed = printed.map(Into::into);
+        act.pages = printed.map(|text| PreviewPageField {
+            text: text.into(),
+            filled: Some(String::new()),
+        });
         let params = serde_json::to_value(act).unwrap();
         match shell.call(ShellMethod::PreviewAct, params, f.context())? {
             Reply::Started { job } => {
@@ -1272,31 +1519,45 @@ fn citing_through_keeps_the_start_and_resumes_after_each_printed_number() {
             reply => Ok(reply),
         }
     };
-    let asked = |reply| match reply {
-        Reply::Effect {
-            value: Effect::Ask { page, problem, .. },
-            ..
-        } => (page, problem.is_some()),
-        _ => panic!(),
+    let refused = |reply| {
+        matches!(
+            reply,
+            Reply::Effect {
+                value: Effect::Page { .. },
+                ..
+            }
+        )
     };
-    // Nothing is cited yet, so this page is the start.
-    assert_eq!(asked(call(Action::CiteThrough, 2, None).unwrap()), (2, false));
-    assert_eq!(asked(call(Action::AnswerPage, 2, Some("page 2!")).unwrap()), (2, true));
-    assert_eq!(asked(call(Action::AnswerPage, 2, Some(" ")).unwrap()), (2, true));
-    assert!(copied(call(Action::AnswerPage, 2, Some(" ii ")).unwrap()).contains("p. ii"));
-    assert_eq!(asked(call(Action::CiteThrough, 5, None).unwrap()), (5, false));
-    // The number of another page answers nothing.
-    assert!(call(Action::AnswerPage, 2, Some("ii")).is_err());
-    let text = copied(call(Action::AnswerPage, 5, Some("v")).unwrap());
+    // Citing through needs both numbers. Typing this page's gives it.
+    assert!(refused(call(Action::CiteThrough, 2, None).unwrap()));
+    assert!(refused(call(Action::Cite, 2, None).unwrap()));
+    assert!(refused(call(Action::Cite, 2, Some("chap.")).unwrap()));
+    // An empty field cites the work alone.
+    assert!(!copied(call(Action::Cite, 2, Some(" ")).unwrap()).contains("p."));
+    // Nothing continues from there, so the next range starts at its own page.
+    let text = copied(call(Action::CiteThrough, 3, Some("iii")).unwrap());
+    assert!(text.contains("p. iii") && !text.contains('–'), "{text}");
+    assert!(copied(call(Action::Cite, 2, Some(" ii ")).unwrap()).contains("p. ii"));
+    // The number counts for that page from now on.
+    assert!(copied(call(Action::Cite, 2, None).unwrap()).contains("p. ii"));
+    let text = copied(call(Action::CiteThrough, 5, Some("v")).unwrap());
     assert!(text.contains("pp. ii–v"), "{text}");
-    assert_eq!(asked(call(Action::CiteThrough, 8, None).unwrap()), (8, false));
-    let text = copied(call(Action::AnswerPage, 8, Some("viii")).unwrap());
+    // A range typed for one page teaches nothing about it.
+    assert!(copied(call(Action::CopyWithCitation, 8, Some("viii-ix")).unwrap()).contains("viii"));
+    assert!(refused(call(Action::CiteThrough, 8, None).unwrap()));
+    let text = copied(call(Action::CiteThrough, 8, Some("viii")).unwrap());
     assert!(text.contains("pp. ii–viii"), "{text}");
-    // Citing another page before answering does not move the start.
-    assert_eq!(asked(call(Action::CiteThrough, 7, None).unwrap()), (7, false));
-    assert!(copied(call(Action::Cite, 5, None).unwrap()).contains("p. v"));
-    let text = copied(call(Action::AnswerPage, 7, Some("vii")).unwrap());
-    assert!(text.contains("pp. ii–vii"), "{text}");
+    // A quotation needs a page, and a number that was refused teaches nothing.
+    assert!(refused(call(Action::CopyWithCitation, 9, Some("")).unwrap()));
+    assert!(refused(call(Action::CopyWithCitation, 9, Some("chap. 3")).unwrap()));
+    assert!(refused(call(Action::Cite, 9, None).unwrap()));
+    // A number read off the page can be corrected.
+    assert!(copied(call(Action::Cite, 8, Some("ix")).unwrap()).contains("p. ix"));
+    assert!(copied(call(Action::Cite, 8, None).unwrap()).contains("p. ix"));
+    assert!(copied(call(Action::Cite, 8, Some("viii")).unwrap()).contains("p. viii"));
+    assert!(copied(call(Action::Cite, 2, None).unwrap()).contains("p. ii"));
+    let text = copied(call(Action::CiteThrough, 8, None).unwrap());
+    assert!(text.contains("pp. ii–viii"), "{text}");
     // A citation that failed is not one to cite through from.
     let away = f.file.with_extension("away");
     fs::rename(&f.file, &away).unwrap();
@@ -1308,4 +1569,75 @@ fn citing_through_keeps_the_start_and_resumes_after_each_printed_number() {
     assert!(copied(call(Action::Cite, 5, None).unwrap()).contains("p. v"));
     let text = copied(call(Action::CiteThrough, 2, None).unwrap());
     assert!(text.contains("pp. ii–v"), "{text}");
+}
+
+#[test]
+fn the_pdfs_own_number_is_cited_as_printed_and_never_changed() {
+    let f = Fixture::new("");
+    let (mut view, _) = f.create();
+    Arc::make_mut(view.info.as_mut().unwrap()).pages = 2;
+    // Neither a verse nor an empty page.
+    view.labels = Some(vec![Some("V.5".into()), Some("P".into())]);
+    for (page, label) in [(1, "V.5"), (2, "P")] {
+        let mut act = Act::new(1, Action::Cite);
+        act.page = Some(page);
+        let text = copied(view.act(act.clone(), &mut f.context()).unwrap());
+        assert!(text.contains(&format!("p. {label}")), "{text}");
+        act.pages = Some(PreviewPageField {
+            text: "40".into(),
+            filled: Some(label.into()),
+        });
+        assert!(copied(view.act(act, &mut f.context()).unwrap()).contains("p. 40"));
+        assert_eq!(view.label(page).as_deref(), Some(label));
+    }
+}
+
+#[test]
+fn an_answer_sends_the_selections_new_number_once() {
+    let f = Fixture::new("");
+    let (mut view, _) = f.create();
+    let selected = |view: &mut View| {
+        let Reply::Effect { selected, .. } = view.relabel(effect(Effect::None {})) else {
+            panic!()
+        };
+        selected
+    };
+    view.selection = None;
+    assert_eq!(selected(&mut view), None);
+    view.labels = Some(vec![Some("7".into()), Some("8".into())]);
+    view.selection = Some(Selection {
+        id: 9,
+        text: "East wind".into(),
+        first: 1,
+        last: 2,
+        pages: "7".into(),
+        rects: vec![],
+        region: None,
+    });
+    assert_eq!(selected(&mut view).as_deref(), Some("7–8"));
+    assert_eq!(selected(&mut view), None);
+}
+
+#[test]
+fn an_untouched_page_field_is_the_number_the_page_has() {
+    let typed = |text: &str, filled: Option<&str>| {
+        PreviewPageField {
+            text: text.into(),
+            filled: filled.map(Into::into),
+        }
+        .typed()
+        .map(str::to_owned)
+    };
+    for (text, filled) in [("", None), ("12", Some("12"))] {
+        assert_eq!(typed(text, filled), None);
+    }
+    for (text, filled) in [
+        ("13", None),
+        ("13", Some("12")),
+        ("13", Some("")),
+        ("", Some("12")),
+        ("", Some("")),
+    ] {
+        assert_eq!(typed(text, filled).as_deref(), Some(text));
+    }
 }

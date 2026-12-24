@@ -1304,6 +1304,11 @@
           "const": "file-permission"
         },
         {
+          "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
+          "type": "string",
+          "const": "link-refused"
+        },
+        {
           "description": "The program started as the Ibis app does not exist.",
           "type": "string",
           "const": "app-missing"
@@ -1379,7 +1384,7 @@
           "const": "zotero-not-found"
         },
         {
-          "description": "A closed read needs a private copy and there is no room for it.",
+          "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
           "type": "string",
           "const": "zotero-no-space"
         },
@@ -2011,8 +2016,7 @@
     "NoRecoveryReason": {
       "type": "string",
       "enum": [
-        "cancelled",
-        "in-progress"
+        "cancelled"
       ]
     },
     "Note": {
@@ -2860,6 +2864,11 @@
           "description": "Better BibTeX rewrites this `.bib` from Zotero, so an added entry would be lost.",
           "type": "string",
           "const": "kept-by-better-bibtex"
+        },
+        {
+          "description": "The file the person chose is now reached through a link, or leads elsewhere.",
+          "type": "string",
+          "const": "link-moved"
         },
         {
           "description": "None of the free PDFs a change would save could be downloaded.",

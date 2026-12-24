@@ -71,7 +71,7 @@ pub struct SpacedCitation {
 /// spaced as new ones are. A space goes with one into its note only where coming
 /// back puts it again.
 /// A citation in a note that says anything else stays in its sentence.
-pub fn plan_moves(notes: bool, places: &[CitationPlace]) -> Vec<MoveStep> {
+pub(super) fn plan_moves(notes: bool, places: &[CitationPlace]) -> Vec<MoveStep> {
     places
         .iter()
         .rev()

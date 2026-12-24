@@ -4,10 +4,11 @@
 #   scripts/dev.sh build
 #   scripts/dev.sh run [LIBRARY]
 #   scripts/dev.sh shots [OUT_DIR] [STATE_ID...]
-#   scripts/dev.sh try      build, open the picker, search and cite, on every system
-#   scripts/dev.sh verify [BASE] [--quick] [--dry-run]   check only what changed; --quick is what a push runs
-#   scripts/dev.sh check [rust|tests [NEXTEST_ARGS...]|scripts|native|release]
+#   scripts/dev.sh try      build, open the picker, search, cite and use the Library, on every system
+#   scripts/dev.sh verify [BASE] [--quick] [--dry-run]   check only what changed; --quick leaves out the apps
+#   scripts/dev.sh check [rust|tests [NEXTEST_ARGS...]|scripts|native|main [COMMIT]|release]
 #     Default: Rust format, Clippy and tests. Release compares Zotero Quick Copy.
+#     Main, on a Mac: test a commit of main, its last one if it has not passed yet.
 #   scripts/dev.sh library COUNT [OUT]        write a large invented .bib, messy like a real one
 #   scripts/dev.sh package [NOTICES [OUT]]    build and check packages in dist-local/VERSION
 #   scripts/dev.sh compare [OUT] [SHOTS_ROOT]  each system's shots side by side in one page
@@ -22,7 +23,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 if [[ ${1:-} == shots ]]; then export IBIS_TEST_PROFILE="${IBIS_TEST_PROFILE:-shots}"
 else export IBIS_TEST_PROFILE="${IBIS_TEST_PROFILE:-1}"; fi
 
-# A push first runs the quick checks. GitHub runs its own.
+# A push first puts formatting and lock files right. GitHub checks the rest.
 if [[ ! ${CI:-} ]] && ! git config core.hooksPath >/dev/null 2>&1; then
   git config core.hooksPath scripts/hooks 2>/dev/null || true
 fi
@@ -79,9 +80,10 @@ if [[ $command == check ]]; then
       node --test scripts/*.test.mjs
       for test in scripts/*.test.py; do "${PYTHON:-python3}" -B "$test"; done
       exit ;;
+    main) exec bash scripts/check-main.sh "$@" ;;
     release) exec cargo test --locked -p ibis --test zotero_quick_copy -- --ignored ;;
     native) ;;
-    *) echo 'Expected rust, tests, scripts, native or release.' >&2; exit 2 ;;
+    *) echo 'Expected rust, tests, scripts, native, main or release.' >&2; exit 2 ;;
   esac
 fi
 

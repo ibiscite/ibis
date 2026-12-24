@@ -43,7 +43,8 @@ function Read-Document($doc, $pref) {
       @{ name = $name; value = [string](Property-Member $property Value GetProperty) }
     }
   })
-  @{ name = $doc.Name; identity = $doc.FullName; pieces = $pieces; fields = $fields }
+  $notes = $doc.Footnotes.Count + $doc.Endnotes.Count
+  @{ name = $doc.Name; identity = $doc.FullName; pieces = $pieces; fields = $fields; notes = $notes }
 }
 
 function Find-Field($doc, $id) {
@@ -407,10 +408,11 @@ $undo = $null
         $null = Move-Citations $doc $request.steps
       }
       'write' {
+        # The preferences go last, because Undo does not bring them back.
+        $data = @(Write-Edits $doc $request.edits)
         if ($null -ne $request.pieces) {
           Write-Preferences $doc $request.pref $request.pieces
         }
-        $data = @(Write-Edits $doc $request.edits)
       }
     }
     $json = ConvertTo-Json -InputObject @{ data = $data } -Depth 8 -Compress

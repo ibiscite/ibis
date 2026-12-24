@@ -6,7 +6,6 @@ pub(crate) mod bib;
 pub mod bibtools;
 mod files;
 mod folder;
-pub mod handoff;
 mod key;
 pub(crate) mod manuscript;
 pub(crate) mod project;
@@ -29,6 +28,7 @@ pub(crate) use key::{ImportKeys, KeyStyle};
 pub(crate) use review::{authorize_zotero, state as review_state};
 pub use store::{MAX_BACKUPS, Proposals};
 
+use crate::chosen::Chosen;
 use crate::settings::{self, agent_access};
 use crate::{Cancellation, Engine};
 use ibis_core::citable::CitableFields;
@@ -62,11 +62,23 @@ pub struct Target {
 }
 
 impl Target {
-    /// The existing file at `path`. Every way of adding to one starts here:
+    /// The existing file the person chose. Every way of adding to one starts
+    /// here: a place now reached through a link is no longer their choice, and
     /// Better BibTeX would replace a change to a file it exports.
-    fn of(path: PathBuf) -> Result<Self, WriteError> {
+    fn of(chosen: Chosen) -> Result<Self, WriteError> {
+        let target = Self::standing(chosen)?;
+        bib::ours(&target.resolved)?;
+        Ok(target)
+    }
+
+    fn standing(chosen: Chosen) -> Result<Self, WriteError> {
+        // Off this computer's disks nothing was looked at, so look before writing.
+        let linked = |place: &Path| place.symlink_metadata().is_ok_and(|seen| seen.is_symlink());
+        if !chosen.stands() || chosen.ancestors().any(linked) {
+            return Err(WriteProblem::LinkMoved.into());
+        }
+        let path = PathBuf::from(chosen);
         let resolved = std::fs::canonicalize(&path).map_err(|_| WriteProblem::Unreadable)?;
-        bib::ours(&resolved)?;
         Ok(Self {
             library: ibis_sources::library_id(&resolved),
             path,
@@ -98,6 +110,21 @@ impl Destination {
             } => project,
             Self::Bibtex { file, .. } => file.path.file_name().and_then(|name| name.to_str()).unwrap_or("BibTeX"),
             Self::Zotero { name, .. } => name,
+        }
+    }
+
+    /// What a review shows the person: for a `.bib` the real file that is
+    /// written, since two can share a name and a link can carry any.
+    fn place(&self) -> String {
+        match self {
+            Self::Bibtex { file, project } => {
+                let place = place(&file.resolved);
+                match project {
+                    Some(project) => format!("{project} ({place})"),
+                    None => place,
+                }
+            }
+            Self::Zotero { name, .. } => name.clone(),
         }
     }
 
@@ -362,10 +389,24 @@ fn project_file(saved: &settings::Settings, name: &str) -> Option<PathBuf> {
         .clone()
 }
 
-fn clean_label(text: &str) -> String {
-    ibis_core::model::strip_markup(text)
-        .chars()
+/// Where a file is, as the person reads it: `~/thesis/refs.bib`.
+fn place(path: &Path) -> String {
+    let real = ibis_sources::plain_path(path);
+    visible(
+        &settings::portable_path(&real, std::env::home_dir().as_deref()).unwrap_or_else(|| real.display().to_string()),
+    )
+}
+
+/// `text` without the characters a person could not see in it.
+fn visible(text: &str) -> String {
+    text.chars()
         .filter(|c| !c.is_control() && !ibis_core::model::is_hidden(*c))
+        .collect()
+}
+
+fn clean_label(text: &str) -> String {
+    visible(&ibis_core::model::strip_markup(text))
+        .chars()
         .take(180)
         .collect::<String>()
         .split_whitespace()
@@ -414,7 +455,7 @@ impl Engine {
                 let path = saved
                     .and_then(|saved| project_file(saved, &project))
                     .ok_or(WriteProblem::NoTarget)?;
-                let file = Target::of(path)?;
+                let file = Target::of(Chosen::saved(&path))?;
                 let snapshot = self.snapshot().map_err(|_| WriteProblem::UnknownReference)?;
                 let record = snapshot
                     .get(&item)
@@ -578,13 +619,12 @@ impl Engine {
             });
         }
         let path = self.proposal_path(&info.id).ok_or(WriteProblem::LibraryKind)?;
-        Ok(Destination::Bibtex {
-            file: Target {
-                library: info.id,
-                ..Target::of(path)?
-            },
-            project: None,
-        })
+        let file = Target::of(Chosen::file(&path).map_err(|_| WriteProblem::LinkMoved)?)?;
+        // The library is known by the real place it was read from.
+        if file.library != info.id {
+            return Err(WriteProblem::LinkMoved.into());
+        }
+        Ok(Destination::Bibtex { file, project: None })
     }
 
     fn plan_add(
@@ -645,7 +685,7 @@ impl Engine {
                 let client = zotero::connect(settings_path, &self.zotero_root(), route, *zotero)?;
                 let version = client.library_version(*zotero)?;
                 cancelled(cancel)?;
-                if let Some((key, _)) = client.lookup(*zotero, None, &proposal.fields)? {
+                if let Some(key) = client.lookup(*zotero, &proposal.fields)? {
                     let item = ItemRef {
                         library: library.clone(),
                         key,
@@ -696,7 +736,7 @@ impl Engine {
                         return Err(WriteProblem::Invalid.into());
                     };
                     let client = zotero::connect(settings_path, &self.zotero_root(), route, *zotero)?;
-                    let _writer = crate::library::store::LocalLibrary::direct_writer(settings_path, &client, *zotero)?;
+                    let _writer = zotero::DirectWriter::open(settings_path, &client, *zotero)?;
                     client.add(plan, key, attachment.as_deref()).map(Some)
                 }
                 _ => Err(WriteProblem::Invalid.into()),
@@ -827,7 +867,10 @@ impl Plan {
             (Plan::Bibtex { before, after, .. }, Destination::Bibtex { file, .. }) => {
                 let confirm = bibtools::confirm(&file.resolved, before, after);
                 AddPreview {
-                    changes: bibtools::change_set(target.name(), before, after, &[], confirm),
+                    changes: ChangeSet {
+                        file: target.place(),
+                        ..bibtools::change_set(target.name(), before, after, &[], confirm)
+                    },
                     contents: after[before.len()..].to_owned(),
                 }
             }
@@ -958,7 +1001,7 @@ fn resolve(
     Ok((fields, Some(reason)))
 }
 
-struct Identity {
+pub(crate) struct Identity {
     ids: Vec<identifier::Identifier>,
     title: String,
     author: Option<String>,
@@ -967,6 +1010,10 @@ struct Identity {
 }
 
 impl Identity {
+    pub(crate) fn of(record: &Record) -> Self {
+        Self::read(|field| record.csl.get(field), identifiers(record))
+    }
+
     fn new(fields: &Map<String, Value>) -> Self {
         let mut value = Value::Object(fields.clone());
         value["id"] = Value::String("addition".into());
@@ -979,7 +1026,7 @@ impl Identity {
         Self::read(|field| fields.get(field), ids)
     }
 
-    fn read<'a>(get: impl Fn(&str) -> Option<&'a Value>, ids: Vec<identifier::Identifier>) -> Self {
+    pub(crate) fn read<'a>(get: impl Fn(&str) -> Option<&'a Value>, ids: Vec<identifier::Identifier>) -> Self {
         let norm = |text: &str| {
             ibis_core::search::normalize(&ibis_core::model::strip_markup(text))
                 .split(|c: char| !c.is_alphanumeric())
@@ -1014,7 +1061,11 @@ impl Identity {
         }
     }
 
-    fn matches(&self, other: &Self) -> bool {
+    pub(crate) fn shares_identifier(&self, other: &Self) -> bool {
+        self.ids.iter().any(|id| other.ids.contains(id))
+    }
+
+    pub(crate) fn matches(&self, other: &Self) -> bool {
         let title = !self.title.is_empty() && self.title == other.title;
         self.ids.iter().any(|id| {
             authority(id) && (id.kind != "isbn" || self.book && other.book || title) && other.ids.contains(id)
@@ -1049,7 +1100,7 @@ fn existing<'a>(
     for object in objects {
         cancelled(cancel)?;
         if let Some(record) = object.object.as_record()
-            && identity.matches(&Identity::read(|field| record.csl.get(field), identifiers(record)))
+            && identity.matches(&Identity::of(record))
         {
             return Ok(Some(Box::new(record.clone())));
         }

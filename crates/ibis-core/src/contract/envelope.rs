@@ -191,6 +191,9 @@ pub enum ErrorReason {
     FileChanging,
     /// The operating system did not let Ibis open the library file.
     FilePermission,
+    /// The path goes through a link Ibis can't follow: it leaves this
+    /// computer's disks, runs in a circle or ends at another kind of file.
+    LinkRefused,
     /// The program started as the Ibis app does not exist.
     AppMissing,
     /// The program started as the Ibis app is not Ibis.
@@ -233,7 +236,7 @@ pub enum ErrorReason {
     ZoteroNeedsOpening,
     /// No Zotero library is on this computer.
     ZoteroNotFound,
-    /// A closed read needs a private copy and there is no room for it.
+    /// Reading Zotero's database needs a temporary copy and there is no room for it.
     ZoteroNoSpace,
     /// This link needs a reference from a Zotero library.
     ZoteroReferenceNeeded,

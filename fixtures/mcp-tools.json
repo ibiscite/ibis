@@ -642,6 +642,10 @@
               "type": "string"
             },
             {
+              "const": "link-refused",
+              "type": "string"
+            },
+            {
               "const": "app-missing",
               "type": "string"
             },
@@ -1032,8 +1036,7 @@
         },
         "NoRecoveryReason": {
           "enum": [
-            "cancelled",
-            "in-progress"
+            "cancelled"
           ],
           "type": "string"
         },
@@ -2568,6 +2571,10 @@
               "type": "string"
             },
             {
+              "const": "link-refused",
+              "type": "string"
+            },
+            {
               "const": "app-missing",
               "type": "string"
             },
@@ -2819,8 +2826,7 @@
         },
         "NoRecoveryReason": {
           "enum": [
-            "cancelled",
-            "in-progress"
+            "cancelled"
           ],
           "type": "string"
         },

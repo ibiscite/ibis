@@ -17,63 +17,10 @@ use ibis_sources::pdf::{PdfReader, Refusal};
 use ibis_sources::reading::{Body, DocumentText, SourceAttachment, TextState};
 use unicode_normalization::UnicodeNormalization;
 
-impl Engine {
-    /// The one reference that has the PDF at `path` attached: in a library
-    /// file or folder, or in Zotero's storage.
-    pub(crate) fn pdf_owner(
-        &self,
-        pdf: &std::path::Path,
-        cancel: &Cancellation,
-    ) -> Result<Option<ibis_core::contract::Record>, EngineError> {
-        let state = self.state()?;
-        let mut owners = std::collections::BTreeMap::new();
-        let mut zotero = None;
-        for library in state.libraries.values() {
-            cancel.check()?;
-            match library.kind {
-                LibraryKind::File | LibraryKind::Folder => {
-                    if let Some(path) = self.file_path(&library.id)?
-                        && let Ok(found) = ibis_sources::attachment_parents(&path, pdf, self.outside_library(), &|| {
-                            cancel.is_cancelled()
-                        })
-                    {
-                        owners.extend(found.into_iter().map(|(parent, full)| (parent, Some(full))));
-                    }
-                }
-                // One reading holds every chosen Zotero library.
-                LibraryKind::Zotero if zotero.is_none() => zotero = Some(self.zotero_reading()?),
-                _ => {}
-            }
-        }
-        if let Some((reading, port)) = zotero {
-            let transport = &mut ibis_sources::zotero_source::LocalZotero::on_port(port);
-            let parent = reading.stored_parent(transport, pdf, &|| cancel.is_cancelled());
-            owners.extend(parent.map(|parent| (parent, None)));
-        }
-        cancel.check()?;
-        if owners.is_empty() {
-            return Ok(None);
-        }
-        let mut found = state.index.snapshot().objects().iter().filter_map(|object| {
-            let record = object.object.as_record()?;
-            let listed = self.file_parent(object);
-            // A file edited since it was loaded can have another work under the same key.
-            let held = owners.get(state.counterpart(&record.id)).is_some_and(Option::is_none)
-                || owners
-                    .get(listed.object.id())
-                    .is_some_and(|full| full.as_ref().is_none_or(|full| *full == listed.fingerprints.full));
-            held.then_some(record)
-        });
-        let owner = found.next().cloned();
-        if found.next().is_some() {
-            return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::AmbiguousKey));
-        }
-        Ok(owner)
-    }
-}
-
+mod owner;
 mod preview;
 mod staged_files;
+pub(crate) use owner::{Because, Said};
 pub(crate) use staged_files::{stage_export, stage_share};
 mod quote;
 mod reader;
@@ -583,7 +530,7 @@ impl Engine {
         parent: &SnapshotObject,
     ) -> Result<Vec<SourceAttachment>, EngineError> {
         let id = parent.object.id();
-        let found = match owner {
+        let mut found = match owner {
             Owner::Zotero(reading, port, source) => reading
                 .attachments(&mut ibis_sources::zotero_source::LocalZotero::on_port(*port), source)
                 .map_err(sources::zotero_error)?,
@@ -607,6 +554,14 @@ impl Engine {
                 .take(ibis_sources::reading::MAX_ATTACHMENTS)
                 .collect(),
         };
+        if matches!(owner, Owner::Snapshot | Owner::File(_))
+            && found.len() > 1
+            && let Some(settings) = &self.online_settings
+            && let Some(db) = crate::library::store::LocalLibrary::existing(&crate::settings::library_root(settings)?)?
+            && let Some(preferred) = crate::library::store::LocalLibrary::preferred_pdf(&db, id)?
+        {
+            found.sort_by_key(|file| file.key != preferred);
+        }
         Ok(found)
     }
 

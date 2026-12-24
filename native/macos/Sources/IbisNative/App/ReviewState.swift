@@ -137,7 +137,7 @@ enum ReviewState: String, CaseIterable {
     }
 
     private enum Fixture: String {
-        case library, pdf, none, missing, unreadable, blockedProfile, checkLibrary
+        case library, pdf, none, missing, unreadable, blockedProfile, checkLibrary, reviewChanges
     }
 
     private enum Display: String {
@@ -193,6 +193,7 @@ enum ReviewState: String, CaseIterable {
         case .unreadableLibrary: return .unreadable
         case .previewLink, .peekPdf, .peekPdfFind, .homeAdd, .home: return .pdf
         case .homeCheckLibrary: return .checkLibrary
+        case .homeReviewChanges: return .reviewChanges
         case .settingsEngineFailure: return .blockedProfile
         default: return .library
         }
@@ -300,29 +301,6 @@ enum ReviewState: String, CaseIterable {
     """
 
     /// A small invented `.bib` with a journal spelled two ways, unprotected capitals and loose keys.
-    private static let inventedBib = """
-    @article{shore,
-      title = {Shorelines in Motion on the North Sea},
-      author = {Okafor, Adaeze and Lin, Wei},
-      journal = {Journal of Imaginary Coasts},
-      year = {2019}
-    }
-
-    @article{tides,
-      title = {Tide Tables for an Invented Estuary},
-      author = {Aster, Juno},
-      journal = {J. Imaginary Coasts},
-      year = {2026}
-    }
-
-    @book{vale2021,
-      title = {Reading the tide line},
-      author = {Vale, Mira},
-      publisher = {Harbour Press},
-      year = {2021}
-    }
-    """
-
     /// Review uses only invented replies. It never requests vault access.
     private func showIntegrationsForReview() {
         guard self == .settingsObsidian else { return }
@@ -430,7 +408,6 @@ enum ReviewState: String, CaseIterable {
             }
             if self == .homeAdd {
                 store.openAddReference("@book{invented2026, title={Notes from an Imaginary Estuary}, author={Lee, Ada}, year={2026}}")
-                await waitFor("the selected library") { store.referenceTarget != nil }
                 await waitFor("the Add Reference sheet") {
                     window.attachedSheet?.isVisible == true && store.reviewSheet[.systemButton] != nil
                 }
@@ -479,9 +456,9 @@ enum ReviewState: String, CaseIterable {
                     report("\(window.windowNumber)")
                     return
                 } else {
-                    guard let file = Self.inventedFile("Field Notes.bib", Self.inventedBib) else { exit(1) }
-                    store.preview { .fix(apply: $0, capitals: true, documents: nil, files: nil, journals: true, keys: .authorYear,
-                                         path: file.path, pdfs: nil, set: nil, sort: true) }
+                    let tidy = { store.overview?.actions.first { $0.labelId == "home-tidy-file" } }
+                    await waitFor("the library tools") { tidy() != nil && !store.busy }
+                    if let action = tidy() { store.perform(action) }
                 }
                 await waitFor("the Review Changes sheet") {
                     window.attachedSheet?.isVisible == true && store.reviewSheet[.systemButton] != nil

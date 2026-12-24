@@ -438,6 +438,11 @@
                 "type": "string"
               },
               {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -514,7 +519,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -888,8 +893,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -2304,6 +2308,11 @@
                 "type": "string"
               },
               {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -2380,7 +2389,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -2827,8 +2836,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -3478,6 +3486,13 @@
                 "format": "uint32",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "title": {
+                "description": "The title without formatting marks, for a list that shows plain text.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "typo": {
                 "description": "Some term matched only with one typo.",
@@ -4165,6 +4180,11 @@
                 "type": "string"
               },
               {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -4241,7 +4261,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -4616,8 +4636,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -5252,6 +5271,13 @@
           },
           "source_health": {
             "$ref": "#/$defs/SourceHealth"
+          },
+          "title": {
+            "description": "The title without formatting marks, for a card that shows plain text.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -5515,6 +5541,11 @@
                 "type": "string"
               },
               {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -5591,7 +5622,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -5813,8 +5844,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -7438,6 +7468,11 @@
                 "type": "string"
               },
               {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -7514,7 +7549,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -7961,8 +7996,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -11890,6 +11924,11 @@
                 "type": "string"
               },
               {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -11966,7 +12005,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -12413,8 +12452,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -13374,6 +13412,11 @@
                 "type": "string"
               },
               {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -13450,7 +13493,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -13767,8 +13810,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -14900,15 +14942,6 @@
               },
               "path": {
                 "type": "string"
-              },
-              "revision": {
-                "description": "The Home report proposing this addition, for shell requests.",
-                "format": "uint64",
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
               }
             },
             "required": [
@@ -15481,6 +15514,11 @@
               {
                 "const": "kept-by-better-bibtex",
                 "description": "Better BibTeX rewrites this `.bib` from Zotero, so an added entry would be lost.",
+                "type": "string"
+              },
+              {
+                "const": "link-moved",
+                "description": "The file the person chose is now reached through a link, or leads elsewhere.",
                 "type": "string"
               },
               {
@@ -16362,6 +16400,11 @@
                 "type": "string"
               },
               {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -16438,7 +16481,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -16829,8 +16872,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -17917,6 +17959,11 @@
                 "type": "string"
               },
               {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -17993,7 +18040,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -18215,8 +18262,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -20606,6 +20652,11 @@
                 "type": "string"
               },
               {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -20682,7 +20733,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -20904,8 +20955,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -21740,6 +21790,11 @@
                 "type": "string"
               },
               {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -21816,7 +21871,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -22038,8 +22093,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -22834,6 +22888,11 @@
                 "type": "string"
               },
               {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -22910,7 +22969,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -23132,8 +23191,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -23890,6 +23948,11 @@
                 "type": "string"
               },
               {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -23966,7 +24029,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -24188,8 +24251,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -25213,6 +25275,11 @@
                 "type": "string"
               },
               {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -25289,7 +25356,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -25511,8 +25578,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -26306,6 +26372,11 @@
                 "type": "string"
               },
               {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -26382,7 +26453,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -26680,8 +26751,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -27392,6 +27462,11 @@
                 "type": "string"
               },
               {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -27468,7 +27543,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -27690,8 +27765,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -28544,6 +28618,11 @@
                 "type": "string"
               },
               {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -28620,7 +28699,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -28842,8 +28921,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -29774,6 +29852,11 @@
                 "type": "string"
               },
               {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -29850,7 +29933,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -30072,8 +30155,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -31309,6 +31391,10 @@
                   "$ref": "#/$defs/KeptField"
                 },
                 "type": "array"
+              },
+              "lost": {
+                "description": "The preferences say this Word document came from Writer, and none of\nits citations did: they were saved as plain text.",
+                "type": "boolean"
               },
               "move_fields": {
                 "description": "Citations on the other side of the text than `notes` asks. Before\nwriting anything, measure where they stand and ask again with `places`.",
@@ -34155,6 +34241,13 @@
               },
               "source_health": {
                 "$ref": "#/$defs/SourceHealth"
+              },
+              "title": {
+                "description": "The title without formatting marks, for a card that shows plain text.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -35764,6 +35857,11 @@
                 "type": "string"
               },
               {
+                "const": "link-refused",
+                "description": "The path goes through a link Ibis can't follow: it leaves this\ncomputer's disks, runs in a circle or ends at another kind of file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -35840,7 +35938,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -36139,6 +36237,10 @@
                   "$ref": "#/$defs/KeptField"
                 },
                 "type": "array"
+              },
+              "lost": {
+                "description": "The preferences say this Word document came from Writer, and none of\nits citations did: they were saved as plain text.",
+                "type": "boolean"
               },
               "move_fields": {
                 "description": "Citations on the other side of the text than `notes` asks. Before\nwriting anything, measure where they stand and ask again with `places`.",
@@ -38359,8 +38461,7 @@
           },
           "NoRecoveryReason": {
             "enum": [
-              "cancelled",
-              "in-progress"
+              "cancelled"
             ],
             "type": "string"
           },
@@ -40219,6 +40320,13 @@
                 "minimum": 0,
                 "type": "integer"
               },
+              "title": {
+                "description": "The title without formatting marks, for a list that shows plain text.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "typo": {
                 "description": "Some term matched only with one typo.",
                 "type": "boolean"
@@ -41626,6 +41734,11 @@
               {
                 "const": "kept-by-better-bibtex",
                 "description": "Better BibTeX rewrites this `.bib` from Zotero, so an added entry would be lost.",
+                "type": "string"
+              },
+              {
+                "const": "link-moved",
+                "description": "The file the person chose is now reached through a link, or leads elsewhere.",
                 "type": "string"
               },
               {

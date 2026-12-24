@@ -43,9 +43,9 @@ function cursor_(doc, lines, refs) {
       preceding: Array.from(line.text.slice(0, index - line.startIndex)).at(-1) || "" } };
 }
 
-function context_() {
+function context_(tab = DocumentApp.getActiveDocument().getActiveTab().getId()) {
   const doc = DocumentApp.getActiveDocument();
-  const id = doc.getId(), tab = doc.getActiveTab().getId();
+  const id = doc.getId();
   const data = Docs.Documents.get(id, { includeTabsContent: true });
   const tabs = [...data.tabs];
   for (const t of tabs) tabs.push(...(t.childTabs || []));
@@ -284,7 +284,7 @@ function commit_(ctx, { create, requests }) {
 // reply was lost or somebody wrote in it meanwhile: all of it is in, or only
 // the blank footnotes staged for it, which go.
 function settled_(ctx, create, requests, ids, batch) {
-  const now = context_();
+  const now = context_(ctx.tab);
   const names = ({ body }) => new Set(Object.values(body.namedRanges || {}).flatMap(g => g.namedRanges.map(n => n.name)));
   const [earlier, there] = [names(ctx), names(now)];
   const planned = requests.flatMap(r => r.createNamedRange?.name ?? []);
@@ -292,11 +292,12 @@ function settled_(ctx, create, requests, ids, batch) {
   const idOf = ref => ref.footnoteReference.footnoteId;
   const blank = ref => now.body.footnotes[idOf(ref)].content.every(l =>
     l.paragraph?.elements.every(e => e.textRun && !e.textRun.content.trim()));
-  // Without the reply that named them, only as many new blank ones as were
-  // staged are surely those.
+  // Without the reply that named them, new notes are the staged ones only if
+  // they stand exactly where those went. Somebody else's is never touched.
   const fresh = now.refs.filter(ref => ids ? ids.includes(idOf(ref)) : !ctx.body.footnotes?.[idOf(ref)]);
+  const put = create.map(r => r.createFootnote.location.index).sort((a, b) => a - b).map((at, i) => at + i);
   const staged = fresh.filter(blank);
-  if (staged.length && (ids || fresh.length === create.length)) {
+  if (staged.length && (ids || String(fresh.map(ref => ref.startIndex)) === String(put))) {
     batch(staged.reverse().map(({ startIndex, endIndex }) =>
       ({ deleteContentRange: { range: { tabId: ctx.tab, startIndex, endIndex } } })), now.revision);
   }

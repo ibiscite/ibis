@@ -94,7 +94,7 @@ pub(super) fn sources(
 // A provider projection and collection membership can change without writing
 // the record history. Both belong to the revision a person reviewed.
 pub(super) struct Revisions<'a> {
-    review: &'a merge::Review,
+    pub(super) review: &'a merge::Review,
     extra: BTreeMap<String, Vec<Fingerprint>>,
     projected: BTreeSet<String>,
 }
@@ -156,11 +156,12 @@ impl<'a> Revisions<'a> {
 }
 
 #[derive(Serialize, Deserialize)]
-enum Reverse {
+pub(super) enum Reverse {
     Key(ItemRef, Vec<ibis_core::contract::CitationKey>, Vec<String>),
     Save(LibraryObject),
     Trash(ItemRef, bool),
     Split(ItemRef),
+    Preferred(ItemRef, Option<String>),
 }
 #[derive(Serialize, Deserialize)]
 pub(super) struct Batch {
@@ -201,6 +202,23 @@ fn set_venue(csl: &mut Csl, value: &str) -> Result<(), EngineError> {
 impl Work {
     pub(in crate::home) fn change_library(&self, change: HomeLibraryChange) -> Result<HomeResult, EngineError> {
         use HomeLibraryChange::*;
+        let change = match change {
+            ReadIntake { paths, text, target } => {
+                return self.read_intake(intake::Inputs::given(paths, text, target)?, false, vec![]);
+            }
+            LookUpIntake { revision, picks } => {
+                use ibis_os::sync::MutexExt;
+                let again = {
+                    let pending = self.intake.recover_lock();
+                    pending.as_ref().and_then(|p| p.again(revision, &picks))
+                };
+                let (mut inputs, decided) = again.ok_or_else(stale_edit)?;
+                inputs.online = true;
+                return self.read_intake(inputs, false, decided);
+            }
+            change => change,
+        };
+        let intake = matches!(change, SaveIntake { .. });
         let action = match &change {
             Save { draft } => {
                 if draft.original.is_some() {
@@ -209,7 +227,10 @@ impl Work {
                     "home-add-reference"
                 }
             }
-            ImportFiles { .. } => "home-local-import",
+            ReadIntake { .. } | LookUpIntake { .. } => unreachable!(),
+            SaveIntake { .. } => "home-local-save",
+            PreferPdf { .. } => "intake-prefer",
+            UnlinkPdf { .. } => "intake-unlink",
             Trash { .. } => "home-local-move-to-trash",
             Restore { .. } => "home-local-restore",
             DeletePermanently { .. } => "home-local-delete-permanently",
@@ -224,6 +245,9 @@ impl Work {
             Undo {} => "picker-undo",
         };
         let message = |count| {
+            if intake {
+                return self.words.counted("intake-saved", &[("count", count)]);
+            }
             format!(
                 "{} · {}",
                 self.words.get(action),
@@ -231,14 +255,6 @@ impl Work {
             )
         };
         let mut local = LocalLibrary::connect(&crate::settings::library_root(&self.settings)?)?;
-        if let ImportFiles { paths } = change {
-            let count = paths.len();
-            let item = import_files(&mut local, paths, &self.cancel)?;
-            return Ok(HomeResult::LibraryChanged {
-                item,
-                message: message(count),
-            });
-        }
         let tx = local
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -249,6 +265,7 @@ impl Work {
         let revs = Revisions::new(&tx, &review, &objects)?;
         let mut affected = BTreeSet::new();
         let mut reverse = vec![];
+        let mut reviewed = None;
         let mut selected = None;
         let mut count = 1;
         let clear_undo = matches!(change, Undo {} | DeletePermanently { .. });
@@ -385,6 +402,8 @@ impl Work {
                     if ids.contains(object.id())
                         || matches!(object,LibraryObject::Attachment(a) if a.parent.as_ref().is_some_and(|p|ids.contains(p)))
                     {
+                        tx.execute("DELETE FROM preferred_pdfs WHERE parent=?", [&object.id().key])
+                            .map_err(unavailable)?;
                         tx.execute("DELETE FROM source_links WHERE item=?", [&object.id().key])
                             .map_err(unavailable)?;
                         tx.execute("DELETE FROM objects WHERE id=?", [&object.id().key])
@@ -480,6 +499,24 @@ impl Work {
                     }
                 }
             }
+            PreferPdf { ref file } | UnlinkPdf { ref file } => {
+                check(&file.item, &file.revision)?;
+                let parent = intake::parent(&objects, &file.item)?.clone();
+                if review.resolve(&parent) != Some(&parent) {
+                    return Err(stale_edit());
+                }
+                if matches!(change, PreferPdf { .. }) {
+                    reverse.push(Reverse::Preferred(
+                        parent.clone(),
+                        LocalLibrary::preferred_pdf(&tx, &parent)?,
+                    ));
+                    intake::prefer(&tx, &parent, Some(&file.item.key))?;
+                } else {
+                    merge::decide_in(&tx, &review, &file.item, Decision::Trash(true))?;
+                    reverse.push(Reverse::Trash(file.item.clone(), false));
+                }
+                selected = Some(parent);
+            }
             Undo {} => {
                 let batch = undo(&tx, &revs)?.ok_or_else(stale_edit)?;
                 count = batch.count;
@@ -496,6 +533,7 @@ impl Work {
                         }
                         Reverse::Save(object) => merge::save(&tx, &object)?,
                         Reverse::Trash(id, value) => merge::decide_in(&tx, &review, &id, Decision::Trash(value))?,
+                        Reverse::Preferred(id, prior) => intake::prefer(&tx, &id, prior.as_deref())?,
                         Reverse::Split(id) => merge::decide_in(&tx, &review, &id, Decision::Redirect(None))?,
                     }
                 }
@@ -518,7 +556,33 @@ impl Work {
                 )
                 .map_err(unavailable)?;
             }
-            ImportFiles { .. } => unreachable!(),
+            ReadIntake { .. } | LookUpIntake { .. } => unreachable!(),
+            SaveIntake { revision, picks } => {
+                use ibis_os::sync::MutexExt;
+                // Held until the commit, so a failed save can be tried again.
+                let pending = self.intake.recover_lock();
+                let proposal = pending
+                    .as_ref()
+                    .filter(|p| p.revision() == revision)
+                    .ok_or_else(stale_edit)?;
+                let saved = match proposal.save(self, &tx, &local.id, &mut objects, &revs, picks.clone()) {
+                    Ok(saved) => saved,
+                    Err(error) if error.reason == Some(ErrorReason::AdditionChanged) => {
+                        let (mut inputs, decided) = proposal.again(revision, &picks).ok_or_else(stale_edit)?;
+                        // Nobody agreed to send what a changed file holds now.
+                        inputs.online = false;
+                        drop(pending);
+                        drop(tx);
+                        return self.read_intake(inputs, true, decided);
+                    }
+                    Err(error) => return Err(error),
+                };
+                affected = saved.affected;
+                reverse = saved.reverse;
+                selected = saved.item;
+                count = saved.count;
+                reviewed = Some(pending);
+            }
         }
         self.cancel.check()?;
         if clear_undo || !reverse.is_empty() {
@@ -547,7 +611,11 @@ impl Work {
         // A change that cannot be read back is not saved. Nothing after the
         // commit can fail, so a saved change is never reported as a problem.
         merge::snapshot(&tx, after)?;
+        self.cancel.check()?;
         tx.commit().map_err(unavailable)?;
+        if let Some(mut pending) = reviewed {
+            pending.take();
+        }
         Ok(HomeResult::LibraryChanged {
             item: selected,
             message: message(count),

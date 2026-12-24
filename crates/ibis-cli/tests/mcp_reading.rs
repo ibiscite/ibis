@@ -51,7 +51,7 @@ fn quote_returns_the_match_and_cites_a_confirmed_printed_page_with_permission() 
     let engine = Engine::new()
         .unwrap()
         .without_file_watches()
-        .with_pdf_reader(env!("CARGO_BIN_EXE_ibis").into());
+        .with_pdf_reader(ibis_sources::pdf::PdfReader::new(env!("CARGO_BIN_EXE_ibis").into()));
     engine
         .dispatch(
             Method::Libraries,
@@ -81,7 +81,7 @@ fn quote_returns_the_match_and_cites_a_confirmed_printed_page_with_permission() 
     assert_eq!(data["pdf_page"], 2);
     assert_eq!(
         data["notice"],
-        "Found on PDF page 2. Check the printed page before citing."
+        "Found on PDF page 2. The PDF doesn’t say which printed page that is, so add it by hand."
     );
     assert!(data["text"].is_null());
 
@@ -141,7 +141,10 @@ printf '{"read":{"pages":1,"labels":null,"text":["Invented lantern."]}}'
     )
     .unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let engine = Engine::new().unwrap().without_file_watches().with_pdf_reader(program);
+    let engine = Engine::new()
+        .unwrap()
+        .without_file_watches()
+        .with_pdf_reader(ibis_sources::pdf::PdfReader::new(program));
     engine.open_file_id(&library, &Cancellation::default()).unwrap();
     let path = settings(root, json!([engine.libraries().unwrap().libraries[0].id]));
     let mut session = mcp::Session::default().with_formats(path);
@@ -182,7 +185,10 @@ fn outside_library_permission_is_checked_on_every_attachment_tool_call() {
     let program = root.join("invented-ibis");
     std::fs::write(&program, "#!/bin/sh\ncat >/dev/null\nprintf '{\"read\":{\"pages\":1,\"labels\":null,\"text\":[\"Invented lantern.\"]}}'\n").unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let engine = Engine::new().unwrap().without_file_watches().with_pdf_reader(program);
+    let engine = Engine::new()
+        .unwrap()
+        .without_file_watches()
+        .with_pdf_reader(ibis_sources::pdf::PdfReader::new(program));
     engine
         .dispatch(
             Method::Libraries,
@@ -318,7 +324,7 @@ fn attachment_file_sends_the_file_itself_only_with_permission() {
     let engine = Engine::new()
         .unwrap()
         .without_file_watches()
-        .with_pdf_reader(env!("CARGO_BIN_EXE_ibis").into());
+        .with_pdf_reader(ibis_sources::pdf::PdfReader::new(env!("CARGO_BIN_EXE_ibis").into()));
     engine
         .dispatch(
             Method::Libraries,

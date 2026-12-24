@@ -277,13 +277,19 @@ export async function documentStyle(doc) {
 }
 
 /**
- * The document's citations, as `citations` lists them, and its first
+ * The document's preferences, its citations, as `citations` lists them, and its first
  * bibliography field's id, or null when it has none.
  */
 export async function survey(doc) {
-  const { fields, others, caret } = await doc.read({ selection: true });
+  const { prefs, fields, others, caret } = await doc.read({ selection: true });
   const bibliography = fields.find(isBibliography);
-  return { caret, citations: listCitations(fields), bibliography: bibliography?.id ?? null, others: others ?? {} };
+  return { caret, prefs, empty: !fields.length, citations: listCitations(fields), bibliography: bibliography?.id ?? null, others: others ?? {} };
+}
+
+/** Whether a document without a field had citations until Writer saved it. */
+export async function citationsLost({ prefs, empty }, ibis) {
+  if (!empty || !prefs) return false;
+  return Boolean((await ibis(request("word", { prefs, fields: [] }))).lost);
 }
 
 function isBibliography({ code }) {
@@ -415,7 +421,7 @@ async function whole(doc, before, change, begun = false) {
   } catch (error) {
     if (!doc.halfway || error?.unconfirmed || !begun && error?.word === "actionDocumentChanged") throw error;
     const now = await doc.read().catch(() => null);
-    throw now && unchanged(now, before) ? error : new WordActionError(doc.halfway, {}, { cause: error });
+    throw now && unchanged(now, before) && now.notes === before.notes ? error : new WordActionError(doc.halfway, {}, { cause: error });
   }
 }
 

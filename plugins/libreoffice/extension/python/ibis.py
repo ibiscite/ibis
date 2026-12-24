@@ -1,65 +1,20 @@
 # SPDX-License-Identifier: MIT
-"""The Ibis menu in Writer, and the door the Ibis picker comes in by.
+"""The Ibis menu in Writer, and the door the Ibis picker comes in by."""
 
-Each command runs `ibis libreoffice edit`, which decides what to write and
-asks this side, one bounded frame at a time, to read the document, place an empty
-field, write fields or take a field out. Everything one command changes is
-one step in Edit › Undo."""
-
-import json
-import os
 import subprocess
-import sys
-import threading
+from urllib.parse import unquote
 
-from com.sun.star.awt.MessageBoxButtons import BUTTONS_OK, BUTTONS_YES_NO, DEFAULT_BUTTON_NO
 from com.sun.star.awt.MessageBoxResults import YES
-from com.sun.star.awt.MessageBoxType import INFOBOX, QUERYBOX
 from com.sun.star.awt.PosSize import POS
-from ibis_writer import Writer, WriterError
-# Ibis writes this module when it builds the add-on: the words shown in Writer,
-# in the person's Ibis language (the rest come from `ibis`), and the `ibis`
-# that built it, the one program this add-on runs.
-from ibis_build import IBIS, WORDS, MAX_FRAME
-
-# Ibis answers within this many seconds, or the command stops.
-DEADLINE = 120
-
-
-# The Ibis that built this add-on, or a fixed install location if it moved.
-def ibis_command():
-    home = os.path.expanduser("~")
-    places = [IBIS] if IBIS else []
-    if sys.platform == "darwin":
-        places += ["/Applications/Ibis.app/Contents/MacOS/ibis",
-                   os.path.join(home, "Applications", "Ibis.app", "Contents", "MacOS", "ibis")]
-    elif sys.platform == "win32":
-        if os.environ.get("LOCALAPPDATA"):
-            places.append(os.path.join(os.environ["LOCALAPPDATA"], "Microsoft", "WindowsApps", "ibis.exe"))
-    elif sys.platform.startswith("linux"):
-        places += ["/usr/bin/ibis", "/usr/local/bin/ibis"]
-    return next((place for place in places if os.path.isabs(place) and os.path.isfile(place)), None)
-
-
-# Keeps a console window from flashing up on Windows.
-def hidden():
-    return {"creationflags": 0x08000000} if sys.platform == "win32" else {}
-
-
-def message_box(text, question=False):
-    context = XSCRIPTCONTEXT.getComponentContext()  # noqa: F821 (given by LibreOffice)
-    toolkit = context.ServiceManager.createInstanceWithContext("com.sun.star.awt.Toolkit", context)
-    document = XSCRIPTCONTEXT.getDocument()  # noqa: F821
-    try:
-        parent = document.getCurrentController().getFrame().getContainerWindow()
-    except AttributeError:
-        parent = toolkit.getDesktopWindow()
-    kind, buttons = (QUERYBOX, BUTTONS_YES_NO | DEFAULT_BUTTON_NO) if question else (INFOBOX, BUTTONS_OK)
-    return toolkit.createMessageBox(parent, kind, buttons, WORDS["title"], text).execute()
+from com.sun.star.io import IOException
+from com.sun.star.ui.dialogs.TemplateDescription import FILESAVE_AUTOEXTENSION
+from ibis_build import WORDS
+from ibis_session import Lent, Step, hidden, ibis_command, message_box, run
+from ibis_writer import Writer, WriterError, from_word, property_value
 
 
 def say(text):
-    message_box(text)
+    message_box(XSCRIPTCONTEXT.getComponentContext(), XSCRIPTCONTEXT.getDocument(), text)  # noqa: F821 (given by LibreOffice)
 
 
 def writer_document():
@@ -130,16 +85,6 @@ def dialog(title, entries=None, caption=None, selected=None, label=None, term=No
         window.dispose()
 
 
-def frames(stream):
-    while header := stream.readline(80):
-        if not header.startswith(b"Content-Length: ") or stream.read(2) != b"\r\n":
-            raise ValueError
-        size = int(header.split(b":")[1])
-        if not 0 < size <= MAX_FRAME:
-            raise ValueError
-        yield json.loads(stream.read(size))
-
-
 def edit(command, *args):
     document = writer_document()
     ibis = ibis_command()
@@ -152,90 +97,30 @@ def edit(command, *args):
     if ibis is None:
         say(WORDS["no-ibis"])
         return
-    writer = Writer(document, live=True)
-    actions = {
-        "read": writer.read,
-        "confirm_zotero": lambda: message_box(WORDS["adopt-zotero"], question=True) == YES,
-        "selected": writer.selected,
-        "dialog": dialog,
-        "places": writer.places,
-        "convert": writer.convert,
-        "placeholder": writer.placeholder,
-        "remove": writer.remove,
-        "write": writer.apply,
-        "after": writer.after,
-    }
-    failed, warning = None, None
-    undo = None
+    title = WORDS["step-" + command]
+    # Text pasted from a Word file brings Word's fields with it.
+    pasted = bool(from_word(document))
+    step = Step(document, title) if pasted else None
+    failed = "failed"
     try:
-        process = subprocess.Popen(
-            [ibis, "libreoffice", "edit", command, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL, **hidden())
-    except OSError:
-        if command != "insert":
-            say(WORDS["no-ibis"])
-        return
-    watchdog = threading.Timer(DEADLINE, process.kill)
-    watchdog.start()
-    try:
-        for message in frames(process.stdout):
-            if "action" in message:
-                if undo is None and message["action"] in ("placeholder", "convert", "write"):
-                    # A late insert gets no actions and leaves Undo alone.
-                    manager = document.getUndoManager()
-                    earlier = len(manager.getAllUndoActionTitles())
-                    writer.undo_title = WORDS["step-" + command]
-                    manager.enterUndoContext(writer.undo_title)
-                    undo = manager
-                action = actions[message.pop("action")]
-                try:
-                    reply = {"result": action(**message)}
-                except WriterError as error:
-                    reply = {"error": str(error)}
-                except Exception as error:
-                    # UNO errors can quote the document; only their kind goes back.
-                    reply = {"error": type(error).__name__}
-                body = json.dumps(reply, ensure_ascii=False).encode()
-                if len(body) > MAX_FRAME:
-                    raise ValueError
-                process.stdin.write(f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
-                process.stdin.flush()
-            elif "failed" in message:
-                failed = message["failed"]
-            elif "done" in message:
-                done = message["done"]
-                warning = "library-kept" if done.get("outdated") else "embedded-kept" if done.get("unresolved") else None
-                break
-        else:
-            failed = failed or "failed"
-    except Exception:
-        failed = "failed"
-        process.kill()
+        done, failed = run(Writer(document, live=True), "to-writer", title=title) if pasted else (None, None)
+        if not failed:
+            done, failed = run(
+                Writer(document, live=True), command, *args, title=title, dialog=dialog,
+                confirm_zotero=lambda: message_box(
+                    XSCRIPTCONTEXT.getComponentContext(), document, WORDS["adopt-zotero"], question=True) == YES)  # noqa: F821
     finally:
-        try:
-            process.stdin.close()
-        except OSError:
-            pass
-        if process.wait() != 0 and failed is None:
-            failed = "failed"
-        watchdog.cancel()
-        if undo is not None:
-            undo.leaveUndoContext()
-            # A change that stopped partway goes back as a whole. Writer keeps
-            # no step for a command that had changed nothing yet.
-            if failed and len(undo.getAllUndoActionTitles()) > earlier:
-                try:
-                    undo.undo()
-                    undo.clearRedo()
-                except Exception:
-                    failed = "unfinished"
+        if step:
+            failed = step.end(failed)
     # Nothing waited from the picker: it took its citation back and pasted it.
-    if failed in ("no-citation", "cancelled"):
+    if failed in ("no-citation", "cancelled") or failed == "no-ibis" and command == "insert":
         return
     if failed:
         say(WORDS.get(failed, WORDS["failed"]))
-    elif warning:
-        say(WORDS[warning])
+    elif done.get("outdated"):
+        say(WORDS["library-kept"])
+    elif done.get("unresolved"):
+        say(WORDS["embedded-kept"])
 
 
 # The Ibis picker sends a citation here, and `ibis` holds what it chose.
@@ -264,6 +149,37 @@ def refresh_library(*_):
     edit("refresh-library")
 
 
+# File › Save a Copy does not say which format it wrote, so Ibis offers its own.
+def save_for_word(*_):
+    document = writer_document()
+    if document is None:
+        say(WORDS["not-writer"])
+        return
+    context = XSCRIPTCONTEXT.getComponentContext()  # noqa: F821
+    picker = context.ServiceManager.createInstanceWithContext("com.sun.star.ui.dialogs.FilePicker", context)
+    picker.initialize((FILESAVE_AUTOEXTENSION,))
+    picker.setTitle(WORDS["save-for-word"].rstrip("…"))
+    picker.appendFilter("Word (.docx)", "*.docx")
+    folder, _, name = document.getURL().rpartition("/")
+    if folder:
+        picker.setDisplayDirectory(folder)
+    picker.setDefaultName(unquote(name or document.getTitle()).rsplit(".", 1)[0] + ".docx")
+    if not picker.execute():
+        return
+    lent = Lent(document)
+    failed = lent.failed and WORDS["failed"]
+    try:
+        if not failed:
+            document.storeToURL(picker.getSelectedFiles()[0], (
+                property_value("FilterName", "MS Word 2007 XML"), property_value("Overwrite", True)))
+    except IOException:
+        failed = WORDS["not-saved"]
+    finally:
+        lent.give_back()
+    if failed:
+        say(failed)
+
+
 # Opens the Ibis picker over Writer; its Enter comes back through `insert`.
 def add_citation(*_):
     if writer_document() is None:
@@ -284,4 +200,4 @@ def add_citation(*_):
         say(WORDS["no-picker"])
 
 
-g_exportedScripts = (add_citation, add_bibliography, refresh, refresh_library, insert, locator, restyle)
+g_exportedScripts = (add_citation, add_bibliography, refresh, refresh_library, insert, locator, restyle, save_for_word)

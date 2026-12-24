@@ -5,7 +5,7 @@ mod cache;
 pub mod contract;
 mod jobs;
 mod links;
-pub(crate) mod passages;
+pub(crate) mod marks;
 pub(crate) mod shell;
 
 use crate::{Cancellation, Engine, TextAvailability, request::ItemSelector};
@@ -25,6 +25,7 @@ pub use ibis_sources::pdf::render::{
     RenderError, Tile,
 };
 pub use jobs::{PreviewJob, PreviewResponse, PreviewSession, PreviewView};
+pub(crate) use links::told;
 
 /// Manual widths are in logical points. A fitted page can already be outside
 /// the manual range, so reaching a limit must never reverse a zoom command.
@@ -178,7 +179,7 @@ pub enum PreviewResult {
     },
     Link(Box<shell::link::Dialog>),
     /// The citation, and the page it began on.
-    Cited(Box<contract::PreviewReply>, Option<u32>),
+    Cited(Box<contract::PreviewReply>, shell::Made),
     Page(PageInfo),
     Outline(Vec<Bookmark>),
     Contents {

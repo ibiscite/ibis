@@ -101,16 +101,14 @@ pub struct PreviewShortcut {
 pub enum PreviewAction {
     RestoreLink,
     LinkReference,
+    /// The selection's pages, or this page.
     Cite,
     /// From the page cited last through this one.
     CiteThrough,
-    /// The printed page number the Reader asked for. What waited for it goes on.
-    AnswerPage,
     /// Goes on with the citation that waited for a linked reference.
     Resume,
     Copy,
     CopyWithCitation,
-    CiteSelection,
     Share,
     Print,
     ReadPage,
@@ -124,10 +122,7 @@ pub enum PreviewAction {
 impl PreviewAction {
     /// Whether it ends in a citation, which needs a linked reference.
     pub fn cites(self) -> bool {
-        matches!(
-            self,
-            Self::Cite | Self::CiteThrough | Self::CiteSelection | Self::CopyWithCitation
-        )
+        matches!(self, Self::Cite | Self::CiteThrough | Self::CopyWithCitation)
     }
 }
 
@@ -164,6 +159,8 @@ pub struct PreviewPageReply {
     pub height: i32,
     pub rotation: u16,
     pub label: Option<String>,
+    /// From where the last citation began through this page.
+    pub through: Option<String>,
     pub indicator: String,
     pub description: String,
 }
@@ -176,7 +173,7 @@ pub struct PreviewHit {
     pub snippet: String,
 }
 
-#[derive(Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[schemars(rename = "PreviewWireSelectionPage")]
 pub struct PreviewSelectionPage {
     pub page: u32,
@@ -279,9 +276,8 @@ pub struct PreviewSelection {
     pub id: u64,
     pub text: String,
     pub rects_by_page: Vec<PreviewSelectionPage>,
-    pub from: Option<String>,
-    pub to: Option<String>,
-    pub unknown_page: Option<u32>,
+    /// The printed pages it is on. Empty when one has no number.
+    pub pages: String,
 }
 
 #[derive(Clone, Deserialize, Serialize, JsonSchema)]
@@ -314,14 +310,49 @@ pub enum PreviewEffect {
     Uri {
         uri: String,
     },
-    /// The number printed on `page` is needed first. Its answer is `answer-page`.
-    Ask {
-        page: u32,
-        question: String,
-        /// Why the last answer was not used.
-        problem: Option<String>,
+    /// The page field needs another value before this can be cited.
+    Page {
+        problem: String,
     },
     None {},
+}
+
+/// The highlights of an open PDF, in reading order. Those without a place come last.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireHighlights")]
+pub struct PreviewHighlights {
+    pub highlights: Vec<PreviewHighlight>,
+    /// Takes back the last change in this window. It names that change.
+    pub undo: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireHighlight")]
+pub struct PreviewHighlight {
+    /// Stays the same when the note changes, the file moves or its reference is merged.
+    pub id: String,
+    pub owner: PreviewHighlightOwner,
+    /// The marked words. Empty for a note about an area.
+    pub quote: String,
+    pub note: String,
+    /// Read from a picture of the page, so the words can be wrong.
+    pub scanned: bool,
+    /// The page as people read it, such as "Page 417 (12 of 30)". None without a place.
+    pub page: Option<String>,
+    /// Where to draw it. Empty when the PDF is no longer the one it was made in.
+    pub places: Vec<PreviewSelectionPage>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+#[schemars(rename = "PreviewWireHighlightOwner")]
+pub enum PreviewHighlightOwner {
+    /// Made in Ibis, so its note can be edited and it can be deleted.
+    Ibis,
+    /// Made in Zotero, which alone changes it.
+    Zotero,
 }
 
 #[derive(Clone, Deserialize, Serialize, JsonSchema)]
@@ -405,6 +436,9 @@ pub enum PreviewReply {
     Text {
         value: PageText,
     },
+    Highlights {
+        value: PreviewHighlights,
+    },
     Selection {
         value: PreviewSelection,
     },
@@ -412,6 +446,8 @@ pub enum PreviewReply {
         value: PreviewEffect,
         /// Every page already sent whose printed number an answer changed.
         relabeled: Vec<PreviewPageReply>,
+        /// The printed pages of the selection, when they changed.
+        selected: Option<String>,
     },
     Keys {
         shortcuts: Vec<PreviewShortcut>,

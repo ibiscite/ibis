@@ -892,7 +892,7 @@ pub(super) fn key_format(entry: &outputs::OutputInfo) -> bool {
 }
 
 fn zotero_profiles() -> Result<Vec<String>, EngineError> {
-    discovery::zotero_profile_choices(false, &Cancellation::default()).map(|(profiles, _)| profiles)
+    discovery::zotero_profile_choices(&Cancellation::default())
 }
 
 pub(super) fn format_option(entry: &outputs::OutputInfo) -> SettingsCatalogueOption {
@@ -2033,7 +2033,6 @@ mod tests {
                 "paste": false,
                 "text_size": "larger",
                 "keys": {"peek": {"macos": "F8", "windows": "F8", "linux": "F8"}},
-                "picker_windows": {"invented-display": {"width": 700, "height": 500, "custom_size": true}},
                 "writings": [],
                 "invented_setting": true,
             })
@@ -2059,7 +2058,7 @@ mod tests {
         assert_eq!(reset.libraries.len(), 1);
         let saved = crate::settings::load(&path);
         let saved = saved.cites().unwrap();
-        assert!(saved.device.picker_windows.is_empty() && saved.unknown.is_empty());
+        assert!(saved.unknown.is_empty());
     }
 
     #[test]

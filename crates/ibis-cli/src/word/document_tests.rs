@@ -27,6 +27,12 @@ struct Paper {
     stops_after: Option<usize>,
     /// A person changes the document just before the first move.
     typed_before_moves: bool,
+    /// Another document comes to the front just before the first move.
+    switched_before_moves: bool,
+    switched: bool,
+    /// Word makes the first note and never puts the citation in it.
+    stops_in_a_note: bool,
+    blank_notes: usize,
     /// What a note says beside its citation, by the citation's id.
     prose: std::collections::BTreeMap<String, String>,
 }
@@ -82,6 +88,9 @@ impl Document for Paper {
 
     fn read(&mut self) -> Result<Snapshot, Problem> {
         self.reads += 1;
+        if self.switched {
+            return Err(Problem::Switched);
+        }
         if self.meddle_after.is_some_and(|after| self.reads > after) {
             self.cite_by_hand();
             self.meddle_after = None;
@@ -102,7 +111,10 @@ impl Document for Paper {
                 text: text.clone(),
             })
             .collect();
-        Ok(Snapshot::new(self.name.clone(), self.pieces.clone(), fields))
+        Ok(Snapshot {
+            notes: self.noted.iter().filter(|noted| **noted).count() + self.blank_notes,
+            ..Snapshot::new(self.name.clone(), self.pieces.clone(), fields)
+        })
     }
 
     fn placeholder(&mut self, code: &str, footnote: bool, heading: Option<&str>) -> Result<String, Problem> {
@@ -130,10 +142,6 @@ impl Document for Paper {
         if self.unconfirmed_write {
             return Err(Problem::ChangeUnconfirmed);
         }
-        if let Some(prefs) = prefs {
-            self.change()?;
-            self.pieces = prefs.to_vec();
-        }
         let mut changed = Vec::new();
         for edit in edits {
             self.change()?;
@@ -147,6 +155,10 @@ impl Document for Paper {
                 }
                 _ => changed.push(edit.id.clone()),
             }
+        }
+        if let Some(prefs) = prefs {
+            self.change()?;
+            self.pieces = prefs.to_vec();
         }
         Ok(changed)
     }
@@ -167,6 +179,14 @@ impl Document for Paper {
         if std::mem::take(&mut self.typed_before_moves) {
             self.cite_by_hand();
             return Err(Problem::Changed);
+        }
+        if self.switched_before_moves {
+            self.switched = true;
+            return Err(Problem::Switched);
+        }
+        if self.stops_in_a_note {
+            self.blank_notes += 1;
+            return Err(Problem::Word(None));
         }
         for step in steps {
             self.change()?;
@@ -386,6 +406,29 @@ fn a_bibliography_lists_what_the_document_cites() {
 }
 
 #[test]
+fn a_document_writer_saved_without_citations_is_not_called_uncited() {
+    let engine = engine();
+    let mut paper = Paper::new();
+    let refresh = |paper: &mut Paper| run(paper, Command::Refresh, None, false, &mut ask(&engine)).unwrap_err();
+    assert_eq!(refresh(&mut paper), Problem::Refused("no-citations".into()));
+    run(
+        &mut paper,
+        Command::Insert(cite("vale2024")),
+        Some("apa"),
+        false,
+        &mut ask(&engine),
+    )
+    .unwrap();
+    carry(&mut paper, FieldsApp::Libreoffice).unwrap();
+    assert!(paper.fields[0].0.starts_with("ZOTERO_ITEM "), "{}", paper.fields[0].0);
+    paper.fields.clear();
+    paper.noted.clear();
+    let problem = refresh(&mut paper);
+    assert_eq!(problem, Problem::Refused("citations-lost".into()));
+    assert!(problem.sentence().contains("LibreOffice"), "{}", problem.sentence());
+}
+
+#[test]
 fn a_restyle_moves_citations_between_the_text_and_footnotes() {
     let engine = engine();
     let mut paper = Paper::new();
@@ -449,12 +492,15 @@ fn cited(engine: &Engine) -> Paper {
 }
 
 const NOTES: Option<&str> = Some("chicago-notes-bibliography");
+/// More places to stop than a small restyle has.
+const MOST_STOPS: usize = 50;
 
 #[test]
 fn a_restyle_that_loses_the_engine_leaves_the_document_as_it_was() {
     let engine = engine();
     let mut answered = 0;
     loop {
+        assert!(answered < MOST_STOPS, "the restyle never finished");
         let mut paper = cited(&engine);
         let before = paper.read().unwrap();
         let mut left = answered;
@@ -482,6 +528,7 @@ fn a_restyle_that_word_stops_halfway_says_how_to_go_back() {
     let engine = engine();
     let mut changes = 0;
     loop {
+        assert!(changes < MOST_STOPS, "the restyle never finished");
         let mut paper = cited(&engine);
         let before = paper.read().unwrap();
         paper.stops_after = Some(changes);
@@ -492,6 +539,8 @@ fn a_restyle_that_word_stops_halfway_says_how_to_go_back() {
             Err(problem) => {
                 let said = if same { Problem::Word(None) } else { Problem::Halfway };
                 assert_eq!(problem, said, "after {changes} changes");
+                let prefs = paper.read().unwrap().prefs;
+                assert_eq!(prefs, before.prefs, "Undo does not bring the style back");
             }
         }
         assert_eq!(same, changes == 0);
@@ -510,6 +559,14 @@ fn only_what_ibis_changed_is_taken_back() {
     paper.typed_before_moves = true;
     assert_eq!(restyle(&mut paper), Err(Problem::Changed));
     assert!(paper.noted.iter().all(|noted| !noted));
+    // Undo would work on the document that came to the front.
+    let mut paper = cited(&engine);
+    paper.switched_before_moves = true;
+    assert_eq!(restyle(&mut paper), Err(Problem::Switched));
+    // A blank note has no citation to show it, and only Undo takes it away.
+    let mut paper = cited(&engine);
+    paper.stops_in_a_note = true;
+    assert_eq!(restyle(&mut paper), Err(Problem::Halfway));
     // Once the citations moved, the person's change stops the rest.
     let mut paper = cited(&engine);
     paper.meddle_after = Some(paper.reads + 2);

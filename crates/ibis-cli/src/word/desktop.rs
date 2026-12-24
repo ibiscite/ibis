@@ -106,10 +106,6 @@ mod moves {
             .collect()
     }
 
-    pub(super) fn measured_places(moving: &[(CitationPlace, String)]) -> Vec<CitationPlace> {
-        moving.iter().map(|(place, _)| place.clone()).collect()
-    }
-
     /// The steps as the script reads them. A citation moves only while its
     /// place still holds what was measured.
     pub(super) fn arguments(steps: &[MoveStep], moving: &[(CitationPlace, String)]) -> Option<Vec<String>> {
@@ -156,7 +152,14 @@ mod moves {
         assert_eq!([moving[0].0.notes_before, moving[1].0.notes_before], [0, 1]);
         assert_eq!(moving[0].0.outside.as_deref(), Some("\u{2} ; "));
         assert_eq!(moving[1].0.outside.as_deref(), Some("\u{2} See well\u{1e}known "));
-        let steps = ibis_engine::plan_moves(false, &measured_places(&moving));
+        let steps = [MoveStep::ToText {
+            citations: ["n1.1", "n1.3"]
+                .map(|id| ibis_engine::SpacedCitation {
+                    id: id.into(),
+                    before: " ".into(),
+                })
+                .into(),
+        }];
         assert_eq!(
             arguments(&steps, &moving).unwrap(),
             ["to-text", "n", "1", "state", "2", " ", "1", " ", "3"]
@@ -167,7 +170,10 @@ mod moves {
             &format!("the way {UNIT}0{UNIT}one{RECORD}(Vale, 2024) {UNIT}2{UNIT}two{RECORD}"),
         )
         .unwrap();
-        let steps = ibis_engine::plan_moves(true, &measured_places(&moving));
+        let steps = ["b3", "b2"].map(|id| MoveStep::ToNote {
+            id: id.into(),
+            remove: " ".into(),
+        });
         assert_eq!(
             arguments(&steps, &moving).unwrap(),
             ["to-note", "3", " ", "two", "to-note", "2", " ", "one"]
@@ -353,7 +359,7 @@ on run argv
     set d to active document
     my checkBoundDocument(d, expectedPath)
     if expectedTitle is not "" and name of active window is not expectedTitle then error number -128
-    set out to out & "D" & unitSep & (name of d) & unitSep & (id of active window) & recordSep
+    set out to out & "D" & unitSep & (name of d) & unitSep & (id of active window) & unitSep & ((count of footnotes of d) + (count of endnotes of d)) & recordSep
     repeat with i from 1 to (count of fields of d)
       set c to content of field code of field i of d
       if c contains "ZOTERO_" then
@@ -619,17 +625,23 @@ end run"#;
 on run argv
   set d to my editableDocument(argv)
   set i to 4
-  repeat while i <= (count of argv)
-    if item i of argv is "to-note" then
-      my moveToNote(d, item (i + 1) of argv as integer, item (i + 2) of argv, item (i + 3) of argv)
-      set i to i + 4
-    else
-      set {kind, j, said, total} to items (i + 1) thru (i + 4) of argv
-      set lastItem to i + 4 + 2 * (total as integer)
-      my moveToText(d, kind, j, said, items (i + 5) thru lastItem of argv)
-      set i to lastItem + 1
-    end if
-  end repeat
+  try
+    repeat while i <= (count of argv)
+      if item i of argv is "to-note" then
+        my moveToNote(d, item (i + 1) of argv as integer, item (i + 2) of argv, item (i + 3) of argv)
+        set i to i + 4
+      else
+        set {kind, j, said, total} to items (i + 1) thru (i + 4) of argv
+        set lastItem to i + 4 + 2 * (total as integer)
+        my moveToText(d, kind, j, said, items (i + 5) thru lastItem of argv)
+        set i to lastItem + 1
+      end if
+    end repeat
+  on error message number code
+    -- Only the first step can still refuse: after it, a part has moved.
+    if code is -128 and i > 4 then set code to -2700
+    error message number code
+  end try
 end run
 
 on moveToNote(d, n, gapText, said)
@@ -810,6 +822,7 @@ on applyFields(d, argv)
     impl Document for Word {
         fn read(&mut self) -> Result<Snapshot, Problem> {
             let mut name = String::new();
+            let mut notes = 0;
             let mut pieces = Vec::new();
             let mut fields = Vec::new();
             let reply = osascript(
@@ -827,8 +840,8 @@ on applyFields(d, argv)
                             return Err(Problem::Switched);
                         }
                         self.window = Some(window.to_owned());
+                        notes = parts.next().and_then(|count| count.parse().ok()).unwrap_or_default();
                     }
-
                     Some("F") => {
                         let rest: Vec<&str> = parts.collect();
                         if let [id, at, note, code, text] = rest[..] {
@@ -854,7 +867,10 @@ on applyFields(d, argv)
                 Some(_) => {}
                 None => self.name = Some(name.clone()),
             }
-            Ok(Snapshot::new(name, pieces, fields))
+            Ok(Snapshot {
+                notes,
+                ..Snapshot::new(name, pieces, fields)
+            })
         }
 
         fn capture_placement(&mut self, bibliography: bool) -> Result<(), Problem> {
@@ -995,8 +1011,10 @@ on run argv
     if name of d is not docName or (id of active window as text) is not expectedWindow then error number -128
     my checkBoundDocument(d, expectedPath)
   end tell
+  set changed to my applyFields(d, argv)
+  -- Last, because Undo does not bring the preferences back.
   if (prefCount as integer) > 0 then my writePreferences(d, items 5 thru ((prefCount as integer) + 4) of argv)
-  return my applyFields(d, argv)
+  return changed
 end run"#,
             );
             // Larger bibliographies can exceed the system's argv limit.
@@ -1037,20 +1055,22 @@ end run"#,
                 self.moving
                     .extend(moves::measured(ids, &reply).ok_or(Problem::Changed)?);
             }
-            Ok(moves::measured_places(&self.moving))
+            Ok(self.moving.iter().map(|(place, _)| place.clone()).collect())
         }
 
         fn convert(&mut self, steps: &[MoveStep]) -> Result<(), Problem> {
             // Apple Events are slow, so a long document goes in parts. The last
             // places move first, so the rest keep their numbers.
-            for steps in steps.chunks(moves::AT_ONCE) {
-                self.check_foreground()?;
-                let args = moves::arguments(steps, &self.moving).ok_or(Problem::Changed)?;
-                self.on_document(
-                    &format!("{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{CONVERT}{INSERT_FIELD}"),
-                    &args,
-                    ScriptKind::Change,
-                )?;
+            for (part, steps) in steps.chunks(moves::AT_ONCE).enumerate() {
+                let moved = self.check_foreground().and_then(|()| {
+                    let args = moves::arguments(steps, &self.moving).ok_or(Problem::Changed)?;
+                    self.on_document(
+                        &format!("{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{CONVERT}{INSERT_FIELD}"),
+                        &args,
+                        ScriptKind::Change,
+                    )
+                });
+                moved.map_err(|problem| if part == 0 { problem } else { Problem::Halfway })?;
             }
             Ok(())
         }
@@ -1258,7 +1278,10 @@ mod windows {
                     text: text(&field["text"]),
                 })
                 .collect();
-            Ok(Snapshot::new(text(&data["name"]), pieces, fields))
+            Ok(Snapshot {
+                notes: data["notes"].as_u64().unwrap_or_default() as usize,
+                ..Snapshot::new(text(&data["name"]), pieces, fields)
+            })
         }
 
         fn capture_placement(&mut self, bibliography: bool) -> Result<(), Problem> {
