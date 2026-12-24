@@ -7,18 +7,19 @@ import os
 from pathlib import Path
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 from time import monotonic, sleep
 
 ROOT = Path(__file__).resolve().parents[1]
-LIBRARY = ("library-switch", "library-add", "library-edit", "library-import", "reader-text", "library-collection", "library-trash",
+LIBRARY = ("library-switch", "library-add", "library-edit", "library-typed", "library-import", "reader-text", "library-collection", "library-trash",
            "library-found", "library-many", "matches", "library-left", "library-undo")
 STEPS = ("welcome", "shortcut", "search", "cite", "undo", "home", *LIBRARY, "settings", "quit")
 # The rows of the testers' table that steps are about. A step proves only part of its row, unless the row is in WHOLE.
 ROWS = {"welcome": "G1", "shortcut": "B1", "search": "B1", "cite": "B1", "undo": "B8", "library-switch": "G1", "library-add": "E1",
-        "library-edit": "E1", "library-found": "E1", "library-import": "E2", "library-collection": "E4",
+        "library-edit": "E1", "library-typed": "E1", "library-found": "E1", "library-import": "E2", "library-collection": "E4",
         "library-trash": "E5", "library-many": "E5", "matches": "B1", "library-left": "E6", "library-undo": "E6", "settings": "G2"}
 WHOLE = {"E2", "E4", "E5"}
 
@@ -148,7 +149,8 @@ def library(app, step):
     delivered in that time, if anything. command(words) runs one of its commands, choose_library(file) answers the dialog,
     offered(*names) says whether one of these buttons is on screen, take(name) presses it, to_library() goes
     back through the picker, and library_again() turns to the Library window that is still open.
-    leave_library() closes that window where the picker would otherwise cite into it. engine_held() keeps every answer back.
+    leave_library() closes that window where the picker would otherwise cite into it. engine_held() keeps every answer back,
+    and library_file() is where Ibis keeps its own library.
     tool(name) runs a command on the library's own file, from the Library.
     page_text(title) opens a paper's PDF and its Page Text, can_highlight() says whether Save Highlight can be pressed (None
     while it is not there), select_text() selects the text, and leave_reader() closes both.
@@ -204,6 +206,22 @@ def library(app, step):
         app.row(edited, "Vale", "Hart", "2031")
         app.gone(title)
         look(app.picture)
+    with step("library-typed", alone=True) as look:
+        # Another program has Ibis's library, so the first read fails. The same words then work without typing them again.
+        app.menu(add, say("home-paste-to-add"))
+        app.fill(say("home-reference-input"), "@book{quay, title = {Invented quay logbook}, year = {2033}}")
+        other = sqlite3.connect(app.library_file(), isolation_level=None)
+        try:
+            other.execute("BEGIN EXCLUSIVE")
+            app.press(say("intake-review"))
+            sleep(8)  # Ibis waits five seconds for the other program.
+        finally:
+            other.close()
+        look(app.picture)
+        app.press(say("intake-review"))
+        app.reviewed("Invented quay logbook")
+        app.save(say("home-local-save"))
+        app.row("Invented quay logbook", "2033")
     with step("library-import") as look:
         # A real file has accents written two ways, a key used twice and an entry somebody broke.
         file = app.folder / "Invented import.bib"
@@ -215,6 +233,7 @@ def library(app, step):
                         "@book{broken, title = {Invented gap, year = {2026}\n", encoding="utf-8")
         shutil.copy(ROOT / "fixtures" / "native-macos" / "tidal-notebook.pdf", app.folder / "tide.pdf")
         before = file.read_bytes()
+        app.to_library()
         app.menu(add, say("home-local-import"))
         app.pick(file)
         app.reviewed(tide)
@@ -240,7 +259,6 @@ def library(app, step):
         until(app.can_highlight, "Save Highlight once text is selected")
         app.leave_reader()
     with step("library-collection") as look:
-        app.to_library()
         app.menu(add, say("home-local-new-collection"))
         app.fill(say("home-local-name"), collection)
         app.save()

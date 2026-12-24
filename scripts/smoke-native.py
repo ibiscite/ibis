@@ -491,6 +491,9 @@ class LibraryPage:
         wait_for(lambda: self.can_highlight() is None, "Page Text closes")
         self.keys("key", "w", "cmd")
 
+    def library_file(self):
+        return next(Path(self.native.app.profile).rglob("library.sqlite"))
+
     @contextmanager
     def engine_held(self):
         engine = str(self.native.app.bundle / "Contents/MacOS/ibis")

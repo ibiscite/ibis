@@ -1161,10 +1161,17 @@ class LibraryPage:
     def select_all(self):
         self.menu(say("picker-more"), say("home-local-select-all"))
 
+    def running(self, name):
+        """What the running app was started with."""
+        return re.search(rf"\0{name}=([^\0]+)", Path(f"/proc/{self.app.pid}/environ").read_text())[1]
+
+    def library_file(self):
+        return next(Path(self.running("IBIS_CONFIG_DIR")).rglob("library.sqlite"))
+
     @contextmanager
     def engine_held(self):
         """Nothing the Library asks for is answered until this ends."""
-        engine = daemon_pid(re.search(r"\0XDG_RUNTIME_DIR=([^\0]+)", Path(f"/proc/{self.app.pid}/environ").read_text())[1])
+        engine = daemon_pid(self.running("XDG_RUNTIME_DIR"))
         os.kill(engine, signal.SIGSTOP)
         try:
             yield

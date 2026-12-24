@@ -256,6 +256,9 @@ class LibraryPage:
         self.keys(self.reader, 0x12, 0x73)  # Alt+F4
         self.wait(lambda: self.reader not in self.driver.windows(), "the Reader to close")
 
+    def library_file(self):
+        return next(self.folder.parent.rglob("library.sqlite"))  # Beside the home folder of this test profile.
+
     @contextmanager
     def engine_held(self):
         """Nothing the Library asks for is answered until this ends."""
