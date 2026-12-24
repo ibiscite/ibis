@@ -279,6 +279,7 @@ fn check_learning(fixture: &Fixture) {
     use ibis_engine::{
         picker::{PickerOpening, PickerSession},
         settings::{Owner, native::change_settings},
+        test_support::cited_in,
     };
     let profile = tempfile::tempdir().unwrap();
     let path = profile.path().join("settings.json");
@@ -290,9 +291,9 @@ fn check_learning(fixture: &Fixture) {
     let first = app("example.writing");
     let second = app("example.notes");
     for _ in 0..2 {
-        engine.record_search_citation(&first, &[id("old")]).unwrap();
+        cited_in(&path, &first, &[id("old")]).unwrap();
     }
-    engine.record_search_citation(&second, &[id("undated")]).unwrap();
+    cited_in(&path, &second, &[id("undated")]).unwrap();
     let query = "garnet compass";
     assert_eq!(search(&engine, query, 3).hits[0].item.object.id(), &id("old"));
     let mut contextual = request(query, 3);
@@ -318,7 +319,7 @@ fn check_learning(fixture: &Fixture) {
 
     let saved = std::fs::read_to_string(path.with_file_name("recents.json")).unwrap();
     assert!(!saved.contains("garnet") && !saved.contains("example.notes"));
-    let owner = Owner::open(path);
+    let owner = Owner::open(path.clone());
     let clear = SettingsChangeRequest::ClearSearchHistory {};
     let set = |on| SettingsChangeRequest::Set {
         key: Preference::LearnSearch,
@@ -327,16 +328,14 @@ fn check_learning(fixture: &Fixture) {
     change_settings(clear, &owner, None, |_, _| unreachable!()).unwrap();
     assert_eq!(search(&engine, query, 3).hits[0].item.object.id(), &id("fresh"));
     change_settings(set(false), &owner, None, |_, _| unreachable!()).unwrap();
-    engine.record_search_citation(&first, &[id("old")]).unwrap();
+    cited_in(&path, &first, &[id("old")]).unwrap();
     change_settings(set(true), &owner, None, |_, _| unreachable!()).unwrap();
     assert_eq!(search(&engine, query, 3).hits[0].item.object.id(), &id("fresh"));
 
     for _ in 0..2 {
-        engine.record_search_citation(&first, &[id("old")]).unwrap();
+        cited_in(&path, &first, &[id("old")]).unwrap();
     }
-    engine
-        .record_search_citation(&first, &[id("rnn"), id("undated")])
-        .unwrap();
+    cited_in(&path, &first, &[id("rnn"), id("undated")]).unwrap();
     let mut opening = PickerOpening::default();
     opening.library = Some(PickerLibrary {
         name: "Invented library".into(),
