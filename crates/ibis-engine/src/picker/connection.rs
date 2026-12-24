@@ -811,6 +811,7 @@ impl<'a> Connection<'a> {
 
     /// Wait for the library check the last opening started, so the next
     /// search or opening can take up what it found.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn finish_check(&mut self) {
         if let Some((_, check)) = self.check.take() {
             let _ = check.join();

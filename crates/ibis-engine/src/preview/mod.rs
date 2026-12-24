@@ -178,7 +178,7 @@ pub enum PreviewResult {
     },
     Link(Box<shell::link::Dialog>),
     /// The citation, and the page it began on.
-    Cited(Box<contract::PreviewReply>, Option<u32>),
+    Cited(Box<contract::PreviewReply>, shell::Made),
     Page(PageInfo),
     Outline(Vec<Bookmark>),
     Contents {

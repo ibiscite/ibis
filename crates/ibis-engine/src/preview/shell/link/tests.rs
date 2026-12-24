@@ -106,6 +106,7 @@ impl Fixture {
                 first: 2,
                 last: 2,
                 region: None,
+                pages: String::new(),
                 rects: vec![PreviewSelectionPage {
                     page: 2,
                     rects: vec![PreviewRect {
@@ -187,6 +188,7 @@ impl Fixture {
     }
 }
 
+#[track_caller]
 fn copied(reply: Reply) -> String {
     match reply {
         Reply::Effect {
@@ -492,11 +494,24 @@ fn an_answer_sends_every_page_whose_number_it_changed() {
     // The same answer changes nothing, and nothing is sent twice.
     assert_eq!(changed(&mut view), []);
     // A PDF that numbers some of its pages is not counted, so a page shows
-    // no number exactly when citing it asks for one.
+    // no number exactly when its field is empty.
     view.labels = Some(vec![Some("i".into()), None, None]);
     view.renumbered = true;
     assert_eq!(changed(&mut view), [number(1, "i"), (3, None)]);
-    assert_eq!(view.range(3, 3).2, Some(3));
+    assert_eq!(view.range(3, 3), None);
+    // Once a page is cited, every other page can continue from it.
+    view.labels = Some(vec![]);
+    let made = Made {
+        start: Some(1),
+        learned: None,
+    };
+    view.cited(made, &mut f.context());
+    changed(&mut view);
+    let through = |view: &View| [1, 2, 3].map(|page| view.served[&page].through.clone());
+    assert_eq!(
+        through(&view),
+        [None, Some("51–52".to_owned()), Some("51–53".to_owned())]
+    );
 }
 
 #[test]
@@ -902,7 +917,7 @@ fn cite_joins_restore_and_gets_its_own_reply() {
     for action in [
         Action::LinkReference,
         Action::CiteThrough,
-        Action::CiteSelection,
+        Action::Cite,
         Action::CopyWithCitation,
     ] {
         let mut view = f.view();
@@ -1243,7 +1258,7 @@ fn a_reference_without_a_title_or_doi_keeps_its_link_until_it_changes() {
 }
 
 #[test]
-fn citing_through_keeps_the_start_and_resumes_after_each_printed_number() {
+fn citing_through_keeps_the_start_and_a_typed_number_is_the_pages() {
     let f = Fixture::new("");
     let (mut view, _) = f.create();
     let info = Arc::make_mut(view.info.as_mut().unwrap());
@@ -1261,7 +1276,10 @@ fn citing_through_keeps_the_start_and_resumes_after_each_printed_number() {
     let mut call = |action, page, printed: Option<&str>| {
         let mut act = Act::new(1, action);
         act.page = Some(page);
-        act.printed = printed.map(Into::into);
+        act.pages = printed.map(|text| PreviewPageField {
+            text: text.into(),
+            filled: Some(String::new()),
+        });
         let params = serde_json::to_value(act).unwrap();
         match shell.call(ShellMethod::PreviewAct, params, f.context())? {
             Reply::Started { job } => {
@@ -1272,31 +1290,45 @@ fn citing_through_keeps_the_start_and_resumes_after_each_printed_number() {
             reply => Ok(reply),
         }
     };
-    let asked = |reply| match reply {
-        Reply::Effect {
-            value: Effect::Ask { page, problem, .. },
-            ..
-        } => (page, problem.is_some()),
-        _ => panic!(),
+    let refused = |reply| {
+        matches!(
+            reply,
+            Reply::Effect {
+                value: Effect::Page { .. },
+                ..
+            }
+        )
     };
-    // Nothing is cited yet, so this page is the start.
-    assert_eq!(asked(call(Action::CiteThrough, 2, None).unwrap()), (2, false));
-    assert_eq!(asked(call(Action::AnswerPage, 2, Some("page 2!")).unwrap()), (2, true));
-    assert_eq!(asked(call(Action::AnswerPage, 2, Some(" ")).unwrap()), (2, true));
-    assert!(copied(call(Action::AnswerPage, 2, Some(" ii ")).unwrap()).contains("p. ii"));
-    assert_eq!(asked(call(Action::CiteThrough, 5, None).unwrap()), (5, false));
-    // The number of another page answers nothing.
-    assert!(call(Action::AnswerPage, 2, Some("ii")).is_err());
-    let text = copied(call(Action::AnswerPage, 5, Some("v")).unwrap());
+    // Citing through needs both numbers. Typing this page's gives it.
+    assert!(refused(call(Action::CiteThrough, 2, None).unwrap()));
+    assert!(refused(call(Action::Cite, 2, None).unwrap()));
+    assert!(refused(call(Action::Cite, 2, Some("chap.")).unwrap()));
+    // An empty field cites the work alone.
+    assert!(!copied(call(Action::Cite, 2, Some(" ")).unwrap()).contains("p."));
+    // Nothing continues from there, so the next range starts at its own page.
+    let text = copied(call(Action::CiteThrough, 3, Some("iii")).unwrap());
+    assert!(text.contains("p. iii") && !text.contains('–'), "{text}");
+    assert!(copied(call(Action::Cite, 2, Some(" ii ")).unwrap()).contains("p. ii"));
+    // The number counts for that page from now on.
+    assert!(copied(call(Action::Cite, 2, None).unwrap()).contains("p. ii"));
+    let text = copied(call(Action::CiteThrough, 5, Some("v")).unwrap());
     assert!(text.contains("pp. ii–v"), "{text}");
-    assert_eq!(asked(call(Action::CiteThrough, 8, None).unwrap()), (8, false));
-    let text = copied(call(Action::AnswerPage, 8, Some("viii")).unwrap());
+    // A range typed for one page teaches nothing about it.
+    assert!(copied(call(Action::CopyWithCitation, 8, Some("viii-ix")).unwrap()).contains("viii"));
+    assert!(refused(call(Action::CiteThrough, 8, None).unwrap()));
+    let text = copied(call(Action::CiteThrough, 8, Some("viii")).unwrap());
     assert!(text.contains("pp. ii–viii"), "{text}");
-    // Citing another page before answering does not move the start.
-    assert_eq!(asked(call(Action::CiteThrough, 7, None).unwrap()), (7, false));
-    assert!(copied(call(Action::Cite, 5, None).unwrap()).contains("p. v"));
-    let text = copied(call(Action::AnswerPage, 7, Some("vii")).unwrap());
-    assert!(text.contains("pp. ii–vii"), "{text}");
+    // A quotation needs a page, and a number that was refused teaches nothing.
+    assert!(refused(call(Action::CopyWithCitation, 9, Some("")).unwrap()));
+    assert!(refused(call(Action::CopyWithCitation, 9, Some("chap. 3")).unwrap()));
+    assert!(refused(call(Action::Cite, 9, None).unwrap()));
+    // A number read off the page can be corrected.
+    assert!(copied(call(Action::Cite, 8, Some("ix")).unwrap()).contains("p. ix"));
+    assert!(copied(call(Action::Cite, 8, None).unwrap()).contains("p. ix"));
+    assert!(copied(call(Action::Cite, 8, Some("viii")).unwrap()).contains("p. viii"));
+    assert!(copied(call(Action::Cite, 2, None).unwrap()).contains("p. ii"));
+    let text = copied(call(Action::CiteThrough, 8, None).unwrap());
+    assert!(text.contains("pp. ii–viii"), "{text}");
     // A citation that failed is not one to cite through from.
     let away = f.file.with_extension("away");
     fs::rename(&f.file, &away).unwrap();
@@ -1308,4 +1340,75 @@ fn citing_through_keeps_the_start_and_resumes_after_each_printed_number() {
     assert!(copied(call(Action::Cite, 5, None).unwrap()).contains("p. v"));
     let text = copied(call(Action::CiteThrough, 2, None).unwrap());
     assert!(text.contains("pp. ii–v"), "{text}");
+}
+
+#[test]
+fn the_pdfs_own_number_is_cited_as_printed_and_never_changed() {
+    let f = Fixture::new("");
+    let (mut view, _) = f.create();
+    Arc::make_mut(view.info.as_mut().unwrap()).pages = 2;
+    // Neither a verse nor an empty page.
+    view.labels = Some(vec![Some("V.5".into()), Some("P".into())]);
+    for (page, label) in [(1, "V.5"), (2, "P")] {
+        let mut act = Act::new(1, Action::Cite);
+        act.page = Some(page);
+        let text = copied(view.act(act.clone(), &mut f.context()).unwrap());
+        assert!(text.contains(&format!("p. {label}")), "{text}");
+        act.pages = Some(PreviewPageField {
+            text: "40".into(),
+            filled: Some(label.into()),
+        });
+        assert!(copied(view.act(act, &mut f.context()).unwrap()).contains("p. 40"));
+        assert_eq!(view.label(page).as_deref(), Some(label));
+    }
+}
+
+#[test]
+fn an_answer_sends_the_selections_new_number_once() {
+    let f = Fixture::new("");
+    let (mut view, _) = f.create();
+    let selected = |view: &mut View| {
+        let Reply::Effect { selected, .. } = view.relabel(effect(Effect::None {})) else {
+            panic!()
+        };
+        selected
+    };
+    view.selection = None;
+    assert_eq!(selected(&mut view), None);
+    view.labels = Some(vec![Some("7".into()), Some("8".into())]);
+    view.selection = Some(Selection {
+        id: 9,
+        text: "East wind".into(),
+        first: 1,
+        last: 2,
+        pages: "7".into(),
+        rects: vec![],
+        region: None,
+    });
+    assert_eq!(selected(&mut view).as_deref(), Some("7–8"));
+    assert_eq!(selected(&mut view), None);
+}
+
+#[test]
+fn an_untouched_page_field_is_the_number_the_page_has() {
+    let typed = |text: &str, filled: Option<&str>| {
+        PreviewPageField {
+            text: text.into(),
+            filled: filled.map(Into::into),
+        }
+        .typed()
+        .map(str::to_owned)
+    };
+    for (text, filled) in [("", None), ("12", Some("12"))] {
+        assert_eq!(typed(text, filled), None);
+    }
+    for (text, filled) in [
+        ("13", None),
+        ("13", Some("12")),
+        ("13", Some("")),
+        ("", Some("12")),
+        ("", Some("")),
+    ] {
+        assert_eq!(typed(text, filled).as_deref(), Some(text));
+    }
 }

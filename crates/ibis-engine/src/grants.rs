@@ -251,40 +251,6 @@ impl Grants {
         Ok(lock)
     }
 
-    /// Remember how to deliver into `app`. An unlisted app approved for Paste
-    /// must name the program, and an app Ibis refuses cannot be approved.
-    pub fn set_choice(&self, app: &AppId, paste: AppPaste, identity: Option<String>) -> io::Result<()> {
-        let app = normalized(app);
-        if paste == AppPaste::Paste && !can_approve(&app, identity.as_deref()) {
-            return Err(io::Error::other("this app cannot be approved for automatic paste"));
-        }
-        let identity = (paste == AppPaste::Paste && lookup(&app).is_none())
-            .then_some(identity)
-            .flatten();
-        if !valid_app(&app) || !identity.as_deref().is_none_or(valid_identity) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "not an app Ibis can remember",
-            ));
-        }
-        self.change(|file| {
-            let apps = &mut file.apps;
-            let previous = apps
-                .iter()
-                .position(|entry| entry.app == app)
-                .map(|index| apps.remove(index));
-            let noted = previous.as_ref().is_some_and(|entry| entry.noted);
-            apps.push(Remembered {
-                app,
-                name: previous.and_then(|entry| entry.name),
-                paste: Some(paste),
-                identity,
-                noted,
-            });
-            Ok(())
-        })
-    }
-
     /// The saved file, or an empty one that needs recovery when what is saved
     /// is not a file Ibis wrote, or was written once and is gone. A read that
     /// fails for another reason, such as a moment's sharing violation on
