@@ -2640,6 +2640,7 @@ settings-word-show-files = 显示文件
 settings-updates-managed = { $value } 负责更新 Ibis。请像更新其他 { $value } 软件包一样更新 Ibis。
 settings-updates-damaged = 下载内容与发布信息不符，Ibis 已将其移除。请稍后重试。
 settings-updates-folder-locked = Ibis 无法写入自身所在的文件夹。请从发布页面获取新版本。
+settings-updates-held = { $value } 正在使用 Ibis 的文件，因此未能安装更新。请重试。
 settings-updates-io = 无法保存更新。请检查可用空间后重试。
 settings-updates-whats-new = 新功能
 settings-updates-channel = 更新渠道
