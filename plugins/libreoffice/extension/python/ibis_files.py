@@ -3,8 +3,10 @@
 a document is opened or saved (Jobs.xcu): a Word file's fields become Writer's
 marks in the open document, and are fields again in the Word file it saves."""
 
+from html import unescape
 from itertools import count
 from pathlib import Path
+import re
 import shutil
 from zipfile import BadZipFile, ZipFile
 
@@ -53,30 +55,40 @@ def saving(context, document):
     if format_of(document) == "word" and says_marks(document):
         held = lent[document.RuntimeUID] = Lent(document)
         # Writer writes the file now whatever happened, over the last one that was live.
-        held.beside = keep(document) if held.failed else None
+        losing = ["ZOTERO_"] if held.failed else [sign(code) for code in held.left]
+        held.beside = keep(document, losing) if losing else None
 
 
-def is_live(path):
-    """Whether a Word file holds citations as fields."""
+def sign(code):
+    """What tells a field from the others in a file, however the program that wrote it did."""
+    found = re.search(r'"citationID":"[^"]+"', code)
+    return found[0] if found else "ZOTERO_BIBL" if "ZOTERO_BIBL" in code else code.strip()
+
+
+def is_live(path, signs):
+    """Whether a Word file holds any of these citations as fields."""
     try:
         with ZipFile(path) as file:
-            return any(b"ZOTERO_" in file.read(name) for name in file.namelist()
-                       if name.startswith("word/") and name.endswith(".xml"))
+            parts = [file.read(name).decode(errors="replace") for name in file.namelist()
+                     if name.startswith("word/") and name.endswith(".xml")]
     except BadZipFile:
-        return b"ZOTERO_" in path.read_bytes()
+        parts = [re.sub(r"[\r\n]", "", path.read_bytes().decode("latin-1"))]
+    # Word cuts a long code into pieces.
+    texts = [unescape(text) for part in parts for text in (part, re.sub(r"<[^>]*>", "", part))]
+    return any(sign in text for sign in signs for text in texts)
 
 
-def keep(document):
-    """A copy of the document's file beside it, if that has live citations."""
+def keep(document, losing):
+    """A copy of the document's file beside it, if any the save is `losing` are live there."""
     try:
         path = Path(uno.fileUrlToSystemPath(document.getURL()))
-        if not is_live(path):
+        if not is_live(path, losing):
             return None
         for number in count(1):
             beside = path.with_name(f"{path.stem} (live citations{f' {number}' if number > 1 else ''}){path.suffix}")
             if not beside.exists():
                 shutil.copy2(path, beside)
-                return beside if is_live(beside) else None
+                return beside if is_live(beside, losing) else None
     except Exception:  # It is not on this computer, or its folder takes no new file.
         return None
 
@@ -89,11 +101,9 @@ def saved(context, document, modified=False):
             message_box(context, document, WORDS["format-plain"])
         return
     unfinished = held.give_back(modified)
-    if held.failed and not modified:
+    if (held.failed or held.left) and not modified:
         beside = f"\n\n{WORDS['word-beside']}\n{held.beside}" if held.beside else ""
-        message_box(context, document, WORDS["word-plain"] + beside)
-    elif held.left and not modified:
-        message_box(context, document, WORDS["word-held"])
+        message_box(context, document, WORDS["word-plain" if held.failed else "word-held"] + beside)
     elif unfinished:
         message_box(context, document, WORDS["unfinished"])
 

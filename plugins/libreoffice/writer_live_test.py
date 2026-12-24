@@ -26,7 +26,7 @@ from com.sun.star.text.ControlCharacter import PARAGRAPH_BREAK  # noqa: E402
 
 IBIS = os.environ.get("IBIS")
 SOFFICE = "/usr/bin/soffice"
-FILTERS = {".docx": "MS Word 2007 XML", ".odt": "writer8", ".doc": "MS Word 97"}
+FILTERS = {".docx": "MS Word 2007 XML", ".rtf": "Rich Text Format", ".odt": "writer8", ".doc": "MS Word 97"}
 
 
 def reference(author, title, year):
@@ -530,6 +530,13 @@ class WriterLiveTest(unittest.TestCase):
         self.view().gotoRange(self.mark().getEnd(), False)
         self.cite(FEN)
         self.assertEqual(self.body.getString(), "Results1 2")
+        # Also with one put before the others.
+        self.view().gotoRange(self.within(self.body, 7), False)
+        self.cite(VALE)
+        self.assertEqual(self.body.getString(), "Results1 1 2")
+        self.assertEqual(len(self.names()), 3)
+        self.restyle("APA")
+        self.assertEqual(self.body.getString(), "Results(Vale, 2024) (Vale, 2024) (Fen, 2023)")
 
     # A Word file is never the worse for a save that went wrong.
 
@@ -542,6 +549,8 @@ class WriterLiveTest(unittest.TestCase):
             self.files.saved(self.context, self.document)
 
     def live(self, path):
+        if path.suffix == ".rtf":
+            return path.read_bytes().count(b"ZOTERO_ITEM")
         return ZipFile(path).read("word/document.xml").count(b"ZOTERO_ITEM")
 
     def test_a_save_that_ibis_cannot_finish_leaves_the_last_live_file(self):
@@ -567,6 +576,33 @@ class WriterLiveTest(unittest.TestCase):
         self.type(" At last.")
         self.save()
         self.assertEqual(self.live(path), 1)
+
+    def test_a_note_in_a_citation_keeps_the_last_file_that_had_it_live(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.type(" And")
+        self.cite(FEN)
+        for name in ("kept.docx", "kept.rtf"):
+            with self.subTest(name=name):
+                path = self.save_as(name)
+                self.save()
+                self.assertEqual(self.live(path), 2)
+                self.said.clear()
+                place = self.within(self.mark(), 5)
+                note = self.document.createInstance("com.sun.star.text.Footnote")
+                self.body.insertTextContent(place, note, False)
+                self.save()
+                beside = [file for file in self.folder.glob(f"kept*{path.suffix}") if file != path]
+                self.assertEqual([self.live(file) for file in beside], [2])
+                self.assertEqual(len(self.said), 1)
+                self.assertTrue(self.said[0].startswith(self.words["word-held"]))
+                self.assertIn(beside[0].name, self.said[0])
+                self.type(" More.")  # The next save loses nothing more, and leaves the copy.
+                self.save()
+                self.assertEqual(self.said[1:], [self.words["word-held"]])
+                self.assertEqual(len(list(self.folder.glob(f"kept*{path.suffix}"))), 2)
+                note.getAnchor().setString("")
+        self.assertEqual(len(self.names()), 2)
 
     def test_a_change_during_a_save_costs_no_citation(self):
         self.type("Claim.")
