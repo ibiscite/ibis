@@ -1012,23 +1012,26 @@ mod picker {
         }
 
         /// `picker/deliver` of the state's citation, copying: whether it was written.
+        /// A failing test shows why it was not.
         pub fn deliver(&mut self, state: &PickerState) -> bool {
             let preview = state.screen.preview.as_ref().expect("a citation to deliver");
             self.deliveries += 1;
             let request = json!({"ticket": preview.ticket, "content_hash": preview.content_hash,
                 "intent": {"action": "copy"}, "delivery": format!("{:032x}", self.deliveries)});
-            matches!(
-                self.inner.answer(
-                    ShellMethod::Deliver,
-                    &request,
-                    std::time::Instant::now() + ShellMethod::Deliver.deadline().duration(),
-                    |grant| {
-                        assert_eq!(grant.text, preview.text);
-                        Ok(ibis_core::contract::picker::DeliveryAck::Written)
-                    }
-                ),
-                Ok(Turned::Delivered)
-            )
+            let started = std::time::Instant::now();
+            let turned = self.inner.answer(
+                ShellMethod::Deliver,
+                &request,
+                started + ShellMethod::Deliver.deadline().duration(),
+                |grant| {
+                    assert_eq!(grant.text, preview.text);
+                    Ok(ibis_core::contract::picker::DeliveryAck::Written)
+                },
+            );
+            if let Ok(Turned::Reply(Err(refusal))) = &turned {
+                eprintln!("refused after {:?}: {refusal:?}", started.elapsed());
+            }
+            matches!(turned, Ok(Turned::Delivered))
         }
     }
 }
