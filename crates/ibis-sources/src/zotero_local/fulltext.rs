@@ -184,6 +184,12 @@ fn pdf(data: &Value) -> bool {
         .is_some_and(|media| media.eq_ignore_ascii_case("application/pdf"))
 }
 
+// Zotero searches and sorts the library again for each page.
+const CHILD_PAGE_SIZE: usize = 1_000;
+const CHILD_TIMEOUT: Duration = Duration::from_secs(20);
+const MAX_CHILD_BYTES: usize = 128 * 1024 * 1024;
+const MAX_CHILD_ROWS: usize = 100_000;
+
 fn visit_children(
     transport: &mut impl Transport,
     library: Library,
@@ -198,21 +204,21 @@ fn visit_children(
     };
     let mut start = 0;
     let mut bytes = 0usize;
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + CHILD_TIMEOUT;
     let mut expected = None;
     let mut keys = BTreeSet::new();
     loop {
         if cancelled() {
             return Err(LiveError::Cancelled);
         }
-        if start >= 100_000 || bytes > 32 * 1024 * 1024 || Instant::now() >= deadline {
+        if start >= MAX_CHILD_ROWS || bytes > MAX_CHILD_BYTES || Instant::now() >= deadline {
             return Err(LiveError::Limit);
         }
         let response = api::request(
             transport,
             library,
             &format!(
-                "{}/items?itemType={item_type}&format=json&include=data&limit=100&start={start}",
+                "{}/items?itemType={item_type}&format=json&include=data&limit={CHILD_PAGE_SIZE}&start={start}",
                 prefix(library)
             ),
         )?;
@@ -220,14 +226,14 @@ fn visit_children(
             return Err(LiveError::Cancelled);
         }
         bytes += response.body.len();
-        if bytes > 32 * 1024 * 1024 {
+        if bytes > MAX_CHILD_BYTES {
             return Err(LiveError::Limit);
         }
         let total = response
             .header("Total-Results")
             .and_then(|value| value.parse::<usize>().ok())
             .ok_or(LiveError::Incomplete)?;
-        if total > 100_000 {
+        if total > MAX_CHILD_ROWS {
             return Err(LiveError::Limit);
         }
         if super::live::metadata(&response)? != revision || expected.is_some_and(|count| count != total) {
@@ -235,7 +241,7 @@ fn visit_children(
         }
         expected = Some(total);
         let rows: Vec<Value> = serde_json::from_slice(&response.body).map_err(|_| LiveError::Incomplete)?;
-        if rows.len() > 100 || start + rows.len() > total || rows.is_empty() && start != total {
+        if rows.len() > CHILD_PAGE_SIZE || start + rows.len() > total || rows.is_empty() && start != total {
             return Err(LiveError::Incomplete);
         }
         for row in &rows {
@@ -443,6 +449,82 @@ mod tests {
         assert_eq!(last_read(&serde_json::json!({})), None);
     }
 
+    fn child_page(version: &str, total: &str, body: Vec<u8>) -> Response {
+        Response {
+            status: 200,
+            headers: vec![
+                ("Zotero-API-Version".into(), "3".into()),
+                ("X-Zotero-Version".into(), "10.0".into()),
+                ("Zotero-Server-ID".into(), "invented".into()),
+                ("Last-Modified-Version".into(), version.into()),
+                ("Total-Results".into(), total.into()),
+            ],
+            body,
+        }
+    }
+
+    struct Attachments {
+        rows: Vec<Value>,
+        requests: usize,
+        oversized: bool,
+    }
+
+    impl Attachments {
+        fn new(count: usize) -> Self {
+            let rows = (0..count)
+                .map(|i| {
+                    let key = format!("PDF{i:05}");
+                    serde_json::json!({"key":key,"data":{
+                        "key":key,"itemType":"attachment","parentItem":format!("REF{i:05}"),
+                        "contentType":"application/pdf","linkMode":"imported_file"
+                    }})
+                })
+                .collect();
+            Self {
+                rows,
+                requests: 0,
+                oversized: false,
+            }
+        }
+    }
+
+    impl Transport for Attachments {
+        fn get(&mut self, path: &str) -> Result<Response, TransportError> {
+            if path.contains("itemType=note&") {
+                return Ok(child_page("4", "0", b"[]".to_vec()));
+            }
+            self.requests += 1;
+            let (limit, start) = path
+                .strip_prefix("users/0/items?itemType=attachment&format=json&include=data&limit=")
+                .unwrap()
+                .split_once("&start=")
+                .unwrap();
+            let start = start.parse::<usize>().unwrap();
+            let limit = limit.parse::<usize>().unwrap() + usize::from(self.oversized);
+            let total = self.rows.len();
+            let body = serde_json::to_vec(&self.rows[start..total.min(start + limit)]).unwrap();
+            Ok(child_page("4", &total.to_string(), body))
+        }
+    }
+
+    #[test]
+    fn twenty_thousand_attachments_take_twenty_requests() {
+        let mut transport = Attachments::new(20_000);
+        let children = search_children(&mut transport, Library::User, ("invented", 4), &|| false);
+        assert_eq!(transport.requests, 20);
+        assert_eq!(children.attachments.len(), 20_000);
+        assert_eq!(children.pdfs.unwrap().len(), 20_000);
+    }
+
+    #[test]
+    fn an_oversized_page_leaves_attachments_unknown() {
+        let mut transport = Attachments::new(CHILD_PAGE_SIZE + 1);
+        transport.oversized = true;
+        let children = search_children(&mut transport, Library::User, ("invented", 4), &|| false);
+        assert_eq!(children.pdfs, None);
+        assert!(children.attachments.is_empty());
+    }
+
     #[test]
     fn a_failed_page_leaves_its_kind_unknown_but_keeps_the_other_kind() {
         struct Inventory(usize);
@@ -450,19 +532,19 @@ mod tests {
             fn get(&mut self, path: &str) -> Result<Response, TransportError> {
                 let (suffix, version, total, body) = [
                     (
-                        "itemType=attachment&format=json&include=data&limit=100&start=0",
+                        "itemType=attachment&format=json&include=data&limit=1000&start=0",
                         "4",
                         "2",
                         r#"[{"key":"PDF00001","data":{"itemType":"attachment","parentItem":"SYNTH001","contentType":"application/pdf"}}]"#,
                     ),
                     (
-                        "itemType=attachment&format=json&include=data&limit=100&start=1",
+                        "itemType=attachment&format=json&include=data&limit=1000&start=1",
                         "5",
                         "2",
                         r#"[{"key":"PDF00002","data":{"itemType":"attachment","parentItem":"SYNTH002","contentType":"application/pdf"}}]"#,
                     ),
                     (
-                        "itemType=note&format=json&include=data&limit=100&start=0",
+                        "itemType=note&format=json&include=data&limit=1000&start=0",
                         "4",
                         "0",
                         "[]",
@@ -470,17 +552,7 @@ mod tests {
                 ][self.0];
                 self.0 += 1;
                 assert_eq!(path, format!("users/0/items?{suffix}"));
-                Ok(Response {
-                    status: 200,
-                    headers: vec![
-                        ("Zotero-API-Version".into(), "3".into()),
-                        ("X-Zotero-Version".into(), "10.0".into()),
-                        ("Zotero-Server-ID".into(), "invented".into()),
-                        ("Last-Modified-Version".into(), version.into()),
-                        ("Total-Results".into(), total.into()),
-                    ],
-                    body: body.as_bytes().to_vec(),
-                })
+                Ok(child_page(version, total, body.as_bytes().to_vec()))
             }
         }
         let children = search_children(&mut Inventory(0), Library::User, ("invented", 4), &|| false);
