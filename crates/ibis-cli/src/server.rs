@@ -22,7 +22,7 @@ use std::{
 type Dispatch = dyn Fn(Method, &Value, &Cancellation) -> Result<DispatchResult, EngineError> + Send + Sync;
 
 fn message(frame: &Value) -> Message<'_, Option<Method>> {
-    rpc::parse_message_for(frame, |name| {
+    rpc::parse_message(frame, |name| {
         if name == ShellMethod::ChangesSubscribe.as_str() {
             Some(None)
         } else {

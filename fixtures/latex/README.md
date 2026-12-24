@@ -14,7 +14,7 @@ its title. Everything else is listed in `biblatex-STYLE.json`, one finding a
 line: a record Ibis refuses to write, a Biber warning, a LaTeX error during an
 entry, or an entry whose title is not on the page. The test fails when a list
 changes; review the change like a snapshot, then run
-`IBIS_BLESS=1 cargo test -p ibis --test latex_manuscripts`.
+`IBIS_BLESS=1 cargo test -p ibis --test all latex_manuscripts`.
 
 It runs where TeX Live (pdfLaTeX, biblatex, biblatex-apa, Biber, Latin Modern)
 and Poppler's `pdftotext` are installed, and is skipped elsewhere;

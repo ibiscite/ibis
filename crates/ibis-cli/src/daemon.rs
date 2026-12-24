@@ -835,7 +835,7 @@ fn relay_picker(mut relay: picker::Relay, endpoint: Endpoint) -> io::Result<()> 
 
     let mut lease = picker::Lease::default();
     while let Some((start, frame)) = relay.request(lease.limit())? {
-        let (id, method, params) = match rpc::parse_message_for(&frame, ShellMethod::parse) {
+        let (id, method, params) = match rpc::parse_message(&frame, ShellMethod::parse) {
             Message::Request(Request {
                 id: Some(id),
                 method,

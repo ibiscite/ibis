@@ -375,7 +375,6 @@ pub enum PickerProblemKind {
     LibraryRefreshFailed,
     LibraryWarnings,
     UnmatchedReference,
-    ProjectBibliographyRequired,
     FormatUnavailable,
     InvalidLocator,
     InvalidCitation,

@@ -364,38 +364,6 @@ impl SnapshotIndex {
             scans: Mutex::default(),
         }
     }
-    /// About how many bytes the index holds besides the snapshot itself.
-    pub fn heap_bytes(&self) -> usize {
-        self.texts.heap_bytes()
-            + self.exact_keys.capacity() * std::mem::size_of::<(Box<str>, usize)>()
-            + self.exact_keys.iter().map(|(key, _)| key.len()).sum::<usize>()
-            + self.entries.capacity() * std::mem::size_of::<Entry>()
-            + self
-                .entries
-                .iter()
-                .map(|entry| {
-                    std::mem::size_of::<PreparedRecord>()
-                        + 2 * std::mem::size_of::<usize>()
-                        + entry.record.id.key.capacity()
-                        + entry.record.id.library.as_str().len()
-                        + entry.record.related.as_ref().map_or(0, |related| {
-                            std::mem::size_of::<Related>()
-                                + related.tags.capacity()
-                                + related.collections.capacity()
-                                + related.notes.capacity()
-                        })
-                        + entry.record.author.capacity()
-                        + entry.record.added.as_ref().map_or(0, String::capacity)
-                        + std::mem::size_of_val(entry.record.identifiers.as_ref())
-                        + entry
-                            .record
-                            .identifiers
-                            .iter()
-                            .map(|id| id.kind.capacity() + id.value.capacity())
-                            .sum::<usize>()
-                })
-                .sum::<usize>()
-    }
     pub fn snapshot(&self) -> &Arc<Snapshot> {
         &self.snapshot
     }

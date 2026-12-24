@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Build crates/ibis-csl/vendor/csl-bundle.bin and csl-bundle.json from the tagged
-// CSL style and locale releases pinned in vendor/manifest.json. Run by hand or by
-// the styles workflow; Ibis never downloads styles at run time.
+// CSL style and locale releases pinned in vendor/manifest.json. Run by hand; Ibis
+// never downloads styles at run time.
 //
 //   node scripts/csl-bundle.mjs           rebuild at the pins and check the bytes
 //   node scripts/csl-bundle.mjs --update  move the pins to the newest tags

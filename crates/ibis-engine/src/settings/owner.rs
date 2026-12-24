@@ -3,7 +3,7 @@ use ibis_core::contract::Fingerprint as CopyFingerprint;
 use ibis_os::sync::MutexExt;
 use ibis_os::sync::attempt;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 #[cfg(test)]
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
@@ -241,7 +241,6 @@ impl Reset {
 #[derive(Clone, Default, PartialEq)]
 struct Resettable {
     portable: settings::Portable,
-    windows: BTreeMap<String, settings::PickerWindow>,
     app_outputs: Vec<settings::AppOutput>,
     unknown: serde_json::Map<String, serde_json::Value>,
 }
@@ -251,7 +250,6 @@ impl Resettable {
         let library = saved.portable.library.take();
         let prior = Self {
             portable: std::mem::replace(&mut saved.portable, self.portable),
-            windows: std::mem::replace(&mut saved.device.picker_windows, self.windows),
             app_outputs: std::mem::replace(&mut saved.device.app_outputs, self.app_outputs),
             unknown: std::mem::replace(&mut saved.unknown, self.unknown),
         };
@@ -1311,7 +1309,7 @@ mod tests {
             let path = directory.path().join("settings.json");
             let saved: Result<(Settings, ()), SettingsError> = owner.change(|settings| {
                 std::fs::write(&path, outside).unwrap_or_else(|error| panic!("{error}"));
-                settings.portable.menu_bar = Some(false);
+                settings.portable.monochrome_menu_bar = Some(false);
                 Ok(())
             });
             assert!(saved.is_err());
@@ -1350,8 +1348,8 @@ mod tests {
         std::os::unix::fs::symlink(&second, &replacement).unwrap_or_else(|error| panic!("{error}"));
         std::fs::rename(&replacement, &path).unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(next(&edits).settings.portable.text_size, None);
-        replace(&second, br#"{"menu_bar":false}"#);
-        assert_eq!(next(&edits).settings.portable.menu_bar, Some(false));
+        replace(&second, br#"{"monochrome_menu_bar":false}"#);
+        assert_eq!(next(&edits).settings.portable.monochrome_menu_bar, Some(false));
         owner.close();
         assert!(density(&owner, Density::Compact).is_err());
     }

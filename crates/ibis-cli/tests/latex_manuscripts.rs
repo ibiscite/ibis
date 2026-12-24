@@ -8,7 +8,7 @@
 //! its title. Everything else LaTeX or Biber says about an entry, and every
 //! record Ibis refuses to write, is listed in `fixtures/latex/STYLE.json`. The
 //! test fails when a list changes; review it like a snapshot, then run
-//! `IBIS_BLESS=1 cargo test -p ibis --test latex_manuscripts`.
+//! `IBIS_BLESS=1 cargo test -p ibis --test all latex_manuscripts`.
 //!
 //! It runs where TeX Live (pdfLaTeX, biblatex, biblatex-apa, Biber) and
 //! Poppler's `pdftotext` are installed; `IBIS_REQUIRE_TEX=1` makes them required.

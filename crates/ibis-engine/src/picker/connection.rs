@@ -67,17 +67,6 @@ impl Checks {
         }
     }
 
-    /// A read-only Library view uses the same publication as a picker.
-    pub fn open_zotero(
-        &self,
-        engine: &mut Engine,
-        libraries: &[crate::request::ZoteroLibrary],
-        profile: Option<&str>,
-        cancel: &Cancellation,
-    ) -> Result<(), EngineError> {
-        self.zotero.open(engine, libraries, profile, false, cancel).map(|_| ())
-    }
-
     /// Warm the host from disk without waiting on Zotero at startup.
     pub fn preload_zotero(&self, engine: Engine, settings: PathBuf) {
         let cache = self.zotero.clone();

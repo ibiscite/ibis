@@ -520,12 +520,6 @@ function placeSteps(range, paragraph, steps, font) {
   return { field, note, space, titled };
 }
 
-export async function editableWindow(context) {
-  const editable = loadEditable(context);
-  await context.sync();
-  return editable();
-}
-
 // Treat the caret as a zero-width clue. This uses the same document order
 // and footnote numbering as Cite All without placing a temporary field.
 async function insertCitation(context, placement, target, original, notes, format, beginWrite) {

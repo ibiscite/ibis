@@ -446,7 +446,6 @@ export function mountPane(page, office, word, host, platform) {
     set(initial);
     return { box, set, read, value, label: (title) => value.setAttribute("aria-label", words.locatorFor(title)) };
   }
-  const locatorText = ({ term, value }) => term === "page" ? words.printedPage(value) : `${(words.terms[term] ?? term).toLowerCase()} ${value}`;
 
   // A work the document cites, or a placeholder's match: its title, then its people and year.
   function recordRow(node, { title, authors = [], year, summary }, { count = 0 } = {}) {
