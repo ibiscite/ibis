@@ -36,15 +36,32 @@ impl AtomicFile {
 
     /// Refuse a read-only target with `PermissionDenied`, even if the folder
     /// permits renaming over it. Keep an existing target's permissions.
-    pub fn replace(mut self) -> io::Result<()> {
-        if let Some(permissions) = permissions(&self.path)? {
-            self.file.set_permissions(permissions)?;
-        }
+    pub fn replace(self) -> io::Result<()> {
+        self.keep_permissions()?;
+        slow_disk(&self.path);
         self.file.sync_all()?;
+        let path = self.path.clone();
+        self.place()?;
+        sync_directory(&path);
+        Ok(())
+    }
+
+    /// `replace` without waiting for the disk, which can take seconds when it
+    /// is busy. The new file outlives this process, but a power cut soon after
+    /// can leave it blank, zeroed or cut short: the reader must expect that.
+    pub fn replace_unflushed(self) -> io::Result<()> {
+        self.keep_permissions()?;
+        self.place()
+    }
+
+    fn keep_permissions(&self) -> io::Result<()> {
+        permissions(&self.path)?.map_or(Ok(()), |permissions| self.file.set_permissions(permissions))
+    }
+
+    fn place(mut self) -> io::Result<()> {
         drop(self.file);
         fs::rename(&self.temporary.path, &self.path)?;
         self.temporary.placed = true;
-        sync_directory(&self.path);
         Ok(())
     }
 
@@ -175,6 +192,14 @@ pub fn create_numbered(path: &Path, suffix: &str) -> io::Result<(PathBuf, File)>
         }
     }
     Err(io::ErrorKind::AlreadyExists.into())
+}
+
+/// Tests name a file in `IBIS_TEST_SLOW_DISK`; flushing it then takes as long
+/// as on a busy disk. Release builds have no such switch.
+fn slow_disk(path: &Path) {
+    if cfg!(debug_assertions) && std::env::var_os("IBIS_TEST_SLOW_DISK").is_some_and(|name| path.ends_with(name)) {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+    }
 }
 
 /// Best effort directory flush: the file is already committed. Windows journals
