@@ -238,6 +238,8 @@ pub(crate) struct ImportKeys {
     /// Keys of references that are away. A source can still name another work
     /// by one, but Ibis never hands one out: a document may cite it.
     away: std::collections::HashSet<String>,
+    /// Keys the works still to come state. Only they take them.
+    stated: std::collections::HashSet<String>,
 }
 
 impl ImportKeys {
@@ -249,6 +251,10 @@ impl ImportKeys {
         self.away.extend(record.lookup_keys().map(str::to_ascii_lowercase));
     }
 
+    pub(crate) fn expect(&mut self, key: &str) {
+        self.stated.insert(key.to_ascii_lowercase());
+    }
+
     pub(crate) fn taken(&self, key: &str) -> bool {
         self.used.contains(&key.to_ascii_lowercase())
     }
@@ -256,7 +262,8 @@ impl ImportKeys {
     fn generate(&self, record: &mut Record) -> Result<(), EngineError> {
         let fields = CitableFields::new(record.csl.to_map());
         let value = citation_key(&fields, |key| {
-            self.taken(key) || self.away.contains(&key.to_ascii_lowercase())
+            let held = |keys: &std::collections::HashSet<_>| keys.contains(&key.to_ascii_lowercase());
+            self.taken(key) || held(&self.away) || held(&self.stated)
         });
         Self::set(record, value);
         Ok(())
@@ -310,7 +317,8 @@ impl ImportKeys {
             }
         }
         for claim in observed.lookup_keys().filter(|key| usable_citation_key(key)) {
-            if !record.answers_to(claim) && !self.taken(claim) {
+            let expected = self.stated.contains(&claim.to_ascii_lowercase());
+            if !record.answers_to(claim) && !self.taken(claim) && !expected {
                 record.aliases.push(claim.to_owned());
             }
         }

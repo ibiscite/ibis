@@ -733,6 +733,7 @@ impl Portable {
             commands_in_search: self.commands_in_search(),
             remember_search: self.remember_search(),
             citation_locale: self.citation_locale.clone(),
+            plain_references: self.bibliography_format() == BibliographyFormat::PlainText,
             word_fields: self.word_fields(),
             show_tips: self.show_tips(),
             details: crate::picker::RowDetails {

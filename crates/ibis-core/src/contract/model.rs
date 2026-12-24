@@ -92,7 +92,7 @@ pub fn hex(bytes: &[u8]) -> String {
         })
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, JsonSchema)]
 pub struct Fingerprint(#[schemars(regex(pattern = r"^[0-9a-f]{64}$"))] String);
 
 impl Fingerprint {

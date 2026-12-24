@@ -441,6 +441,8 @@ pub struct PickerChoices {
     pub commands_in_search: bool,
     pub remember_search: bool,
     pub citation_locale: Option<String>,
+    /// A copied reference leaves its italics behind.
+    pub plain_references: bool,
     pub word_fields: bool,
     pub show_tips: bool,
 }
@@ -455,6 +457,7 @@ impl Default for PickerChoices {
             commands_in_search: settings::DEFAULTS.commands_in_search,
             remember_search: settings::DEFAULTS.remember_search,
             citation_locale: None,
+            plain_references: false,
             word_fields: settings::DEFAULTS.word_fields,
             show_tips: settings::DEFAULTS.show_tips,
         }

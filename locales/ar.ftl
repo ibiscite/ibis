@@ -699,6 +699,7 @@ picker-native-access-why = يحتاج { $app } إلى إذن تسهيلات ال
 picker-native-access-turn-on = فعّل { $app } في القائمة
 picker-native-access-drag = غير موجود؟ اسحب هذه الأيقونة إليها.
 picker-native-move-earlier = انقل إلى الأمام
+picker-native-main-menu = القائمة الرئيسية
 picker-native-move-later = انقل إلى الخلف
 picker-native-read-locator = { $term } { $value }
 picker-native-read-prefix = «{ $text }» قبله
@@ -1965,7 +1966,7 @@ home-applied = طُبّقت التغييرات.
 home-check-link-dead = رابط معطّل: { $url }
 home-check-link-unavailable = تعذّر فحص هذا الرابط: { $url }
 home-check-link-refused = لا تسمح قواعد الروابط عبر الإنترنت بهذا الرابط
-home-exported = حُفظت المراجع المستشهد بها.
+home-exported = حُفظت المراجع.
 home-export-partial = حُفظت المراجع التي تمكّن Ibis من تصديرها. بعض الاستشهادات تحتاج إلى انتباه.
 home-export-empty = لا مراجع محسومة لتصديرها.
 home-finished =
@@ -2768,6 +2769,7 @@ home-upload-changed = تغيّر الحساب أو الحزمة. راجع الح
 home-upload-limit = تتجاوز هذه الحزمة حدود الخدمة. راجع حزمة أصغر.
 home-zenodo-token-help = أنشئ رمز Zenodo بنطاق deposit:write فقط
 home-uploaded-zenodo = أُنشئت مسودة في Zenodo تضم { $files } من الملفات. لا يراها سواك. افتحها وأضف المؤلفين، وعندما تصبح جاهزة اضغط «نشر» في Zenodo.
+home-check-hint = { $finding }. { $hint }
 home-check-near = هل تقصد { $keys }؟
 home-check-candidate = ربما تقصد { $work }.
 home-fix-add = أضف إلى { $file }
@@ -3862,6 +3864,7 @@ record-length = اختصر النص وأزل أي محارف فارغة.
 intake-review = مراجعة المراجع
 intake-folder = اختيار مجلد…
 intake-changed = تغيّر ملف أو مكتبتك. أعاد إيبيس القراءة. راجع القائمة المحدّثة قبل الحفظ.
+intake-two-works = لا يمكن لعملين مختلفين إكمال المرجع نفسه. احفظ أحدهما كمرجع جديد.
 intake-no-title = هذا المرجع بلا عنوان.
 intake-folder-empty = لم يعثر إيبيس في هذا المجلد على مراجع أو ملفات PDF يمكن قراءتها.
 intake-unreadable = تعذّرت قراءة هذا الإدخال. تحقّق من التنسيق وعلامات الترقيم.
@@ -3869,11 +3872,29 @@ intake-limit = تعذّرت قراءة كل المحتوى. جرّب ملفات 
 intake-repeat = يظهر مرتين في هذه القائمة بتفاصيل مختلفة
 intake-key = يستخدم مرجع آخر مفتاح الاستشهاد نفسه، لذا سيحصل هذا المرجع على مفتاح جديد
 intake-summary = الجديدة: { $new }. الموجودة في مكتبتك: { $held }. تعذّرت قراءتها: { $unread }.
+intake-no-pdf = ملفات PDF التي تعذّر فتحها: { $count }.
 intake-conflict = في مكتبتك بتفاصيل مختلفة
 intake-existing = موجود في مكتبتك
 intake-fill = إضافة التفاصيل والملفات الناقصة
 intake-both = الحفظ كمرجع جديد
 intake-new = مرجع جديد
+intake-rest = { $count ->
+    [zero] لا مراجع أخرى
+    [one] مرجع واحد آخر
+    [two] مرجعان آخران
+    [few] { $count } مراجع أخرى
+    [many] { $count } مرجعًا آخر
+   *[other] { $count } مرجع آخر
+ }
+intake-rest-reason = { $saves ->
+    [0] لن يُحفظ أي منها.
+   *[other] سيُحفظ منها: { $saves }.
+ }{ $left ->
+    [0] {""}
+   *[other] { " " }المتروك منها لأنه موجود في مكتبتك أو يحتاج إلى قرارك: { $left }. استورد الملف مجددًا لتظهر هذه أولًا
+ }
+intake-trashed = في سلة المحذوفات
+intake-restore = إخراج من سلة المحذوفات
 intake-saved = المراجع المحفوظة: { $count }
 intake-attach = إرفاق ملف PDF…
 intake-prefer = فتح أولًا

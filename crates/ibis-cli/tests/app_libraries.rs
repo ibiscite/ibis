@@ -212,6 +212,18 @@ fn writer(home: &Home, prefs: &str, fields: &Value) -> (Value, Value) {
 }
 
 #[test]
+fn a_manuscript_is_checked_against_the_library_chosen_in_the_app() {
+    let home = Home::new();
+    let library = home.library("refs.bib");
+    home.choose(PROFILE, &library);
+    home.populate(Some(&library));
+    let draft = library.with_file_name("draft.md");
+    std::fs::write(&draft, "See [@lee2024].\n").unwrap();
+    let (status, out, err) = home.run(&["check", draft.to_str().unwrap()]);
+    assert_eq!(status, 0, "{out}{err}");
+}
+
+#[test]
 fn a_document_keeps_its_newer_details_when_the_library_cannot_be_read_again() {
     let home = Home::new();
     let library = home.library("refs.bib");

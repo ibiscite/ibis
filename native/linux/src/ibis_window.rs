@@ -9,8 +9,8 @@ use gtk::{gdk, gio, glib};
 use ibis_core::contract::change::{ChangePresentation, ChangeSet};
 use ibis_core::contract::home::{
     HomeChange, HomeChangeResult, HomeCitedGroup, HomeCitedScope, HomeDocument, HomeExport, HomeJobState,
-    HomeLibraryOverview, HomeModel, HomeOffer, HomePackOptions, HomePackSource, HomeReference, HomeReport, HomeResult,
-    HomeSection, HomeWords, HomeWork,
+    HomeLibraryChange, HomeLibraryOverview, HomeModel, HomeOffer, HomePackOptions, HomePackSource, HomeReference,
+    HomeReport, HomeResult, HomeSection, HomeWords, HomeWork,
 };
 use ibis_core::contract::picker::PickerIntent;
 use ibis_core::contract::system_actions::{AiAdditionDecision, AiAdditionState, SystemReferenceChange};
@@ -27,6 +27,7 @@ mod findings;
 mod intake_review;
 mod library;
 mod record_fields;
+use library::Run;
 pub(crate) use library::reference_rows;
 mod share;
 
@@ -58,6 +59,7 @@ struct Bibliography {
     rtf: Option<String>,
 }
 
+#[derive(Clone)]
 enum Undo {
     Manuscript { path: String, token: Fingerprint },
     Bib { undo: HomeChange, recheck: Option<String> },
@@ -91,6 +93,7 @@ struct Home {
     title: adw::WindowTitle,
     choose: gtk::Button,
     refresh: gtk::Button,
+    share: gtk::Button,
     busy_bar: gtk::Box,
     job_status: gtk::Label,
     cancel: gtk::Button,
@@ -251,6 +254,7 @@ impl IbisWindow {
             title,
             choose,
             refresh,
+            share: gtk::Button::from_icon_name("send-to-symbolic"),
             busy_bar,
             job_status,
             cancel,
@@ -377,15 +381,30 @@ impl Home {
         ));
         let header = adw::HeaderBar::builder().title_widget(&self.title).build();
         header.pack_start(&self.choose);
-        let share = gtk::Button::from_icon_name("send-to-symbolic");
+        let share = &self.share;
         let title = word("home-share-action");
         share.set_tooltip_text(Some(&title));
         share.update_property(&[gtk::accessible::Property::Label(&title)]);
-        self.on_click(&share, |home| {
-            let items = home.draft.borrow().clone();
-            home.share_options(HomePackSource::Draft { items }, None);
+        self.on_click(share, |home| {
+            if let Some((source, style)) = home.shown() {
+                home.share_options(source, style);
+            }
         });
-        header.pack_end(&share);
+        let menu = gio::Menu::new();
+        for (id, action) in [
+            ("shortcuts-command-settings", "app.settings"),
+            ("picker-keyboard-help", "app.shortcuts"),
+            ("onboarding-title", "app.welcome"),
+            ("settings-about", "app.about"),
+        ] {
+            menu.append(Some(&word(id)), Some(action));
+        }
+        header.pack_end(&library::menu_button(
+            "open-menu-symbolic",
+            &word("picker-native-main-menu"),
+            &menu,
+        ));
+        header.pack_end(share);
         header.pack_end(&self.refresh);
         let body = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
@@ -671,8 +690,7 @@ impl Home {
             match result {
                 Ok(state) => {
                     if authorizing && let Some(text) = &state.zotero_status {
-                        home.toast
-                            .add_toast(adw::Toast::builder().title(text).use_markup(false).build());
+                        home.say(text, None);
                     }
                     crate::tray::set_ai_additions(&state);
                     home.ai_additions.replace(Some(state));
@@ -713,10 +731,7 @@ impl Home {
             return;
         }
         let (prompt, extensions) = model;
-        let filter = gtk::FileFilter::new();
-        for extension in &extensions {
-            filter.add_suffix(extension);
-        }
+        let filter = crate::settings::files_named(&extensions);
         let filters = gio::ListStore::new::<gtk::FileFilter>();
         filters.append(&filter);
         let dialog = gtk::FileDialog::builder()
@@ -779,6 +794,21 @@ impl Home {
                 home.render();
             }
         }
+    }
+
+    /// What was done, for a moment, over any page. `offer` is what the person can do next.
+    fn say(self: &Rc<Self>, text: &str, offer: Option<(&str, Run)>) {
+        let toast = adw::Toast::builder().title(text).use_markup(false).build();
+        if let Some((label, run)) = offer {
+            toast.set_button_label(Some(label));
+            let home = Rc::downgrade(self);
+            toast.connect_button_clicked(move |_| {
+                if let Some(home) = home.upgrade() {
+                    run(&home);
+                }
+            });
+        }
+        self.toast.add_toast(toast);
     }
 
     fn reveal(self: &Rc<Self>, path: &str) {
@@ -878,14 +908,7 @@ impl Home {
             if generation != home.generation.get() {
                 return;
             }
-            let library = if matches!(work, HomeWork::LibraryChange { .. })
-                || destination == HomeSection::Library
-                    && matches!(work, HomeWork::CopyCitation { .. } | HomeWork::OpenReference { .. })
-            {
-                None
-            } else {
-                home.library_file.borrow().clone()
-            };
+            let library = home.library_file.borrow().clone();
             if matches!(work, HomeWork::Cited {} | HomeWork::CitedSinceOpening {}) {
                 let (library, asked) = (library.clone(), library.clone());
                 match home.call(move |stream| stream.home_overview(library, false)).await {
@@ -1004,6 +1027,9 @@ impl Home {
             self.end(destination);
             return;
         };
+        if matches!(work, HomeWork::UndoRename { .. }) {
+            self.receipt.take();
+        }
         let say = |text: String| self.messages.borrow_mut()[slot(destination)] = Some(text);
         // A library check contributes one preview for its file.
         let fixes = match &result {
@@ -1020,13 +1046,20 @@ impl Home {
                 }
                 return;
             }
+            HomeResult::Report { report } if matches!(work, HomeWork::ExportReferences { .. }) => {
+                let shown = self
+                    .model
+                    .borrow()
+                    .as_ref()
+                    .map(|model| model.words.reveal_file.clone());
+                let offer = report.saved.zip(shown.as_deref()).map(|(path, label)| {
+                    let run: Run = Box::new(move |home| home.reveal(&path));
+                    (label, run)
+                });
+                self.say(&report.message, offer);
+            }
             HomeResult::Report { report }
-                if matches!(
-                    work,
-                    HomeWork::ExportDocument { .. }
-                        | HomeWork::ExportReferences { .. }
-                        | HomeWork::FinishDocument { .. }
-                ) =>
+                if matches!(work, HomeWork::ExportDocument { .. } | HomeWork::FinishDocument { .. }) =>
             {
                 self.output_reports.borrow_mut()[slot(destination)] = Some(report);
             }
@@ -1088,7 +1121,10 @@ impl Home {
                 self.window
                     .clipboard()
                     .set_content(Some(&crate::citation_content(&text, html.as_deref(), rtf.as_deref())))
-                    .map_or_else(|_| say(word("picker-native-request-failed")), |()| say(message));
+                    .map_or_else(
+                        |_| say(word("picker-native-request-failed")),
+                        |()| self.say(&message, None),
+                    );
             }
             HomeResult::Bibliography { text, html, rtf } => {
                 if (destination != HomeSection::Cited || !self.cited_refresh_pending.get()) && !text.trim().is_empty() {
@@ -1111,10 +1147,20 @@ impl Home {
                 if let Some(dialog) = self.library.saving.take() {
                     dialog.force_close();
                 }
-                say(message);
-                self.library.chosen.borrow_mut().clear();
-                self.library.query.borrow_mut().selected = item;
+                // Said with its Undo once the changed list is here.
+                self.library.done.replace(Some(message));
+                let same_works = matches!(
+                    work,
+                    HomeWork::LibraryChange {
+                        change: HomeLibraryChange::CreateCollection { .. } | HomeLibraryChange::SaveSearch { .. }
+                    }
+                );
+                if !same_works {
+                    self.library.chosen.borrow_mut().clear();
+                    self.library.query.borrow_mut().selected = item;
+                }
                 self.library.stale.set(true);
+                self.overview_stale.set(true);
             }
             HomeResult::Open { uri } => {
                 gtk::UriLauncher::new(&uri).launch(Some(&self.window), gio::Cancellable::NONE, self.launch_result());
@@ -1307,8 +1353,11 @@ impl Home {
         if self.busy.get() {
             return;
         }
-        let Some(receipt) = self.receipt.take() else { return };
-        match receipt.undo {
+        // A refused Undo stays on offer. One that worked takes its row away.
+        let Some(undo) = self.receipt.borrow().as_ref().map(|receipt| receipt.undo.clone()) else {
+            return;
+        };
+        match undo {
             Undo::Manuscript { path, token } => {
                 self.run_in(HomeWork::UndoRename { path, token }, HomeSection::ThisDocument);
             }
@@ -1320,6 +1369,7 @@ impl Home {
                 glib::spawn_future_local(async move {
                     if let Some(result) = home.bib(undo, destination).await {
                         if matches!(result, HomeChangeResult::Undone {}) {
+                            home.receipt.take();
                             home.bib_changed(changed, recheck, destination);
                         } else {
                             home.end(destination);
@@ -1377,6 +1427,7 @@ impl Home {
             }
         }
         self.show_busy();
+        self.share.set_sensitive(self.shown().is_some());
         let section = self.section.get();
         self.refresh.set_visible(matches!(
             section,
@@ -1674,6 +1725,33 @@ impl Home {
             }
         } else {
             self.document_list(model);
+        }
+    }
+
+    /// What Share in the header sends: what the window shows, or nothing.
+    fn shown(&self) -> Option<(HomePackSource, Option<HomeSection>)> {
+        let section = self.section.get();
+        let selection =
+            |items: Vec<ItemRef>, style| (!items.is_empty()).then_some((HomePackSource::Selection { items }, style));
+        let draft = || {
+            let items = self.draft.borrow().clone();
+            (!items.is_empty()).then_some((HomePackSource::Draft { items }, None))
+        };
+        self.model.borrow().as_ref()?;
+        match section {
+            HomeSection::Library if self.library.query.borrow().trash => None,
+            HomeSection::Library => selection(self.library.ids(), None),
+            HomeSection::Cited => selection(self.cited_items(), Some(section)),
+            HomeSection::ThisDocument => match self.document.borrow().as_ref() {
+                Some(document) => {
+                    let reports = self.reports.borrow();
+                    let tools = reports[slot(section)].as_ref()?.tools.as_deref()?;
+                    let pack = tools.pack.clone().filter(|_| tools.path == document.path)?;
+                    Some((pack, Some(section)))
+                }
+                None => draft(),
+            },
+            HomeSection::AddedByAi => draft(),
         }
     }
 
