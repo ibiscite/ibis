@@ -1,20 +1,34 @@
 //! Picker keys as GTK reads, writes and shows them. A pressed key goes to
 //! the engine in its grammar (`Control+Shift+c`); keys come back as chords.
-use gtk::{gdk, prelude::DisplayExtManual};
+use gtk::{
+    gdk,
+    prelude::{DisplayExtManual, WidgetExt},
+};
 use ibis_core::contract::picker::{KeyModifier, PickerActionId, PickerKeyChord};
 use ibis_engine::keys::Binding;
 
-/// Engine commands this picker runs from a key, and the application action each runs.
+/// Engine commands this picker runs from a key, and the action each runs: the picker window's (`win`) or the application's (`app`).
 pub const ACTIONS: [(PickerActionId, &str); 8] = [
-    (PickerActionId::Actions, "app.actions"),
-    (PickerActionId::Peek, "app.peek"),
-    (PickerActionId::LargerText, "app.larger-text"),
-    (PickerActionId::SmallerText, "app.smaller-text"),
-    (PickerActionId::ResetTextSize, "app.reset-text-size"),
+    (PickerActionId::Actions, "win.actions"),
+    (PickerActionId::Peek, "win.peek"),
+    (PickerActionId::LargerText, "win.larger-text"),
+    (PickerActionId::SmallerText, "win.smaller-text"),
+    (PickerActionId::ResetTextSize, "win.reset-text-size"),
     (PickerActionId::Settings, "app.settings"),
-    (PickerActionId::ChooseLibrary, "app.choose-library"),
+    (PickerActionId::ChooseLibrary, "win.choose-library"),
     (PickerActionId::KeyboardHelp, "app.shortcuts"),
 ];
+
+/// Escape closes this window, as it closes a dialog. Call it before adding other
+/// keys: the last added sees Escape first.
+pub fn close_on_escape(window: &adw::Window) {
+    let keys = gtk::ShortcutController::new();
+    keys.add_shortcut(gtk::Shortcut::new(
+        gtk::ShortcutTrigger::parse_string("Escape"),
+        Some(gtk::NamedAction::new("window.close")),
+    ));
+    window.add_controller(keys);
+}
 
 /// Keys that only modify another wait for the key they modify.
 pub fn is_modifier(key: gdk::Key) -> bool {
