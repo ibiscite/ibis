@@ -8,6 +8,7 @@
 //! ignored when older than [`KEPT_FOR`].
 
 use super::session::PickerSession;
+use crate::delivered::Deliveries;
 use crate::{Engine, request};
 use ibis_core::contract::picker::{PickerDetails, PickerRow};
 use ibis_core::contract::{Fingerprint, ItemRef, PICKER_DRAFT_RETENTION_SECONDS};
@@ -85,6 +86,14 @@ impl Drafts {
             fs::create_dir_all(directory)?;
         }
         AtomicFile::new(&self.path, &json)?.replace()
+    }
+
+    /// The saved draft that may be offered again: not one that is in a document, or may be.
+    pub(super) fn unsent(&self, deliveries: &Deliveries) -> Option<(PickerDraft, Duration)> {
+        self.load().filter(|(draft, age)| {
+            let sent = |mark| deliveries.may_be_in_a_document(&mark, SystemTime::now() - *age);
+            !draft.fingerprint().is_some_and(sent)
+        })
     }
 
     /// The saved draft, when there is a recent one Ibis wrote.
