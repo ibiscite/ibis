@@ -10,6 +10,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use ibis_core::contract::LibraryId;
+use ibis_core::same_paper::Description;
+
 use super::edit::{BibFile, Entry};
 use super::lexer::{Part, field_spans, header_key, parse_string, split_blocks};
 use super::project::LINKS;
@@ -623,33 +626,26 @@ pub enum MergeProblem {
     StringConflict(String),
 }
 
-/// An entry's normalised DOI and its title with year, either absent.
-type Identity = (Option<String>, Option<String>);
-
-fn identity(entry: &Entry<'_>) -> Identity {
-    let value = |name: &str| {
-        entry
-            .fields()
-            .find(|(field, _)| *field == name)
-            .map(|(_, written)| inner(written).unwrap_or(written).replace(['{', '}'], ""))
-    };
-    let doi = value("doi").map(|doi| normal_doi(&doi));
-    let year: String = value("year")
-        .or_else(|| value("date"))
-        .unwrap_or_default()
-        .chars()
-        .filter(char::is_ascii_digit)
-        .take(4)
-        .collect();
-    let title = value("title")
-        .map(|title| normal_words(&title))
-        .filter(|title| !title.is_empty())
-        .map(|title| format!("{title}\u{0}{year}"));
-    (doi, title)
+/// What each entry of a file says of its work, by its lowercase key, with
+/// what it takes from `@string` definitions and from a parent.
+fn works(file: &BibFile<'_>) -> BTreeMap<String, Description> {
+    let library = LibraryId::digest(file.text().as_bytes());
+    let budget = super::Budget::for_input(file.text().len());
+    super::load_with_budget(&library, file.text(), budget, None)
+        .records
+        .iter()
+        .filter_map(|record| {
+            Some((
+                record.citation_key().ok()??.to_lowercase(),
+                Description::of(&record.csl),
+            ))
+        })
+        .collect()
 }
 
 /// `other`'s entries added after `into`'s, with the `@string` definitions
-/// they may use. An entry for a work already there is left out; one whose
+/// they may use. An entry for a work already there is left out, but only when
+/// nothing speaks against one work: a chapter can name it as its book. One whose
 /// key is taken by another work gets the first free suffix `a` to `z`. Entries
 /// that name either, such as by `crossref`, name the key it has here.
 pub fn merge(into: &BibFile<'_>, other: &BibFile<'_>) -> Result<Merged, MergeProblem> {
@@ -676,19 +672,22 @@ pub fn merge(into: &BibFile<'_>, other: &BibFile<'_>) -> Result<Merged, MergePro
         }
     }
     let mut merged = Merged::default();
-    let mut known: Vec<(Identity, String, String)> = into
+    let work = |works: &BTreeMap<String, Description>, entry: &Entry<'_>| {
+        works.get(&entry.key.to_lowercase()).cloned().unwrap_or_default()
+    };
+    let (ours, theirs) = (works(into), works(other));
+    let mut known: Vec<(Description, String, String)> = into
         .entries()
         .iter()
-        .map(|entry| (identity(entry), entry.key.clone(), entry.text().trim().to_owned()))
+        .map(|entry| (work(&ours, entry), entry.key.clone(), entry.text().trim().to_owned()))
         .collect();
     let mut here: BTreeMap<String, String> = BTreeMap::new();
     let mut adding = Vec::new();
     for entry in other.entries() {
-        let (doi, title) = identity(entry);
-        let same = known.iter().find(|((their_doi, their_title), _, text)| {
-            *text == entry.text().trim()
-                || doi.is_some() && doi == *their_doi
-                || title.is_some() && title == *their_title && (doi.is_none() || their_doi.is_none())
+        let description = work(&theirs, entry);
+        let same = known.iter().find(|(known, _, text)| {
+            // The same words can name another book under the same key.
+            known.likely(&description) || *text == entry.text().trim() && !known.contradicts(&description)
         });
         if let Some((_, key, _)) = same {
             merged.duplicates.push((entry.key.clone(), key.clone()));
@@ -710,7 +709,7 @@ pub fn merge(into: &BibFile<'_>, other: &BibFile<'_>) -> Result<Merged, MergePro
         } else {
             entry.key.clone()
         };
-        known.push(((doi, title), key.clone(), entry.text().trim().to_owned()));
+        known.push((description, key.clone(), entry.text().trim().to_owned()));
         here.entry(entry.key.to_lowercase()).or_insert_with(|| key.clone());
         merged.added.push(key.clone());
         adding.push((entry, key));
@@ -898,10 +897,10 @@ mod tests {
 
     #[test]
     fn a_merged_chapter_still_names_its_own_book() {
-        let ours = "@book{proc, title = {Our Harbours}, year = 2020}\n@book{lamps, title = {Lamps}, year = 2021}\n";
+        let ours = "@book{proc, title = {Our Harbours}, year = 2020}\n@book{lamps, title = {Lamps}, author = {Lake, Ida}, year = 2021}\n";
         let theirs = "@inbook{one, crossref = {proc}, title = {One}}\n@inbook{two, xref = {lights}, title = {Two}}\n\
             @inbook{three, related = {one, proc}, title = {Three}}\n\
-            @book{proc, title = {Their Bridges}, year = 2019}\n@book{lights, title = {Lamps}, year = 2021}\n";
+            @book{proc, title = {Their Bridges}, year = 2019}\n@book{lights, title = {Lamps}, author = {Lake, I.}, year = 2021}\n";
         let merged = merge(&read(ours), &read(theirs)).unwrap_or_else(|problem| panic!("{problem:?}"));
         assert_eq!(merged.renamed, [("proc".to_owned(), "proca".to_owned())]);
         for written in [
@@ -911,6 +910,35 @@ mod tests {
         ] {
             assert!(merged.text.contains(written), "{}", merged.text);
         }
+    }
+
+    #[test]
+    fn two_books_under_one_title_stay_two_and_a_chapter_keeps_its_own() {
+        let book = |key: &str, author: &str| format!("@book{{{key}, title = {{Tides}}, {author}year = 2020}}\n");
+        let chapter = "@inbook{part, crossref = {b}, title = {Part}}\n";
+        for (ours, theirs) in [
+            ("author = {Reed, Ada}, ", "author = {Lake, Ida}, "),
+            ("author = {Reed, Ada}, ", ""),
+            ("", ""),
+        ] {
+            let (ours, theirs) = (book("a", ours), book("b", theirs) + chapter);
+            let merged = merge(&read(&ours), &read(&theirs)).unwrap_or_else(|problem| panic!("{problem:?}"));
+            assert_eq!(merged.duplicates, [], "{theirs}");
+            assert_eq!(merged.added, ["b", "part"]);
+            assert!(merged.text.contains(chapter.trim()), "{}", merged.text);
+        }
+        // One chapter in both files, each time of another book.
+        let (ours, theirs) = (
+            book("b", "author = {Reed, Ada}, ") + chapter,
+            book("b", "author = {Lake, Ida}, ") + chapter,
+        );
+        let merged = merge(&read(&ours), &read(&theirs)).unwrap_or_else(|problem| panic!("{problem:?}"));
+        assert_eq!(merged.added, ["ba", "parta"]);
+        assert!(
+            merged.text.contains("@inbook{parta, crossref = {ba},"),
+            "{}",
+            merged.text
+        );
     }
 
     #[test]

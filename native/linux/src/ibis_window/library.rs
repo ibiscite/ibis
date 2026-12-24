@@ -2,7 +2,7 @@
 use super::*;
 use ibis_core::contract::home::{
     HomeLibraryChange, HomeLibraryItem, HomeLibraryPdf, HomeLibraryQuery, HomeLibraryRow, HomeLibrarySort,
-    HomeLibraryView,
+    HomeLibraryUndo, HomeLibraryView,
 };
 
 #[derive(Default)]
@@ -17,7 +17,7 @@ pub(super) struct Browser {
     pub detail: Cell<bool>,
     pub stale: Cell<bool>,
     /// What a change did, until the list that offers its Undo is read.
-    pub done: RefCell<Option<String>>,
+    pub done: RefCell<Option<(String, Option<HomeLibraryUndo>)>>,
     /// The page asks again soon for what a read beside it finds.
     pub waiting: Cell<bool>,
     pub reading: Cell<bool>,
@@ -227,17 +227,17 @@ impl Home {
                         if let Some(overview) = overview {
                             home.overview.replace(Some(overview));
                         }
-                        let undo = view.undo.as_ref().map(|undo| undo.change.clone());
-                        let label = view.undo.as_ref().map(|undo| undo.label.clone());
                         home.library.query.replace(view.query.clone());
                         home.library.view.replace(Some(view));
                         home.update_rows();
-                        if let Some(done) = home.library.done.take() {
-                            let offer = label.as_deref().zip(undo).map(|(label, change)| {
+                        if let Some((done, undo)) = home.library.done.take() {
+                            // The change's own: another window may have saved since.
+                            let offer = undo.as_ref().map(|HomeLibraryUndo { change, label }| {
+                                let change = change.clone();
                                 let run: Run = Box::new(move |home| {
                                     home.change_library(HomeLibraryChange::Undo { change: change.clone() })
                                 });
-                                (label, run)
+                                (label.as_str(), run)
                             });
                             home.say(&done, offer);
                         }
@@ -1056,13 +1056,8 @@ impl Home {
                 .activatable_widget(choice)
                 .build();
             if let Some(row) = view.rows.iter().find(|row| row.item == item.item) {
-                let pdf = if row.has_pdf { "PDF" } else { "" };
-                let known = [&row.author, &row.year, &row.venue, &row.key]
-                    .map(String::as_str)
-                    .into_iter()
-                    .chain([pdf]);
                 line.set_title(&row.title);
-                line.set_subtitle(&known.filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · "));
+                line.set_subtitle(&row.told_apart);
             }
             line.add_prefix(choice);
             list.append(&line);

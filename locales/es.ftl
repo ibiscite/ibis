@@ -42,6 +42,8 @@ reason-ambiguous-key = Varias referencias utilizan esta clave de cita.
     .app = Asigna una clave distinta a cada referencia en tu biblioteca.
 reason-missing-key = Esta referencia no tiene clave de cita.
     .app = Elige un estilo de cita.
+reason-reference-gone = Esta referencia ya no está en tu biblioteca.
+    .app = Añádela de nuevo para citarla o resaltar en ella.
 reason-missing-file = El archivo de la biblioteca se movió, cambió de nombre o se eliminó.
     .app = Localiza el archivo de la biblioteca.
 reason-file-read-timeout = Se agotó el tiempo para leer el archivo de la biblioteca.
@@ -66,6 +68,7 @@ reason-online-offline = Ibis no pudo acceder a Internet. Comprueba tu conexión 
 reason-online-limited = El servicio en línea limitó las consultas de Ibis. Espera un minuto e inténtalo de nuevo.
 reason-online-not-found = Ibis no pudo encontrar una referencia para esa búsqueda.
 reason-online-input = Introduce una URL pública, un identificador admitido o una cita jurídica, un título, una frase de búsqueda o una referencia BibTeX, RIS o CSL-JSON.
+reason-online-path = Esto parece la ruta de un archivo, e Ibis nunca envía rutas a internet. Si es un título, escríbelo sin barras ni barras invertidas.
 reason-online-pdf = Ibis no pudo leer este PDF local. Comprueba que esté descargado y se pueda abrir.
 reason-online-zotero = Zotero no pudo guardar la referencia. Abre Zotero e inténtalo de nuevo.
 reason-ai-adding-disabled = Añadir referencias está desactivado para esta app de IA en los ajustes de Ibis.
@@ -105,7 +108,7 @@ reason-quote-needs-pdf = Elige un PDF adjunto del que quieras citar un fragmento
 reason-quote-multiple-pages = Estas palabras aparecen en varias páginas del PDF. Elige una página o introduce un fragmento más largo.
 reason-page-images-unavailable = Aquí no se pueden mostrar imágenes de las páginas. Ibis solo genera imágenes de páginas de PDF en un Mac con Ibis instalado.
 reason-destination-exists = Ya hay algo con ese nombre. Elige otro nombre o lugar. Ibis nunca lo reemplaza.
-reason-destination-changed = Alguien modificó este archivo después de que Ibis lo escribiera, así que Ibis no lo tocó. Muévelo o elige otro nombre.
+reason-destination-changed = Alguien modificó este archivo o lo escribió una versión anterior de Ibis, así que Ibis no lo tocó. Muévelo o elige otro nombre.
 reason-destination-unwritable = Ibis no pudo escribir en esa ubicación. Elige una carpeta que exista, en la que tengas permiso de escritura y cuyo disco tenga espacio disponible.
 reason-document-citations = Ibis no pudo leer y resolver todas las claves de cita. Ejecuta ibis check en el manuscrito para ver los detalles.
 reason-no-document-citations = Ibis no encontró marcadores de cita con clave. Añade una cita como [@key, p. 12] en Markdown o Quarto, o indica qué claves quieres compartir.
@@ -1526,6 +1529,11 @@ review-not-checked = { $count ->
     [many] No se han comprobado { $count } obras en línea. Vuelve a intentarlo más tarde.
    *[other] No se han comprobado { $count } obras en línea. Vuelve a intentarlo más tarde.
 }
+review-held-back = { $count ->
+    [one] No se ha enviado un título: parece la ruta de un archivo.
+    [many] No se han enviado { $count } títulos: parecen rutas de archivos.
+   *[other] No se han enviado { $count } títulos: parecen rutas de archivos.
+}
 home-check-link-dead = Enlace roto: { $url }
 home-check-link-unavailable = No se pudo comprobar este enlace: { $url }
 home-check-link-refused = Este enlace no está permitido por las reglas de enlaces en línea.
@@ -2863,6 +2871,7 @@ picker-native-reference-bibtex-detail = { $count ->
 reason-upload-sign-in = El servicio rechazó el token de acceso. Crea otro con los permisos que indica Ibis y vuelve a añadirlo.
 reason-attachment-outside-library = Este adjunto está fuera de las carpetas de la biblioteca y de Zotero. Para leerlo o empaquetarlo, activa «Leer adjuntos fuera de las carpetas de las bibliotecas» en Ajustes de Ibis › Bibliotecas. Puedes abrirlo por tu cuenta.
 reason-settings-invalid = Ibis no pudo leer el archivo de ajustes. Abre Ajustes para ver el problema o restablecerlos. La biblioteca no cambió.
+reason-settings-unavailable = Ibis no pudo leer ni guardar los ajustes en este momento. No se cambió nada. Inténtalo de nuevo.
 shortcuts-hyprland = Pega esta línea en la configuración Lua de Hyprland para abrir Ibis con Super+I.
     { $binding }
 shortcuts-hyprland-copy = Copiar el atajo de Hyprland
@@ -2871,6 +2880,7 @@ updates-available-body = Abre Ajustes para instalarlo.
 verify-not-checked = Sin comprobar
 verify-author = El primer autor no coincide
 verify-limit = Sin comprobar. Se alcanzó el límite de consultas en línea de esta solicitud
+verify-path = Sin comprobar en línea: el título parece la ruta de un archivo
 verify-retracted = Retractado
 verify-concern = Hay una expresión de preocupación
 word-pane-go-to-bibliography = Ir a la bibliografía
@@ -3011,10 +3021,10 @@ settings-kept-bib-not-ours = No se escribió el archivo porque Ibis no creó est
 settings-kept-bib-open-zotero = Esperando a Zotero. Better BibTeX creó este archivo. Abre Zotero para actualizarlo.
 settings-kept-bib-unwritable = No se guardó el archivo. Ibis no puede escribir en esta carpeta.
 settings-kept-bib-failed = No se guardó el archivo. Ibis lo intentará de nuevo mientras uses el selector.
-settings-kept-bib-changed = No se guardó: este archivo se modificó fuera de Ibis.
+settings-kept-bib-changed = No se guardó: este archivo se modificó fuera de Ibis o lo escribió una versión anterior de Ibis.
 settings-kept-bib-review = Qué cambia Reemplazar archivo
 settings-kept-bib-replace = Reemplazar archivo
-settings-kept-bib-replace-line = Ibis vuelve a escribir su versión. El archivo modificado se conserva a su lado con otro nombre.
+settings-kept-bib-replace-line = Ibis vuelve a escribir su versión. El archivo actual se conserva a su lado con otro nombre.
 settings-kept-bib-stop = Dejar de actualizar
 settings-kept-bib-stop-line = El archivo se queda donde está e Ibis deja de reescribirlo.
 settings-obsidian-help = Activa una bóveda para instalar y habilitar el complemento de Ibis y vuelve a abrirla en Obsidian. Al desactivarla se quita el complemento y se conservan sus ajustes. Ibis solo consulta las bóvedas que enumera Obsidian.

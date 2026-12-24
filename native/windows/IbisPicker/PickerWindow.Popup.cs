@@ -24,6 +24,8 @@ public sealed partial class PickerWindow
 
     private WindowSubclass? popupSubclass;
     private int openingId = OpenPickerHotKey;
+    // Counts each time the picker comes up, so an answer can tell its own showing from a later one.
+    private int showings;
     // The registered opening shortcut in the engine's grammar, or null when Windows refused it.
     private string? openingBinding;
     private bool openingTried;
@@ -156,6 +158,7 @@ public sealed partial class PickerWindow
 
     private void PresentPopup(nint foreground, string[]? screenLines = null, bool openLibrary = true)
     {
+        showings++;
         pendingScreenLines = screenLines;
         // NativePaste retains the previous capture when the picker itself is in front.
         if (foreground != Handle)

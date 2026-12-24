@@ -20,6 +20,8 @@ reason-ambiguous-key = تستخدم عدة مراجع مفتاح الاستشه�
     .app = أعطِ كل واحد منها مفتاحه الخاص في مكتبتك.
 reason-missing-key = لا مفتاح استشهاد لهذا المرجع.
     .app = اختر نمط استشهاد.
+reason-reference-gone = لم يعد هذا المرجع في مكتبتك.
+    .app = أضفه مجددًا للاستشهاد به أو للتمييز فيه.
 reason-missing-file = نُقل ملف المكتبة أو أُعيدت تسميته أو أُزيل.
     .app = حدّد موقع ملف المكتبة.
 reason-file-read-timeout = لم تكتمل قراءة ملف المكتبة في الوقت المحدد.
@@ -44,6 +46,7 @@ reason-online-offline = تعذّر على Ibis الوصول إلى الإنتر�
 reason-online-limited = طلبت الخدمة عبر الإنترنت من Ibis الإبطاء. انتظر دقيقة، ثم حاول مجددًا.
 reason-online-not-found = تعذّر على Ibis العثور على مرجع لهذا البحث.
 reason-online-input = أدخل رابطًا عامًا، أو معرّفًا أو استشهادًا قانونيًا مدعومًا، أو عنوانًا، أو عبارة بحث، أو مرجعًا واحدًا بصيغة BibTeX أو RIS أو CSL-JSON.
+reason-online-path = يبدو هذا كمسار ملف، ولا يرسل Ibis أي مسار عبر الإنترنت أبدًا. إن كان عنوانًا، فاكتبه من دون شرطات مائلة.
 reason-online-pdf = تعذّر على Ibis قراءة ملف PDF المحلي هذا. تحقّق من أنه منزَّل ويمكن فتحه.
 reason-online-zotero = تعذّر على Zotero حفظ المرجع. افتح Zotero وحاول مجددًا.
 reason-ai-adding-disabled = إضافة المراجع معطّلة لتطبيق الذكاء الاصطناعي هذا في إعدادات Ibis.
@@ -83,7 +86,7 @@ reason-quote-needs-pdf = اختر مرفق PDF للاقتباس منه.
 reason-quote-multiple-pages = تظهر هذه الكلمات في أكثر من صفحة PDF. اختر صفحة PDF أو قدّم جزءًا أكبر من الاقتباس.
 reason-page-images-unavailable = صور الصفحات غير متاحة هنا. لا يرسم Ibis صفحات PDF إلا على Mac مثبّت عليه تطبيق Ibis.
 reason-destination-exists = يوجد شيء بهذا الاسم هناك بالفعل. اختر اسمًا أو مكانًا آخر؛ لا يستبدله Ibis أبدًا.
-reason-destination-changed = غيّر أحدهم هذا الملف بعد أن كتبه Ibis، فتركه Ibis كما هو. انقله أو اختر اسمًا آخر.
+reason-destination-changed = غيّر أحدهم هذا الملف أو كتبه إصدار أقدم من Ibis، فتركه Ibis كما هو. انقله أو اختر اسمًا آخر.
 reason-destination-unwritable = تعذّر على Ibis الكتابة هناك. اختر مجلدًا موجودًا يمكنك الكتابة فيه، وفي قرصه مساحة متبقية.
 reason-document-citations = تعذّر على Ibis قراءة كل مفاتيح الاستشهاد وحسمها. شغّل ibis check على المخطوطة للتفاصيل.
 reason-no-document-citations = لم يجد Ibis علامات استشهاد بمفاتيح. أضف استشهادًا مثل [@key, p. 12] في Markdown أو Quarto، أو اسرد المفاتيح لمشاركتها.
@@ -2522,6 +2525,14 @@ review-not-checked = { $count ->
     [many] { $count } عملًا لم يُتحقق منها عبر الإنترنت. شغّل الفحص مجددًا لاحقًا.
    *[other] { $count } عمل لم يُتحقق منها عبر الإنترنت. شغّل الفحص مجددًا لاحقًا.
 }
+review-held-back = { $count ->
+    [zero] لم يُحجب أي عنوان.
+    [one] لم يُرسل عنوان واحد لأنه يبدو كمسار ملف.
+    [two] لم يُرسل عنوانان لأنهما يبدوان كمساري ملفين.
+    [few] لم تُرسل { $count } عناوين لأنها تبدو كمسارات ملفات.
+    [many] لم يُرسل { $count } عنوانًا لأنها تبدو كمسارات ملفات.
+   *[other] لم يُرسل { $count } عنوان لأنها تبدو كمسارات ملفات.
+}
 # Source status and reading warnings; separate from citation warnings.
 source-warning-zotero-newer-than-tested = Zotero أحدث من الإصدار الذي اختُبر معه Ibis هذا. تبدو النتائج صحيحة، لكن حدّث Ibis حين تستطيع.
 source-warning-cloud-synced-directory = المكتبة في مجلد متزامن مع السحابة، لذا قد تتأخر التغييرات.
@@ -2888,6 +2899,7 @@ picker-native-reference-bibtex-detail = { $count ->
 reason-upload-sign-in = رفضت الخدمة رمز تسجيل الدخول. أنشئ رمزًا جديدًا بالنطاق الذي يحدده Ibis ثم أضفه مجددًا.
 reason-attachment-outside-library = هذا المرفق خارج مجلدات المكتبة وZotero. لقراءته أو ضمّه إلى حزمة، فعّل «قراءة المرفقات خارج مجلدات المكتبات» في إعدادات Ibis › المكتبات. لا يزال بإمكانك فتحه بنفسك.
 reason-settings-invalid = تعذّر على Ibis قراءة ملف الإعدادات. افتح الإعدادات لمعرفة المشكلة أو لإعادة ضبطها. لم تتغيّر مكتبتك.
+reason-settings-unavailable = تعذّر على Ibis قراءة الإعدادات أو حفظها الآن. لم يتغيّر شيء. حاول مجددًا.
 shortcuts-hyprland = الصق هذا السطر في إعدادات Lua في Hyprland لفتح Ibis باستخدام Super+I.
     { $binding }
 shortcuts-hyprland-copy = نسخ اختصار Hyprland
@@ -2896,6 +2908,7 @@ updates-available-body = افتح الإعدادات لتثبيته.
 verify-not-checked = لم يُفحص
 verify-author = المؤلف الأول مختلف
 verify-limit = لم يُفحص لبلوغ حد الاستعلامات عبر الإنترنت لهذا الطلب
+verify-path = لم يُفحص عبر الإنترنت لأن العنوان يبدو كمسار ملف
 verify-retracted = مسحوب
 verify-concern = صدر بشأنه بيان قلق
 word-pane-go-to-bibliography = انتقل إلى قائمة المراجع
@@ -3045,10 +3058,10 @@ settings-kept-bib-not-ours = لم يُكتب الملف لأن Ibis لم ينش�
 settings-kept-bib-open-zotero = بانتظار Zotero. كتب Better BibTeX هذا الملف، فافتح Zotero لتحديثه.
 settings-kept-bib-unwritable = لم يُكتب الملف. يتعذّر على Ibis الكتابة في هذا المجلد.
 settings-kept-bib-failed = لم يُكتب الملف. سيحاول Ibis مجددًا أثناء استخدامك أداة الاختيار.
-settings-kept-bib-changed = لم يُكتب الملف لأنه تغيّر خارج Ibis.
+settings-kept-bib-changed = لم يُكتب الملف لأنه تغيّر خارج Ibis أو كتبه إصدار أقدم من Ibis.
 settings-kept-bib-review = ما الذي يغيّره استبدال الملف
 settings-kept-bib-replace = استبدل الملف
-settings-kept-bib-replace-line = يكتب Ibis نسخته من جديد، ويبقى الملف المتغيّر بجانبها باسم آخر.
+settings-kept-bib-replace-line = يكتب Ibis نسخته من جديد، ويبقى الملف الحالي بجانبها باسم آخر.
 settings-kept-bib-stop = أوقف التحديث
 settings-kept-bib-stop-line = يبقى الملف في مكانه ويتوقف Ibis عن إعادة كتابته.
 settings-obsidian-help = فعّل الخزنة لتثبيت إضافة Ibis وتشغيلها فيها، ثم أعد فتحها في Obsidian. يزيل التعطيل الإضافة ويُبقي إعداداتها. يفحص Ibis الخزائن التي يسردها Obsidian فقط.

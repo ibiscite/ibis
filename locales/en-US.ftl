@@ -59,6 +59,10 @@ reason-missing-key = This reference has no citation key.
     .cli = Give it one in your library (in Zotero, its Citation Key field or Better BibTeX), or use --style.
     .agent = Use a style, or ask the person to give it one.
     .app = Choose a citation style.
+reason-reference-gone = This reference is no longer in your library.
+    .cli = Add it again to cite it or to highlight in it.
+    .agent = Add it again to cite it or to highlight in it.
+    .app = Add it again to cite it or to highlight in it.
 reason-missing-file = The library file was moved, renamed or removed.
     .cli = Choose its current location with --file.
     .agent = Ask the user to locate the library file, then start a new session.
@@ -100,6 +104,7 @@ reason-online-offline = Ibis couldn’t reach the internet. Check your connectio
 reason-online-limited = The online service asked Ibis to slow down. Wait a minute, then try again.
 reason-online-not-found = Ibis couldn’t find a reference for that lookup.
 reason-online-input = Enter a public URL, supported identifier or legal citation, title, search phrase, or one BibTeX, RIS, or CSL-JSON reference.
+reason-online-path = This looks like the path of a file, and Ibis never sends one online. If it is a title, write it without slashes or backslashes.
 reason-online-pdf = Ibis couldn’t read this local PDF. Check that it is downloaded and can be opened.
 reason-online-zotero = Zotero couldn’t save the reference. Open Zotero and try again.
 reason-ai-adding-disabled = Adding references is off for this AI app in Ibis Settings.
@@ -166,7 +171,7 @@ reason-quote-needs-pdf = Choose a PDF attachment to quote from.
 reason-quote-multiple-pages = These words appear on more than one PDF page. Choose a PDF page or give more of the quotation.
 reason-page-images-unavailable = Page images are unavailable here. Ibis draws PDF pages only on a Mac with the Ibis app installed.
 reason-destination-exists = Something is already there with that name. Choose another name or place; Ibis never replaces it.
-reason-destination-changed = Someone changed this file after Ibis wrote it, so Ibis left it alone. Move it or choose another name.
+reason-destination-changed = Someone changed this file, or an earlier Ibis wrote it, so Ibis left it alone. Move it or choose another name.
 reason-destination-unwritable = Ibis couldn’t write there. Choose a folder that exists and that you can write to, with room left on its disk.
 reason-document-citations = Ibis couldn’t read and resolve all the citation keys. Run ibis check on the manuscript for details.
 reason-no-document-citations = Ibis found no citation markers with keys. Add a citation such as [@key, p. 12] in Markdown or Quarto, or list the keys to share.
@@ -194,6 +199,7 @@ reason-store-ambiguous = Several keys match this account. Remove them and add on
 reason-store-failed = The password store couldn’t complete the request. Check the account before trying again.
 reason-zotero-web-unfinished = The zotero.org sync is incomplete. Ibis will resume it on the next sync.
 reason-settings-invalid = Ibis couldn’t read its settings file. Open Settings to see what’s wrong or reset them. Your library is unchanged.
+reason-settings-unavailable = Ibis couldn’t read or save its settings just now. Nothing was changed. Try again.
 reason-source-failed = The source adapter didn’t read the library: it couldn’t, it stopped, it took too long, or it answered in a way Ibis doesn’t accept.
     .cli = Try again; ibis sources check shows what the adapter answers.
     .agent = Ask the person to run ibis sources check for this source.
@@ -1713,6 +1719,7 @@ verify-page = Page is outside the reference’s range
 verify-number = No unique reference has this number
 verify-online-unavailable = Couldn’t check this online
 verify-limit = Not checked: this request’s online limit was reached
+verify-path = Not checked online: the title looks like the path of a file
 verify-retracted = Retracted
 verify-concern = Has an expression of concern
 verify-references = References listed by OpenAlex
@@ -1742,10 +1749,10 @@ settings-kept-bib-not-ours = Not written: this .bib wasn’t made by Ibis. Choos
 settings-kept-bib-open-zotero = Waiting for Zotero: Better BibTeX wrote this file, so open Zotero to update it.
 settings-kept-bib-unwritable = Not written: Ibis can’t write to this folder.
 settings-kept-bib-failed = Not written. Ibis tries again while you use the picker.
-settings-kept-bib-changed = Not written: this file was changed outside Ibis.
+settings-kept-bib-changed = Not written: this file was changed outside Ibis, or an earlier Ibis wrote it.
 settings-kept-bib-review = What Replace File changes
 settings-kept-bib-replace = Replace File
-settings-kept-bib-replace-line = Ibis writes its own version again. The changed file stays next to it under another name.
+settings-kept-bib-replace-line = Ibis writes its own version again. The file as it is now stays next to it under another name.
 settings-kept-bib-stop = Stop Keeping
 settings-kept-bib-stop-line = The file stays where it is; Ibis stops rewriting it.
 import-preflight-title = Check Import File
@@ -2037,6 +2044,10 @@ review-offline = Checked here only. Switch on Online actions and Crossref to che
 review-not-checked = { $count ->
     [one] One work wasn’t checked online. Run the check again later.
    *[other] { $count } works weren’t checked online. Run the check again later.
+}
+review-held-back = { $count ->
+    [one] One title wasn’t sent: it looks like the path of a file.
+   *[other] { $count } titles weren’t sent: they look like paths of files.
 }
 home-check-link-dead = Broken link: { $url }
 home-check-link-unavailable = Couldn’t check this link: { $url }

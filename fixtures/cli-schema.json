@@ -488,6 +488,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -680,6 +690,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -2377,6 +2392,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -2569,6 +2594,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -4259,6 +4289,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -4451,6 +4491,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -5630,6 +5675,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -5822,6 +5877,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -7567,6 +7627,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -7759,6 +7829,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -10622,6 +10697,12 @@
           "diff": {
             "type": "string"
           },
+          "held_back": {
+            "description": "Works whose title looks like the path of a file, which is never sent.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
           "issues": {
             "items": {
               "$ref": "#/$defs/IdentifierIssue"
@@ -10644,7 +10725,8 @@
           "issues",
           "diff",
           "online",
-          "not_checked"
+          "not_checked",
+          "held_back"
         ],
         "title": "Suggestions",
         "type": "object"
@@ -10952,6 +11034,12 @@
           "diff": {
             "type": "string"
           },
+          "held_back": {
+            "description": "Works whose title looks like the path of a file, which is never sent.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
           "issues": {
             "items": {
               "$ref": "#/$defs/IdentifierIssue"
@@ -10974,7 +11062,8 @@
           "issues",
           "diff",
           "online",
-          "not_checked"
+          "not_checked",
+          "held_back"
         ],
         "title": "Suggestions",
         "type": "object"
@@ -12040,6 +12129,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -12232,6 +12331,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -13538,6 +13642,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -13730,6 +13844,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -16539,6 +16658,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -16731,6 +16860,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -18108,6 +18242,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -18300,6 +18444,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -18964,6 +19113,11 @@
               {
                 "const": "author-mismatch",
                 "description": "The first author's family name differs.",
+                "type": "string"
+              },
+              {
+                "const": "looks-like-path",
+                "description": "The title looks like a file's path, so it was not sent.",
                 "type": "string"
               },
               {
@@ -20811,6 +20965,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -21003,6 +21167,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -21959,6 +22128,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -22151,6 +22330,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -23067,6 +23251,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -23259,6 +23453,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -24137,6 +24336,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -24329,6 +24538,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -25474,6 +25688,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -25666,6 +25890,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -26581,6 +26810,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -26773,6 +27012,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -27681,6 +27925,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -27873,6 +28127,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -28847,6 +29106,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -29039,6 +29308,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -30091,6 +30365,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -30283,6 +30567,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -36187,6 +36476,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -36379,6 +36678,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -41238,6 +41542,12 @@
               "diff": {
                 "type": "string"
               },
+              "held_back": {
+                "description": "Works whose title looks like the path of a file, which is never sent.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
               "issues": {
                 "items": {
                   "$ref": "#/$defs/IdentifierIssue"
@@ -41260,7 +41570,8 @@
               "issues",
               "diff",
               "online",
-              "not_checked"
+              "not_checked",
+              "held_back"
             ],
             "type": "object"
           },
@@ -41549,6 +41860,11 @@
               {
                 "const": "author-mismatch",
                 "description": "The first author's family name differs.",
+                "type": "string"
+              },
+              {
+                "const": "looks-like-path",
+                "description": "The title looks like a file's path, so it was not sent.",
                 "type": "string"
               },
               {
