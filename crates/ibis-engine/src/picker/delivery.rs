@@ -1268,6 +1268,45 @@ mod tests {
     }
 
     #[test]
+    fn a_lost_answer_is_only_uncertain_while_an_app_may_have_the_citation() {
+        let folder = tempfile::tempdir().unwrap();
+        let settings = folder.path().join("settings.json");
+        let id: ibis_core::contract::picker::DeliveryId = "a".repeat(32).try_into().unwrap();
+        let claims = crate::delivered::Deliveries::beside(&settings);
+        let receipt = || {
+            let request = WriteLookup {
+                operation: id.clone().into(),
+                session: None,
+            };
+            resolve_write(&settings, request, Language::English, &settings::Portable::default())
+                .map(|found| found.receipt)
+        };
+        // Never claimed: nothing can have happened.
+        assert!(receipt().is_err());
+        assert!(claims.claim(&id, WriteTarget::Document, None).unwrap());
+        assert!(receipt().unwrap().is_none());
+        claims.sending(&id, true).unwrap();
+        let said = receipt().unwrap().unwrap();
+        assert_eq!(
+            said.text,
+            "Ibis can’t say whether the citation went in. Check the document."
+        );
+        assert!(said.show && said.needs_attention && said.say_outside && !said.counts_for_login);
+        // Taken back: trying again is safe.
+        claims.sending(&id, false).unwrap();
+        assert!(receipt().unwrap().is_none());
+        // A known outcome replaces the doubt, and stays.
+        claims.sending(&id, true).unwrap();
+        let sent = DeliveryEffect::DestinationSent {
+            send: DestinationSend::Confirmed,
+            copied: true,
+        };
+        claims.finish(&id, sent).unwrap();
+        assert!(claims.sending(&id, true).is_err());
+        assert_eq!(receipt().unwrap().unwrap().effect, sent);
+    }
+
+    #[test]
     fn a_direct_send_leaves_time_for_the_paste_or_is_not_tried() {
         let now = Instant::now();
         let whole = crate::Deadline::Delivery.duration();
