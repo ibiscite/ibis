@@ -778,6 +778,10 @@
               "type": "string"
             },
             {
+              "const": "destination-changed",
+              "type": "string"
+            },
+            {
               "const": "destination-unwritable",
               "type": "string"
             },
@@ -2711,6 +2715,10 @@
             },
             {
               "const": "destination-exists",
+              "type": "string"
+            },
+            {
+              "const": "destination-changed",
               "type": "string"
             },
             {

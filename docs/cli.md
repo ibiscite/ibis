@@ -1362,8 +1362,8 @@ cites. Entries are sorted by citation key and keep the key their library gives
 them, so the same references always give the same bytes. Run it again after
 any change: a file that is already current is left untouched, so Overleaf's
 Git or Dropbox sync sees no edit, and a changed file is replaced all at once.
-Ibis replaces only a file it wrote (its first line says so); it refuses a
-`.bib` you wrote by hand. References without a usable key are left out and
+Ibis replaces only a file it wrote and nobody changed since: a line at the top
+holds a check of the rest. It refuses a `.bib` you wrote or edited by hand. References without a usable key are left out and
 reported. Without `--to`, the BibTeX is printed for pasting into Overleaf.
 
 The file follows the project. It is biblatex, with `journaltitle` and `date`
@@ -1886,6 +1886,11 @@ it stays on this computer and is not part of a settings backup. The modern
 reflects the current choice. A call to a disabled attachment tool points to
 the permission in Ibis settings. The `ibis attachments`,
 `ibis read`, `ibis find` and `ibis quote` commands do not need this choice.
+
+Search is the door to the library. With it off, an app keeps only the tools
+that work on what it sends itself, such as `lookup`, and `index_status`. It
+can't add, propose, or read a PDF or highlights either, because those answers would tell which
+references exist.
 
 `highlights` is listed only when the person has also turned on "Read your
 highlights and comments" for the app that is asking, or for manually

@@ -198,6 +198,7 @@ fn outside_library_permission_is_checked_on_every_attachment_tool_call() {
         .unwrap();
     let chosen = json!([engine.libraries().unwrap().libraries[0].id]);
     let path = settings(root, chosen.clone());
+    let engine = engine.with_online_settings(path.clone());
     let mut session = mcp::Session::default().with_formats(path.clone());
     let refused = call(&engine, &mut session, "attachments", json!({"ref":"atlas2026"}));
     assert_eq!(

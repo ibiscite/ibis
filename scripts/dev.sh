@@ -11,7 +11,8 @@
 #     Main, on a Mac: test a commit of main, its last one if it has not passed yet.
 #   scripts/dev.sh library COUNT [OUT]        write a large invented .bib, messy like a real one
 #   scripts/dev.sh package [NOTICES [OUT]]    build and check packages in dist-local/VERSION
-#   scripts/dev.sh compare [OUT] [SHOTS_ROOT]  each system's shots side by side in one page
+#   scripts/dev.sh try ROW pass|fail [NOTE]    record a check done by hand in the real app, with the commit
+#   scripts/dev.sh compare [OUT] [SHOTS_ROOT]  what each system did in its try, and its shots, side by side in one page
 # Screens land in OUT_DIR/{light,dark}-ID.png on Mac and
 # OUT_DIR/{light,dark}/ID.png on Windows and Linux, with the same shared IDs.
 # On Linux with GTK older than 4.22, the app builds and runs its checks in a
@@ -59,9 +60,11 @@ test_tools() {
 }
 
 if [[ $command == package ]]; then exec bash scripts/package.sh "$system" "$@"; fi
-if [[ $command == verify || $command == check ]]; then test_tools; fi
+# A push runs no tests, so it fetches nothing for them.
+if [[ " $* " != *" --push "* && ( $command == verify || $command == check ) ]]; then test_tools; fi
 if [[ $command == verify ]]; then exec "${PYTHON:-python3}" scripts/verify.py "$@"; fi
 if [[ $command == library ]]; then exec "${PYTHON:-python3}" scripts/library.py "$@"; fi
+if [[ $command == try && ${2:-} =~ ^(pass|fail)$ ]]; then exec "${PYTHON:-python3}" scripts/native_check.py "$@"; fi
 if [[ $command == compare ]]; then exec "${PYTHON:-python3}" scripts/compare-shots.py "$@"; fi
 library=fixtures/website/sample.bib
 
@@ -128,6 +131,7 @@ gnome() {
     rm -rf "$context"
   fi
   docker run --rm --init --network host -e HTTPS_PROXY -e https_proxy="${HTTPS_PROXY:-}" -e LC_ALL=C.UTF-8 -e IBIS_TEST_PROFILE \
+    -e IBIS_REVISION="$(git describe --always --dirty '--exclude=*')" \
     -e PATH=/root/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     -e CARGO_TARGET_DIR=/work/target/gnome50 -e CARGO_PROFILE_DEV_DEBUG=0 -e CARGO_BUILD_JOBS \
     ${IBIS_BUNDLE_VERSION:+-e IBIS_BUNDLE_VERSION} \
@@ -173,6 +177,7 @@ case "$system:$command" in
       rm -rf "$profile"
       trap - EXIT
     fi
+    test_tools
     gtk=$(build_gtk)
     # This provider test runs twice beside its own CLI, profile and mock launcher.
     if [[ $command == check ]]; then bash native/linux/search/check.sh; fi

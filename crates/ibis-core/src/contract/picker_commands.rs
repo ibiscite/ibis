@@ -15,7 +15,7 @@ macro_rules! picker_commands {
         keys: all(&["Shift+Return"]), target: Target::Reference, run: Run::Item(|item, target| I::Toggle { item, target }), menu: true, remove: Some("key-remove-from-citation") }
     Page [KeyPage, Citing, 0] => { "picker-native-edit-page", symbol("pencil", "\u{E70F}", "document-edit-symbolic"), "palette-citation", 2,
         |c| c.edit.is_some(), Select,
-        keys: desktop(&["Command+l"], &["Control+l"]), target: Target::Occurrence, menu: true }
+        keys: desktop(&["Command+l", "Alt+Return"], &["Control+l", "Alt+Return"]), web: Some(&["Control+l"]), target: Target::Occurrence, menu: true }
     CitationDetails [KeyCitationDetails, Citing, 7] => { "picker-citation-details", symbol("quote.bubble", "\u{E8A5}", "text-x-generic-symbolic"), "palette-citation", 3,
         |c| c.input.can_deliver || c.input.entries.iter().any(|entry| entry.added), NoCitation,
         keys: desktop(&["Command+i"], &[]) }
@@ -28,6 +28,9 @@ macro_rules! picker_commands {
     QuickLookPdf [KeyQuickLookPdf, Library, 5] => { "picker-row-quick-look-pdf", symbol("doc.richtext", "\u{EA90}", "x-office-document-symbolic"), "palette-library", 5,
         |c| c.input.quick_look, Select,
         keys: desktop(&["Alt+Command+y"], &[]), target: Target::Reference, via_palette: true, run: Run::Item(|item, _| I::RowAction { item, action: PickerRowAction::QuickLookPdf }) }
+    OpenReference => { "palette-open-reference", symbol("arrow.up.right.square", "\u{E8E5}", "document-open-symbolic"), "palette-reference", 26,
+        |c| c.input.open_reference, Select,
+        keys: desktop(&["Command+Return"], &["Control+Return"]), web: Some(&[]), target: Target::Reference, via_palette: true, run: Run::Session(|| I::OpenReference { item: None }), help: Some("picker-keys-deliver") }
     Format [KeyFormat, Citing, 1] => { PickerFix::ChooseFormat.label_id(), symbol("textformat", "\u{E8D2}", "preferences-desktop-font-symbolic"), "palette-citation", 6,
         |c| c.can_format, LibraryRequired,
         keys: desktop(&["Shift+Command+f"], &["Control+Shift+f"]) }
@@ -50,7 +53,10 @@ macro_rules! picker_commands {
         keys: desktop(&["Command+e"], &["Control+e"]), run: Run::Connection(|| I::ReopenLast) }
     DeliverBibliography [KeyDeliverBibliography, Citing, 5] => { "picker-deliver-entry", symbol("list.bullet.rectangle", "\u{E8FD}", "view-list-bullet-symbolic"), "palette-citation", 47,
         |c| c.input.can_copy_entry && !c.input.practice, NoCitation,
-        keys: desktop(&["Command+Return"], &[]), run: Run::Deliver(DeliveryVariant::Bibliography), help: Some("picker-keys-deliver") }
+        run: Run::Deliver(DeliveryVariant::Bibliography), help: Some("picker-keys-deliver") }
+    CopyEntry [KeyCopyEntry, Citing, 12] => { "picker-copy-entry", symbol("doc.on.doc", "\u{E8C8}", "edit-copy-symbolic"), "palette-citation", 53,
+        |c| c.input.reference.is_some() && !c.input.practice, NoCitation,
+        keys: desktop(&["Shift+Command+c"], &["Control+Shift+c"]), web: Some(&[]), target: Target::Reference, via_palette: true, run: Run::Item(|item, _| I::RowAction { item, action: PickerRowAction::CopyEntry }), help: Some("picker-keys-deliver") }
     ReferenceList [KeyReferenceList, Citing, 6] => { "picker-native-paste-reference-list", symbol("list.bullet", "\u{E8FD}", "view-list-bullet-symbolic"), "palette-citation", 15,
         |_| true, NoCitation,
         run: Run::Deliver(DeliveryVariant::ReferenceList), shown: |c| c.input.reference_list.is_some() }
@@ -127,7 +133,7 @@ macro_rules! picker_commands {
         keys: (&["Command+/"], &["Control+/"], &["Control+?"]), palette_help: true }
     Copy [KeyCopy, Citing, 4] => { "picker-native-copy-citation", symbol("doc.on.doc", "\u{E8C8}", "edit-copy-symbolic"), "", 46,
         |c| c.input.can_deliver, NoCitation,
-        keys: desktop(&["Alt+Return"], &["Control+Shift+c", "Alt+Return"]), run: Run::Deliver(DeliveryVariant::Copy), help: Some("picker-keys-deliver"), primary: true, short: Some("key-copy"), web: Some(&["Control+Shift+c"]) }
+        keys: desktop(&["Command+c"], &["Control+c"]), run: Run::Deliver(DeliveryVariant::Copy), help: Some("picker-keys-deliver"), primary: true, short: Some("key-copy"), web: Some(&["Control+Shift+c"]) }
     Deliver => { "settings-key-deliver", symbol("text.insert", "\u{E77F}", "edit-paste-symbolic"), "", 48,
         |c| c.input.can_deliver, NoCitation,
         keys: all(&["Return"]), run: Run::Deliver(DeliveryVariant::Primary), help: Some("picker-keys-deliver"), primary: true, keywords: Keywords::Literal("cite") }
@@ -174,9 +180,6 @@ macro_rules! picker_commands {
     Library => { "picker-library-region", symbol("books.vertical", "\u{E8F1}", "accessories-dictionary-symbolic"), "palette-library", 21,
         |c| c.input.library.is_some(), LibraryRequired,
         shown: |c| !cfg!(target_os = "macos") && !c.input.palette }
-    OpenReference => { "palette-open-reference", symbol("arrow.up.right.square", "\u{E8E5}", "document-open-symbolic"), "", 26,
-        |c| c.input.open_reference, Select,
-        via_palette: true, run: Run::Link(Link::Reference), target: Target::Reference }
     OpenAtPage => { "palette-open-at-page", symbol("doc.text.magnifyingglass", "\u{E8E5}", "x-office-document-symbolic"), "", 27,
         |c| c.input.open_at_page, OpenPage,
         via_palette: true, run: Run::Link(Link::Page), target: Target::Reference }

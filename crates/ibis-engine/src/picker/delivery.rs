@@ -6,7 +6,7 @@ use crate::{Engine, settings};
 use ibis_core::contract::picker::{
     DeliveryAck, DeliveryAction, DeliveryEffect, DeliveryIntent, DeliveryPlan, DeliveryReceipt, DestinationSend,
     PasteUncertainty, PickerDeliverRequest, PickerDeliverResult, PickerDeliveryReceiptRequest, PickerEditorDelivery,
-    PickerFix,
+    PickerFix, WordInsertion, WordRefusal,
 };
 use ibis_core::contract::write::{WriteLookup, WriteResolution, WriteTarget};
 use ibis_core::contract::{ClipboardContent, ErrorCode, ItemRef, Language};
@@ -418,7 +418,7 @@ impl Granted {
             attempted_paste: matches!(self.expected, Expected::Clipboard(DeliveryAction::Paste, _)),
             word_refused: matches!(self.expected, Expected::Held(_))
                 && matches!(effect, DeliveryEffect::WriteFailed {}),
-            word_automation_denied: report.word_automation_denied,
+            word: report.word,
         };
         (
             receipt(crate::SYSTEM, facts, preferences, Some(self.text)),
@@ -433,7 +433,7 @@ pub(super) struct ReceiptFacts {
     pub target_label: Option<String>,
     pub attempted_paste: bool,
     pub word_refused: bool,
-    pub word_automation_denied: bool,
+    pub word: Option<WordInsertion>,
 }
 
 pub(super) fn receipt(
@@ -448,7 +448,7 @@ pub(super) fn receipt(
         attempted_paste,
         language,
         word_refused,
-        word_automation_denied,
+        word,
     } = request;
     let target = target_label.as_deref();
     let mut fix = None;
@@ -474,7 +474,7 @@ pub(super) fn receipt(
         }
         DeliveryEffect::WordInserted {} => {
             counts_for_login = true;
-            crate::catalogue::say(language, "picker-word-inserted", &[])
+            word_inserted(language, word)
         }
         DeliveryEffect::DestinationSent { send, copied } => {
             counts_for_login = send == DestinationSend::Confirmed;
@@ -503,12 +503,17 @@ pub(super) fn receipt(
         DeliveryEffect::WriteFailed {} => crate::catalogue::say(language, "picker-delivery-write-failed", &[]),
     };
     if word_refused && matches!(effect, DeliveryEffect::WriteFailed {}) {
-        if word_automation_denied && system == System::Macos {
-            fix = Some(PickerFix::AllowAutomation);
-            text = crate::catalogue::say(language, "picker-word-automation-denied", &[]);
-        } else {
-            text = crate::catalogue::say(language, "picker-word-insert-failed", &[]);
-        }
+        let reason = match word {
+            Some(WordInsertion::Refused { reason }) => reason,
+            _ => WordRefusal::Failed,
+        };
+        fix = (reason == WordRefusal::Automation && system == System::Macos).then_some(PickerFix::AllowAutomation);
+        let code = crate::catalogue::id("", reason);
+        text = crate::catalogue::say(
+            language,
+            "picker-word-refused",
+            &[("reason", code.trim_start_matches('-'))],
+        );
     }
     // The switches govern ordinary copies. Refusals and write failures always surface.
     let confirmation = !attempted_paste
@@ -523,7 +528,10 @@ pub(super) fn receipt(
     let copied_text = delivered_text.filter(|_| confirmation && show && preferences.show_copied_text());
     let needs_attention = match effect {
         DeliveryEffect::Copied { .. } => !confirmation,
-        DeliveryEffect::PasteSent {} | DeliveryEffect::WordInserted {} => false,
+        DeliveryEffect::PasteSent {} => false,
+        DeliveryEffect::WordInserted {} => {
+            matches!(word, Some(WordInsertion::Written { changed, .. }) if changed > 0)
+        }
         DeliveryEffect::DestinationSent { send, copied } => send != DestinationSend::Confirmed || !copied,
         DeliveryEffect::Unknown { .. } | DeliveryEffect::WriteFailed {} => true,
     };
@@ -536,6 +544,16 @@ pub(super) fn receipt(
         fix,
         counts_for_login,
     }
+}
+
+/// The insertion, and what it left alone elsewhere in the document.
+fn word_inserted(language: Language, word: Option<WordInsertion>) -> String {
+    let (id, count) = match word {
+        Some(WordInsertion::Written { changed, .. }) if changed > 0 => ("picker-word-inserted-changed", changed),
+        Some(WordInsertion::Written { edited, .. }) if edited > 0 => ("picker-word-inserted-edited", edited),
+        _ => return crate::catalogue::say(language, "picker-word-inserted", &[]),
+    };
+    crate::catalogue::count_in(language, id, count).unwrap_or_default()
 }
 
 /// Resolve the endpoint before claiming a write. The host panel owns its
@@ -600,7 +618,7 @@ pub(super) fn resolve_write(
                 attempted_paste: !matches!(effect, DeliveryEffect::Copied { reason: None }),
                 language,
                 word_refused: false,
-                word_automation_denied: false,
+                word: None,
             },
             preferences,
             None,

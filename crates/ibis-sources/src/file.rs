@@ -316,6 +316,11 @@ pub struct SourceRevision {
 }
 
 impl SourceRevision {
+    /// What the file held.
+    pub fn digest(&self) -> &Fingerprint {
+        &self.digest
+    }
+
     /// Check a selected path against the bytes and canonical identity it supplied.
     pub fn is_current(&self, path: &Path) -> bool {
         SourceSnapshot::read_with(path, || {}, &io::Scope::new(&|| false))

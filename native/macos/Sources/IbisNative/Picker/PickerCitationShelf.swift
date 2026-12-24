@@ -289,8 +289,8 @@ struct PickerCitationDetailsFooter: View {
 
     var body: some View {
         let delivers = store.screen?.enterAction == .deliver
-        let copies = store.optionHeld || store.screen?.deliveryPlan.action == .copy
-        let canDeliver = store.canRun(store.optionHeld ? .copy : .deliver)
+        let copies = store.screen?.deliveryPlan.action == .copy
+        let canDeliver = store.canRun(.deliver)
         HStack(spacing: scale.spacing) {
             // Back to the search, where the next reference joins this citation.
             Button {

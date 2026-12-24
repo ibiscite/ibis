@@ -95,6 +95,7 @@ struct Home {
     job_status: gtk::Label,
     cancel: gtk::Button,
     page: gtk::Box,
+    toast: adw::ToastOverlay,
     /// Kept across redraws so typing is never lost.
     hooks: Hooks,
     model: RefCell<Option<HomeModel>>,
@@ -254,6 +255,7 @@ impl IbisWindow {
             job_status,
             cancel,
             page,
+            toast: adw::ToastOverlay::new(),
             hooks,
             model: RefCell::default(),
             section: Cell::new(HomeSection::Library),
@@ -423,14 +425,9 @@ impl Home {
         ));
         narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
         self.window.add_breakpoint(narrow);
-        self.window.set_content(Some(&split));
+        self.toast.set_child(Some(&split));
+        self.window.set_content(Some(&self.toast));
 
-        let navigation = split.downgrade();
-        self.sidebar.connect_row_activated(move |_, _| {
-            if let Some(split) = navigation.upgrade() {
-                split.set_show_content(true);
-            }
-        });
         let home = Rc::downgrade(self);
         let content = split.downgrade();
         self.sidebar.connect_row_activated(move |_, _| {
@@ -668,9 +665,7 @@ impl Home {
         }
         let destination = HomeSection::AddedByAi;
         self.messages.borrow_mut()[slot(destination)] = None;
-        if change.is_some() {
-            self.ai_additions.take();
-        }
+        let authorizing = matches!(change, Some(SystemReferenceChange::AuthorizeZoteroAdds {}));
         self.render();
         let home = self.clone();
         glib::spawn_future_local(async move {
@@ -684,6 +679,10 @@ impl Home {
                 .await;
             match result {
                 Ok(state) => {
+                    if authorizing && let Some(text) = &state.zotero_status {
+                        home.toast
+                            .add_toast(adw::Toast::builder().title(text).use_markup(false).build());
+                    }
                     crate::tray::set_ai_additions(&state);
                     home.ai_additions.replace(Some(state));
                     home.ai_offset.set(offset);
@@ -898,8 +897,9 @@ impl Home {
             };
             if matches!(work, HomeWork::Cited {} | HomeWork::CitedSinceOpening {}) {
                 let library = library.clone();
-                match home.call(move |stream| stream.home_overview(library)).await {
+                match home.call(move |stream| stream.home_overview(library, false)).await {
                     Ok(overview) => {
+                        home.overview_stale.set(overview.read_again_ms.is_some());
                         home.overview.replace(Some(overview));
                     }
                     Err(error) if error.kind() == io::ErrorKind::Interrupted => return,
@@ -1416,7 +1416,13 @@ impl Home {
             self.title.set_title(&row.title);
         }
         if let Some(message) = &self.messages.borrow()[slot(section)] {
-            self.page.append(&dim(message));
+            self.page.append(
+                &adw::Banner::builder()
+                    .title(message)
+                    .use_markup(false)
+                    .revealed(true)
+                    .build(),
+            );
         }
         if let Some(receipt) = self.receipt.borrow().as_ref() {
             self.page.append(&self.receipt_row(&model.words, receipt));
@@ -1905,69 +1911,88 @@ impl Home {
     fn additions_section(self: &Rc<Self>) {
         let state = self.ai_additions.borrow();
         let Some(state) = state.as_ref() else { return };
-        self.page.append(&label(&state.label));
+        let authorize = state.authorize_zotero.then(|| {
+            let authorize = button(&word("ai-add-zotero-authorize"), true);
+            authorize.add_css_class("pill");
+            authorize.set_halign(gtk::Align::Center);
+            self.on_click(&authorize, |home| {
+                home.read_ai_additions(
+                    home.ai_offset.get(),
+                    Some(SystemReferenceChange::AuthorizeZoteroAdds {}),
+                );
+            });
+            authorize
+        });
+        if state.count == 0 {
+            let status = adw::StatusPage::builder()
+                .icon_name(icon(HomeSection::AddedByAi))
+                .title(&state.label)
+                .vexpand(true)
+                .build();
+            status.set_description(state.zotero_status.as_deref());
+            status.set_child(authorize.as_ref());
+            self.page.append(&status);
+            return;
+        }
+        let group = adw::PreferencesGroup::builder().title(&state.label).build();
+        group.set_description(state.zotero_status.as_deref());
         if let Some(request) = &state.confirmation {
-            self.page.append(&label(&request.title));
-            self.page.append(&label(&request.explanation));
-            let line = buttons();
+            let line = adw::ActionRow::builder()
+                .title(&request.title)
+                .subtitle(&request.explanation)
+                .use_markup(false)
+                .build();
             let id = request.id.clone();
-            line.append(
+            line.add_suffix(
                 &self.addition_button("ai-add-confirm-yes", move || AiAdditionDecision::Add { id: id.clone() }),
             );
             let id = request.id.clone();
-            line.append(
+            line.add_suffix(
                 &self.addition_button("ai-add-confirm-no", move || AiAdditionDecision::DontAdd {
                     id: id.clone(),
                 }),
             );
-            self.page.append(&line);
+            group.add(&line);
         }
         if let Some(batch) = state.keep_all.clone() {
-            let keep_all = self.addition_button("ai-add-keep-all", move || batch.clone());
-            keep_all.set_halign(gtk::Align::Start);
-            self.page.append(&keep_all);
+            group.set_header_suffix(Some(&self.addition_button("ai-add-keep-all", move || batch.clone())));
         }
-        if !state.unreviewed.is_empty() {
-            let group = adw::PreferencesGroup::new();
-            for entry in &state.unreviewed {
-                let row = adw::ActionRow::builder()
-                    .title(&entry.title)
-                    .subtitle(&entry.detail)
-                    .use_markup(false)
-                    .build();
-                let id = entry.id.clone();
-                row.add_suffix(
-                    &self.addition_button("ai-add-keep", move || AiAdditionDecision::Keep { id: id.clone() }),
-                );
-                let id = entry.id.clone();
-                let remove = button(&word("ai-add-remove"), false);
-                remove.set_valign(gtk::Align::Center);
-                let (title, detail) = (entry.title.clone(), entry.detail.clone());
-                self.on_click(&remove, move |home| {
-                    let dialog = adw::AlertDialog::new(Some(&title), Some(&detail));
-                    dialog.set_heading_use_markup(false);
-                    dialog.set_body_use_markup(false);
-                    dialog.add_responses(&[("cancel", &word("writing-cancel")), ("remove", &word("ai-add-remove"))]);
-                    dialog.set_default_response(Some("cancel"));
-                    dialog.set_close_response("cancel");
-                    dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
-                    let (home, id) = (home.clone(), id.clone());
-                    glib::spawn_future_local(async move {
-                        if dialog.choose_future(Some(&home.window)).await == "remove" {
-                            let decision = AiAdditionDecision::Remove { id };
-                            home.read_ai_additions(
-                                home.ai_offset.get(),
-                                Some(SystemReferenceChange::ReviewAiAddition { decision }),
-                            );
-                        }
-                    });
+        for entry in &state.unreviewed {
+            let row = adw::ActionRow::builder()
+                .title(&entry.title)
+                .subtitle(&entry.detail)
+                .use_markup(false)
+                .build();
+            let id = entry.id.clone();
+            row.add_suffix(&self.addition_button("ai-add-keep", move || AiAdditionDecision::Keep { id: id.clone() }));
+            let id = entry.id.clone();
+            let remove = button(&word("ai-add-remove"), false);
+            remove.set_valign(gtk::Align::Center);
+            let (title, detail) = (entry.title.clone(), entry.detail.clone());
+            self.on_click(&remove, move |home| {
+                let dialog = adw::AlertDialog::new(Some(&title), Some(&detail));
+                dialog.set_heading_use_markup(false);
+                dialog.set_body_use_markup(false);
+                dialog.add_responses(&[("cancel", &word("writing-cancel")), ("remove", &word("ai-add-remove"))]);
+                dialog.set_default_response(Some("cancel"));
+                dialog.set_close_response("cancel");
+                dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
+                let (home, id) = (home.clone(), id.clone());
+                glib::spawn_future_local(async move {
+                    if dialog.choose_future(Some(&home.window)).await == "remove" {
+                        let decision = AiAdditionDecision::Remove { id };
+                        home.read_ai_additions(
+                            home.ai_offset.get(),
+                            Some(SystemReferenceChange::ReviewAiAddition { decision }),
+                        );
+                    }
                 });
-                remove.add_css_class("destructive-action");
-                row.add_suffix(&remove);
-                group.add(&row);
-            }
-            self.page.append(&group);
+            });
+            remove.add_css_class("destructive-action");
+            row.add_suffix(&remove);
+            group.add(&row);
         }
+        self.page.append(&group);
         let line = buttons();
         for (offset, text) in [
             (state.previous, "ai-add-review-previous"),
@@ -1979,18 +2004,11 @@ impl Home {
                 line.append(&page);
             }
         }
-        if state.authorize_zotero {
-            let authorize = button(&word("ai-add-zotero-authorize"), false);
-            self.on_click(&authorize, |home| {
-                home.read_ai_additions(
-                    home.ai_offset.get(),
-                    Some(SystemReferenceChange::AuthorizeZoteroAdds {}),
-                );
-            });
-            line.append(&authorize);
-        }
         if line.first_child().is_some() {
             self.page.append(&line);
+        }
+        if let Some(authorize) = authorize {
+            self.page.append(&authorize);
         }
     }
 }
@@ -1998,6 +2016,56 @@ impl Home {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn opening_library_and_empty_additions_keep_native_rows_and_permission_state() {
+        adw::init().unwrap();
+        let app = adw::Application::builder()
+            .flags(gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(gio::Cancellable::NONE).unwrap();
+        let home = IbisWindow::new(
+            &app,
+            Hooks {
+                preview_reference: Box::new(|_, _| unreachable!()),
+                open_picker: Box::new(|| unreachable!()),
+                look_up: Box::new(|_, _| unreachable!()),
+                use_library: Box::new(|_| unreachable!()),
+            },
+        )
+        .0;
+        home.model.replace(Some(ibis_engine::home::model(
+            ibis_core::contract::home::HomeReadRequest {
+                language: ibis_engine::catalogue::language(),
+            },
+        )));
+        home.window.present();
+        home.library.reading.set(true);
+        home.render();
+        assert!(home.page.last_child().unwrap().is::<adw::PreferencesGroup>());
+        home.section.set(HomeSection::AddedByAi);
+        for authorize in [true, false] {
+            let status = (!authorize).then(|| word("ai-add-zotero-authorized"));
+            home.ai_additions.replace(Some(AiAdditionState {
+                label: word("ai-add-reviewed"),
+                count: 0,
+                previous: None,
+                next: None,
+                unreviewed: vec![],
+                keep_all: None,
+                confirmation: None,
+                receipt: None,
+                authorize_zotero: authorize,
+                zotero_status: status.clone(),
+            }));
+            home.render();
+            let page = home.page.first_child().and_downcast::<adw::StatusPage>().unwrap();
+            assert_eq!(page.child().is_some(), authorize);
+            assert_eq!(page.description().unwrap_or_default(), status.unwrap_or_default());
+        }
+        home.window.destroy();
+    }
 
     #[test]
     fn export_menu_preserves_the_engine_order_and_save_details() {

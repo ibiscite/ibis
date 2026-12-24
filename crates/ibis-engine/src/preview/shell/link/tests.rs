@@ -203,7 +203,7 @@ impl Fixture {
             ..self.context()
         };
         self.prepare(&mut view, &cx, true);
-        assert!(view.info.as_ref().unwrap().attachment_current(&fresh).unwrap());
+        assert!(view.info.as_ref().unwrap().current(&fresh).is_ok());
         view
     }
 }
@@ -1089,7 +1089,8 @@ fn restored_links_follow_projected_files_and_local_merges() {
     let mut local = LocalLibrary::open_in(f.root.path()).unwrap();
     assert_eq!(reference.library, local.id);
     let mut other = f.another_file();
-    f.begin(&mut other);
+    // The copy Ibis keeps is named after the file it comes from.
+    assert_eq!(f.begin(&mut other).rows[0].source, "voyages");
     f.send(&mut other, Command::Create {}).unwrap();
     let retired = f.confirm(&mut other);
     use crate::library::merge::Decision;
@@ -1362,6 +1363,77 @@ fn explicit_key_never_searches_or_installs_into_the_visible_picker() {
         assert_eq!(title, expected);
         assert!(Arc::ptr_eq(&before, &f.engine.snapshot().unwrap()));
     }
+}
+
+#[test]
+fn a_listed_pdf_ibis_cannot_show_says_why_and_offers_what_can_be_opened() {
+    let f = Fixture::new("@book{both,title={Both},doi={10.5555/both},file={page.pdf;torn.pdf}}");
+    let folder = f.root.path().canonicalize().unwrap();
+    let library = folder.join("other.bib");
+    fs::write(
+        &library,
+        "@book{gone,title={Gone},file={gone.pdf}}\n@book{web,title={Web},file={gone.pdf},url={https://example.org/web}}\n\
+         @book{torn,title={Torn},file={torn.pdf}}\n@book{page,title={Page},file={page.pdf}}\n@book{bare,title={Bare}}\n\
+         @book{two,title={Two},file={page.pdf;torn.pdf}}",
+    )
+    .unwrap();
+    fs::write(folder.join("torn.pdf"), "%PDF-1.7\n1 0 obj\n<</Type/Catalog").unwrap();
+    fs::write(folder.join("page.pdf"), "<html>Sign in to read this</html>").unwrap();
+    let mut shell = Shell::default();
+    let (tx, rx) = std::sync::mpsc::channel();
+    shell.subscribe(Arc::new(move || tx.send(()).unwrap()));
+    let file = |name: &str| String::from(url::Url::from_file_path(folder.join(name)).unwrap());
+    let library_uri = file("other.bib");
+    let another = "Open in Another App";
+    let mut fails = |target: serde_json::Value, library: Option<&std::path::Path>| {
+        let open = serde_json::json!({"target":target,"library_file":library});
+        let Reply::Started { job } = shell.call(ShellMethod::PreviewOpen, open, f.context()).unwrap() else {
+            panic!()
+        };
+        rx.recv_timeout(OPEN_TIME).unwrap();
+        let Reply::Failure {
+            title, error, recovery, ..
+        } = shell.finish(job, &mut f.context()).unwrap()
+        else {
+            panic!()
+        };
+        (title, error, recovery.map(|button| (button.label, button.uri)))
+    };
+    for (key, title, error, offered) in [
+        ("gone", "Gone", "missing", Some(("Open Library File", library_uri))),
+        (
+            "web",
+            "Web",
+            "missing",
+            Some(("Open Link", "https://example.org/web".into())),
+        ),
+        ("torn", "Torn", "damaged", Some((another, file("torn.pdf")))),
+        ("page", "Page", "damaged", Some((another, file("page.pdf")))),
+        ("bare", "Bare", "no-pdf", None),
+        // The first is no PDF, so the second is the one that was tried.
+        ("two", "Two", "damaged", Some((another, file("torn.pdf")))),
+    ] {
+        let said = fails(serde_json::json!({"kind":"key","key":key}), Some(&library));
+        let offered = offered.map(|(label, uri)| (label.to_owned(), uri));
+        assert_eq!(said, (title.into(), format!("preview-error-{error}"), offered), "{key}");
+    }
+    // A DOI finds the reference for the failure as it does for the PDF.
+    let torn = Some((another.to_owned(), file("torn.pdf")));
+    let doi = fails(serde_json::json!({"kind":"key","key":"10.5555/both"}), None);
+    assert_eq!(doi, ("Both".into(), "preview-error-damaged".into(), torn));
+    // Of several PDFs, the one the person chose.
+    let item = ItemSelector::Key("both".into());
+    let target = PreviewTarget::Item {
+        item: item.clone(),
+        attachment: None,
+    };
+    let (source, _, _) = f.engine.preview_snapshot(target, &Cancellation::default()).unwrap();
+    let chosen = serde_json::json!({"kind":"item","item":item,"attachment":source.attachments[0].id});
+    let page = Some((another.to_owned(), file("page.pdf")));
+    assert_eq!(
+        fails(chosen, None),
+        ("Both".into(), "preview-error-damaged".into(), page)
+    );
 }
 
 #[test]

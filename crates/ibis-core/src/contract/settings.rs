@@ -686,6 +686,11 @@ pub enum SettingsChangeRequest {
     KeepBib {
         file: Option<String>,
     },
+    /// Someone changed the kept `.bib`: keep a copy of it next to it and write
+    /// Ibis's own version, exactly as compared.
+    ReplaceKeptBib {
+        confirm: Fingerprint,
+    },
     RestoreNightly {},
     /// Put every setting back as it came, keeping the library, this
     /// computer's grants and writing data. Keys Ibis does not know go too.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { bibliographyEditor, engineCall, TimedOut, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
-import { citationValues, copyText, showPickerActions, reviewCitations, watchQuery, paneRequest, resultKey, pickerEdit, pickerSession as engineSession } from "./session.mjs";
+import { citationValues, copyText, showPickerActions, reviewCitations, watchQuery, paneRequest, resultKey, addsReference, pickerSession as engineSession } from "./session.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
 // The pane's words in the app's interface language, from the catalogue:
@@ -634,16 +634,10 @@ export function mountPane(page, office, word, host, platform) {
         return;
       }
       const key = resultKey(event);
-      const edit = add && pickerEdit(event, state?.screen, input.value, state?.query);
-      if (edit) {
+      if (add && addsReference(event, state?.screen)) {
         event.preventDefault();
         event.stopPropagation();
-        if (event.repeat || edit === "disabled") return;
-        if (edit === "add") add();
-        else {
-          input.select();
-          void act({ intent: edit }).catch(failed);
-        }
+        if (!event.repeat) add();
       } else if (key === "commands" && !actions.hidden) {
         event.preventDefault();
         actions.firstElementChild.focus();

@@ -75,6 +75,12 @@ pub(crate) fn named(
     cancel: &Cancellation,
 ) -> Result<Option<(Value, Option<String>)>, EngineError> {
     let text = request.identifier.trim_start_matches('\u{feff}').trim();
+    if let Some(cff) = &request.cff {
+        if !text.is_empty() || request.pdf.is_some() {
+            return Err(input());
+        }
+        return software::cff_file(cff).map(|record| Some((record, None)));
+    }
     if let Some(pdf) = &request.pdf {
         if !text.is_empty() {
             return Err(input());
@@ -93,12 +99,8 @@ pub(crate) fn named(
         return found.map(|record| Some((record, None)));
     }
     // Before identifiers and links: a Zenodo DOI or a GitHub link names software.
-    if let Some(source) = software::parse(text) {
-        let record = match source {
-            software::Source::Cff(path) => software::cff_file(&path)?,
-            software::Source::Package { name, read } => read(&engine.online_http(cancel)?, &name)?,
-        };
-        return Ok(Some((record, None)));
+    if let Some(software::Package { name, read }) = software::parse(text) {
+        return read(&engine.online_http(cancel)?, &name).map(|record| Some((record, None)));
     }
     if let Some(digits) = lookup_openalex::id(text) {
         return lookup_openalex::by_id(&engine.online_http(cancel)?, digits).map(Some);

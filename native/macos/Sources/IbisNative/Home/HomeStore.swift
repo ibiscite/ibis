@@ -636,6 +636,7 @@ final class HomeStore: ObservableObject {
     // MARK: Review Changes
 
     /// Reads the Library page beside any job, so it never holds up what the person does next.
+    /// While Zotero is still being read, the page shows what was last known and asks again.
     func readOverview() {
         guard model != nil else { return }
         overviewTask?.cancel()
@@ -643,12 +644,20 @@ final class HomeStore: ObservableObject {
         let source = libraryFile
         overviewTask = Task { [weak self, engine] in
             do {
-                let result = try await engine.requestHomeOverview(.init(language: PickerWords.language, libraryFile: source?.path))
-                guard !Task.isCancelled, let self, libraryFile == source else { return }
-                if overview?.path != result.path || overview?.name != result.name || result.problem != nil {
-                    reports[.library] = nil
+                var again = false
+                while true {
+                    let result = try await engine.requestHomeOverview(.init(
+                        again: again, language: PickerWords.language, libraryFile: source?.path))
+                    guard !Task.isCancelled, let self, libraryFile == source else { return }
+                    if overview?.path != result.path || overview?.name != result.name || result.problem != nil {
+                        reports[.library] = nil
+                    }
+                    overview = result
+                    if again, result.rowsChanged, section == .library { readLibrary() }
+                    guard let wait = result.readAgainMs else { return }
+                    again = true
+                    try await Task.sleep(for: .milliseconds(wait))
                 }
-                overview = result
             } catch {
                 guard !Task.isCancelled, let self, libraryFile == source else { return }
                 overview = nil

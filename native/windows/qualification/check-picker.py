@@ -21,7 +21,7 @@ import native_check
 from native_check import TestProfile, profile_environment
 
 # The picker's keyboard order by AutomationId (the XAML x:Name). Tab walks it
-# round to search again (Tab in a typed search adds instead); Shift+Tab from
+# round to search again and adds nothing; Shift+Tab from
 # search goes to the citation preview and walks back from there.
 TAB_ORDER = (("Search", "the search field"), ("Results", "the highlighted result"),
              ("CitationPreviewButton", "the citation preview button"),
@@ -544,12 +544,12 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         expect_selection(TITLES[0], first)
 
         around = [control for control, _ in TAB_ORDER] + [TAB_ORDER[0][0]]
-        # Tab in a typed search adds the highlighted reference, so the walk starts elsewhere:
         # Shift+Tab from search goes to the citation in the footer, as on the Mac, then back to
-        # the results, and Tab walks on from there round to search.
+        # the results. Tab walks on from there to search, then all the way round once more:
+        # leaving a typed search adds nothing.
         footer = around.index("CitationPreviewButton")
         walk([around[0]] + around[footer:0:-1], [(SHIFT, False), (TAB, False), (TAB, True), (SHIFT, True)], "Shift+Tab")
-        walk(around[1:], [(TAB, False), (TAB, True)], "Tab")
+        walk(around[1:] * 2, [(TAB, False), (TAB, True)], "Tab")
         expect_selection(TITLES[0], first)
 
         send_checked(lambda: press(CTRL, 0xBC), "invented")
@@ -573,11 +573,13 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         send_checked(lambda: replace_query("harbour"), "invented")
         wait(lambda: focused(snapshot(), "harbour") and last.get("selected") == [TITLES[0]] and
              last.get("preview") == "[@muller2019]", "the harbour match ready to add")
-        for added in (True, False):
-            send_checked(lambda: press(SHIFT, ENTER), "harbour")
-            wait(lambda: focused(snapshot(review_query="harbour"), "harbour") and
-                 last.get("selected") == [TITLES[0]] and last.get("inCitation") == added,
-                 f"Shift+Enter to retain the query and set In citation to {added}")
+        send_checked(lambda: press(SHIFT, ENTER), "harbour")
+        wait(lambda: focused(snapshot(), "") and last.get("preview") == "[@muller2019]",
+             "Shift+Enter to add the reference and clear the search")
+        send_checked(lambda: driver.text("harbour"), "")
+        wait(lambda: focused(snapshot(review_query="harbour"), "harbour") and
+             last.get("selected") == [TITLES[0]] and last.get("inCitation"), "the added reference found again")
+        # A second Shift+Enter on the same reference never takes it out.
         send_checked(lambda: press_then_type((SHIFT, ENTER), "lantern"), "harbour")
         wait(lambda: focused(snapshot(), "lantern") and last.get("preview") == "[@muller2019; @vale2024]",
              "the whole word 'lantern' and both references after typing immediately after Shift+Enter")
@@ -587,7 +589,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         send_checked(lambda: replace_query("vale 417"), "lantern")
         wait(lambda: focused(snapshot(), "vale 417") and last.get("readsAs") == "Page 417" and
              last.get("preview") == both, "the second reference and its Page 417 shorthand")
-        send_checked(lambda: press(TAB), "vale 417")
+        send_checked(lambda: press(SHIFT, ENTER), "vale 417")
         wait(lambda: focused(snapshot(), "") and last.get("references") == 2 and
              last.get("preview") == both, "the two confirmed references")
         print("UIA verified two added references and the Page 417 hint", flush=True)
@@ -686,9 +688,9 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         wait(lambda: focused(snapshot(), "harbour") and last.get("selected") == [TITLES[0]], "the harbour match")
         choose_format("Pandoc")
         wait(lambda: focused(snapshot(), "harbour") and last.get("preview") == "[@muller2019]", "Pandoc before adding")
-        send_checked(lambda: press(TAB), "harbour")
+        send_checked(lambda: press(SHIFT, ENTER), "harbour")
         wait(lambda: focused(snapshot(), "") and last.get("selected") == [] and
-             last.get("preview") == "[@muller2019]", "Tab to keep only the shelf citation active")
+             last.get("preview") == "[@muller2019]", "Shift+Enter to keep only the shelf citation active")
         send_checked(lambda: press(CTRL, 0x4B), "")
         wait(lambda: focused(snapshot(), "") and last.get("preview") == "unavailable", "Commands over the shelf")
         send_checked(lambda: driver.text("reference actions"), "")
