@@ -270,9 +270,24 @@ pub fn plan_word_placement(at: &WordPlacement, insert: WordInsertion) -> Option<
 }
 
 /// What goes between the text `before` and a new citation in the same line.
-/// `raised` numbers stand right after their word.
+/// `raised` numbers stand right after their word, but not after each other:
+/// "¹" and "²" would read as "¹²".
 pub fn citation_space(before: &str, raised: bool) -> &'static str {
-    space(!raised && before.chars().next_back().is_some_and(needs_space))
+    space(if raised {
+        ends_with_raised_number(before)
+    } else {
+        before.chars().next_back().is_some_and(needs_space)
+    })
+}
+
+/// Whether `text` ends as a word with a raised number does in plain text:
+/// "dusk1", "dusk.1,2" or "dusk3–5", but not "in 2024" or "COVID-19".
+fn ends_with_raised_number(text: &str) -> bool {
+    let word = text.trim_end_matches(|ch: char| ch.is_ascii_digit() || matches!(ch, ',' | '–'));
+    text.ends_with(|ch: char| ch.is_ascii_digit())
+        && word
+            .trim_end_matches(['.', ';', ':', '!', '?', ')', ']', '”', '’', '"', '\''])
+            .ends_with(char::is_alphabetic)
 }
 
 fn space(needed: bool) -> &'static str {
@@ -341,6 +356,25 @@ mod tests {
                     id: (*id).into(),
                 })
                 .collect(),
+        }
+    }
+
+    #[test]
+    fn two_raised_numbers_never_read_as_one() {
+        for before in ["dusk1", "dusk1,2", "dusk.3–5", "at (dusk)1", "“dusk.”12"] {
+            assert_eq!(citation_space(before, true), " ", "{before}");
+        }
+        for before in [
+            "",
+            "dusk",
+            "dusk.",
+            "in 2024",
+            "COVID-19",
+            "3.14",
+            "dusk1 ",
+            "dusk1 and",
+        ] {
+            assert_eq!(citation_space(before, true), "", "{before}");
         }
     }
 
