@@ -93,7 +93,7 @@ struct ReviewChangesView: View {
             if changes.presentation != .diff && !changes.diff.isEmpty {
                 // A form would spread a labelled switch across the row.
                 Text(words.showDiff).accessibilityHidden(true)
-                Toggle(words.showDiff, isOn: $showsDiff).toggleStyle(.switch).controlSize(.small).labelsHidden()
+                BareSwitch(words.showDiff, isOn: $showsDiff).controlSize(.small)
             }
         }
     }

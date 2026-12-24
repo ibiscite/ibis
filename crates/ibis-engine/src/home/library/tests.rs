@@ -59,6 +59,53 @@ fn add(work: &Work, key: &str) {
         HomeResult::LibraryChanged { .. }
     ));
 }
+/// Press Undo as the page shows it.
+fn take_back(w: &Work) {
+    let undo = read(w, Default::default()).undo.unwrap();
+    w.change_library(Undo { change: undo.change }).unwrap();
+}
+#[test]
+fn undo_takes_back_the_change_it_names_and_no_newer_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = window(dir.path());
+    save(&w, draft(None, &[("title", "Tide")]));
+    w.change_library(CreateCollection { name: "Water".into() }).unwrap();
+    let shown = read(&w, Default::default());
+    let trash = |items| w.change_library(Trash { items }).unwrap();
+    trash(shown.selection.clone());
+    let first = read(&w, Default::default()).undo.unwrap();
+    assert!(first.label.contains("Move to Trash"));
+    // The same change made again is another one.
+    take_back(&w);
+    trash(read(&w, Default::default()).selection);
+    assert!(
+        w.change_library(Undo {
+            change: first.change.clone()
+        })
+        .is_err()
+    );
+    let first = read(&w, Default::default()).undo.unwrap();
+    // Another window makes a change before Undo is pressed here.
+    let bin = HomeLibraryQuery {
+        trash: true,
+        ..Default::default()
+    };
+    w.change_library(Restore {
+        items: read(&w, bin).selection,
+    })
+    .unwrap();
+    let group = &read(&w, Default::default()).collections[0];
+    w.change_library(RenameCollection {
+        collection: group.id.clone(),
+        revision: group.revision.clone().unwrap(),
+        name: "Shore".into(),
+    })
+    .unwrap();
+    assert!(w.change_library(Undo { change: first.change }).is_err());
+    let now = read(&w, Default::default());
+    assert_eq!((now.total, now.collections[0].title.as_str()), (1, "Shore"));
+    assert!(now.undo.unwrap().label.contains("Rename Collection"));
+}
 #[test]
 fn stale_batches_do_nothing_and_undo_guards_both_sides_of_a_merge() {
     let dir = tempfile::tempdir().unwrap();
@@ -84,7 +131,7 @@ fn stale_batches_do_nothing_and_undo_guards_both_sides_of_a_merge() {
     .unwrap();
     assert!(w.change_library(Trash { items: items.clone() }).is_err());
     assert_eq!(read(&w, query.clone()).total, 2);
-    w.change_library(Undo {}).unwrap();
+    take_back(&w);
     let view = read(&w, query.clone());
     assert!(view.rows.iter().all(|r| r.venue == "Harbour"));
     items = view.selection;
@@ -94,9 +141,9 @@ fn stale_batches_do_nothing_and_undo_guards_both_sides_of_a_merge() {
     })
     .unwrap();
     let view = read(&w, query.clone());
-    assert!(view.can_undo);
+    assert!(view.undo.is_some());
     assert_eq!(view.total, 1);
-    w.change_library(Undo {}).unwrap();
+    take_back(&w);
     let view = read(&w, query.clone());
     assert_eq!(view.total, 2);
     w.change_library(SetVenue {
@@ -104,6 +151,7 @@ fn stale_batches_do_nothing_and_undo_guards_both_sides_of_a_merge() {
         venue: "Atlas".into(),
     })
     .unwrap();
+    let venue = read(&w, query.clone()).undo.unwrap().change;
     let mut local = LocalLibrary::connect(dir.path()).unwrap();
     let snap = merge::committed(&local.db, &local.id).unwrap();
     let row = &snap.objects()[0];
@@ -112,8 +160,8 @@ fn stale_batches_do_nothing_and_undo_guards_both_sides_of_a_merge() {
     let _ = local
         .edit(row.object.id(), &row.fingerprints.full, fields, None)
         .unwrap();
-    assert!(!read(&w, query.clone()).can_undo);
-    assert!(w.change_library(Undo {}).is_err());
+    assert!(read(&w, query.clone()).undo.is_none());
+    assert!(w.change_library(Undo { change: venue }).is_err());
     assert!(read(&w, query).rows.iter().all(|r| r.venue == "Atlas"));
 }
 #[test]
@@ -131,7 +179,7 @@ fn collection_deletion_keeps_works_and_only_confirmed_trash_can_be_purged() {
     })
     .unwrap();
     assert!(all().rows.iter().all(|r| r.collections.len() == 1));
-    w.change_library(Undo {}).unwrap();
+    take_back(&w);
     assert!(all().rows.iter().all(|r| r.collections.is_empty()));
     w.change_library(AddToCollection {
         items: all().selection,
@@ -461,7 +509,7 @@ fn a_key_rename_keeps_the_alias_and_replaces_the_other_windows_undo() {
     w.change_library(Merge { keep, retire }).unwrap();
     let view = refresh();
     assert_eq!(view.total, 1);
-    assert!(view.can_undo);
+    assert!(view.undo.is_some());
     let r = &view.rows[0];
     w.change_library(Save {
         draft: draft(
@@ -471,7 +519,7 @@ fn a_key_rename_keeps_the_alias_and_replaces_the_other_windows_undo() {
     })
     .unwrap();
     let after = refresh();
-    assert!(after.can_undo);
+    assert!(after.undo.is_some());
     assert_eq!(after.rows[0].key, "orbit");
     assert_eq!(after.rows[0].venue, "Atlas");
     let alias = read(
@@ -661,7 +709,7 @@ fn record_form_reorders_an_organization_and_recovers_every_value() {
     assert_eq!(after.csl["custom-river"], before.csl["custom-river"]);
     assert_eq!(after.csl["note"], "First line\nSecond line ");
     assert_eq!(after.csl["issued"], before.csl["issued"]);
-    w.change_library(Undo {}).unwrap();
+    take_back(&w);
     assert_eq!(json!(stored(dir.path(), &id)), json!(before));
 }
 
@@ -874,7 +922,7 @@ fn an_empty_creator_has_its_own_problem_and_undo_removes_the_new_entry() {
             .any(|r| r.label == "Editor" && r.value == "Lantern Group")
     );
     assert_eq!(details.iter().filter(|r| r.link.is_some()).count(), 2);
-    w.change_library(Undo {}).unwrap();
+    take_back(&w);
     assert_eq!(read(&w, Default::default()).total, 0);
 }
 
@@ -1063,7 +1111,7 @@ fn a_merged_reference_brings_its_pdf_and_collections() {
         .iter()
         .filter(|row| matches!(&row.object, LibraryObject::Attachment(file) if file.parent.as_ref() == Some(river)));
     assert_eq!(files.count(), 1);
-    w.change_library(Undo {}).unwrap();
+    take_back(&w);
     assert_eq!(find(in_water()), "s2.0-main");
 }
 
@@ -1281,7 +1329,7 @@ fn a_change_to_a_deleted_reference_leaves_the_rest_readable() {
     };
     open();
     assert_eq!(read(&w, Default::default()).total, 1);
-    w.change_library(Undo {}).unwrap();
+    take_back(&w);
     open();
     assert_eq!(read(&w, Default::default()).total, 2);
     assert_eq!(stored(dir.path(), &id).csl["publisher"], "Invented Press");
@@ -1324,7 +1372,7 @@ fn projected_records_offer_only_the_key_and_keep_provider_data_through_undo() {
     let after = stored(dir.path(), &id);
     assert_eq!(after.csl, before.csl);
     assert_eq!(after.citation_key(), Ok(Some("chosen")));
-    w.change_library(Undo {}).unwrap();
+    take_back(&w);
     assert_eq!(stored(dir.path(), &id), before);
 }
 
@@ -1474,8 +1522,10 @@ fn intake_mixes_sources_compares_without_writing_and_undoes_once() {
     );
     assert!(more.rows[0].state == IntakeState::Selected && more.rows[0].choices[0].choice == IntakeChoice::Fill);
     work.change_library(ticked(&more)).unwrap();
-    assert_eq!(read(&work, Default::default()).total, 5);
-    work.change_library(Undo {}).unwrap();
+    let page = read(&work, Default::default());
+    assert_eq!(page.total, 5);
+    assert!(page.undo.unwrap().label.contains("Add Missing Details and Files"));
+    take_back(&work);
     assert_eq!(read(&work, Default::default()).total, 5);
 
     // With nothing to add, a saved work starts unticked and can only be saved apart.
@@ -1488,7 +1538,7 @@ fn intake_mixes_sources_compares_without_writing_and_undoes_once() {
     })
     .unwrap();
     assert_eq!(read(&work, Default::default()).total, 7);
-    work.change_library(Undo {}).unwrap();
+    take_back(&work);
     assert_eq!(read(&work, Default::default()).total, 5);
 }
 
@@ -1653,7 +1703,7 @@ fn intake_changed_file_rolls_back_previous_rows_then_refreshes() {
     work.change_library(save()).unwrap();
     assert_eq!(read(&work, Default::default()).total, 2);
     assert!(work.change_library(save()).is_err());
-    work.change_library(Undo {}).unwrap();
+    take_back(&work);
     assert_eq!(read(&work, Default::default()).total, 0);
 }
 

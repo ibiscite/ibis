@@ -1455,7 +1455,7 @@ fn a_reference_from_the_chosen_file_opens_the_pdf_beside_it_even_after_a_key_rep
     let folder = fixture.library.parent().unwrap().to_owned();
     let pdf = folder.join("atlas.pdf");
     fs::write(&pdf, "%PDF-1.4\n").unwrap();
-    let atlas = "@book{atlas,title={Invented Atlas},author={Vale, Avery},year={2020},file={:atlas.pdf:PDF}}\n";
+    let atlas = "@book{atlas,title={Invented Atlas},author={Vale, Avery},year={2020},url={https://example.org/atlas},file={:atlas.pdf:PDF}}\n";
     fs::write(&fixture.library, atlas).unwrap();
     fs::write(
         &fixture.settings,
@@ -1479,6 +1479,10 @@ fn a_reference_from_the_chosen_file_opens_the_pdf_beside_it_even_after_a_key_rep
         );
     };
     open(&mut fixture);
+    // A PDF that is not there opens the Reader too, which says so, and not the web page.
+    fs::remove_file(&pdf).unwrap();
+    open(&mut fixture);
+    fs::write(&pdf, "%PDF-1.4\n").unwrap();
     // The Library can't take a file that repeats a key, but the rest of the
     // file still answers.
     let twice = "@book{twice,title={Invented Tide},year={2021}}\n".repeat(2);
@@ -1493,7 +1497,9 @@ fn a_change_saved_as_cancel_arrives_is_reported_as_saved() {
     let session = &mut fixture.jobs;
     let mut finish = |id, saved: Result<HomeResult, String>| {
         let work = HomeWork::LibraryChange {
-            change: HomeLibraryChange::Undo {},
+            change: HomeLibraryChange::Undo {
+                change: Fingerprint::of_bytes(b"invented"),
+            },
         };
         session.next = id;
         session.state.recover_lock().last = Some(Job::new(

@@ -1,12 +1,24 @@
 //! Resolve a specific, readable attachment without running any text extractor.
 use super::*;
-use crate::preview::{PreviewAttachment, PreviewError, PreviewSource, PreviewTarget};
+use crate::picker::session::palette::Links;
+use crate::preview::{PreviewAttachment, PreviewError, PreviewSource, PreviewTarget, Tried};
 use ibis_sources::pdf::LocalPdf;
+use std::sync::Mutex;
 
 impl Engine {
     pub(crate) fn preview_snapshot(
         &self,
         target: PreviewTarget,
+        cancel: &Cancellation,
+    ) -> Result<(PreviewSource, Fingerprint, Vec<u8>), PreviewError> {
+        self.preview_snapshot_noting(target, &Mutex::default(), cancel)
+    }
+
+    /// [`Self::preview_snapshot`], noting what it finds as it goes.
+    pub(crate) fn preview_snapshot_noting(
+        &self,
+        target: PreviewTarget,
+        tried: &Mutex<Tried>,
         cancel: &Cancellation,
     ) -> Result<(PreviewSource, Fingerprint, Vec<u8>), PreviewError> {
         let stopped: Arc<dyn Fn() -> bool + Send + Sync> = {
@@ -20,6 +32,7 @@ impl Engine {
                 let path = std::path::absolute(path).map_err(|_| PreviewError::File(TextAvailability::NotLocal))?;
                 let title = path.file_name().and_then(|s| s.to_str()).map(String::from);
                 let identity = Fingerprint::of_bytes(path.as_os_str().as_encoded_bytes());
+                tried.recover_lock().file = Some(path.clone());
                 (
                     path.clone(),
                     None,
@@ -53,7 +66,14 @@ impl Engine {
                 let LibraryObject::Record(record) = &parent.object else {
                     return Err(PreviewError::NoPdf);
                 };
-                let files = self.located(&state, parent, &stopped, cancel)?;
+                *tried.recover_lock() = Tried {
+                    title: reference_details(record).0,
+                    zotero: Links::reveal(self, &record.id, cancel),
+                    web: Links::web(self, &record.id),
+                    ..Tried::default()
+                };
+                let noting = Some((tried, attachment.as_ref()));
+                let files = self.located(&state, parent, noting, &stopped, cancel)?;
                 let mut source = reference_source(parent, record, &files, library_revision);
                 let chosen = files.into_iter().find(|found| match &attachment {
                     Some(wanted) => &found.id == wanted,
@@ -125,7 +145,7 @@ impl Engine {
         if snapshot.listed(&record.id).is_none() {
             return Ok(kept(open.attachments.clone()));
         }
-        let files = match self.located(&state, parent, &(Arc::new(|| false) as _), &Cancellation::default()) {
+        let files = match self.located(&state, parent, None, &(Arc::new(|| false) as _), &Cancellation::default()) {
             Err(PreviewError::Source(_)) => {
                 return Ok(kept(open.attachments.clone()));
             }
@@ -148,18 +168,23 @@ impl Engine {
         Err(file_changing())
     }
 
-    /// Every PDF a reference has, and where it is now.
+    /// Every PDF a reference has, and where it is now. `noting` keeps what a
+    /// failure to open the wanted one, or any, should speak of.
     fn located(
         &self,
         state: &State,
         parent: &SnapshotObject,
+        noting: Option<(&Mutex<Tried>, Option<&Fingerprint>)>,
         stopped: &Arc<dyn Fn() -> bool + Send + Sync>,
         cancel: &Cancellation,
     ) -> Result<Vec<Located>, PreviewError> {
         let item = parent.object.id();
         let owner = self.owner(state, parent)?;
+        if let (Some((tried, _)), Owner::File(library)) = (noting, &owner) {
+            tried.recover_lock().library_file = Some(library.clone());
+        }
         let locate = self.attachment_resolver(&owner, parent, Reach::Read, cancel)?;
-        let mut found = Vec::new();
+        let mut found: Vec<Located> = Vec::new();
         for listed in self.listed(state, &owner, parent)? {
             if !listed.is_pdf() || listed.link_only {
                 continue;
@@ -185,6 +210,7 @@ impl Engine {
                 }
                 _ => crate::picker::pdf_places::key(item, &listed.key),
             };
+            let place = location.as_ref().ok().cloned().flatten();
             let file = match location {
                 Ok(Some(path)) => LocalPdf::open(&path, stopped.clone())
                     .map(|pdf| (path, pdf.stamp()))
@@ -206,6 +232,20 @@ impl Engine {
                     _ => TextAvailability::NotLocal,
                 }),
             };
+            // The one that opens, or the first that did not: the failure speaks of it.
+            if let Some((tried, wanted)) = noting
+                && wanted.map_or(
+                    found.is_empty() || (file.is_ok() && found.iter().all(|earlier| earlier.file.is_err())),
+                    |wanted| wanted == &id,
+                )
+            {
+                let path = place.or_else(|| {
+                    // Ibis may not read a file outside the library's folder. The person may open it.
+                    let anywhere = self.attachment_resolver(&owner, parent, Reach::Open, cancel).ok()?;
+                    anywhere(&listed).ok().flatten()
+                });
+                tried.recover_lock().file = path.and_then(|path| ibis_sources::openable_file(&path));
+            }
             found.push(Located {
                 id,
                 title: attachment_title(&listed.title),

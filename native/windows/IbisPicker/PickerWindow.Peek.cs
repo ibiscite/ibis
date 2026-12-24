@@ -21,7 +21,8 @@ public sealed partial class PickerWindow
     private bool? peekOverride;
     private CancellationTokenSource? peekPreview;
     private ImageSource? peekImage;
-    private string? peekError, peekRecovery;
+    private string? peekError;
+    private PreviewWireRecovery? peekRecovery;
     private WinPreviewPage? peekPage;
     private Button? peekShowButton;
     private PickerPeek? peekDetails;
@@ -156,7 +157,7 @@ public sealed partial class PickerWindow
             if (!CurrentPeek(request) || token.IsCancellationRequested)
                 return;
             peekError = SettingsDeclaration.Text(error.Failure.Error);
-            peekRecovery = error.Failure.RecoveryUri;
+            peekRecovery = error.Failure.Recovery;
             peekRetry = error.Failure.Retry;
             ShowPeek(row, peekDetails);
         }
@@ -356,9 +357,8 @@ public sealed partial class PickerWindow
         }
         if (peekRecovery is { } recovery)
         {
-            var fix = new Button { Content = SettingsDeclaration.Text(recovery.StartsWith("zotero:", StringComparison.OrdinalIgnoreCase)
-                ? "reader-open-in-zotero" : "preview-open-in") };
-            fix.Click += async (_, _) => await LaunchAsync(recovery);
+            var fix = new Button { Content = recovery.Label };
+            fix.Click += async (_, _) => await LaunchAsync(recovery.Uri);
             stack.Children.Add(fix);
         }
 

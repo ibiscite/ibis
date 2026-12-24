@@ -41,6 +41,10 @@ final class PreviewReader: ObservableObject {
     @Published var query = ""
     @Published var showFind = false
     weak var findField: NSTextField?
+    /// Whether a search still goes to its first match: not once the person went somewhere else.
+    private var jumpsToMatch = false
+    /// The pages, which take the keyboard back when the find field goes.
+    weak var pagesView: NSView?
     /// Closing Go to Page also ends the search for a page.
     @Published var showGo = false { didSet { if oldValue, !showGo { pageLookupTask?.cancel() } } }
     @Published var printed = "" {
@@ -309,6 +313,7 @@ final class PreviewReader: ObservableObject {
 
     func move(to place: PreviewPlace, rememberFrom: Bool = true) {
         guard let document, (1...max(1, document.pages)).contains(place.page) else { return }
+        jumpsToMatch = false
         if rememberFrom, current != place {
             back.append(current)
             if back.count > 100 { back.removeFirst() }
@@ -334,6 +339,7 @@ final class PreviewReader: ObservableObject {
 
     func find(_ value: String, moveToFirst: Bool = false) {
         searchTask?.cancel()
+        jumpsToMatch = moveToFirst
         matches = []
         currentMatch = nil
         let value = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -348,7 +354,7 @@ final class PreviewReader: ObservableObject {
                     try Task.checkCancellation()
                     guard let self, self.document?.doc == document.doc else { return }
                     self.matches.append(contentsOf: result.hits)
-                    if moveToFirst, self.currentMatch == nil, !self.matches.isEmpty { self.chooseMatch(0) }
+                    if self.jumpsToMatch, !self.matches.isEmpty { self.chooseMatch(0) }
                     if result.done || result.searchedPages <= from { break }
                     from = result.searchedPages
                 } while !Task.isCancelled
@@ -357,6 +363,13 @@ final class PreviewReader: ObservableObject {
                 if !Task.isCancelled { self?.searching = false }
             }
         }
+    }
+
+    func closeFind() {
+        showFind = false
+        query = ""
+        find("")
+        if let pagesView { window?.makeFirstResponder(pagesView) }
     }
 
     func goToPrinted() {
@@ -662,11 +675,7 @@ final class PreviewReader: ObservableObject {
             return true
         }
         if event.keyCode == 53, modifiers.isEmpty {
-            if showFind {
-                showFind = false
-                find("")
-                return true
-            }
+            if showFind { closeFind(); return true }
             if showGo { showGo = false; return true }
             return false
         }
@@ -821,7 +830,9 @@ private struct PreviewRoot: View {
             }
             if reader.isReady {
                 ToolbarItemGroup(placement: .primaryAction) {
-                    Button(reader.word("find"), systemImage: "magnifyingglass") { reader.showFind.toggle() }
+                    Button(reader.word("find"), systemImage: "magnifyingglass") {
+                        if reader.showFind { reader.closeFind() } else { reader.showFind = true }
+                    }
                     Menu {
                         Button(reader.word("fit-width")) { reader.zoom = .fitWidth }
                         Button(reader.word("actual-size")) { reader.zoom = .actualSize }
@@ -843,9 +854,6 @@ private struct PreviewRoot: View {
                     }
                 }
             }
-        }
-        .onChange(of: reader.showFind) { _, showing in
-            if !showing { reader.find("") }
         }
         .popover(isPresented: $reader.showGo) {
             VStack(alignment: .leading) {
@@ -874,29 +882,38 @@ private struct PreviewRoot: View {
                 .labelsHidden()
                 .pickerStyle(.segmented)
                 .padding(DesignTokens.gapRelated)
-                List {
-                    switch reader.sidebar {
-                    case .contents:
-                        if reader.outlineInferred {
-                            Text(reader.word("inferred")).foregroundStyle(.secondary)
-                        }
-                        ForEach(Array(reader.outline.enumerated()), id: \.offset) { _, entry in
-                            sidebarButton(entry.title, current: Int(entry.place.page) == reader.current.page) {
-                                reader.move(to: PreviewPlace(entry.place))
+                ScrollViewReader { sidebar in
+                    List {
+                        switch reader.sidebar {
+                        case .contents:
+                            if reader.outlineInferred {
+                                Text(reader.word("inferred")).foregroundStyle(.secondary)
                             }
-                            .padding(.leading, CGFloat((Int(entry.level) - 1).clamped(to: 0...7)) * 9)
-                        }
-                    case .pages:
-                        ForEach(1...max(1, document.pages), id: \.self) { number in
-                            PreviewThumbnail(reader: reader, document: document.doc, number: number)
-                        }
-                    case .matches:
-                        ForEach(Array(reader.matches.enumerated()), id: \.offset) { index, hit in
-                            sidebarButton(hit.snippet, current: reader.currentMatch == index) { reader.chooseMatch(index) }
+                            ForEach(Array(reader.outline.enumerated()), id: \.offset) { _, entry in
+                                sidebarButton(entry.title, current: Int(entry.place.page) == reader.current.page) {
+                                    reader.move(to: PreviewPlace(entry.place))
+                                }
+                                .padding(.leading, CGFloat((Int(entry.level) - 1).clamped(to: 0...7)) * 9)
+                            }
+                        case .pages:
+                            ForEach(1...max(1, document.pages), id: \.self) { number in
+                                PreviewThumbnail(reader: reader, document: document.doc, number: number)
+                            }
+                        case .matches:
+                            ForEach(Array(reader.matches.enumerated()), id: \.offset) { index, hit in
+                                sidebarButton(hit.snippet, current: reader.currentMatch == index) { reader.chooseMatch(index) }
+                            }
                         }
                     }
+                    .listStyle(.sidebar)
+                    .onChange(of: reader.current.page, initial: true) { _, page in
+                        if reader.sidebar == .pages { sidebar.scrollTo(page) }
+                    }
+                    .onChange(of: reader.sidebar) { _, shown in
+                        // The rows are there one turn later.
+                        if shown == .pages { DispatchQueue.main.async { sidebar.scrollTo(reader.current.page) } }
+                    }
                 }
-                .listStyle(.sidebar)
             }
         }
     }
@@ -920,7 +937,8 @@ private struct PreviewRoot: View {
                 loadTile: { try await reader.client.tile($0, in: document.doc) },
                 loadText: { try await reader.client.text($0, in: document.doc) },
                 onPlace: reader.remember, onSelection: reader.setSelection,
-                onFit: { reader.fittedScale = $0 }, onZoom: { reader.zoom = $0 }, menu: reader.menu)
+                onFit: { reader.fittedScale = $0 }, onZoom: { reader.zoom = $0 },
+                register: { reader.pagesView = $0 }, menu: reader.menu)
                 .id(document.doc)
         } else if reader.error != nil {
             PreviewOpenFailureView(reader: reader, compact: false)
@@ -934,15 +952,17 @@ private struct PreviewRoot: View {
         HStack {
             NativeTextField(text: reader.query, focusOnAttach: true, placeholder: reader.word("find"),
                             label: reader.word("find"), style: .search, register: { reader.findField = $0 },
-                            change: { reader.query = $0 })
-                .onChange(of: reader.query) { _, query in reader.find(query) }
+                            change: {
+                                reader.query = $0
+                                reader.find($0, moveToFirst: true)
+                            })
             if reader.searching { ProgressView().controlSize(.small) }
             Text(count).monospacedDigit()
             Button(reader.word("previous-match"), systemImage: "chevron.up") { reader.stepMatch(-1) }
                 .labelStyle(.iconOnly)
             Button(reader.word("next-match"), systemImage: "chevron.down") { reader.stepMatch(1) }
                 .labelStyle(.iconOnly)
-            Button(PickerWords.text(.readerCloseFind), systemImage: "xmark") { reader.showFind = false }
+            Button(PickerWords.text(.readerCloseFind), systemImage: "xmark") { reader.closeFind() }
                 .labelStyle(.iconOnly)
         }
         .padding(DesignTokens.gapRelated)
@@ -1066,8 +1086,8 @@ struct PreviewOpenFailureView: View {
                                                : reader.word(String(error.dropFirst("preview-".count))))
                     .multilineTextAlignment(.center)
                 if reader.canRetry { Button(reader.word("try-again")) { reader.open(compact: compact) } }
-                if let uri = reader.openFailure?.recoveryUri, let url = URL(string: uri) {
-                    Button(url.scheme == "zotero" ? reader.word("open-zotero") : reader.word("open-in")) { NSWorkspace.shared.open(url) }
+                if let recovery = reader.openFailure?.recovery, let url = URL(string: recovery.uri) {
+                    Button(recovery.label) { NSWorkspace.shared.open(url) }
                 }
             }
             .padding()

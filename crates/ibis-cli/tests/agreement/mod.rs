@@ -196,7 +196,15 @@ impl People {
                     self.change(json!({"action":"delete-permanently","items":[row],"confirmed":true}));
                 }
             }
-            Step::Undo => self.change(json!({"action":"undo"})),
+            Step::Undo => {
+                let query = json!({"query":"","trash":false,"offset":0});
+                let view = self
+                    .window
+                    .call("home/browse", json!({"language":"en-US","query":query}));
+                if let Some(change) = view["undo"].get("change") {
+                    self.change(json!({"action":"undo","change":change}));
+                }
+            }
             Step::File(entries, mess, broken) => write_bib(&self.files[self.chosen], entries, mess, *broken),
             Step::OtherFile => {
                 self.chosen = 1 - self.chosen;

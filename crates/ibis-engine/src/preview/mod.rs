@@ -127,6 +127,18 @@ pub enum PreviewError {
     Scan,
 }
 
+/// What opening a PDF had found when it stopped. A failure is told from this
+/// alone, so it speaks of the reference and the file that were really tried,
+/// also when the drive stopped answering halfway.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Tried {
+    pub title: Option<String>,
+    pub zotero: Option<String>,
+    pub web: Option<String>,
+    pub library_file: Option<std::path::PathBuf>,
+    pub file: Option<std::path::PathBuf>,
+}
+
 impl From<RenderError> for PreviewError {
     fn from(error: RenderError) -> Self {
         Self::Renderer(error)
@@ -248,13 +260,13 @@ impl Shared {
         &self,
         engine: &Engine,
         target: PreviewTarget,
-        printed: Option<&str>,
-        quote: Option<&str>,
+        (printed, quote): (Option<&str>, Option<&str>),
+        tried: &Mutex<Tried>,
         cancel: &Cancellation,
         deadline: Instant,
     ) -> Result<(Arc<Document>, PreviewDocument), PreviewError> {
         let stopped = || cancel.is_cancelled() || Instant::now() >= deadline;
-        let (source, revision, bytes) = engine.preview_snapshot(target, cancel)?;
+        let (source, revision, bytes) = engine.preview_snapshot_noting(target, tried, cancel)?;
         let bytes = Arc::new(bytes);
         if stopped() {
             cancel.check()?;

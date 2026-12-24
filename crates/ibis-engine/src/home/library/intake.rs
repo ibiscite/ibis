@@ -879,6 +879,8 @@ pub(super) struct Saved {
     pub reverse: Vec<Reverse>,
     pub item: Option<ItemRef>,
     pub count: usize,
+    /// The word for what was done, for Undo.
+    pub action: &'static str,
 }
 impl Proposal {
     pub(super) fn revision(&self) -> u64 {
@@ -948,6 +950,7 @@ impl Proposal {
         let mut affected = BTreeSet::new();
         let mut reverse = vec![];
         let mut item = None;
+        let mut added = 0;
         for (c, choice, target) in chosen {
             work.cancel.check()?;
             let id = if let Some(id) = target {
@@ -984,6 +987,7 @@ impl Proposal {
                 reverse.push(Reverse::Trash(id.clone(), true));
                 affected.insert(id.clone());
                 changed.insert(id.clone());
+                added += 1;
                 id
             };
             for file in &c.files {
@@ -1029,11 +1033,19 @@ impl Proposal {
                 item = Some(id.clone());
             }
         }
+        let action = match (destination, &attach) {
+            (Some(target), Some(record)) if target.item != *record => "intake-replace",
+            (Some(_), _) => "intake-attach",
+            _ if added == 0 => "intake-fill",
+            _ if added == changed.len() => "home-add-reference",
+            _ => "home-local-import",
+        };
         Ok(Saved {
             affected,
             reverse,
             item,
             count: changed.len(),
+            action,
         })
     }
 }

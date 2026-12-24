@@ -8,16 +8,13 @@ use super::contract::{
     PreviewGoToRequest as GoToRequest, PreviewHighlight, PreviewHighlightChange, PreviewHighlightOwner,
     PreviewHighlights, PreviewHighlightsRequest, PreviewHit, PreviewHits, PreviewOpenRequest as Open, PreviewOutline,
     PreviewPageChoice, PreviewPageChoices, PreviewPageField, PreviewPageReply, PreviewPageRequest as PageRequest,
-    PreviewPlaceRequest as Place, PreviewPoint as Point, PreviewReply as Reply, PreviewSelectRequest as Select,
-    PreviewSelection, PreviewSelectionMode as Mode, PreviewSelectionPage, PreviewTargetRequest as Target, PreviewTile,
-    PreviewTileRequest as TileRequest,
+    PreviewPlaceRequest as Place, PreviewPoint as Point, PreviewRecovery, PreviewReply as Reply,
+    PreviewSelectRequest as Select, PreviewSelection, PreviewSelectionMode as Mode, PreviewSelectionPage,
+    PreviewTargetRequest as Target, PreviewTile, PreviewTileRequest as TileRequest,
 };
 use super::*;
-use crate::chosen;
-use crate::{
-    ShellMethod, catalogue,
-    request::{ZoteroLinkRequest, ZoteroLinkTarget},
-};
+use crate::picker::session::palette::Links;
+use crate::{ShellMethod, catalogue, chosen};
 use ibis_core::contract::{
     CitationForm, CitationItem, CitationRequest, DEFAULT_STYLE, ErrorCode, ErrorReason, Locator, LocatorTerm,
     OutputSpec,
@@ -40,9 +37,6 @@ enum ReplyTo {
     Open {
         title: String,
         requested: Option<String>,
-        item: Option<ItemSelector>,
-        library_file: Option<PathBuf>,
-        standalone_file: Option<PathBuf>,
         peek: Option<u64>,
         handoff: Option<Box<IssuedAnchor>>,
     },
@@ -310,11 +304,11 @@ fn failure(error: PreviewError) -> &'static str {
     use TextAvailability as F;
     match error {
         PreviewError::Scan => "preview-error-scan",
-        PreviewError::NoPdf | PreviewError::File(F::NoFile | F::NotPdf) => "preview-error-no-pdf",
+        PreviewError::NoPdf | PreviewError::File(F::NoFile) => "preview-error-no-pdf",
         PreviewError::File(F::Missing) => "preview-error-missing",
         PreviewError::File(F::CloudOnly | F::NotDownloaded | F::NotLocal) => "preview-error-cloud",
         PreviewError::File(F::Locked) | PreviewError::Renderer(R::Password) => "preview-error-password",
-        PreviewError::File(F::Damaged) | PreviewError::Renderer(R::Damaged) => "preview-error-damaged",
+        PreviewError::File(F::Damaged | F::NotPdf) | PreviewError::Renderer(R::Damaged) => "preview-error-damaged",
         PreviewError::File(F::TooLarge) | PreviewError::Renderer(R::TooLarge) => "preview-error-large",
         PreviewError::File(F::TimedOut) | PreviewError::Renderer(R::Timeout) => "preview-error-slow",
         PreviewError::Renderer(R::Page) => "preview-error-page",
@@ -592,10 +586,6 @@ impl Shell {
             PreviewTarget::Item { item, .. } => Some(item.clone()),
             PreviewTarget::File(_) => None,
         };
-        let standalone_file = match &target {
-            PreviewTarget::File(path) => Some(path.clone()),
-            PreviewTarget::Item { .. } => None,
-        };
         let (printed, quote, handoff) = match (open.peek, open.handoff) {
             (Some(revision), handoff) => {
                 let Some(ItemSelector::Id(id)) = &item else {
@@ -620,7 +610,9 @@ impl Shell {
                 Some(ItemSelector::Id(id)) => cx.engine.snapshot()?.resolve_record(id).is_some(),
                 _ => false,
             };
-        let picker_file = from_picker.then(|| open.library_file.take()).flatten();
+        if from_picker {
+            open.library_file = None;
+        }
         let mut view = View::default();
         if item.is_none() {
             view.links = std::mem::take(&mut cx.links);
@@ -642,10 +634,6 @@ impl Shell {
         // A new Reader connection can have a saved Library but no linked
         // source. Peek already has the picker snapshot and must keep it.
         let load_saved = open.peek.is_none() && cx.picker.is_none() && matches!(item, Some(ItemSelector::Id(_)));
-        let library_file = match &library {
-            Some(crate::settings::LibrarySetting::Bibtex(path)) => Some(path.clone()),
-            _ => picker_file.map(PathBuf::from),
-        };
         let session = self.session.get_or_insert_with(|| pool.session(cx.engine));
         session.use_engine(view.explicit.as_ref().unwrap_or(cx.engine));
         let handle = session.view().map_err(|_| unavailable())?;
@@ -667,9 +655,6 @@ impl Shell {
                 requested: printed,
                 peek: open.peek,
                 handoff,
-                item,
-                library_file,
-                standalone_file,
             },
         );
         if result.is_err() {
@@ -808,10 +793,14 @@ impl Shell {
             return Ok(Reply::Cancelled {});
         };
         let session = self.session.as_mut().ok_or_else(unavailable)?;
+        let mut tried = Tried::default();
         let result = if matches!(pending.reply, ReplyTo::Link(_)) && !session.pending(pending.job) {
             Ok(PreviewResult::NoLink)
         } else {
-            session.finish(pending.job).and_then(|reply| reply.result)
+            session.finish(pending.job).and_then(|reply| {
+                tried = reply.tried;
+                reply.result
+            })
         };
         if let (ReplyTo::Open { peek, handoff, .. }, Ok(PreviewResult::Opened(info))) = (&pending.reply, &result) {
             let source = &info.source;
@@ -833,56 +822,19 @@ impl Shell {
         if let Err(error) = result {
             let word = failure(error);
             return match pending.reply {
-                ReplyTo::Open {
-                    mut title,
-                    item,
-                    library_file,
-                    standalone_file,
-                    ..
-                } => {
-                    let engine = view.explicit.as_ref().unwrap_or(cx.engine);
-                    let recovery_uri = item
-                        .and_then(|item| {
-                            if title.is_empty()
-                                && let Ok(reference) = engine.show(&crate::request::ShowRequest { item: item.clone() })
-                                && let ibis_core::contract::LibraryObject::Record(record) = reference.object
-                                && let Some(label) = record.csl.get("title").and_then(Value::as_str)
-                            {
-                                title = label.to_owned();
-                            }
-                            reveal(engine, item)
-                        })
-                        .or_else(|| {
-                            let path = library_file?;
-                            (word == "preview-error-missing")
-                                .then(|| url::Url::from_file_path(path).ok().map(String::from))
-                                .flatten()
-                        })
-                        .or_else(|| {
-                            if !matches!(
-                                word,
-                                "preview-error-password"
-                                    | "preview-error-damaged"
-                                    | "preview-error-large"
-                                    | "preview-error-slow"
-                                    | "preview-error-unavailable"
-                            ) {
-                                return None;
-                            }
-                            Some(url::Url::from_file_path(standalone_file?).ok()?.into())
-                        });
+                ReplyTo::Open { title, .. } => {
                     self.close(pending.doc);
                     Ok(Reply::Failure {
-                        title,
+                        title: tried.title.take().unwrap_or(title),
                         error: word.into(),
-                        recovery_uri,
+                        recovery: recovery(tried, word),
                         retry: matches!(word, "preview-error-slow" | "preview-error-unavailable"),
                     })
                 }
                 _ => Ok(Reply::Failure {
                     title: String::new(),
                     error: word.into(),
-                    recovery_uri: None,
+                    recovery: None,
                     retry: false,
                 }),
             };
@@ -943,7 +895,13 @@ impl Shell {
                 let zotero = source
                     .reference
                     .clone()
-                    .and_then(|id| reveal(view.explicit.as_ref().unwrap_or(cx.engine), ItemSelector::Id(id)))
+                    .and_then(|id| {
+                        Links::reveal(
+                            view.explicit.as_ref().unwrap_or(cx.engine),
+                            &id,
+                            &Cancellation::default(),
+                        )
+                    })
                     .is_some();
                 let reply = Reply::Open {
                     value: Box::new(Opened {
@@ -1689,7 +1647,7 @@ impl View {
                         .source
                         .reference
                         .clone()
-                        .and_then(|id| reveal(engine, ItemSelector::Id(id))),
+                        .and_then(|id| Links::reveal(engine, &id, &Cancellation::default())),
                 };
                 return ready(effect(uri.map_or(Effect::None {}, |uri| Effect::Uri { uri })));
             }
@@ -1827,17 +1785,24 @@ fn default_output() -> OutputSpec {
     }
 }
 
-fn reveal(engine: &Engine, item: ItemSelector) -> Option<String> {
-    engine
-        .zotero_link(
-            &ZoteroLinkRequest {
-                item,
-                target: ZoteroLinkTarget::Reveal {},
-            },
-            &Cancellation::default(),
-        )
-        .ok()
-        .map(|reply| reply.value.uri)
+/// What opens instead of the PDF that was tried: Zotero, which keeps its own
+/// files; the PDF in the person's own app; or, for one that is not there, the
+/// reference's web page or the library file that names it.
+fn recovery(tried: Tried, error: &str) -> Option<PreviewRecovery> {
+    let link = |label, uri: Option<String>| {
+        uri.map(|uri| PreviewRecovery {
+            label: word(label, &[]),
+            uri,
+        })
+    };
+    let file = |label, path: Option<PathBuf>| link(label, Some(url::Url::from_file_path(path?).ok()?.into()));
+    link("preview-open-zotero", tried.zotero).or_else(|| match error {
+        "preview-error-no-pdf" => None,
+        "preview-error-missing" => {
+            link("picker-row-open-link", tried.web).or_else(|| file("preview-open-library-file", tried.library_file))
+        }
+        _ => file("preview-open-elsewhere", tried.file),
+    })
 }
 
 fn check_snapshot(source: &PreviewSource) -> Result<(), EngineError> {

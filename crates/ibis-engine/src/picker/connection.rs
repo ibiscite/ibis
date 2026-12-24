@@ -735,7 +735,7 @@ impl<'a> Connection<'a> {
                     title: String::new(),
                     error: "picker-native-request-failed".into(),
                     retry: false,
-                    recovery_uri: None,
+                    recovery: None,
                 });
             if matches!(reply, PreviewReply::Started { .. }) {
                 continue;

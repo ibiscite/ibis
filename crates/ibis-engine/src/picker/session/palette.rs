@@ -78,7 +78,8 @@ pub(crate) struct Links {
 }
 
 impl Links {
-    fn reveal(engine: &Engine, item: &ItemRef, cancel: &Cancellation) -> Option<String> {
+    /// The reference itself in Zotero.
+    pub(crate) fn reveal(engine: &Engine, item: &ItemRef, cancel: &Cancellation) -> Option<String> {
         engine
             .zotero_link(
                 &ZoteroLinkRequest {
@@ -106,19 +107,24 @@ impl Links {
         let Some(item) = item else { return Self::default() };
         let zotero = Self::reveal(engine, item, cancel);
         let pdf = |page| pdf_link(engine, item, zotero.is_some(), page, cancel).ok();
-        let web = || {
-            let snapshot = engine.snapshot().ok()?;
-            let LibraryObject::Record(record) = &snapshot.get(item)?.object else {
-                return None;
-            };
-            super::row_menu::link(record)
-        };
-        let open = pdf(None).map(|(uri, _)| uri).or_else(web).or_else(|| zotero.clone());
+        let open = pdf(None)
+            .map(|(uri, _)| uri)
+            .or_else(|| Self::web(engine, item))
+            .or_else(|| zotero.clone());
         Self {
             open,
             page: page.and_then(|page| pdf(Some(page))),
             zotero,
         }
+    }
+
+    /// The page on the web a reference names.
+    pub fn web(engine: &Engine, item: &ItemRef) -> Option<String> {
+        let snapshot = engine.snapshot().ok()?;
+        let LibraryObject::Record(record) = &snapshot.get(item)?.object else {
+            return None;
+        };
+        super::row_menu::link(record)
     }
 
     /// The link an action opens, and for a local PDF the page to open it at.

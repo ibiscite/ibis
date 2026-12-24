@@ -937,7 +937,9 @@ enum PickerWord {
     case previewNoText
     case previewNote
     case previewOpen
+    case previewOpenElsewhere
     case previewOpenIn
+    case previewOpenLibraryFile
     case previewOpenOriginal
     case previewOpenWindow
     case previewOpenZotero
@@ -1976,7 +1978,9 @@ enum PickerWords {
             .previewNoText: "هذه الصفحة صورة بلا نص",
             .previewNote: "ملاحظة (اختيارية)",
             .previewOpen: "افتح المعاينة",
+            .previewOpenElsewhere: "فتح في تطبيق آخر",
             .previewOpenIn: "افتح في…",
+            .previewOpenLibraryFile: "فتح ملف المكتبة",
             .previewOpenOriginal: "افتح في…",
             .previewOpenWindow: "افتح المعاينة",
             .previewOpenZotero: "افتح في Zotero",
@@ -2947,7 +2951,9 @@ enum PickerWords {
             .previewNoText: "This page is an image without text",
             .previewNote: "Note (optional)",
             .previewOpen: "Open Preview",
+            .previewOpenElsewhere: "Open in Another App",
             .previewOpenIn: "Open in…",
+            .previewOpenLibraryFile: "Open Library File",
             .previewOpenOriginal: "Open in…",
             .previewOpenWindow: "Open Preview",
             .previewOpenZotero: "Open in Zotero",
@@ -3918,7 +3924,9 @@ enum PickerWords {
             .previewNoText: "Esta página es una imagen sin texto",
             .previewNote: "Nota (opcional)",
             .previewOpen: "Abrir vista previa",
+            .previewOpenElsewhere: "Abrir en otra aplicación",
             .previewOpenIn: "Abrir en…",
+            .previewOpenLibraryFile: "Abrir el archivo de la biblioteca",
             .previewOpenOriginal: "Abrir en…",
             .previewOpenWindow: "Abrir vista previa",
             .previewOpenZotero: "Abrir en Zotero",
@@ -4889,7 +4897,9 @@ enum PickerWords {
             .previewNoText: "このページはテキストのない画像です",
             .previewNote: "メモ（任意）",
             .previewOpen: "プレビューを開く",
+            .previewOpenElsewhere: "別のアプリで開く",
             .previewOpenIn: "別のアプリで開く…",
+            .previewOpenLibraryFile: "ライブラリファイルを開く",
             .previewOpenOriginal: "別のアプリで開く…",
             .previewOpenWindow: "プレビューを開く",
             .previewOpenZotero: "Zoteroで開く",
@@ -5860,7 +5870,9 @@ enum PickerWords {
             .previewNoText: "此页是没有文本的图像",
             .previewNote: "笔记（可选）",
             .previewOpen: "打开预览",
+            .previewOpenElsewhere: "在其他应用中打开",
             .previewOpenIn: "打开方式…",
+            .previewOpenLibraryFile: "打开文献库文件",
             .previewOpenOriginal: "打开方式…",
             .previewOpenWindow: "打开预览",
             .previewOpenZotero: "在 Zotero 中打开",

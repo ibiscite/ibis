@@ -2418,7 +2418,8 @@ public sealed partial record HomeLibraryChangeSetVenue(
 public sealed partial record HomeLibraryChangeMerge(
     [property: JsonPropertyName("keep"), JsonRequired] HomeLibraryItem Keep,
     [property: JsonPropertyName("retire"), JsonRequired] HomeLibraryItem Retire) : HomeLibraryChange;
-public sealed partial record HomeLibraryChangeUndo : HomeLibraryChange;
+public sealed partial record HomeLibraryChangeUndo(
+    [property: JsonPropertyName("change"), JsonRequired] string Change) : HomeLibraryChange;
 public sealed partial record HomeLibraryChangeCreateCollection(
     [property: JsonPropertyName("name"), JsonRequired] string Name) : HomeLibraryChange;
 public sealed partial record HomeLibraryChangeRenameCollection(
@@ -2563,10 +2564,13 @@ public sealed partial record HomeLibrarySource(
     [property: JsonPropertyName("name"), JsonRequired] string Name,
     [property: JsonPropertyName("problem")] string? Problem = null);
 
+public sealed partial record HomeLibraryUndo(
+    [property: JsonPropertyName("change"), JsonRequired] string Change,
+    [property: JsonPropertyName("label"), JsonRequired] string Label);
+
 public sealed partial record HomeLibraryView(
     [property: JsonPropertyName("can_add"), JsonRequired] bool CanAdd,
     [property: JsonPropertyName("can_select_all"), JsonRequired] bool CanSelectAll,
-    [property: JsonPropertyName("can_undo"), JsonRequired] bool CanUndo,
     [property: JsonPropertyName("collections"), JsonRequired] HomeLibraryChoice[] Collections,
     [property: JsonPropertyName("matches"), JsonRequired] string Matches,
     [property: JsonPropertyName("query"), JsonRequired] HomeLibraryQuery Query,
@@ -2578,7 +2582,8 @@ public sealed partial record HomeLibraryView(
     [property: JsonPropertyName("total"), JsonRequired] ulong Total,
     [property: JsonPropertyName("words"), JsonRequired] HomeLibraryWords Words,
     [property: JsonPropertyName("years"), JsonRequired] string[] Years,
-    [property: JsonPropertyName("selected")] HomeLibraryRow? Selected = null);
+    [property: JsonPropertyName("selected")] HomeLibraryRow? Selected = null,
+    [property: JsonPropertyName("undo")] HomeLibraryUndo? Undo = null);
 
 public sealed partial record HomeLibraryWords(
     [property: JsonPropertyName("add"), JsonRequired] string Add,
@@ -2626,7 +2631,6 @@ public sealed partial record HomeLibraryWords(
     [property: JsonPropertyName("source"), JsonRequired] string Source,
     [property: JsonPropertyName("title"), JsonRequired] string Title,
     [property: JsonPropertyName("trash"), JsonRequired] string Trash,
-    [property: JsonPropertyName("undo"), JsonRequired] string Undo,
     [property: JsonPropertyName("venue"), JsonRequired] string Venue,
     [property: JsonPropertyName("with_pdf"), JsonRequired] string WithPdf,
     [property: JsonPropertyName("without_pdf"), JsonRequired] string WithoutPdf,
@@ -5694,6 +5698,10 @@ public sealed partial record PreviewWirePoint(
     [property: JsonPropertyName("x"), JsonRequired] long X,
     [property: JsonPropertyName("y"), JsonRequired] long Y);
 
+public sealed partial record PreviewWireRecovery(
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("uri"), JsonRequired] string Uri);
+
 public sealed partial record PreviewWireReleaseRequest(
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
     [property: JsonPropertyName("lease"), JsonRequired] ulong Lease);
@@ -5768,7 +5776,7 @@ public sealed partial record PreviewWireReplyFailure(
     [property: JsonPropertyName("error"), JsonRequired] string Error,
     [property: JsonPropertyName("retry"), JsonRequired] bool Retry,
     [property: JsonPropertyName("title"), JsonRequired] string Title,
-    [property: JsonPropertyName("recovery_uri")] string? RecoveryUri = null) : PreviewWireReply;
+    [property: JsonPropertyName("recovery")] PreviewWireRecovery? Recovery = null) : PreviewWireReply;
 public sealed partial record PreviewWireReplyLink(
     [property: JsonPropertyName("value"), JsonRequired] PreviewWireLinkDialog Value) : PreviewWireReply;
 public sealed partial record PreviewWireReplyLinked(
