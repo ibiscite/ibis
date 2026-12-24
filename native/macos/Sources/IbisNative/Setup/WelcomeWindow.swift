@@ -208,6 +208,7 @@ private struct WelcomeView: View {
 
     @ViewBuilder private var library: some View {
         Section {
+            if libraries.saved?.file != nil { SavedLibrarySummary(libraries: libraries) }
             Button(text(declaration.file), action: choose)
             Button(text("settings-welcome-connect"), action: connect)
             Button(text(declaration.sample)) {
