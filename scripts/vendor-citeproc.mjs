@@ -6,7 +6,7 @@
 //   node scripts/vendor-citeproc.mjs           verify and (re)write the files
 //   node scripts/vendor-citeproc.mjs --update  record new hashes for new pins
 //   node scripts/vendor-citeproc.mjs --newest  move each pin to the newest commit
-//                                              that changed its file (the styles workflow)
+//                                              that changed its file
 
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";

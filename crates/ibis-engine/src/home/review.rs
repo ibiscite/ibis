@@ -30,12 +30,7 @@ impl Words {
                 primary: finding
                     .action
                     .as_ref()
-                    .filter(|a| {
-                        matches!(
-                            a.target,
-                            HomeTarget::Add { .. } | HomeTarget::Rename { .. } | HomeTarget::Archive { .. }
-                        )
-                    })
+                    .filter(|a| matches!(a.target, HomeTarget::Run { .. } | HomeTarget::Change { .. }))
                     .map_or_else(recheck, |fix| ReviewAction {
                         kind: ReviewKind::Finding,
                         label: fix.label.clone(),

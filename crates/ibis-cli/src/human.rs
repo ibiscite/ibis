@@ -77,7 +77,7 @@ fn summary_reply(
         return None;
     };
     match reply {
-        Reply::Show(data) => match &data.value.object {
+        Reply::Show(data) => match &data.value.item.object {
             LibraryObject::Record(record) => Some(record::reference(&projection::row(record, false, false))),
             _ => None,
         },
@@ -1467,6 +1467,7 @@ mod terminal_tests {
         };
         ibis_engine::SearchHit {
             item: SnapshotObject::new(LibraryObject::Record(record)).unwrap(),
+            title: Some(title.into()),
             score: 1,
             display: None,
             matched: vec![],

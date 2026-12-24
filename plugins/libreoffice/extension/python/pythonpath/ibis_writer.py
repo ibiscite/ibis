@@ -300,9 +300,9 @@ class Writer:
             at = note.getAnchor()
         return {"ids": list(ids), "before": self.before(at), "outside": outside}
 
+    # Whether it holds nothing but text and the reference marks named.
     @staticmethod
     def only_text(paragraph, marks):
-        """Whether it holds nothing but text and the reference marks named."""
         return paragraph.supportsService(TEXT + "Paragraph") and all(
             portion.TextPortionType == "Text"
             or portion.TextPortionType == "ReferenceMark" and portion.ReferenceMark.Name in marks
@@ -319,8 +319,8 @@ class Writer:
             cursor.collapseToStart()
         return found
 
+    # Carries out the engine's steps. A moved mark keeps its code and text.
     def convert(self, steps):
-        """Carries out the engine's steps. A moved mark keeps its code and text."""
         self.check()
         fields = {field["id"]: (field, obj) for field, obj in self.fields()}
         # Citations go into notes first to last: a note put right after one

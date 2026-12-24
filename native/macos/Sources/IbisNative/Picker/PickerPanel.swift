@@ -17,7 +17,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     private weak var quickLookPanel: QLPreviewPanel?
     private let surface: FloatingSurface
     private let chooser: (URL?) -> Void
-    private let opener: (URL) -> Void
+    var dropped: ([URL]) -> Void = { _ in }
     private let visibleFrame: (NSScreen) -> NSRect
     private var placement: PickerPlacement
     private var shown = false
@@ -66,12 +66,11 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         set { store.choosingLibrary = newValue }
     }
 
-    init(store: PickerStore, chooseLibrary: @escaping (URL?) -> Void, useLibrary: @escaping (URL) -> Void,
+    init(store: PickerStore, chooseLibrary: @escaping (URL?) -> Void,
          defaults: PreferenceStore,
          visibleFrame: @escaping (NSScreen) -> NSRect = { $0.visibleFrame }) {
         self.store = store
         chooser = chooseLibrary
-        opener = useLibrary
         self.visibleFrame = visibleFrame
         placement = PickerPlacement(defaults: defaults)
         host = NSHostingView(rootView: PickerView(store: store))
@@ -244,18 +243,15 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         }
     }
 
+    /// Say in the picker why dropped files were not used.
+    func refuse(_ text: String) {
+        if shown { store.refuse(text) } else { summonFromSystem { store.refuse(text) } }
+    }
+
     func beginLookup(_ intent: PickerIntent) -> Bool {
-        openForLookup { store.beginLookup(intent) }
-    }
-
-    func lookUpPDF(_ file: URL) -> Bool {
-        openForLookup { store.dropFile(file) }
-    }
-
-    private func openForLookup(_ submit: () -> Bool) -> Bool {
         guard store.canBeginLookup else { return false }
-        if !shown { return summonFromSystem(submit) }
-        let accepted = submit()
+        if !shown { return summonFromSystem { store.beginLookup(intent) } }
+        let accepted = store.beginLookup(intent)
         if accepted, !isKeyWindow { focusSearch() }
         return accepted
     }
@@ -551,8 +547,6 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             fitFrame()
         }
     }
-
-    func useLibrary(_ file: URL) { opener(file) }
 
     func chooseLibrary(locate: Bool = false) {
         let missing = locate ? store.catalog?.libraries.first?.file.map { URL(fileURLWithPath: $0) } : nil
