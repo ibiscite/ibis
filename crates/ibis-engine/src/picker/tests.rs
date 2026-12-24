@@ -2943,10 +2943,10 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
     sent.show = false;
     picker.set_receipt(&mut sent, Some("Invented project refusal".into()));
     assert!(sent.show && sent.needs_attention && sent.say_outside);
-    picker.surface.keep_open = true;
+    act(&mut picker, &engine, json!({"intent":"set-keep-open","on":true}));
     picker.set_receipt(&mut sent, None);
     assert!(!sent.say_outside, "a kept-open picker comes back and says it itself");
-    picker.surface.keep_open = false;
+    act(&mut picker, &engine, json!({"intent":"set-keep-open","on":false}));
     assert_eq!(sent.text, "Invented project refusal");
     let mut uncertain = receipt(
         System::Windows,
