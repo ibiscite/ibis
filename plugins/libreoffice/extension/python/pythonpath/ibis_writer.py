@@ -535,7 +535,8 @@ class Writer:
                 holder = text
             else:
                 try:  # A table's cells are part of the text around it.
-                    self.body.compareRegionStarts(place, place)
+                    # Newer Writers compare a place with itself in any text.
+                    self.body.compareRegionStarts(place, self.body.getStart())
                     return [(self.body, place), *way], fixed
                 except Exception:
                     return None, True
