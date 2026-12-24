@@ -297,6 +297,8 @@ enum Found {
     Zotero(crate::service::sources::picker::Check, Instant),
     File(PreparedFileReload),
     Healthy,
+    /// Something was saved while it read, so what it read is out of date.
+    Retired,
     Failed(EngineError),
 }
 
@@ -604,6 +606,8 @@ pub struct Connection<'a> {
     last_known: Option<Selection>,
     /// What the window's rows come from changed since its last overview.
     rows_changed: bool,
+    /// The last check read something out of date and has to read again.
+    retired: bool,
     preview: crate::preview::shell::Shell,
     preview_picker_open: bool,
     spotlight: crate::system_actions::Spotlight,
@@ -679,6 +683,7 @@ impl<'a> Connection<'a> {
             home: crate::home::Session::default(),
             last_known: None,
             rows_changed: false,
+            retired: false,
             preview: Default::default(),
             preview_picker_open: false,
             spotlight: crate::system_actions::Spotlight::default(),
@@ -957,6 +962,7 @@ impl<'a> Connection<'a> {
                     Err(WorkerError::TimedOut) => {
                         Found::Failed(crate::library::worker_error(&source, WorkerError::TimedOut))
                     }
+                    Ok(Err(_)) if !stop.is_cancelled() => Found::Retired,
                     _ => return,
                 };
                 *found.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((started, result));
@@ -985,14 +991,15 @@ impl<'a> Connection<'a> {
         }
         match found {
             Some((started, Found::Zotero(check, at))) => {
-                if check.full {
-                    self.next_full = Some(at);
-                }
                 let changed = check.read.is_some();
                 if let Some(read) = check.read
-                    && self.engine.accept_zotero_reload(read).is_err()
+                    && let Err(failure) = self.engine.accept_zotero_reload(read)
                 {
+                    self.retired = failure.code == ErrorCode::Cancelled;
                     return false;
+                }
+                if check.full {
+                    self.next_full = Some(at);
                 }
                 if check.healthy && check.observed {
                     self.looked = Some(started);
@@ -1006,12 +1013,19 @@ impl<'a> Connection<'a> {
                     self.retained_failure = None;
                     true
                 }
-                Err(failure) if failure.code == ErrorCode::Cancelled => false,
+                Err(failure) if failure.code == ErrorCode::Cancelled => {
+                    self.retired = true;
+                    false
+                }
                 Err(failure) => {
                     self.retained_failure = Some(failure);
                     true
                 }
             },
+            Some((_, Found::Retired)) => {
+                self.retired = true;
+                false
+            }
             Some((_, Found::Healthy)) => self.retained_failure.take().is_some() || web_changed,
             Some((_, Found::Failed(failure))) => {
                 self.retained_failure = Some(failure);
@@ -1945,7 +1959,8 @@ impl<'a> Connection<'a> {
             self.last_known = None;
             self.rows_changed |= self.take_found(true);
             self.engine.refresh_committed(&self.settings)?;
-            if !request.again {
+            let retired = std::mem::take(&mut self.retired);
+            if !request.again || retired {
                 // Unlike a picker opening, a visit is rare enough to always read a changed file.
                 self.next_full = None;
                 self.start_check(&selection.source, true);
@@ -2478,11 +2493,8 @@ impl<'a> Connection<'a> {
                 self.session.set_refresh_problem(status);
                 self.session.refresh(&self.engine);
             }
-            if let Some(source) = self
-                .source()
-                .cloned()
-                .filter(|_| self.loading.is_none() && self.retained_failure.is_some())
-            {
+            let again = std::mem::take(&mut self.retired) || self.retained_failure.is_some();
+            if let Some(source) = self.source().cloned().filter(|_| again && self.loading.is_none()) {
                 self.start_check(&source, whole);
             }
         }
