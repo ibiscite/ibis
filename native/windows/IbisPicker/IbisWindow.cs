@@ -29,7 +29,7 @@ public sealed partial class IbisWindow : Window
     private FindingRow? previewRow;
     private abstract record ChangeUndo;
     private sealed record ManuscriptUndo(HomeWorkUndoRename Request) : ChangeUndo;
-    private sealed record BibliographyUndo(BibRequestUndo Request, string? Recheck) : ChangeUndo;
+    private sealed record BibliographyUndo(HomeChange Request, string? Recheck) : ChangeUndo;
     private ChangeUndo? receipt;
     private bool busy;
     private bool canCancel;
@@ -253,17 +253,16 @@ public sealed partial class IbisWindow : Window
         LibraryPreview.Content = AdditionsPreview.Content = null;
     }
 
-    private async Task PreviewAsync(PickerEngine client, Func<string?, BibRequest> request,
+    private async Task PreviewAsync(PickerEngine client, HomeOffer offer,
         string? recheck = null, FindingRow? row = null)
     {
         ClearPreview();
         var section = Navigation.SelectedItem;
-        if (model is not { Words: var words } ||
-            await client.BibRunAsync(request(null), closing.Token) is not BibResultPreview preview)
-        {
-            ShowProblem(SettingsDeclaration.Text("requestFailed"));
+        var result = await client.BibRunAsync(new HomeChangeOffered(offer), closing.Token);
+        if (result is HomeChangeResultRefused refused)
+            ShowProblem(refused.Message);
+        if (result is not HomeChangeResultPreview preview || model is not { Words: var words })
             return;
-        }
         closing.Token.ThrowIfCancellationRequested();
         if (!ReferenceEquals(section, Navigation.SelectedItem))
             return;
@@ -272,7 +271,7 @@ public sealed partial class IbisWindow : Window
         var confirmed = changes.Presentation switch
         {
             ChangePresentation.Unchanged => null,
-            ChangePresentation.Inline or ChangePresentation.Diff or ChangePresentation.Batch => request(changes.Confirm),
+            ChangePresentation.Inline or ChangePresentation.Diff or ChangePresentation.Batch => preview.Apply,
         };
         rows.Children.Add(new ContentControl
         {
@@ -335,23 +334,15 @@ public sealed partial class IbisWindow : Window
         };
     }
 
-    private async Task ApplyAsync(PickerEngine client, BibRequest change, string? recheck = null)
+    private async Task ApplyAsync(PickerEngine client, HomeChange change, string? recheck = null)
     {
         var result = await client.BibRunAsync(change, closing.Token);
         ClearLibraryReport();
-        if (result is not BibResultApplied applied || model is null)
-        {
-            ShowProblem(SettingsDeclaration.Text("requestFailed"));
+        if (result is HomeChangeResultRefused refused)
+            ShowProblem(refused.Message);
+        if (result is not HomeChangeResultApplied applied || model is null)
             return;
-        }
-        string? path = change switch
-        {
-            BibRequestAdd add => add.Path,
-            BibRequestFix fix => fix.Path,
-            _ => null,
-        };
-        receipt = applied.Undo is { } token && path is not null
-            ? new BibliographyUndo(new BibRequestUndo(path, token), recheck) : null;
+        receipt = applied.Undo is { } undo ? new BibliographyUndo(undo, recheck) : null;
         ShowReceipt($"{model.Words.Applied} {applied.Changes.File} · {applied.Changes.Summary}");
         if (recheck is not null)
             await RecheckAsync(client, recheck);
@@ -381,9 +372,9 @@ public sealed partial class IbisWindow : Window
                     DrawReport(report);
                     break;
                 case BibliographyUndo bib:
-                    if (await client.BibRunAsync(bib.Request, closing.Token) is not BibResultUndone)
+                    if (await client.BibRunAsync(bib.Request, closing.Token) is HomeChangeResultRefused refused)
                     {
-                        ShowProblem(SettingsDeclaration.Text("requestFailed"));
+                        ShowProblem(refused.Message);
                         return;
                     }
                     ClearLibraryReport();
@@ -722,7 +713,7 @@ public sealed partial class IbisWindow : Window
         var token = closing.Token;
         using var cancel = new CancellationTokenSource();
         cancelJob = cancel;
-        if (work is HomeWorkCheckDocument or HomeWorkCheckDocumentLocal or HomeWorkRenameKey or HomeWorkUndoRename)
+        if (work is HomeWorkCheckDocument or HomeWorkCheckDocumentLocal or HomeWorkUndoRename)
             ClearFindings();
         bool showedDocument = false;
         void Draw(HomeJobState state)
@@ -744,6 +735,8 @@ public sealed partial class IbisWindow : Window
             ShowProblem(job.Status);
         if (job.Result is HomeResultReport { Report.ProjectAppend: { } append })
             DidAppendProject?.Invoke(append);
+        // The new report takes the place of the one its action came from.
+        if (work is HomeWorkOffered && job.Result is HomeResultReport) ClearFindings();
         if (job.Result is HomeResultReport { Report.Tools: { } checkedTools })
         {
             tools = checkedTools;
@@ -831,11 +824,11 @@ public sealed partial class IbisWindow : Window
         }
         ReviewAdditions.Tag = report.Batch;
         Additions.Visibility = Visibility.Collapsed;
-        if (report.Batch is { Target: HomeTargetAdd additions } batch)
+        if (report.Batch is { Batch: { } additions } batch)
         {
-            AdditionsFile.Text = Path.GetFileName(additions.File);
-            ToolTipService.SetToolTip(AdditionsFile, additions.File);
-            AdditionsKeys.Text = string.Join(", ", additions.Entries.Select(entry => entry.Key));
+            AdditionsFile.Text = additions.Name;
+            ToolTipService.SetToolTip(AdditionsFile, additions.Path);
+            AdditionsKeys.Text = additions.Entries;
             ReviewAdditions.Content = batch.Label;
             Describe(ReviewAdditions, batch);
             Additions.Visibility = Visibility.Visible;

@@ -1716,6 +1716,7 @@ home-cited = Cited
 home-choose-document = Choose Document…
 home-drop-document = Drop a Word, OpenDocument, Markdown, LaTeX or Quarto file here.
 home-report-changed = This report is out of date. Check the document again.
+home-bib-damaged-at = The entry at line { $line } can’t be read, so Ibis leaves the file alone. Fix it, then try again.
 home-check-document-help = Check citations and look for problems in this document.
 home-reveal-file-help = Select the document in its folder.
 home-open-link-help = Open the link in your browser.

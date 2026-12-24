@@ -159,7 +159,7 @@ fn suggest(record: &Record, fields: Map<String, Value>, reason: String) -> Optio
 }
 
 /// One fix per entry, its suggestions' fields together, in the shape a
-/// `bib/run` fix's `set` takes. Names keep only their CSL parts.
+/// `bib` fix's `set` takes. Names keep only their CSL parts.
 pub fn fixes(suggested: &[SuggestedChange]) -> Vec<ibis_core::contract::change::EntryFields> {
     let mut merged: std::collections::BTreeMap<&str, Map<String, Value>> = std::collections::BTreeMap::new();
     for change in suggested {
