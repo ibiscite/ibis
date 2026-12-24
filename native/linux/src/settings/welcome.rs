@@ -51,6 +51,7 @@ impl Welcome {
             .default_height(WELCOME_HEIGHT as i32)
             .build();
         window.set_application(parent.application().as_ref());
+        crate::keys::close_on_escape(&window);
 
         let pages = adw::Carousel::builder().interactive(false).vexpand(true).build();
         let progress = adw::WindowTitle::new("", "");
