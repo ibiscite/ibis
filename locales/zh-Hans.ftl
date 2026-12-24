@@ -40,6 +40,7 @@ reason-link-refused = Ibis 无法使用此链接指向的内容。
 reason-app-missing = 找不到 Ibis 应用。
 reason-not-ibis = 指定为 Ibis 应用的程序不是 Ibis。
 reason-no-answer = Ibis 应用已启动，但没有响应。
+reason-not-taken = 未插入。应用没有响应。
 reason-online-actions-off = 在线操作已关闭。请在“设置”→“{ settings-libraries }”中打开“{ settings-online-actions }”。
 reason-online-service-off = 此操作所需的在线服务已关闭。请在“设置”→“{ settings-libraries }”→“{ settings-online-services }”中将其打开。
 reason-unpaywall-email-missing = Unpaywall 需要你的电子邮件地址。请在“设置”→“{ settings-libraries }”→“{ settings-online-services }”中添加。
@@ -320,7 +321,7 @@ picker-project-added =
         [0] 已将“{ $title }”加入 { $project } 的参考文献。
        *[other] 已将“{ $title }”和另外 { $count } 条文献加入 { $project } 的参考文献。
     }
-picker-project-clash = 在 { $project } 的参考文献中，正文里的 { $key } 现在指的是“{ $other }”，而不是“{ $title }”。没有添加任何内容。请为“{ $title }”设置另一个引用键，然后替换正文中的引用。
+picker-project-clash = 在 { $project } 的参考文献文件 { $file } 中，正文里的 { $key } 现在指的是“{ $other }”，而不是“{ $title }”。没有添加任何内容。请为“{ $title }”设置另一个引用键，然后替换正文中的引用。
 picker-project-unreadable = Ibis 无法读取 { $file }。请确认它仍在原处且可读取。
 picker-project-unwritable = Ibis 无法写入 { $file }。请确认该文件可写且磁盘有可用空间。
 picker-project-moved =
@@ -426,6 +427,8 @@ picker-delivery-ctrl-held = Ibis 已发送粘贴。请先按下并松开 Ctrl �
 picker-delivery-v-held = Ibis 已发送粘贴。请按下并松开 V，然后删除输入的 v。
 picker-delivery-ctrl-and-v-held = Ibis 已发送粘贴。请按下并松开 Ctrl，再按下并松开 V，然后删除输入的 v。
 picker-delivery-write-failed = 剪贴板未接受该引用。请重试。
+picker-delivery-not-taken = 未插入。{ $app } 没有响应。引用仍在选取器中。
+picker-delivery-waiting = 正在等待 { $app }…
 picker-word-insert-editable = 插入可编辑引用
 picker-word-inserted = 已在 Word 中插入可编辑的引用。
 picker-word-insert-failed = 未插入。Word 无法添加此引用。引用仍在选取器中。

@@ -9,7 +9,7 @@ use ibis_core::contract::picker::{
     PickerFix, WordInsertion, WordRefusal,
 };
 use ibis_core::contract::write::{WriteLookup, WriteResolution, WriteTarget};
-use ibis_core::contract::{ClipboardContent, ErrorCode, Fingerprint, ItemRef, Language};
+use ibis_core::contract::{ClipboardContent, EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, Language};
 use ibis_core::destination::{
     AppId, AppPaste, CitationHost, CopyReason, Decision, PASTE_DEADLINE_MS, PastePermission, System, Target,
     citation_host, decide, finds_in_app, lookup, paste_hazard,
@@ -32,6 +32,10 @@ pub(super) struct Context<'a> {
     pub destination: Destination<'a>,
     pub target_label: Option<&'a str>,
     pub refusal: Option<CopyReason>,
+    /// The button said Word or Writer would get an editable citation.
+    pub promised_editable: bool,
+    /// When Return was pressed, if the engine saw it.
+    pub entered: Option<Instant>,
     pub shares_references: bool,
     pub language: Language,
     pub editor: Option<PickerEditorDelivery>,
@@ -57,6 +61,8 @@ impl Default for Context<'_> {
             destination: None,
             target_label: None,
             refusal: None,
+            promised_editable: false,
+            entered: None,
             shares_references: false,
             language: Language::English,
             editor: None,
@@ -580,14 +586,17 @@ fn paste_left(until: Instant, now: Instant) -> Duration {
 }
 
 /// How long Writer or LyX may take to accept a citation that is sent straight
-/// there. The rest of the paste's time stays for a paste, if they don't. Too
-/// little time is none: a citation is not sent only to be taken back.
+/// there. A busy computer needs seconds. The rest of the delivery's time is for the
+/// shell. Too little time is none: a citation is not sent only to be taken back.
 fn send_left(until: Instant, now: Instant) -> Option<Duration> {
-    const FOR_THE_PASTE: Duration = Duration::from_millis(400);
+    const LONGEST: Duration = Duration::from_secs(5);
+    const FOR_THE_SHELL: Duration = Duration::from_secs(1);
     const TO_ANSWER: Duration = Duration::from_millis(200);
-    paste_left(until, now)
-        .checked_sub(FOR_THE_PASTE)
+    until
+        .saturating_duration_since(now)
+        .checked_sub(FOR_THE_SHELL)
         .filter(|left| *left >= TO_ANSWER)
+        .map(|left| left.min(LONGEST))
 }
 
 /// Resolve the endpoint before claiming a write. The host panel owns its
@@ -787,6 +796,13 @@ pub(super) fn deliver(
         let word = (bibliography.is_none() && matches!(route, Write::Word | Write::Pane { fields: true }))
             .then(|| checked.citation().word_citation())
             .flatten();
+        // The button promised an editable citation. If a setting changed since, draw it again first.
+        let promised = context.promised_editable
+            && matches!(request.intent, DeliveryIntent::Return { .. })
+            && action == DeliveryAction::Paste;
+        if promised && word.is_none() && route != Write::Writer {
+            return Err(SessionError::SnapshotChanged);
+        }
         let held_for_word = word.is_some() || matches!(route, Write::Pane { .. });
         let claims = crate::delivered::Deliveries::beside(settings_path);
         let target = if held_for_word || action != DeliveryAction::Copy {
@@ -822,16 +838,21 @@ pub(super) fn deliver(
         // possible. Even an unconfirmed claim consumes the insertion.
         let destination_send = send_until.and_then(|until| match route {
             Write::Lyx(id) => citation_keys(engine, &items).and_then(|keys| crate::lyx::cite(&keys, id, until)),
-            Write::Writer => checked
-                .citation()
-                .word_citation()
-                .and_then(|citation| crate::libreoffice::cite(&citation, until)),
+            Write::Writer => checked.citation().word_citation().and_then(|citation| {
+                let whole = crate::Deadline::Delivery.duration();
+                let pressed = context.entered.or_else(|| context.until.checked_sub(whole));
+                crate::libreoffice::cite(&citation, pressed.unwrap_or(until), until)
+            }),
             Write::Word | Write::Pane { .. } | Write::Clipboard | Write::Editor => None,
         });
         if send_until.is_some() && destination_send.is_none() {
             claims
                 .not_sent(&request.delivery)
                 .map_err(|_| ErrorCode::SourceUnavailable)?;
+        }
+        // Plain text never goes in instead.
+        if promised && route == Write::Writer && destination_send.is_none() {
+            return Err(EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::NotTaken).into());
         }
         if destination_send.is_some() {
             plan = self::plan(
@@ -1323,7 +1344,7 @@ mod tests {
     }
 
     #[test]
-    fn a_direct_send_leaves_time_for_the_paste_or_is_not_tried() {
+    fn a_direct_send_gets_seconds_or_is_not_tried() {
         let now = Instant::now();
         let whole = crate::Deadline::Delivery.duration();
         let left = |waited: u64| {
@@ -1333,12 +1354,12 @@ mod tests {
                 send_left(until, now).map(|left| left.as_millis()),
             )
         };
-        assert_eq!(left(0), (1_500, Some(1_100)));
-        assert_eq!(left(900), (600, Some(200)));
-        // Too little for Writer to answer, still enough for the paste keys.
-        assert_eq!(left(901), (599, None));
-        assert_eq!(left(1_499), (1, None));
-        assert_eq!(left(1_500), (0, None));
+        assert_eq!(left(0), (1_500, Some(5_000)));
+        assert_eq!(left(1_499), (1, Some(5_000)));
+        assert_eq!(left(6_000), (0, Some(3_000)));
+        assert_eq!(left(8_800), (0, Some(200)));
+        // Too little for Writer to answer, still enough for the shell.
+        assert_eq!(left(8_801), (0, None));
         assert_eq!(left(9_999), (0, None));
     }
 

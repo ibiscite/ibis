@@ -222,12 +222,14 @@ impl Engine {
             .filter(|_| writing.appends() && prepared.uses_citation_keys())?;
         let records: Vec<_> = prepared.records().collect();
         prepared.result().copy_content(records.len())?;
-        if let Some(settings) = &self.online_settings {
-            crate::settings::keep_followed(settings);
-        }
+        let kept = self.online_settings.as_deref();
+        let real = kept.map(|settings| crate::settings::keep_followed(settings, path));
+        let path = real.as_deref().unwrap_or(path);
         Some(
             self.project_store()
-                .and_then(|store| write::project::append(&store, &write::project::fresh(path, None)?, &records, cancel))
+                .and_then(|store| {
+                    write::project::append(&store, &write::project::fresh(path, None)?, &records, &|| true, cancel)
+                })
                 .map(ProjectMutation::from)
                 .unwrap_or_else(|error| ProjectMutation::Refused { problem: error.into() }),
         )
@@ -354,7 +356,7 @@ impl Engine {
             Some(
                 self.project_store()
                     .and_then(|store| {
-                        write::project::append(&store, &write::project::fresh(&path, None)?, &records, cancel)
+                        write::project::append(&store, &write::project::fresh(&path, None)?, &records, &|| true, cancel)
                     })
                     .map(ProjectMutation::from),
             )

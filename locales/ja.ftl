@@ -55,6 +55,7 @@ reason-link-refused = このリンクの先はIbisでは使えません。
 reason-app-missing = Ibisアプリが見つかりませんでした。
 reason-not-ibis = Ibisアプリとして指定されたプログラムはIbisではありません。
 reason-no-answer = Ibisアプリは起動しましたが、応答がありませんでした。
+reason-not-taken = 挿入されませんでした。アプリが応答しませんでした。
 reason-online-actions-off = オンライン操作はオフです。「設定」＞「{ settings-libraries }」で「{ settings-online-actions }」をオンにしてください。
 reason-online-service-off = 必要なオンラインサービスがオフです。「設定」＞「{ settings-libraries }」＞「{ settings-online-services }」でオンにしてください。
 reason-unpaywall-email-missing = Unpaywallにはメールアドレスが必要です。「設定」＞「{ settings-libraries }」＞「{ settings-online-services }」で追加してください。
@@ -1089,7 +1090,7 @@ picker-project-added =
         [0] 「{ $title }」を「{ $project }」の文献リストに追加しました。
        *[other] 「{ $title }」とほか{ $count }件を「{ $project }」の文献リストに追加しました。
     }
-picker-project-clash = 「{ $project }」の文献リストでは、本文中の{ $key }は「{ $title }」ではなく「{ $other }」を指しています。何も追加されませんでした。「{ $title }」に別の引用キーを付けてから、本文中の引用を置き換えてください。
+picker-project-clash = 「{ $project }」の文献リスト{ $file }では、本文中の{ $key }は「{ $title }」ではなく「{ $other }」を指しています。何も追加されませんでした。「{ $title }」に別の引用キーを付けてから、本文中の引用を置き換えてください。
 picker-project-unreadable = { $file }を読み込めません。ファイルが元の場所にあり、読み込めることを確認してください。
 picker-project-unwritable = { $file }に書き込めませんでした。ファイルが書き込み可能で、ディスクの空き容量があることを確認してください。
 picker-project-moved =
@@ -1239,6 +1240,8 @@ picker-delivery-ctrl-held = ペーストの操作を送信しました。入力�
 picker-delivery-v-held = ペーストの操作を送信しました。Vキーを押して放し、「v」が入力された場合は削除してください。
 picker-delivery-ctrl-and-v-held = ペーストの操作を送信しました。Ctrlキーを押して放し、次にVキーを押して放してください。「v」が入力された場合は削除してください。
 picker-delivery-write-failed = 引用をクリップボードに書き込めませんでした。もう一度お試しください。
+picker-delivery-not-taken = 挿入されませんでした。{ $app }が応答しませんでした。引用はピッカーに残っています。
+picker-delivery-waiting = { $app }を待っています…
 picker-word-insert-editable = 編集可能な引用を挿入
 picker-word-inserted = Wordに編集可能な引用を挿入しました。
 picker-word-insert-failed = 挿入されませんでした。Wordで引用を追加できませんでした。引用はピッカーに残っています。

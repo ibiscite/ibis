@@ -62,6 +62,7 @@ reason-link-refused = Ibis no puede usar el destino de este enlace.
 reason-app-missing = No se encontró la app Ibis.
 reason-not-ibis = El programa que has indicado no es la app Ibis.
 reason-no-answer = La app Ibis se inició pero no respondió.
+reason-not-taken = No se insertó. La app no respondió.
 reason-online-actions-off = Las acciones en línea están desactivadas. Activa «{ settings-online-actions }» en Ajustes → { settings-libraries }.
 reason-online-service-off = El servicio en línea necesario está desactivado. Actívalo en Ajustes → { settings-libraries } → { settings-online-services }.
 reason-unpaywall-email-missing = Unpaywall necesita tu dirección de correo electrónico. Añádela en Ajustes → { settings-libraries } → { settings-online-services }.
@@ -1108,7 +1109,7 @@ picker-project-added =
         [many] Se añadieron «{ $title }» y { $count } de referencias más a la bibliografía de { $project }.
        *[other] Se añadieron «{ $title }» y { $count } referencias más a la bibliografía de { $project }.
     }
-picker-project-clash = En tu texto, { $key } ahora se refiere a «{ $other }» en la bibliografía de { $project }, no a «{ $title }». No se añadió nada. Asigna otra clave de cita a «{ $title }» y luego reemplaza la cita en tu texto.
+picker-project-clash = En tu texto, { $key } ahora se refiere a «{ $other }» en { $file }, la bibliografía de { $project }, no a «{ $title }». No se añadió nada. Asigna otra clave de cita a «{ $title }» y luego reemplaza la cita en tu texto.
 picker-project-unreadable = Ibis no puede leer { $file }. Comprueba que todavía esté en su lugar y sea legible.
 picker-project-unwritable = Ibis no pudo escribir en { $file }. Comprueba que se pueda escribir en el archivo y que haya espacio libre en el disco.
 picker-project-moved =
@@ -1264,6 +1265,8 @@ picker-delivery-ctrl-held = Ibis ha enviado el comando Pegar. Pulsa y suelta Ctr
 picker-delivery-v-held = Ibis ha enviado el comando Pegar. Pulsa y suelta V y borra la «v» que aparezca.
 picker-delivery-ctrl-and-v-held = Ibis ha enviado el comando Pegar. Pulsa y suelta Ctrl y después V. Borra la «v» que aparezca.
 picker-delivery-write-failed = El portapapeles no aceptó la cita. Inténtalo de nuevo.
+picker-delivery-not-taken = No se insertó. { $app } no respondió. La cita sigue en el selector.
+picker-delivery-waiting = Esperando a { $app }…
 picker-word-insert-editable = Insertar cita editable
 picker-word-inserted = Se insertó una cita editable en Word.
 picker-word-insert-failed = No se insertó. Word no pudo añadir la cita. Sigue en el selector.

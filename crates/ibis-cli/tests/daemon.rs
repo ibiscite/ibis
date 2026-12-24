@@ -1927,6 +1927,22 @@ impl ProjectPicker {
         self.open();
     }
 
+    /// The engine dies, and a new one meets other settings.
+    fn restart(&mut self, slow: Option<&str>, change: impl FnOnce(&mut Value)) {
+        self.engine.child.kill().unwrap();
+        self.engine.child.wait().unwrap();
+        self.settings(change);
+        self.engine = Self::engine(&self.home, slow);
+        self.open();
+    }
+
+    fn settings(&self, change: impl FnOnce(&mut Value)) {
+        let settings = self.home.config().join(PICKER_PROFILE).join("settings.json");
+        let mut saved: Value = serde_json::from_slice(&std::fs::read(&settings).unwrap()).unwrap();
+        change(&mut saved);
+        std::fs::write(&settings, saved.to_string()).unwrap();
+    }
+
     fn bib(&self) -> String {
         std::fs::read_to_string(&self.bib).unwrap()
     }
@@ -1958,6 +1974,16 @@ impl ProjectPicker {
         news["open"][0].clone()
     }
 
+    /// Answer the notice that the picker showed in `state`.
+    fn answer_notice(&mut self, state: &Value, feedback: &str) -> Value {
+        let notice = &state["screen"]["notice"];
+        let (opening, prompt) = (&notice["opening"], &notice["prompt"]);
+        self.engine.call(
+            "picker/act",
+            json!({"intent":"notice-feedback","opening":opening,"prompt":prompt,"feedback":feedback}),
+        )
+    }
+
     fn decide(&mut self, open: &Value, decision: &str) -> Value {
         self.engine.call(
             shell_action(ActionId::ProjectDecide),
@@ -1975,6 +2001,8 @@ fn names(open: &Value, named: &[&str]) {
     let text = open["text"].as_str().unwrap();
     assert!(named.iter().all(|name| text.contains(name)), "{text}");
 }
+
+const NEVER_CLOSED: &str = "@article{broken,title={Never closed\n";
 
 const LANTERN_WITH_DOI: &str =
     "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2026},doi={10.5555/lantern}}\n";
@@ -2098,9 +2126,56 @@ fn dismissing_a_message_keeps_the_papers_it_only_counts() {
     picker.engine.close();
 }
 
+/// Two libraries can give one key to two papers.
+#[test]
+fn dismissing_a_message_keeps_another_paper_with_the_same_key() {
+    let mut picker = ProjectPicker::new(NEVER_CLOSED, LANTERN, false);
+    assert!(picker.cite()["result"].is_object());
+    picker.answer("written");
+    picker.open_reference();
+    std::fs::write(&picker.library, LANTERN.replace("Invented Lantern", "Quiet Harbor")).unwrap();
+    picker.crash(false);
+    assert!(picker.cite()["result"].is_object());
+    picker.answer("written");
+    while picker.rows().iter().any(|row| row["trouble"].is_null()) {
+        picker.additions(|_| true);
+    }
+    let state = picker.engine.call("picker/act", json!({"intent":"type","query":""}));
+    picker.answer_notice(&state, "dismissed");
+    let left = picker.rows();
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert_eq!(left[0]["fields"]["title"], "Quiet Harbor");
+    picker.engine.close();
+}
+
+#[test]
+fn a_late_dismiss_leaves_the_next_message_alone() {
+    let mut picker = ProjectPicker::new(NEVER_CLOSED, &format!("{LANTERN}{BRIDGE}"), false);
+    for key in ["lantern", "bridge"] {
+        assert!(picker.cite_key(key)["result"].is_object());
+        picker.answer("written");
+    }
+    let text = |news: &Value| news["open"][0]["text"].as_str().unwrap_or_default().to_owned();
+    let both = |news: &Value| text(news).contains("Invented Lantern") && text(news).contains("more reference");
+    let open = picker.additions(both)["open"][0].clone();
+    let search = json!({"intent":"type","query":""});
+    let first = picker.engine.call("picker/act", search.clone());
+    assert_eq!(first["screen"]["notice"]["text"], open["text"]);
+    // Dismissed in the menu bar meanwhile.
+    picker.decide(&open, "dismiss");
+    let next = picker.engine.call("picker/act", search);
+    names(&next["screen"]["notice"], &["Invented Bridge"]);
+    let state = picker.answer_notice(&first, "dismissed");
+    assert_eq!(state["screen"]["notice"], next["screen"]["notice"]);
+    assert_eq!(picker.rows().len(), 1);
+    picker.answer_notice(&state, "dismissed");
+    assert!(picker.rows().is_empty());
+    picker.engine.close();
+}
+
 #[test]
 fn a_later_citation_adds_what_an_earlier_one_could_not() {
-    let mut picker = ProjectPicker::new("@article{broken,title={Never closed\n", LANTERN, false);
+    let mut picker = ProjectPicker::new(NEVER_CLOSED, LANTERN, false);
     assert!(picker.cite()["result"].is_object());
     picker.answer("written");
     let open = picker.open_reference();
@@ -2138,44 +2213,40 @@ fn a_key_that_names_another_work_in_the_bib_is_never_written_or_changed() {
 /// A translated title can belong to the same paper, so it only warns.
 #[test]
 fn a_key_with_another_title_is_cited_and_then_warned_about() {
-    let other = "@book{lantern,title={Quiet Harbor},author={Fen, Mira},year={2019}}\n";
-    let mut picker = ProjectPicker::new(other, LANTERN, false);
-    // The second time, the engine knows the file before the citation.
-    for _ in 0..2 {
-        let grant = picker.cite();
-        assert_eq!(grant["result"]["text"], "[@lantern]", "{grant}");
-        picker.answer("written");
-        let open = picker.open_reference();
-        names(
-            &open,
-            &["lantern", "Invented Lantern", "Quiet Harbor", "Invented atlas"],
-        );
-        names(&open, &["replace the citation in your text"]);
-        picker.decide(&open, "dismiss");
-        picker.additions(|news| news["open"] == json!([]));
+    // A like title does not hide other authors in another year.
+    for title in ["The Invented Lantern", "Quiet Harbor"] {
+        let other = format!("@book{{lantern,title={{{title}}},author={{Fen, Mira}},year={{2019}}}}\n");
+        let mut picker = ProjectPicker::new(&other, LANTERN, false);
+        // The second time, the engine knows the file before the citation.
+        for _ in 0..2 {
+            let grant = picker.cite();
+            assert_eq!(grant["result"]["text"], "[@lantern]", "{grant}");
+            picker.answer("written");
+            let open = picker.open_reference();
+            names(&open, &["lantern", "Invented Lantern", title, "Invented atlas"]);
+            names(&open, &["project.bib", "replace the citation in your text"]);
+            picker.decide(&open, "dismiss");
+            picker.additions(|news| news["open"] == json!([]));
+        }
+        assert_eq!(picker.close(), other);
     }
-    assert_eq!(picker.close(), other);
 }
 
 /// Nothing is added here, but the person still cited the wrong paper.
 #[test]
 fn a_project_that_adds_nothing_still_warns_about_a_key_of_another_work() {
     let harbor = "@book{lantern,title={Quiet Harbor},author={Fen, Mira},year={2019},doi={10.5555/harbor}}\n";
-    for bib in [harbor, "% Invented\n"] {
+    let alias = harbor.replace("{lantern,", "{harbor,ids={lantern},");
+    for bib in [harbor, &alias, "% Invented\n"] {
         let mut picker = ProjectPicker::new(bib, LANTERN_WITH_DOI, false);
-        let settings = picker.home.config().join(PICKER_PROFILE).join("settings.json");
-        let mut saved: Value = serde_json::from_slice(&std::fs::read(&settings).unwrap()).unwrap();
-        saved["writings"][0]["append_to_bibliography"] = json!(false);
-        picker.engine.child.kill().unwrap();
-        picker.engine.child.wait().unwrap();
-        std::fs::write(&settings, saved.to_string()).unwrap();
-        picker.engine = ProjectPicker::engine(&picker.home, Some("project.bib"));
-        picker.open();
+        picker.restart(Some("project.bib"), |saved| {
+            saved["writings"][0]["append_to_bibliography"] = json!(false);
+        });
         // The file is still being read for the first time.
         let grant = picker.cite();
         assert_eq!(grant["result"]["text"], "[@lantern]", "{grant}");
         picker.answer("written");
-        if bib == harbor {
+        if bib.contains("Harbor") {
             let open = picker.open_reference();
             names(
                 &open,
@@ -2228,35 +2299,57 @@ fn a_crash_loses_no_sent_citation_and_adds_none_that_may_not_have_arrived() {
     let state = picker
         .engine
         .call("picker/act", json!({"intent":"type","query":"lantern"}));
-    let notice = &state["screen"]["notice"];
-    assert_eq!(notice["text"], open["text"], "{state}");
-    picker.engine.call(
-        "picker/act",
-        json!({"intent":"notice-feedback","opening":notice["opening"],"prompt":notice["prompt"],"feedback":"answered"}),
-    );
+    assert_eq!(state["screen"]["notice"]["text"], open["text"], "{state}");
+    picker.answer_notice(&state, "answered");
     picker.additions(|news| news["undo"].is_object());
     assert_eq!(picker.close().matches("@book{lantern,").count(), 1);
 }
 
 #[test]
 fn a_project_that_now_has_another_bib_is_asked_about_first() {
+    another_bib(None);
+}
+
+#[test]
+fn a_project_given_another_bib_while_its_old_one_is_read_is_asked_about_first() {
+    another_bib(Some(true));
+}
+
+#[test]
+fn a_project_whose_settings_cannot_be_read_while_its_old_bib_is_read_is_asked_about_first() {
+    another_bib(Some(false));
+}
+
+/// While the old file is read, the settings name the next one, or cannot be read until afterwards.
+fn another_bib(while_reading: Option<bool>) {
     let mut picker = ProjectPicker::new("% Invented\n", LANTERN, true);
     assert!(picker.cite()["result"].is_object());
     picker.answer("written");
     picker.engine.call("settings/read", json!({"operation":"read"}));
     let next = picker.home.0.path().join("next.bib");
     std::fs::write(&next, "% Next\n").unwrap();
-    let settings = picker.home.config().join(PICKER_PROFILE).join("settings.json");
-    let mut saved: Value = serde_json::from_slice(&std::fs::read(&settings).unwrap()).unwrap();
-    saved["writings"][0]["bibliography"] = json!(next);
-    // Another project still uses the first one.
-    let other = json!({"name":"Invented map","format":"pandoc","bibliography":picker.bib});
-    saved["writings"].as_array_mut().unwrap().push(other);
-    picker.engine.child.kill().unwrap();
-    picker.engine.child.wait().unwrap();
-    std::fs::write(&settings, saved.to_string()).unwrap();
-    picker.engine = ProjectPicker::engine(&picker.home, None);
-    picker.open();
+    let map = invented_map(&picker.bib);
+    // Now, or only while its first file is being read, which takes six seconds
+    // until it is written. Another project still uses that one.
+    let give = |saved: &mut Value| saved["writings"][0]["bibliography"] = json!(next);
+    if let Some(readable) = while_reading {
+        picker.restart(Some("project.bib"), |saved| add_project(saved, map));
+        std::thread::sleep(Duration::from_secs(1));
+        if !readable {
+            let settings = picker.home.config().join(PICKER_PROFILE).join("settings.json");
+            let saved = std::fs::read(&settings).unwrap();
+            std::fs::write(&settings, "{").unwrap();
+            std::thread::sleep(Duration::from_secs(8));
+            assert_eq!(picker.bib(), "% Invented\n");
+            std::fs::write(&settings, saved).unwrap();
+        }
+        picker.settings(give);
+    } else {
+        picker.restart(None, |saved| {
+            add_project(saved, map);
+            give(saved);
+        });
+    }
     let open = picker.open_reference();
     assert_eq!(decisions(&open), ["add", "dismiss"]);
     assert_eq!(std::fs::read_to_string(&next).unwrap(), "% Next\n");
@@ -2264,6 +2357,67 @@ fn a_project_that_now_has_another_bib_is_asked_about_first() {
     picker.additions(|news| news["undo"].is_object());
     assert!(std::fs::read_to_string(&next).unwrap().contains("@book{lantern,"));
     assert_eq!(picker.close(), "% Invented\n");
+}
+
+fn invented_map(bib: &Path) -> Value {
+    json!({"name":"Invented map","format":"pandoc","bibliography":bib})
+}
+
+fn add_project(saved: &mut Value, project: Value) {
+    saved["writings"].as_array_mut().unwrap().push(project);
+}
+
+#[test]
+fn undo_takes_back_only_what_its_own_project_added() {
+    let mut picker = ProjectPicker::new("% Invented\n", &format!("{LANTERN}{BRIDGE}"), true);
+    let map = invented_map(&picker.bib);
+    for (key, slow) in [("lantern", Some("project.bib")), ("bridge", None)] {
+        assert!(picker.cite_key(key)["result"].is_object());
+        picker.answer("written");
+        picker.engine.call("settings/read", json!({"operation":"read"}));
+        // The file is not written yet. The next paper is for the other project.
+        picker.restart(slow, |saved| {
+            if slow.is_some() {
+                add_project(saved, map.clone());
+            }
+            for app in saved["writing_apps"].as_object_mut().unwrap().values_mut() {
+                *app = json!("Invented map");
+            }
+        });
+    }
+    let undo = picker.additions(|news| news["undo"].is_object())["undo"].clone();
+    assert_eq!(undo["project"], "Invented map");
+    let both = picker.bib();
+    assert!(
+        both.contains("@book{lantern,") && both.contains("@article{bridge,"),
+        "{both}"
+    );
+    let request = json!({"append":undo,"language":"en-US"});
+    let undone = picker.engine.call(shell_action(ActionId::ProjectUndo), request);
+    assert_eq!(undone["undone"], true, "{undone}");
+    let left = picker.close();
+    assert!(
+        left.contains("@book{lantern,") && !left.contains("@article{bridge,"),
+        "{left}"
+    );
+}
+
+/// A Return does not even ask whether a project's file is there.
+#[test]
+fn a_citation_does_not_wait_for_another_projects_share() {
+    let mut picker = ProjectPicker::new("% Invented\n", LANTERN, false);
+    let stalled = picker.home.0.path().join("stalled.bib");
+    std::fs::write(&stalled, "% Invented\n").unwrap();
+    let map = invented_map(&stalled);
+    picker.restart(Some("stalled.bib"), |saved| add_project(saved, map));
+    for _ in 0..2 {
+        // Asking the share would take longer than a Return has.
+        let grant = picker.cite();
+        assert_eq!(grant["result"]["text"], "[@lantern]", "{grant}");
+        picker.answer("written");
+    }
+    picker.additions(|news| news["undo"].is_object());
+    assert_eq!(picker.close().matches("@book{lantern,").count(), 1);
 }
 
 #[test]
@@ -7383,7 +7537,7 @@ fn engine_over_writer(home: &Home, settings: &str, taking: &str) -> (PrivateEngi
     let warmed = home.0.path().join("warmed");
     let requests = own.join("libreoffice");
     let script = format!(
-        "#!/bin/sh\ncase \"$1\" in *'insert()'*) touch '{}'; exit;; esac\ntoken=${{1#*insert\\(}}\ntaken='{}'/${{token%%\\)*}}.taken\n{taking}\n",
+        "#!/bin/sh\ncase \"$1\" in *'insert()'*) touch '{}'; exit;; esac\ntoken=${{1#*insert\\(}}\ntaken='{}'/${{token%%,*}}.taken\n{taking}\n",
         warmed.display(),
         requests.display()
     );
@@ -7446,17 +7600,16 @@ fn an_engine_lost_while_writer_takes_a_citation_leaves_the_doubt_on_record() {
 #[cfg(target_os = "linux")]
 #[test]
 fn writer_takes_a_citation_without_permission_to_paste() {
-    for (settings, claims, shown, sent) in [
-        ("{}", true, "paste", true),
-        // Writer never answered: the citation is copied, with the reason.
-        ("{}", false, "paste", false),
+    for (settings, taking, shown, sent) in [
+        ("{}", ": > \"$taken\"", "paste", true),
+        // A busy computer: Writer takes three seconds.
+        ("{}", "sleep 3; : > \"$taken\"", "paste", true),
         // Someone who turned paste off keeps a copy.
-        (r#"{"paste":false}"#, true, "copy", false),
+        (r#"{"paste":false}"#, ": > \"$taken\"", "copy", false),
         // Plain-text citations are pasted, never inserted as fields.
-        (r#"{"word_fields":false}"#, true, "copy", false),
+        (r#"{"word_fields":false}"#, ": > \"$taken\"", "copy", false),
     ] {
         let home = Home::new();
-        let taking = if claims { ": > \"$taken\"" } else { "true" };
         let (mut picker, requests, warmed) = engine_over_writer(&home, settings, taking);
         let state = picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
         let screen = &state["screen"];
@@ -7477,7 +7630,7 @@ fn writer_takes_a_citation_without_permission_to_paste() {
         assert_eq!(
             grant["destination_send"].is_string(),
             sent,
-            "{settings} {claims}: {grant}"
+            "{settings} {taking}: {grant}"
         );
         // Ibis never asks this desktop to send keys.
         assert_eq!(grant["plan"]["action"], "copy", "{grant}");
@@ -7489,12 +7642,81 @@ fn writer_takes_a_citation_without_permission_to_paste() {
                 .filter(|entry| entry.path().extension().is_some_and(|kind| kind == "json"))
                 .count(),
             usize::from(sent),
-            "{settings} {claims}"
+            "{settings} {taking}"
         );
         // Opening over Writer loads the add-on ahead of Return, unless paste is off.
         assert_eq!(warmed.exists(), settings != r#"{"paste":false}"#, "{settings}");
         picker.close();
     }
+}
+
+/// The button promised an editable citation. When Writer never takes it, nothing goes
+/// in: not into the document, not onto the clipboard, and the picker keeps it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_silent_writer_leaves_the_citation_in_the_picker_to_try_again() {
+    let home = Home::new();
+    let answers = home.0.path().join("answers");
+    let taking = format!("[ -e '{}' ] && : > \"$taken\"", answers.display());
+    let (mut picker, requests, _) = engine_over_writer(&home, "{}", &taking);
+    picker.call("picker/act", json!({"intent":"type","query":"lantern p. 4"}));
+    let state = picker.call("picker/act", json!({"intent":"add"}));
+    let cited = |state: &Value| {
+        let entry = &state["citation"][0];
+        json!([entry["row"]["title"], entry["note"], entry["added"]])
+    };
+    let citation = cited(&state);
+    assert_eq!(citation, json!(["Invented Lantern", "p. 4", true]));
+    let deliver = |screen: &Value, delivery: &str| {
+        json!({
+            "ticket":screen["preview"]["ticket"], "content_hash":screen["preview"]["content_hash"],
+            "intent":{"action":"return","shown":"paste"}, "refusal":"paste-unavailable", "delivery":delivery.repeat(32)
+        })
+    };
+    // The setting went off after the button was drawn: no plain text either.
+    let settings = home.config().join(PICKER_PROFILE).join("settings.json");
+    let before = std::fs::read(&settings).unwrap();
+    std::fs::write(&settings, r#"{"word_fields":false}"#).unwrap();
+    // Even with the button drawn anew since, the press on the old one counts.
+    let redrawn = picker.call("picker/format", json!({}));
+    assert_ne!(redrawn["revision"], state["revision"]);
+    let pressed = picker.call(
+        "picker/act",
+        json!({"intent":"enter","press":1,"shown":state["revision"],"run_action":true}),
+    );
+    let mut request = deliver(&pressed["screen"], "c");
+    request["intent"] = pressed["deliver"]["intent"].clone();
+    request["refusal"] = Value::Null;
+    let stale = picker.reply("picker/deliver", request);
+    assert!(stale["error"].is_object(), "{stale}");
+    std::fs::write(&settings, before).unwrap();
+    let state = picker.call("picker/format", json!({}));
+    let refused = picker.reply("picker/deliver", deliver(&state["screen"], "a"));
+    assert_eq!(refused["error"]["data"]["reason"], "not-taken", "{refused}");
+    let waiting = std::fs::read_dir(&requests).into_iter().flatten().flatten();
+    assert_eq!(
+        waiting
+            .filter(|entry| entry.path().extension().is_some_and(|kind| kind == "json"))
+            .count(),
+        0,
+        "Writer can't take it any more"
+    );
+    let kept = picker.call("picker/format", json!({}));
+    assert_eq!(cited(&kept), citation);
+    let notice = &kept["screen"]["notice"];
+    // The app's name keeps its own direction, between two marks nobody sees.
+    let said = notice["text"].as_str().unwrap().replace(['\u{2068}', '\u{2069}'], "");
+    assert_eq!(
+        said,
+        "Not inserted. LibreOffice didn’t answer. The citation is still in the picker."
+    );
+    assert_eq!(notice["action_label"], "Try Again");
+    assert_eq!(notice["command"], "deliver");
+    std::fs::write(&answers, "").unwrap();
+    let grant = picker.call("picker/deliver", deliver(&kept["screen"], "b"));
+    assert_eq!(grant["destination_send"], "unconfirmed", "{grant}");
+    write_frame(&mut picker.input, &json!("written")).unwrap();
+    picker.close();
 }
 
 #[test]

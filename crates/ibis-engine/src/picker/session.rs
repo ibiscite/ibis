@@ -174,6 +174,14 @@ pub struct PickerSession {
     peeks: peek::Peeks,
     problem: Option<PickerStatus>,
     screen_problem: Option<PickerStatus>,
+    /// The app never took the citation. It stands until the person does something else.
+    not_taken: Option<PickerStatus>,
+    /// When Return was pressed, until its delivery asks.
+    entered: Option<Instant>,
+    /// The main button says Word or Writer gets an editable citation.
+    promises_editable: bool,
+    /// Writer's add-on takes it, not a paste into Word.
+    writer_takes_it: bool,
     revision: u64,
     dismissed_at: Option<SystemTime>,
     resumed: Option<String>,
@@ -356,7 +364,7 @@ impl PickerSession {
             // Never run a recovery button or command that just appeared.
             && matches!(state.screen.enter_action, Some(PickerEnterAction::Deliver))
         {
-            state.deliver = Self::delivery(&state, press);
+            state.deliver = self.delivery(&state, press);
         }
         state
     }
@@ -475,6 +483,36 @@ impl PickerSession {
         self.query.clear();
         self.palette_source_query.clear();
         self.last_search.clear();
+    }
+
+    /// A delivery without its own Return, as from Try Again, counts from its request.
+    pub(super) fn take_entered(&mut self) -> Option<Instant> {
+        self.entered.take()
+    }
+
+    pub(super) fn promises_editable(&self) -> bool {
+        self.promises_editable
+    }
+
+    /// Whether the app takes the citation itself, instead of a paste.
+    fn app_takes_it(&self) -> bool {
+        let app = self.opening.target_app.as_ref();
+        self.writer_takes_it
+            || app.and_then(ibis_core::destination::citation_host) == Some(ibis_core::destination::CitationHost::Lyx)
+    }
+
+    /// The app never took the citation. It stays here, with a button to send it again.
+    pub(super) fn not_taken(&mut self) {
+        let app = self.delivery_target().unwrap_or_default();
+        self.forget_preview();
+        self.not_taken = Some(problem_status(
+            self.language,
+            PickerProblemKind::NotTaken,
+            "picker-delivery-not-taken",
+            Some(("app", &app)),
+            Some(PickerFix::DeliverAgain),
+            None,
+        ));
     }
 
     pub(super) fn last_search(&self) -> Option<&str> {
@@ -721,6 +759,7 @@ impl PickerSession {
     pub fn delivered(&mut self) {
         self.editor_has_it = false;
         self.waiting = None;
+        self.not_taken = None;
         self.held_return = None;
         self.prepared_reference_list = None;
         self.passive_since = None;
@@ -1009,6 +1048,10 @@ impl PickerSession {
             )
         {
             self.held_return = None;
+        }
+        if !intent.is_passive() {
+            self.entered = matches!(intent, PickerIntent::Enter { .. }).then(Instant::now);
+            self.not_taken = None;
         }
     }
 
@@ -2275,6 +2318,7 @@ impl PickerSession {
             && !shares
             && !self.is_editor()
             && super::delivery::only_keys_refused(self.delivery_refusal());
+        (self.promises_editable, self.writer_takes_it) = (false, false);
         if (writer
             || super::delivery::word_paste(
                 &delivery_plan,
@@ -2291,6 +2335,7 @@ impl PickerSession {
                 })
                 .is_some_and(|citation| citation.word_citation().is_some())
         {
+            (self.promises_editable, self.writer_takes_it) = (true, writer);
             if writer {
                 delivery_plan =
                     super::delivery::plan(language, crate::SYSTEM, self.delivery_target(), None, false, false);
@@ -2424,7 +2469,12 @@ impl PickerSession {
                     .then(|| notice::remark(crate::catalogue::say(language, "delight-loading", &[]))),
                 library_ready: self.opening.ready(),
                 reload,
-                screen_problem: self.screen_problem.clone().map(notice::problem),
+                screen_problem: self
+                    .not_taken
+                    .as_ref()
+                    .or(self.screen_problem.as_ref())
+                    .cloned()
+                    .map(notice::problem),
                 online: input.is_none().then(|| self.online.notice(language, &online)).flatten(),
                 undo: self.notices.undo(now),
                 ordinary: NoticeCandidates {
@@ -2448,7 +2498,10 @@ impl PickerSession {
         );
         self.notices.shown(notice.as_mut().filter(|_| input.is_none()), now);
         if let Some(notice) = notice.as_mut() {
-            notice.opening = self.notice_generation;
+            notice.opening = match &self.project_reference {
+                Some(open) if notice.prompt == Some(NoticePrompt::ProjectReference) => crate::additions::message(open),
+                _ => self.notice_generation,
+            };
             notice::resolve_action_label(notice, language);
         }
         let links = input

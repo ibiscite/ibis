@@ -1339,6 +1339,11 @@
           "const": "no-answer"
         },
         {
+          "description": "The app never took the editable citation, and can't any more: nothing went in.",
+          "type": "string",
+          "const": "not-taken"
+        },
+        {
           "description": "The app's library settings did not finish loading in time.",
           "type": "string",
           "const": "settings-read-timeout"

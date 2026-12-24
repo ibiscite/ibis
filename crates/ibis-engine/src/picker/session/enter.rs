@@ -7,6 +7,7 @@ pub(super) struct Shown {
     highlight: Option<ItemRef>,
     /// What the delivery button said it does, where there was one.
     plan: Option<Plan>,
+    editable: bool,
     /// What the reference list row said it does.
     list: Option<Plan>,
     offer: Option<Offer>,
@@ -47,6 +48,8 @@ pub(super) struct Press {
     copy: bool,
     seen: Option<ItemRef>,
     plan: Option<Plan>,
+    /// Whether the button said that the citation stays editable, where one was shown.
+    editable: Option<bool>,
     list: Option<Plan>,
     offer: Option<Offer>,
 }
@@ -86,6 +89,7 @@ impl PickerSession {
                 .iter()
                 .any(|action| action.id == PickerActionId::Deliver && action.enabled)
                 .then_some((state.screen.delivery_plan.action, state.screen.delivery_plan.reason)),
+            editable: self.promises_editable,
             list: state
                 .screen
                 .reference_list
@@ -137,6 +141,7 @@ impl PickerSession {
                     .and_then(|screen| screen.highlight.clone()),
             },
             plan: screen.and_then(|screen| screen.plan).or(copies),
+            editable: screen.map(|screen| screen.editable),
             list: screen.and_then(|screen| screen.list).or(copies),
             offer: screen
                 .filter(|screen| screen.query == self.query)
@@ -166,10 +171,12 @@ impl PickerSession {
         if press.variant == DeliveryVariant::ReferenceList {
             self.prepare_reference_list(engine)?;
             let mut state = self.state(engine);
-            state.deliver = Self::delivery(&state, press);
+            state.deliver = self.delivery(&state, press);
             return Ok(state);
         }
         let mut state = self.state(engine);
+        // What the button said holds, whatever the settings say since.
+        self.promises_editable = press.editable.unwrap_or(self.promises_editable);
         // A clicked reference delivers itself; only Return follows what the screen offers next.
         if run_action && clicked.is_none() {
             // A review or a recovery that arrived since the press is shown first,
@@ -198,26 +205,34 @@ impl PickerSession {
                 .citation
                 .iter()
                 .any(|entry| entry.row.id == page.item && entry.details.locator.as_ref() == Some(&page.locator))
-                .then(|| Self::grant(&state, press))
+                .then(|| self.grant(&state, press))
                 .flatten()
         } else {
             // A chosen row was on screen, but a new reply can have replaced the rows since.
             press.seen = clicked.or(press.seen);
-            Self::delivery(&state, press).filter(|_| clicked_is_current)
+            self.delivery(&state, press).filter(|_| clicked_is_current)
         };
         Ok(state)
     }
 
-    pub(super) fn delivery(state: &PickerState, press: Press) -> Option<PickerDelivery> {
+    pub(super) fn delivery(&self, state: &PickerState, press: Press) -> Option<PickerDelivery> {
         (state.citation_decided || (press.seen.is_some() && press.seen == state.highlight))
-            .then(|| Self::grant(state, press))
+            .then(|| self.grant(state, press))
             .flatten()
     }
 
-    fn grant(state: &PickerState, press: Press) -> Option<PickerDelivery> {
+    fn grant(&self, state: &PickerState, press: Press) -> Option<PickerDelivery> {
         let preview = state.screen.preview.as_ref()?;
         let (shown, shown_reason) = press.said();
+        let waits = !press.copy
+            && press.variant == DeliveryVariant::Primary
+            && shown == DeliveryAction::Paste
+            && self.app_takes_it();
         Some(PickerDelivery {
+            waiting: waits.then(|| {
+                let app = self.delivery_target().unwrap_or_default();
+                crate::catalogue::say(self.language, "picker-delivery-waiting", &[("app", &app)])
+            }),
             press: press.id.unwrap_or_default(),
             ticket: preview.ticket.clone(),
             content_hash: preview.content_hash.clone(),

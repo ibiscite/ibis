@@ -547,9 +547,13 @@ def journey(app, env, step):
             require, press, act, file_name = controls(driver, process, read)
             welcome = show_window(driver, process, "Welcome to Ibis")
             # Ctrl+Shift+Y is still available to the OS on the first page.
-            if not driver.user32.RegisterHotKey(None, 1, 0x0006, 0x59):
+            def shortcut_taken():
+                if not driver.user32.RegisterHotKey(None, 1, 0x0006, 0x59):
+                    return True
+                driver.user32.UnregisterHotKey(None, 1)
+
+            if shortcut_taken():
                 raise AssertionError("The opening shortcut was registered before Welcome explained it")
-            driver.user32.UnregisterHotKey(None, 1)
 
             def page(number, *, practiced=False):
                 def ready():
@@ -558,6 +562,7 @@ def journey(app, env, step):
                             and (not practiced or state.get("practiced")))
                 wait(process, ready, f"visible Welcome page {number}")
                 if not practiced and number == 2:
+                    wait(process, shortcut_taken, "the opening shortcut")
                     press(welcome, *shortcut)
                 else:
                     wait(process, lambda: act(welcome, "WelcomeNext"), "Continue")
@@ -575,8 +580,11 @@ def journey(app, env, step):
             wait(process, lambda: picker not in driver.windows(), "practice to close")
             page(2, practiced=True)
             page(3)
+            page(4)
             if sequence() != before:
                 raise AssertionError("Practice changed the clipboard")
+            # With no references yet, Welcome ends in the library window.
+            press(window("Ibis"), *shortcut)
             picker = search()
             press(picker, check.CTRL, 0x4B)
             wait(process, lambda: read(picker).get("query") == "", "command search")
@@ -755,6 +763,8 @@ def journey(app, env, step):
                 def press_return(self):
                     if not act(self.open, "KeepClipboard"):
                         raise check.native_check.Unavailable()
+                    # Notepad's one Undo would join this citation to the one undone before it.
+                    driver.message(editor.edit, 0x00CD)  # EM_EMPTYUNDOBUFFER
                     press(self.open, check.ENTER)
 
                 def listed(self, *titles):

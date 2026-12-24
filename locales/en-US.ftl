@@ -96,6 +96,7 @@ reason-not-ibis = The program given as the Ibis app isn’t Ibis.
     .cli = Give the Ibis app’s location with --app <path>.
 reason-no-answer = The Ibis app started but didn’t answer.
     .cli = Open Ibis once by hand, then try again.
+reason-not-taken = Not inserted. The app didn’t answer.
 reason-online-actions-off = Online actions are off. Turn on { settings-online-actions } in Settings → { settings-libraries }.
     .cli = Or run: ibis settings set online_actions true
 reason-online-service-off = The online service this needs is off. Turn it on in Settings → { settings-libraries } → { settings-online-services }.
@@ -1519,7 +1520,7 @@ picker-project-added =
        *[other] Added “{ $title }” and { $count } more references to the bibliography for { $project }.
     }
 # $key is in the document. In the file it means $other; $title is the paper just cited.
-picker-project-clash = { $key } in your text now stands for “{ $other }” in the bibliography for { $project }, not for “{ $title }”. Nothing was added. Give “{ $title }” another citation key, then replace the citation in your text.
+picker-project-clash = { $key } in your text now stands for “{ $other }” in { $file }, the bibliography for { $project }, not for “{ $title }”. Nothing was added. Give “{ $title }” another citation key, then replace the citation in your text.
 # The project’s own file, by its name.
 picker-project-unreadable = Ibis can’t read { $file }. Check that it is still in place and readable.
 picker-project-unwritable = Ibis couldn’t write to { $file }. Check that the file is writable and that there is free disk space.
@@ -1679,6 +1680,8 @@ picker-delivery-ctrl-and-v-held = Ibis sent paste. Press and release Ctrl, then 
 picker-delivery-partial-input = Ibis couldn’t finish sending paste. Check your document before retrying.
 picker-delivery-no-answer = Ibis can’t say whether the citation went in. Check the document.
 picker-delivery-write-failed = The clipboard didn’t accept the citation. Try again.
+picker-delivery-not-taken = Not inserted. { $app } didn’t answer. The citation is still in the picker.
+picker-delivery-waiting = Waiting for { $app }…
 picker-word-insert-editable = Insert Editable Citation
 picker-word-inserted = Inserted an editable citation in Word.
 picker-word-insert-failed = Not inserted. Word couldn’t add the citation. It’s still in the picker.

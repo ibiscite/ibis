@@ -426,7 +426,7 @@ fn extension() -> Vec<u8> {
 fn version() -> String {
     let version = ibis_core::VERSION;
     let release = version.find(['-', '+']).map_or(version, |end| &version[..end]);
-    format!("{release}.8")
+    format!("{release}.9")
 }
 
 /// LibreOffice's `soffice` here, if it is installed where its installers put it.
@@ -699,13 +699,15 @@ pub(crate) fn warm() {
 /// Send a citation into Writer and wait until `until` for Writer to take it.
 /// Writer having taken it does not prove the insertion. Only a citation that was
 /// never sent, or that Ibis took back, allows a normal paste.
-pub fn cite(citation: &PickerWordCitation, until: Instant) -> Option<DestinationSend> {
+/// It refuses once another document came to the front after `pressed`.
+pub fn cite(citation: &PickerWordCitation, pressed: Instant, until: Instant) -> Option<DestinationSend> {
     let program = program()?;
     if !ready() {
         return None;
     }
+    let pressed = now() - pressed.elapsed().as_millis() as u64;
     send(&requests()?, citation, until, |token| {
-        run(&program, &[script(&format!("insert({token})")).as_str()])
+        run(&program, &[script(&format!("insert({token},{pressed})")).as_str()])
     })
 }
 
@@ -956,7 +958,8 @@ mod tests {
     #[test]
     fn writer_and_ibis_never_both_have_a_citation() {
         let folder = tempfile::tempdir().unwrap();
-        for _ in 0..200 {
+        let mut won = [0, 0];
+        for round in 0..200 {
             let token = crate::library::identity::random_id().unwrap();
             let handoff = Handoff::new(folder.path(), &token).unwrap();
             let request = Request {
@@ -969,14 +972,19 @@ mod tests {
             std::thread::scope(|scope| {
                 let writer = scope.spawn(|| {
                     start.wait();
+                    // Each side comes a little late in turn, so both get to win.
+                    std::thread::sleep(Duration::from_millis(3 * u64::from(round % 3 == 0)));
                     take_from(folder.path(), &token)
                 });
                 start.wait();
+                std::thread::sleep(Duration::from_millis(3 * u64::from(round % 3 == 1)));
                 let back = handoff.take();
                 assert_ne!(back, Taking::Unknown);
                 assert_ne!(back == Taking::Mine, writer.join().unwrap().is_some());
+                won[usize::from(back == Taking::Mine)] += 1;
             });
         }
+        assert!(won.iter().all(|&times| times > 0), "{won:?}");
     }
 
     #[test]

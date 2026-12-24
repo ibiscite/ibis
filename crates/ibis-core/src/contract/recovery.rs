@@ -255,7 +255,7 @@ impl EngineError {
                 ErrorReason::PdfChanged => R::Close,
                 ErrorReason::ProjectName => R::RenameProject,
                 ErrorReason::AppMissing | ErrorReason::NotIbis | ErrorReason::PageImagesUnavailable => R::UpgradeIbis,
-                ErrorReason::NoAnswer => R::Retry,
+                ErrorReason::NoAnswer | ErrorReason::NotTaken => R::Retry,
                 ErrorReason::SettingsReadTimeout
                 | ErrorReason::OnlineService
                 | ErrorReason::OnlineOffline

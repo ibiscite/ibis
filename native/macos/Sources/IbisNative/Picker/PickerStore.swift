@@ -43,6 +43,8 @@ final class PickerStore: ObservableObject {
     /// The opening's library is still being read: its loading card shows until it is.
     @Published private(set) var libraryLoading = false
     @Published private(set) var isDelivering = false
+    /// The app takes the citation itself and is slow to: what the picker waits for.
+    @Published private(set) var waitingFor: String?
     @Published private(set) var isChangingFormat = false
     private enum Failure {
         case operation(Error)
@@ -417,6 +419,7 @@ final class PickerStore: ObservableObject {
         return offersCopiedScreenshot ? [.allowScreenRecording, .useCopiedScreenshot] : [.allowScreenRecording]
     }
     var readsAs: String? {
+        if let waitingFor { return waitingFor }
         if readingScreen { return PickerWords.text(.readingScreenText) }
         return copiedScreenshot ? PickerWords.text(.copiedScreenshot) : state?.readsAs
     }
@@ -1646,8 +1649,20 @@ final class PickerStore: ObservableObject {
         let request = PickerDeliverRequest(contentHash: press.contentHash,
                                            delivery: attempt.uuidString.replacingOccurrences(of: "-", with: "").lowercased(),
                                            intent: press.intent, refusal: refusal, ticket: press.ticket)
+        let waiting = press.waiting.map { words in
+            Task {
+                try await Task.sleep(for: .milliseconds(500))
+                guard delivery == attempt else { return }
+                waitingFor = words
+                NoticeHUD.announce(words)
+            }
+        }
         Task { [self] in
             var reopen = false
+            defer {
+                waiting?.cancel()
+                if delivery == nil || delivery == attempt { waitingFor = nil }
+            }
             do {
                 let result = try await engine.deliver(request, started: pressStarted, wordDestination: { [weak self] in
                     guard self?.delivery == attempt else { return nil }
@@ -1717,7 +1732,8 @@ final class PickerStore: ObservableObject {
                 }
             } catch {
                 guard delivery == attempt else { return }
-                failure = .operation(error)
+                // The engine's own notice says so and offers to try again.
+                if (error as? EngineClient.Rejected)?.data.reason != .notTaken { failure = .operation(error) }
                 await refreshState(attempt)
             }
             if delivery == attempt {

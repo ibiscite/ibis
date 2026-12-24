@@ -266,7 +266,8 @@ impl ScreenInput<'_> {
                 .target_name
                 .as_deref()
                 .or(self.target_app)
-                .filter(|_| self.query.trim().is_empty() && !self.palette)
+                // An empty library shows its own card instead, with the way out of it.
+                .filter(|_| self.query.trim().is_empty() && !self.palette && !self.library_empty)
                 .and_then(|app| {
                     let detail = if self.reference_list_bibtex {
                         "picker-native-reference-bibtex-detail"
