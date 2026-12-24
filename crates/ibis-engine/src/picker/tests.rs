@@ -362,16 +362,24 @@ fn a_return_before_a_button_showed_follows_the_paste_setting() {
 fn a_return_does_nothing_but_cite_until_the_screen_offers_more() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "pandoc");
-    let found = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
-    let missed = act(&mut picker, &engine, json!({"intent":"type","query":"qqqqq"}));
-    assert!(matches!(missed.screen.enter_action, Some(PickerEnterAction::Recovery)));
+    let ready = picker.state(&engine);
+    let blocked = picker.open(
+        &engine,
+        PickerOpening::default(),
+        scope("pandoc"),
+        Vec::new(),
+        Language::English,
+        None,
+    );
+    assert!(matches!(blocked.screen.enter_action, Some(PickerEnterAction::Recovery)));
     let enter = |shown: Option<u64>| json!({"intent":"enter","press":1,"shown":shown,"run_action":true});
-    for shown in [None, Some(found.revision)] {
+    for shown in [None, Some(ready.revision)] {
         let early = act(&mut picker, &engine, enter(shown));
         assert!(early.effect.is_none() && early.deliver.is_none(), "{shown:?}");
         assert!(matches!(early.screen.enter_action, Some(PickerEnterAction::Recovery)));
     }
-    assert!(act(&mut picker, &engine, enter(Some(missed.revision))).effect.is_some());
+    let asked = act(&mut picker, &engine, enter(Some(blocked.revision)));
+    assert!(matches!(asked.effect, Some(PickerEffect::Run { .. })));
 }
 
 #[test]
@@ -2230,7 +2238,7 @@ fn picker_primary_button_follows_return_across_screens() {
                 &engine,
                 PickerIntent::Enter {
                     press: None,
-                    shown: None,
+                    shown: Some(state.revision),
                     variant: Default::default(),
                     copy: false,
                     seen: state.highlight.clone(),
