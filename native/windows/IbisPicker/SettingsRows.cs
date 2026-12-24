@@ -38,6 +38,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     private readonly List<MenuFlyoutItem> sourceItems = [];
     private (Panel Panel, int FoundLimit)? libraryCards;
     private string? shownLibraries;
+    private StackPanel? foundPanel;
+    private readonly List<(string File, SettingsCard Card, Button Use)> foundRows = [];
     private Action? showRecommended;
     private bool editable;
     private bool connected;
@@ -71,7 +73,6 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     internal string? LiveShortcut => opening.Label();
     internal SettingsResult? Saved => saved;
     internal const string TypeSample = "Aa";
-    internal string? LibraryPath => saved?.Libraries.FirstOrDefault()?.File;
     internal Action? OnSaved { get; set; }
     internal Action<bool>? WritingSaved { get; set; }
     internal Action<SettingsPageId>? Navigate { get; set; }
@@ -105,6 +106,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
         Control? focus = null;
         InfoBar? warning = null;
+        bool library = false;
         var key = (row.Binding as SettingsBinding.Preference)?.Key;
         if (row.SettingsKey is { } fileKey)
         {
@@ -206,6 +208,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             onLibrary: _ =>
             {
                 LibraryStatus(card);
+                library = true;
             },
             onDetail: detail =>
             {
@@ -309,6 +312,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         parent.Children.Add(card);
         if (warning is not null)
             parent.Children.Add(warning);
+        if (library)
+            parent.Children.Add(FoundPanel());
         return new RenderedRow(card, focus);
     }
 
@@ -767,6 +772,54 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         };
     }
 
+    /// <summary>Libraries other reference managers have open (JabRef), under the library row, each one click away. The engine fills them on a discovery read.</summary>
+    private StackPanel FoundPanel()
+    {
+        var heading = new TextBlock
+        {
+            Text = Text("settings-found-title"),
+            Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
+            Margin = new Thickness(0, DesignTokens.GapGroup, 0, DesignTokens.GapTight),
+        };
+        AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
+        return foundPanel = new StackPanel { Spacing = DesignTokens.GapTight, Visibility = Visibility.Collapsed, Children = { heading } };
+    }
+
+    /// <summary>One row per found library with Use; the chosen one leaves the list.</summary>
+    private void ShowFound()
+    {
+        if (foundPanel is not { } panel)
+            return;
+        if (saved?.FoundLibraries is { } found)
+        {
+            foreach (var (_, card, _) in foundRows)
+                panel.Children.Remove(card);
+            foundRows.Clear();
+            foreach (var library in found)
+            {
+                string label = Text("settings-use-found");
+                var use = new Button { Content = label };
+                AutomationProperties.SetName(use, $"{label} {library.Name}");
+                string file = library.File;
+                use.Click += (_, _) => SubmitLibrary(new SettingsChangeRequestChooseFile(file));
+                var card = new SettingsCard { Header = library.Name, Description = library.FoundIn, Content = use };
+                ToolTipService.SetToolTip(card, file);
+                panel.Children.Add(card);
+                foundRows.Add((file, card, use));
+            }
+        }
+        string? chosen = saved?.Libraries.FirstOrDefault()?.File;
+        bool shown = false;
+        foreach (var (file, card, use) in foundRows)
+        {
+            bool visible = !string.Equals(file, chosen, StringComparison.OrdinalIgnoreCase);
+            card.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            use.IsEnabled = connected && editable && !choosing;
+            shown |= visible;
+        }
+        panel.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private MenuFlyoutItem AddChoice(string label, Action choose)
     {
         var item = new MenuFlyoutItem { Text = label };
@@ -893,6 +946,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     private void UpdateLibrary()
     {
         ShowLibraryCards();
+        ShowFound();
         if (libraryCard is not { } card)
             return;
 

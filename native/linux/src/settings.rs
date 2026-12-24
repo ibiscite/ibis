@@ -204,6 +204,7 @@ impl Settings {
     pub fn new(
         parent: &adw::ApplicationWindow,
         declaration: Rc<Declaration>,
+        select: impl Fn(LibraryChoice) + 'static,
         select_preference: impl Fn(Preference, PreferenceValue) + 'static,
         set_key: impl Fn(PickerActionId, Option<String>) + 'static,
         settings_act: impl Fn(SettingsAct) + 'static,
@@ -222,6 +223,7 @@ impl Settings {
         window.set_application(parent.application().as_ref());
 
         let select_preference: Rc<dyn Fn(Preference, PreferenceValue)> = Rc::new(select_preference);
+        let select: Rc<dyn Fn(LibraryChoice)> = Rc::new(select);
         let mut shortcut = None;
         let mut library = None;
         let search_grants = crate::system_search::grants();
@@ -307,8 +309,9 @@ impl Settings {
                             rendered
                         }
                         Control::Library => {
-                            let view = LibraryRow::new(row, &declaration.words);
+                            let view = LibraryRow::new(row, &declaration.words, Rc::clone(&select));
                             let rendered = view.row.clone();
+                            inline_pages.push(view.found.clone());
                             library = Some(view);
                             rendered
                         }
@@ -946,16 +949,61 @@ impl PasteAccess {
 pub struct LibraryRow {
     row: adw::ActionRow,
     problem: adw::ActionRow,
+    /// Libraries other reference managers have open, each one click away.
+    found: adw::PreferencesGroup,
+    found_rows: RefCell<Vec<(String, adw::ActionRow)>>,
+    select: Rc<dyn Fn(LibraryChoice)>,
 }
 
 impl LibraryRow {
-    fn new(row: &Row, words: &BTreeMap<&'static str, String>) -> Self {
+    fn new(row: &Row, words: &BTreeMap<&'static str, String>, select: Rc<dyn Fn(LibraryChoice)>) -> Self {
         let row = action_row(row, words);
         row.set_subtitle(&word("library-checking"));
         Self {
             row,
             problem: adw::ActionRow::builder().use_markup(false).visible(false).build(),
+            found: adw::PreferencesGroup::builder()
+                .title(word("settings-found-title"))
+                .visible(false)
+                .build(),
+            found_rows: RefCell::default(),
+            select,
         }
+    }
+
+    /// One row per found library with a Use button; the chosen one goes.
+    fn show_found(&self, state: &SettingsResult) {
+        let chosen = state.libraries.first().and_then(|library| library.file.clone());
+        if let Some(found) = &state.found_libraries {
+            for (_, row) in self.found_rows.take() {
+                self.found.remove(&row);
+            }
+            for library in found {
+                let row = adw::ActionRow::builder()
+                    .title(&library.name)
+                    .subtitle(&library.found_in)
+                    .tooltip_text(&library.file)
+                    .use_markup(false)
+                    .build();
+                let label = word("settings-use-found");
+                let using = gtk::Button::builder().label(&label).valign(gtk::Align::Center).build();
+                using.update_property(&[gtk::accessible::Property::Label(&format!("{label} {}", library.name))]);
+                row.add_suffix(&using);
+                row.set_activatable_widget(Some(&using));
+                let select = Rc::clone(&self.select);
+                let file = library.file.clone();
+                using.connect_clicked(move |_| select(LibraryChoice::File(file.clone())));
+                self.found.add(&row);
+                self.found_rows.borrow_mut().push((library.file.clone(), row));
+            }
+        }
+        let mut shown = false;
+        for (file, row) in self.found_rows.borrow().iter() {
+            let visible = chosen.as_deref() != Some(file.as_str());
+            row.set_visible(visible);
+            shown |= visible;
+        }
+        self.found.set_visible(shown);
     }
 
     fn loading(&self) {
@@ -973,6 +1021,7 @@ impl LibraryRow {
         self.row.set_subtitle(&name);
         self.row.set_tooltip_text(file);
         self.problem.set_visible(false);
+        self.show_found(state);
     }
 
     /// The engine refused the chosen library, in its own words.

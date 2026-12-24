@@ -2996,6 +2996,11 @@ impl Picker {
                 glib::clone!(
                     #[weak(rename_to = picker)]
                     self,
+                    move |choice| picker.choose_library_source(choice)
+                ),
+                glib::clone!(
+                    #[weak(rename_to = picker)]
+                    self,
                     move |key, value| picker.set_preference(key, value)
                 ),
                 glib::clone!(

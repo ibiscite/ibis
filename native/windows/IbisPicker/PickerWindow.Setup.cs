@@ -135,7 +135,7 @@ public sealed partial class PickerWindow
         offeredWelcome = true;
         var window = new WelcomeWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, OpeningHost,
             EnableWelcomeShortcut, WelcomePractice, () => OpenIbisWindow());
-        window.Rows.ZoteroWeb = ShowZoteroWeb;
+        window.Rows.ZoteroWeb = () => ShowLibraryDetail(new SettingsDetailTargetZoteroWeb());
         welcomeWindow = window;
         ApplyAppearance(window);
         window.Closed += (_, _) =>
@@ -147,8 +147,8 @@ public sealed partial class PickerWindow
                 EnableWelcomeShortcut();
         };
         UpdateSettingsRows(discovered: libraryDiscovery is not null);
-        BringForward(window, fromShortcut);
         UpdateLibraryWatch();
+        BringForward(window, fromShortcut);
     }
 
     internal void ShowUpdateSettings() => ShowSettingsPage(SettingsPageId.General);
@@ -215,7 +215,7 @@ public sealed partial class PickerWindow
     private void UpdateLibraryWatch()
     {
         bool discover = !closing.IsCancellationRequested &&
-            (settingsWindow?.ShowsLibrarySetup == true || welcomeWindow is not null);
+            (welcomeWindow is not null || settingsWindow?.ShowsLibrarySetup == true);
         if (discover && libraryWatch is null)
         {
             var watch = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
@@ -282,7 +282,7 @@ public sealed partial class PickerWindow
     }
 
     // Discovery also observes paths outside the selected library. Keep that
-    // watch only while its Libraries page or Welcome is actually visible.
+    // watch only while Welcome or the Libraries page is actually visible.
     private async Task WatchLibrarySetup(CancellationTokenSource watch)
     {
         using (watch)
