@@ -916,6 +916,7 @@ enum PickerWord {
     case previewForward
     case previewGoToPage
     case previewHighlight
+    case previewHighlightUnplaced
     case previewInferred
     case previewLink
     case previewLinkCancel
@@ -960,6 +961,9 @@ enum PickerWord {
     case previewShortcuts
     case previewSidebar
     case previewTryAgain
+    case previewUndoHighlight
+    case previewUndoHighlightDelete
+    case previewUndoHighlightNote
     case previewUsePage
     case previewUsePrintedPage
     case previewWindow
@@ -1951,6 +1955,7 @@ enum PickerWords {
             .previewForward: "تقدّم",
             .previewGoToPage: "انتقل إلى صفحة",
             .previewHighlight: "حفظ التمييز",
+            .previewHighlightUnplaced: "من نسخة أخرى من ملف PDF هذا",
             .previewInferred: "مستنتج",
             .previewLink: "ربط بمرجع",
             .previewLinkCancel: "إلغاء",
@@ -1995,6 +2000,9 @@ enum PickerWords {
             .previewShortcuts: "في المعاينة",
             .previewSidebar: "إظهار الشريط الجانبي أو إخفاؤه",
             .previewTryAgain: "حاول مجددًا",
+            .previewUndoHighlight: "تراجع عن حفظ التمييز",
+            .previewUndoHighlightDelete: "تراجع عن حذف التمييز",
+            .previewUndoHighlightNote: "تراجع عن تحرير الملاحظة",
             .previewUsePage: "استخدم للصفحات المجاورة",
             .previewUsePrintedPage: "استخدم للصفحات المجاورة",
             .previewWindow: "معاينة",
@@ -2918,6 +2926,7 @@ enum PickerWords {
             .previewForward: "Forward",
             .previewGoToPage: "Go to Page",
             .previewHighlight: "Save Highlight",
+            .previewHighlightUnplaced: "From another version of this PDF",
             .previewInferred: "Inferred",
             .previewLink: "Link to Reference",
             .previewLinkCancel: "Cancel",
@@ -2962,6 +2971,9 @@ enum PickerWords {
             .previewShortcuts: "In Preview",
             .previewSidebar: "Toggle Sidebar",
             .previewTryAgain: "Try Again",
+            .previewUndoHighlight: "Undo Save Highlight",
+            .previewUndoHighlightDelete: "Undo Delete Highlight",
+            .previewUndoHighlightNote: "Undo Edit Note",
             .previewUsePage: "Use for Nearby Pages",
             .previewUsePrintedPage: "Use for Nearby Pages",
             .previewWindow: "Preview",
@@ -3885,6 +3897,7 @@ enum PickerWords {
             .previewForward: "Adelante",
             .previewGoToPage: "Ir a la página",
             .previewHighlight: "Guardar resaltado",
+            .previewHighlightUnplaced: "De otra versión de este PDF",
             .previewInferred: "Inferido",
             .previewLink: "Vincular a una referencia",
             .previewLinkCancel: "Cancelar",
@@ -3929,6 +3942,9 @@ enum PickerWords {
             .previewShortcuts: "En la vista previa",
             .previewSidebar: "Mostrar u ocultar la barra lateral",
             .previewTryAgain: "Volver a intentarlo",
+            .previewUndoHighlight: "Deshacer Guardar resaltado",
+            .previewUndoHighlightDelete: "Deshacer Eliminar resaltado",
+            .previewUndoHighlightNote: "Deshacer Editar nota",
             .previewUsePage: "Usar para páginas cercanas",
             .previewUsePrintedPage: "Usar para páginas cercanas",
             .previewWindow: "Vista previa",
@@ -4852,6 +4868,7 @@ enum PickerWords {
             .previewForward: "進む",
             .previewGoToPage: "ページに移動",
             .previewHighlight: "ハイライトを保存",
+            .previewHighlightUnplaced: "このPDFの別のバージョンから",
             .previewInferred: "推定",
             .previewLink: "参考文献にリンク",
             .previewLinkCancel: "キャンセル",
@@ -4896,6 +4913,9 @@ enum PickerWords {
             .previewShortcuts: "プレビュー内",
             .previewSidebar: "サイドバーを表示／非表示",
             .previewTryAgain: "再試行",
+            .previewUndoHighlight: "ハイライトの保存を取り消す",
+            .previewUndoHighlightDelete: "ハイライトの削除を取り消す",
+            .previewUndoHighlightNote: "メモの編集を取り消す",
             .previewUsePage: "前後のページに適用",
             .previewUsePrintedPage: "前後のページに適用",
             .previewWindow: "プレビュー",
@@ -5819,6 +5839,7 @@ enum PickerWords {
             .previewForward: "前进",
             .previewGoToPage: "前往页面",
             .previewHighlight: "保存高亮",
+            .previewHighlightUnplaced: "来自此 PDF 的其他版本",
             .previewInferred: "推断值",
             .previewLink: "关联参考文献",
             .previewLinkCancel: "取消",
@@ -5863,6 +5884,9 @@ enum PickerWords {
             .previewShortcuts: "在预览中",
             .previewSidebar: "显示或隐藏边栏",
             .previewTryAgain: "重试",
+            .previewUndoHighlight: "撤销保存高亮",
+            .previewUndoHighlightDelete: "撤销删除高亮",
+            .previewUndoHighlightNote: "撤销编辑笔记",
             .previewUsePage: "用于相邻页面",
             .previewUsePrintedPage: "用于相邻页面",
             .previewWindow: "预览",

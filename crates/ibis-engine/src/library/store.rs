@@ -55,7 +55,7 @@ pub(super) enum Kept {
 
 /// Every table in the library. Nothing else creates one, so a new table has to
 /// say here whether a backup keeps it.
-pub(super) const TABLES: [(&str, Kept, &str); 15] = [
+pub(super) const TABLES: [(&str, Kept, &str); 16] = [
     (
         "library",
         Kept::History,
@@ -71,12 +71,18 @@ pub(super) const TABLES: [(&str, Kept, &str); 15] = [
         Kept::Rows,
         "id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL, query TEXT NOT NULL",
     ),
-    // One attachment's highlights and notes, for one revision of its PDF.
+    // What a person marked, on the reference it was made on. Null before the
+    // PDF has one. `slot` is where the PDF was, so a changed one is noticed.
     (
-        "passages",
+        "highlights",
         Kept::Rows,
-        "attachment TEXT NOT NULL, revision TEXT NOT NULL, id TEXT NOT NULL, data BLOB NOT NULL,
-         PRIMARY KEY(attachment,revision,id)",
+        "id TEXT PRIMARY KEY NOT NULL, library TEXT, item TEXT, slot TEXT NOT NULL, data BLOB NOT NULL",
+    ),
+    // Where a highlight is in one exact PDF, by its contents.
+    (
+        "anchors",
+        Kept::Rows,
+        "highlight TEXT NOT NULL, revision TEXT NOT NULL, data BLOB NOT NULL, PRIMARY KEY(highlight, revision)",
     ),
     (
         "library_undo",
@@ -238,6 +244,16 @@ impl LocalLibrary {
             tx.execute_batch(&format!("CREATE TABLE IF NOT EXISTS {name} ({columns})"))
                 .map_err(unavailable)?;
         }
+        // A highlight can also belong to a reference that only a source has,
+        // so its row can't point at `objects` and cascade, and a restore
+        // writes the tables in any order.
+        tx.execute_batch(
+            "CREATE TRIGGER IF NOT EXISTS highlights_go AFTER DELETE ON objects
+             BEGIN DELETE FROM highlights WHERE item=old.id; END;
+             CREATE TRIGGER IF NOT EXISTS anchors_go AFTER DELETE ON highlights
+             BEGIN DELETE FROM anchors WHERE highlight=old.id; END",
+        )
+        .map_err(unavailable)?;
         let id = match tx
             .query_row("SELECT id FROM library", [], |r| r.get::<_, String>(0))
             .optional()

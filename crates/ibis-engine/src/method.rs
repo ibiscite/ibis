@@ -966,6 +966,8 @@ rows! {
         PreviewLink "preview/link": PreviewLinkRequest => PreviewReply { turn: Change, deadline: Read }
         /// Remember the current place or confirm a printed label.
         PreviewPlace "preview/place": PreviewPlaceRequest => PreviewReply { action: PreviewPlace Direct, turn: Change, deadline: Read }
+        /// Read what was marked in the open PDF, or change it.
+        PreviewHighlights "preview/highlights": PreviewHighlightsRequest => PreviewReply { action: PreviewHighlights Direct, turn: Change, deadline: Read }
         /// Close a preview and cancel its work.
         PreviewClose "preview/close": PreviewDocRequest => PreviewReply { action: PreviewClose Direct, turn: Change, deadline: Read }
         /// Cancel a pending preview job.

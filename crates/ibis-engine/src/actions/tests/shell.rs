@@ -284,6 +284,7 @@ fn preview_cases(s: &mut Session<'_>) {
         s.request::<PreviewSelect>(json!({"doc":1,"from":point,"to":point,"mode":"text"})),
         s.request::<PreviewAct>(json!({"doc":1,"action":"print"})),
         s.request::<PreviewPlace>(page),
+        s.request::<PreviewHighlights>(json!({"doc":1})),
     ] {
         assert_eq!(reply.unwrap_err().code, ErrorCode::NotFound);
     }

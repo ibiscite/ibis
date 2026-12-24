@@ -36,12 +36,13 @@ at the same place.
 Preview is Ibis's own PDF window on all three systems, for looking at a source
 and choosing its page. Each PDF has its own window. A separate process draws the
 pages, never the picker or the library. Ibis never edits a PDF that belongs to
-the library or Zotero: saved highlights and notes are kept by Ibis, for that exact
-file. **Open in Zotero** and **Open in…** stay one click away.
+the library or Zotero: saved highlights and notes are kept by Ibis. **Open in
+Zotero** and **Open in…** stay one click away.
 
 - **The page to cite.** Preview shows printed and PDF pages apart: "p. 417 · PDF page 8 of 312", or "PDF page 8 of 312 · no printed page". A PDF page number is never used as the citation page. Where the number comes from is named: the PDF's own labels, or a page the person confirmed.
 - **An unknown page asks once**: "What number is printed on PDF page 8?" **Use for Nearby Pages** applies the answer to the unlabelled pages around it. Ibis remembers it, and the page last read, on this computer.
 - **Choosing is explicit**, never by scrolling. **Cite This Page** (⌘↩) cites the page in view, and with ⇧ cites through it. Selected text can be cited, copied, copied with its citation, or saved as a highlight with a note.
+- **A highlight belongs to its reference**, and Ibis finds its place by the PDF's contents. Moving the file, changing the key or merging the reference keeps it. Two references with the same PDF keep their own highlights. When the PDF itself changed, its highlights are listed without a place, never drawn on a guess.
 - **Go to a page** (⌥⌘G, Ctrl+G) reads a printed number. With no such page it says so and offers the PDF page with that number as a named choice. It never jumps silently.
 - **Find** (⌘F, Ctrl+F) shows a count and moves with F3 and Shift+F3. A page without text says it is an image, never "no matches". Recognised text from a scan is reviewed before it is saved.
 - **Zoom** has Fit Width and Actual Size; ⌘+, ⌘− and ⌘0 (Ctrl elsewhere). The sidebar shows contents and thumbnails with their printed numbers.

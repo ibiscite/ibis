@@ -176,7 +176,7 @@ pub struct PreviewHit {
     pub snippet: String,
 }
 
-#[derive(Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[schemars(rename = "PreviewWireSelectionPage")]
 pub struct PreviewSelectionPage {
     pub page: u32,
@@ -324,6 +324,44 @@ pub enum PreviewEffect {
     None {},
 }
 
+/// The highlights of an open PDF, in reading order. Those without a place come last.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireHighlights")]
+pub struct PreviewHighlights {
+    pub highlights: Vec<PreviewHighlight>,
+    /// Takes back the last change in this window. It names that change.
+    pub undo: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireHighlight")]
+pub struct PreviewHighlight {
+    /// Stays the same when the note changes, the file moves or its reference is merged.
+    pub id: String,
+    pub owner: PreviewHighlightOwner,
+    /// The marked words. Empty for a note about an area.
+    pub quote: String,
+    pub note: String,
+    /// Read from a picture of the page, so the words can be wrong.
+    pub scanned: bool,
+    /// The page as people read it, such as "Page 417 (12 of 30)". None without a place.
+    pub page: Option<String>,
+    /// Where to draw it. Empty when the PDF is no longer the one it was made in.
+    pub places: Vec<PreviewSelectionPage>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+#[schemars(rename = "PreviewWireHighlightOwner")]
+pub enum PreviewHighlightOwner {
+    /// Made in Ibis, so its note can be edited and it can be deleted.
+    Ibis,
+    /// Made in Zotero, which alone changes it.
+    Zotero,
+}
+
 #[derive(Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "PreviewWireLinkRow")]
@@ -404,6 +442,9 @@ pub enum PreviewReply {
     },
     Text {
         value: PageText,
+    },
+    Highlights {
+        value: PreviewHighlights,
     },
     Selection {
         value: PreviewSelection,

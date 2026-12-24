@@ -194,6 +194,24 @@ pub struct PreviewPlaceRequest {
     pub y: Option<i32>,
 }
 
+/// The highlights of an open PDF, after `change` if there is one.
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireHighlightsRequest")]
+pub struct PreviewHighlightsRequest {
+    pub doc: u64,
+    pub change: Option<PreviewHighlightChange>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+#[schemars(rename = "PreviewWireHighlightChange")]
+pub enum PreviewHighlightChange {
+    EditNote { id: String, note: String },
+    Delete { id: String },
+    Undo {},
+}
+
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "PreviewWireCatalogueRequest")]
