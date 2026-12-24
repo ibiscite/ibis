@@ -210,8 +210,7 @@ impl LibrarySession {
         Ok(Publication {
             engine,
             provider,
-            // One record waiting for review does not make the library unavailable.
-            available: warning.is_none_or(|warning| warning.reason == Some(ErrorReason::AdditionChanged)),
+            available: warning.is_none(),
         })
     }
 }
@@ -2400,7 +2399,6 @@ impl<'a> Connection<'a> {
             remaining_ms: None,
             text,
             kind: PickerNoticeKind::Offer,
-            placement: PickerNoticePlacement::Banner,
             action: Some(PickerNoticeAction::Respond),
             action_label: Some(action_label),
             command: Some(PickerActionId::RespondToNotice),

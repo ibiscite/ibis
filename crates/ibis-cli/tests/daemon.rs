@@ -1722,7 +1722,7 @@ fn a_dropped_pdf_is_reviewed_saved_citable_and_undone_in_one_picker_connection()
     let xmp = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:prism="http://prismstandard.org/namespaces/basic/2.0/" prism:doi="10.5555/synthetic.pdf"/></rdf:RDF></x:xmpmeta>"#;
     std::fs::write(
         &unmatched,
-        ibis_sources::pdf::read_details::invented_pdf_with_details(
+        ibis_sources::pdf::invented::invented_pdf_with_details(
             &["Invented DOI fixture"],
             &[("Title", "Unmatched invented PDF")],
             Some(xmp),
@@ -2900,7 +2900,7 @@ fn shell_replies_are_captured_for_the_shells() {
     // The day's catalogue tip takes the first opening; dismissed, it leaves
     // later openings free to teach a shortcut.
     let daily = tips.call("library/open", open.clone())["state"]["screen"]["notice"].clone();
-    assert_eq!(daily["placement"], "card");
+    assert_eq!(daily["kind"], "tip");
     let dismissed =
         json!({"intent":"notice-feedback","feedback":"dismissed","opening":daily["opening"],"prompt":daily["prompt"]});
     tips.call("picker/act", dismissed);
@@ -5166,7 +5166,7 @@ fn a_private_picker_refuses_a_citation_from_an_edited_file() {
             assert_eq!(degraded["libraries"][0]["condition"], "ready");
             let no_matches = engine.call("picker/act", json!({"intent":"type","query":"zzqxv"}));
             assert_eq!(no_matches["screen"]["empty"]["kind"], "no-matches");
-            assert_eq!(no_matches["screen"]["notice"]["placement"], "banner");
+            assert_eq!(no_matches["screen"]["notice"]["kind"], "problem");
             assert_eq!(
                 no_matches["screen"]["notice"]["status"]["cause"],
                 "library-refresh-failed"

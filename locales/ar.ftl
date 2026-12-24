@@ -276,7 +276,6 @@ picker-apply = طبّق
 picker-tip-page = في المرة القادمة، اضغط { $key } لتعديل الصفحة.
 picker-tip-add = في المرة القادمة، اضغط { $key } لإضافة مرجع.
 picker-tip-actions = في المرة القادمة، اضغط { $key } لفتح { -commands-name }.
-picker-tip-card-title = هل تعلم؟
 picker-tip-card-commands = اكتب > في البحث لتشغيل أي أمر.
 picker-tip-card-peek = تعرض «نظرة» تفاصيل المرجع وملف PDF بجانب المنتقي.
 picker-tip-card-details = انقر الاستشهاد لإضافة صفحة أو كلمات حوله.
@@ -635,7 +634,6 @@ picker-native-density = كثافة الصفوف
 picker-native-search-from-screen = ابحث من الشاشة
 picker-native-snip-no-text = لم يُعثر على نص في تلك المنطقة.
 # Windows: the snipping overlay would not open.
-picker-native-ocr-identity = يحتاج Windows إلى إصدار Ibis المُحزّم لقراءة الصور. اكتب ما تريد البحث عنه.
 picker-native-ocr-language = ثبّت التعرّف على النصوص للغتك في إعدادات Windows أو اكتب ما تريد البحث عنه.
 picker-native-ocr-unavailable = تعذّرت على Windows قراءة هذه الصورة. اكتب ما تريد البحث عنه.
 picker-native-suggest-clipboard = البحث عن مرجع من الحافظة
@@ -2726,6 +2724,14 @@ home-library-references = { $count ->
     [few] { $count } مراجع
     [many] { $count } مرجعًا
    *[other] { $count } مرجع
+}
+home-library-unread = { $count ->
+    [zero] كل المدخلات مقروءة
+    [one] تعذّرت قراءة مدخل واحد
+    [two] تعذّرت قراءة مدخلين
+    [few] تعذّرت قراءة { $count } مدخلات
+    [many] تعذّرت قراءة { $count } مدخلًا
+   *[other] تعذّرت قراءة { $count } مدخل
 }
 home-library-checked-days = { $count ->
     [zero] فُحص اليوم

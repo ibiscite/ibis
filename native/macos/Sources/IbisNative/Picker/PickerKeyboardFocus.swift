@@ -29,7 +29,6 @@ extension PickerStore {
         case .noMatch(let action): settled && !inPalette && screen?.empty?.kind == .noMatches
             && screen?.empty?.primary?.id == action && canRun(action)
         case .notice(let command): noticeCommands.contains(command) && canRun(command)
-            && (engineNotice?.placement != .banner || clientProblem == nil)
         case .clientFix(let fix): screenRecordingFixes.contains(fix)
         case .addition(let control): additionControls.contains(control)
         }
@@ -49,11 +48,9 @@ extension PickerStore {
         let noMatches = (screen?.empty?.primary).map { [PickerControl.noMatch($0.id)] } ?? []
         // The engine can publish a notice before SwiftUI installs its buttons.
         let notices = shownNoticeCommands.filter { anchors[.noticeAction($0)] != nil }.map { PickerControl.notice($0) }
-        let headerActions = engineNotice?.placement == .banner && clientProblem == nil
-            ? notices : screenRecordingFixes.map { PickerControl.clientFix($0) }
-        let previewActions = engineNotice?.placement == .preview ? notices : []
-        let earlierControls = scope + filters + headerActions + additionControls.map(PickerControl.addition)
-        let order = earlierControls + noMatches + [.citation] + previewActions + [.format, .actions, .delivery]
+        let fixes = screenRecordingFixes.map { PickerControl.clientFix($0) }
+        let earlierControls = scope + filters + additionControls.map(PickerControl.addition)
+        let order = earlierControls + noMatches + fixes + notices + [.citation, .format, .actions, .delivery]
         guard let next = order.first(where: { canHoldFocus($0, focused: nil) }) else { return false }
         moveKeyboardFocus(to: next)
         return true

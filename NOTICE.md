@@ -31,7 +31,7 @@ Every package also carries `THIRD-PARTY-NOTICES.txt`, generated at build time,
 with the copyright and licence texts for the Rust crates and Fluent UI assets
 compiled into Ibis.
 
-The isolated PDF preview helper uses **pdfium-render** (MIT OR Apache-2.0).
+Ibis reads and draws PDFs with **pdfium-render** (MIT OR Apache-2.0).
 The native **PDFium** distribution comes from
 [bblanchon/pdfium-binaries](https://github.com/bblanchon/pdfium-binaries).
 Its MIT packaging licence and PDFium and third-party licences accompany
@@ -295,11 +295,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-## Agent skills for contributors — MIT License
-
-`.claude/skills/grill-me` and `.claude/skills/grilling` come unmodified from
-https://github.com/mattpocock/skills (Copyright (c) 2026 Matt Pocock), and
-`.claude/skills/blast-radius` from pstack in https://github.com/cursor/plugins
-(Copyright (c) 2026 Lauren Tan). Each folder carries its MIT licence. They are
-tools for working on Ibis and are not part of the `ibis` program.

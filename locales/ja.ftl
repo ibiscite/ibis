@@ -999,7 +999,6 @@ picker-apply = 適用
 picker-tip-page = 次回は { $key } でページを編集できます。
 picker-tip-add = 次回は { $key } で参考文献を追加できます。
 picker-tip-actions = 次回は { $key } で「{ -commands-name }」を開けます。
-picker-tip-card-title = ヒント
 picker-tip-card-commands = 検索フィールドに「>」を入力すると、コマンドを実行できます。
 picker-tip-card-peek = プレビューでは、ピッカーの横に参考文献の詳細とPDFが表示されます。
 picker-tip-card-details = 引用をクリックすると、ページや前後のテキストを追加できます。
@@ -1916,7 +1915,6 @@ picker-native-density = 行の間隔
 picker-native-search-from-screen = 画面から検索
 picker-native-snip-no-text = 指定した範囲にテキストが見つかりませんでした。
 # Windows: the snipping overlay would not open.
-picker-native-ocr-identity = 画像を読み取るにはパッケージ版の Ibis が必要です。検索語を入力してください。
 picker-native-ocr-language = Windows の設定で言語に対応する文字認識をインストールするか、検索語を入力してください。
 picker-native-ocr-unavailable = Windows で画像を読み取れませんでした。検索語を入力してください。
 picker-native-suggest-clipboard = クリップボードから文献を探す
@@ -2654,6 +2652,9 @@ home-library-checked-never = 未チェック
 home-library-checked-today = 今日チェック済み
 home-library-references = { $count ->
    *[other] 参考文献 { $count } 件
+}
+home-library-unread = { $count ->
+   *[other] { $count } 件の項目を読み取れません
 }
 home-library-checked-days = { $count ->
    *[other] { $count } 日前にチェック済み

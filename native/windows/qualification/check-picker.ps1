@@ -608,7 +608,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             if ($root.Current.ProcessId -eq $Owner -and $root.Current.Name -ceq 'Ibis Settings') {
                 $label = switch ($SettingsPage) {
                     'General' { 'Open Ibis' }
-                    'Libraries' { 'Replace Library' + [char]0x2026 }
+                    'Libraries' { 'Library details' }
                     'Citing' { 'Paste into the app you came from' }
                     'Shortcuts' { 'Edit Page or Locator' }
                     'AI Apps' { 'Pause All AI Access' }
@@ -734,6 +734,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                 $name = $name -creplace '(?s), [^,]*$', ''
             }
             # Fluent wraps the citation variable in a bidirectional isolate.
+            $evidence.previewTop = [int]($preview.Current.BoundingRectangle.Top - $root.Current.BoundingRectangle.Top)
             $evidence.preview = $name -creplace '^Citation: ', '' -creplace '(?s)^\u2068(.*)\u2069$', '$1'
         }
         if ($null -ne $ReviewQuery) {

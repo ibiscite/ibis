@@ -155,7 +155,7 @@ fn session_shares_a_revision_until_last_close_and_disconnect() {
 
 #[test]
 fn reader_link_reads_identifiers_from_the_frozen_pdf() {
-    let bytes = ibis_sources::pdf::read_details::invented_pdf_with_details(
+    let bytes = ibis_sources::pdf::invented::invented_pdf_with_details(
         &["Invented winds"],
         &[("Title", "The Red Kite"), ("doi", "10.5555/Kite")],
         None,

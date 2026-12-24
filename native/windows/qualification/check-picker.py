@@ -564,7 +564,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         send(lambda: press(ESCAPE), settings)
         wait(lambda: settings not in driver.windows(), "Settings to close")
         wait(lambda: focused(snapshot(), "invented"), "Settings to return to the picker's search")
-        print("UIA verified Settings showed the opening shortcut, Replace Library, and the paste setting, "
+        print("UIA verified Settings showed the opening shortcut, the library, and the paste setting, "
               "and returned focus to the picker search", flush=True)
 
         choose_format("Pandoc")
@@ -623,7 +623,10 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
              not last.get("references") and last.get("preview") == first,
              "the whole word 'harbour' after Backspace removed the last reference")
         send_checked(lambda: press(ESCAPE), "harbour")
-        wait(lambda: focused(snapshot(), ""), "search to clear before Undo")
+        wait(lambda: focused(snapshot(), "") and last.get("undo"), "search to clear while the message offers Undo")
+        citation = last["previewTop"]
+        wait(lambda: not snapshot().get("undo") and last.get("previewTop") == citation,
+             "the message to leave without moving the citation")
         send_checked(lambda: press_then_type((CTRL, 0x5A), "muller"), "")
         wait(lambda: focused(snapshot(), "muller") and last.get("references") == 2 and
              last.get("preview") == year_only, "the whole word 'muller' after Ctrl+Z restored the reference, form and locator")

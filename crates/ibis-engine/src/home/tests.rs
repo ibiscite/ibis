@@ -103,7 +103,7 @@ fn cancelled_and_superseded_workers_cannot_publish_a_late_document() {
     // Hold a check at its first progress notification. Finish it explicitly
     // after each transition, independent of the OS scheduler.
     let changes = fixture.changes.clone();
-    let pending = |id| Job::new(id, Words(Language::default()), changes.clone(), true);
+    let pending = |id| Job::new(id, Words(Language::default()), changes.clone(), true, false);
     let document = |name: &str| HomeDocument {
         path: name.into(),
         name: name.into(),
@@ -1386,44 +1386,43 @@ fn a_reference_from_the_chosen_file_opens_the_pdf_beside_it_even_after_a_key_rep
 }
 
 #[test]
-fn edited_source_rejected_import_still_exports_a_local_selection() {
+fn a_change_saved_as_cancel_arrives_is_reported_as_saved() {
     let mut fixture = Fixture::new();
-    fs::write(
-        &fixture.settings,
-        serde_json::json!({"library":{"bibtex":fixture.library}}).to_string(),
-    )
-    .unwrap();
-    let engine = Fixture::engine().unwrap();
-    let source = settings::LibrarySetting::Bibtex(fixture.library.clone());
-    engine
-        .open_chosen(
-            &fixture.settings,
-            Some(&source),
-            None,
-            LibraryView::App,
-            &Default::default(),
-        )
-        .unwrap();
-    let item = engine
-        .snapshot()
-        .unwrap()
-        .unique_key_owner("lantern2026")
-        .unwrap()
-        .clone();
-    fs::write(&fixture.library, format!("{LIBRARY}{LIBRARY}")).unwrap();
-    let destination = fixture.path("saved.bib");
-    let job = fixture.run_from(
-        None,
-        HomeWork::ExportReferences {
-            items: vec![item],
-            format: HomeExportFormat::Bibtex,
-            style: None,
-            destination: destination.clone(),
-        },
+    let changes = fixture.changes.clone();
+    let session = &mut fixture.jobs;
+    let mut finish = |id, saved: Result<HomeResult, String>| {
+        let work = HomeWork::LibraryChange {
+            change: HomeLibraryChange::Undo {},
+        };
+        session.next = id;
+        session.state.recover_lock().last = Some(Job::new(
+            id,
+            Words(Language::default()),
+            changes.clone(),
+            false,
+            writes(&work),
+        ));
+        let worker = Progress {
+            id,
+            session: Arc::downgrade(&session.state),
+        };
+        session.cancel(id).unwrap();
+        worker.finish(saved.map(|result| (result, None)), |_| {});
+        let state = session.state.recover_lock().last.as_ref().unwrap().state.clone();
+        assert!(!state.running);
+        state
+    };
+    let state = finish(
+        1,
+        Ok(HomeResult::LibraryChanged {
+            message: "Undo".into(),
+            item: None,
+        }),
     );
-    assert!(
-        fs::read_to_string(destination).is_ok_and(|text| text.contains("Invented Lantern")),
-        "{}",
-        job.status
-    );
+    assert_ne!(state.status, "Canceled.");
+    assert!(matches!(state.result, Some(HomeResult::LibraryChanged { .. })));
+    // Stopped in time: nothing was saved.
+    let state = finish(2, Err("An invented problem".into()));
+    assert_eq!(state.status, "Canceled.");
+    assert!(state.result.is_none());
 }

@@ -39,7 +39,7 @@ fn quote_returns_the_match_and_cites_a_confirmed_printed_page_with_permission() 
     let root = directory.path();
     std::fs::write(
         root.join("atlas.pdf"),
-        ibis_sources::pdf::read::invented_pdf(&["Chapter cover", "An invented brass lantern."], None),
+        ibis_sources::pdf::invented::invented_pdf(&["Chapter cover", "An invented brass lantern."], None),
     )
     .unwrap();
     let library = root.join("refs.bib");
@@ -270,7 +270,7 @@ fn attachment_file_sends_the_file_itself_only_with_permission() {
 
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
-    let pdf = ibis_sources::pdf::read::invented_pdf(&["An invented brass lantern."], None);
+    let pdf = ibis_sources::pdf::invented::invented_pdf(&["An invented brass lantern."], None);
     std::fs::write(root.join("atlas.pdf"), &pdf).unwrap();
     std::fs::write(root.join("notes.txt"), "Invented field notes.").unwrap();
     let library = root.join("refs.bib");

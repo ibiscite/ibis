@@ -137,7 +137,6 @@ pub struct PickerSession {
     dismissed_at: Option<SystemTime>,
     resumed: Option<String>,
     sort: PickerSort,
-    expanded: bool,
     notice_opening: NoticeOpening,
     notice_memory: NoticeMemory,
     notice_offers: Vec<NoticePrompt>,
@@ -627,7 +626,6 @@ impl PickerSession {
         self.dismissed_at = None;
         self.resumed = None;
         self.notices.clear_draft();
-        self.expanded = false;
         self.palette_from_key = false;
         self.online.reset();
     }
@@ -2045,11 +2043,7 @@ impl PickerSession {
                 .iter()
                 .find(|status| status.cause == cause)
                 .cloned()
-                .map(|status| {
-                    let mut notice = notice::problem(status);
-                    notice.placement = PickerNoticePlacement::Banner;
-                    notice
-                })
+                .map(notice::problem)
         };
         // A Library that opened keeps its references when their file is gone.
         let reload = library_notice(PickerProblemKind::LibraryRefreshFailed)
@@ -2116,7 +2110,7 @@ impl PickerSession {
                 let (_, id, command) = notice::TIPS.iter().find(|(tip, ..)| *tip == prompt)?;
                 Some((
                     prompt,
-                    notice::card(crate::catalogue::say(language, id, &[]), prompt, *command),
+                    notice::tip(crate::catalogue::say(language, id, &[]), prompt, *command),
                 ))
             });
         let online = self.offered_online(engine);
@@ -2353,9 +2347,6 @@ impl PickerSession {
                 })
                 .collect();
         }
-        // Once rows or commands show, the window stays tall until the picker is put away.
-        self.expanded |= !self.added.is_empty() || (!sections.is_empty() && (palette.is_some() || !search_empty));
-        screen.expanded = self.expanded;
         if palette.is_none() {
             screen.addition = self.online.addition(language, &screen.actions);
             if !self.opening.ready() && self.online.has_lookup() {

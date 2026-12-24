@@ -411,8 +411,9 @@ class Check:
                          "the disposable native updater package must have no feed or update key")
         framework = app / "Contents/Frameworks/Sparkle.framework"
         manifest = framework / "Resources/Info.plist"
-        self.require(manifest.is_file() and plistlib.loads(manifest.read_bytes()).get("CFBundleShortVersionString") == "2.10.1",
-                     "the app does not embed Sparkle 2.10.1")
+        pinned = subprocess.run(["bash", str(Path(__file__).with_name("sparkle.sh")), "version"], check=True, capture_output=True, text=True).stdout.strip()
+        self.require(manifest.is_file() and plistlib.loads(manifest.read_bytes()).get("CFBundleShortVersionString") == pinned,
+                     f"the app does not embed Sparkle {pinned}")
         self.require((framework / "Sparkle").is_symlink() and (framework / "Versions/Current").is_symlink(),
                      "the Sparkle framework layout lost its symlinks")
         notice = app / "Contents/Resources/notices/Sparkle-LICENSE"

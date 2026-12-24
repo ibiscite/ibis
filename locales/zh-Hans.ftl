@@ -247,7 +247,6 @@ picker-apply = 应用
 picker-tip-page = 下次可按 { $key } 编辑页码。
 picker-tip-add = 下次可按 { $key } 添加参考文献。
 picker-tip-actions = 下次可按 { $key } 打开“{ -commands-name }”。
-picker-tip-card-title = 你知道吗？
 picker-tip-card-commands = 在搜索框中输入 > 可运行任何命令。
 picker-tip-card-peek = “速览”会在选取器旁显示参考文献的详细信息和 PDF。
 picker-tip-card-details = 点按引用可添加页码或前后文字。
@@ -600,7 +599,6 @@ picker-native-text-reset = 默认文字大小
 picker-native-density = 行密度
 picker-native-search-from-screen = 从屏幕搜索
 picker-native-snip-no-text = 该区域中没有找到文本。
-picker-native-ocr-identity = Windows 需要打包版 Ibis 才能识别图片。请手动输入搜索词。
 picker-native-ocr-language = 请在 Windows 设置中安装适用于你的语言的文字识别功能，或手动输入搜索词。
 picker-native-ocr-unavailable = Windows 无法识别此图片。请手动输入搜索词。
 picker-native-suggest-clipboard = 从剪贴板查找文献
@@ -2476,6 +2474,9 @@ home-library-checked-never = 尚未检查
 home-library-checked-today = 今天已检查
 home-library-references = { $count ->
    *[other] { $count } 条参考文献
+}
+home-library-unread = { $count ->
+   *[other] { $count } 个条目无法读取
 }
 home-library-checked-days = { $count ->
    *[other] { $count } 天前已检查

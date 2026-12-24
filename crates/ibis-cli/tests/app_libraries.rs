@@ -147,7 +147,7 @@ fn the_library_chosen_in_the_app_is_read_when_none_is_named() {
     std::fs::write(&library, BIB.replace("Field Guide", "Source Revision")).unwrap();
     let (edited, warning) = search("atlas");
     assert_eq!(edited[0]["item"]["object"]["data"]["id"], id);
-    assert!(warning.contains("reference or library changed"), "{warning}");
+    assert_eq!(warning, "", "the person's correction stays");
     std::fs::write(&library, BIB.replace("2024}", "2031}")).unwrap();
     assert!(search("atlas").0.to_string().contains("2031"));
     std::fs::rename(&library, library.with_extension("moved")).unwrap();

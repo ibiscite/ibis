@@ -1,7 +1,7 @@
 use super::*;
 use std::error::Error;
-use std::io::{BufRead, BufReader, Read};
-use std::net::TcpListener;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{Ipv4Addr, TcpListener};
 use std::sync::mpsc;
 use std::thread;
 
@@ -65,7 +65,7 @@ fn live_keys_come_from_one_read_only_call_per_batch() -> Result {
     );
 
     let request = seen.recv()?;
-    assert!(request.starts_with("POST /better-bibtex/json-rpc HTTP/1.1\r\nHost: 127.0.0.1:"));
+    assert!(request.starts_with("POST /better-bibtex/json-rpc HTTP/1.1\r\n"));
     assert!(!request.to_ascii_lowercase().contains("origin:"));
     let body: Value = serde_json::from_str(request.split("\r\n\r\n").nth(1).ok_or("body")?)?;
     assert_eq!(body["method"], "item.citationkey");

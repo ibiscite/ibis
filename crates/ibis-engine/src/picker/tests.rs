@@ -3190,17 +3190,30 @@ fn tab_adds_pending_references_even_when_there_is_no_highlight() {
 }
 
 #[test]
+fn searches_and_drafts_keep_the_opening_frame() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    let frame =
+        |screen: PickerScreen| super::layout::picker_frame(crate::settings::declaration::Platform::HERE, screen.size);
+    let opening = frame(picker.state(&engine).screen);
+    for input in [
+        json!({"intent":"open-palette"}),
+        json!({"intent":"close-palette"}),
+        json!({"intent":"type","query":"lanterns"}),
+        json!({"intent":"add"}),
+        json!({"intent":"type","query":"zzqxv"}),
+        json!({"intent":"type","query":""}),
+    ] {
+        assert_eq!(frame(act(&mut picker, &engine, input).screen), opening);
+    }
+}
+
+#[test]
 fn palette_opens_from_the_key_and_the_optional_prefix() {
     let (_dir, engine) = two_books();
-    let mut first = session(&engine, "apa");
-    let commands = act(&mut first, &engine, json!({"intent":"open-palette"}));
-    assert!(
-        commands.screen.expanded,
-        "commands opened first size the window like results"
-    );
     let mut picker = session(&engine, "apa");
     let result = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
-    assert!(result.screen.expanded && result.screen.preview.is_some());
+    assert!(result.screen.preview.is_some());
     let palette = act(&mut picker, &engine, json!({"intent":"open-palette"}));
     assert!(matches!(
         palette.screen.enter_action,

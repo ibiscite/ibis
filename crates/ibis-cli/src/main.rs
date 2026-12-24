@@ -1,6 +1,5 @@
 //! Native streams over the shared CLI parser and engine dispatcher.
 mod crash;
-mod render;
 mod stdio;
 
 use ibis_core::contract::{Envelope, ErrorCode, ExitCode};
@@ -48,7 +47,7 @@ fn main() -> std::process::ExitCode {
         .get(1)
         .is_some_and(|arg| arg == ibis_sources::pdf::render::CHILD_ARGUMENT)
     {
-        return std::process::ExitCode::from(if arguments.len() == 2 { render::run() } else { 2 });
+        return std::process::ExitCode::from(if arguments.len() == 2 { ibis::render::run() } else { 2 });
     }
     // The PDF extractor's child process, started only by `ibis` itself; it
     // reads no settings and opens no library.

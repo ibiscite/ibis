@@ -26,11 +26,15 @@ pub(super) fn sources(
         .map_err(unavailable)?;
     let mut rows = stmt.query([]).map_err(unavailable)?;
     let redirects: BTreeMap<_, _> = review.redirects.iter().map(|(a, b)| (&a.key, &b.key)).collect();
+    let away: BTreeSet<_> = review.away.iter().map(|id| &id.key).collect();
     let disconnected = || words.get("local-disconnected");
     while let Some(row) = rows.next().map_err(unavailable)? {
         let item: String = row.get(0).map_err(unavailable)?;
         let id: String = row.get(1).map_err(unavailable)?;
         let provider: bool = row.get(2).map_err(unavailable)?;
+        if away.contains(&item) {
+            continue;
+        }
         let key = redirects.get(&item).copied().unwrap_or(&item);
         links.entry(key.clone()).or_default().push(id.clone());
         names.entry(id.clone()).or_insert_with(|| {
@@ -241,6 +245,7 @@ impl Work {
             .map_err(unavailable)?;
         let mut objects = read_objects(&tx, &local.id)?;
         let review = merge::review_objects(&tx, &local.id, &objects)?;
+        review.follow(&mut objects);
         let revs = Revisions::new(&tx, &review, &objects)?;
         let mut affected = BTreeSet::new();
         let mut reverse = vec![];
@@ -356,10 +361,9 @@ impl Work {
             Trash { .. } | Restore { .. } => {
                 for id in ids {
                     merge::decide_in(&tx, &review, &id, Decision::Trash(trash))?;
-                    // Taken out of the Trash after its source lost it: now it is the person's.
-                    if !trash {
-                        tx.execute("DELETE FROM source_items WHERE item=?1 AND gone", [&id.key])
-                            .map_err(unavailable)?;
+                    // Taken out of the Trash when no source offers it: now it is the person's.
+                    if !trash && review.away.contains(&id) {
+                        merge::own(&tx, &id.key)?;
                     }
                     reverse.push(Reverse::Trash(id, !trash));
                 }
@@ -391,8 +395,7 @@ impl Work {
             Merge { keep, retire } => {
                 merge::decide_in(&tx, &review, &retire.item, Decision::Redirect(Some(keep.item.clone())))?;
                 // The person joined these, so neither source can take the result away.
-                tx.execute("DELETE FROM source_items WHERE item=?1", [&keep.item.key])
-                    .map_err(unavailable)?;
+                merge::own(&tx, &keep.item.key)?;
                 reverse.push(Reverse::Split(retire.item));
                 selected = Some(keep.item);
             }
@@ -521,9 +524,10 @@ impl Work {
         if clear_undo || !reverse.is_empty() {
             tx.execute("DELETE FROM library_undo", []).map_err(unavailable)?;
         }
-        let after = read_objects(&tx, &local.id)?;
+        let mut after = read_objects(&tx, &local.id)?;
         if !reverse.is_empty() {
             let review = merge::review_objects(&tx, &local.id, &after)?;
+            review.follow(&mut after);
             let revs = Revisions::new(&tx, &review, &after)?;
             let guards = affected
                 .into_iter()
@@ -540,9 +544,10 @@ impl Work {
             )
             .map_err(unavailable)?;
         }
-        let snapshot = merge::snapshot(&tx, after)?;
+        // A change that cannot be read back is not saved. Nothing after the
+        // commit can fail, so a saved change is never reported as a problem.
+        merge::snapshot(&tx, after)?;
         tx.commit().map_err(unavailable)?;
-        local.publish(snapshot)?;
         Ok(HomeResult::LibraryChanged {
             item: selected,
             message: message(count),

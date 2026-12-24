@@ -90,7 +90,7 @@ final class PickerAppearanceTests: XCTestCase {
     }
 
     @MainActor
-    func testPickerFitsItsResultsAndKeepsTheSearchAtTheTop() async throws {
+    func testPickerKeepsTheOpeningFrameThroughSearchAndStartOver() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
         let fixture = try Fixture()
@@ -102,12 +102,12 @@ final class PickerAppearanceTests: XCTestCase {
         defer { panel.dismiss(forDelivery: true) }
 
         func fitted() -> Bool {
-            abs(panel.frame.height - max(MacLayout.initialHeight, ceil(store.contentHeight))) < 1
+            abs(panel.frame.height - store.heightLimit) < 1
         }
 
         func resultsLaidOut(_ count: Int) -> Bool {
             store.rows.count == count && Set(store.measurements.rows.keys) == Set(store.rows.map(\.id))
-                && abs(store.measurements.list.height - store.resultsHeight) < 0.5
+                && abs(store.measurements.chromeHeight + store.measurements.list.height - store.heightLimit) < 1
         }
 
         try await eventually { store.settled && store.libraryReady && fitted() && store.anchors[.query] != nil }
@@ -115,36 +115,32 @@ final class PickerAppearanceTests: XCTestCase {
         let query = try XCTUnwrap(store.anchors[.query])
         store.type("lantern")
         try await eventually(details: "Fit the single result",
-                             observed: "\(store.rows.count) results, measured \(store.contentHeight), frame \(panel.frame)") {
-            store.settled && resultsLaidOut(1) && fitted()
+                             observed: "\(store.rows.count) results, measured \(store.heightLimit), frame \(panel.frame)") {
+            store.settled && resultsLaidOut(1) && fitted() && store.anchors[.delivery] != nil
         }
-        let one = panel.frame
-        let oneResultHeight = store.resultsHeight
+        let button = try XCTUnwrap(store.anchors[.delivery])
+        XCTAssertEqual(panel.frame, fresh)
         store.type("invented")
-        try await eventually(details: "Fit both results in a taller list",
-                             observed: "\(store.rows.count) results, list height \(store.resultsHeight) vs \(oneResultHeight), frame \(panel.frame)") {
-            store.settled && resultsLaidOut(2) && fitted() && store.resultsHeight > oneResultHeight
-        }
-        XCTAssertEqual(panel.frame.maxY, one.maxY, accuracy: 1)
-        let two = panel.frame
-        XCTAssertLessThan(two.height, store.heightLimit)
+        try await eventually { store.settled && resultsLaidOut(2) && fitted() }
+        XCTAssertEqual(panel.frame, fresh)
+        XCTAssertEqual(try XCTUnwrap(store.anchors[.delivery]).maxY, button.maxY, accuracy: 0.5)
 
         store.type("zzqxv")
         try await eventually {
             store.settled && store.screen?.empty?.kind == .noMatches && store.anchors[.emptyBody] != nil
-                && fitted() && panel.frame.height < two.height
+                && fitted()
         }
         XCTAssertTrue(store.showsFooter)
         XCTAssertFalse(store.canRun(.deliver))
-        XCTAssertEqual(panel.frame.maxY, fresh.maxY, accuracy: 1)
+        XCTAssertEqual(panel.frame, fresh)
         XCTAssertEqual(try XCTUnwrap(store.anchors[.query]).minY, query.minY, accuracy: 0.5)
 
         store.startOver()
         try await eventually(details: "Start Over fits the fresh content below the same search",
-                             observed: "query \(store.query), measured \(store.contentHeight), frame \(panel.frame)") {
+                             observed: "query \(store.query), measured \(store.heightLimit), frame \(panel.frame)") {
             store.settled && store.query.isEmpty && fitted()
         }
-        XCTAssertEqual(panel.frame.maxY, fresh.maxY, accuracy: 1)
+        XCTAssertEqual(panel.frame, fresh)
         XCTAssertEqual(try XCTUnwrap(store.anchors[.query]).minY, query.minY, accuracy: 0.5)
     }
 
@@ -171,14 +167,14 @@ final class PickerAppearanceTests: XCTestCase {
         var sampled: [PickerStore.Anchor: CGRect] = [:]
         var steadySince = ContinuousClock.now
         try await eventually(details: "All picker rails fit the settled panel",
-                             observed: "missing \(required.filter { store.anchors[$0] == nil }), fitted \(panel.frame.height), measured \(store.contentHeight), notice \(String(describing: store.engineNotice?.kind))") {
+                             observed: "missing \(required.filter { store.anchors[$0] == nil }), fitted \(panel.frame.height), measured \(store.heightLimit), notice \(String(describing: store.engineNotice?.kind))") {
             let anchors = store.anchors.filter { required.contains($0.key) }
             if anchors != sampled {
                 sampled = anchors
                 steadySince = .now
             }
             return store.settled && anchors.count == required.count
-                && abs(panel.frame.height - ceil(store.contentHeight)) <= 0.5
+                && abs(panel.frame.height - store.heightLimit) <= 0.5
                 && steadySince.duration(to: .now) > .milliseconds(150)
         }
         let before = try keys.map { try XCTUnwrap(store.anchors[$0]) }
