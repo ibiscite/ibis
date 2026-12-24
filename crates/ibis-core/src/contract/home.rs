@@ -788,6 +788,9 @@ pub struct HomeOverviewRequest {
     pub language: Language,
     /// The library the window works on, when the shell chose one.
     pub library_file: Option<String>,
+    /// Asked because of `read_again_ms`, so nothing is read anew.
+    #[serde(default)]
+    pub again: bool,
 }
 
 /// A source problem leaves the overview visible without actionable rows.
@@ -808,6 +811,11 @@ pub struct HomeLibraryOverview {
     /// Why it cannot be read now, or that none is chosen.
     pub problem: Option<String>,
     pub actions: Vec<HomeAction>,
+    /// The library is still being read and this says what was last known.
+    /// Ask with `again` after this many milliseconds.
+    pub read_again_ms: Option<u32>,
+    /// What `home/browse` answers may have changed since the last overview.
+    pub rows_changed: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]

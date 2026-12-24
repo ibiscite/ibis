@@ -1,4 +1,5 @@
 use super::*;
+use crate::LibraryView;
 use HomeLibraryChange::*;
 use ibis_core::contract::Language;
 
@@ -207,6 +208,7 @@ fn the_window_and_the_picker_read_a_search_the_same_way() {
     let request = HomeOverviewRequest {
         language: Language::English,
         library_file: None,
+        again: false,
     };
     let overview = session.overview(request, w.engine.clone(), w.settings.clone()).unwrap();
     assert_eq!(
@@ -273,6 +275,7 @@ fn a_pdf_listed_in_the_connected_file_shows_filters_and_opens() {
     let request = HomeOverviewRequest {
         language: Language::English,
         library_file: None,
+        again: false,
     };
     session.overview(request, w.engine.clone(), w.settings.clone()).unwrap();
     let mut read = |pdf, selected| {
@@ -320,6 +323,7 @@ fn source_and_year_share_the_local_key_and_disconnection_is_visible() {
             HomeOverviewRequest {
                 language: Language::English,
                 library_file: None,
+                again: false,
             },
             w.engine.clone(),
             w.settings.clone(),
@@ -979,11 +983,10 @@ fn the_library_says_how_many_entries_it_left_out() {
         format!("{lantern}\n@book{{lantern,title={{Another}}}}\n{lantern}\n{SOURCE}"),
     )
     .unwrap();
-    let overview = w.library_overview(
-        Some(&source),
-        crate::settings::load(&w.settings).cites().unwrap(),
-        false,
-    );
+    let read = w
+        .engine
+        .open_chosen(&w.settings, Some(&source), None, LibraryView::App, &Default::default());
+    let overview = w.library_overview(Some(&source), read.unwrap());
     assert_eq!(overview.problem, None);
     let expected = [("home-library-references", 2), ("home-library-unread", 1)];
     let expected = expected.map(|(id, count)| w.words.counted(id, &[("count", count)]));

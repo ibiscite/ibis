@@ -654,9 +654,7 @@ impl Engine {
                 let key = match &proposal.preferred_key {
                     Some(key) if bibliography.key_taken(key) => return Err(WriteProblem::KeyTaken.into()),
                     Some(key) => key.clone(),
-                    None => KeyStyle::infer(current.snapshot.objects())
-                        .key(&fields, |key| bibliography.key_taken(key))
-                        .ok_or(WriteProblem::NoFreeKey)?,
+                    None => KeyStyle::infer(current.snapshot.objects()).key(&fields, |key| bibliography.key_taken(key)),
                 };
                 let mut fields = proposal.fields.clone();
                 if proposal.source.is_some() {

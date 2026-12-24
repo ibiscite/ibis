@@ -30,7 +30,6 @@ pub enum WriteProblem {
     Changed,
     FolderChanged,
     KeyTaken,
-    NoFreeKey,
     Damaged,
     Repeated,
     Unreadable,
@@ -86,7 +85,6 @@ impl WriteProblem {
             | Self::UnknownLibrary
             | Self::LibraryKind
             | Self::NotOpen
-            | Self::NoFreeKey
             | Self::ZoteroReadOnly
             | Self::LinkMoved
             | Self::KeptByBetterBibtex => R::ChooseLibrary,

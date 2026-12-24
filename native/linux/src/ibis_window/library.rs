@@ -13,6 +13,8 @@ pub(super) struct Browser {
     updating: Cell<bool>,
     pub detail: Cell<bool>,
     pub stale: Cell<bool>,
+    /// The page asks again soon for what a read beside it finds.
+    pub waiting: Cell<bool>,
     pub reading: Cell<bool>,
     pub pending: RefCell<Vec<String>>,
     pub saving: RefCell<Option<adw::Dialog>>,
@@ -107,10 +109,29 @@ impl Home {
     }
 
     pub(super) fn read_library(self: &Rc<Self>) {
-        self.load_library(false, false)
+        self.load_library(false, false, false)
     }
 
-    fn load_library(self: &Rc<Self>, more: bool, all: bool) {
+    /// Zotero is still being read: ask again once the engine expects more.
+    fn read_library_again(self: &Rc<Self>, wait: u32) {
+        if self.library.waiting.replace(true) {
+            return;
+        }
+        let window = Rc::downgrade(self);
+        glib::timeout_add_local_once(std::time::Duration::from_millis(wait.into()), move || {
+            let Some(home) = window.upgrade() else { return };
+            home.library.waiting.set(false);
+            if home.section.get() != HomeSection::Library {
+                home.overview_stale.set(true);
+            } else if home.busy.get() {
+                home.read_library_again(wait);
+            } else {
+                home.load_library(false, false, true);
+            }
+        });
+    }
+
+    fn load_library(self: &Rc<Self>, more: bool, all: bool, again: bool) {
         if self.busy.replace(true) {
             if !more {
                 self.library.stale.set(true)
@@ -140,13 +161,17 @@ impl Home {
         }
         let home = self.clone();
         let source = self.library_file.borrow().clone();
-        let check = self.overview_stale.replace(false)
+        let check = again
+            || self.overview_stale.replace(false)
             || self.overview.borrow().is_none()
             || (!more && !all && self.library.view.borrow().as_ref().is_some_and(|v| v.query == query));
         glib::spawn_future_local(async move {
             let result = home
                 .call(move |stream| {
-                    let overview = check.then(|| stream.home_overview(source)).transpose()?;
+                    let overview = check.then(|| stream.home_overview(source, again)).transpose()?;
+                    if again && overview.as_ref().is_some_and(|overview| !overview.rows_changed) {
+                        return Ok((None, overview));
+                    }
                     let mut view = stream.home_browse(sent, all)?;
                     while !all && !more && view.rows.len() < view.total.min(loaded) {
                         let mut next = view.query.clone();
@@ -157,14 +182,22 @@ impl Home {
                         }
                         view.rows.extend(page.rows);
                     }
-                    Ok((view, overview))
+                    Ok((Some(view), overview))
                 })
                 .await;
             home.library.reading.set(false);
             let destination = HomeSection::Library;
+            if let Ok((_, Some(overview))) = &result
+                && let Some(wait) = overview.read_again_ms
+            {
+                home.read_library_again(wait);
+            }
             if query == *home.library.query.borrow() {
                 match result {
-                    Ok((mut view, overview)) => {
+                    Ok((None, overview)) => {
+                        home.overview.replace(overview);
+                    }
+                    Ok((Some(mut view), overview)) => {
                         if more && let Some(old) = home.library.view.take() {
                             let mut rows = old.rows;
                             rows.append(&mut view.rows);
@@ -259,7 +292,7 @@ impl Home {
                 && let Some(h) = weak.upgrade()
                 && h.library.view.borrow().as_ref().is_some_and(|v| v.rows.len() < v.total)
             {
-                h.load_library(true, false);
+                h.load_library(true, false, false);
             }
         });
         let bar = adw::WrapBox::builder()
@@ -654,7 +687,7 @@ impl Home {
             "all",
             &words.select_all,
             view.can_select_all,
-            Box::new(|home| home.load_library(false, true)),
+            Box::new(|home| home.load_library(false, true, false)),
         );
         command(
             &more,

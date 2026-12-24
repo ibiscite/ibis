@@ -532,6 +532,14 @@ fn provider(state: &State) -> Result<Snapshot, EngineError> {
         .map_err(unavailable)
 }
 
+/// Moves when another connection saves, never for this one's own saves.
+fn others(library: &LocalLibrary) -> Result<i64, EngineError> {
+    library
+        .db
+        .query_row("PRAGMA data_version", [], |row| row.get(0))
+        .map_err(unavailable)
+}
+
 pub(super) struct Observation {
     index: Weak<SnapshotIndex>,
     stamp: (Option<u64>, LibraryView, bool),
@@ -782,7 +790,7 @@ impl Engine {
         let offline = read != Some(Ok(()));
         let _publication = self.shared.publication.recover_lock();
         let state = self.state()?;
-        let stamp = (saved, view, offline);
+        let mut stamp = (saved, view, offline);
         if let Some(seen) = &registry.observed
             && seen.stamp == stamp
             && seen.index.ptr_eq(&Arc::downgrade(&state.index))
@@ -830,6 +838,7 @@ impl Engine {
                 return Ok(None);
             }
             let mut local = LocalLibrary::connect(&root)?;
+            let before = others(&local)?;
             let imported = match slot {
                 Some(slot) => local.ingest(&slot.loaded, view, cancel)?,
                 None => local.apply(&provider(&state)?, None, view, |_| false, cancel)?,
@@ -861,6 +870,15 @@ impl Engine {
                 }
             }
             next.index = Arc::new(SnapshotIndex::updated(Arc::new(snapshot), &state.index));
+            if view == App {
+                // What this read itself saved is shown already. A save by
+                // anyone else in between is taken up as usual.
+                let now = registry.watch.current(&root)?;
+                if others(&local)? == before {
+                    stamp.0 = now;
+                    registry.refreshed = now;
+                }
+            }
             next
         };
         registry.observed = Some(Observation {
@@ -873,8 +891,21 @@ impl Engine {
         Ok(failure)
     }
 
+    /// Say which source is connected before it is read, so the saved
+    /// references answer for it and another source's leave.
+    pub(crate) fn connect_source(&self, settings: &Path) -> Result<(), EngineError> {
+        let local = LocalLibrary::connect(&crate::settings::library_root(settings)?)?;
+        let saved = crate::settings::load(settings);
+        let source = saved.cites().ok().and_then(|saved| saved.chosen()).map(connected);
+        merge::connect(&local.db, source.as_deref())
+    }
+
     pub(crate) fn accept_source(&self, settings: &Path) -> Result<(), EngineError> {
-        self.finish_chosen(settings, LibraryView::App, Some(Ok(())), &Cancellation::default())
+        self.take_up_source(settings, &Cancellation::default())
+    }
+
+    pub(crate) fn take_up_source(&self, settings: &Path, cancel: &Cancellation) -> Result<(), EngineError> {
+        self.finish_chosen(settings, LibraryView::App, Some(Ok(())), cancel)
             .map(|_| ())
     }
 

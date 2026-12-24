@@ -2339,7 +2339,22 @@ struct HomeLibraryOverview: Codable, Hashable, Sendable {
     let name: String
     let path: String?
     let problem: String?
+    let readAgainMs: UInt64?
     let references: String?
+    let rowsChanged: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case actions = "actions"
+        case bibliography = "bibliography"
+        case checked = "checked"
+        case kind = "kind"
+        case name = "name"
+        case path = "path"
+        case problem = "problem"
+        case readAgainMs = "read_again_ms"
+        case references = "references"
+        case rowsChanged = "rows_changed"
+    }
 }
 
 enum HomeLibraryPdf: String, Codable, Hashable, Sendable {
@@ -2594,10 +2609,12 @@ struct HomeOffer: Codable, Hashable, Sendable {
 }
 
 struct HomeOverviewRequest: Codable, Hashable, Sendable {
+    let again: Bool?
     let language: Language
     let libraryFile: String?
 
     enum CodingKeys: String, CodingKey {
+        case again = "again"
         case language = "language"
         case libraryFile = "library_file"
     }

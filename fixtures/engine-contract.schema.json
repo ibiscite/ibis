@@ -2823,7 +2823,6 @@
             "changed",
             "folder-changed",
             "key-taken",
-            "no-free-key",
             "damaged",
             "repeated",
             "unreadable",

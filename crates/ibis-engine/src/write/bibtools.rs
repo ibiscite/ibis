@@ -427,7 +427,7 @@ fn key_findings(path: &Path, text: &str) -> Vec<Finding> {
         .map(|(key, fields)| Finding {
             code: FindingCode::KeyPattern,
             line: None,
-            with: style.key(&fields, |_| false).into_iter().collect(),
+            with: vec![style.key(&fields, |_| false)],
             key: Some(key),
             field: None,
         })
@@ -451,10 +451,7 @@ fn renames(path: &Path, file: &BibFile<'_>, style: KeyStyle) -> Result<Vec<(Stri
     }
     let mut renames = Vec::new();
     for (key, fields) in pending {
-        let new = style
-            .key(fields, |candidate| taken.contains(&candidate.to_lowercase()))
-            .ok_or(WriteProblem::NoFreeKey)
-            .map_err(|_| bad_input())?;
+        let new = style.key(fields, |candidate| taken.contains(&candidate.to_lowercase()));
         taken.insert(new.to_lowercase());
         if new != key {
             renames.push((key, new));

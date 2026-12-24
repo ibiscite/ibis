@@ -7,6 +7,7 @@ namespace IbisPicker;
 public sealed partial class IbisWindow
 {
     private HomeLibraryOverview? overview;
+    private bool readingAgain;
     private string? BibFile => overview?.Bibliography;
 
     private async void LibraryRefreshClicked(object sender, RoutedEventArgs args) => await RunAsync(ReadLibraryAsync);
@@ -50,12 +51,38 @@ public sealed partial class IbisWindow
         }
     }
 
-    private async Task ReadOverviewAsync(PickerEngine client)
+    // Zotero is still being read: the page shows what was last known and asks again.
+    private async Task ReadLibraryAgainAsync(PickerEngine client, ulong wait)
+    {
+        if (readingAgain)
+            return;
+        readingAgain = true;
+        try
+        {
+            do await Task.Delay((int)wait, closing.Token);
+            while (busy);
+            readingAgain = false;
+            if (!ReferenceEquals(client, engine))
+                return;
+            await ReadOverviewAsync(client, again: true);
+            if (overview is not { RowsChanged: true })
+                return;
+            while (busy) await Task.Delay((int)wait, closing.Token);
+            await RunAsync(current => ReadLibraryBrowseAsync(current));
+        }
+        catch (Exception error) when (PickerWindow.IsEngineError(error) || error is PickerRequestException)
+        {
+            if (!closing.IsCancellationRequested)
+                ShowProblem(SettingsDeclaration.Text("requestFailed"));
+        }
+    }
+
+    private async Task ReadOverviewAsync(PickerEngine client, bool again = false)
     {
         var previous = overview;
         try
         {
-            overview = await client.HomeOverviewAsync(new(client.InterfaceLanguage), closing.Token);
+            overview = await client.HomeOverviewAsync(new(client.InterfaceLanguage, Again: again), closing.Token);
             closing.Token.ThrowIfCancellationRequested();
         }
         catch
@@ -81,6 +108,8 @@ public sealed partial class IbisWindow
         DrawActions(LibraryActions, overview.Actions);
         LibrarySource.Visibility = Visibility.Visible;
         librarySourceAvailable = overview.Kind.Length > 0 || overview.Actions.Length > 0 || overview.Problem is not null;
+        if (overview.ReadAgainMs is { } wait)
+            _ = ReadLibraryAgainAsync(client, wait);
     }
 
     private async Task CheckLibraryAsync(PickerEngine client)
