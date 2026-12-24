@@ -1,18 +1,24 @@
-//! Zotero's database, read where it is. Ibis takes no lock on it and writes
-//! nothing beside it, so Zotero can start, write and quit at any moment.
+//! Zotero's database, read from a copy. Ibis takes no lock on Zotero's files,
+//! writes nothing beside them and lets go of them before SQLite starts, so
+//! Zotero can start, write, compact and quit at any moment.
 //!
 //! Zotero keeps recent changes in a `-wal` log until SQLite moves them into the
-//! database. An empty log means the database is whole: SQLite reads it as an
-//! immutable file. Otherwise Zotero is running or did not quit cleanly, and
-//! SQLite reads a copy of both in a private temporary folder, removed after the
-//! read. Moving logged pages into the database does not change the log, and the
-//! log's pages win over the database's, so a log that is the same before and
-//! after the database is copied makes a consistent pair.
+//! database, and writes the database at no other time. That gives two ways to
+//! know that a copy is one state of the library:
+//!
+//! - The log holds changes, and is the same before and after the database is
+//!   copied. The log's pages win over the database's, so pages that moved
+//!   meanwhile do no harm.
+//! - The log is empty once the database is copied, and the database then reads
+//!   the same a second time. The copy is what the file held in between, when no
+//!   page was on its way into it.
+//!
+//! The copy lies in a private temporary folder, removed after the read.
 use super::{ClosedError, ClosedWarning, Control, platform};
 use rusqlite::{Connection, OpenFlags};
 use std::fs::{File, Metadata};
 use std::hash::{DefaultHasher, Hasher};
-use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
+use std::io::{ErrorKind, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -24,18 +30,24 @@ const JOURNAL: &str = "zotero.sqlite-journal";
 /// Better BibTeX's keys of read-only group items.
 const KEYS: &str = "better-bibtex/read-only.json";
 
+/// The start of the temporary folder's name.
+const COPY: &str = "ibis-zotero-";
+/// No read takes this long, so an older copy is what a crash of Ibis left.
+const LEFT_BEHIND: Duration = Duration::from_secs(60 * 60);
+
 pub(super) struct Source {
     folder: PathBuf,
-    copy: Option<tempfile::TempDir>,
+    copy: tempfile::TempDir,
 }
 
 /// What tells one state of Zotero's files from the next. The log keeps its
 /// size while Zotero writes it again from the start, so its bytes count.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Stamp {
-    database: (u64, SystemTime, Header),
+    database: ([u64; 2], u64, SystemTime, Header),
     log: u64,
-    keys: Option<(u64, SystemTime)>,
+    /// `Err` when the keys cannot be read, which costs the keys alone.
+    keys: Result<Option<(u64, SystemTime)>, ()>,
 }
 
 impl Stamp {
@@ -51,11 +63,16 @@ impl Stamp {
             })?;
         }
         Ok(Self {
-            database: (seen.len(), modified(&seen)?, header(&mut database)?),
+            database: (
+                identity(&database, &seen)?,
+                seen.len(),
+                modified(&seen)?,
+                header(&mut database)?,
+            ),
             log: log.finish(),
-            keys: open(&folder, KEYS)?
-                .map(|(_, seen)| Ok((seen.len(), modified(&seen)?)))
-                .transpose()?,
+            keys: open(&folder, KEYS)
+                .and_then(|found| found.map(|(_, seen)| Ok((seen.len(), modified(&seen)?))).transpose())
+                .map_err(|_| ()),
         })
     }
 }
@@ -67,8 +84,14 @@ type Header = [u8; 100];
 fn header(database: &mut File) -> Result<Header, ClosedError> {
     let mut header = [0; 100];
     database.read_exact(&mut header).map_err(|_| ClosedError::Damaged)?;
-    database.seek(SeekFrom::Start(0)).map_err(|_| ClosedError::Unreadable)?;
     Ok(header)
+}
+
+/// Tells a database from the compacted one that takes its place.
+fn identity(file: &File, seen: &Metadata) -> Result<[u64; 2], ClosedError> {
+    platform::file_identity(file, seen)
+        .map(|(identity, _)| identity)
+        .ok_or(ClosedError::Unreadable)
 }
 
 fn chunks(
@@ -90,29 +113,26 @@ fn chunks(
 pub(super) fn read<T>(
     data: &Path,
     control: &Control,
-    query: impl Fn(&Source) -> Result<T, ClosedError>,
+    query: impl FnOnce(&Source) -> Result<T, ClosedError>,
 ) -> Result<T, ClosedError> {
     let folder = platform::directory(data, control)?;
-    let mut last = ClosedError::Changing;
     for wait in [0, 100, 400] {
         // Zotero saves often while it starts.
         std::thread::sleep(Duration::from_millis(wait));
         control.check()?;
-        match attempt(&folder, control, &query) {
-            Err(error @ (ClosedError::Changing | ClosedError::Damaged)) => last = error,
-            result => return result,
+        match copied(&folder, control) {
+            Err(ClosedError::Changing) => {}
+            source => return query(&source?),
         }
     }
-    Err(last)
+    Err(ClosedError::Changing)
 }
 
-fn attempt<T>(
-    folder: &Path,
-    control: &Control,
-    query: &impl Fn(&Source) -> Result<T, ClosedError>,
-) -> Result<T, ClosedError> {
-    let (mut database, seen) = open(folder, DATABASE)?.ok_or(ClosedError::NotFound)?;
-    let log = open(folder, LOG)?.filter(|(_, seen)| seen.len() > 0);
+/// One state of the library, copied, with Zotero's files closed again.
+fn copied(folder: &Path, control: &Control) -> Result<Source, ClosedError> {
+    let (database, seen) = open(folder, DATABASE)?.ok_or(ClosedError::NotFound)?;
+    control.check()?;
+    let log = open(folder, LOG)?;
     if seen
         .len()
         .saturating_add(log.as_ref().map_or(0, |(_, seen)| seen.len()))
@@ -121,37 +141,48 @@ fn attempt<T>(
         return Err(ClosedError::TooLarge);
     }
     refuse_hot_journal(folder)?;
-    let mut source = Source {
-        folder: folder.to_owned(),
-        copy: None,
-    };
-    if let Some((log, _)) = log {
-        let copy = tempfile::Builder::new()
-            .prefix("ibis-zotero-")
-            .tempdir()
-            .map_err(copying)?;
-        copy_to(&log, &copy.path().join(LOG), control)?;
-        copy_to(&database, &copy.path().join(DATABASE), control)?;
-        let (log, _) = open(folder, LOG)?.ok_or(ClosedError::Changing)?;
-        let copied = File::open(copy.path().join(LOG)).map_err(|_| ClosedError::Unreadable)?;
-        if !same_bytes(log, copied, control)? {
-            return Err(ClosedError::Changing);
-        }
-        source.copy = Some(copy);
-        return query(&source);
+    remove_left_behind();
+    let copy = tempfile::Builder::new().prefix(COPY).tempdir().map_err(copying)?;
+    let (database_copy, log_copy) = (copy.path().join(DATABASE), copy.path().join(LOG));
+    if let Some((log, _)) = &log {
+        copy_to(log, &log_copy, control)?;
     }
-    let start = header(&mut database)?;
-    let found = query(&source);
-    // Anything Zotero wrote meanwhile makes the answer, or its failure, void.
-    let (mut current, now) = open(folder, DATABASE)?.ok_or(ClosedError::Changing)?;
-    if !platform::same(&seen, &now)
-        || header(&mut current)? != start
-        || open(folder, LOG)?.is_some_and(|(_, seen)| seen.len() > 0)
-    {
+    copy_to(&database, &database_copy, control)?;
+
+    let log = open(folder, LOG)?.filter(|(_, seen)| seen.len() > 0);
+    let logged = std::fs::metadata(&log_copy).is_ok_and(|copy| copy.len() > 0);
+    refuse_hot_journal(folder)?;
+    let whole = match log {
+        Some((log, _)) => logged && same_bytes(&log, &log_copy, control)?,
+        None => !logged && same_bytes(&database, &database_copy, control)?,
+    };
+    // Zotero swaps in a compacted database, whose log is not this one's.
+    let (now, current) = open(folder, DATABASE)?.ok_or(ClosedError::Changing)?;
+    if !whole || identity(&now, &current)? != identity(&database, &seen)? {
         return Err(ClosedError::Changing);
     }
-    refuse_hot_journal(folder)?;
-    found
+    Ok(Source {
+        folder: folder.to_owned(),
+        copy,
+    })
+}
+
+/// Removes the copies of reads that never ended, as when Ibis was killed.
+fn remove_left_behind() {
+    let Ok(folder) = std::fs::read_dir(std::env::temp_dir()) else {
+        return;
+    };
+    for entry in folder.flatten() {
+        let old = |seen: Metadata| {
+            seen.is_dir()
+                && seen
+                    .modified()
+                    .is_ok_and(|at| at.elapsed().is_ok_and(|age| age > LEFT_BEHIND))
+        };
+        if entry.file_name().to_string_lossy().starts_with(COPY) && entry.metadata().is_ok_and(old) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
 }
 
 fn open(folder: &Path, name: &str) -> Result<Option<(File, Metadata)>, ClosedError> {
@@ -189,18 +220,18 @@ fn copy_to(source: &File, path: &Path, control: &Control) -> Result<(), ClosedEr
     chunks(source, control, |bytes| target.write_all(bytes).map_err(copying))
 }
 
-fn same_bytes(a: File, b: File, control: &Control) -> Result<bool, ClosedError> {
+/// Whether `file` holds what was copied from it to `path`.
+fn same_bytes(mut file: &File, path: &Path, control: &Control) -> Result<bool, ClosedError> {
+    let unreadable = |_| ClosedError::Unreadable;
+    file.rewind().map_err(unreadable)?;
+    let copy = File::open(path).map_err(unreadable)?;
     let (mut left, mut right) = (Vec::new(), Vec::new());
-    let next = |file: &File, bytes: &mut Vec<u8>| {
-        bytes.clear();
-        file.take(CHUNK as u64)
-            .read_to_end(bytes)
-            .map_err(|_| ClosedError::Unreadable)
-    };
     loop {
         control.check()?;
-        next(&a, &mut left)?;
-        next(&b, &mut right)?;
+        for (mut file, bytes) in [(file, &mut left), (&copy, &mut right)] {
+            bytes.clear();
+            (&mut file).take(CHUNK as u64).read_to_end(bytes).map_err(unreadable)?;
+        }
         if left != right {
             return Ok(false);
         }
@@ -212,17 +243,11 @@ fn same_bytes(a: File, b: File, control: &Control) -> Result<bool, ClosedError> 
 
 impl Source {
     pub(super) fn connect(&self) -> rusqlite::Result<Connection> {
-        let flags = OpenFlags::SQLITE_OPEN_NO_MUTEX;
-        match &self.copy {
-            // Reading a log needs its index file, which SQLite writes.
-            Some(copy) => {
-                Connection::open_with_flags(copy.path().join(DATABASE), flags | OpenFlags::SQLITE_OPEN_READ_WRITE)
-            }
-            None => Connection::open_with_flags(
-                format!("{}?mode=ro&immutable=1", file_uri(&self.folder.join(DATABASE))),
-                flags | OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
-            ),
-        }
+        // Reading a log needs its index file, which SQLite writes.
+        Connection::open_with_flags(
+            self.copy.path().join(DATABASE),
+            OpenFlags::SQLITE_OPEN_NO_MUTEX | OpenFlags::SQLITE_OPEN_READ_WRITE,
+        )
     }
 
     /// Better BibTeX's stored keys, at most `limit` bytes.
@@ -243,22 +268,6 @@ impl Source {
     pub(super) fn warnings(&self) -> Option<ClosedWarning> {
         super::cloud_synced(&self.folder).then_some(ClosedWarning::CloudSyncedDirectory)
     }
-}
-
-/// A local path as SQLite's `file:` address.
-fn file_uri(path: &Path) -> String {
-    let path = path.as_os_str().as_encoded_bytes();
-    // Windows' long form of a drive path.
-    let path = path.strip_prefix(br"\\?\").unwrap_or(path);
-    let mut uri = String::from(if path.starts_with(b"/") { "file://" } else { "file:///" });
-    for &byte in path {
-        match byte {
-            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' | b':' => uri.push(byte as char),
-            b'\\' if cfg!(windows) => uri.push('/'),
-            _ => uri.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    uri
 }
 
 #[cfg(test)]

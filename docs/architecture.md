@@ -290,12 +290,14 @@ mapping. An older local API or database prompts the person to update Zotero.
   including unsynced edits. A matching inventory skips item reads. Better
   BibTeX keys outside Zotero’s own field are checked separately. A changed
   API instance or backwards counter forces a full read.
-- **Closed, or running without its API:** SQLite reads Zotero's database where
-  it is, as an immutable file: no lock, nothing written beside it. While
-  Zotero's log holds changes (it is running, or did not quit cleanly), SQLite
-  reads a copy of the database and its log in a private temporary folder,
-  removed after the read. A read that any change overlapped starts again, at
-  most three times. A refresh with no change since the last one reads nothing.
+- **Closed, or running without its API:** Ibis copies Zotero's database, and
+  its log when the log holds changes, to a private temporary folder, closes
+  Zotero's files and lets SQLite read the copy. It takes no lock, writes
+  nothing beside the database and removes the copy after the read. A copy counts
+  only when the log is the same before and after, or is empty and the database
+  reads the same twice, and the database is still the same file; otherwise the
+  copy starts again, at most three times. A refresh with no change since the
+  last one copies nothing.
   Userdata schemas below 129 predate Zotero 10. Schemas above 131 read with a
   source warning after required table, column and lookup shapes validate;
   incompatible layouts are refused.

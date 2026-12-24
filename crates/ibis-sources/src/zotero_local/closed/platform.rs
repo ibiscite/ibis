@@ -207,27 +207,6 @@ pub(super) fn file_identity(file: &File, metadata: &Metadata) -> Option<([u64; 2
     }
 }
 
-pub(super) fn same(a: &Metadata, b: &Metadata) -> bool {
-    if !a.is_file() || !b.is_file() || !resident(a) || !resident(b) {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if a.dev() != b.dev() || a.ino() != b.ino() {
-            return false;
-        }
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        if a.creation_time() != b.creation_time() || a.file_attributes() != b.file_attributes() {
-            return false;
-        }
-    }
-    a.len() == b.len() && a.modified().ok().is_some() && a.modified().ok() == b.modified().ok()
-}
-
 /// The drive-letter offset in a plain or verbatim absolute Windows disk path.
 /// Raw UTF-16 keeps this locality gate testable on every host, without letting
 /// host-specific Path parsing accept UNC, device or ambiguous components.

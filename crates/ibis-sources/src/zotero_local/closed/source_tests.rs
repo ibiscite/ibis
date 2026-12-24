@@ -2,7 +2,8 @@ use super::*;
 use crate::zotero_local::closed::tests::{control, edit, fixture, read_fixture};
 use rusqlite::Connection;
 use std::cell::Cell;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const TITLE: &str = "SELECT value FROM itemDataValues WHERE valueID=1";
@@ -69,80 +70,145 @@ fn a_closed_zoteros_folder_is_left_alone() {
     assert!(listing(dir.path()) == before, "a read changed Zotero's folder");
 }
 
-/// Zotero opens, saves and quits, or swaps in a compacted database, while
-/// Ibis reads the file in place.
-#[test]
-fn a_change_during_a_read_starts_it_again() {
-    let quit = |data: &Path| {
-        let db = running(data);
-        save(&db, "New title");
-        db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
-    };
-    let kept_open = |data: &Path| {
-        let db = running(data);
-        save(&db, "New title");
-        db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
-        // Still running when the read ends: Windows may not report the time yet.
-        std::mem::forget(db);
-    };
-    let unsaved_log = |data: &Path| {
-        let db = running(data);
-        save(&db, "New title");
-        std::mem::forget(db);
-    };
-    let changes: [&dyn Fn(&Path); 3] = [&quit, &kept_open, &unsaved_log];
-    for change in changes {
-        let dir = fixture();
-        let reads = Cell::new(0);
-        let found = read(dir.path(), &control(), |source| {
-            let found = title(source)?;
-            if reads.replace(reads.get() + 1) == 0 {
-                change(dir.path());
-            }
-            Ok(found)
-        });
-        assert_eq!(found.unwrap(), "New title");
-        assert_eq!(reads.get(), 2);
-    }
-}
-
-/// Windows refuses to replace a file SQLite has open, so Zotero compacts later.
-#[cfg(unix)]
-#[test]
-fn a_database_replaced_during_a_read_starts_it_again() {
-    let (dir, compacted) = (fixture(), fixture());
-    edit(
-        compacted.path(),
-        "UPDATE itemDataValues SET value='New title' WHERE valueID=1",
-    );
-    let reads = Cell::new(0);
-    let found = read(dir.path(), &control(), |source| {
-        let found = title(source)?;
-        if reads.replace(reads.get() + 1) == 0 {
-            std::fs::rename(compacted.path().join(DATABASE), dir.path().join(DATABASE)).unwrap();
+/// A read while Zotero does `change` once, at the read's `moment`th step. Says
+/// whether the change happened.
+fn read_during<T>(
+    data: &Path,
+    moment: usize,
+    change: impl FnOnce(&Path) + Send + 'static,
+    query: impl FnOnce(&Source) -> Result<T, ClosedError>,
+) -> (Result<T, ClosedError>, bool) {
+    let (steps, change) = (AtomicUsize::new(0), Mutex::new(Some(change)));
+    let done = Arc::new(AtomicBool::new(false));
+    let (path, happened) = (data.to_owned(), done.clone());
+    let step = move || {
+        if steps.fetch_add(1, Ordering::SeqCst) == moment
+            && let Some(change) = change.lock().unwrap().take()
+        {
+            change(&path);
+            happened.store(true, Ordering::SeqCst);
         }
-        Ok(found)
+        false
+    };
+    let control = Control::within(Arc::new(step), Duration::from_secs(60));
+    let found = read(data, &control, query);
+    (found, done.load(Ordering::SeqCst))
+}
+
+/// Two rows Zotero always saves together, on pages far apart that compacting
+/// moves.
+fn pair(data: &Path) {
+    edit(
+        data,
+        "CREATE TABLE gone(pad BLOB); INSERT INTO gone VALUES(zeroblob(50000));
+         CREATE TABLE pair(id INTEGER PRIMARY KEY, n INT, pad BLOB); DROP TABLE gone;
+         INSERT INTO pair VALUES(1,0,zeroblob(9000)),(2,0,zeroblob(3000000)),(3,0,zeroblob(9000));",
+    );
+}
+
+fn save_pair(db: &Connection, n: i64) {
+    db.execute_batch(&format!(
+        "BEGIN; UPDATE pair SET n={n}, pad=randomblob(9000) WHERE id=1;
+         UPDATE pair SET n={n}, pad=randomblob(9000) WHERE id=3; COMMIT;"
+    ))
+    .expect("Ibis reading must never fail a save");
+}
+
+/// The pair's number, once both rows and the whole database agree.
+fn whole_pair(source: &Source) -> Result<i64, ClosedError> {
+    let db = source.connect().map_err(|_| ClosedError::Unreadable)?;
+    let (a, b, check): (i64, i64, String) = db
+        .query_row(
+            "SELECT a.n, b.n, (SELECT integrity_check FROM pragma_integrity_check)
+             FROM pair a, pair b WHERE a.id=1 AND b.id=3",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .map_err(|_| ClosedError::Damaged)?;
+    assert_eq!((a, check.as_str()), (b, "ok"));
+    Ok(a)
+}
+
+const EMPTY_LOG: &str = "PRAGMA wal_checkpoint(TRUNCATE)";
+
+type Change = fn(Connection, &Path);
+
+/// Whatever Zotero does at whichever step of a read, the read gives the library
+/// as it was before or after, never a mix.
+#[test]
+fn a_change_at_any_step_of_a_read_is_seen_whole_or_not_at_all() {
+    // Zotero goes on running after each change: it keeps its files open.
+    let changes: [(&str, Change); 5] = [
+        ("save", |db, _| {
+            save_pair(&db, 2);
+            std::mem::forget(db);
+        }),
+        ("save and move the log into the database", |db, _| {
+            save_pair(&db, 2);
+            db.execute_batch(EMPTY_LOG).unwrap();
+            std::mem::forget(db);
+        }),
+        ("move the log into the database and save", |db, _| {
+            db.execute_batch(EMPTY_LOG).unwrap();
+            save_pair(&db, 2);
+            std::mem::forget(db);
+        }),
+        ("save and quit", |db, _| save_pair(&db, 2)),
+        ("compact and save", |db, data| {
+            save_pair(&db, 2);
+            let compacted = data.join("compacted");
+            db.execute("VACUUM INTO ?1", [compacted.to_str().unwrap()]).unwrap();
+            drop(db);
+            std::fs::rename(compacted, data.join(DATABASE)).unwrap();
+            let db = running(data);
+            save_pair(&db, 2);
+            std::mem::forget(db);
+        }),
+    ];
+    std::thread::scope(|scope| {
+        for (name, change) in changes {
+            for logged in [false, true] {
+                scope.spawn(move || change_at_every_step(name, change, logged));
+            }
+        }
     });
-    assert_eq!((found.unwrap().as_str(), reads.get()), ("New title", 2));
+}
+
+fn change_at_every_step(name: &str, change: Change, logged: bool) {
+    let (mut before, mut after) = (0, 0);
+    for moment in 0.. {
+        let dir = fixture();
+        pair(dir.path());
+        let zotero = running(dir.path());
+        save_pair(&zotero, 1);
+        if !logged {
+            zotero.execute_batch(EMPTY_LOG).unwrap();
+        }
+        let (found, happened) = read_during(dir.path(), moment, move |data| change(zotero, data), whole_pair);
+        match found {
+            Ok(1) => before += 1,
+            Ok(2) => after += 1,
+            other => panic!("{name}, log {logged}, step {moment}: {other:?}"),
+        }
+        if !happened {
+            break;
+        }
+    }
+    assert!(before > 0 && after > 3, "{name}, log {logged}: {before} {after}");
 }
 
 #[test]
-fn a_database_that_keeps_changing_is_refused_after_three_reads() {
+fn a_database_that_keeps_changing_is_refused_after_three_copies() {
     let dir = fixture();
-    let reads = Cell::new(0);
-    let found = read(dir.path(), &control(), |source| {
-        reads.set(reads.get() + 1);
-        let found = title(source);
-        edit(
-            dir.path(),
-            &format!(
-                "UPDATE itemDataValues SET value='Title {}' WHERE valueID=1",
-                reads.get()
-            ),
-        );
-        found
-    });
-    assert_eq!((found, reads.get()), (Err(ClosedError::Changing), 3));
+    let zotero = Mutex::new(running(dir.path()));
+    let saves = AtomicUsize::new(0);
+    let busy = move || {
+        let n = saves.fetch_add(1, Ordering::SeqCst);
+        save(&zotero.lock().unwrap(), &format!("Title {n}"));
+        false
+    };
+    let control = Control::within(Arc::new(busy), Duration::from_secs(60));
+    assert_eq!(read(dir.path(), &control, title), Err(ClosedError::Changing));
 }
 
 /// Two rows change together in every save. A read must see both or neither,
@@ -150,47 +216,26 @@ fn a_database_that_keeps_changing_is_refused_after_three_reads() {
 #[test]
 fn a_read_during_saves_sees_whole_saves_only() {
     let dir = fixture();
+    pair(dir.path());
     let zotero = running(dir.path());
-    zotero
-        .execute_batch(
-            "PRAGMA wal_autocheckpoint=8; CREATE TABLE pair(id INTEGER PRIMARY KEY, n INT, pad BLOB);
-            INSERT INTO pair VALUES(1,0,zeroblob(9000)),(2,0,zeroblob(9000));",
-        )
-        .unwrap();
+    zotero.execute_batch("PRAGMA wal_autocheckpoint=8").unwrap();
     let stop = &AtomicBool::new(false);
     std::thread::scope(|scope| {
         scope.spawn(move || {
             let mut n = 0;
             while !stop.load(Ordering::SeqCst) {
                 n += 1;
-                zotero
-                    .execute_batch(&format!(
-                        "BEGIN; UPDATE pair SET n={n}, pad=randomblob(9000) WHERE id=1;
-                         UPDATE pair SET n={n}, pad=randomblob(9000) WHERE id=2; COMMIT;"
-                    ))
-                    .expect("Ibis reading must never fail a save");
+                save_pair(&zotero, n);
                 std::thread::sleep(Duration::from_millis(3));
             }
             assert!(n > 1);
         });
         let (mut last, mut whole) = (0, 0);
         for _ in 0..60 {
-            let found = read(dir.path(), &control(), |source| {
-                let db = source.connect().map_err(|_| ClosedError::Unreadable)?;
-                db.query_row(
-                    "SELECT a.n, b.n, (SELECT integrity_check FROM pragma_integrity_check)
-                     FROM pair a, pair b WHERE a.id=1 AND b.id=2",
-                    [],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-                )
-                .map_err(|_| ClosedError::Damaged)
-            });
-            match found {
-                Ok((a, b, check)) => {
-                    let (a, b, check): (i64, i64, String) = (a, b, check);
-                    assert_eq!((a, check.as_str()), (b, "ok"));
-                    assert!(a >= last, "a read went back in time");
-                    (last, whole) = (a, whole + 1);
+            match read(dir.path(), &control(), whole_pair) {
+                Ok(n) => {
+                    assert!(n >= last, "a read went back in time");
+                    (last, whole) = (n, whole + 1);
                 }
                 // Three saves in a row overtook the copy.
                 Err(error) => assert_eq!(error, ClosedError::Changing),
@@ -218,10 +263,34 @@ fn a_stamp_changes_with_every_save_and_only_then() {
     std::fs::create_dir(dir.path().join("better-bibtex")).unwrap();
     std::fs::write(dir.path().join(KEYS), "[]").unwrap();
     assert!(!seen.contains(&stamp()));
+    seen.push(stamp());
+    // Keys that cannot be read leave the library readable.
+    std::fs::remove_file(dir.path().join(KEYS)).unwrap();
+    std::fs::create_dir(dir.path().join(KEYS)).unwrap();
+    assert!(!seen.contains(&stamp()));
+}
+
+/// Two compacted databases can have the same size, time and first page.
+#[test]
+fn a_stamp_tells_a_replaced_database_from_the_one_before() {
+    let dir = fixture();
+    let path = dir.path().join(DATABASE);
+    let before = Stamp::of(dir.path(), &control()).unwrap();
+    let time = path.metadata().unwrap().modified().unwrap();
+    let copy = dir.path().join("compacted");
+    std::fs::copy(&path, &copy).unwrap();
+    File::options()
+        .write(true)
+        .open(&copy)
+        .unwrap()
+        .set_modified(time)
+        .unwrap();
+    std::fs::rename(copy, path).unwrap();
+    assert!(Stamp::of(dir.path(), &control()).unwrap() != before);
 }
 
 #[test]
-fn a_folder_with_any_name_is_read_in_place() {
+fn a_folder_with_any_name_is_read() {
     let outer = tempfile::tempdir().unwrap();
     let names: &[&str] = if cfg!(windows) {
         &["100% #1 'a' Zürich 図書"]
@@ -237,17 +306,30 @@ fn a_folder_with_any_name_is_read_in_place() {
 }
 
 #[test]
-fn a_cancelled_copy_leaves_nothing_behind() {
+fn a_read_leaves_no_copy_behind() {
     let dir = fixture();
-    let zotero = running(dir.path());
-    save(&zotero, "Saved a moment ago");
     let copy = Cell::new(None);
     let failed = read(dir.path(), &control(), |source| {
-        copy.set(source.copy.as_ref().map(|copy| copy.path().to_owned()));
+        copy.set(Some(source.copy.path().to_owned()));
         Err::<(), _>(ClosedError::Cancelled)
     });
     assert_eq!(failed, Err(ClosedError::Cancelled));
-    assert!(!copy.take().unwrap().exists());
+    let copy = copy.take().unwrap();
+    assert!(!copy.exists());
+
+    // Killed while it read, Ibis left one; the next read removes it once old.
+    std::fs::create_dir(&copy).unwrap();
+    std::fs::write(copy.join(DATABASE), "invented").unwrap();
+    read(dir.path(), &control(), title).unwrap();
+    assert!(copy.exists());
+    #[cfg(unix)]
+    {
+        let old = SystemTime::now() - LEFT_BEHIND - Duration::from_secs(60);
+        File::open(&copy).unwrap().set_modified(old).unwrap();
+        read(dir.path(), &control(), title).unwrap();
+        assert!(!copy.exists());
+    }
+    let _ = std::fs::remove_dir_all(copy);
 }
 
 #[cfg(unix)]

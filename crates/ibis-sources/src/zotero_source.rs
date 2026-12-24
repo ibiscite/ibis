@@ -1,7 +1,7 @@
 //! Raw live acquisition and immutable publication through the shared mapper.
 use crate::pdf::PdfReader;
 use crate::reading::{DocumentText, SourceAttachment, TextState};
-use crate::zotero_local::api::{Transport, TransportError};
+use crate::zotero_local::api::{Presence, Transport, TransportError, presence};
 use crate::zotero_local::bbt::{BbtError, BbtLibrary, KeyBudget, KeyScan, LiveBbt};
 use crate::zotero_local::closed;
 pub use crate::zotero_local::closed::ClosedError;
@@ -155,7 +155,7 @@ pub struct ZoteroSource {
     /// the lone or chosen directory found on this computer.
     data: Option<PathBuf>,
     /// The database the last closed read came from, and its state then.
-    closed_stamp: Option<(PathBuf, closed::Stamp)>,
+    closed_stamp: Option<(Profile, PathBuf, closed::Stamp)>,
 }
 
 type SearchChildren = BTreeMap<LibraryId, fulltext::SearchChildren>;
@@ -367,7 +367,16 @@ impl ZoteroSource {
             Err(_) => self.profile = Profile::Running,
         }
         let data = found.and_then(|found| chosen_directory(found, self.profile_name.as_deref()));
-        let refusal = match self.refresh_observed(port, reload, &|| cancelled(), on_full) {
+        // The next live read is a whole one after a read from the file, so a
+        // check first asks whether Zotero would answer it.
+        let asked =
+            (!reload && self.mode == Some(ZoteroMode::Closed)).then(|| presence(&mut LocalZotero::on_port(port)));
+        let live = match asked {
+            Some(Presence::AccessOff) => Err(LiveError::NotAllowed.into()),
+            Some(Presence::Absent) => Err(LiveError::Transport(TransportError::Unreachable).into()),
+            _ => self.refresh_observed(port, reload, &|| cancelled(), on_full),
+        };
+        let refusal = match live {
             Ok(loaded) => {
                 self.data = self.live_directory(data);
                 return Ok(loaded);
@@ -396,7 +405,7 @@ impl ZoteroSource {
         let stamp = closed::stamp(&data, cancelled.clone()).map_err(failed)?;
         if !reload
             && self.mode == Some(ZoteroMode::Closed)
-            && self.closed_stamp.as_ref() == Some(&(data.clone(), stamp))
+            && self.closed_stamp.as_ref() == Some(&(self.profile.clone(), data.clone(), stamp))
         {
             return Ok(self.current.clone());
         }
@@ -406,7 +415,7 @@ impl ZoteroSource {
         }
         let acquired = closed::read_selected(&data, self.libraries(), cancelled.clone()).map_err(failed)?;
         let loaded = self.publish_closed(&acquired, Some(&data), &|| cancelled())?;
-        self.closed_stamp = Some((data, stamp));
+        self.closed_stamp = Some((self.profile.clone(), data, stamp));
         Ok(loaded)
     }
 
@@ -1134,8 +1143,8 @@ impl ZoteroReading {
         }
     }
 
-    /// Read one PDF highlight for a picker opening. A closed Zotero uses the
-    /// already committed library copy, without making a copy for the offer.
+    /// Read one PDF highlight for a picker opening, from Zotero's database
+    /// when Zotero is closed.
     pub fn newest_highlight(
         &self,
         transport: LocalZotero,

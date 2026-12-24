@@ -17,10 +17,11 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   asked to look for libraries, it searches names and modification times of
   `.bib` files under Documents, Desktop and Downloads; it opens a file only
   after selection. When Zotero 10 is closed, or runs without sharing its
-  library with other apps, Ibis reads its database and Better BibTeX’s
-  `read-only.json` group keys where they are, and never changes or locks them.
-  While Zotero is running or did not quit cleanly, Ibis reads a copy of the
-  database in a private temporary folder and removes it after the read.
+  library with other apps, Ibis copies its database to a private temporary
+  folder, reads the copy and removes it after the read. It reads Better
+  BibTeX’s `read-only.json` group keys where they are. It never changes or
+  locks Zotero’s files. A copy left by a crash goes at the next read an hour or
+  more later.
 - **Local Zotero picker:** Ibis keeps the last successful selection in
   `zotero-local.json` beside `settings.json` in the [settings folder](#local-storage-locations).
   It contains reference metadata, citation keys, collections, tags and library

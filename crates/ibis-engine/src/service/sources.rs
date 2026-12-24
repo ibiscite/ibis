@@ -1391,16 +1391,19 @@ mod tests {
     use super::*;
 
     fn invented_profiles(home: &Path, port: u16) -> impl Fn() -> Result<Engine, EngineError> {
+        invented_home(home, port, &["library", "other"])
+    }
+
+    /// A Zotero profile for each folder in `home`; the first has the library.
+    fn invented_home(home: &Path, port: u16, folders: &[&str]) -> impl Fn() -> Result<Engine, EngineError> {
         use ibis_sources::zotero_source::discovery::{DiscoveryRoots, Platform, discover};
 
-        let data = home.join("library");
-        let other = home.join("other");
+        let data = home.join(folders[0]);
         let registry = home.join(".zotero/zotero");
         let mut ini = String::new();
-        for (index, (name, path)) in [("Invented library", &data), ("Other library", &other)]
-            .into_iter()
-            .enumerate()
-        {
+        for (index, folder) in folders.iter().enumerate() {
+            let path = &home.join(folder);
+            let name = &format!("Invented {folder}");
             let profile = registry.join(name);
             std::fs::create_dir_all(&profile).unwrap();
             std::fs::create_dir_all(path).unwrap();
@@ -1461,7 +1464,7 @@ mod tests {
         let empty = engine().unwrap();
         assert_eq!(
             empty
-                .dispatch(Method::Libraries, &open("Other library"), &cancel)
+                .dispatch(Method::Libraries, &open("Invented other"), &cancel)
                 .unwrap_err()
                 .reason,
             Some(ErrorReason::ZoteroProfileNeeded)
@@ -1517,6 +1520,37 @@ mod tests {
         refresh(true).unwrap();
         assert_eq!(listed().refresh_error, None);
         assert_eq!((hits("Current live"), hits("Yttrium")), (1, 0));
+    }
+
+    /// The picker checks often. Only a changed file costs a whole read, with
+    /// Zotero closed and with its sharing off.
+    #[test]
+    fn an_unchanged_database_is_not_read_again_by_a_check() {
+        let server = zotero_fixture::Server::new();
+        server.sharing_off.store(true, Ordering::SeqCst);
+        // Nothing answers on port zero. A lone profile needs no question about whose it is.
+        for (port, folders) in [(0, 1), (0, 2), (server.port, 1), (server.port, 2)] {
+            let home = crate::test_support::scratch().unwrap();
+            let engine = invented_home(home.path(), port, &["library", "other"][..folders])().unwrap();
+            let cancel = Cancellation::default();
+            engine
+                .read_zotero(false, Some(&[Library::User]), Some("Invented library"), &cancel)
+                .unwrap();
+            let cache = picker::Cache::default();
+            let check = || {
+                let check = cache.check(&engine, &cancel, true, true).unwrap();
+                if let Some(read) = check.read {
+                    engine.accept_zotero_reload(read).unwrap();
+                }
+                (check.full, check.healthy)
+            };
+            assert_eq!((check(), check()), ((false, true), (false, true)), "{port} {folders}");
+            let db = rusqlite::Connection::open(home.path().join("library/zotero.sqlite")).unwrap();
+            db.execute_batch("UPDATE itemDataValues SET value='Closed Yttrium' WHERE valueID=1")
+                .unwrap();
+            drop(db);
+            assert_eq!((check(), check()), ((true, true), (false, true)), "{port} {folders}");
+        }
     }
 
     #[test]
