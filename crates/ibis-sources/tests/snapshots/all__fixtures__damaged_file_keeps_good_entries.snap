@@ -27,6 +27,29 @@ expression: "summary(\"damaged.bib\")"
       "csl": {
         "author": [
           {
+            "family": "First",
+            "given": "Ada"
+          }
+        ],
+        "citation-key": "good1",
+        "id": "good1",
+        "issued": {
+          "date-parts": [
+            [
+              2020
+            ]
+          ]
+        },
+        "title": "Loads before the damage",
+        "type": "article-journal"
+      },
+      "identifiers": [],
+      "key": "good1"
+    },
+    {
+      "csl": {
+        "author": [
+          {
             "family": "Third",
             "given": "Cy"
           }
@@ -83,12 +106,7 @@ expression: "summary(\"damaged.bib\")"
       "line": 15
     },
     {
-      "code": "duplicate-key",
-      "key": "good1",
-      "line": 3
-    },
-    {
-      "code": "duplicate-key",
+      "code": "repeated-key",
       "key": "good1",
       "line": 9
     }
