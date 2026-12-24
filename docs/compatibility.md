@@ -174,9 +174,10 @@ Subfolders are read four levels deep. Links and hidden files are left out. A PDF
 text searchable, but it is not cited until its entry has a title, author or
 editor: any library's reference without one refuses with `missing-details`.
 A DOI printed on a first page is never taken as the PDF's own. Choose the
-folder in the Mac library chooser to keep it. Drop a PDF onto Ibis to match
+folder in the Mac library chooser to keep it. Drop a PDF on the picker, or on any page but Library, to match
 its kept entry or a reference in the open library. For an unmatched
-identifier, Ibis asks before looking it up online.
+identifier, Ibis asks before looking it up online. Files dropped on the Library
+page are added to it instead, each PDF as a new reference named after its file.
 
 ### EndNote
 

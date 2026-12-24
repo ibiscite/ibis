@@ -3,27 +3,14 @@ import AppKit
 @MainActor
 final class StatusItemDrop: NSView {
     enum Content: Equatable {
-        case library(URL)
-        case pdf(URL)
+        case files([URL])
         case text(String)
-
-        static func file(_ url: URL) -> Self? {
-            guard url.isFileURL else { return nil }
-            let url = url.standardizedFileURL
-            if url.hasDirectoryPath { return .library(url) }
-            switch url.pathExtension.lowercased() {
-            case "bib", "bibtex", "csljson", "json", "ris", "xml", "enlx", "enw": return .library(url)
-            case "pdf": return .pdf(url)
-            default: return nil
-            }
-        }
 
         init?(pasteboard: NSPasteboard) {
             if let files = pasteboard.readObjects(forClasses: [NSURL.self],
                                                   options: [.urlReadingFileURLsOnly: true]) as? [URL],
                !files.isEmpty {
-                guard files.count == 1, let file = Self.file(files[0]) else { return nil }
-                self = file
+                self = .files(files)
             } else {
                 guard let text = pasteboard.string(forType: .string), let query = SystemPickerLink.clean(text) else {
                     return nil

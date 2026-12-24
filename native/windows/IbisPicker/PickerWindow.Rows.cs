@@ -198,6 +198,7 @@ public sealed partial class PickerWindow
         var window = new IbisWindow
         {
             OpenReferencePreview = (item, library) => OpenPreviewWindow(WinPreviewTarget.Reference(item), libraryFile: library),
+            LookUpPdf = path => LookUp(new PickerIntentLookupPdf(path)),
         };
         if (citedSinceOpening)
             window.ShowCitedSinceOpening();
@@ -210,12 +211,14 @@ public sealed partial class PickerWindow
         return window;
     }
 
-    private void OpenAddReference() => OpenIbisWindow()?.AddReference(text =>
+    private void OpenAddReference() => OpenIbisWindow()?.AddReference(text => LookUp(new PickerIntentLookupText(text)));
+
+    private void LookUp(PickerIntent lookup)
     {
-        // Open for the saved library before asking the picker to look up the submitted text.
+        // Open for the saved library before asking the picker to look anything up.
         ShowPopup(forceForeground: true);
         Enqueue(client => AppWindow.IsVisible && !opening && !Practicing
-            ? Act(client, new PickerIntentLookupText(text), libraryRevision, BeginInput())
+            ? Act(client, lookup, libraryRevision, BeginInput())
             : Task.CompletedTask);
-    });
+    }
 }

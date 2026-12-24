@@ -762,7 +762,7 @@ fn import_files(
     paths: Vec<String>,
     cancel: &crate::Cancellation,
 ) -> Result<Option<ItemRef>, EngineError> {
-    use ibis_sources::{inspect_import, library_id, names_a_library, pdf::PdfReader};
+    use ibis_sources::{inspect_import, library_file_extensions, library_id, pdf::PdfReader};
     if paths.is_empty() || paths.len() > 32 {
         return Err(ErrorCode::BadInput.into());
     }
@@ -773,7 +773,10 @@ fn import_files(
         if !path.is_absolute() {
             return Err(ErrorCode::BadInput.into());
         }
-        if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("pdf")) {
+        // Every name Import Files offers, so a chosen text file is read. A dropped one was
+        // sorted by `DropFiles`.
+        let named = |name: &str| path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case(name));
+        if named("pdf") {
             let title = path
                 .file_stem()
                 .and_then(|stem| stem.to_str())
@@ -784,7 +787,7 @@ fn import_files(
             fields.insert("type".into(), json!(fields::DEFAULT_TYPE));
             fields.insert("title".into(), json!(text(title, 4096)?));
             selected = Some(local.add(fields, None, Some(&pdf))?.item);
-        } else if names_a_library(path) {
+        } else if library_file_extensions().any(named) {
             let mut source = inspect_import(path, &|| cancel.is_cancelled()).map_err(unavailable)?;
             source.library = library_id(&path.canonicalize().map_err(unavailable)?);
             source.snapshot = Snapshot::new(

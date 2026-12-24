@@ -21,6 +21,11 @@ pub enum SystemAction {
     PickerLink {
         url: String,
     },
+    /// What files dropped on Ibis are for. The app then does what the answer says.
+    DropFiles {
+        place: DropPlace,
+        paths: Vec<String>,
+    },
     Search {
         query: String,
     },
@@ -78,6 +83,34 @@ pub enum SystemAction {
     SpotlightOpen {
         id: String,
     },
+}
+
+/// Where in Ibis the files were dropped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum DropPlace {
+    /// The picker, or its icon in the menu bar.
+    Picker,
+    /// The window while it shows the Library.
+    Library,
+    /// Any other page of the window.
+    Window,
+}
+
+/// The one thing dropped files are for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "use", rename_all = "kebab-case")]
+pub enum DroppedFiles {
+    /// Cite from this file or folder.
+    OpenLibrary { path: String },
+    /// Find the reference this PDF is, in the picker.
+    LookUpPdf { path: String },
+    /// Show this document in the window.
+    OpenDocument { path: String },
+    /// Add these files' references to the Library.
+    Import { paths: Vec<String> },
+    /// Nothing happens. Show these words where the files were dropped.
+    Refused { text: String },
 }
 
 /// Bound by the engine when it offers a tray item. Only the fingerprint
@@ -148,6 +181,9 @@ pub enum SystemActionResult {
     },
     AiAdditions {
         state: AiAdditionState,
+    },
+    DroppedFiles {
+        dropped: DroppedFiles,
     },
     CitationReview {
         review: CitationReview,

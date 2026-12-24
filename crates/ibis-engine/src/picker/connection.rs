@@ -3072,7 +3072,7 @@ mod tests {
                 };
                 let (source, _, _) = cx.engine.preview_snapshot(target, &Cancellation::default()).unwrap();
                 assert_eq!(source.reference, Some(item));
-                assert_eq!(source.path, pdf);
+                assert_eq!(source.path.canonicalize().unwrap(), pdf.canonicalize().unwrap());
                 Ok(PreviewReply::Empty {})
             })
             .unwrap();

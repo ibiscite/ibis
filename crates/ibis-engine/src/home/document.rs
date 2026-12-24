@@ -12,7 +12,7 @@ use ibis_core::identifier::public_doi;
 use ibis_sources::document::{Kind, Refusal};
 use std::path::Path;
 
-pub(super) const EXTENSIONS: &[&str] = &["docx", "odt", "md", "tex", "qmd", "typ", "rmd"];
+pub(crate) const EXTENSIONS: &[&str] = &["docx", "odt", "md", "tex", "qmd", "typ", "rmd"];
 
 pub(super) fn exports(words: Words, document: Option<&Path>) -> Vec<HomeExport> {
     use HomeExportFormat::*;

@@ -12,6 +12,7 @@ use ibis_core::contract::home::{
     HomeLibraryOverview, HomeModel, HomeOffer, HomePackOptions, HomePackSource, HomeReference, HomeReport, HomeResult,
     HomeSection, HomeWords, HomeWork,
 };
+use ibis_core::contract::picker::PickerIntent;
 use ibis_core::contract::system_actions::{AiAdditionDecision, AiAdditionState, SystemReferenceChange};
 use ibis_core::contract::{Fingerprint, ItemRef};
 use std::cell::{Cell, RefCell};
@@ -32,7 +33,7 @@ mod share;
 pub struct Hooks {
     pub preview_reference: Box<dyn Fn(ItemRef, Option<String>)>,
     pub open_picker: Box<dyn Fn()>,
-    pub look_up_reference: Box<dyn Fn(String, Option<String>)>,
+    pub look_up: Box<dyn Fn(PickerIntent, Option<String>)>,
     pub use_library: Box<dyn Fn(String)>,
 }
 
@@ -328,6 +329,10 @@ impl IbisWindow {
         self.0.set_since_opening(true);
     }
 
+    pub fn open_document(&self, path: String) {
+        self.0.open(path);
+    }
+
     /// The Library page with Paste to Add open and its box focused, as Add Reference asks.
     pub fn open_add_reference(&self) {
         let home = &self.0;
@@ -513,16 +518,7 @@ impl Home {
             ));
         }
         self.window.add_controller(keys);
-        let drop = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
-        let home = Rc::downgrade(self);
-        drop.connect_drop(move |_, value, _, _| {
-            let (Some(home), Ok(files)) = (home.upgrade(), value.get::<gdk::FileList>()) else {
-                return false;
-            };
-            let paths: Vec<_> = files.files().into_iter().filter_map(library::local_path).collect();
-            home.drop_paths(paths)
-        });
-        self.window.add_controller(drop);
+        self.accept_files();
         self.render();
     }
 
@@ -1729,8 +1725,8 @@ impl Home {
             let lookup = button(&words.add_reference, true);
             lookup.set_sensitive(!self.input_blank.get());
             self.on_click(&lookup, |home| {
-                let input = Self::text(&home.input);
-                (home.hooks.look_up_reference)(input.trim().to_owned(), home.library_file.borrow().clone());
+                let text = Self::text(&home.input).trim().to_owned();
+                (home.hooks.look_up)(PickerIntent::LookupText { text }, home.library_file.borrow().clone());
             });
             let actions = buttons();
             actions.append(&lookup);
