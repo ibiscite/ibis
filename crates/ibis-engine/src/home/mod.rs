@@ -152,6 +152,7 @@ impl Session {
         self.browse.zotero = None;
         self.browse.listed.clear();
         self.browse.problem = overview.problem.clone();
+        self.browse.engine = Some(work.engine.clone());
         if !explicit && source.is_some() && overview.problem.is_none() {
             for info in work.engine.libraries()?.libraries {
                 if info.kind == ibis_core::contract::LibraryKind::Snapshot {

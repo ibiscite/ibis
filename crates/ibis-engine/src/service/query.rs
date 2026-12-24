@@ -1,9 +1,9 @@
 use super::{EngineError, State, library_name};
 use crate::{Cancellation, Engine};
 use ibis_core::{
-    contract::{Collection, ItemRef, LibraryId, LibraryObject, Snapshot},
+    contract::{Collection, ErrorCode, ItemRef, LibraryId, LibraryObject, Snapshot},
     search::{
-        MatchField, SearchScope, normalize,
+        MatchField, PastedList, RecordHit, SearchOptions, SearchScope, SnapshotIndex, normalize,
         query::{FieldKind, Filter, Holding, ParsedQuery},
     },
 };
@@ -110,17 +110,86 @@ fn child_kind(filter: &Filter) -> Option<ChildKind> {
     }
 }
 
-pub(super) fn filter_items<'a>(
+/// What the words of a search mean, before anything is ranked.
+pub(super) struct Reading<'a, 'q> {
+    pub parsed: ParsedQuery<'q>,
+    /// References the text names outright, such as by a pasted DOI.
+    pub jumped: Vec<RecordHit<'a>>,
+    pub pasted: Option<PastedList<'a>>,
+    /// The references its filters allow, or none for a text without filters.
+    pub allowed: Option<HashSet<&'a ItemRef>>,
+}
+
+/// The one reading of a search. The picker, commands and AI apps search what
+/// the engine has published, and the Library window searches its own rows.
+pub(super) fn read<'a, 'q>(
     engine: &Engine,
-    state: &'a State,
+    state: &State,
+    index: &'a SnapshotIndex,
+    text: &'q str,
+    scope: SearchScope<'_>,
+    cancel: &Cancellation,
+) -> Result<Reading<'a, 'q>, EngineError> {
+    let stop = || cancel.is_cancelled();
+    let cancelled = || EngineError::from(ErrorCode::Cancelled);
+    let parsed = ParsedQuery::parse(text, &stop).ok_or_else(cancelled)?;
+    let jumped = index.exact_reference_hits(text, scope, &stop).ok_or_else(cancelled)?;
+    let pasted = if jumped.is_empty() {
+        index.pasted_list_within(text, scope, &stop).ok_or_else(cancelled)?
+    } else {
+        None
+    };
+    let allowed = filter_items(engine, state, index.snapshot(), &parsed, scope, cancel)?;
+    Ok(Reading {
+        parsed,
+        jumped,
+        pasted,
+        allowed,
+    })
+}
+
+impl Engine {
+    /// Which of the Library window's rows `text` finds, best first.
+    pub(crate) fn find_rows<'a>(
+        &self,
+        index: &'a SnapshotIndex,
+        text: &str,
+        rows: &HashSet<&ItemRef>,
+    ) -> Result<Vec<&'a ItemRef>, EngineError> {
+        let scope = SearchScope {
+            libraries: None,
+            items: Some(rows),
+        };
+        let found = read(self, &*self.state()?, index, text, scope, &Cancellation::default())?;
+        let hits = match found.pasted {
+            _ if !found.jumped.is_empty() => found.jumped,
+            Some(list) => list.hits,
+            None => {
+                let scope = SearchScope {
+                    items: found.allowed.as_ref().or(scope.items),
+                    ..scope
+                };
+                index
+                    .search_parsed(&found.parsed, rows.len(), scope, SearchOptions::default(), &|| false)
+                    .ok_or(ErrorCode::Cancelled)?
+                    .0
+            }
+        };
+        Ok(hits.into_iter().map(|hit| hit.item.object.id()).collect())
+    }
+}
+
+fn filter_items<'a>(
+    engine: &Engine,
+    state: &State,
+    snapshot: &'a Snapshot,
     query: &ParsedQuery<'_>,
-    scope: SearchScope<'a>,
+    scope: SearchScope<'_>,
     cancel: &Cancellation,
 ) -> Result<Option<HashSet<&'a ItemRef>>, EngineError> {
     if query.filters.is_empty() {
         return Ok(None);
     }
-    let snapshot = state.index.snapshot();
     let matches = |filter: &Filter| -> Result<HashSet<&'a ItemRef>, EngineError> {
         let mut items = HashSet::new();
         match filter {
@@ -133,27 +202,25 @@ pub(super) fn filter_items<'a>(
             }
             Filter::Library(value) => {
                 let needle = normalize(value);
-                let sources = engine.shared.sources.recover_lock();
-                let ids: HashSet<_> = state
-                    .libraries
-                    .values()
-                    .filter(|info| {
+                let ids: HashSet<_> = {
+                    let sources = engine.shared.sources.recover_lock();
+                    let named = state.libraries.values().filter(|info| {
                         let name = library_name(info, sources.file_path(&info.id).as_deref());
                         info.id.as_str() == value
                             || !needle.is_empty()
                                 && (normalize(&name).contains(&needle)
                                     || info.zotero == Some(super::ZoteroLibrary::User)
                                         && "my library".contains(&needle))
-                    })
-                    .map(|info| &info.id)
-                    .collect();
-                items.extend(
-                    snapshot
-                        .objects()
-                        .iter()
-                        .map(|item| item.object.id())
-                        .filter(|id| ids.contains(&id.library)),
-                );
+                    });
+                    named.map(|info| &info.id).collect()
+                };
+                // A connected library's references go by Ibis's own ids.
+                items.extend(snapshot.objects().iter().map(|item| item.object.id()).filter(|id| {
+                    ids.contains(&id.library)
+                        || engine
+                            .checked_source(id)
+                            .is_some_and(|source| ids.contains(&source.library))
+                }));
             }
             _ => {
                 for item in snapshot.objects() {
