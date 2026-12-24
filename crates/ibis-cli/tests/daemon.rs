@@ -6626,7 +6626,10 @@ fn an_engine_lost_while_writer_takes_a_citation_leaves_the_doubt_on_record() {
     let home = Home::new();
     // The engine started the stand-in, so it is the parent.
     let (mut picker, ..) = engine_over_writer(&home, "{}", ": > \"$taken\"; kill -9 $PPID");
-    let state = picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
+    picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
+    let state = picker.call("picker/act", json!({"intent":"add"}));
+    let draft = home.config().join(PICKER_PROFILE).join("picker-draft.json");
+    assert!(draft.is_file());
     let preview = &state["screen"]["preview"];
     let delivery = "0123456789abcdef0123456789abcdef";
     write_frame(
@@ -6642,6 +6645,12 @@ fn an_engine_lost_while_writer_takes_a_citation_leaves_the_doubt_on_record() {
     let found = next.call("write/lookup", json!({"operation":delivery,"session":null}));
     assert_eq!(found["receipt"]["effect"]["uncertainty"], "no-answer", "{found}");
     assert_eq!(found["receipt"]["say_outside"], true, "{found}");
+    // The collected citation is not offered again, which would cite it twice.
+    let opened = next.call(
+        "library/open",
+        json!({"file":home.library(),"language":"en-US","resume":true}),
+    );
+    assert_eq!(opened["state"]["citation"], json!([]), "{opened}");
     next.close();
 }
 

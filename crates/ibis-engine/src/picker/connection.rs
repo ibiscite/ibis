@@ -1863,7 +1863,11 @@ impl<'a> Connection<'a> {
         } else if (self.selection.is_some() || self.session.has_library()) && self.session.keeps_draft() {
             self.session.take_resume(request.resume)
         } else if !self.memory_only_draft && request.resume && self.history().enabled(&self.settings) {
-            self.drafts.load().map(|(draft, age)| PickerResume {
+            // A citation an app may already have is not offered again.
+            let deliveries = crate::delivered::Deliveries::beside(&self.settings);
+            let unsent = |age: Duration| !deliveries.in_doubt_since(SystemTime::now() - age);
+            let saved = self.drafts.load().filter(|(_, age)| unsent(*age));
+            saved.map(|(draft, age)| PickerResume {
                 citation: draft,
                 dismissed_for: fresh.then_some(age),
                 ..PickerResume::default()

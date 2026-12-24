@@ -133,3 +133,19 @@ fn uncertain_paste_preserves_only_the_owners_independent_project_undo() -> io::R
     assert!(!restart.claim(&delivery, WriteTarget::Document, None)?);
     Ok(())
 }
+
+#[test]
+fn only_a_citation_an_app_may_have_is_in_doubt() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let deliveries = deliveries_in(&directory);
+    let before = SystemTime::now() - Duration::from_secs(1);
+    assert!(deliveries.claim(&id('d'), WriteTarget::Document, None)?);
+    assert!(!deliveries.in_doubt_since(before));
+    deliveries.sending(&id('d'), true)?;
+    assert!(deliveries.in_doubt_since(before));
+    // What was collected after it is another citation.
+    assert!(!deliveries.in_doubt_since(SystemTime::now() + Duration::from_secs(1)));
+    deliveries.sending(&id('d'), false)?;
+    assert!(!deliveries.in_doubt_since(before));
+    Ok(())
+}

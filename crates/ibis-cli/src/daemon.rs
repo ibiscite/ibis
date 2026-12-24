@@ -869,7 +869,7 @@ fn relay_picker(mut relay: picker::Relay, endpoint: Endpoint) -> io::Result<()> 
             None
         };
         let receipt = lease.matches(method, params);
-        let response = |relay: &mut picker::Relay| -> io::Result<Value> {
+        let response = |relay: &mut picker::Relay, until: Instant| -> io::Result<Value> {
             let reply = relay.reply(until)?;
             if reply["jsonrpc"] != "2.0"
                 || rpc::RequestId::parse(&reply["id"]).as_ref() != Some(&id)
@@ -879,7 +879,7 @@ fn relay_picker(mut relay: picker::Relay, endpoint: Endpoint) -> io::Result<()> 
             }
             Ok(reply)
         };
-        let reply = relay.forward(&frame, until).and_then(|()| response(&mut relay));
+        let reply = relay.forward(&frame, until).and_then(|()| response(&mut relay, until));
         let reply = match reply {
             Ok(reply) => reply,
             Err(error) => {
@@ -908,6 +908,8 @@ fn relay_picker(mut relay: picker::Relay, endpoint: Endpoint) -> io::Result<()> 
             lease.finish();
         }
         if held && reply.get("result").is_some() {
+            // The engine waits this long too, however late its answer was.
+            let until = Instant::now() + Deadline::Ack.duration();
             let ack = relay.acknowledgement(until)?;
             if ack == DeliveryAck::Held {
                 if reply["result"]["editor"].is_object() {
@@ -918,7 +920,7 @@ fn relay_picker(mut relay: picker::Relay, endpoint: Endpoint) -> io::Result<()> 
             } else {
                 relay.forward(&serde_json::to_value(ack)?, until)?;
                 if reply["result"]["editor"].is_object() {
-                    let reply = response(&mut relay)?;
+                    let reply = response(&mut relay, until)?;
                     relay.send(&reply, until)?;
                 }
             }

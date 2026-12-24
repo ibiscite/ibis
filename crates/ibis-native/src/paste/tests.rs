@@ -1087,6 +1087,8 @@ fn a_citation_never_replaces_what_was_copied_after_return() {
     assert!(!untouched_since_press(Some(4), Some(5)));
     // The count starts again at 1 after the highest one: only the same count is untouched.
     assert!(!untouched_since_press(Some(u32::MAX), Some(1)));
-    // A system that cannot count its clipboard still copies.
-    assert!(untouched_since_press(None, Some(5)) && untouched_since_press(Some(4), None));
+    // Unreadable now: something may have been copied.
+    assert!(!untouched_since_press(Some(4), None));
+    // Not a press.
+    assert!(untouched_since_press(None, Some(5)));
 }

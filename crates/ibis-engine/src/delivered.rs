@@ -154,6 +154,19 @@ impl Deliveries {
         self.amend(id, false, |outcome| outcome.effect = effect).map(drop)
     }
 
+    /// Whether an app may have taken a citation since `since` and nobody knows.
+    pub(crate) fn in_doubt_since(&self, since: SystemTime) -> bool {
+        let since = since.duration_since(UNIX_EPOCH).map_or(0, |at| at.as_millis() as u64);
+        read(&self.path).is_ok_and(|file| {
+            file.entries.iter().any(|entry| {
+                let doubt = DeliveryEffect::Unknown {
+                    uncertainty: PasteUncertainty::NoAnswer,
+                };
+                entry.at_ms >= since && entry.outcome.effect == Some(doubt)
+            })
+        })
+    }
+
     pub(crate) fn finish(&self, id: &DeliveryId, effect: DeliveryEffect) -> io::Result<WriteOutcome> {
         self.amend(id, true, |outcome| {
             outcome.status = match effect {

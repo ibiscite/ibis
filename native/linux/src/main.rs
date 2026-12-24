@@ -4327,13 +4327,13 @@ impl Picker {
                     let current = picker.presentation.get() == presentation
                         && picker.search_revision.get() == submitted_revision
                         && picker.input_revision.get() == input_revision
-                        && !picker.composing.get()
-                        && untouched_since_press(
-                            Some(picker.clipboard_at_press.get()),
-                            Some(picker.clipboard_changes.get()),
-                        );
+                        && !picker.composing.get();
+                    let untouched = untouched_since_press(
+                        Some(picker.clipboard_at_press.get()),
+                        Some(picker.clipboard_changes.get()),
+                    );
                     let written =
-                        (current && grant.editor.as_ref().is_none_or(|editor| editor.copy) && !text.contains('\0'))
+                        (current && untouched && grant.editor.as_ref().is_none_or(|editor| editor.copy) && !text.contains('\0'))
                             .then(|| citation_content(&text, grant.html.as_deref(), grant.rtf.as_deref()))
                             .filter(|content| picker.search.clipboard().set_content(Some(content)).is_ok());
                     let copied = written.is_some();

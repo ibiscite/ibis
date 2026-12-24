@@ -175,7 +175,7 @@ fn run_extension_manager(command: &mut std::process::Command) -> bool {
     else {
         return false;
     };
-    let until = Instant::now() + Duration::from_secs(20);
+    let until = Instant::now() + Duration::from_secs(4);
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return status.success(),
@@ -193,9 +193,10 @@ fn run_extension_manager(command: &mut std::process::Command) -> bool {
 const FILE: &str = "ibis.oxt";
 /// The add-on's identifier in LibreOffice's extension list.
 const IDENTIFIER: &str = "org.ibiscite.ibis";
-/// How long a citation the picker sent may still be taken. The picker takes it
-/// back long before; this only ends one that a stopped Ibis left behind.
-const FRESH: Duration = Duration::from_secs(5);
+/// No citation waits for Writer longer than this, whatever its request says.
+const LONGEST: Duration = Duration::from_secs(5);
+/// Files of older deliveries are removed.
+const OLD: Duration = Duration::from_secs(60);
 
 const FILES: [(&str, &str); 9] = [
     (
@@ -534,14 +535,15 @@ fn requests() -> Option<PathBuf> {
 struct Request {
     token: String,
     citation: PickerWordCitation,
-    /// Seconds since 1970 when the picker sent it.
-    sent: u64,
+    /// Until when Writer may take it, in milliseconds since 1970. A stopped Ibis
+    /// can't take it back, and the person may be in another document by then.
+    until_ms: u64,
 }
 
 fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs())
+        .map_or(0, |since| since.as_millis() as u64)
 }
 
 /// Leaves `request` for Writer whole, readable by this person only. It never
@@ -567,7 +569,10 @@ fn read(path: &Path) -> io::Result<Request> {
 }
 
 fn fresh(request: &Request) -> bool {
-    now().saturating_sub(request.sent) <= FRESH.as_secs()
+    request
+        .until_ms
+        .checked_sub(now())
+        .is_some_and(|left| left <= LONGEST.as_millis() as u64)
 }
 
 /// One citation on its way to Writer. Writer takes it, or Ibis takes it back.
@@ -610,15 +615,21 @@ impl Handoff {
     }
 }
 
-/// Files of deliveries that ended. Writer may still read the newest ones.
+/// Removes what deliveries that ended left behind, and nothing else. Writer may
+/// still read the newest ones.
 fn sweep(folder: &Path) {
     for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let path = entry.path();
+        let ours = path
+            .file_stem()
+            .and_then(|token| Handoff::new(folder, token.to_str()?))
+            .is_some_and(|handoff| path == handoff.request || path == handoff.taken);
         let old = entry
             .metadata()
             .and_then(|meta| meta.modified())
-            .is_ok_and(|at| at.elapsed().is_ok_and(|age| age > FRESH * 12));
-        if old {
-            let _ = std::fs::remove_file(entry.path());
+            .is_ok_and(|at| at.elapsed().is_ok_and(|age| age > OLD));
+        if ours && old {
+            let _ = std::fs::remove_file(path);
         }
     }
 }
@@ -626,12 +637,13 @@ fn sweep(folder: &Path) {
 /// The citation for Writer, once. What Ibis took back, or left too long ago, stays out.
 fn take_from(folder: &Path, token: &str) -> Option<PickerWordCitation> {
     let handoff = Handoff::new(folder, token)?;
-    if !handoff.request.exists() || handoff.take() != Taking::Mine {
+    // Read first: a citation that isn't used must not count as taken.
+    let request = read(&handoff.request).ok()?;
+    if request.token != token || !fresh(&request) || handoff.take() != Taking::Mine {
         return None;
     }
-    let request = read(&handoff.request).ok()?;
     let _ = std::fs::remove_file(&handoff.request);
-    (request.token == token && fresh(&request)).then_some(request.citation)
+    Some(request.citation)
 }
 
 pub fn take(token: &str) -> Option<PickerWordCitation> {
@@ -686,7 +698,7 @@ fn send(
     let request = Request {
         token: token.clone(),
         citation: citation.clone(),
-        sent: now(),
+        until_ms: now() + until.saturating_duration_since(Instant::now()).as_millis() as u64,
     };
     leave(&handoff.request, &request).ok()?;
     // Preparing it can use up the time on a busy disk. Nobody else knows the
@@ -831,13 +843,13 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let mut taken = None;
         let started = Instant::now();
-        let sent = send(folder.path(), &invented(), within(30_000), |token| {
+        let sent = send(folder.path(), &invented(), within(4_500), |token| {
             taken = Some((token.to_owned(), take_from(folder.path(), token)));
             true
         });
         assert_eq!(sent, Some(DestinationSend::Unconfirmed));
         // Ibis goes on as soon as Writer has it.
-        assert!(started.elapsed() < Duration::from_secs(20));
+        assert!(started.elapsed() < Duration::from_secs(4));
         let (token, citation) = taken.unwrap();
         assert_eq!(citation, Some(invented()));
         assert_eq!(take_from(folder.path(), &token), None);
@@ -860,7 +872,7 @@ mod tests {
     fn writer_that_took_a_citation_and_never_answered_is_not_followed_by_a_paste() {
         let folder = tempfile::tempdir().unwrap();
         // Writer has it and stops before it reads it: Ibis can't know more.
-        let sent = send(folder.path(), &invented(), within(30_000), |token| {
+        let sent = send(folder.path(), &invented(), within(4_500), |token| {
             Handoff::new(folder.path(), token).unwrap().take() == Taking::Mine
         });
         assert_eq!(sent, Some(DestinationSend::Unconfirmed));
@@ -871,9 +883,44 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let sent = send(folder.path(), &invented(), Instant::now(), |_| panic!("asked too late"));
         assert_eq!(sent, None);
-        assert_eq!(send(folder.path(), &invented(), within(30_000), |_| false), None);
+        assert_eq!(send(folder.path(), &invented(), within(4_500), |_| false), None);
         assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
         assert!(!run(&folder.path().join("missing"), &[]));
+    }
+
+    #[test]
+    fn a_citation_a_stopped_ibis_left_ends_with_its_time() {
+        let folder = tempfile::tempdir().unwrap();
+        let sent = send(folder.path(), &invented(), within(150), |token| {
+            // Ibis is gone, and Writer runs the command late.
+            std::thread::sleep(Duration::from_millis(200));
+            assert_eq!(take_from(folder.path(), token), None);
+            true
+        });
+        assert_eq!(sent, None);
+    }
+
+    #[test]
+    fn only_files_of_old_deliveries_are_removed() {
+        let folder = tempfile::tempdir().unwrap();
+        let token = "0123456789abcdef0123456789abcdef";
+        let old = SystemTime::now() - OLD * 2;
+        let names = [
+            format!("{token}.json"),
+            format!("{token}.taken"),
+            format!("{token}.txt"),
+            "notes.json".into(),
+        ];
+        for name in &names {
+            let file = std::fs::File::create(folder.path().join(name)).unwrap();
+            file.set_modified(old).unwrap();
+        }
+        let new = folder.path().join("fedcba9876543210fedcba9876543210.taken");
+        std::fs::write(&new, "").unwrap();
+        sweep(folder.path());
+        let left = names.map(|name| folder.path().join(name).exists());
+        assert_eq!(left, [false, false, true, true]);
+        assert!(new.exists());
     }
 
     #[test]
@@ -885,7 +932,7 @@ mod tests {
             let request = Request {
                 token: token.clone(),
                 citation: invented(),
-                sent: now(),
+                until_ms: now() + 4_000,
             };
             leave(&handoff.request, &request).unwrap();
             let start = std::sync::Barrier::new(2);
@@ -906,16 +953,22 @@ mod tests {
     fn writer_refuses_an_old_a_foreign_and_a_misnamed_citation() {
         let folder = tempfile::tempdir().unwrap();
         let token = "0123456789abcdef0123456789abcdef";
-        for (inside, sent) in [(token, now() - 600), ("another", now())] {
+        for (inside, until_ms) in [
+            (token, now() - 1),
+            // The clock was set back since.
+            (token, now() + 600_000),
+            ("another", now() + 4_000),
+        ] {
             let handoff = Handoff::new(folder.path(), token).unwrap();
             let request = Request {
                 token: inside.into(),
                 citation: invented(),
-                sent,
+                until_ms,
             };
             leave(&handoff.request, &request).unwrap();
             assert_eq!(take_from(folder.path(), token), None, "{inside}");
-            std::fs::remove_file(&handoff.taken).unwrap();
+            // Refused is not taken: Ibis may still paste.
+            assert!(!handoff.is_taken(), "{inside}");
         }
         for name in ["", "late", "../../0123456789abcdef0123456789ab"] {
             assert!(Handoff::new(folder.path(), name).is_none(), "{name}");
@@ -930,7 +983,7 @@ mod tests {
         let request = |token: &str| Request {
             token: token.into(),
             citation: invented(),
-            sent: now(),
+            until_ms: now() + 4_000,
         };
         let open = "0123456789abcdef0123456789abcdef";
         let handoff = Handoff::new(folder.path(), open).unwrap();

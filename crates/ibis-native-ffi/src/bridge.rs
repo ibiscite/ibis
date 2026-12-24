@@ -355,13 +355,22 @@ unsafe extern "C" fn ibis_native_write(
     // Nothing is read where macOS would ask the person first.
     let give_back = paste && give_back && clipboard::readable_without_asking(&board);
     let (receipt, marked) = SAVER.with(|saver| {
-        clipboard::write_citation(&board, saver, MARKED.take(), content, paste, give_back, |publish| {
-            TARGET
-                .write_copy(paste.then_some(attempt), || {
-                    Ok(publish()?.and_then(|count| i64::try_from(count).ok()))
-                })
-                .unwrap_or(0)
-        })
+        clipboard::write_citation(
+            &board,
+            saver,
+            MARKED.take(),
+            mark,
+            content,
+            paste,
+            give_back,
+            |publish| {
+                TARGET
+                    .write_copy(paste.then_some(attempt), || {
+                        Ok(publish()?.and_then(|count| i64::try_from(count).ok()))
+                    })
+                    .unwrap_or(0)
+            },
+        )
     });
     MARKED.set(marked);
     receipt

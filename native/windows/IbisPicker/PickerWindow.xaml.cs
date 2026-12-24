@@ -842,8 +842,10 @@ public sealed partial class PickerWindow : Window
         }
 
         // The citation may be in the document. The person looks there, and Return can't send it again.
+        // The lost connection may already have ended this input, but the picker is still open over it.
         if (!hidden && delivered is { Effect: DeliveryEffectUnknown { Uncertainty: PasteUncertainty.NoAnswer } } &&
-            IsCurrent(source, input))
+            !closing.IsCancellationRequested && AppWindow.IsVisible &&
+            (IsCurrent(source, input) || !ReferenceEquals(this.engine, engine)))
         {
             input = BeginInput();
             SetSearchText("");
