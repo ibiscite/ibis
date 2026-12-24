@@ -251,7 +251,7 @@ fn the_same_reference_keeps_its_identity_across_exports_and_a_changed_one_does_n
     let directory = tempfile::tempdir().unwrap();
     let first = "TY  - JOUR\nTI  - Invented one\nPY  - 2026\nID  - 1\nER  - \nTY  - BOOK\nTI  - Invented two\nER  - \n";
     // Exported again: other order, other database fields and notes.
-    let again = "TY  - BOOK\nTI  - Invented two\nN1  - new note\nER  - \nTY  - JOUR\nID  - 99\nAN  - X:1\nTI  - Invented one\nPY  - 2026\nER  - \n";
+    let again = "TY  - BOOK\nTI  - Invented two\nN1  - new note\nAB  - Invented summary\nKW  - reeds\nER  - \nTY  - JOUR\nID  - 99\nAN  - X:1\nTI  - Invented one\nPY  - 2026\nER  - \n";
     let path = copy(directory.path(), "export.ris", first);
     let before = ibis_sources::load_file(&path).unwrap();
     std::fs::write(&path, again).unwrap();

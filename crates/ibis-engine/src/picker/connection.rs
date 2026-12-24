@@ -76,8 +76,8 @@ impl Checks {
     }
 }
 
-/// A check reads a whole Zotero library again at most this often, as a
-/// closed Zotero's copy costs a full read every time.
+/// A check reads a whole Zotero library again at most this often: any
+/// change to a closed Zotero's file costs a full read.
 const FULL_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// The effective choice captured from one settings read. File and Web
@@ -811,6 +811,7 @@ impl<'a> Connection<'a> {
 
     /// Wait for the library check the last opening started, so the next
     /// search or opening can take up what it found.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn finish_check(&mut self) {
         if let Some((_, check)) = self.check.take() {
             let _ = check.join();

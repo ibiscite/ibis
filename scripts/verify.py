@@ -58,6 +58,10 @@ AREAS = {
     "settings that will not save": ("test(/^settings::owner::/)", ("crates/ibis-engine/src/settings",)),
     "daemon deadlines": ("test(/^a_listening_daemon_in_transition|_dripping_ack_|^the_daemon_recovers_after/)", (
         *DAEMON, "crates/ibis-cli/tests/daemon.rs")),
+    "saves stopped at every step": ("(binary_id(=ibis::daemon) & test(/^stopped::/))", (
+        "crates/ibis-os/src/", "crates/ibis-engine/src/write/", "crates/ibis-engine/src/library/",
+        "crates/ibis-engine/src/home/library", "crates/ibis-engine/src/settings", "crates/ibis-cli/src/settings_backup.rs",
+        "crates/ibis-cli/src/headless.rs", "crates/ibis-cli/tests/stopped/")),
     "library size limits": ("test(/^file_sources::record_caps/)", ("crates/ibis-sources/src/", "crates/ibis-sources/tests/")),
 }
 DEPENDENCIES = ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/")

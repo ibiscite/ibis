@@ -7,6 +7,8 @@ import sys
 
 from shots import DOCUMENT_TITLE, capture_window, check, review_document, show_window, wait
 
+say = check.native_check.say
+
 
 LIBRARY_TITLE = "Invented Orchard Lantern Register"
 LIBRARY_NOTES = "An invented note about lantern light on orchard rows."
@@ -44,6 +46,130 @@ def controls(driver, process, read):
     return require_foreground, press, act, file_name
 
 
+def library_controls(driver, process, read):
+    require_foreground, press, _, _ = controls(driver, process, read)
+
+    def library_focus(home, control):
+        wait(process, lambda: read(home, action="HomeLibraryFocus", reviewQuery={"id": control}).get("ready"),
+             f"keyboard focus on {control}")
+
+    def fill_field(home, control, text):
+        library_focus(home, control)
+        press(home, check.CTRL, 0x41)
+        require_foreground(home)
+        driver.text(text)
+        wait(process, lambda: read(home, action="HomeEditReady",
+                                   reviewQuery={"id": control, "text": text}).get("ready"), "the complete field")
+
+    def save_field(home, control, text):
+        fill_field(home, control, text)
+        library_focus(home, "PrimaryButton")
+        press(home, check.ENTER)
+
+    def library_menu(home, button, *entries):
+        library_focus(home, button)
+        press(home, check.ENTER)
+        for entry in entries:
+            wait(process, lambda: read(home, action="HomeReviewControl",
+                                       reviewQuery={"name": entry, "focus": True}).get("focused"),
+                 f"keyboard focus on {entry}")
+            press(home, check.ENTER)
+
+    return library_focus, fill_field, save_field, library_menu
+
+
+class LibraryPage:
+    """The Ibis window's hands for the Library steps every system shares: native_check.library."""
+
+    def __init__(self, folder, driver, process, read, home, find):
+        self.folder, self.driver, self.process, self.home, self.found = folder, driver, process, home, find
+        self.read = lambda action, **query: read(home, action=action, reviewQuery=query)
+        self.require, self.keys, _, self.pick = controls(driver, process, read)
+        self.focus, _, _, self.open_menu = library_controls(driver, process, read)
+
+    def wait(self, condition, description):
+        return wait(self.process, condition, description)
+
+    def field(self, name, nth=0, **options):
+        return self.read("HomeReviewControl", name=name, field=nth, **options)
+
+    def bar(self, control, *entries):
+        """Open a button in the Library's command bar, which keeps the ones that do not fit in More."""
+        def ready():
+            return self.read("HomeReviewControl", id=control, focus=True).get("focused")
+
+        self.wait(lambda: self.read("HomeLibraryFocus", id="MoreButton").get("ready"), "the command bar")
+        if not ready():
+            self.keys(self.home, check.ENTER)
+            self.wait(ready, f"{control} in More")
+        self.keys(self.home, check.ENTER)
+        for entry in entries:
+            self.press(entry)
+
+    def menu(self, button, *entries):
+        if button != say("verify-add"):
+            raise ValueError(f"No menu named {button}")
+        self.bar("LibraryAdd", *entries)
+
+    def filter(self, _shown, *entries):
+        self.bar("LibraryFilter", *entries)
+
+    def act(self, *entries):
+        self.open_menu(self.home, "MoreButton", *entries)
+
+    def undo(self):
+        self.bar("LibraryUndo")
+
+    def press(self, name):
+        self.wait(lambda: self.read("HomeReviewControl", name=name, focus=True).get("focused"), name)
+        self.keys(self.home, check.ENTER)
+
+    def typing(self, name):
+        self.wait(lambda: self.field(name).get("focused"), f"the keyboard to start in {name}")
+
+    def type(self, text):
+        self.require(self.home)
+        self.driver.text(text)
+
+    def fill(self, name, text, nth=0):
+        self.wait(lambda: self.field(name, nth, focus=True).get("focused"), f"keyboard focus on {name}")
+        self.keys(self.home, check.CTRL, 0x41)
+        self.type(text)
+        self.wait(lambda: self.field(name, nth).get("text") == text, f"the typed text in {name}")
+
+    def save(self, button=None):
+        if button:
+            self.wait(lambda: self.read("HomeReviewControl", id="PrimaryButton").get("name") == button, button)
+            self.focus(self.home, "PrimaryButton")
+        self.keys(self.home, check.ENTER)
+        self.wait(lambda: not self.read("HomeReviewControl", id="PrimaryButton").get("name"), "the form to close after saving")
+
+    def said(self, message):
+        self.wait(lambda: self.read("HomeReviewControl", id="LibraryStatus").get("name") == message, message)
+
+    def reviewed(self, title):
+        self.wait(lambda: self.read("HomeReviewControl", name=title).get("checked") == "On", f"{title} in the review")
+
+    def row(self, title, *details):
+        self.wait(lambda: (row := self.read("HomeLibraryRow", title=title)).get("found") and
+                  all(word in row["details"] for word in details), f"{title} in the list")
+
+    def gone(self, title):
+        self.wait(lambda: self.read("HomeLibraryRow", title=title).get("found") is False, f"{title} to leave the list")
+
+    def choose(self, title):
+        self.focus(self.home, "LibraryRefresh")  # Ready again once the last change has redrawn the list.
+        self.wait(lambda: self.read("HomeLibraryRow", title=title, select=True).get("selected"), f"{title} selected")
+
+    def edit(self, title):
+        self.choose(title)
+        self.focus(self.home, "LibraryEdit")
+        self.keys(self.home, check.ENTER)
+
+    def back(self):
+        pass  # The details stand beside the list.
+
+
 def welcome_library(app, module, driver):
     """The Library already behind Welcome must show the file without a manual refresh."""
     with check.TestProfile(prefix="ibis-welcome-") as profile:
@@ -76,6 +202,7 @@ def exercise(app, environment, document, unreadable, module, driver, pictures, *
             read = check.picker_snapshot(process, automation)
 
             require_foreground, press, act, file_name = controls(driver, process, read)
+            library_focus, fill_field, save_field, library_menu = library_controls(driver, process, read)
 
             def checked(home, page=14):
                 result = read(home, action="HomeReport")
@@ -98,32 +225,6 @@ def exercise(app, environment, document, unreadable, module, driver, pictures, *
                 press(home, check.ENTER)
                 file_name(path)
 
-            def library_focus(home, control):
-                wait(process, lambda: read(home, action="HomeLibraryFocus", reviewQuery={"id": control}).get("ready"),
-                     f"keyboard focus on {control}")
-
-            def fill_field(home, control, text):
-                library_focus(home, control)
-                press(home, check.CTRL, 0x41)
-                require_foreground(home)
-                driver.text(text)
-                wait(process, lambda: read(home, action="HomeEditReady",
-                                           reviewQuery={"id": control, "text": text}).get("ready"), "the complete field")
-
-            def save_field(home, control, text):
-                fill_field(home, control, text)
-                library_focus(home, "PrimaryButton")
-                press(home, check.ENTER)
-
-            def library_menu(home, button, *entries):
-                library_focus(home, button)
-                press(home, check.ENTER)
-                for entry in entries:
-                    wait(process, lambda: read(home, action="HomeReviewControl",
-                                               reviewQuery={"name": entry, "focus": True}).get("focused"),
-                         f"keyboard focus on {entry}")
-                    press(home, check.ENTER)
-
             def exercise_library(home):
                 title = LIBRARY_TITLE
 
@@ -139,6 +240,8 @@ def exercise(app, environment, document, unreadable, module, driver, pictures, *
                     (root / f"chart{n}.bib").write_text(f"@book{{chart{n},title={{Invented chart {n}}}}}", encoding="utf-8")
                 library_menu(home, "LibraryAdd", "Import Files…")
                 file_name('"chart1.bib" "chart2.bib"')
+                library_focus(home, "PrimaryButton")  # The intake review, with both references ticked.
+                press(home, check.ENTER)
                 for n in (1, 2):
                     wait(process, lambda: read(home, action="HomeLibraryRow",
                                                reviewQuery={"title": f"Invented chart {n}"}).get("found"),
@@ -416,6 +519,28 @@ def journey(app, env, step):
                      "Add in My Library")
                 press(home, 0x12, 0x73)
                 wait(process, lambda: home not in driver.windows(), "Home to close")
+
+            wait(process, editor.matches, "Notepad foreground")
+            editor.press(*shortcut)
+            picker = search(library_ready=True)
+            press(picker, check.CTRL, check.SHIFT, 0x4C)
+            home = show_window(driver, process, "Ibis")
+
+            def found(words, title):
+                press(home, 0x12, 0x73)
+                wait(process, lambda: home not in driver.windows(), "Home to close")
+                wait(process, editor.matches, "Notepad foreground")
+                editor.press(*shortcut)
+                picker = search(library_ready=True)
+                require(picker)
+                driver.text(words)
+                wait(process, lambda: read(picker).get("selected") == [title], f"{title} in the picker")
+                press(picker, check.CTRL, 0x41)
+                press(picker, 0x08)  # Backspace: the next step starts from an empty Search.
+                press(picker, check.ESCAPE)
+                wait(process, lambda: picker not in driver.windows(), "picker to hide")
+
+            check.native_check.library(LibraryPage(Path(env["HOME"]), driver, process, read, home, found), step)
             with step("settings"):
                 wait(process, editor.matches, "Notepad foreground")
                 editor.press(*shortcut)

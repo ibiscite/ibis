@@ -145,6 +145,12 @@ public partial class App : Application
     private static void Main(string[] args)
     {
 #if DEBUG
+        if (args is ["--check-picker-commands"])
+        {
+            WinRT.ComWrappersSupport.InitializeComWrappers();
+            Start(_ => new App(false) { checkPickerCommands = true });
+            return;
+        }
         if (args is ["--check-tray-menu"] or ["--check-updates"])
         {
             try
@@ -237,8 +243,31 @@ public partial class App : Application
     [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
     private static extern bool AllowSetForegroundWindow(uint process);
 
+#if DEBUG
+    private bool checkPickerCommands;
+#endif
+
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+#if DEBUG
+        if (checkPickerCommands)
+        {
+            try
+            {
+                PickerWindow.CheckCommandHandlers();
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine(error);
+                Environment.ExitCode = 1;
+            }
+            finally
+            {
+                Exit();
+            }
+            return;
+        }
+#endif
         UseAccent(Accent.System);
         picker = new PickerWindow();
         if (!WindowsLoginItem.TestProfile)
