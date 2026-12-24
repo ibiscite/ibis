@@ -92,6 +92,7 @@ pub mod updates;
 /// Open an item's PDF in Zotero rather than the item, when it has one.
 pub use ibis_sources::zotero_local::open as zotero_open;
 
+pub mod chosen;
 pub mod preview;
 pub mod protocol;
 
