@@ -4178,8 +4178,7 @@ fn local_suggestions_are_unique_dismissible_and_leave_the_draft_intact() {
 }
 
 #[test]
-fn an_edit_saved_in_the_library_is_what_an_open_picker_finds_and_the_file_keeps_its_words() {
-    use crate::library::store::LocalLibrary;
+fn an_open_picker_finds_what_its_file_says_now() {
     use crate::picker::connection::{Access, Checks, Connection, Histories, Services, Turned};
     use crate::{method::ShellMethod, settings};
     use std::sync::{Arc, mpsc};
@@ -4233,30 +4232,19 @@ fn an_edit_saved_in_the_library_is_what_an_open_picker_finds_and_the_file_keeps_
     let before = find(&mut picker, "tides");
     assert_eq!(before[0].1, "Invented Tides");
 
-    let mut library = LocalLibrary::open_in(home.path()).unwrap();
-    let edit = |library: &mut LocalLibrary, title: &str| {
-        library.refresh().unwrap();
-        let snapshot = library.engine().snapshot().unwrap();
-        let row = snapshot.get(&before[0].0).unwrap();
-        let mut fields = row.object.as_record().unwrap().csl.clone();
-        fields.insert("title".into(), json!(title));
-        library
-            .edit(&before[0].0, &row.fingerprints.full, fields, None)
-            .unwrap()
-            .published
-            .unwrap();
-    };
-    edit(&mut library, "Lantern Almanac");
-    let after = find(&mut picker, "lantern almanac");
-    assert_eq!(after[0], (before[0].0.clone(), "Lantern Almanac".into()));
-    edit(&mut library, "Harbour Ledger");
-    assert_eq!(find(&mut picker, "harbour ledger")[0].1, "Harbour Ledger");
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), original);
+    // Another program saves the file; the picker looks at it when it opens.
+    for title in ["Lantern Almanac", "Harbour Ledger"] {
+        std::fs::write(&file, original.replace("Invented Tides", title)).unwrap();
+        let start = std::time::Instant::now();
+        while find(&mut picker, title).first() != Some(&(before[0].0.clone(), title.into())) {
+            assert!(start.elapsed().as_secs() < 5, "{title}");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
 }
 
 #[test]
-fn an_older_window_on_ibis_own_library_never_writes_the_kept_bib() {
-    use crate::library::store::LocalLibrary;
+fn an_older_window_never_writes_the_kept_bib() {
     use crate::picker::connection::{Access, Checks, Connection, Histories, Services};
     use crate::{method::ShellMethod, settings};
     use std::{sync::Arc, time::Duration};
@@ -4265,17 +4253,17 @@ fn an_older_window_on_ibis_own_library_never_writes_the_kept_bib() {
     let path = home.path().join("settings.json");
     let owner = Arc::new(settings::Owner::open(path.clone()));
     let kept = crate::kept::accepts(&home.path().join("kept.bib")).unwrap();
+    let file = home.path().join("invented.bib");
     owner
         .change(|saved| {
             saved.device.kept_bib = Some(kept.clone());
+            saved.portable.library = Some(settings::LibrarySetting::Bibtex(file.clone()));
             Ok::<_, settings::SettingsError>(())
         })
         .unwrap();
-    let mut library = LocalLibrary::open_in(home.path()).unwrap();
-    let mut add = |key: &str| {
-        let fields = json!({"type":"book","title":format!("Invented {key}")});
-        let saved = library.add(serde_json::from_value(fields).unwrap(), Some(key), None);
-        saved.unwrap().published.unwrap();
+    let add = |key: &str| {
+        let before = std::fs::read_to_string(&file).unwrap_or_default();
+        std::fs::write(&file, format!("{before}@book{{{key},title={{Invented {key}}}}}\n")).unwrap();
     };
     let (engine, histories) = (|| Ok(Engine::new()?.without_file_watches()), Histories::default());
     let (problems, checks) = (crate::diagnostics::Problems::default(), Checks::default());

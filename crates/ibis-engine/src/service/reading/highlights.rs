@@ -66,14 +66,10 @@ impl Engine {
         if let Some(library) = state.libraries.get(&id.library).and_then(|info| info.zotero) {
             let (reading, port) = self.zotero_reading()?;
             let annotations = reading
-                .annotations(
-                    &mut ibis_sources::zotero_source::LocalZotero::on_port(port),
-                    id,
-                    {
-                        let cancel = cancel.clone();
-                        Arc::new(move || cancel.is_cancelled())
-                    },
-                )
+                .annotations(&mut ibis_sources::zotero_source::LocalZotero::on_port(port), id, {
+                    let cancel = cancel.clone();
+                    Arc::new(move || cancel.is_cancelled())
+                })
                 .map_err(sources::zotero_error)?;
             found.extend(annotations.iter().map(|mark| entry(mark, library)));
         }

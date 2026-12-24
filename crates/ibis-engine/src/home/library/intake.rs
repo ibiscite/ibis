@@ -67,10 +67,7 @@ impl Inputs {
 }
 
 impl Inputs {
-    pub fn given(
-        paths: Vec<String>,
-        text: String,
-    ) -> std::result::Result<Self, EngineError> {
+    pub fn given(paths: Vec<String>, text: String) -> std::result::Result<Self, EngineError> {
         let place = |path: String| {
             let path = PathBuf::from(path);
             if !path.is_absolute() {
@@ -168,8 +165,7 @@ struct Candidate {
     /// Disagrees with a work above that seems to be the same one.
     repeat: bool,
     note: String,
-    /// The library has this work, so it cannot be added again.
-    held: bool,
+    met: Met,
     /// The key it states belonged to another reference then.
     key_taken: bool,
     /// Its place in what was read. The first to state a key keeps it.
@@ -226,6 +222,16 @@ impl Known {
     }
 }
 
+/// Whether the library has a work.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Met {
+    No,
+    /// By its title, authors and year, which two editions can share. The person decides.
+    Alike,
+    /// By an identifier, so it is not added again.
+    Same,
+}
+
 /// What the library holds that a candidate can meet.
 struct Saved {
     works: Vec<Identity>,
@@ -248,8 +254,19 @@ impl Saved {
         }
         saved
     }
-    fn holds(&self, c: &Candidate) -> bool {
-        self.known.find(&c.same, |place| self.works.get(place)).is_some()
+    fn meets(&self, c: &Candidate) -> Met {
+        let at = |place| self.works.get(place);
+        if self
+            .known
+            .find(&c.same, |place| at(place).filter(|one| c.same.is_certainly(one)))
+            .is_some()
+        {
+            Met::Same
+        } else if self.known.find(&c.same, at).is_some() {
+            Met::Alike
+        } else {
+            Met::No
+        }
     }
     fn key_taken(&self, c: &Candidate) -> bool {
         matches!(c.record.citation_key(), Ok(Some(key)) if self.keys.contains(&key.to_lowercase()))
@@ -331,9 +348,12 @@ impl Work {
         let library = self.engine.add_library();
         let snapshot = self.engine.snapshot()?;
         let there = snapshot.objects().iter();
-        let there: Vec<_> = there.filter(|row| Some(&row.object.id().library) == library.as_ref()).cloned().collect();
+        let there: Vec<_> = there
+            .filter(|row| Some(&row.object.id().library) == library.as_ref())
+            .cloned()
+            .collect();
         let mut rows = read.compare(&there, decided)?;
-        let held = read.proposal.candidates.iter().filter(|c| c.held).count();
+        let held = read.proposal.candidates.iter().filter(|c| c.met != Met::No).count();
         let counts = [
             ("new", read.proposal.candidates.len() - held),
             ("held", held),
@@ -436,7 +456,7 @@ impl Read<'_> {
             origin,
             repeat: false,
             note,
-            held: false,
+            met: Met::No,
             key_taken: false,
             order: self.proposal.candidates.len(),
         };
@@ -871,15 +891,19 @@ impl Read<'_> {
         let mut needs = vec![];
         for (c, before) in found.iter_mut().zip(decided_before) {
             self.work.cancel.check()?;
-            c.held = saved.holds(c);
+            c.met = saved.meets(c);
             c.key_taken = saved.key_taken(c);
             let mut reasons = vec![];
             let (mut need, mut state) = (Need::New, IntakeState::Selected);
-            if c.held {
+            if c.met == Met::Same {
                 reasons.push(words.get("intake-existing"));
                 (need, state) = (Need::Nothing, IntakeState::Blocked);
             } else {
-                reasons.push(words.get("intake-new"));
+                reasons.push(words.get(if c.met == Met::Alike {
+                    "intake-alike"
+                } else {
+                    "intake-new"
+                }));
                 if let Ok(Some(key)) = c.record.citation_key()
                     && (!keys.insert(key.to_lowercase()) || c.key_taken)
                 {
@@ -887,6 +911,8 @@ impl Read<'_> {
                 }
                 if c.repeat {
                     reasons.push(words.get("intake-repeat"));
+                }
+                if c.repeat || c.met == Met::Alike {
                     (need, state) = (Need::Decision, IntakeState::Available);
                 }
             }
@@ -1094,7 +1120,7 @@ impl Proposal {
             if !rows.insert(pick) {
                 return Err(bad());
             }
-            if pick < self.listed && !self.candidates[pick].held {
+            if pick < self.listed && self.candidates[pick].met != Met::Same {
                 works.push(pick);
             } else if pick == self.listed && !self.rest.is_empty() {
                 works.extend(&self.rest);
@@ -1151,7 +1177,7 @@ impl Proposal {
         for pick in picks {
             work.cancel.check().map_err(|_| WriteProblem::Cancelled)?;
             let c = &self.candidates[pick];
-            if saved.holds(c) || saved.key_taken(c) != c.key_taken {
+            if saved.meets(c) != c.met || saved.key_taken(c) != c.key_taken {
                 return Err(WriteProblem::Changed.into());
             }
             let mut pdfs = vec![];
@@ -1168,6 +1194,7 @@ impl Proposal {
             works.push(NewWork {
                 fields: c.record.csl.to_map(),
                 key: c.record.citation_key().ok().flatten().map(str::to_owned),
+                apart: c.repeat || c.met == Met::Alike,
                 pdfs,
             });
         }
@@ -1199,7 +1226,9 @@ impl Work {
             return Ok(Err(self.words.with("intake-zotero-limit", &[("count", &most)])));
         }
         let choose = |there: &[Arc<SnapshotObject>]| proposal.chosen(self, &picks, there);
-        let added = self.engine.add_works(&self.settings, &destination, choose, &self.cancel)?;
+        let added = self
+            .engine
+            .add_works(&self.settings, &destination, choose, &self.cancel)?;
         let action = if picks.len() == 1 {
             "home-add-reference"
         } else {

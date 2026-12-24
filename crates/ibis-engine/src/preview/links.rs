@@ -3,7 +3,7 @@
 //! nor the file goes into a reference.
 use super::*;
 use crate::private_list::PrivateList;
-use crate::write::{AddOutcome, Proposal, Receipt, Review};
+use crate::write::{AddOutcome, Proposal, Receipt, Review, WriteProblem};
 use crate::{picker::connection::Publication, service::verification::ConfirmedWork};
 use ibis_core::contract::{Csl, ErrorCode, ErrorReason, SnapshotObject};
 use std::path::{Path, PathBuf};
@@ -98,7 +98,7 @@ fn resolve(engine: &Engine, json: &str) -> Result<(ItemRef, Result<SnapshotObjec
     let Saved { item, work, .. } = serde_json::from_str(json).map_err(unavailable)?;
     let snapshot = engine.snapshot()?;
     let same = |row: &SnapshotObject| row.object.as_record().is_some_and(|record| work.matches(record));
-    let row = match snapshot.resolve_record(&item) {
+    let row = match snapshot.get(&item) {
         Some(row) if same(row) => Ok(row.clone()),
         Some(_) => Err(("preview-link-changed", work.title)),
         None => {
@@ -126,8 +126,8 @@ pub(super) fn changed() -> EngineError {
 /// Add the reference where the library keeps its references, through the same
 /// checks and undo as every addition. One that is there already is taken.
 fn create(engine: &Engine, settings: &Path, fields: Csl, cancel: &Cancellation) -> Result<ItemRef, EngineError> {
-    let target = engine.add_destination(settings, None)?;
-    let library = target.library().clone();
+    let library = engine.add_library().ok_or(WriteProblem::NoTarget)?;
+    let target = engine.add_destination(settings, Some(&library))?;
     let proposal = Proposal::by_person(target, fields.to_map());
     Ok(match engine.add(settings, proposal, Review::None, None, cancel)? {
         AddOutcome::Existing(record) => record.id,

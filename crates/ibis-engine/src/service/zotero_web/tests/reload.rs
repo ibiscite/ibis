@@ -261,7 +261,6 @@ fn an_addition_and_its_undo_show_at_once_in_a_picker_on_zotero_org() {
     let settings = place.path().join("settings.json");
     let (engine, fake) = open_groups(place.path());
     let engine = engine.with_online_settings(settings.clone());
-    engine.accept_source(&settings).unwrap();
     let before = engine.snapshot().unwrap();
     let count = |engine: &Engine| engine.snapshot().unwrap().objects().len();
     assert_eq!(count(&engine), 4);

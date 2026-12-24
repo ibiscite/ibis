@@ -126,7 +126,7 @@ impl Engine {
         let state = self.state()?;
         let snapshot = state.index.snapshot();
         let parent = snapshot
-            .resolve_record(item)
+            .get(item)
             .ok_or(EngineError::because(ErrorCode::NotFound, ErrorReason::ReferenceGone))?;
         let record = parent.object.as_record().ok_or_else(|| error(ErrorCode::NotFound))?;
         let kept = |attachments| PreviewSource {
@@ -137,9 +137,6 @@ impl Engine {
             attachments,
             ..reference_source(parent, record, &[], revision.clone())
         };
-        if snapshot.listed(&record.id).is_none() {
-            return Ok(kept(open.attachments.clone()));
-        }
         let files = match self.located(
             &state,
             parent,

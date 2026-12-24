@@ -758,7 +758,8 @@ fn refresh(
                 let uris = uris.map_or(vec![uri.as_str()], |uris| {
                     uris.iter().filter_map(Value::as_str).collect()
                 });
-                if let Ok((record, linked)) = state.cited_work(uris) {
+                let found = state.cited_work(uris).ok();
+                if let Some((record, linked)) = found.filter(|(record, _)| state.is_still(entry, record)) {
                     let (live, mut data) = field_record(record)?;
                     if linked {
                         // A link is not a merge. Keep the source identity usable
@@ -1373,6 +1374,18 @@ impl super::State {
             return Some((found.object.as_record()?, true));
         }
         None
+    }
+
+    /// Whether a reference is still the work a citation holds. Zotero never gives
+    /// an item's address to another, but in a file a key can move to another entry.
+    fn is_still(&self, entry: &Value, record: &ibis_core::contract::Record) -> bool {
+        use ibis_core::contract::LibraryKind;
+        let kind = self.libraries.get(&record.id.library).map(|info| info.kind);
+        let Some(held) = entry.get("itemData").and_then(Value::as_object) else {
+            return true;
+        };
+        matches!(kind, Some(LibraryKind::Zotero | LibraryKind::ZoteroWeb))
+            || crate::service::verification::ConfirmedWork::of(&held.clone().into()).can_be(record)
     }
 
     /// Whether the library a cited reference comes from could not be read

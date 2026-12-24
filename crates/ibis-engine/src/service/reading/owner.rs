@@ -67,7 +67,7 @@ impl Engine {
             .iter()
             .filter_map(|object| match &object.object {
                 LibraryObject::Attachment(file) => {
-                    let parent = snapshot.resolve_record(file.parent.as_ref()?)?;
+                    let parent = snapshot.get(file.parent.as_ref()?)?;
                     Some((parent.object.id(), file.content_hash.as_ref()?))
                 }
                 _ => None,

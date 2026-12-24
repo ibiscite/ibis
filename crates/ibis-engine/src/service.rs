@@ -1030,11 +1030,7 @@ impl Engine {
                 .unwrap_or_default();
             // Zotero's own retraction mark stands in while Crossref has said
             // nothing recent, so the flag works offline too.
-            if updates.is_empty()
-                && zotero
-                    .as_ref()
-                    .is_some_and(|zotero| zotero.retracted(&record.id))
-            {
+            if updates.is_empty() && zotero.as_ref().is_some_and(|zotero| zotero.retracted(&record.id)) {
                 updates.push(crate::online::WorkUpdate {
                     kind: crate::online::UpdateKind::Retracted,
                     is_notice: false,
@@ -1496,9 +1492,7 @@ impl State {
         let mut libraries = old.libraries.clone();
         libraries.retain(|id, _| !replaced.contains(id));
         libraries.extend(entries.into_iter().map(|(info, _)| (info.id.clone(), info)));
-        let index = if combined.fingerprints().full == old.index.snapshot().fingerprints().full
-            && combined.same_held(old.index.snapshot())
-        {
+        let index = if combined.fingerprints().full == old.index.snapshot().fingerprints().full {
             old.index.clone()
         } else {
             Arc::new(SnapshotIndex::updated(combined, &old.index))

@@ -25,8 +25,8 @@ pub use folder::{KEEP_BATCH, Kept};
 pub use ibis_core::contract::write::{
     MAX_PENDING, MAX_PROPOSAL_BYTES, WriteOutcome, WriteProblem, WriteStatus, WriteTarget,
 };
-pub use key::citation_key;
 pub(crate) use key::KeyStyle;
+pub use key::citation_key;
 pub(crate) use review::{authorize_zotero, state as review_state};
 pub use store::{MAX_BACKUPS, Proposals};
 
@@ -553,7 +553,7 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<AddOutcome, WriteError> {
         let library = proposal.target.library().clone();
-        let outcome = self.add_unread(settings_path, proposal, review, pdf, cancel)?;
+        let outcome = self.add_unread(settings_path, proposal, false, review, pdf, cancel)?;
         if matches!(&outcome, AddOutcome::Added { proposal, .. } if proposal.receipt.is_some()) {
             let _ = self.reload_libraries(Some(&library), &Cancellation::default());
         }
@@ -561,10 +561,12 @@ impl Engine {
     }
 
     /// [`Engine::add`], for a caller that reads the library again itself.
+    /// `apart` adds what looks like a work that is there: the person said so.
     fn add_unread(
         &self,
         settings_path: &Path,
         proposal: Proposal,
+        apart: bool,
         review: Review,
         pdf: Option<Pdf>,
         cancel: &Cancellation,
@@ -573,11 +575,13 @@ impl Engine {
         let _lock = store.lock()?;
         permit_commit(settings_path, &proposal, |_| Ok(()))?;
         let working = store.recover(store.list()?, settings_path, &self.zotero_root())?;
-        let identity = Identity::new(&proposal.fields);
-        if let Some(same) = working.iter().find(|other| {
-            matches!(other.status, Status::Pending | Status::Writing)
-                && other.target.same_library(&proposal.target)
-                && identity.matches(&Identity::new(&other.fields))
+        let identity = (!apart).then(|| Identity::new(&proposal.fields));
+        if let Some(same) = identity.as_ref().and_then(|identity| {
+            working.iter().find(|other| {
+                matches!(other.status, Status::Pending | Status::Writing)
+                    && other.target.same_library(&proposal.target)
+                    && identity.matches(&Identity::new(&other.fields))
+            })
         }) {
             if same.status == Status::Pending && proposal.source.is_some() && same.source == proposal.source {
                 return Ok(AddOutcome::Added {
@@ -588,7 +592,7 @@ impl Engine {
             }
             return Err(WriteProblem::AlreadyInLibrary.into());
         }
-        let plan = match self.plan_add(settings_path, &proposal, &identity, pdf, cancel)? {
+        let plan = match self.plan_add(settings_path, &proposal, identity.as_ref(), pdf, cancel)? {
             Planned::Existing(record) => return Ok(AddOutcome::Existing(record)),
             Planned::New(plan) => *plan,
         };
@@ -663,7 +667,7 @@ impl Engine {
         &self,
         settings_path: &Path,
         proposal: &Proposal,
-        identity: &Identity,
+        identity: Option<&Identity>,
         pdf: Option<Pdf>,
         cancel: &Cancellation,
     ) -> Result<Planned, WriteError> {
@@ -672,7 +676,9 @@ impl Engine {
                 let before = bib::read(&file.path)?;
                 let bibliography = BibFile::read(&before).map_err(bib::problem)?;
                 let current = bib::sound(file, &before)?;
-                if let Some(record) = existing(current.snapshot.objects(), identity, cancel)? {
+                if let Some(identity) = identity
+                    && let Some(record) = existing(current.snapshot.objects(), identity, cancel)?
+                {
                     return Ok(Planned::Existing(record));
                 }
                 let fields = CitableFields::new(proposal.fields.clone());
@@ -708,7 +714,9 @@ impl Engine {
                 let client = zotero::connect(settings_path, &self.zotero_root(), route, *zotero)?;
                 let version = client.library_version(*zotero)?;
                 cancelled(cancel)?;
-                if let Some(key) = client.lookup(*zotero, &proposal.fields)? {
+                if identity.is_some()
+                    && let Some(key) = client.lookup(*zotero, &proposal.fields)?
+                {
                     let item = ItemRef {
                         library: library.clone(),
                         key,
@@ -1094,6 +1102,14 @@ impl Identity {
 
     pub(crate) fn shares_identifier(&self, other: &Self) -> bool {
         self.ids.iter().any(|id| other.ids.contains(id))
+    }
+
+    /// They state one identifier that names this work alone. An ISBN names a
+    /// whole book, so it says nothing certain about a chapter.
+    pub(crate) fn is_certainly(&self, other: &Self) -> bool {
+        self.ids
+            .iter()
+            .any(|id| authority(id) && (id.kind != "isbn" || self.book && other.book) && other.ids.contains(id))
     }
 
     /// Both state an identifier of one kind, and not the same: two papers, even

@@ -401,9 +401,7 @@ pub(super) fn checked(form: &mut RecordForm, words: Words) -> Option<(Csl, Optio
                 continue;
             }
             "issued" => date(v).ok_or("record-invalid-date"),
-            "DOI" => identifier::public_doi(v)
-                .map(Value::String)
-                .ok_or("record-invalid-doi"),
+            "DOI" => identifier::public_doi(v).map(Value::String).ok_or("record-invalid-doi"),
             _ if f.control == Multiline => Ok(json!(f.value)),
             _ => Ok(json!(v)),
         };

@@ -820,9 +820,7 @@ impl Engine {
         let files: Vec<_> = registry
             .slots
             .values()
-            .filter(|slot| {
-                items.iter().any(|item| item.library == slot.loaded.library)
-            })
+            .filter(|slot| items.iter().any(|item| item.library == slot.loaded.library))
             .map(|slot| (slot.path.clone(), slot.revision.clone()))
             .collect();
         drop(registry);

@@ -258,7 +258,7 @@ impl Engine {
                 let result = (|| {
                     permit_commit(settings, &proposal, |_| Ok(()))?;
                     let identity = Identity::new(&proposal.fields);
-                    match self.plan_add(settings, &proposal, &identity, None, cancel)? {
+                    match self.plan_add(settings, &proposal, Some(&identity), None, cancel)? {
                         Planned::New(plan) => {
                             self.commit_add(settings, &store, &mut proposal, *plan, cancel)?;
                             let library = proposal.target.library();

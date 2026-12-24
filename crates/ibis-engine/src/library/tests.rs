@@ -58,4 +58,3 @@ fn the_opening_deadline_cancels_the_read_and_discards_its_late_result() {
     );
     drop(release);
 }
-

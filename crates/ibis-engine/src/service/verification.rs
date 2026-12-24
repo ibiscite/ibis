@@ -214,6 +214,32 @@ impl ConfirmedWork {
         }
     }
 
+    /// Whether an entry that has this work's key can still be the work, for a
+    /// document that cites it by key. Someone may have corrected the title, the
+    /// year or the DOI, but an entry that agrees in none of them took the key.
+    pub(crate) fn can_be(&self, record: &Record) -> bool {
+        let now = Self::read(record);
+        let known = self.doi.as_ref().zip(now.doi.as_ref());
+        if self.matches(record) || self.title.is_empty() {
+            return true;
+        }
+        let (was, now_title) = (title_words(&self.title), title_words(&now.title));
+        let changed = self
+            .author
+            .as_ref()
+            .zip(now.author.as_ref())
+            .is_some_and(|(a, b)| a != b)
+            || self.year.zip(now.year).is_some_and(|(a, b)| a != b);
+        if was == now_title {
+            return !changed;
+        }
+        // The same author can have two papers in one year, with alike keys.
+        let words = |title: &str| title.split_whitespace().map(str::to_owned).collect::<BTreeSet<_>>();
+        let (was, now_title) = (words(&was), words(&now_title));
+        let shared = was.intersection(&now_title).count();
+        known.is_none() && !changed && shared * 2 >= was.len().min(now_title.len()) && shared > 0
+    }
+
     pub(crate) fn matches(&self, record: &Record) -> bool {
         let data = Metadata::read(|field| record.csl.get(field), record_doi(record));
         if let Some((saved, current)) = self.doi.as_ref().zip(data.doi.as_ref()) {

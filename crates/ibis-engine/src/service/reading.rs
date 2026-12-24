@@ -577,15 +577,13 @@ impl Engine {
                 )
                 .map_err(sources::zotero_error),
             _ if attachment.link_only => Ok(TextState::NoFile),
-            Owner::File(library) => {
-                match self.pdf.as_ref().filter(|_| attachment.is_pdf()) {
-                    Some(reader) => file_text(reader, library, parent, attachment, self.outside_library(), cancel),
-                    None => match ReadableKind::of(&attachment.media_type) {
-                        Some(kind) => self.other_file_text(kind, library, parent, attachment, cancel),
-                        None => Ok(TextState::NotYet),
-                    },
-                }
-            }
+            Owner::File(library) => match self.pdf.as_ref().filter(|_| attachment.is_pdf()) {
+                Some(reader) => file_text(reader, library, parent, attachment, self.outside_library(), cancel),
+                None => match ReadableKind::of(&attachment.media_type) {
+                    Some(kind) => self.other_file_text(kind, library, parent, attachment, cancel),
+                    None => Ok(TextState::NotYet),
+                },
+            },
             Owner::Snapshot => Ok(TextState::NotYet),
         }?;
         if let TextState::Text(text) = &mut text {

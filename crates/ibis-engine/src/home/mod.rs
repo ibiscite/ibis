@@ -153,9 +153,7 @@ impl Session {
         let source = library_source(request.library_file, saved)?;
         let work = Work::local(&settings, Words(request.language), engine);
         let profile = saved.device.zotero_profile.as_deref();
-        let read = work
-            .engine
-            .open_chosen(source.as_ref(), profile, &work.cancel);
+        let read = work.engine.open_chosen(source.as_ref(), profile, &work.cancel);
         self.show(work, source.as_ref(), read.err())
     }
 

@@ -16,6 +16,8 @@ pub struct Dialog {
     prior: links::Answers,
     notice: Option<String>,
     available: bool,
+    /// The library takes new references.
+    can_add: bool,
     draft: Csl,
     said: Arc<Said>,
     title: String,
@@ -257,6 +259,7 @@ impl Task {
                 word(id, &[("title", &title)])
             }),
             available: publication.available,
+            can_add: publication.available && engine.add_library().is_some() && !title.is_empty(),
             draft: fields.into(),
             said: Arc::new(said),
             title,
@@ -366,7 +369,7 @@ impl View {
                     .or_else(|| (!dialog.available).then(|| word("preview-link-unavailable", &[]))),
                 empty: dialog.rows.is_empty().then(|| word("preview-link-empty", &[])),
                 create_label: word("preview-link-create", &[("title", &dialog.title)]),
-                create_enabled: !dialog.title.is_empty(),
+                create_enabled: dialog.can_add,
                 create_selected: dialog.create,
                 confirm_label: word(confirm, &[]),
                 confirm_enabled: dialog.create || dialog.chosen.is_some(),
@@ -404,7 +407,7 @@ impl View {
                     dialog.create = false;
                 }
             }
-            Command::Create {} if !dialog.title.is_empty() => {
+            Command::Create {} if dialog.can_add => {
                 dialog.create = true;
                 dialog.chosen = None;
             }

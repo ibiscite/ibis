@@ -52,7 +52,9 @@ impl Work {
     fn again(&self, revision: u64, picks: &[usize]) -> Result<(intake::Inputs, intake::Decisions), String> {
         let pending = self.intake.recover_lock();
         let again = pending.as_ref().map(|proposal| proposal.again(revision, picks));
-        again.unwrap_or_else(|| Err(stale())).map_err(|error| self.words.error(error))
+        again
+            .unwrap_or_else(|| Err(stale()))
+            .map_err(|error| self.words.error(error))
     }
 
     /// Where a new reference goes.
@@ -95,9 +97,10 @@ impl Work {
         message.extend(batch.stopped.map(|error| self.words.problem(error.into())));
         let offer = HomeLibraryUndo {
             change: Fingerprint::of_bytes(format!("{:?}", batch.undo).as_bytes()),
-            label: self
-                .words
-                .with("home-local-undo", &[("action", self.words.get(action).trim_end_matches('…'))]),
+            label: self.words.with(
+                "home-local-undo",
+                &[("action", self.words.get(action).trim_end_matches('…'))],
+            ),
         };
         *self.last.recover_lock() = Some(Added {
             offer: offer.clone(),

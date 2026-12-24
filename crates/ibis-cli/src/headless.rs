@@ -408,9 +408,7 @@ fn answer_here(engine: &Engine, intent: &Intent, cancel: &Cancellation) -> Resul
         Intent::CiteKeys { request, writing } => encode(cite_keys(engine, request, writing.as_ref(), cancel)?),
         Intent::CiteWriting { request, writing } => encode(engine.cite_writing(writing, request, cancel)?),
         Intent::KeyAdvice { key, reason } => encode(key_advice(engine, key, *reason)),
-        Intent::Select {
-            selection, lifetime, ..
-        } => encode(selection.open(engine, cancel)?),
+        Intent::Select { selection, .. } => encode(selection.open(engine, cancel)?),
         Intent::KeepFolder { .. } | Intent::Edit { .. } | Intent::Restore { .. } | Intent::StartMcp(_) => {
             Err(offline())
         }

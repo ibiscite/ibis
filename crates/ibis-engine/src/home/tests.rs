@@ -513,10 +513,9 @@ fn peek_shows_documents_from_successful_checks_and_replaces_rechecked_citations(
         })
         .unwrap();
     engine.open_file_id(&fixture.library, &Cancellation::default()).unwrap();
-    engine.accept_source(&fixture.settings).unwrap();
     let snapshot = engine.snapshot().unwrap();
     let item = snapshot.unique_key_owner("lantern2026").unwrap();
-    assert_ne!(item, &report.citations[0].items[0]);
+    assert_eq!(item, &report.citations[0].items[0]);
     let checked = fixture.jobs.checked_documents.clone();
     let note = |documents: &CheckedDocuments| {
         let mut peek = PickerPeek {
@@ -528,7 +527,7 @@ fn peek_shows_documents_from_successful_checks_and_replaces_rechecked_citations(
             file_uri: None,
             history: None,
         };
-        documents.show(&engine, Language::default(), item, &mut peek);
+        documents.show(Language::default(), item, &mut peek);
         peek.note.unwrap()
     };
     assert_eq!(
@@ -543,7 +542,7 @@ fn peek_shows_documents_from_successful_checks_and_replaces_rechecked_citations(
 }
 
 #[test]
-fn a_file_saved_in_the_library_still_shares_every_reference_file() {
+fn the_chosen_library_shares_every_reference_file() {
     let mut fixture = Fixture::new();
     let library = fixture.library.to_str().unwrap().to_owned();
     fs::write(
@@ -551,11 +550,9 @@ fn a_file_saved_in_the_library_still_shares_every_reference_file() {
         serde_json::json!({"online_actions": false, "library": {"bibtex": library}}).to_string(),
     )
     .unwrap();
-    // The picker saves the file's references in the Library.
     let engine = Fixture::engine().unwrap();
     let source = settings::LibrarySetting::Bibtex(fixture.library.clone());
     crate::picker::open_library(&engine, &source, false, None, &Cancellation::default()).unwrap();
-    engine.accept_source(&fixture.settings).unwrap();
     let path = fixture.path("invented.md");
     fs::write(&path, "Read [@lantern2026] in the invented archive.\n").unwrap();
     for file in [None, Some(library)] {

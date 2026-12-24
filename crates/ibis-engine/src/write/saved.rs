@@ -116,13 +116,10 @@ pub(super) fn attach(file: &BibFile<'_>, pdfs: &[(String, String)]) -> String {
         .iter()
         .enumerate()
         .filter_map(|(index, entry)| {
-            let own = pdfs.iter().filter(|(key, _)| *key == entry.key).map(|(_, to)| {
-                if jabref {
-                    format!(":{to}:PDF")
-                } else {
-                    to.clone()
-                }
-            });
+            let own = pdfs
+                .iter()
+                .filter(|(key, _)| *key == entry.key)
+                .map(|(_, to)| if jabref { format!(":{to}:PDF") } else { to.clone() });
             let token = own.collect::<Vec<_>>().join(";");
             if token.is_empty() {
                 return None;

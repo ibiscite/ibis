@@ -14,6 +14,8 @@ pub(crate) struct NewWork {
     pub fields: Map<String, Value>,
     /// The key it states. It gets another where this one is taken.
     pub key: Option<String>,
+    /// The person wants it beside a work it looks like.
+    pub apart: bool,
     /// Zotero gets the first, a library file all of them.
     pub pdfs: Vec<Pdf>,
 }
@@ -21,7 +23,10 @@ pub(crate) struct NewWork {
 /// How to take a batch back.
 #[derive(Debug)]
 pub(crate) enum BatchUndo {
-    File { path: PathBuf, token: Fingerprint },
+    File {
+        path: PathBuf,
+        token: Fingerprint,
+    },
     /// By their journal IDs.
     Each(Vec<String>),
 }
@@ -92,7 +97,10 @@ impl Engine {
             Destination::Zotero { library, .. } => {
                 let snapshot = self.snapshot().map_err(|_| WriteProblem::NotOpen)?;
                 let rows = snapshot.objects().iter();
-                let there: Vec<_> = rows.filter(|row| row.object.id().library == *library).cloned().collect();
+                let there: Vec<_> = rows
+                    .filter(|row| row.object.id().library == *library)
+                    .cloned()
+                    .collect();
                 self.add_to_zotero(settings, destination, &there, choose(&there)?, cancel)
             }
         }
@@ -135,7 +143,11 @@ impl Engine {
         bib::check_write(file, &before, cancel)?;
         let done = saved::save(&file.path, pdfs.staged())?;
         let token = bib::replace(&store, file, &before, &after, cancel).inspect_err(|_| saved::remove(&done))?;
-        let token = if done.is_empty() { token } else { saved::token(&token, &done) };
+        let token = if done.is_empty() {
+            token
+        } else {
+            saved::token(&token, &done)
+        };
         let _ = self.reload_libraries(Some(&file.library), &Cancellation::default());
         let item = (self.snapshot().ok())
             .zip(keys.last())
@@ -188,7 +200,7 @@ impl Engine {
             proposal.preferred_key = key;
             let mut pdfs = work.pdfs.into_iter();
             let pdf = pdfs.next();
-            match self.add_unread(settings, proposal, Review::None, pdf, cancel) {
+            match self.add_unread(settings, proposal, work.apart, Review::None, pdf, cancel) {
                 Ok(AddOutcome::Added {
                     proposal,
                     attachment_saved,

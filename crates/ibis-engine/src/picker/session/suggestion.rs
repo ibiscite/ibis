@@ -368,13 +368,7 @@ impl SuggestionCard {
             .iter()
             .filter(|item| seen.insert((*item).clone()))
             .filter_map(|item| {
-                super::super::row(
-                    snapshot
-                        .get(item)
-                        .or_else(|| snapshot.get(&item))?,
-                    language,
-                    details,
-                )
+                super::super::row(snapshot.get(item).or_else(|| snapshot.get(&item))?, language, details)
             })
             .map(|row| (row, PickerDetails::default()))
             .collect();

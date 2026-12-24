@@ -281,46 +281,6 @@ fn two_pickers_saving_at_once_keep_the_citations_of_both_libraries() {
 }
 
 #[test]
-fn a_merged_reference_is_followed_to_where_it_went_and_cited_once() {
-    let (_library, engine) = two_books();
-    let mut picker = session(&engine, "apa");
-    for query in ["vale", "fen"] {
-        act(&mut picker, &engine, json!({"intent":"type","query":query}));
-        act(&mut picker, &engine, json!({"intent":"add"}));
-    }
-    let draft = picker.draft();
-    let [vale, fen] = [0, 1].map(|at| draft.items[at].0.clone());
-    let kept = engine
-        .snapshot()
-        .unwrap()
-        .objects()
-        .iter()
-        .filter(|row| row.object.id() != &vale)
-        .map(|row| row.object.clone())
-        .collect();
-    let merged = ibis_core::contract::Snapshot::new(kept)
-        .unwrap()
-        .with_redirects([(vale.clone(), fen.clone())]);
-    let later = Engine::new().unwrap();
-    later.publish_committed(&vale.library, &merged, None, None).unwrap();
-
-    let mut restarted = session(&later, "apa");
-    let state = restarted.open(
-        &later,
-        ready_library(),
-        scope("apa"),
-        Vec::new(),
-        ibis_core::contract::Language::English,
-        Some(draft.into()),
-    );
-    assert_eq!(
-        state.citation.iter().map(|entry| &entry.row.id).collect::<Vec<_>>(),
-        [&fen]
-    );
-    assert_eq!(restarted.draft().items.len(), 1);
-}
-
-#[test]
 fn an_empty_or_stale_draft_leaves_nothing_behind() -> io::Result<()> {
     let directory = tempfile::tempdir()?;
     let drafts = drafts_in(&directory);

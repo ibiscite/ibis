@@ -7,9 +7,9 @@
 
 use super::{HomeResult, Target, Work, document::report};
 use crate::chosen::Chosen;
-use crate::picker::session::palette::Links;
 use crate::method::methods::{CheckIdentifiers, OpenAccess, SuggestNames};
 use crate::online::{CheckOnlineRequest, CheckScope, OpenAccessStatus, SuggestedChange, Suggestions};
+use crate::picker::session::palette::Links;
 use crate::settings::LibrarySetting;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, LibraryObject};
 use std::collections::{BTreeMap, BTreeSet};
@@ -369,7 +369,10 @@ impl Browse {
             Some(engine) => engine.snapshot()?,
             None => Arc::new(Snapshot::new(vec![]).map_err(|_| ErrorCode::Internal)?),
         };
-        if cache.as_ref().is_none_or(|cache| !Arc::ptr_eq(&cache.snapshot, &snapshot)) {
+        if cache
+            .as_ref()
+            .is_none_or(|cache| !Arc::ptr_eq(&cache.snapshot, &snapshot))
+        {
             let files = snapshot.objects().iter().filter_map(|row| match &row.object {
                 LibraryObject::Attachment(file) if is_local_pdf(file) => file.parent.clone(),
                 _ => None,
@@ -495,7 +498,10 @@ impl Browse {
                 told_apart: told_apart.join(" · "),
                 key,
                 venue,
-                sources: home.map(|_| record.id.library.as_str().to_owned()).into_iter().collect(),
+                sources: home
+                    .map(|_| record.id.library.as_str().to_owned())
+                    .into_iter()
+                    .collect(),
                 has_pdf,
                 edit: home.filter(|_| full).and_then(|home| edit(home, record, zotero, words)),
             }
@@ -507,7 +513,12 @@ impl Browse {
             .map(|r| row(r, true));
         // Select All answers with every row it chose, so the list shows all that a command on them uses.
         let (offset, page) = if all { (0, count) } else { (query.offset, PAGE_ROWS) };
-        let rows = order.iter().skip(offset).take(page).map(|&i| row(record(i), false)).collect();
+        let rows = order
+            .iter()
+            .skip(offset)
+            .take(page)
+            .map(|&i| row(record(i), false))
+            .collect();
         let selection = if all {
             order.iter().map(|&i| record(i).id.clone()).collect()
         } else {

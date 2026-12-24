@@ -1340,14 +1340,7 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
     if name == "serve" {
         return serve(engine, matches, args, defaults, input, output);
     }
-    let OpenedLibraries { names, tokens, warning } = open_libraries(&backend, matches, name, defaults)?;
-    if let Some(warning) = warning {
-        write_stream(
-            errors,
-            format!("ibis: {}\n", terminal_display(&warning.sentence())).as_bytes(),
-        )
-        .map_err(|error| Failure::new(ErrorCode::Internal, human::write_failure(&error)))?;
-    }
+    let OpenedLibraries { names, tokens } = open_libraries(&backend, matches, name, defaults)?;
     if name == "sources" {
         return Ok(Execution::Result(
             local(sources::run(engine, matches, args, &names, &tokens)?),

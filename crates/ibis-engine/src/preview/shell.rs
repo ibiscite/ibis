@@ -588,7 +588,7 @@ impl Shell {
             (None, None) => (open.printed, None, None),
         };
         let known = match &item {
-            Some(ItemSelector::Id(id)) => Some(cx.engine.snapshot()?.resolve_record(id).is_some()),
+            Some(ItemSelector::Id(id)) => Some(cx.engine.snapshot()?.get(id).is_some()),
             _ => None,
         };
         // The picker's own rows stay in the library it shows, whichever file
@@ -597,8 +597,7 @@ impl Shell {
             open.library_file = None;
         }
         // A reference can have been added since that library was read.
-        let added_since =
-            cx.loaded && known == Some(false) && open.peek.is_none() && open.library_file.is_none();
+        let added_since = cx.loaded && known == Some(false) && open.peek.is_none() && open.library_file.is_none();
         let mut view = View::default();
         if item.is_none() {
             view.links = std::mem::take(&mut cx.links);
@@ -1054,7 +1053,6 @@ impl Shell {
     }
 }
 
-
 impl PreviewSource {
     fn handle_key(&self, revision: &Fingerprint, link_source: Option<&Fingerprint>) -> Fingerprint {
         // The apps keep an open window whose key is the same. So the key holds all a citation from
@@ -1100,7 +1098,7 @@ impl View {
         let reference = self.info.as_ref().and_then(|doc| doc.source.reference.as_ref());
         if self.until_picked
             && let (Some(reference), Ok(library)) = (reference, cx.engine.snapshot())
-            && library.resolve_record(reference).is_some()
+            && library.get(reference).is_some()
         {
             (self.explicit, self.until_picked) = (None, false);
         }
@@ -1403,11 +1401,7 @@ impl View {
             })
             .transpose()?;
         match act.action {
-            Action::RestoreLink
-            | Action::LinkReference
-            | Action::Resume
-            | Action::Print
-            | Action::ReadPage => {
+            Action::RestoreLink | Action::LinkReference | Action::Resume | Action::Print | Action::ReadPage => {
                 return Err(ErrorCode::BadInput.into());
             }
             Action::Copy => {
@@ -1962,160 +1956,6 @@ mod tests {
     }
 
     #[test]
-    fn reading_and_scan_review_save_only_selected_text_on_the_authorized_revision() {
-        let root = crate::test_support::scratch().unwrap();
-        let engine = Engine::new().unwrap();
-        let settings = root.path().join("settings.json");
-        let mut cx = Context {
-            engine: &engine,
-            settings: &settings,
-            picker: None,
-            places: None,
-            library: None,
-            links: Default::default(),
-            profile: None,
-            output: None,
-            output_locale: None,
-        };
-        let path = root.path().join("invented.pdf");
-        let bytes = b"%PDF-1.7\ninvented";
-        std::fs::write(&path, bytes).unwrap();
-        let open = |path: &std::path::Path| {
-            let (source, revision, _) = engine
-                .preview_snapshot(PreviewTarget::File(path.into()), &Cancellation::default())
-                .unwrap();
-            View {
-                info: Some(Arc::new(PreviewDocument {
-                    source,
-                    revision,
-                    pages: 10_000,
-                    first: Err(RenderError::Page),
-                    at: None,
-                    hit: None,
-                    shown: None,
-                })),
-                ..View::default()
-            }
-        };
-        let mut view = open(&path);
-        let last = PageInfo {
-            page: 10000,
-            width: 600_000,
-            height: 800_000,
-            rotation: 0,
-            label: Some("xiv".into()),
-        };
-        let rect = PreviewRect {
-            left: 25,
-            top: 32,
-            right: 80,
-            bottom: 60,
-        };
-        let words = PageText {
-            text: "a🦆z".into(),
-            chars: [None, Some(rect), None]
-                .map(|rect| PreviewChar { rect, font_size: 12 })
-                .into(),
-            runs: vec![],
-        };
-        view.reading = Some(Reading {
-            id: 22,
-            page: last.clone(),
-            words: Some(words),
-        });
-        let mut labels = vec![None; 10000];
-        labels[9999] = last.label.clone();
-        view.labels = Some(labels);
-        let highlight = |id, end, correction: Option<&str>| {
-            decode(serde_json::json!({"doc":1,"action":"highlight","selection":id,"note":"[local](file:///bad)","review":{"start":1,"end":end,"correction":correction}})).unwrap()
-        };
-        for bad in [
-            highlight(21, 3, None),
-            highlight(22, 2, None),
-            highlight(22, 3, Some("fake")),
-        ] {
-            assert!(view.act(bad, &mut cx).is_err());
-        }
-        for _ in 0..2 {
-            let Reply::Effect {
-                value: Effect::Passages { pages, text },
-                ..
-            } = view.act(highlight(22, 3, None), &mut cx).unwrap()
-            else {
-                panic!()
-            };
-            assert_eq!(pages.len(), 1, "the same words marked twice are one highlight");
-            assert_eq!(pages[0].rects, [rect]);
-            assert!(text.contains("xiv") && text.contains("10000") && text.contains("> 🦆"));
-            assert!(!text.contains("](file:"));
-        }
-        view.reading = Some(Reading {
-            id: 23,
-            page: last,
-            words: None,
-        });
-        assert!(view.act(highlight(23, 3, None), &mut cx).is_err());
-        view.act(highlight(23, 5, Some(" proof")), &mut cx).unwrap();
-        let mut other = open(&path);
-        let request = |action| decode(serde_json::json!({"doc":1,"action":action})).unwrap();
-        let Reply::Effect {
-            value: Effect::File { path: md, .. },
-            ..
-        } = other.act(request("export-passages"), &mut cx).unwrap()
-        else {
-            panic!()
-        };
-        let text = std::fs::read_to_string(md).unwrap();
-        assert!(text.contains("proo") && text.contains("🦆") && !text.contains("invented.pdf"));
-        let list = |view: &mut View, change: Option<Value>, cx: &Context<'_>| {
-            let change = change.map(|change| serde_json::from_value(change).unwrap());
-            view.highlights(change, cx)
-        };
-        let quotes = |list: &PreviewHighlights| list.highlights.iter().map(|h| h.quote.clone()).collect::<Vec<_>>();
-        // The same PDF moved elsewhere shows the same highlights.
-        let twin = root.path().join("twin.pdf");
-        std::fs::write(&twin, bytes).unwrap();
-        let mut moved = open(&twin);
-        let all = list(&mut moved, None, &cx).unwrap();
-        assert_eq!((quotes(&all).len(), all.undo.as_deref()), (2, None));
-
-        let id = &all.highlights[0].id;
-        let edited = json!({"kind":"edit-note","id":id,"note":"Kept","seen":all.highlights[0].note});
-        let shown = list(&mut moved, Some(edited), &cx).unwrap();
-        assert_eq!(shown.highlights[0].note, "Kept");
-        assert_eq!(shown.undo.as_deref(), Some("Undo Edit Note"));
-        let shown = list(&mut moved, Some(json!({"kind":"undo"})), &cx).unwrap();
-        assert_eq!((shown.highlights, shown.undo), (all.highlights.clone(), None));
-        let deleted = json!({"kind":"delete","id":id,"seen":all.highlights[0].note});
-        let shown = list(&mut moved, Some(deleted.clone()), &cx).unwrap();
-        assert_eq!(quotes(&shown).len(), 1);
-        // Another window can have deleted it first.
-        assert_eq!(
-            list(&mut view, Some(deleted), &cx).unwrap_err().code,
-            ErrorCode::NotFound
-        );
-        let shown = list(&mut moved, Some(json!({"kind":"undo"})), &cx).unwrap();
-        assert_eq!(shown.highlights, all.highlights);
-        assert!(list(&mut moved, Some(json!({"kind":"undo"})), &cx).is_err());
-
-        // A changed PDF says what was marked in it, and draws nothing.
-        std::fs::write(&path, b"%PDF-replaced").unwrap();
-        assert!(view.authorize(&engine).is_err());
-        let mut replaced = open(&path);
-        let unplaced = list(&mut replaced, None, &cx).unwrap().highlights;
-        assert_eq!(unplaced.len(), 2);
-        assert!(unplaced.iter().all(|h| h.places.is_empty() && h.page.is_none()));
-        let Reply::Effect {
-            value: Effect::Passages { pages, text },
-            ..
-        } = replaced.act(request("passages"), &mut cx).unwrap()
-        else {
-            panic!()
-        };
-        assert!(pages.is_empty() && text.contains("another version") && text.contains("🦆"));
-    }
-
-    #[test]
     fn a_library_passage_and_the_reader_cite_the_printed_label_after_reopen() {
         let root = crate::test_support::scratch().unwrap();
         let settings = root.path().join("settings.json");
@@ -2182,6 +2022,7 @@ mod tests {
             profile: None,
             output: None,
             output_locale: None,
+            loaded: true,
         };
         let act = |name, page| decode(serde_json::json!({"doc":1,"action":name,"page":page})).unwrap();
         assert!(matches!(
@@ -2199,37 +2040,6 @@ mod tests {
             panic!()
         };
         assert!(text.contains("xiv"), "{text}");
-        let highlight =
-            decode(serde_json::json!({"doc":1,"action":"highlight","selection":4,"note":"Check wind"})).unwrap();
-        view.act(highlight, &mut cx).unwrap();
-        let list = || {
-            open()
-                .highlights(
-                    &crate::request::HighlightsRequest {
-                        item: ItemSelector::Key("tide".into()),
-                        style: None,
-                        from: None,
-                    },
-                    &cancel,
-                )
-                .unwrap()
-                .value
-                .highlights
-        };
-        let marks = list();
-        assert_eq!(marks.len(), 1);
-        assert_eq!(marks[0].comment.as_deref(), Some("Check wind"));
-        assert!(
-            marks[0]
-                .citation
-                .as_deref()
-                .is_some_and(|s| s.contains("North wind") && s.contains("xiv"))
-        );
-        std::fs::write(pdf, b"%PDF-replaced edition").unwrap();
-        // Still theirs, but on no page of this one.
-        let marks = list();
-        assert_eq!(marks[0].text.as_deref(), Some("North wind"));
-        assert!(marks[0].page.is_none() && marks[0].citation.is_none());
     }
 
     #[test]
@@ -2242,11 +2052,10 @@ mod tests {
             std::fs::write(path, entries).unwrap();
             let source = crate::settings::LibrarySetting::Bibtex(path.to_owned());
             std::fs::write(&settings, json!({"library":source}).to_string()).unwrap();
-            let view = crate::LibraryView::App;
             // The picker reads a chosen library into a new engine.
             let engine = Engine::new().unwrap().without_file_watches();
             engine
-                .open_chosen(&settings, Some(&source), None, view, &Cancellation::default())
+                .open_chosen(Some(&source), None, &Cancellation::default())
                 .unwrap();
             engine
         };
@@ -2283,6 +2092,7 @@ mod tests {
                 profile: None,
                 output: crate::outputs::find("chicago-notes-bibliography").map(|found| found.output.clone()),
                 output_locale: None,
+                loaded: true,
             };
             let act = decode(json!({"doc":1,"action":"cite","page":3})).unwrap();
             view.act(act, &mut cx).map(|reply| match reply {

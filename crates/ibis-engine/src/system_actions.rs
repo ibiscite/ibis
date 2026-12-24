@@ -1434,16 +1434,13 @@ mod tests {
         assert_eq!(hit.title, "Amber Reef");
         let open = || fixture.call(SystemAction::SpotlightOpen { id: hit.id.clone() });
         assert!(matches!(open(), Ok(SystemActionResult::Text { text }) if text == hit.id));
-        // The default picker imports this file under private IDs. The desktop
-        // selector must still open its exact row, even with a different ID.
         let picker = test_engine().unwrap();
         let cancel = Cancellation::default();
         picker.open_file_id(&fixture.library, &cancel).unwrap();
-        picker.accept_source(fixture.settings.path()).unwrap();
         let result =
             crate::picker::search(&picker, &hit.id, &[], Language::English, Default::default(), &cancel).unwrap();
         let row = &result.sections[0].rows[0];
-        assert_ne!(row.id.opaque_reference(), hit.id);
+        assert_eq!(row.id.opaque_reference(), hit.id);
         assert_eq!(row.title, hit.title);
         grant(false);
         assert!(search("Amber").is_empty());
