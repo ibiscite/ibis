@@ -1,9 +1,10 @@
 """Drive the GTK picker and read its accessible state and clipboard."""
 import argparse
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import socket
 import struct
@@ -1157,6 +1158,16 @@ class LibraryPage:
 
     def select_all(self):
         self.menu(say("picker-more"), say("home-local-select-all"))
+
+    @contextmanager
+    def engine_held(self):
+        """Nothing the Library asks for is answered until this ends."""
+        engine = daemon_pid(re.search(r"\0XDG_RUNTIME_DIR=([^\0]+)", Path(f"/proc/{self.app.pid}/environ").read_text())[1])
+        os.kill(engine, signal.SIGSTOP)
+        try:
+            yield
+        finally:
+            os.kill(engine, signal.SIGCONT)
 
     def counted(self, number):
         wait(lambda: self.shown(str(number)), f"the commands were not for {number} references")
