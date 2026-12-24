@@ -330,6 +330,17 @@ mod tests {
     }
 
     #[test]
+    fn a_place_saved_in_its_resolved_spelling_still_stands() {
+        use crate::zotero_local::closed::Chosen;
+        let parent = scratch();
+        let file = parent.path().join("library.bib");
+        std::fs::write(&file, "").unwrap();
+        let resolved = std::fs::canonicalize(&file).unwrap();
+        assert!(resolved.to_string_lossy().starts_with(r"\\?\"));
+        assert!(Chosen::saved(&resolved).stands());
+    }
+
+    #[test]
     fn a_reparse_ancestor_is_refused_before_probing_beneath_it() {
         let parent = scratch();
         let target = parent.path().join("target");

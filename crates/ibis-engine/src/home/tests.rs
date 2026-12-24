@@ -20,7 +20,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().canonicalize().unwrap();
+        let path = ibis_sources::plain_disk(&folder.path().canonicalize().unwrap());
         let settings = path.join("settings.json");
         let library = path.join("test.bib");
         fs::write(&settings, r#"{"online_actions":false}"#).unwrap();
