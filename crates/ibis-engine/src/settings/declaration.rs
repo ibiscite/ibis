@@ -938,11 +938,11 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
         ),
         page(
             PageId::Sync,
-            "settings-sync",
+            "settings-backup",
             ["arrow.triangle.2.circlepath", "Sync", "view-refresh-symbolic"],
-            vec![section(
+            vec![group(
                 "backup",
-                "settings-backup",
+                None,
                 vec![
                     Row {
                         help: "settings-backup-folder-line",

@@ -3679,7 +3679,6 @@ cli-set-collection = ibis libraries に表示されるライブラリで原稿�
 cli-set-confirm = プレビューのトークンでコレクションを作成
 
 settings-welcome-try-citation = 引用を試す
-settings-sync = 同期
 settings-matching = 「{ $value }」に一致する設定
 settings-clear-query = 検索をクリア
 shortcuts-configure = ショートカットを設定…

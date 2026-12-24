@@ -958,6 +958,7 @@ impl Shell {
                     id: mark.key,
                     quote: mark.text,
                     note: mark.comment,
+                    color: mark.color,
                     page: mark
                         .page_label
                         .map(|page| word("word-pane-printed-page", &[("page", &page)])),

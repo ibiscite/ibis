@@ -5384,6 +5384,7 @@ public sealed partial record PreviewWireHighlight(
     [property: JsonPropertyName("note"), JsonRequired] string Note,
     [property: JsonPropertyName("places"), JsonRequired] PreviewWireSelectionPage[] Places,
     [property: JsonPropertyName("quote"), JsonRequired] string Quote,
+    [property: JsonPropertyName("color")] string? Color = null,
     [property: JsonPropertyName("page")] string? Page = null);
 
 public sealed partial record PreviewWireHighlights(

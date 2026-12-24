@@ -790,7 +790,6 @@ enum PickerWord {
     case settingsStartup
     case settingsStartupWords
     case settingsSurprisesWords
-    case settingsSync
     case settingsTextSizeWords
     case settingsTipsWords
     case settingsToolInstalled
@@ -1829,7 +1828,6 @@ enum PickerWords {
             .settingsStartup: "بدء التشغيل",
             .settingsStartupWords: "بدء التشغيل الإطلاق إعادة التشغيل تسجيل الدخول startup launch login",
             .settingsSurprisesWords: "مفاجأة متعة بيضة عيد الفصح delight easter egg fun",
-            .settingsSync: "المزامنة",
             .settingsTextSizeWords: "حجم النص الخط أكبر أصغر تكبير text size font zoom",
             .settingsTipsWords: "هل تعلم تلميح مساعدة تعلّم tip hint help",
             .settingsToolInstalled: "ثُبّتت أداة سطر الأوامر.",
@@ -2800,7 +2798,6 @@ enum PickerWords {
             .settingsStartup: "Startup",
             .settingsStartupWords: "startup launch restart login",
             .settingsSurprisesWords: "delight easter egg fun",
-            .settingsSync: "Sync",
             .settingsTextSizeWords: "text size font bigger smaller larger zoom",
             .settingsTipsWords: "did you know hint help learn",
             .settingsToolInstalled: "Command-line tool installed.",
@@ -3771,7 +3768,6 @@ enum PickerWords {
             .settingsStartup: "Inicio",
             .settingsStartupWords: "inicio iniciar reiniciar iniciar sesión",
             .settingsSurprisesWords: "sorpresa hito divertido",
-            .settingsSync: "Sincronización",
             .settingsTextSizeWords: "tamaño texto letra fuente ampliar reducir zoom",
             .settingsTipsWords: "consejo pista ayuda aprender sabías",
             .settingsToolInstalled: "Se instaló la herramienta de línea de comandos.",
@@ -4742,7 +4738,6 @@ enum PickerWords {
             .settingsStartup: "スタートアップ",
             .settingsStartupWords: "起動 開く 再起動 ログイン",
             .settingsSurprisesWords: "サプライズ イースターエッグ 楽しみ",
-            .settingsSync: "同期",
             .settingsTextSizeWords: "文字 サイズ フォント 拡大 縮小 ズーム",
             .settingsTipsWords: "豆知識 ヒント ヘルプ 学習",
             .settingsToolInstalled: "コマンドラインツールをインストールしました。",
@@ -5713,7 +5708,6 @@ enum PickerWords {
             .settingsStartup: "启动",
             .settingsStartupWords: "启动 开机 重新启动 登录 startup launch restart login",
             .settingsSurprisesWords: "惊喜 彩蛋 趣味 delight easter egg fun",
-            .settingsSync: "同步",
             .settingsTextSizeWords: "文字 大小 字体 放大 缩小 缩放 text size font bigger smaller larger zoom",
             .settingsTipsWords: "你知道吗 提示 帮助 学习 did you know hint help learn",
             .settingsToolInstalled: "命令行工具已安装。",

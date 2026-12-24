@@ -5496,6 +5496,7 @@ struct PreviewWireGoToRequest: Codable, Hashable, Sendable {
 }
 
 struct PreviewWireHighlight: Codable, Hashable, Sendable {
+    let color: String?
     let id: String
     let note: String
     let page: String?

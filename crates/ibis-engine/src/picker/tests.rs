@@ -5141,7 +5141,7 @@ fn a_format_that_cites_by_key_saves_a_missing_one_in_zotero_only_when_asked() {
     );
     assert_eq!(
         server.added.lock().unwrap().as_ref().unwrap()["citationKey"],
-        "vale2024"
+        "vale2024invented"
     );
     assert_eq!(state.query, "lanterns");
     assert_eq!(state.screen.preview.unwrap().text, "[@vale2024invented]");

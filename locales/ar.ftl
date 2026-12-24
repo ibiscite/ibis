@@ -3863,7 +3863,6 @@ cli-set-collection = عاين مجموعة باسم المخطوطة في الم
 cli-set-confirm = أنشئ المجموعة باستخدام رمز المعاينة
 
 settings-welcome-try-citation = تجربة استشهاد
-settings-sync = المزامنة
 settings-matching = الإعدادات المطابقة لعبارة «{ $value }»
 settings-clear-query = مسح البحث
 shortcuts-configure = إعداد الاختصار…

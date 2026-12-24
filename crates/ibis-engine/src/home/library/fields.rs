@@ -261,9 +261,14 @@ pub(super) fn details<'a>(
                 .filter(|url| crate::actions::home::web_link(url)),
         );
     }
-    for key in extra(record) {
-        if let Some(v) = record.csl.get(&key) {
-            push(key, scalar(v), None)
+    // What only a program reads, such as the source's own number, says nothing here.
+    for key in extra(record).into_iter().filter(|key| key != "id") {
+        match record.csl.get(&key) {
+            Some(date @ Value::Object(_)) if key == "accessed" => {
+                push(words.get("record-accessed"), date_text(date), None);
+            }
+            Some(v @ (Value::String(_) | Value::Number(_))) => push(key, scalar(v), None),
+            _ => {}
         }
     }
     rows

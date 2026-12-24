@@ -1414,6 +1414,7 @@ pub(super) mod tests {
             Ok(Response::builder()
                 .status(status)
                 .header(SERVER, "InventedServer")
+                .header("Zotero-API-Version", "3")
                 .header(LAST_VERSION, version)
                 .body(Body::builder().data(body.to_string()))
                 .unwrap())

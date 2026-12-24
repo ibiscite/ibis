@@ -3502,7 +3502,6 @@ cli-set-collection = 在 ibis libraries 列出的文献库中预览以稿件命�
 cli-set-confirm = 使用预览中的令牌创建分类
 
 settings-welcome-try-citation = 试用引用功能
-settings-sync = 同步
 settings-matching = 与“{ $value }”匹配的设置
 settings-clear-query = 清除搜索
 shortcuts-configure = 配置快捷键…

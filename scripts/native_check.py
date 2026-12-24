@@ -169,9 +169,9 @@ def library(app, step):
         # A file without references leaves the picker empty. Everything after this is added to it.
         shelf.write_text("", encoding="utf-8")
         undo_switch = say("picker-undo")
-        opens = say("picker-native-open-library"), say("picker-open-named-source", name=shelf.stem)
+        opens = (say("picker-add-reference"),)
         switch_to(shelf)
-        until(lambda: app.offered(*opens), "Open Library in the empty picker")
+        until(lambda: app.offered(*opens), "Add Reference in the empty picker")
         look(app.picture)
         until(lambda: app.offered(undo_switch), "Undo in the picker after switching the library")
         app.take(undo_switch)

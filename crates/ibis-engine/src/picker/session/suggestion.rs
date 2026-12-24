@@ -367,9 +367,7 @@ impl SuggestionCard {
         let entries: Vec<(PickerRow, PickerDetails)> = selected
             .iter()
             .filter(|item| seen.insert((*item).clone()))
-            .filter_map(|item| {
-                super::super::row(snapshot.get(item).or_else(|| snapshot.get(&item))?, language, details)
-            })
+            .filter_map(|item| super::super::row(snapshot.get(item)?, language, details))
             .map(|row| (row, PickerDetails::default()))
             .collect();
         let (first, _) = entries.first()?;

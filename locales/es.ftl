@@ -3790,7 +3790,6 @@ cli-set-collection = Previsualiza una colección con el nombre del manuscrito en
 cli-set-confirm = Crea la colección con el código de la vista previa
 
 settings-welcome-try-citation = Probar una cita
-settings-sync = Sincronización
 settings-matching = Ajustes que coinciden con «{ $value }»
 settings-clear-query = Borrar búsqueda
 shortcuts-configure = Configurar atajo…
