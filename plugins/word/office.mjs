@@ -231,14 +231,16 @@ async function locateClues(context) {
   return { found, clues, revision };
 }
 
-// Each run sets only what it needs: small capitals need WordApiDesktop 1.3,
-// which Word on the web lacks, so a plain run must not touch them.
+// Word gives inserted text the look of the text it replaces or follows, so a
+// plain run says so. Small capitals need WordApiDesktop 1.3, which Word on the
+// web lacks: there only a run that has them touches them.
 function style(range, run) {
-  const font = { italic: Boolean(run.italic), bold: Boolean(run.bold) };
-  if (run.underline) font.underline = "Single";
-  if (run.script === "superscript") font.superscript = true;
-  if (run.script === "subscript") font.subscript = true;
-  if (run.small_caps) font.smallCaps = true;
+  const font = { italic: Boolean(run.italic), bold: Boolean(run.bold), underline: run.underline ? "Single" : "None" };
+  // Each of the two also ends the other, so only plain text turns both off.
+  if (["superscript", "subscript"].includes(run.script)) font[run.script] = true;
+  else font.superscript = font.subscript = false;
+  const { requirements } = globalThis.Office?.context ?? {};
+  if (run.small_caps || requirements?.isSetSupported("WordApiDesktop", "1.3")) font.smallCaps = Boolean(run.small_caps);
   range.font.set(font);
 }
 

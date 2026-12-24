@@ -223,6 +223,11 @@ function Write-Edits($doc, $edits) {
     $result = $field.Result
     $result.Font.Italic = 0
     $result.Font.Bold = 0
+    # Word gives new text the look of the text it replaces.
+    $result.Font.SmallCaps = 0
+    $result.Font.Underline = 0
+    $result.Font.Superscript = 0
+    $result.Font.Subscript = 0
     if ($null -ne $edit.indent) {
       $result.ParagraphFormat.LeftIndent = $edit.indent.left_points
       $result.ParagraphFormat.FirstLineIndent = $edit.indent.first_line_points

@@ -1352,3 +1352,40 @@ test("a style change undone, saved and reopened does not come back with the next
   await run("insert", { style: "apa", defaultStyle: true, key: "fen2023" }, doc, ibis);
   assert.equal(word.texts()[0], text);
 });
+
+// Word gives inserted text the look of the text it replaces or follows. That
+// is why Ibis turns italic and bold off for every plain run. The stand-in above
+// starts every run plain, so these tests put Word's own rule in its place.
+function takeOnFormatting(t) {
+  const insertText = Result.prototype.insertText;
+  t.mock.method(Result.prototype, "insertText", function (text, where) {
+    const font = { ...(where === "Replace" ? this.runs[0] : this.runs.at(-1))?.font };
+    const part = insertText.call(this, text, where);
+    part.font.set(font);
+    return part;
+  });
+}
+
+test("a restyle from a superscript style to APA leaves no raised text", async (t) => {
+  takeOnFormatting(t);
+  const word = new Word();
+  await run("insert", { style: "nature", key: "vale2024" }, document(word.context), ibis);
+  assert.deepEqual(word.main[0].result.runs.map(({ font }) => font.superscript), [true]);
+  await run("refresh", { style: "apa" }, document(word.context), ibis);
+  assert.equal(word.texts()[0], "(Vale, 2024)");
+  assert.ok(word.main[0].result.runs.every(({ font }) => !font.superscript), "(Vale, 2024) is still superscript");
+});
+
+test("a title with a subscript lowers only its own characters in the bibliography", async (t) => {
+  takeOnFormatting(t);
+  const word = new Word();
+  const chemistry = join(folder, "chemistry.bib");
+  await writeFile(chemistry, "@article{fen2023, author = {Fen, Rowan}, title = {Invented CO$_2$ over the hills}, journal = {Journal of Made-up Weather}, year = {2023}}\n"
+    + "@book{vale2024, author = {Vale, Avery}, title = {Lanterns of the North}, year = {2024}}\n");
+  const ask = (params) => fields(executable, ["--file", chemistry], params);
+  await run("insert", { style: "apa", key: "fen2023" }, document(word.context), ask);
+  await run("insert", { key: "vale2024" }, document(word.context), ask);
+  await run("bibliography", {}, document(word.context), ask);
+  const lowered = word.main.at(-1).result.runs.filter(({ font }) => font.subscript).map(({ text }) => text);
+  assert.deepEqual(lowered, ["2"]);
+});
