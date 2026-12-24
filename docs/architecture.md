@@ -243,9 +243,11 @@ every other field. Ibis never rewrites the source. Zotero supplies its fields
 and Ibis supplies the citation key. A file supplies the key too, unless a person
 chose another. Only the app saves source changes. If the source is unavailable,
 saved records can still answer.
-No entry can stop the others from being read. One that is broken or shares its
-key is left out, and a reference it was known by keeps what it last said. Two
-entries with one DOI are two references. An entry is matched to a reference by
+No entry can stop the others from being read. One that is broken is left out,
+and a reference it was known by keeps what it last said. Of two entries with one
+key the first is read, as in BibTeX and Biber, and a different second one is
+named so the person can give it its own key. Two entries with one DOI are two
+references. An entry is matched to a reference by
 its contents, then its key, then its DOI, and a key whose DOI and title both
 change names a new reference.
 My Library is what a person added, plus the one connected source. A reference
