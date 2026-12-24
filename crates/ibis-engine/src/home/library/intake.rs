@@ -32,21 +32,27 @@ pub(super) struct Inputs {
     pub online: bool,
     /// What the rows the person ticked came from, once they were shown any.
     /// Nothing else is sent when the inputs are read again.
-    ticked: Option<BTreeSet<Lead>>,
+    ticked: Option<Vec<Lead>>,
     /// What was found already, by what was asked for it. Never asked twice.
     found: BTreeMap<String, Record>,
 }
 
-/// What a row came from that can be looked up.
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+/// What a row came from that can be looked up. A file is its bytes: one that
+/// changed holds something the person was not shown.
+#[derive(Clone, PartialEq, Eq)]
 enum Lead {
     Line(String),
-    File(PathBuf),
+    File(Fingerprint),
 }
 
 impl Inputs {
     fn may_send(&self, lead: &Lead) -> bool {
         self.ticked.as_ref().is_none_or(|ticked| ticked.contains(lead))
+    }
+    /// Only reading again: nobody asked for a lookup.
+    pub fn send_nothing(&mut self) {
+        self.online = false;
+        self.ticked = Some(vec![]);
     }
 }
 
@@ -110,8 +116,38 @@ enum Origin {
 /// What the person decided about a row, kept when the inputs are read again.
 pub(super) struct Decided {
     same: Identity,
+    from: Vec<Lead>,
     files: Vec<PathBuf>,
     pick: Option<IntakePick>,
+    /// A row has it already.
+    taken: bool,
+}
+/// What the person decided about the row that `c` is now. It is known by what
+/// it came from: two papers can share a title, and an untouched one never
+/// takes the other's tick. An entry of a `.bib` has only what it says.
+fn decision(decided: &mut [Decided], c: &Candidate) -> Option<Option<IntakePick>> {
+    let from = c.leads();
+    let by_lead = |d: &Decided| d.from.iter().any(|lead| from.contains(lead));
+    let by_place = |d: &Decided| c.files.iter().any(|file| d.files.contains(&file.path));
+    let by_work = |d: &Decided| c.origin == Origin::Entry && d.same.matches(&c.same);
+    let ways: [&dyn Fn(&Decided) -> bool; 3] = [&by_lead, &by_place, &by_work];
+    let mut rows = ways.iter().find_map(|way| {
+        let rows: Vec<_> = (0..decided.len()).filter(|&row| way(&decided[row])).collect();
+        (!rows.is_empty()).then_some(rows)
+    })?;
+    // Entries that name one PDF each keep their own.
+    if rows.iter().any(|&row| decided[row].same.matches(&c.same)) {
+        rows.retain(|&row| decided[row].same.matches(&c.same));
+        rows.sort_by_key(|&row| decided[row].taken);
+        rows.truncate(1);
+    }
+    let row = rows
+        .iter()
+        .copied()
+        .find(|&row| decided[row].pick.is_none())
+        .unwrap_or(rows[0]);
+    decided[row].taken = true;
+    Some(decided[row].pick.clone())
 }
 /// One work, however many files and entries it came from.
 struct Candidate {
@@ -128,6 +164,12 @@ struct Candidate {
     note: String,
     /// The saved work it matches, as it was when the person reviewed it.
     target: Option<Target>,
+}
+impl Candidate {
+    fn leads(&self) -> Vec<Lead> {
+        let files = self.files.iter().map(|file| Lead::File(file.hash.clone()));
+        files.chain(self.lines.iter().cloned().map(Lead::Line)).collect()
+    }
 }
 /// A saved record, its revision and the files it has.
 type Target = (ItemRef, Vec<Fingerprint>);
@@ -281,6 +323,7 @@ impl Work {
         };
         read.inputs()?;
         self.cancel.check()?;
+        let changed = changed || read.lost_a_ticked_file();
         let root = crate::settings::library_root(&self.settings)?;
         let mut rows = if let Some(db) = LocalLibrary::existing(&root)? {
             let db = db.unchecked_transaction().map_err(unavailable)?;
@@ -324,6 +367,16 @@ impl Work {
 }
 
 impl Read<'_> {
+    /// Whether a file the person ticked now holds something else.
+    fn lost_a_ticked_file(&self) -> bool {
+        let files = || self.proposal.candidates.iter().flat_map(|c| &c.files);
+        let ticked = self.proposal.inputs.ticked.iter().flatten();
+        let mut hashes = ticked.filter_map(|lead| match lead {
+            Lead::File(hash) => Some(hash),
+            Lead::Line(_) => None,
+        });
+        hashes.any(|hash| !files().any(|file| file.hash == *hash))
+    }
     fn full(&mut self) -> bool {
         let rows = self.proposal.candidates.len() + self.unreadable.len();
         self.limited |= rows >= MAX_ROWS || self.bytes > MAX_BYTES;
@@ -689,7 +742,7 @@ impl Read<'_> {
         }
         let mut note = String::new();
         let online = self.work.engine.online_actions_enabled();
-        let lead = Lead::File(path.to_owned());
+        let lead = Lead::File(file.hash.clone());
         let send = self.proposal.inputs.online && self.proposal.inputs.may_send(&lead);
         // A file being attached needs no details of its own.
         let known = stated.is_some() || !printed.is_empty();
@@ -906,15 +959,9 @@ impl Read<'_> {
                 row.state = IntakeState::Available;
                 reasons.push(words.get("intake-repeat"));
             }
-            let before = decided.iter().position(|d| d.same.matches(&c.same)).or_else(|| {
-                decided
-                    .iter()
-                    .position(|d| c.files.iter().any(|file| d.files.contains(&file.path)))
-            });
             if row.state != IntakeState::Unreadable
-                && let Some(before) = before
+                && let Some(pick) = decision(&mut decided, c)
             {
-                let pick = decided.remove(before).pick;
                 let choice = pick.as_ref().and_then(|pick| pick.choice);
                 let offered = match choice {
                     Some(choice) => row.choices.iter().any(|option| option.choice == choice),
@@ -968,16 +1015,14 @@ impl Proposal {
     /// What it takes to read this review again without losing a decision.
     pub(super) fn again(&self, revision: u64, picks: &[IntakePick]) -> Option<(Inputs, Vec<Decided>)> {
         let ticked = picks.iter().filter_map(|pick| self.candidates.get(pick.index));
-        let ticked = ticked.flat_map(|c| {
-            let files = c.files.iter().map(|file| Lead::File(file.path.clone()));
-            files.chain(c.lines.iter().cloned().map(Lead::Line))
-        });
         let inputs = Inputs {
-            ticked: Some(ticked.collect()),
+            ticked: Some(ticked.flat_map(Candidate::leads).collect()),
             ..self.inputs.clone()
         };
         let decided = self.candidates.iter().enumerate().map(|(index, c)| Decided {
             same: c.same.clone(),
+            from: c.leads(),
+            taken: false,
             files: c.files.iter().map(|file| file.path.clone()).collect(),
             pick: picks.iter().find(|pick| pick.index == index).cloned(),
         });

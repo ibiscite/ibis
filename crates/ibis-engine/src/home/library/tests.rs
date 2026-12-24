@@ -1935,6 +1935,52 @@ fn catalogue() -> (crate::online::http::Http, std::sync::mpsc::Receiver<String>)
     (crate::online::http::Http::local(url.parse().unwrap()), requests)
 }
 
+/// A stand-in for `ibis __extract-pdf`: each [`paper`] holds its own answer.
+#[cfg(unix)]
+fn read_papers(dir: &Path, work: &mut Work) {
+    use std::os::unix::fs::PermissionsExt;
+    let program = dir.join("invented-ibis");
+    std::fs::write(&program, "#!/bin/sh\ngrep -a '^{\"details\"'\n").unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+    work.engine = work
+        .engine
+        .clone()
+        .with_pdf_reader(ibis_sources::pdf::PdfReader::new(program));
+}
+
+#[cfg(unix)]
+fn paper(dir: &Path, name: &str, title: &str, doi: &str) -> String {
+    let doi = Some(doi.to_owned());
+    paper_that_says(
+        dir,
+        name,
+        title,
+        ibis_sources::pdf::Stated {
+            doi,
+            ..Default::default()
+        },
+    )
+}
+
+#[cfg(unix)]
+fn paper_that_says(dir: &Path, name: &str, title: &str, said: ibis_sources::pdf::Stated) -> String {
+    use ibis_sources::pdf::{Answer, Said, Stated};
+    let info = Stated {
+        title: Some(title.into()),
+        ..said
+    };
+    let said = Said {
+        pages: 1,
+        info,
+        xmp: Stated::default(),
+        text: vec![],
+    };
+    let answer = serde_json::to_string(&Answer::Details(Box::new(said))).unwrap();
+    let path = dir.join(name).with_extension("pdf");
+    std::fs::write(&path, format!("%PDF-1.7\n{answer}\n")).unwrap();
+    path.display().to_string()
+}
+
 #[test]
 fn a_lookup_sends_only_the_ticked_rows() {
     let dir = tempfile::tempdir().unwrap();
@@ -1944,31 +1990,16 @@ fn a_lookup_sends_only_the_ticked_rows() {
     let services = r#"{"online_actions":true,"online_services":["crossref","openalex","websites"]}"#;
     std::fs::write(&work.settings, services).unwrap();
     let mut papers = vec![];
-    // A stand-in for `ibis __extract-pdf`: each file holds its own answer.
     #[cfg(unix)]
     {
-        use ibis_sources::pdf::{Answer, PdfReader, Said, Stated};
-        use std::os::unix::fs::PermissionsExt;
-        let program = dir.path().join("invented-ibis");
-        std::fs::write(&program, "#!/bin/sh\ngrep -a '^{\"details\"'\n").unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
-        work.engine = work.engine.with_pdf_reader(PdfReader::new(program));
+        read_papers(dir.path(), &mut work);
         for name in ["open-paper", "private-paper"] {
-            let info = Stated {
-                title: Some(format!("An invented {name}")),
-                doi: Some(format!("10.5555/{name}")),
-                ..Default::default()
-            };
-            let said = Said {
-                pages: 1,
-                info,
-                xmp: Stated::default(),
-                text: vec![],
-            };
-            let answer = serde_json::to_string(&Answer::Details(Box::new(said))).unwrap();
-            let path = dir.path().join(name).with_extension("pdf");
-            std::fs::write(&path, format!("%PDF-1.7\n{answer}\n")).unwrap();
-            papers.push(path.display().to_string());
+            papers.push(paper(
+                dir.path(),
+                name,
+                &format!("An invented {name}"),
+                &format!("10.5555/{name}"),
+            ));
         }
     }
     let files = papers.len();
@@ -2010,6 +2041,125 @@ fn a_lookup_sends_only_the_ticked_rows() {
     assert!(reeds(&again) && again.look_up.is_some(), "{}", json!(again.rows));
     let left_out = again.rows.iter().filter(|row| row.state == IntakeState::Available);
     assert_eq!(left_out.count(), 2 + files / 2, "{}", json!(again.rows));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_lookup_sends_nothing_unticked_changed_or_alike() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut work = window(dir.path());
+    let (http, requests) = catalogue();
+    work.engine.online_test_http = Some(Arc::new(http));
+    let services = r#"{"online_actions":true,"online_services":["crossref","openalex","websites"]}"#;
+    std::fs::write(&work.settings, services).unwrap();
+    read_papers(dir.path(), &mut work);
+    let paths = vec![
+        paper(dir.path(), "first", "An invented pair", "10.5555/first"),
+        paper(dir.path(), "second", "An invented pair", "10.5555/second"),
+        paper(dir.path(), "third", "An invented third", "10.5555/third"),
+    ];
+    let first = review(
+        &work,
+        ReadIntake {
+            target: None,
+            paths,
+            // Its lookup failed once, before anything was ticked.
+            text: "10.5555/unknown".into(),
+        },
+    );
+    let asked = || requests.try_iter().collect::<Vec<_>>().join("\n");
+    let at_first = asked();
+    assert!(
+        at_first.contains("unknown") && !at_first.contains("first"),
+        "{at_first}"
+    );
+    assert_eq!(first.rows.len(), 4, "{}", json!(first.rows));
+    let look_up = |review: &IntakeReview, picks| {
+        let revision = review.revision;
+        self::review(&work, LookUpIntake { revision, picks })
+    };
+
+    let none = look_up(&first, vec![]);
+    assert_eq!(asked(), "");
+    assert!(none.look_up.is_some());
+
+    // Two papers under one title: only the ticked one is asked about.
+    let row = |review: &IntakeReview, holds: &str| {
+        let holds = |row: &IntakeRow| json!(row.details).to_string().contains(holds);
+        review.rows.iter().position(holds).unwrap()
+    };
+    let one = look_up(&none, vec![pick(row(&none, "10.5555/second"), None)]);
+    let sent = asked();
+    assert!(sent.contains("second"), "{sent}");
+    assert!(
+        !["first", "third", "unknown"].iter().any(|other| sent.contains(other)),
+        "{sent}"
+    );
+
+    // The person was never shown what the file holds now.
+    let third = pick(row(&one, "10.5555/third"), None);
+    paper(dir.path(), "third", "A private invented third", "10.5555/private");
+    let changed = look_up(&one, vec![third]);
+    assert_eq!(asked(), "");
+    assert!(changed.message.as_ref().is_some_and(|text| text.contains("changed")));
+    assert!(changed.look_up.is_some());
+
+    // Saving asks nothing, also when it has to show the review again.
+    let private = pick(row(&changed, "10.5555/private"), None);
+    let unknown = pick(row(&changed, "10.5555/unknown"), None);
+    paper(dir.path(), "third", "Another invented third", "10.5555/another");
+    let again = review(
+        &work,
+        SaveIntake {
+            revision: changed.revision,
+            picks: vec![private, unknown],
+        },
+    );
+    assert_eq!(asked(), "");
+    assert!(titles(&again).contains(&"Another invented third"));
+}
+
+#[test]
+fn a_tick_stays_with_the_file_it_was_given_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut work = window(dir.path());
+    let (http, requests) = catalogue();
+    work.engine.online_test_http = Some(Arc::new(http));
+    let services = r#"{"online_actions":true,"online_services":["crossref","openalex","websites","arxiv"]}"#;
+    std::fs::write(&work.settings, services).unwrap();
+    read_papers(dir.path(), &mut work);
+    // Under one title, another DOI makes another work and another journal a repeat.
+    for second in ["10.5555/second", ""] {
+        let said = |name: &str, doi: &str| ibis_sources::pdf::Stated {
+            doi: (!doi.is_empty()).then(|| doi.into()),
+            container: Some(format!("The {name} journal")),
+            ..Default::default()
+        };
+        let paper = |name, doi| paper_that_says(dir.path(), name, "An invented pair", said(name, doi));
+        let paths = vec![paper("first", "10.5555/first"), paper("second", second)];
+        let given = ReadIntake {
+            target: None,
+            paths: paths.clone(),
+            text: String::new(),
+        };
+        let shown = review(&work, given);
+        assert_eq!(shown.rows.len(), 2, "{}", json!(shown.rows));
+        let look_up = |review: &IntakeReview, picks| {
+            let revision = review.revision;
+            self::review(&work, LookUpIntake { revision, picks })
+        };
+        let holds = |row: &IntakeRow| json!(row.details).to_string().contains("second.pdf");
+        let ticked = pick(shown.rows.iter().position(holds).unwrap(), None);
+        std::fs::remove_file(&paths[1]).unwrap();
+        let left = look_up(&shown, vec![ticked]);
+        let ticked = left.rows.iter().enumerate();
+        let ticked = ticked.filter(|(_, row)| row.state == IntakeState::Selected);
+        let ticked: Vec<_> = ticked.map(|(index, _)| pick(index, None)).collect();
+        assert_eq!(json!(ticked), json!([]), "{}", json!(left.rows));
+        look_up(&left, ticked);
+        let sent = requests.try_iter().collect::<Vec<_>>().join("\n");
+        assert_eq!(sent, "", "{}", json!(left.rows));
+    }
 }
 
 #[test]
