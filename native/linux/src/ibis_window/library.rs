@@ -268,6 +268,8 @@ impl Home {
         let factory = reference_rows(false);
         let list = gtk::ListView::new(Some(selection.clone()), Some(factory));
         list.add_css_class("navigation-sidebar");
+        // Tab leaves the list instead of stopping at every reference.
+        list.set_tab_behavior(gtk::ListTabBehavior::Item);
         let weak = Rc::downgrade(self);
         list.connect_activate(move |_, i| {
             if let Some(h) = weak.upgrade()
