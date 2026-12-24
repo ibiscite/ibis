@@ -294,6 +294,7 @@ impl Engine {
             built_in_sources: self.built_in_sources.clone(),
             external_sources: self.external_sources.clone(),
             source_directory: self.source_directory.clone(),
+            #[cfg(test)]
             attachment_text_outside_library: self.attachment_text_outside_library,
             online_settings: self.online_settings.clone(),
             zotero_better_bibtex: self.zotero_better_bibtex,
@@ -899,11 +900,26 @@ impl Engine {
         Ok(found)
     }
 
-    pub(super) fn reload_libraries(
+    /// Read every library again, or only `library`, wherever it is kept. A
+    /// Zotero read replaces the picker's links to Ibis's own records with bare
+    /// rows, so join them again: nothing shows twice.
+    pub(crate) fn reload_libraries(
         &self,
         library: Option<&LibraryId>,
         cancel: &Cancellation,
     ) -> Result<(), EngineError> {
+        let joined = !self.state()?.manager.is_empty();
+        let read = self.read_again(library, cancel);
+        if joined
+            && self.state()?.manager.is_empty()
+            && let Some(settings) = &self.online_settings
+        {
+            self.accept_source(settings)?;
+        }
+        read
+    }
+
+    fn read_again(&self, library: Option<&LibraryId>, cancel: &Cancellation) -> Result<(), EngineError> {
         if let Some(id) = library {
             let web = self.state()?.libraries.get(id).and_then(|info| info.zotero_web);
             return match web {
@@ -919,7 +935,7 @@ impl Engine {
         Ok(())
     }
 
-    pub(crate) fn reload_files(&self, library: Option<&LibraryId>, cancel: &Cancellation) -> Result<(), EngineError> {
+    fn reload_files(&self, library: Option<&LibraryId>, cancel: &Cancellation) -> Result<(), EngineError> {
         if self.reload_adapters(library, cancel)? && library.is_some() {
             return Ok(());
         }
@@ -1729,7 +1745,7 @@ mod tests {
                 .as_deref(),
             Some("[@demo]")
         );
-        engine.reload_files(None, &cancel).unwrap();
+        engine.reload_libraries(None, &cancel).unwrap();
         assert_eq!(
             engine.libraries().unwrap().libraries[0].watch_warning,
             Some(WatchWarning::LiveRefreshOff)

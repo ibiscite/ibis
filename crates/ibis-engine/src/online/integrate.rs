@@ -243,7 +243,7 @@ fn existing(record: Box<Record>) -> Answer<Added> {
 /// The item as the engine read it back after the write.
 fn saved_record(engine: &Engine, item: &ItemRef) -> Option<Box<Record>> {
     let snapshot = engine.snapshot().ok()?;
-    let LibraryObject::Record(record) = &snapshot.get(item)?.object else {
+    let LibraryObject::Record(record) = &snapshot.get(&engine.linked_reference(item))?.object else {
         return None;
     };
     Some(Box::new(record.clone()))

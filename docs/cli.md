@@ -1887,6 +1887,11 @@ reflects the current choice. A call to a disabled attachment tool points to
 the permission in Ibis settings. The `ibis attachments`,
 `ibis read`, `ibis find` and `ibis quote` commands do not need this choice.
 
+Search is the door to the library. With it off, an app keeps only the tools
+that work on what it sends itself, such as `lookup`, and `index_status`. It
+can't add, propose, or read a PDF or highlights either, because those answers would tell which
+references exist.
+
 `highlights` is listed only when the person has also turned on "Read your
 highlights and comments" for the app that is asking, or for manually
 configured apps. That choice is per app, off by default, stays on this

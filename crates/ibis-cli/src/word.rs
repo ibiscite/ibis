@@ -370,7 +370,8 @@ fn edit(
             .collect();
         libraries.check_keys(&keys)?;
     }
-    let mut fields = |request: &ibis_engine::FieldsRequest| libraries.fields(request);
+    let mut fields =
+        |request: &ibis_engine::FieldsRequest| libraries.fields(request).map_err(|_| document::Problem::Engine);
     let target = with_app.then(|| action.get_one::<PathBuf>("document")).flatten();
     #[cfg(target_os = "macos")]
     let word = desktop::Word::front(
@@ -663,45 +664,23 @@ impl<'a> Libraries<'a> {
     /// Picker grants carry the app's stable IDs, not the provider handles
     /// exposed by the command line. Read a fresh committed view only on
     /// explicit refresh, never for a named source.
-    fn committed_fields(
-        &self,
-        request: &ibis_engine::FieldsRequest,
-    ) -> Option<Result<ibis_engine::FieldsResult, EngineError>> {
+    pub(crate) fn fields(&self, request: &ibis_engine::FieldsRequest) -> Result<ibis_engine::FieldsResult, Refusal> {
+        let cancel = Cancellation::default();
         let own = request.current_library
             && self.defaults == Defaults::App
             && self.matches.is_some_and(|args| !names_source(args));
-        own.then(|| {
-            if let Some(library) = current_library() {
-                return library.document_fields(request, &Cancellation::default());
+        let answer = if own {
+            match current_library() {
+                Some(library) => library.document_fields(request, &cancel),
+                None => self.engine.embedded_fields(request, &cancel),
             }
-            // Ibis's saved copy can be older than the document, which keeps its own details.
-            let mut kept = request.clone();
-            kept.current_library = false;
-            let mut answer = self.engine.document_fields(&kept, &Cancellation::default())?;
-            if let ibis_engine::FieldsResult::Refreshed(answer) = &mut answer {
-                answer.outdated = true;
-            }
-            Ok(answer)
-        })
-    }
-
-    pub(crate) fn fields(
-        &self,
-        request: &ibis_engine::FieldsRequest,
-    ) -> Result<ibis_engine::FieldsResult, document::Problem> {
-        if let Some(answer) = self.committed_fields(request) {
-            return answer.map_err(|_| document::Problem::Engine);
-        }
-        if !request.needs_library() {
-            return self
-                .engine
-                .document_fields(request, &Cancellation::default())
-                .map_err(|_| document::Problem::Engine);
-        }
-        let data = self
-            .call(&json!({ "method": "fields", "params": request }))
-            .map_err(|_| document::Problem::Engine)?;
-        serde_json::from_value(data).map_err(|_| document::Problem::Engine)
+        } else if request.needs_library() {
+            let data = self.call(&json!({ "method": "fields", "params": request }))?;
+            return serde_json::from_value(data).map_err(|_| refuse("500 Internal Server Error", "reply"));
+        } else {
+            self.engine.document_fields(request, &cancel)
+        };
+        answer.map_err(|_| refuse(BAD, "engine-request"))
     }
 
     pub(crate) fn call(&self, call: &Value) -> Result<Value, Refusal> {
@@ -1051,15 +1030,7 @@ fn pane_call(libraries: &Libraries<'_>, call: &Value) -> Result<Value, Refusal> 
         Some("fields") => {
             let request: ibis_engine::FieldsRequest =
                 serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;
-            if let Some(answer) = libraries.committed_fields(&request) {
-                serde_json::to_value(answer.map_err(|_| refuse(BAD, "engine-request"))?)
-                    .map_err(|_| refuse(BAD, "reply"))?
-            } else if request.needs_library() {
-                libraries.call(call)?
-            } else {
-                let answer = libraries.fields(&request).map_err(|_| refuse(BAD, "engine-request"))?;
-                serde_json::to_value(answer).map_err(|_| refuse(BAD, "reply"))?
-            }
+            serde_json::to_value(libraries.fields(&request)?).map_err(|_| refuse(BAD, "reply"))?
         }
         Some("field-review") => {
             let fields: Vec<ibis_engine::Field> =
