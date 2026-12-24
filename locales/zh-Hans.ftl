@@ -1515,6 +1515,7 @@ obsidian-paragraph-too-long = Ibis：此段落太长，无法一次读取。
 obsidian-paragraph-unreadable = Ibis 无法读取此段落的引用。
 obsidian-not-in-libraries = Ibis：{ $key } 不在你的文献库中。
 obsidian-not-in-libraries-to-edit = Ibis：{ $key } 不在你的文献库中，因此无法在此编辑此引用。
+obsidian-shared-key = Ibis：你的多条参考文献使用 { $key }，因此无法在此编辑此引用。
 obsidian-put-cursor = Ibis：请将光标放在 [@key, p. 4] 这样的引用中以进行编辑。
 obsidian-no-note-at = Ibis：{ $path } 处没有笔记。
 obsidian-search-placeholder = 按作者、标题、年份或键搜索；可添加页码，例如 p 12

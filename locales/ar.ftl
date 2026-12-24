@@ -1645,6 +1645,7 @@ obsidian-paragraph-too-long = Ibis: هذه الفقرة أطول من أن تُ�
 obsidian-paragraph-unreadable = تعذّر على Ibis قراءة استشهادات هذه الفقرة.
 obsidian-not-in-libraries = Ibis: { $key } ليس في مكتباتك.
 obsidian-not-in-libraries-to-edit = Ibis: { $key } ليس في مكتباتك، لذا لا يمكن تعديل هذا الاستشهاد هنا.
+obsidian-shared-key = Ibis: تستخدم عدة مراجع لديك { $key }، لذا لا يمكن تعديل هذا الاستشهاد هنا.
 obsidian-put-cursor = Ibis: ضع المؤشر داخل استشهاد مثل [@key, p. 4] لتعديله.
 obsidian-no-note-at = Ibis: لا ملاحظة في { $path }.
 obsidian-search-placeholder = ابحث بالمؤلف أو العنوان أو السنة أو المفتاح؛ أضف صفحة مثل p 12

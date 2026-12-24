@@ -515,7 +515,8 @@ mod tests {
         assert_eq!(kinds("see [[@a|Vale]] and [[@a#Notes|there]]"), []);
         let note = only("A claim.^[See @a, p. 3]");
         assert!(note.narrative && note.cites == [cite("a")]);
-        assert_eq!(kinds(&"[".repeat(200_000)), [Some(ScanProblem::TooLong)]);
+        assert_eq!(kinds(&"[ ".repeat(200_000)), [Some(ScanProblem::TooLong)]);
+        assert_eq!(kinds(&"[".repeat(200_000)), []);
     }
 
     #[test]

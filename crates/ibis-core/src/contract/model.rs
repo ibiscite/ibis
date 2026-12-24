@@ -203,15 +203,13 @@ impl Record {
     }
 
     /// Copies of one work in two libraries: both currently use this key and
-    /// share a DOI or say exactly the same, so the key names that work rather
-    /// than two references.
+    /// share a DOI, so the key names that work rather than two references.
     pub fn same_work_as(&self, other: &Record, key: &str) -> bool {
         self.citation_key() == Ok(Some(key))
             && other.citation_key() == Ok(Some(key))
-            && match crate::identifier::record_doi(self).zip(crate::identifier::record_doi(other)) {
-                Some((left, right)) => left == right,
-                None => self.csl == other.csl,
-            }
+            && crate::identifier::record_doi(self)
+                .zip(crate::identifier::record_doi(other))
+                .is_some_and(|(left, right)| left == right)
     }
 
     /// All current claims and retained aliases reserve a name when saving.

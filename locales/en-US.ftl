@@ -3367,6 +3367,7 @@ obsidian-paragraph-too-long = Ibis: this paragraph is too long to read at once.
 obsidian-paragraph-unreadable = Ibis couldn’t read this paragraph’s citations.
 obsidian-not-in-libraries = Ibis: { $key } isn’t in your libraries.
 obsidian-not-in-libraries-to-edit = Ibis: { $key } isn’t in your libraries, so this citation can’t be edited here.
+obsidian-shared-key = Ibis: several of your references use { $key }, so this citation can’t be edited here.
 obsidian-put-cursor = Ibis: put the cursor in a citation such as [@key, p. 4] to edit it.
 obsidian-no-note-at = Ibis: no note at { $path }.
 obsidian-search-placeholder = Search by author, title, year or key; add a page such as p 12

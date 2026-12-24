@@ -325,6 +325,7 @@ const WORDS = {
     "renderAbout": "في عرض القراءة والمعاينة الحية، اعرض كل استشهاد كما يطبعه النمط في الملاحظة، مثل (Vale, 2024a, p. 4) أو رقم حاشية. يظهر المصدر حين يدخله المؤشر.",
     "searchPlaceholder": "ابحث بالمؤلف أو العنوان أو السنة أو المفتاح؛ أضف صفحة مثل p 12",
     "serviceOff": "\u200fIbis: الخدمة عبر الإنترنت التي يحتاجها هذا البحث معطّلة. فعّلها في Ibis › الإعدادات › المكتبات › الخدمات عبر الإنترنت، ثم حاول مجددًا.",
+    "sharedKey": "\u200fIbis: تستخدم عدة مراجع لديك \u2068{key}\u2069، لذا لا يمكن تعديل هذا الاستشهاد هنا.",
     "showReferences": "اعرض المراجع في هذه الملاحظة",
     "stoppedBecause": "توقف Ibis: \u2068{reason}\u2069",
     "stoppedUnexpectedly": "توقف Ibis على نحو غير متوقع. حاول مجددًا، أو حدّث Ibis.",
@@ -629,6 +630,7 @@ const WORDS = {
     "renderAbout": "In reading view and Live Preview, show each citation as the style prints it in the note, such as (Vale, 2024a, p. 4) or a note’s number. The source shows when the cursor enters it.",
     "searchPlaceholder": "Search by author, title, year or key; add a page such as p 12",
     "serviceOff": "Ibis: the online service this lookup needs is off. Turn it on in Ibis › Settings › Libraries › Online services, then try again.",
+    "sharedKey": "Ibis: several of your references use \u2068{key}\u2069, so this citation can’t be edited here.",
     "showReferences": "Show references in this note",
     "stoppedBecause": "Ibis stopped: \u2068{reason}\u2069",
     "stoppedUnexpectedly": "Ibis stopped unexpectedly. Try again, or update Ibis.",
@@ -933,6 +935,7 @@ const WORDS = {
     "renderAbout": "En la vista de lectura y en la vista previa en vivo, muestra las citas con el estilo de la nota, por ejemplo, (Vale, 2024a, p. 4) o el número de una nota al pie. El código de la cita se muestra al colocar el cursor dentro de ella.",
     "searchPlaceholder": "Busca por autor, título, año o clave de cita. Para indicar una página, escribe, por ejemplo, p 12",
     "serviceOff": "Ibis: el servicio en línea que necesita esta consulta está desactivado. Actívalo en Ibis › Ajustes › Bibliotecas › Servicios en línea y vuelve a intentarlo.",
+    "sharedKey": "Ibis: varias de tus referencias usan \u2068{key}\u2069, por lo que esta cita no se puede editar aquí.",
     "showReferences": "Mostrar referencias en esta nota",
     "stoppedBecause": "Ibis se detuvo: \u2068{reason}\u2069",
     "stoppedUnexpectedly": "Ibis se detuvo inesperadamente. Inténtalo de nuevo o actualiza Ibis.",
@@ -1233,6 +1236,7 @@ const WORDS = {
     "renderAbout": "閲覧ビューとライブプレビューで、(Vale, 2024a, p. 4) や注番号のように、指定したスタイルで引用を表示します。カーソルを引用に置くと、元の記述が表示されます。",
     "searchPlaceholder": "著者、タイトル、年、キーで検索。p 12のようにページを追加",
     "serviceOff": "Ibis：照会に必要なサービスがオフです。Ibisの「設定」＞「ライブラリ」＞「オンラインサービス」でオンにしてから、もう一度お試しください。",
+    "sharedKey": "Ibis：\u2068{key}\u2069 を使う文献が複数あるため、ここではこの引用を編集できません。",
     "showReferences": "このノートの参考文献を表示",
     "stoppedBecause": "Ibisは停止しました。\u2068{reason}\u2069",
     "stoppedUnexpectedly": "Ibisは予期せず終了しました。もう一度試すか、Ibisをアップデートしてください。",
@@ -1533,6 +1537,7 @@ const WORDS = {
     "renderAbout": "在阅读视图和实时预览中，按样式在笔记中的显示方式呈现每条引用，例如 (Vale, 2024a, p. 4) 或注释编号。光标进入时会显示源码。",
     "searchPlaceholder": "按作者、标题、年份或键搜索；可添加页码，例如 p 12",
     "serviceOff": "Ibis：此查询所需的在线服务已关闭。请在 Ibis ›“设置”›“文献库”›“在线服务”中将其打开，然后重试。",
+    "sharedKey": "Ibis：你的多条参考文献使用 \u2068{key}\u2069，因此无法在此编辑此引用。",
     "showReferences": "显示此笔记中的参考文献",
     "stoppedBecause": "Ibis 已停止：\u2068{reason}\u2069",
     "stoppedUnexpectedly": "Ibis 意外停止。请重试，或更新 Ibis。",
@@ -3116,6 +3121,7 @@ async function lookUp(plugin, key, whole = false) {
     return whole ? shown : data;
   } catch (error) {
     if (error.data?.code === "not-found") return null;
+    if (error.data?.reason === "ambiguous-key") throw new Error(word("sharedKey", { key: `@${key}` }));
     throw error;
   }
 }
@@ -3321,7 +3327,7 @@ function written(plugin, text, path, chosen = false, want = null) {
     let note = 0;
     const citations = (checked.cited || []).map((cited, index) => {
       const runs = checked.written.citations[index] || null;
-      const missing = (checked.findings || []).filter((finding) => finding.key && samePlace(finding.place, cited.place) && !["renamed", "quote-without-locator"].includes(finding.problem));
+      const missing = (checked.findings || []).filter((finding) => finding.key && samePlace(finding.place, cited.place) && !["renamed", "ambiguous", "duplicate", "quote-without-locator"].includes(finding.problem));
       const one = { cited, runs, note: runs && notes ? ++note : 0, source: null, missing: missing.map((finding) => finding.key) };
       if (cited.end && cited.end.line === cited.place.line) {
         one.source = [...lines[cited.place.line - 1]].slice(cited.place.column - 1, cited.end.column - 1).join("");

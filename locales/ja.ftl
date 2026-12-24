@@ -2248,6 +2248,7 @@ obsidian-paragraph-too-long = Ibis：この段落は長すぎて一度に読み�
 obsidian-paragraph-unreadable = Ibisはこの段落の引用を読み込めませんでした。
 obsidian-not-in-libraries = Ibis：{ $key } はライブラリにありません。
 obsidian-not-in-libraries-to-edit = Ibis：{ $key } がライブラリにないため、ここではこの引用を編集できません。
+obsidian-shared-key = Ibis：{ $key } を使う文献が複数あるため、ここではこの引用を編集できません。
 obsidian-put-cursor = Ibis：編集するには、[@key, p. 4] のような引用にカーソルを置いてください。
 obsidian-no-note-at = Ibis：{ $path } にノートがありません。
 obsidian-search-placeholder = 著者、タイトル、年、キーで検索。p 12のようにページを追加
