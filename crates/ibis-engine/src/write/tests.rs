@@ -492,3 +492,19 @@ fn an_unconfirmed_zotero_addition_has_no_undo_or_replay() {
     proposal.status = Status::Kept;
     assert_eq!(proposal.outcome().unwrap().undo, Some(proposal.id));
 }
+
+#[test]
+fn an_article_and_its_preprint_are_two_works() {
+    let of = |doi: Option<&str>| {
+        let mut fields = json!({"type": "article-journal", "title": "Invented Lanterns",
+            "author": [{"family": "Reed", "given": "Ana"}], "issued": {"date-parts": [[2026]]}});
+        if let Some(doi) = doi {
+            fields["DOI"] = json!(doi);
+        }
+        Identity::new(fields.as_object().unwrap())
+    };
+    let (article, preprint) = (of(Some("10.5555/lanterns")), of(Some("10.5555/preprint.7")));
+    assert!(!article.matches(&preprint) && !preprint.matches(&article));
+    // The title still answers where a DOI is missing.
+    assert!(article.matches(&of(None)) && article.matches(&of(Some("https://doi.org/10.5555/LANTERNS"))));
+}
