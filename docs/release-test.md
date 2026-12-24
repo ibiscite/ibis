@@ -110,8 +110,8 @@ With the test Zotero profile:
 - A group library and a library of 5,000 or more items: search stays instant.
 - Change a key in Better BibTeX: the next search shows the new key.
 - Add an item in Zotero: it shows in Ibis within a few seconds.
-- Over Zotero, Return opens the PDF or shows the item; search finds
-  collections, highlights and notes.
+- Over Zotero, Return copies the citation, because Zotero has nowhere to paste
+  it, and says so. Cmd or Ctrl+Return opens the PDF or shows the item.
 
 ## 5. Ibis window and library tools
 
