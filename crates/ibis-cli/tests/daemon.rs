@@ -2185,6 +2185,34 @@ fn what_was_collected_for_an_editor_comes_along_to_another_app() {
         let again = picker.call("picker/act", json!({"intent":"redo"}));
         assert_eq!(cited(&again), collected);
     }
+
+    // What the editor has got is never offered again, also when Ibis can't record it.
+    picker.call("picker/act", json!({"intent":"clear-draft"}));
+    let socket = editor_http(port, "format=pandoc", "");
+    let mut request = desktop_event(&mut wait, "editor");
+    while request["request"].is_null() {
+        request = desktop_event(&mut wait, "editor");
+    }
+    picker.call("library/open", json!({"language":"en-US","editor":request["request"]}));
+    let state = add(&mut picker, "bridge");
+    let preview = &state["screen"]["preview"];
+    picker.call(
+        "picker/deliver",
+        json!({
+            "ticket":preview["ticket"], "content_hash":preview["content_hash"],
+            "intent":{"action":"return","shown":"send-to-editor"}, "delivery":"c".repeat(32)
+        }),
+    );
+    let record = home.config().join(PICKER_PROFILE).join("deliveries.json");
+    std::fs::remove_file(&record).unwrap();
+    std::fs::create_dir(&record).unwrap();
+    let unrecorded = picker.finish_editor_delivery();
+    std::fs::remove_dir(&record).unwrap();
+    assert!(unrecorded["error"].is_object(), "{unrecorded}");
+    assert!(http_reply(socket).contains("bridge"));
+    picker.call("picker/act", json!({"intent":"dismiss"}));
+    let opened = picker.call("library/open", json!({"language":"en-US","resume":true}));
+    assert_eq!(cited(&opened["state"]), Vec::<Value>::new());
     wait.close();
     picker.close();
 }
