@@ -1116,6 +1116,72 @@ fn a_merged_reference_brings_its_pdf_and_collections() {
 }
 
 #[test]
+fn an_undone_merge_or_restore_gives_the_reference_back_to_its_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let (w, first, tide) = edited_source(dir.path());
+    save(&w, draft(None, &[("title", "River")]));
+    let titles = |trash| {
+        let query = HomeLibraryQuery {
+            trash,
+            ..Default::default()
+        };
+        let rows = read(&w, query).rows.into_iter().map(|row| row.title);
+        rows.collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>().join(", ")
+    };
+    let item = |trash, id: &ItemRef| {
+        let query = HomeLibraryQuery {
+            trash,
+            ..Default::default()
+        };
+        let items = read(&w, query).selection;
+        items.into_iter().find(|item| item.item == *id).unwrap()
+    };
+    let page = read(&w, Default::default());
+    let river = page.rows.iter().find(|row| row.title == "River").unwrap();
+    w.change_library(Merge {
+        keep: item(false, &tide),
+        retire: item(false, &river.item),
+    })
+    .unwrap();
+    take_back(&w);
+    assert_eq!(titles(false), "Local Tide, River");
+
+    let other = dir.path().join("other.bib");
+    std::fs::write(&other, "@book{lamp,title={Lamp}}").unwrap();
+    let choose = |source: &LibrarySetting| {
+        std::fs::write(&w.settings, json!({"library":source}).to_string()).unwrap();
+        window(dir.path())
+            .engine
+            .open_chosen(&w.settings, Some(source), None, LibraryView::App, &Default::default())
+            .unwrap();
+    };
+    let second = LibrarySetting::Bibtex(other);
+    choose(&second);
+    assert_eq!(titles(false), "Lamp, River");
+
+    // The same for one taken out of the Trash while its source is away.
+    choose(&first);
+    w.change_library(Trash {
+        items: vec![item(false, &tide)],
+    })
+    .unwrap();
+    choose(&second);
+    let restore = Restore {
+        items: vec![item(true, &tide)],
+    };
+    w.change_library(restore).unwrap();
+    assert_eq!(titles(false), "Lamp, Local Tide, River");
+    take_back(&w);
+    choose(&first);
+    w.change_library(Restore {
+        items: vec![item(true, &tide)],
+    })
+    .unwrap();
+    choose(&second);
+    assert_eq!(titles(false), "Lamp, River");
+}
+
+#[test]
 fn a_source_left_behind_keeps_what_was_done_to_it_and_never_takes_a_key() {
     let dir = tempfile::tempdir().unwrap();
     let w = window(dir.path());

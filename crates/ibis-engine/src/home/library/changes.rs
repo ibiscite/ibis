@@ -161,6 +161,8 @@ pub(super) enum Reverse {
     Save(LibraryObject),
     Trash(ItemRef, bool),
     Split(ItemRef),
+    /// Whether it was gone from the source it belonged to.
+    Source(ItemRef, bool),
     Preferred(ItemRef, Option<String>),
 }
 #[derive(Serialize, Deserialize)]
@@ -386,8 +388,11 @@ impl Work {
                 for id in ids {
                     merge::decide_in(&tx, &review, &id, Decision::Trash(trash))?;
                     // Taken out of the Trash when no source offers it: now it is the person's.
-                    if !trash && review.away.contains(&id) {
-                        merge::own(&tx, &id.key)?;
+                    if !trash
+                        && review.away.contains(&id)
+                        && let Some(gone) = merge::own(&tx, &id.key)?
+                    {
+                        reverse.push(Reverse::Source(id.clone(), gone));
                     }
                     reverse.push(Reverse::Trash(id, !trash));
                 }
@@ -421,7 +426,9 @@ impl Work {
             Merge { keep, retire } => {
                 merge::decide_in(&tx, &review, &retire.item, Decision::Redirect(Some(keep.item.clone())))?;
                 // The person joined these, so neither source can take the result away.
-                merge::own(&tx, &keep.item.key)?;
+                if let Some(gone) = merge::own(&tx, &keep.item.key)? {
+                    reverse.push(Reverse::Source(keep.item.clone(), gone));
+                }
                 reverse.push(Reverse::Split(retire.item));
                 selected = Some(keep.item);
             }
@@ -542,6 +549,7 @@ impl Work {
                         Reverse::Save(object) => merge::save(&tx, &object)?,
                         Reverse::Trash(id, value) => merge::decide_in(&tx, &review, &id, Decision::Trash(value))?,
                         Reverse::Preferred(id, prior) => intake::prefer(&tx, &id, prior.as_deref())?,
+                        Reverse::Source(id, gone) => merge::disown(&tx, &id.key, gone)?,
                         Reverse::Split(id) => merge::decide_in(&tx, &review, &id, Decision::Redirect(None))?,
                     }
                 }
