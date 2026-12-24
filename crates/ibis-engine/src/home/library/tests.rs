@@ -1423,6 +1423,28 @@ fn a_reference_comes_back_when_its_entry_does_after_another_took_its_key() {
     assert_eq!(open(&format!("{plain}\n{lamp}")), first);
 }
 
+/// A person corrects a title in Ibis, then in the file too.
+#[test]
+fn undo_never_brings_back_what_the_file_no_longer_says() {
+    let dir = tempfile::tempdir().unwrap();
+    let (w, source, id) = edited_source(dir.path());
+    assert!(read(&w, Default::default()).undo.is_some());
+    std::fs::write(
+        dir.path().join("tide.bib"),
+        SOURCE.replace("Invented Tide", "Revised Tide"),
+    )
+    .unwrap();
+    let opened = w
+        .engine
+        .open_chosen(&w.settings, Some(&source), None, LibraryView::App, &Default::default());
+    assert_eq!(opened, Ok(None));
+    assert_eq!(stored(dir.path(), &id).csl["title"], "Local Tide");
+    if read(&w, Default::default()).undo.is_some() {
+        take_back(&w);
+        assert_eq!(stored(dir.path(), &id).csl["title"], "Revised Tide");
+    }
+}
+
 #[test]
 fn a_corrected_doi_is_the_same_reference_in_ibis_or_its_file() {
     let dir = tempfile::tempdir().unwrap();
