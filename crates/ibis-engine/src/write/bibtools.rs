@@ -9,6 +9,7 @@
 pub use super::files::RenamedFile;
 pub use super::saved::FreePdf;
 use super::{KeyStyle, Proposals, Target, WriteError, WriteProblem, bib, files, saved};
+use crate::chosen::{Chosen, NamedByApp};
 use crate::request::{BibRequest, EntryFields, KeyPattern, PersonName};
 use crate::{Cancellation, Engine};
 use ibis_core::citable::CitableFields;
@@ -386,7 +387,11 @@ fn read_bytes(path: &Path) -> Result<Vec<u8>, EngineError> {
 /// Each record's key and fields, as the reader reads the file.
 fn records(path: &Path) -> Result<Vec<(String, CitableFields)>, EngineError> {
     let loaded = ibis_sources::load_file(path).map_err(|_| EngineError::new(ErrorCode::SourceUnavailable))?;
-    Ok(loaded
+    Ok(keyed(&loaded))
+}
+
+fn keyed(loaded: &ibis_sources::LoadedLibrary) -> Vec<(String, CitableFields)> {
+    loaded
         .snapshot
         .objects()
         .iter()
@@ -397,18 +402,26 @@ fn records(path: &Path) -> Result<Vec<(String, CitableFields)>, EngineError> {
             let key = record.citation_key().ok().flatten()?.to_owned();
             Some((key, CitableFields::new(record.csl.to_map())))
         })
-        .collect())
+        .collect()
 }
 
-fn key_findings(path: &Path) -> Vec<Finding> {
-    let Ok(loaded) = ibis_sources::load_file(path) else {
+/// Everything wrong with the `.bib` file that holds `bytes`.
+fn findings(path: &Path, bytes: &[u8]) -> Vec<Finding> {
+    let mut findings = tools::check(bytes);
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        findings.extend(key_findings(path, text));
+    }
+    findings
+}
+
+fn key_findings(path: &Path, text: &str) -> Vec<Finding> {
+    let Ok(loaded) = ibis_sources::load_text(ibis_sources::library_id(path), "library.bib", text) else {
         return Vec::new();
     };
     let Some(style) = KeyStyle::majority(loaded.snapshot.objects()) else {
         return Vec::new();
     };
-    records(path)
-        .unwrap_or_default()
+    keyed(&loaded)
         .into_iter()
         .filter(|(key, fields)| KeyStyle::applies(fields) && !style.matches(fields, key))
         .map(|(key, fields)| Finding {
@@ -589,18 +602,41 @@ fn readable<'t>(path: &Path, text: &'t str, skipped: &mut Vec<Skipped>) -> std::
 }
 
 impl Engine {
+    /// [`BibRequest::Check`] for a path an AI app names, by the rule of
+    /// [`Engine::named_by_app`].
+    pub fn check_named_bib(&self, path: &NamedByApp, cancel: &Cancellation) -> Result<Vec<Finding>, EngineError> {
+        cancel.check()?;
+        bib_path(path.as_named())?;
+        let (path, chosen) = self.named_by_app(path);
+        let bytes = if chosen {
+            read_bytes(&path)?
+        } else {
+            let stop = cancel.clone();
+            ibis_sources::document::read(
+                &path,
+                ibis_sources::MAX_LIBRARY_BYTES,
+                std::sync::Arc::new(move || stop.is_cancelled()),
+            )
+            .map_err(|why| match why {
+                ibis_sources::document::Refusal::Missing => {
+                    EngineError::because(ErrorCode::NotFound, ibis_core::contract::ErrorReason::MissingFile)
+                }
+                _ => EngineError::new(ErrorCode::SourceUnavailable),
+            })?
+        };
+        cancel.check()?;
+        Ok(findings(&path, &bytes))
+    }
+
     /// Answer one [`BibRequest`].
     pub fn bib(&self, request: &BibRequest, cancel: &Cancellation) -> Result<BibResult, EngineError> {
         cancel.check()?;
         match request {
             BibRequest::Check { path } => {
                 let path = bib_path(path)?;
-                let bytes = read_bytes(&path)?;
-                let mut findings = tools::check(&bytes);
-                if !findings.iter().any(|finding| finding.code == FindingCode::NotUtf8) {
-                    findings.extend(key_findings(&path));
-                }
-                Ok(BibResult::Checked { findings })
+                Ok(BibResult::Checked {
+                    findings: findings(&path, &read_bytes(&path)?),
+                })
             }
             BibRequest::Undo { path, token } => {
                 let path = bib_path(path)?;
@@ -884,7 +920,11 @@ impl Engine {
         };
         // A merge's renamed keys are new entries, not renames of old ones.
         let renamed: &[RenamedKey] = if plan.in_place { &plan.renamed } else { &[] };
-        let changes = change_set(&name(path), before, &plan.after, renamed, confirm.clone());
+        // The person sees the whole place; the diff names the file alone.
+        let changes = ChangeSet {
+            file: super::place(path),
+            ..change_set(&name(path), before, &plan.after, renamed, confirm.clone())
+        };
         let mut change = BibChange {
             changes,
             undo: None,
@@ -1010,7 +1050,7 @@ fn write(
         staged.create().map_err(|_| WriteProblem::NotWritten)?;
         return Ok(undo);
     }
-    let target = bib::target(path)?;
+    let target = bib::target(Chosen::saved(path))?;
     match alongside {
         Alongside::Renamed([]) => bib::replace(store, &target, before, after, cancel),
         Alongside::Renamed(renamed) => {
@@ -1037,6 +1077,11 @@ mod tests {
     const FILE: &str = "@comment{jabref-meta: grouping:\n1 StaticGroup:Lamps\\;0\\;vale2024\\;;\n}\n\n\
         @article{vale2024,\n  title = {Paper lanterns and DNA},\n  author = {Vale, Mira},\n  journal = {Invented Studies},\n  year = 2024,\n}\n\n\
         @article{fen2023,\n  title = {Bridges},\n  author = {Fen, Tavi},\n  journal = {Invented Studies},\n  year = 2023,\n}\n";
+
+    /// A Mac's temporary folder is itself behind a link, and callers name the real place.
+    fn real(dir: &tempfile::TempDir) -> PathBuf {
+        dir.path().canonicalize().unwrap_or_else(|error| panic!("{error}"))
+    }
 
     fn engine(dir: &Path) -> Engine {
         Engine::new()
@@ -1098,7 +1143,7 @@ mod tests {
         const NAMED: &str = "@article{vale2024,\n  title = {Paper lanterns},\n  author = {M{\\\"u}ller, J. and Vale, M. and {Lantern Society}},\n  doi = {https://doi.org/10.5555/LANTERNS},\n  year = 2024,\n}\n\n\
             @article{fen2023,\n  title = {Bridges},\n  author = {Fen, Tavi},\n  year = 2023\n}\n";
         let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-        let path = dir.path().join("refs.bib");
+        let path = real(&dir).join("refs.bib");
         std::fs::write(&path, NAMED).unwrap_or_else(|error| panic!("{error}"));
         let engine = engine(dir.path());
         let cancel = Cancellation::default();
@@ -1194,7 +1239,7 @@ mod tests {
             @article{ora2025,\n  title = {Gone},\n  author = {Ora, Lin},\n  year = 2025,\n  file = {papers/missing.pdf},\n}\n\n\
             @article{kai2021,\n  title = {Already},\n  author = {Kai, Rho},\n  year = 2021,\n  file = {Kai 2021 - Already.pdf},\n}\n";
         let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-        let path = dir.path().join("refs.bib");
+        let path = real(&dir).join("refs.bib");
         let papers = dir.path().join("papers");
         std::fs::create_dir(&papers).unwrap_or_else(|error| panic!("{error}"));
         for (name, bytes) in [
@@ -1279,7 +1324,7 @@ mod tests {
     #[test]
     fn a_fix_is_previewed_applied_only_as_confirmed_and_undone_exactly() {
         let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-        let path = dir.path().join("refs.bib");
+        let path = real(&dir).join("refs.bib");
         std::fs::write(&path, FILE).unwrap_or_else(|error| panic!("{error}"));
         let engine = engine(dir.path());
         let cancel = Cancellation::default();
@@ -1410,7 +1455,7 @@ mod tests {
         let damaged = "@article{lamp2022, title={Lamps}, year={2022}}\n\
             @article{broken2021, title={Unclosed}, year={2021}\n\
             @article{wick2020, title={Wicks}, year={2020}}\n";
-        let path = dir.path().join("refs.bib");
+        let path = real(&dir).join("refs.bib");
         let other = dir.path().join("other.bib");
         std::fs::write(&path, FILE).unwrap_or_else(|error| panic!("{error}"));
         std::fs::write(&other, damaged).unwrap_or_else(|error| panic!("{error}"));
@@ -1460,7 +1505,7 @@ mod tests {
     fn a_library_reference_is_added_under_the_cited_key_shown_first_with_one_undo() {
         let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
         let library = dir.path().join("library.bib");
-        let path = dir.path().join("refs.bib");
+        let path = real(&dir).join("refs.bib");
         std::fs::write(
             &library,
             "@article{lin-lanterns, title={Lantern Patterns of the Coast}, author={Lin, Mei}, year={2021}}\n",
