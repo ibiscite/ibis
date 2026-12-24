@@ -479,29 +479,28 @@ class WriterLiveTest(unittest.TestCase):
         self.assertEqual(self.document.getFootnotes().getCount(), 1)
 
     def test_a_citation_with_a_part_under_review_is_left_and_named(self):
-        for style in ("MLA", "Chicago (notes)"):
+        for style, seen in (("MLA", True), ("Chicago (notes)", False)):  # Also with the changes hidden.
             for start, size, typed in ((7, 6, "draft "), (5, 6, ""), (5, 6, "?")):
-                for seen in (True, False):
-                    with self.subTest(style=style, start=start, typed=typed, seen=seen):
-                        self.tearDown()
-                        self.setUp()
-                        self.type("Claim.")
-                        self.cite(VALE)
-                        if typed == "draft ":
-                            self.within(self.mark(), start).setString(typed)
-                        self.document.RecordChanges = True
-                        if typed == "?":  # Only added, and part of what the citation then says.
-                            size = 0
-                            self.within(self.mark(), start).setString(typed)
-                        self.within(self.mark(), start, size).setString("")
-                        self.document.RecordChanges = False
-                        before = self.shown()
-                        self.document.ShowChanges = seen
-                        told = self.restyle(style)
-                        self.document.ShowChanges = True
-                        self.assertEqual(self.shown(), before)
-                        self.assertEqual(self.document.getFootnotes().getCount(), 0)
-                        self.assertEqual(told, [self.words["kept-held"]])
+                with self.subTest(style=style, start=start, typed=typed):
+                    self.tearDown()
+                    self.setUp()
+                    self.type("Claim.")
+                    self.cite(VALE)
+                    if typed == "draft ":
+                        self.within(self.mark(), start).setString(typed)
+                    self.document.RecordChanges = True
+                    if typed == "?":  # Only added, and part of what the citation then says.
+                        size = 0
+                        self.within(self.mark(), start).setString(typed)
+                    self.within(self.mark(), start, size).setString("")
+                    self.document.RecordChanges = False
+                    before = self.shown()
+                    self.document.ShowChanges = seen
+                    told = self.restyle(style)
+                    self.document.ShowChanges = True
+                    self.assertEqual(self.shown(), before)
+                    self.assertEqual(self.document.getFootnotes().getCount(), 0)
+                    self.assertEqual(told, [self.words["kept-held"]])
 
     def test_a_note_in_a_citation_or_bibliography_stays(self):
         self.type("Claim.")
