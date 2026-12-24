@@ -41,18 +41,14 @@ public sealed partial class IbisWindow
         var entries = new ObservableCollection<LibraryEntry>(view.Rows.Select(row => new LibraryEntry(row, view)));
         // A single selection is known to match. For a range, a concurrent deletion
         // must not force a read of the entire library looking for the missing ID.
-        ulong limit = all || view.Selected is not null ? view.Total : Math.Min(view.Total, (ulong)libraryEntries.Count);
-        while ((ulong)entries.Count < limit && (all || entries.Count(e => selected.Contains(e.Row.Item)) < selected.Count))
+        ulong limit = view.Selected is not null ? view.Total : Math.Min(view.Total, (ulong)libraryEntries.Count);
+        while ((ulong)entries.Count < limit && entries.Count(e => selected.Contains(e.Row.Item)) < selected.Count)
             if (!await AppendPageAsync(client, view, entries)) break;
+        // Select All needs no page: its answer holds every row it chose, from one reading.
         // A click while this was read is newer: it stays, also over Select All.
         if (query is null && !ReferenceEquals(before, libraryQuery))
         {
             if (!all) await ReadLibraryBrowseAsync(client, retain: retain);
-            return;
-        }
-        if (all && !entries.Select(e => new HomeLibraryItem(e.Row.Item, e.Row.Revision)).SequenceEqual(view.Selection))
-        {
-            ShowProblem(SettingsDeclaration.Text("requestFailed"));
             return;
         }
 
@@ -505,7 +501,11 @@ public sealed partial class IbisWindow
     private async Task ApplyLibraryChangeAsync(PickerEngine client, HomeLibraryChange change)
     {
         if (await JobAsync(client, new HomeWorkLibraryChange(change)) is not HomeResultLibraryChanged changed)
+        {
+            // Refused when the reference changed: show it as it is now.
+            await ReadLibraryBrowseAsync(client);
             return;
+        }
         await LibraryChangedAsync(client, changed);
     }
 

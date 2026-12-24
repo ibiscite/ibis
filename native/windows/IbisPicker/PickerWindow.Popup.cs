@@ -657,19 +657,8 @@ public sealed partial class PickerWindow
                     if (await client.SystemActionAsync(request, closing.Token)
                         is not SystemActionResultCitation result)
                         return SettingsDeclaration.Text("requestFailed");
-                    try
-                    {
-                        var data = new DataPackage();
-                        data.SetText(result.Citation.Text);
-                        if (result.Citation.Html is { } html)
-                            data.SetHtmlFormat(HtmlFormatHelper.CreateHtmlFormat(html));
-                        if (result.Citation.Rtf is { } rtf)
-                            data.SetRtf(rtf);
-                        Clipboard.SetContent(data);
-                        Clipboard.Flush();
-                        return null;
-                    }
-                    catch (COMException) { return SettingsDeclaration.Text("requestFailed"); }
+                    return Copying.Put(result.Citation.Text, result.Citation.Html, result.Citation.Rtf)
+                        ? null : SettingsDeclaration.Text("requestFailed");
                 });
                 break;
             case NotificationArea.Command.Help when selection.Help is { } help:

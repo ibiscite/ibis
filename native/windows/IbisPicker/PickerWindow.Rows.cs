@@ -56,7 +56,7 @@ public sealed partial class PickerWindow
                     args.Cancel = true;
                     return;
                 }
-                SetCitationContent(args.Data, payload);
+                Copying.Fill(args.Data, payload.Text, payload.Html, payload.Rtf);
                 args.Data.RequestedOperation = DataPackageOperation.Copy;
             }
             catch (PickerRequestException)
@@ -73,15 +73,6 @@ public sealed partial class PickerWindow
                 deferral.Complete();
             }
         });
-    }
-
-    private static void SetCitationContent(DataPackage package, PickerDragResult payload)
-    {
-        package.SetText(payload.Text);
-        if (payload.Html is { } html)
-            package.SetHtmlFormat(HtmlFormatHelper.CreateHtmlFormat(html));
-        if (payload.Rtf is { } rtf)
-            package.SetRtf(rtf);
     }
 
     private void TrackRowMenu(ListViewItem container)
@@ -174,11 +165,11 @@ public sealed partial class PickerWindow
         AppWindow.IsVisible && !InputPending && palette is null &&
         shownState?.Revision == revision && screen?.RowMenuTarget == item;
 
-    private static void CopyText(string text)
+    /// <summary>Copies, and says so in Search's status: <paramref name="done"/>, or that it failed.</summary>
+    private void Copy(string text, string? html = null, string? rtf = null, string? done = null)
     {
-        var package = new DataPackage();
-        package.SetText(text);
-        Clipboard.SetContent(package);
+        if ((Copying.Put(text, html, rtf) ? done : SettingsDeclaration.Text("requestFailed")) is { } message)
+            SetStatus(message);
     }
 
     internal void OpenManuscript(PickerLaunch request) => OpenIbisWindow()?.OpenManuscript(request);

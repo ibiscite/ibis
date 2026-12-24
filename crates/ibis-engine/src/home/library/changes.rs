@@ -64,7 +64,7 @@ pub(super) fn sources(
             .or_insert_with(|| (name.clone(), problem.map(str::to_owned)));
     }
     if let Some(LibrarySetting::Bibtex(file)) = active {
-        let id = ibis_sources::library_id(&file.canonicalize().unwrap_or_else(|_| file.clone()));
+        let id = ibis_sources::named_library_id(file);
         let name = crate::picker::library_display_name(ibis_core::contract::LibraryKind::File, &file.to_string_lossy());
         names.insert(
             id.as_str().to_owned(),
@@ -96,6 +96,9 @@ pub(super) fn sources(
 pub(super) struct Revisions<'a> {
     pub(super) review: &'a merge::Review,
     extra: BTreeMap<String, Vec<Fingerprint>>,
+    /// The files and highlights that deleting a reference in the Trash for good
+    /// takes with it.
+    gone: BTreeMap<String, Vec<Fingerprint>>,
     projected: BTreeSet<String>,
 }
 impl<'a> Revisions<'a> {
@@ -136,9 +139,47 @@ impl<'a> Revisions<'a> {
                 }
             }
         }
+        let mut gone = BTreeMap::<String, Vec<_>>::new();
+        let mut owners = BTreeMap::new();
+        for item in &review.trashed {
+            owners.insert(item.key.clone(), item.key.clone());
+        }
+        for object in objects {
+            if let LibraryObject::Attachment(file) = object
+                && let Some(parent) = &file.parent
+                && review.trashed.contains(parent)
+            {
+                owners.insert(file.id.key.clone(), parent.key.clone());
+                gone.entry(parent.key.clone())
+                    .or_default()
+                    .push(review.revision(&file.id).ok_or_else(stale_edit)?.clone());
+            }
+        }
+        let mut stmt = db
+            .prepare(
+                "SELECT item, id, highlights.data, anchors.data FROM highlights
+                 LEFT JOIN anchors ON highlight=id WHERE item IS NOT NULL ORDER BY id, revision",
+            )
+            .map_err(unavailable)?;
+        let mut rows = stmt.query([]).map_err(unavailable)?;
+        while let Some(row) = rows.next().map_err(unavailable)? {
+            let Some(owner) = owners.get(&row.get::<_, String>(0).map_err(unavailable)?) else {
+                continue;
+            };
+            let id: String = row.get(1).map_err(unavailable)?;
+            let bytes = |at| {
+                let value = row.get_ref(at).map_err(unavailable)?;
+                value.as_bytes_or_null().map_err(unavailable)
+            };
+            let highlight = serde_json::to_vec(&(id, bytes(2)?, bytes(3)?)).map_err(unavailable)?;
+            gone.entry(owner.clone())
+                .or_default()
+                .push(Fingerprint::of_bytes(&highlight));
+        }
         Ok(Self {
             review,
             extra,
+            gone,
             projected,
         })
     }
@@ -153,6 +194,12 @@ impl<'a> Revisions<'a> {
             Some(extra) => Fingerprint::of_bytes(&serde_json::to_vec(&(rev, extra)).map_err(unavailable)?),
         })
     }
+    /// What a person sees of a reference in the Trash. Undo never compares
+    /// this, or a highlight made since would keep it in the Trash.
+    pub(super) fn in_trash(&self, id: &ItemRef) -> Result<Fingerprint, EngineError> {
+        let seen = (self.get(id)?, self.gone.get(&id.key));
+        Ok(Fingerprint::of_bytes(&serde_json::to_vec(&seen).map_err(unavailable)?))
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -161,6 +208,8 @@ pub(super) enum Reverse {
     Save(LibraryObject),
     Trash(ItemRef, bool),
     Split(ItemRef),
+    /// Whether it was gone from the source it belonged to.
+    Source(ItemRef, bool),
     Preferred(ItemRef, Option<String>),
 }
 #[derive(Serialize, Deserialize)]
@@ -278,7 +327,8 @@ impl Work {
         let clear_undo = matches!(change, Undo { .. } | DeletePermanently { .. });
         let restoring = matches!(change, Restore { .. } | DeletePermanently { .. });
         let mut check = |item: &ItemRef, revision: &Fingerprint| {
-            if revs.get(item)? != *revision
+            let now = if restoring { revs.in_trash(item) } else { revs.get(item) };
+            if now? != *revision
                 || !affected.insert(item.clone())
                 || (if restoring {
                     !review.trashed.contains(item)
@@ -386,8 +436,11 @@ impl Work {
                 for id in ids {
                     merge::decide_in(&tx, &review, &id, Decision::Trash(trash))?;
                     // Taken out of the Trash when no source offers it: now it is the person's.
-                    if !trash && review.away.contains(&id) {
-                        merge::own(&tx, &id.key)?;
+                    if !trash
+                        && review.away.contains(&id)
+                        && let Some(gone) = merge::own(&tx, &id.key)?
+                    {
+                        reverse.push(Reverse::Source(id.clone(), gone));
                     }
                     reverse.push(Reverse::Trash(id, !trash));
                 }
@@ -421,7 +474,9 @@ impl Work {
             Merge { keep, retire } => {
                 merge::decide_in(&tx, &review, &retire.item, Decision::Redirect(Some(keep.item.clone())))?;
                 // The person joined these, so neither source can take the result away.
-                merge::own(&tx, &keep.item.key)?;
+                if let Some(gone) = merge::own(&tx, &keep.item.key)? {
+                    reverse.push(Reverse::Source(keep.item.clone(), gone));
+                }
                 reverse.push(Reverse::Split(retire.item));
                 selected = Some(keep.item);
             }
@@ -542,6 +597,7 @@ impl Work {
                         Reverse::Save(object) => merge::save(&tx, &object)?,
                         Reverse::Trash(id, value) => merge::decide_in(&tx, &review, &id, Decision::Trash(value))?,
                         Reverse::Preferred(id, prior) => intake::prefer(&tx, &id, prior.as_deref())?,
+                        Reverse::Source(id, gone) => merge::disown(&tx, &id.key, gone)?,
                         Reverse::Split(id) => merge::decide_in(&tx, &review, &id, Decision::Redirect(None))?,
                     }
                 }
@@ -628,7 +684,7 @@ impl Work {
         // commit can fail, so a saved change is never reported as a problem.
         merge::snapshot(&tx, after)?;
         self.cancel.check()?;
-        tx.commit().map_err(unavailable)?;
+        crate::library::store::commit(tx)?;
         if let Some(mut pending) = reviewed {
             pending.take();
         }

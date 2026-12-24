@@ -1476,8 +1476,10 @@ impl PickerSession {
                 .as_deref()
                 .map(str::trim)
                 .filter(|words| !words.is_empty())?;
-            let end = self.query.find(words)? + words.len();
-            let tail = self.query[end..].trim_start().strip_prefix(',')?;
+            // The last letters of the words can arrive together with the page.
+            let start = self.query.find(words)? + words.len();
+            let end = start + self.query[start..].find(',')?;
+            let tail = &self.query[end + 1..];
             let whole = ibis_core::locator::settled(tail)?;
             Some(match whole {
                 "" => &self.query[..end],

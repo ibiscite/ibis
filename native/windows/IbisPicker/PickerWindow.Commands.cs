@@ -275,7 +275,7 @@ public sealed partial class PickerWindow
             case PickerActionId.CopyOnlineResult:
                 // A problem can cover the result while its command is still available.
                 if (notice is { Dismissible: true, Prompt: null, AssistantOutput: null } result)
-                    CopyText(result.Text);
+                    Copy(result.Text);
                 break;
             case PickerActionId.AddReference:
                 if (string.IsNullOrWhiteSpace(Search.Text))

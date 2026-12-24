@@ -31,23 +31,6 @@ internal static class AboutDialog
         return $"{(version.EndsWith(suffix, StringComparison.Ordinal) ? version[..^suffix.Length] : version)} ({commit})";
     }
 
-    /// <summary>Plain text on the clipboard, kept there after Ibis quits.</summary>
-    internal static bool CopyText(string text)
-    {
-        try
-        {
-            var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
-            data.SetText(text);
-            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
-            Windows.ApplicationModel.DataTransfer.Clipboard.Flush();
-            return true;
-        }
-        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
-        {
-            return false;
-        }
-    }
-
     internal static async Task ShowAsync(XamlRoot root, ElementTheme theme, string? version, string? commit,
         Func<Task<bool>> copyDiagnostics)
     {
@@ -130,7 +113,7 @@ internal static class AboutDialog
             args.Cancel = true;
             if (version is null)
                 return;
-            Say(Text(CopyText(VersionLine(version, commit)) ? "versionCopied" : "versionCopyFailed"));
+            Say(Text(Copying.Put(VersionLine(version, commit)) ? "versionCopied" : "versionCopyFailed"));
         };
         dialog.SecondaryButtonClick += async (_, args) =>
         {
