@@ -16,6 +16,7 @@
 //! same request again after a partial write finishes it.
 
 mod codec;
+mod works;
 
 use super::super::formatting::formatter_error;
 use super::super::{Cancellation, Engine, error, select};
@@ -34,6 +35,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashSet};
 use std::hash::{BuildHasher, Hasher};
+use works::Works;
 
 /// The most fields one request may hold.
 pub const MAX_FIELDS: usize = 10_000;
@@ -481,10 +483,8 @@ fn refresh(
     let current = request.current_library.then(|| engine.state()).transpose()?;
     let mut unresolved = BTreeMap::<String, Vec<usize>>::new();
     let mut redirects = BTreeMap::new();
-    // The works the document cites, one record each, by their first URI.
     let library = LibraryId::digest(b"references a document carries");
-    let mut works: Vec<Value> = Vec::new();
-    let mut by_uri: BTreeMap<String, usize> = BTreeMap::new();
+    let mut works = Works::default();
     let mut item_uris = Vec::with_capacity(wanted);
     let mut items = Vec::new();
     let mut clusters = Vec::new();
@@ -569,7 +569,7 @@ fn refresh(
                     unresolved.entry(field.id.clone()).or_default().push(index);
                 }
             }
-            let Some(cite) = read_cite(entry, &uri, &library, &mut works, &mut by_uri, &fresh) else {
+            let Some(cite) = read_cite(entry, &uri, &library, &mut works, &fresh) else {
                 return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
             };
             item_uris.push(uri);
@@ -579,12 +579,13 @@ fn refresh(
         cited.push(Some(clusters.len()));
         clusters.push(cluster);
     }
+    works.settle(&mut fresh);
 
     let formatted = if clusters.is_empty() {
         None
     } else {
-        let snapshot = match ibis_sources::request_records(&library, &works) {
-            Ok(read) if read.records.len() == works.len() => {
+        let snapshot = match ibis_sources::request_records(&library, works.records()) {
+            Ok(read) if read.records.len() == works.records().len() => {
                 ibis_core::contract::Snapshot::new(read.records.into_iter().map(LibraryObject::Record).collect())
                     .map_err(|_| error(ErrorCode::Internal))?
             }
@@ -788,7 +789,12 @@ fn refresh(
                         if !runs.is_empty() {
                             runs.push(plain_run("\t"));
                         }
-                        if let Some(uri) = item.and_then(|i| item_uris.get(i)) {
+                        if let Some(cited) = item.and_then(|i| item_uris.get(i)) {
+                            // Changed words may be filed under another URI of the work.
+                            let uri = works
+                                .uris(cited)
+                                .find(|uri| overrides.contains_key(*uri))
+                                .unwrap_or(cited);
                             if let Some(change) = changes.and_then(|changes| changes.get(uri)) {
                                 applied += 1;
                                 if let Some(text) = change {
@@ -1181,24 +1187,11 @@ fn read_cite(
     entry: &Value,
     uri: &str,
     library: &LibraryId,
-    works: &mut Vec<Value>,
-    by_uri: &mut BTreeMap<String, usize>,
+    works: &mut Works,
     fresh: &BTreeMap<String, Value>,
 ) -> Option<CitationItem> {
     let entry = entry.as_object()?;
-    let work = match by_uri.get(uri) {
-        Some(work) => *work,
-        None => {
-            let Some(Value::Object(data)) = fresh.get(uri).or_else(|| entry.get("itemData")) else {
-                return None;
-            };
-            let mut data = data.clone();
-            data.insert("id".into(), Value::String(format!("w{}", works.len())));
-            works.push(Value::Object(data));
-            by_uri.insert(uri.to_owned(), works.len() - 1);
-            works.len() - 1
-        }
-    };
+    let work = works.cited(uri, entry, fresh)?;
     let text = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or_default();
     let flag = |key: &str| entry.get(key).and_then(Value::as_bool).unwrap_or(false);
     let locator = read_locator(entry)?;

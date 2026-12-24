@@ -1343,3 +1343,126 @@ fn local_fields_follow_restores_and_merges_preserving_manual_text() {
     assert_eq!(request.fields[0].text, "My wording");
     assert!(answer(&reopen(), &request).edits.is_empty());
 }
+
+/// Cite each of `cites` in the document, as the client would, and refresh it.
+fn write(engine: &Engine, request: &mut FieldsRequest, cites: Vec<FieldCite>) {
+    for cite in cites {
+        let id = request.fields.len().to_string();
+        let new = field(&id, 0, Some(FieldSet::Citation(vec![cite])));
+        request.fields.insert(request.fields.len() - 1, new);
+    }
+    let answer = answer(engine, request);
+    apply(request, &answer);
+}
+
+#[test]
+fn a_work_cited_from_two_places_is_listed_once() {
+    let article = "@article{reed, author = {Reed, Robin}, title = {Signals from invented shores}, journal = {Imaginary Shores}, year = {2025}, doi = {10.5555/invented-shores}, abstract = {Exported}}\n";
+    let library = format!("{LIBRARY}{article}");
+    let numbers = |request: &FieldsRequest| {
+        request
+            .fields
+            .iter()
+            .map(|field| field.text.clone())
+            .collect::<Vec<_>>()
+    };
+    // One .bib on two computers, whose folders have different names.
+    let (laptop, _laptop) = open(Some(&library));
+    let (desktop, folder) = open(Some(&library));
+    let mut request = FieldsRequest {
+        app: FieldsApp::Word,
+        adopt_zotero: false,
+        current_library: false,
+        prefs: None,
+        style: Some("ieee".into()),
+        fields: vec![field("bib", 0, Some(FieldSet::Bibliography))],
+    };
+    write(&laptop, &mut request, vec![cite("vale2024", None), cite("reed", None)]);
+    write(&desktop, &mut request, vec![cite("vale2024", Some("9"))]);
+    let list = "[1]\tA. Vale, Lanterns of the North. Imaginary Press, 2024.\r[2]\tR. Reed, “Signals from invented shores,” Imaginary Shores, 2025, doi: 10.5555/invented-shores.";
+    assert_eq!(numbers(&request), ["[1]", "[2]", "[1, p. 9]", list]);
+
+    // The key renamed, and an article's details completed since it was cited.
+    let path = folder.path().canonicalize().unwrap().join("refs.bib");
+    let later = library
+        .replace("vale2024", "lanterns")
+        .replace("abstract = {Exported}", "volume = {3}");
+    std::fs::write(&path, later).unwrap();
+    let engine = Engine::new().unwrap().without_file_watches();
+    engine.open_file(&path, &Cancellation::default()).unwrap();
+    write(&engine, &mut request, vec![cite("lanterns", None), cite("reed", None)]);
+    let list = list.replace("Shores, 2025", "Shores, vol. 3, 2025");
+    assert_eq!(numbers(&request), ["[1]", "[2]", "[1, p. 9]", "[1]", "[2]", &list]);
+    // Every citation carries the corrected details under the name it had.
+    let first = code_json(&request.fields[1].code)["citationItems"][0].clone();
+    let last = code_json(&request.fields[4].code)["citationItems"][0].clone();
+    assert_eq!(first["itemData"]["volume"], last["itemData"]["volume"]);
+    assert_eq!(first["itemData"]["id"], first["uris"][0]);
+    let (bare, _bare) = open(None);
+    assert_eq!(answer(&bare, &request).edits, []);
+
+    // Words the person gave an entry stay with it, whichever citation comes first.
+    let uri = code_json(&request.fields[2].code)["citationItems"][0]["uris"][0].clone();
+    let uri = uri.as_str().unwrap().to_owned();
+    let mut moved = request.clone();
+    moved.fields.swap(0, 2);
+    let words = BTreeMap::from([(uri, Some("Vale, in my words.".to_owned()))]);
+    moved.fields.last_mut().unwrap().set = Some(FieldSet::EditBibliography(words));
+    write(&engine, &mut moved, vec![]);
+    moved.fields.swap(0, 2);
+    write(&engine, &mut moved, vec![]);
+    assert!(numbers(&moved).last().unwrap().starts_with("[1]\tVale, in my words."));
+}
+
+#[test]
+fn a_work_zotero_cited_is_not_listed_again_and_doubtful_ones_stay_apart() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request = FieldsRequest {
+        app: FieldsApp::Word,
+        adopt_zotero: false,
+        current_library: false,
+        prefs: None,
+        style: Some("ieee".into()),
+        fields: vec![field("bib", 0, Some(FieldSet::Bibliography))],
+    };
+    write(
+        &engine,
+        &mut request,
+        vec![cite("vale2024", None), cite("vale2024", None), cite("vale2024", None)],
+    );
+    let ours = code_json(&request.fields[0].code)["citationItems"][0]["uris"][0].clone();
+    let mut change = |index: usize, uris: Value, title: &str| {
+        let mut json = code_json(&request.fields[index].code);
+        json["citationItems"][0]["uris"] = uris;
+        json["citationItems"][0]["itemData"]["title"] = json!(title);
+        json["citationItems"][0]["itemData"]["language"] = json!("en");
+        request.fields[index].code = citation_code(FieldsApp::Word, json.as_object().unwrap(), "").unwrap();
+    };
+    let zotero = "http://zotero.org/users/12345/items/ABCD1234";
+    change(1, json!([zotero]), "Lanterns of the North");
+    // Zotero keeps the old name of an item it merged.
+    change(
+        2,
+        json!(["http://zotero.org/users/12345/items/MERGED12", ours]),
+        "Lanterns",
+    );
+    let shown = |request: &FieldsRequest| {
+        let (bare, _bare) = open(None);
+        let mut request = request.clone();
+        let answer = answer(&bare, &request);
+        apply(&mut request, &answer);
+        request
+            .fields
+            .iter()
+            .take(3)
+            .map(|field| field.text.clone())
+            .collect::<Vec<_>>()
+    };
+    request.adopt_zotero = true;
+    assert_eq!(shown(&request), ["[1]", "[1]", "[1]"]);
+    // Another title under another name may be another work.
+    let mut json = code_json(&request.fields[1].code);
+    json["citationItems"][0]["itemData"]["title"] = json!("Lanterns of the South");
+    request.fields[1].code = citation_code(FieldsApp::Word, json.as_object().unwrap(), "").unwrap();
+    assert_eq!(shown(&request), ["[1]", "[2]", "[1]"]);
+}
