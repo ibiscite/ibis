@@ -188,19 +188,20 @@ fn an_undo_in_a_bib_file() {
     .holds();
 }
 
-/// A change in the Library window, by an engine of its own.
+/// A change in the Library window, by an engine of its own. When Ibis shows what it
+/// read first, everything it ticked is saved.
 fn change(home: &Home, mut command: Command, change: &Value) -> Answer {
     command.env("XDG_RUNTIME_DIR", home.0.path());
     let mut window = PrivateEngine::spawn(command.arg("__picker_stdio"));
     let answer = (|| {
-        let work = json!({"action":"library-change","change":change});
-        for (id, method, params) in [
-            (1, "changes/subscribe", json!({})),
-            (2, "home/start", json!({"language":"en-US","work":work})),
-        ] {
+        let mut ask = |id: u8, method: &str, params: Value| {
             let ask = json!({"jsonrpc":"2.0","id":id,"method":method,"params":params});
-            write_frame(&mut window.input, &ask).ok()?;
-        }
+            write_frame(&mut window.input, &ask).ok()
+        };
+        let start = |change: &Value| json!({"language":"en-US","work":{"action":"library-change","change":change}});
+        ask(1, "changes/subscribe", json!({}))?;
+        ask(2, "home/start", start(change))?;
+        let mut reviewed = false;
         loop {
             let frame = read_response_frame(&mut window.output).ok()??;
             if frame["error"].is_object() {
@@ -210,11 +211,25 @@ fn change(home: &Home, mut command: Command, change: &Value) -> Answer {
             let Some(done) = job.into_iter().find(|job| job["running"] == false) else {
                 continue;
             };
-            return Some(if done["result"]["outcome"] == "library-changed" {
-                Answer::Saved
-            } else {
-                Answer::Refused(done["status"].to_string())
-            });
+            let result = &done["result"];
+            if result["outcome"] == "library-changed" {
+                return Some(Answer::Saved);
+            }
+            // A second look means that the save was refused.
+            let rows = result["review"]["rows"]
+                .as_array()
+                .filter(|_| !std::mem::replace(&mut reviewed, true));
+            let Some(rows) = rows else {
+                return Some(Answer::Refused(done.to_string()));
+            };
+            let ticked = (0..rows.len()).filter(|&row| rows[row]["state"] == "selected");
+            let picks = ticked.map(|index| json!({"index":index})).collect::<Vec<_>>();
+            let revision = &result["review"]["revision"];
+            ask(
+                3,
+                "home/start",
+                start(&json!({"action":"save-intake","revision":revision,"picks":picks})),
+            )?;
         }
     })();
     answer.unwrap_or(Answer::Gone)
@@ -303,7 +318,7 @@ fn a_file_imported_into_the_library() {
     Save {
         arrange: |home| {
             std::fs::write(bib(home), BIB).unwrap();
-            json!({"action":"import-files","paths":[bib(home)]}).to_string()
+            json!({"action":"read-intake","paths":[bib(home)],"text":""}).to_string()
         },
         save: make,
         look: library,
