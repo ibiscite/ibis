@@ -18,5 +18,6 @@
     <Compile Include="../IbisPicker/SnipResult.cs" />
     <Compile Include="../IbisPicker/ScreenSnip.cs" Condition="'$(OS)' == 'Windows_NT'" />
     <Compile Include="../IbisPicker/WindowsLoginItem.cs" Condition="'$(OS)' == 'Windows_NT'" />
+    <Compile Include="../IbisPicker/NativeLanguage.cs" Condition="'$(OS)' == 'Windows_NT'" />
   </ItemGroup>
 </Project>
