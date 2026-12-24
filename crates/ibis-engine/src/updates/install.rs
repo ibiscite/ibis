@@ -96,8 +96,11 @@ impl Installation {
                 if !next.exists() {
                     rename(&self.app, &next)?;
                 }
-                if old.exists() {
-                    rename(&old, &self.app)?;
+                if old.exists()
+                    && let Err(refused) = rename(&old, &self.app)
+                {
+                    // A program that only reads a file stops a move, not a copy.
+                    copy_back(&old, &self.app).map_err(|_| refused)?;
                 }
                 Ok(())
             };
@@ -175,6 +178,30 @@ impl Installation {
         register(&self.app, install, false)?;
         Ok(())
     }
+}
+
+/// Copy a whole installation to `app`, or leave nothing there.
+fn copy_back(old: &Path, app: &Path) -> io::Result<()> {
+    fn copy(from: &Path, to: &Path) -> io::Result<()> {
+        fs::create_dir_all(to)?;
+        for entry in fs::read_dir(from)? {
+            let entry = entry?;
+            let target = to.join(entry.file_name());
+            if entry.file_type()?.is_dir() {
+                copy(&entry.path(), &target)?;
+            } else {
+                fs::copy(entry.path(), target)?;
+            }
+        }
+        Ok(())
+    }
+    // The owner's mark goes first, so Setup can repair a copy that a power cut left half done.
+    fs::create_dir_all(app)?;
+    let copied = fs::copy(old.join(OWNER), app.join(OWNER)).and_then(|_| copy(old, app));
+    if copied.is_err() {
+        let _ = fs::remove_dir_all(app);
+    }
+    copied
 }
 
 fn discard(work: tempfile::TempDir) -> Result<(), Problem> {
@@ -554,6 +581,32 @@ mod tests {
         drop(done);
         scanner.join().unwrap();
         (root, install, result)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_previous_build_that_cannot_move_back_is_copied_back() {
+        let root = tempfile::tempdir().unwrap();
+        let install = installed(root.path(), Package::WindowsZip);
+        fs::create_dir(install.app.join("Assets")).unwrap();
+        fs::write(install.app.join("Assets/mark.png"), b"old").unwrap();
+        let folder = root.path().to_owned();
+        // Take hold of the previous build once it has moved aside.
+        let start = || {
+            let moved = fs::read_dir(&folder).unwrap().flatten();
+            let held = moved
+                .filter_map(|entry| fs::File::open(entry.path().join("old/IbisPicker.exe")).ok())
+                .next();
+            assert!(held.is_some());
+            std::mem::forget(held);
+            Err(Problem::Invalid("failed launch"))
+        };
+        let result = install.replace(&package(root.path(), &install, "new"), start);
+        assert!(matches!(result, Err(Problem::Invalid("failed launch"))), "{result:?}");
+        assert!(install.owns(&install.picker()));
+        for name in install.files().iter().chain(&["Assets/mark.png"]) {
+            assert_eq!(fs::read(install.app.join(name)).unwrap(), b"old", "{name}");
+        }
     }
 
     #[cfg(windows)]
