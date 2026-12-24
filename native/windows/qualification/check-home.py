@@ -94,7 +94,7 @@ class LibraryPage:
         self.folder, self.driver, self.process, self.home, self.found = folder, driver, process, home, find
         self.look = lambda window, **query: read(window, action="HomeReviewControl", reviewQuery=query)
         self.read = lambda action, **query: read(self.home, action=action, reviewQuery=query)
-        self.require, self.keys, _, self.pick = controls(driver, process, read)
+        self.require, self.keys, _, self.file_name = controls(driver, process, read)
         self.focus, _, _, self.open_menu = library_controls(driver, process, read)
 
     def wait(self, condition, description):
@@ -135,6 +135,9 @@ class LibraryPage:
     def press(self, name):
         self.wait(lambda: self.read("HomeReviewControl", name=name, focus=True).get("focused"), name)
         self.keys(self.home, check.ENTER)
+
+    def pick(self, file, _title=None):
+        self.file_name(file)
 
     def typing(self, name):
         self.wait(lambda: self.field(name).get("focused"), f"the keyboard to start in {name}")
