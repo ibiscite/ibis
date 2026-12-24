@@ -1863,7 +1863,13 @@ impl<'a> Connection<'a> {
         } else if (self.selection.is_some() || self.session.has_library()) && self.session.keeps_draft() {
             self.session.take_resume(request.resume)
         } else if !self.memory_only_draft && request.resume && self.history().enabled(&self.settings) {
-            self.drafts.load().map(|(draft, age)| PickerResume {
+            // A citation that may already be in a document is not offered again.
+            let deliveries = crate::delivered::Deliveries::beside(&self.settings);
+            let saved = self.drafts.load().filter(|(draft, age)| {
+                let sent = |mark| deliveries.may_be_in_a_document(&mark, SystemTime::now() - *age);
+                !draft.fingerprint().is_some_and(sent)
+            });
+            saved.map(|(draft, age)| PickerResume {
                 citation: draft,
                 dismissed_for: fresh.then_some(age),
                 ..PickerResume::default()
@@ -2921,6 +2927,7 @@ impl<'a> Connection<'a> {
             return refuse(self, ErrorCode::BadInput.into());
         };
         let delivery = request.delivery.clone();
+        let promised_paste = request.intent.promised_paste();
         // Check before looking up a spent ticket, even after reconnecting.
         // The atomic claim under the writer leases also catches races.
         if crate::delivered::Deliveries::beside(&self.settings).contains(&delivery) {
@@ -2955,6 +2962,9 @@ impl<'a> Connection<'a> {
             request,
             delivery::Context {
                 session: self.changes.as_ref().map(|changes| changes.session()),
+                draft: (editor.is_none() && !self.memory_only_draft)
+                    .then(|| session.draft().fingerprint())
+                    .flatten(),
                 until,
                 system: crate::SYSTEM,
                 destination: target.map(|app| (app, self.target_identity.as_deref())),
@@ -3017,6 +3027,7 @@ impl<'a> Connection<'a> {
                 }
                 granted = Some(delivery::Granted {
                     id: delivery.clone(),
+                    promised_paste,
                     expected: delivery::Expected::from_grant(&result, accepted),
                     text: result.text.clone(),
                     project_notice: result.project_notice,

@@ -37,7 +37,7 @@ use ibis_core::contract::citation::{DisplayTree, Script};
 use ibis_core::contract::diagnostics::ShellFacts;
 use ibis_core::contract::home::{HomeReference, HomeSection};
 use ibis_core::contract::picker::{
-    DeliveryAction, DeliveryEffect, DeliveryVariant, NoticeFeedback, NoticePrompt, PasteUncertainty, PickerAction,
+    DeliveryAction, DeliveryEffect, DeliveryId, DeliveryVariant, NoticeFeedback, NoticePrompt, PasteUncertainty, PickerAction,
     PickerActionId, PickerAdditionReview, PickerAnnouncement, PickerChangeFormatRequest, PickerDelivery,
     PickerDeliveryReceiptRequest, PickerDragRequest, PickerEditTarget, PickerEffect, PickerEmptyKind,
     PickerEnterAction, PickerEntry, PickerEscapeStep, PickerForm, PickerFormsRequest, PickerIntent,
@@ -53,6 +53,7 @@ use ibis_core::contract::{Direction, ItemRef};
 use ibis_core::destination::{CopyReason, PASTE_DEADLINE_MS};
 use ibis_engine::settings::declaration::{self, Declaration, Platform};
 use ibis_engine::{catalogue, keys::Binding};
+use ibis_native::paste::untouched_since_press;
 use ibis_native::shortcut_portal::{Event, Failure};
 use layout_tokens::design;
 use receipt::Receipt;
@@ -79,6 +80,15 @@ fn timing_end(boundary: &str, started: Option<Instant>) {
             r#"{{"event":"picker-timing","lane":"standard","phase":"{boundary}","ms":{:.3}}}"#,
             started.elapsed().as_secs_f64() * 1_000.0
         );
+    }
+}
+
+/// A desktop notification; the next one with the same `id` replaces it.
+fn notify(id: &str, text: &str) {
+    if let Some(app) = gio::Application::default() {
+        let notice = gio::Notification::new(&word("picker-native-app"));
+        notice.set_body(Some(text));
+        app.send_notification(Some(id), &notice);
     }
 }
 
@@ -1629,6 +1639,9 @@ struct Picker {
     accept_row_input: Cell<bool>,
     /// When the last press was made, to time its delivery.
     pressed: Cell<Option<Instant>>,
+    /// How often the clipboard has changed, and how often it had at the last press.
+    clipboard_changes: Rc<Cell<u64>>,
+    clipboard_at_press: Cell<u64>,
     input_revision: Cell<u64>,
     closed: Cell<bool>,
     /// A lost connection was started again and has not opened yet.
@@ -2176,6 +2189,8 @@ impl Picker {
             reviewing_addition: Cell::new(false),
             accept_row_input: Cell::new(false),
             pressed: Cell::default(),
+            clipboard_changes: Rc::default(),
+            clipboard_at_press: Cell::default(),
             input_revision: Cell::default(),
             closed: Cell::new(false),
             row_actions: RefCell::default(),
@@ -2582,6 +2597,10 @@ impl Picker {
             self,
             move |_| picker.update_search_tools()
         ));
+        let changes = Rc::clone(&self.clipboard_changes);
+        self.search
+            .clipboard()
+            .connect_changed(move |_| changes.set(changes.get().wrapping_add(1)));
         for (index, button) in self.empty_others.iter().enumerate() {
             button.connect_clicked(glib::clone!(
                 #[weak(rename_to = picker)]
@@ -3771,6 +3790,7 @@ impl Picker {
         }
         let press = self.input_revision.get();
         self.pressed.set(timing_start());
+        self.clipboard_at_press.set(self.clipboard_changes.get());
         self.enqueue(Input::Press(
             press,
             PickerIntent::Enter {
@@ -4220,6 +4240,10 @@ impl Picker {
             Turn::ChooseWritingPlaces(places) => Some(places.clone()),
             _ => None,
         };
+        let delivering = match &turn {
+            Turn::Deliver(_, id, _) => Some((id.clone(), stream.session.clone())),
+            _ => None,
+        };
         let adding_practice = matches!(turn, Turn::Practice(PickerPracticeRequest::Add));
         let changing_preference = matches!(
             turn,
@@ -4260,6 +4284,30 @@ impl Picker {
                 picker.connection_lost(summoning);
                 return;
             };
+            // No grant came, but the engine may already have sent the citation into an app.
+            if let Some((id, session)) = delivering
+                && let Err(error) = &reply
+                && error.kind() != io::ErrorKind::InvalidInput
+                && let Ok(id) = DeliveryId::try_from(id)
+                && let Ok(Some(receipt)) = engine::system_call(move |stream| stream.lookup(id, session)).await
+            {
+                if picker.closed.get() {
+                    return;
+                }
+                // The person looks in the document, and Return can't send it again.
+                if picker.presentation.get() == presentation
+                    && let Some(window) = picker.search.root().and_downcast::<gtk::Window>()
+                {
+                    picker.search.set_text("");
+                    picker.hide();
+                    window.set_visible(false);
+                    if receipt.say_outside {
+                        notify("delivery", &receipt.text);
+                    }
+                }
+                picker.connection_lost(false);
+                return;
+            }
             if let Some(places) = writing
                 && let Some(view) = picker.welcome.get()
             {
@@ -4273,14 +4321,18 @@ impl Picker {
                     picker.editor_delivering.set(to_editor);
                     let pasting = grant.plan.action == DeliveryAction::Paste;
                     let text = grant.text;
-                    // The engine holds its checked delivery only through the ack deadline.
+                    // The engine decided whether this is still a paste. What the person copied since
+                    // Return is never replaced.
                     let current = picker.presentation.get() == presentation
                         && picker.search_revision.get() == submitted_revision
                         && picker.input_revision.get() == input_revision
-                        && !picker.composing.get()
-                        && started.elapsed() < Duration::from_millis(PASTE_DEADLINE_MS);
+                        && !picker.composing.get();
+                    let untouched = untouched_since_press(
+                        Some(picker.clipboard_at_press.get()),
+                        Some(picker.clipboard_changes.get()),
+                    );
                     let written =
-                        (current && grant.editor.as_ref().is_none_or(|editor| editor.copy) && !text.contains('\0'))
+                        (current && untouched && grant.editor.as_ref().is_none_or(|editor| editor.copy) && !text.contains('\0'))
                             .then(|| citation_content(&text, grant.html.as_deref(), grant.rtf.as_deref()))
                             .filter(|content| picker.search.clipboard().set_content(Some(content)).is_ok());
                     let copied = written.is_some();
@@ -4434,7 +4486,9 @@ impl Picker {
                         if same_presentation && hid && reopen {
                             picker.reopen_pinned();
                         }
-                        if same_presentation && receipt.show {
+                        if hid && receipt.say_outside && !picker.search.is_mapped() {
+                            notify("delivery", &receipt.text);
+                        } else if same_presentation && receipt.show {
                             if receipt.needs_attention {
                                 picker.receipt.show(&receipt.text, false);
                             } else if hid && !picker.keep_open.get() {
@@ -4450,10 +4504,11 @@ impl Picker {
                             picker.connection_lost(false);
                         }
                     } else {
-                        if same_presentation {
-                            picker
-                                .receipt
-                                .show(&ibis_engine::picker::disconnected_receipt(effect).text, true);
+                        let receipt = ibis_engine::picker::disconnected_receipt(effect);
+                        if hid && receipt.say_outside && !picker.search.is_mapped() {
+                            notify("delivery", &receipt.text);
+                        } else if same_presentation {
+                            picker.receipt.show(&receipt.text, true);
                         }
                         picker.connection_lost(false);
                     }
@@ -4699,11 +4754,7 @@ impl Picker {
                             picker.open_editor(index, None);
                         }
                     } else if copying_recent {
-                        if let Some(app) = gio::Application::default() {
-                            let notice = gio::Notification::new(&word("picker-native-app"));
-                            notice.set_body(Some(&error.to_string()));
-                            app.send_notification(Some("copy-recent"), &notice);
-                        }
+                        notify("copy-recent", &error.to_string());
                         picker.enqueue(Input::ReadSettings);
                     } else if reading_settings {
                         if discovering && picker.offering_sources.replace(false) {

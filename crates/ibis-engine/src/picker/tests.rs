@@ -2948,7 +2948,11 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
     let mut picker = session(&engine, "apa");
     sent.show = false;
     picker.set_receipt(&mut sent, Some("Invented project refusal".into()));
-    assert!(sent.show && sent.needs_attention);
+    assert!(sent.show && sent.needs_attention && sent.say_outside);
+    act(&mut picker, &engine, json!({"intent":"set-keep-open","on":true}));
+    picker.set_receipt(&mut sent, None);
+    assert!(!sent.say_outside, "a kept-open picker comes back and says it itself");
+    act(&mut picker, &engine, json!({"intent":"set-keep-open","on":false}));
     assert_eq!(sent.text, "Invented project refusal");
     let mut uncertain = receipt(
         System::Windows,
@@ -3011,7 +3015,7 @@ fn copy_receipt_switches_control_confirmation_and_preview_independently() {
                     (show_copy_receipt && show_copied_text).then_some(citation)
                 );
                 assert!(copied.counts_for_login);
-                assert!(!copied.needs_attention);
+                assert!(!copied.needs_attention && !copied.say_outside);
             }
 
             let denied = decide(
@@ -3033,6 +3037,20 @@ fn copy_receipt_switches_control_confirmation_and_preview_independently() {
                     },
                     false,
                 ),
+                // Nowhere to paste: the picker closes, and nothing went in anywhere.
+                (
+                    DeliveryEffect::Copied {
+                        reason: Some(CopyReason::NoTarget),
+                    },
+                    false,
+                ),
+                // The button said Paste, and Paste was turned off meanwhile.
+                (
+                    DeliveryEffect::Copied {
+                        reason: Some(CopyReason::PasteOff),
+                    },
+                    true,
+                ),
                 (
                     DeliveryEffect::Unknown {
                         uncertainty: PasteUncertainty::PartialInput,
@@ -3045,6 +3063,8 @@ fn copy_receipt_switches_control_confirmation_and_preview_independently() {
                 let result = decide(effect, attempted_paste);
                 assert!(result.show, "{effect:?}");
                 assert_eq!(result.needs_attention, !matches!(effect, DeliveryEffect::PasteSent {}));
+                assert_eq!(result.say_outside, result.needs_attention, "{effect:?}");
+                assert!(!result.text.contains(citation));
                 assert!(result.copied_text.is_none(), "{effect:?}");
             }
         }

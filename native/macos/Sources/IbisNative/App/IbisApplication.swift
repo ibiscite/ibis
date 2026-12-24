@@ -102,9 +102,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
         store.birdLooksUp = { [weak self] in self?.statusMenu.lookUp() }
         store.didReceiveDelivery = { text, _ in
-            // A closed picker has no notice line. Announce the outcome without
-            // opening another panel or putting the copied citation on screen.
-            NoticeHUD.announce(text)
+            // A closed picker has no notice line. The pill never takes the keyboard,
+            // and the sentence never holds the citation.
+            NoticeHUD.shared.show(text)
         }
         store.didAppendProject = { [weak self] in self?.statusMenu.projectAppend = $0 }
         store.didSaveSettings = { [weak self] saved in
@@ -953,7 +953,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             case .allowFileAccess: PickerStore.openPrivacy("Privacy_FilesAndFolders")
             }
         case let .copyRecent(copy):
-            let token = ibis_native_begin()
+            let token = ibis_native_begin(false)
             Task {
                 do {
                     let content = try await systemActions.citation(.recent(copy: copy))

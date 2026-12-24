@@ -1618,6 +1618,7 @@ final class PickerStore: ObservableObject {
     /// once the library is read.
     func deliver(_ variant: DeliveryVariant = .primary, copy: Bool = false, clicked: ItemRef? = nil, runAction: Bool = false) {
         guard opening != nil, !isDelivering, !isSearchingScreen, !composingText else { return }
+        ibis_native_pressed()
         if choosingForHome, clicked == nil, screen?.enterAction == .deliver {
             openHomeWithCitation()
         } else if isOpening || practicing {
@@ -1701,19 +1702,21 @@ final class PickerStore: ObservableObject {
                     return
                 }
                 loginOffer?.recordCitationDelivery(result)
+                // The citation may be in the document. The person looks there, and Return can't send it again.
+                if case .unknown(.noAnswer) = result.effect { panel?.dismiss(forDelivery: true) }
                 if case .writeFailed = result.effect {
                     failure = .words(result.text)
                     if result.fix == .allowAutomation, !Self.showedAutomation {
                         Self.showedAutomation = true
                         Self.openPrivacy("Privacy_Automation")
                     }
-                    if panel?.pickerIsOpen == false { didReceiveDelivery?(result.text, result.effect) }
+                    if result.sayOutside, panel?.pickerIsOpen == false { didReceiveDelivery?(result.text, result.effect) }
                     // The engine drops a preview whose write failed: fetch a new ticket for the next Return.
                     await refreshState(attempt)
                 } else {
                     let willReopen = reopen && panel?.pickerIsOpen == false
                     if !willReopen && result.show {
-                        if result.needsAttention {
+                        if result.sayOutside, panel?.pickerIsOpen != true {
                             didReceiveDelivery?(result.text, result.effect)
                         } else {
                             NoticeHUD.announce(result.text)
@@ -1758,7 +1761,7 @@ final class PickerStore: ObservableObject {
     }
 
     private static func beginNativeCitationWrite() -> ((PickerDeliverResult) -> UInt32)? {
-        let token = ibis_native_begin()
+        let token = ibis_native_begin(true)
         guard token != 0 else { return nil }
         return { grant in
             withUtf8(grant.text) { text in

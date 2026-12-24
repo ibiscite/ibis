@@ -690,6 +690,20 @@ impl DeliveryIntent {
     pub const fn bibliography(self) -> bool {
         matches!(self, Self::CopyBibliography {} | Self::ReturnBibliography { .. })
     }
+
+    /// Whether the button the person pressed said Paste.
+    pub const fn promised_paste(self) -> bool {
+        matches!(
+            self,
+            Self::Return {
+                shown: DeliveryAction::Paste,
+                ..
+            } | Self::ReturnBibliography {
+                shown: DeliveryAction::Paste,
+                ..
+            }
+        )
+    }
 }
 
 /// What a key, button or row asks to deliver. The engine turns it into a [`DeliveryIntent`].
@@ -734,6 +748,8 @@ pub enum PasteUncertainty {
     VHeld,
     CtrlAndVHeld,
     WordField,
+    /// Ibis lost touch while an app may have been taking the citation.
+    NoAnswer,
 }
 
 /// Ends the grant turn. Held releases the RPC connection while the
@@ -771,6 +787,9 @@ pub struct DeliveryReceipt {
     pub text: String,
     /// Routine confirmations stay in the app or use an accessibility announcement.
     pub needs_attention: bool,
+    /// Say `text` outside Ibis if the picker is closed when this arrives.
+    /// The text never holds the citation or a title.
+    pub say_outside: bool,
     /// Whether the shell should present the receipt.
     pub show: bool,
     /// The citation preview, when the receipt can include copied text.

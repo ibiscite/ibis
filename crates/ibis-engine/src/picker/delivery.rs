@@ -9,14 +9,14 @@ use ibis_core::contract::picker::{
     PickerFix, WordInsertion, WordRefusal,
 };
 use ibis_core::contract::write::{WriteLookup, WriteResolution, WriteTarget};
-use ibis_core::contract::{ClipboardContent, ErrorCode, ItemRef, Language};
+use ibis_core::contract::{ClipboardContent, ErrorCode, Fingerprint, ItemRef, Language};
 use ibis_core::destination::{
-    AppId, AppPaste, CitationHost, CopyReason, Decision, PastePermission, System, Target, citation_host, decide,
-    finds_in_app, lookup, paste_hazard,
+    AppId, AppPaste, CitationHost, CopyReason, Decision, PASTE_DEADLINE_MS, PastePermission, System, Target,
+    citation_host, decide, finds_in_app, lookup, paste_hazard,
 };
 use std::io;
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 type Destination<'a> = Option<(&'a AppId, Option<&'a str>)>;
 
@@ -24,6 +24,8 @@ type Destination<'a> = Option<(&'a AppId, Option<&'a str>)>;
 /// under both writer leases before an effect can paste.
 pub(super) struct Context<'a> {
     pub session: Option<&'a str>,
+    /// The collected citation, if this delivers one that is kept for a restart.
+    pub draft: Option<Fingerprint>,
     pub until: Instant,
     pub system: System,
     pub destination: Destination<'a>,
@@ -43,6 +45,7 @@ impl Default for Context<'_> {
     fn default() -> Self {
         Self {
             session: None,
+            draft: None,
             until: Instant::now() + crate::Deadline::Delivery.duration(),
             system: crate::SYSTEM,
             destination: None,
@@ -294,6 +297,7 @@ pub(crate) const MINIMUM: &[(DeliveryEffect, &str)] = &{
         (Unknown { uncertainty: CtrlAndVHeld }, "deliveryCtrlAndVHeld"),
         (Unknown { uncertainty: WordField }, "wordFieldUnconfirmed"),
         (Unknown { uncertainty: PartialInput }, "deliveryPartialInput"),
+        (Unknown { uncertainty: NoAnswer }, "deliveryNoAnswer"),
         (WriteFailed {}, "deliveryWriteFailed"),
     ]
 };
@@ -315,6 +319,7 @@ pub fn disconnected_receipt(effect: DeliveryEffect) -> DeliveryReceipt {
         text: words[key].clone(),
         show: true,
         needs_attention: true,
+        say_outside: true,
         copied_text: None,
         fix: None,
         counts_for_login: false,
@@ -374,7 +379,8 @@ impl Expected {
                 DeliveryEffect::Copied { .. } => true,
                 DeliveryEffect::PasteSent {} => action == DeliveryAction::Paste,
                 DeliveryEffect::Unknown { uncertainty } => {
-                    action == DeliveryAction::Paste && uncertainty != PasteUncertainty::WordField
+                    action == DeliveryAction::Paste
+                        && !matches!(uncertainty, PasteUncertainty::WordField | PasteUncertainty::NoAnswer)
                 }
                 _ => false,
             },
@@ -386,6 +392,7 @@ impl Expected {
 /// and an OS permission refusal come back across the wire.
 pub(super) struct Granted {
     pub id: ibis_core::contract::picker::DeliveryId,
+    pub promised_paste: bool,
     pub expected: Expected,
     pub text: String,
     pub project_notice: Option<String>,
@@ -415,7 +422,8 @@ impl Granted {
             effect,
             language: self.language,
             target_label: self.target_label,
-            attempted_paste: matches!(self.expected, Expected::Clipboard(DeliveryAction::Paste, _)),
+            attempted_paste: self.promised_paste
+                || matches!(self.expected, Expected::Clipboard(DeliveryAction::Paste, _)),
             word_refused: matches!(self.expected, Expected::Held(_))
                 && matches!(effect, DeliveryEffect::WriteFailed {}),
             word: report.word,
@@ -515,13 +523,14 @@ pub(super) fn receipt(
             &[("reason", code.trim_start_matches('-'))],
         );
     }
-    // The switches govern ordinary copies. Refusals and write failures always surface.
+    // The switches govern ordinary copies: those the person asked for, or set for
+    // the app. Refusals, nowhere to paste and write failures always surface.
     let confirmation = !attempted_paste
         && !word_refused
         && matches!(
             effect,
             DeliveryEffect::Copied {
-                reason: None | Some(CopyReason::PasteOff | CopyReason::NoTarget | CopyReason::CopyOnly)
+                reason: None | Some(CopyReason::PasteOff | CopyReason::CopyOnly)
             }
         );
     let show = !confirmation || preferences.show_copy_receipt();
@@ -537,6 +546,7 @@ pub(super) fn receipt(
     };
     DeliveryReceipt {
         needs_attention,
+        say_outside: show && needs_attention,
         effect,
         text,
         show,
@@ -554,6 +564,24 @@ fn word_inserted(language: Language, word: Option<WordInsertion>) -> String {
         _ => return crate::catalogue::say(language, "picker-word-inserted", &[]),
     };
     crate::catalogue::count_in(language, id, count).unwrap_or_default()
+}
+
+/// How long the paste keys may still be pressed. Nothing checks where the person
+/// is once a paste is under way. `until` is when the whole delivery ends.
+fn paste_left(until: Instant, now: Instant) -> Duration {
+    let copies_only = crate::Deadline::Delivery.duration() - Duration::from_millis(PASTE_DEADLINE_MS);
+    until.saturating_duration_since(now + copies_only)
+}
+
+/// How long Writer or LyX may take to accept a citation that is sent straight
+/// there. The rest of the paste's time stays for a paste, if they don't. Too
+/// little time is none: a citation is not sent only to be taken back.
+fn send_left(until: Instant, now: Instant) -> Option<Duration> {
+    const FOR_THE_PASTE: Duration = Duration::from_millis(400);
+    const TO_ANSWER: Duration = Duration::from_millis(200);
+    paste_left(until, now)
+        .checked_sub(FOR_THE_PASTE)
+        .filter(|left| *left >= TO_ANSWER)
 }
 
 /// Resolve the endpoint before claiming a write. The host panel owns its
@@ -758,7 +786,7 @@ pub(super) fn deliver(
         };
         check_time()?;
         if !claims
-            .claim(&request.delivery, target, context.session)
+            .claim_collected(&request.delivery, target, context.session, context.draft.clone())
             .map_err(|_| ErrorCode::SourceUnavailable)?
         {
             return Err(ErrorCode::AlreadyDelivered.into());
@@ -794,16 +822,31 @@ pub(super) fn deliver(
             }
         }
         check_time()?;
+        let send_until = send_left(context.until, Instant::now())
+            .filter(|_| matches!(route, Write::Writer | Write::Lyx(_)))
+            .map(|left| Instant::now() + left);
+        // From here on Writer or LyX may have it, whatever becomes of this turn.
+        // Recorded first, so a lost answer is never taken for a citation not sent.
+        if send_until.is_some() {
+            claims
+                .sending(&request.delivery, true)
+                .map_err(|_| ErrorCode::SourceUnavailable)?;
+        }
         // Both bridges return None only while a guarded paste is still
         // possible. Even an unconfirmed claim consumes the insertion.
-        let destination_send = match route {
-            Write::Lyx(id) => citation_keys(engine, &items).and_then(|keys| crate::lyx::cite(&keys, id)),
+        let destination_send = send_until.and_then(|until| match route {
+            Write::Lyx(id) => citation_keys(engine, &items).and_then(|keys| crate::lyx::cite(&keys, id, until)),
             Write::Writer => checked
                 .citation()
                 .word_citation()
-                .and_then(|citation| crate::libreoffice::cite(&citation)),
+                .and_then(|citation| crate::libreoffice::cite(&citation, until)),
             Write::Word | Write::Pane { .. } | Write::Clipboard | Write::Editor => None,
-        };
+        });
+        if send_until.is_some() && destination_send.is_none() {
+            claims
+                .sending(&request.delivery, false)
+                .map_err(|_| ErrorCode::SourceUnavailable)?;
+        }
         if destination_send.is_some() {
             plan = self::plan(
                 context.language,
@@ -811,6 +854,18 @@ pub(super) fn deliver(
                 context.target_label.map(str::to_owned),
                 None,
                 true,
+                false,
+            );
+        }
+        // Word's own insertion checks that its document is still in front.
+        if plan.action == DeliveryAction::Paste && word.is_none() && paste_left(context.until, Instant::now()).is_zero()
+        {
+            plan = self::plan(
+                context.language,
+                context.system,
+                context.target_label.map(str::to_owned),
+                Some(CopyReason::PasteExpired),
+                false,
                 false,
             );
         }
@@ -840,7 +895,8 @@ pub(super) fn deliver(
             project_append,
             project_notice,
         };
-        let result = if Instant::now() < context.until {
+        // The transport refuses a late answer itself. It must still learn that the citation was sent.
+        let result = if Instant::now() < context.until || destination_send.is_some() {
             write(grant)
         } else {
             Err(io::ErrorKind::TimedOut.into())
@@ -919,6 +975,21 @@ mod tests {
         intent: DeliveryIntent,
         refusal: Option<CopyReason>,
     ) -> PickerDeliverResult {
+        grant_after(Duration::ZERO, system, id, format, fields, give_back, intent, refusal)
+    }
+
+    /// What the engine grants when `waited` has already passed since Return.
+    #[allow(clippy::too_many_arguments)]
+    fn grant_after(
+        waited: Duration,
+        system: System,
+        id: &str,
+        format: &str,
+        fields: Option<bool>,
+        give_back: Option<bool>,
+        intent: DeliveryIntent,
+        refusal: Option<CopyReason>,
+    ) -> PickerDeliverResult {
         let (dir, engine) = tests::two_books();
         let settings_path = dir.path().join("settings.json");
         std::fs::write(
@@ -949,6 +1020,7 @@ mod tests {
             &settings_path,
             request,
             Context {
+                until: Instant::now() + crate::Deadline::Delivery.duration() - waited,
                 system,
                 destination: Some((&app, None)),
                 ..Context::default()
@@ -1155,6 +1227,106 @@ mod tests {
             assert_eq!(grant.plan.action == DeliveryAction::Paste, paste, "{setting:?}");
             assert_eq!(grant.give_back, expected, "{setting:?}, paste {paste}");
         }
+    }
+
+    #[test]
+    fn a_late_paste_becomes_a_copy_that_says_why() {
+        let late = Duration::from_millis(PASTE_DEADLINE_MS + 1_000);
+        let ret = return_to(DeliveryAction::Paste);
+        for (system, id) in [
+            (System::Macos, "com.apple.TextEdit"),
+            (System::Windows, "notepad.exe"),
+            (System::Linux, "org.example.InventedEditor"),
+        ] {
+            let soon = desktop_grant(system, id, "apa", None, Some(true), ret, None);
+            assert_eq!(
+                (soon.plan.action, soon.plan.reason),
+                (DeliveryAction::Paste, None),
+                "{id}"
+            );
+            let grant = grant_after(late, system, id, "apa", None, Some(true), ret, None);
+            assert_eq!(grant.text, "(Vale, 2024)", "{id}");
+            assert_eq!(
+                (grant.plan.action, grant.plan.reason),
+                (DeliveryAction::Copy, Some(CopyReason::PasteExpired)),
+                "{id}"
+            );
+            // The citation stays on the clipboard, so the earlier copy is not put back over it.
+            assert!(!grant.give_back, "{id}");
+        }
+        // Word proves by itself that its document is in front, and a copy that was asked for has no reason.
+        let word = grant_after(late, System::Windows, "WINWORD.EXE", "apa", None, None, ret, None);
+        assert!(word.word.is_some() && word.plan.action == DeliveryAction::Paste);
+        let copy = grant_after(
+            late,
+            System::Macos,
+            "com.apple.TextEdit",
+            "apa",
+            None,
+            None,
+            DeliveryIntent::Copy {},
+            None,
+        );
+        assert_eq!((copy.plan.action, copy.plan.reason), (DeliveryAction::Copy, None));
+    }
+
+    #[test]
+    fn a_lost_answer_is_only_uncertain_while_an_app_may_have_the_citation() {
+        let folder = tempfile::tempdir().unwrap();
+        let settings = folder.path().join("settings.json");
+        let id: ibis_core::contract::picker::DeliveryId = "a".repeat(32).try_into().unwrap();
+        let claims = crate::delivered::Deliveries::beside(&settings);
+        let receipt = || {
+            let request = WriteLookup {
+                operation: id.clone().into(),
+                session: None,
+            };
+            resolve_write(&settings, request, Language::English, &settings::Portable::default())
+                .map(|found| found.receipt)
+        };
+        // Never claimed: nothing can have happened.
+        assert!(receipt().is_err());
+        assert!(claims.claim(&id, WriteTarget::Document, None).unwrap());
+        assert!(receipt().unwrap().is_none());
+        claims.sending(&id, true).unwrap();
+        let said = receipt().unwrap().unwrap();
+        assert_eq!(
+            said.text,
+            "Ibis can’t say whether the citation went in. Check the document."
+        );
+        assert!(said.show && said.needs_attention && said.say_outside && !said.counts_for_login);
+        // Taken back: trying again is safe.
+        claims.sending(&id, false).unwrap();
+        assert!(receipt().unwrap().is_none());
+        // A known outcome replaces the doubt, and stays.
+        claims.sending(&id, true).unwrap();
+        let sent = DeliveryEffect::DestinationSent {
+            send: DestinationSend::Confirmed,
+            copied: true,
+        };
+        claims.finish(&id, sent).unwrap();
+        assert!(claims.sending(&id, true).is_err());
+        assert_eq!(receipt().unwrap().unwrap().effect, sent);
+    }
+
+    #[test]
+    fn a_direct_send_leaves_time_for_the_paste_or_is_not_tried() {
+        let now = Instant::now();
+        let whole = crate::Deadline::Delivery.duration();
+        let left = |waited: u64| {
+            let until = now + whole - Duration::from_millis(waited);
+            (
+                paste_left(until, now).as_millis(),
+                send_left(until, now).map(|left| left.as_millis()),
+            )
+        };
+        assert_eq!(left(0), (1_500, Some(1_100)));
+        assert_eq!(left(900), (600, Some(200)));
+        // Too little for Writer to answer, still enough for the paste keys.
+        assert_eq!(left(901), (599, None));
+        assert_eq!(left(1_499), (1, None));
+        assert_eq!(left(1_500), (0, None));
+        assert_eq!(left(9_999), (0, None));
     }
 
     #[test]

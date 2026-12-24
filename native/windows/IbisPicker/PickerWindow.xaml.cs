@@ -715,6 +715,7 @@ public sealed partial class PickerWindow : Window
         QueryChanged(Search, null);
         long input = inputRevision, source = libraryRevision;
         pressStarted = PickerEngine.TimingStart();
+        NativePaste.Pressed();
         var intent = new PickerIntentEnter(RunAction: runAction, Clicked: clicked, Copy: copy, Press: (ulong)input,
             Shown: shownState?.Revision, Variant: variant);
         Enqueue(async engine =>
@@ -758,6 +759,8 @@ public sealed partial class PickerWindow : Window
         // reopens for the new app, Return only copies.
         bool sameCapture = !captureSuperseded && openedFor is not null && openedFor == capture;
         var openingCapture = sameCapture ? openedFor : null;
+        var shownOver = capture;
+        bool shownSuperseded = captureSuperseded;
         CopyReason? refusal = sameCapture || toEditor ? null : CopyReason.TargetChanged;
         uint request = toEditor ? 0 : NativePaste.Begin(openingCapture);
         try
@@ -840,9 +843,25 @@ public sealed partial class PickerWindow : Window
                 ReopenPinnedPicker();
         }
 
-        // The engine publishes the outcome on the delivery stream. A hidden
-        // picker must never forward the citation or target to a tray balloon.
-        if (hidden && delivered is { Show: true, NeedsAttention: false } && !closing.IsCancellationRequested &&
+        // The citation may be in the document. The person looks there, and Return can't send it again.
+        // The lost connection may already have ended this input, but this opening is still on screen.
+        if (!hidden && delivered is { Effect: DeliveryEffectUnknown { Uncertainty: PasteUncertainty.NoAnswer } } &&
+            !closing.IsCancellationRequested && AppWindow.IsVisible &&
+            capture == shownOver && captureSuperseded == shownSuperseded &&
+            (IsCurrent(source, input) || !ReferenceEquals(this.engine, engine)))
+        {
+            input = BeginInput();
+            SetSearchText("");
+            ShowCitation(null);
+            hidden = true;
+            HidePopup(returnFocus: true, forDelivery: true);
+        }
+
+        // A picker this delivery closed says what still needs attention from its icon. The sentence never holds the
+        // citation. Closed by the person, the delivery was cancelled and says nothing.
+        if (hidden && delivered is { SayOutside: true } && !AppWindow.IsVisible && !closing.IsCancellationRequested)
+            notificationArea?.Notify(delivered.Text);
+        else if (hidden && delivered is { Show: true, NeedsAttention: false } && !closing.IsCancellationRequested &&
             (!AppWindow.IsVisible || delivered.Effect is not DeliveryEffectCopied))
         {
             FrameworkElementAutomationPeer.CreatePeerForElement(Status)?.RaiseNotificationEvent(

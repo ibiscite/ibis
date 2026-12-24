@@ -519,6 +519,8 @@ impl PickerSession {
             receipt.needs_attention = true;
             receipt.copied_text = None;
         }
+        // A kept-open picker comes back and says it itself.
+        receipt.say_outside = receipt.show && receipt.needs_attention && !self.surface.keep_open;
         self.notices.set_receipt(receipt, Instant::now());
     }
 

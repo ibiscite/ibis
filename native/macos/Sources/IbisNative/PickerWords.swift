@@ -80,6 +80,7 @@ enum PickerWord {
     case deliveryClipboardChanged
     case deliveryCtrlAndVHeld
     case deliveryCtrlHeld
+    case deliveryNoAnswer
     case deliveryPartialInput
     case deliveryPriorPaste
     case deliverySentCopyFailed
@@ -1141,6 +1142,7 @@ enum PickerWords {
             .deliveryClipboardChanged: "تغيّرت الحافظة. انسخ الاستشهاد مجددًا.",
             .deliveryCtrlAndVHeld: "أرسل Ibis اللصق. اضغط Ctrl وحرّره، ثم V، واحذف حرف v الذي يكتبه.",
             .deliveryCtrlHeld: "أرسل Ibis اللصق. اضغط Ctrl وحرّره قبل الكتابة.",
+            .deliveryNoAnswer: "لا يستطيع Ibis تحديد ما إذا كان الاستشهاد قد أُدرج. تحقّق من المستند.",
             .deliveryPartialInput: "تعذّر على Ibis إكمال اللصق. تحقّق من مستندك قبل إعادة المحاولة.",
             .deliveryPriorPaste: "ربما أُرسل لصقٌ بالفعل.",
             .deliverySentCopyFailed: "أُدرج الاستشهاد في التطبيق. تعذّر على Ibis نسخ الاستشهاد.",
@@ -2134,6 +2136,7 @@ enum PickerWords {
             .deliveryClipboardChanged: "The clipboard changed. Copy the citation again.",
             .deliveryCtrlAndVHeld: "Ibis sent paste. Press and release Ctrl, then V, and delete the v it types.",
             .deliveryCtrlHeld: "Ibis sent paste. Press and release Ctrl before typing.",
+            .deliveryNoAnswer: "Ibis can’t say whether the citation went in. Check the document.",
             .deliveryPartialInput: "Ibis couldn’t finish sending paste. Check your document before retrying.",
             .deliveryPriorPaste: "A paste may already have been sent.",
             .deliverySentCopyFailed: "Cited in the app. Ibis couldn’t copy the citation.",
@@ -3127,6 +3130,7 @@ enum PickerWords {
             .deliveryClipboardChanged: "El portapapeles cambió. Copia la cita de nuevo.",
             .deliveryCtrlAndVHeld: "Ibis ha enviado el comando Pegar. Pulsa y suelta Ctrl y después V. Borra la «v» que aparezca.",
             .deliveryCtrlHeld: "Ibis ha enviado el comando Pegar. Pulsa y suelta Ctrl antes de escribir.",
+            .deliveryNoAnswer: "Ibis no puede saber si la cita se insertó. Revisa el documento.",
             .deliveryPartialInput: "Ibis no pudo completar el pegado. Revisa el documento antes de volver a intentarlo.",
             .deliveryPriorPaste: "Es posible que Ibis ya haya enviado el comando Pegar.",
             .deliverySentCopyFailed: "Cita insertada en la aplicación. Ibis no pudo copiarla.",
@@ -4120,6 +4124,7 @@ enum PickerWords {
             .deliveryClipboardChanged: "クリップボードが変更されました。引用をもう一度コピーしてください。",
             .deliveryCtrlAndVHeld: "ペーストの操作を送信しました。Ctrlキーを押して放し、次にVキーを押して放してください。「v」が入力された場合は削除してください。",
             .deliveryCtrlHeld: "ペーストの操作を送信しました。入力を続ける前に、Ctrlキーを押して放してください。",
+            .deliveryNoAnswer: "引用が挿入されたかどうか、Ibisにはわかりません。書類を確認してください。",
             .deliveryPartialInput: "Ibisはペーストを完了できませんでした。再試行する前に書類を確認してください。",
             .deliveryPriorPaste: "ペーストの操作はすでに送信されている可能性があります。",
             .deliverySentCopyFailed: "アプリに引用を挿入しました。Ibisは引用をコピーできませんでした。",
@@ -5113,6 +5118,7 @@ enum PickerWords {
             .deliveryClipboardChanged: "剪贴板已更改。请重新拷贝引用。",
             .deliveryCtrlAndVHeld: "Ibis 已发送粘贴。请按下并松开 Ctrl，再按下并松开 V，然后删除输入的 v。",
             .deliveryCtrlHeld: "Ibis 已发送粘贴。请先按下并松开 Ctrl 再输入。",
+            .deliveryNoAnswer: "Ibis 无法确定引用是否已插入。请检查文稿。",
             .deliveryPartialInput: "Ibis 未能完成粘贴。重试前请检查文稿。",
             .deliveryPriorPaste: "可能已经发送过一次粘贴。",
             .deliverySentCopyFailed: "已在应用中插入引用。Ibis 未能拷贝引用。",

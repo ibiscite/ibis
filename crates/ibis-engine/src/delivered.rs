@@ -7,7 +7,7 @@
 //! engine and the app. A power cut ends every app that could ask about it.
 
 use ibis_core::contract::Fingerprint;
-use ibis_core::contract::picker::{DeliveryEffect, DeliveryId, DestinationSend};
+use ibis_core::contract::picker::{DeliveryEffect, DeliveryId, DestinationSend, PasteUncertainty};
 use ibis_core::contract::write::{WriteLookup, WriteOutcome, WriteStatus, WriteTarget};
 use ibis_os::atomic_file::{AtomicFile, lock_within, open_private};
 use serde::{Deserialize, Serialize};
@@ -31,6 +31,10 @@ struct Entry {
     owner: Option<Fingerprint>,
     at_ms: u64,
     settled: bool,
+    /// The collected citation this delivered, by its fingerprint. A saved copy
+    /// of it is not offered again once it may be in a document.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    draft: Option<Fingerprint>,
     outcome: WriteOutcome,
 }
 
@@ -94,6 +98,16 @@ impl Deliveries {
     }
 
     pub(crate) fn record(&self, outcome: WriteOutcome, session: Option<&str>, settled: bool) -> io::Result<bool> {
+        self.enter(outcome, session, settled, None)
+    }
+
+    fn enter(
+        &self,
+        outcome: WriteOutcome,
+        session: Option<&str>,
+        settled: bool,
+        draft: Option<Fingerprint>,
+    ) -> io::Result<bool> {
         self.update(|file| {
             let owner = owner(session);
             // A retry that is refused cannot erase an earlier successful
@@ -118,6 +132,7 @@ impl Deliveries {
                 owner,
                 at_ms: now,
                 settled,
+                draft,
                 outcome,
             });
             let excess = file.entries.len().saturating_sub(MAX_KEPT);
@@ -126,8 +141,20 @@ impl Deliveries {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn claim(&self, id: &DeliveryId, target: WriteTarget, session: Option<&str>) -> io::Result<bool> {
-        self.record(
+        self.claim_collected(id, target, session, None)
+    }
+
+    /// Claim a delivery, of the collected citation `draft` if it is one.
+    pub(crate) fn claim_collected(
+        &self,
+        id: &DeliveryId,
+        target: WriteTarget,
+        session: Option<&str>,
+        draft: Option<Fingerprint>,
+    ) -> io::Result<bool> {
+        self.enter(
             WriteOutcome {
                 operation: id.clone().into(),
                 target,
@@ -137,12 +164,39 @@ impl Deliveries {
             },
             session,
             false,
+            draft,
         )
     }
 
     /// Save a project receipt before granting a second, independent effect.
     pub(crate) fn project(&self, id: &DeliveryId, undo: Option<String>) -> io::Result<()> {
         self.amend(id, false, |o| o.undo = undo).map(drop)
+    }
+
+    /// Whether an app may be taking the citation right now. Until the outcome
+    /// is known, nobody can say whether it went in.
+    pub(crate) fn sending(&self, id: &DeliveryId, sending: bool) -> io::Result<()> {
+        let effect = sending.then_some(DeliveryEffect::Unknown {
+            uncertainty: PasteUncertainty::NoAnswer,
+        });
+        self.amend(id, false, |outcome| outcome.effect = effect).map(drop)
+    }
+
+    /// Whether the citation collected as `draft` and saved at `since` is in a
+    /// document since then, or may be.
+    pub(crate) fn may_be_in_a_document(&self, draft: &Fingerprint, since: SystemTime) -> bool {
+        let since = since.duration_since(UNIX_EPOCH).map_or(0, |at| at.as_millis() as u64);
+        read(&self.path).is_ok_and(|file| {
+            file.entries.iter().any(|entry| {
+                let may_be_in = match entry.outcome.effect {
+                    // Claimed for a document and never heard of again: the app
+                    // or Word may have acted on the grant.
+                    None => entry.outcome.target == WriteTarget::Document,
+                    Some(effect) => !matches!(effect, DeliveryEffect::Copied { .. } | DeliveryEffect::WriteFailed {}),
+                };
+                entry.draft.as_ref() == Some(draft) && entry.at_ms >= since && may_be_in
+            })
+        })
     }
 
     pub(crate) fn finish(&self, id: &DeliveryId, effect: DeliveryEffect) -> io::Result<WriteOutcome> {

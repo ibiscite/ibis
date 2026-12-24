@@ -4653,7 +4653,7 @@ fn a_partial_or_dripping_ack_cannot_extend_the_grant() {
         let start = std::time::Instant::now();
         shell.call("picker/deliver", request);
         shell.input.write_all(b"Content-Length: 10000\r\n\r\n").unwrap();
-        let budget = ibis_engine::ShellMethod::Deliver.deadline().duration();
+        let budget = ibis_engine::Deadline::Ack.duration();
         wait_for("grant deadline", budget + Duration::from_secs(2), || {
             if drip {
                 let _ = shell.input.write_all(b" ");
@@ -6595,12 +6595,84 @@ fn register_writer_addon(profile: &Path, revoked: bool) {
     .unwrap();
 }
 
+/// An engine opened over a Writer whose stand-in runs `taking`, with `$taken`
+/// as the file that marks a citation as taken, as the add-on does.
+#[cfg(target_os = "linux")]
+fn engine_over_writer(home: &Home, settings: &str, taking: &str) -> (PrivateEngine, PathBuf, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let own = home.config().join(PICKER_PROFILE);
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::write(own.join("settings.json"), settings).unwrap();
+    let profile = home.0.path().join("writer");
+    unpack_writer_addon(&profile, &writer_addon_version(home));
+    register_writer_addon(&profile, false);
+    let program = home.0.path().join("invented-soffice");
+    let warmed = home.0.path().join("warmed");
+    let requests = own.join("libreoffice");
+    let script = format!(
+        "#!/bin/sh\ncase \"$1\" in *'insert()'*) touch '{}'; exit;; esac\ntoken=${{1#*insert\\(}}\ntaken='{}'/${{token%%\\)*}}.taken\n{taking}\n",
+        warmed.display(),
+        requests.display()
+    );
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut picker = PrivateEngine::spawn(
+        home.command()
+            .env("IBIS_LIBREOFFICE_PROFILE", &profile)
+            .env("IBIS_LIBREOFFICE_PROGRAM", &program)
+            .arg("__picker_stdio"),
+    );
+    picker.call(
+        "library/open",
+        json!({
+            "app":"soffice.bin", "file":home.library(), "language":"en-US",
+            "presentation":{"copy":"paste-unavailable","paste_ready":false}
+        }),
+    );
+    (picker, requests, warmed)
+}
+
+/// Writer has the citation and the engine is gone: the next one can say that
+/// nobody knows, so no app offers to cite again.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_engine_lost_while_writer_takes_a_citation_leaves_the_doubt_on_record() {
+    let home = Home::new();
+    // The engine started the stand-in, so it is the parent.
+    let (mut picker, ..) = engine_over_writer(&home, "{}", ": > \"$taken\"; kill -9 $PPID");
+    picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
+    let state = picker.call("picker/act", json!({"intent":"add"}));
+    let draft = home.config().join(PICKER_PROFILE).join("picker-draft.json");
+    assert!(draft.is_file());
+    let preview = &state["screen"]["preview"];
+    let delivery = "0123456789abcdef0123456789abcdef";
+    write_frame(
+        &mut picker.input,
+        &json!({"jsonrpc":"2.0","id":99,"method":"picker/deliver","params":{
+            "ticket":preview["ticket"], "content_hash":preview["content_hash"],
+            "intent":{"action":"return","shown":"paste"}, "refusal":"paste-unavailable", "delivery":delivery
+        }}),
+    )
+    .unwrap();
+    assert!(!picker.child.wait().unwrap().success());
+    let mut next = PrivateEngine::start(&home);
+    let found = next.call("write/lookup", json!({"operation":delivery,"session":null}));
+    assert_eq!(found["receipt"]["effect"]["uncertainty"], "no-answer", "{found}");
+    assert_eq!(found["receipt"]["say_outside"], true, "{found}");
+    // The collected citation is not offered again, which would cite it twice.
+    let opened = next.call(
+        "library/open",
+        json!({"file":home.library(),"language":"en-US","resume":true}),
+    );
+    assert_eq!(opened["state"]["citation"], json!([]), "{opened}");
+    next.close();
+}
+
 /// Writer's add-on inserts the citation itself, so a desktop that has not let
 /// Ibis send keys still gets a live citation, not a copy.
 #[cfg(target_os = "linux")]
 #[test]
 fn writer_takes_a_citation_without_permission_to_paste() {
-    use std::os::unix::fs::PermissionsExt;
     for (settings, claims, shown, sent) in [
         ("{}", true, "paste", true),
         // Writer never answered: the citation is copied, with the reason.
@@ -6611,40 +6683,8 @@ fn writer_takes_a_citation_without_permission_to_paste() {
         (r#"{"word_fields":false}"#, true, "copy", false),
     ] {
         let home = Home::new();
-        let own = home.config().join(PICKER_PROFILE);
-        std::fs::create_dir_all(&own).unwrap();
-        std::fs::write(own.join("settings.json"), settings).unwrap();
-        let profile = home.0.path().join("writer");
-        unpack_writer_addon(&profile, &writer_addon_version(&home));
-        register_writer_addon(&profile, false);
-        // Claiming a citation takes its request away, as the add-on does.
-        let program = home.0.path().join("invented-soffice");
-        let warmed = home.0.path().join("warmed");
-        let claim = if claims { "rm" } else { "true" };
-        let request = own.join("libreoffice/request.json");
-        std::fs::write(
-            &program,
-            format!(
-                "#!/bin/sh\ncase \"$1\" in *'insert()'*) touch '{}';; *) {claim} '{}';; esac\n",
-                warmed.display(),
-                request.display()
-            ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let mut picker = PrivateEngine::spawn(
-            home.command()
-                .env("IBIS_LIBREOFFICE_PROFILE", &profile)
-                .env("IBIS_LIBREOFFICE_PROGRAM", &program)
-                .arg("__picker_stdio"),
-        );
-        picker.call(
-            "library/open",
-            json!({
-                "app":"soffice.bin", "file":home.library(), "language":"en-US",
-                "presentation":{"copy":"paste-unavailable","paste_ready":false}
-            }),
-        );
+        let taking = if claims { ": > \"$taken\"" } else { "true" };
+        let (mut picker, requests, warmed) = engine_over_writer(&home, settings, taking);
         let state = picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
         let screen = &state["screen"];
         assert_eq!(screen["delivery_plan"]["action"], shown, "{settings}");
@@ -6669,7 +6709,15 @@ fn writer_takes_a_citation_without_permission_to_paste() {
         // Ibis never asks this desktop to send keys.
         assert_eq!(grant["plan"]["action"], "copy", "{grant}");
         write_frame(&mut picker.input, &json!("written")).unwrap();
-        assert!(!request.exists());
+        // What Ibis took back is gone. What Writer took is Writer's to remove.
+        let waiting = std::fs::read_dir(&requests).into_iter().flatten().flatten();
+        assert_eq!(
+            waiting
+                .filter(|entry| entry.path().extension().is_some_and(|kind| kind == "json"))
+                .count(),
+            usize::from(sent),
+            "{settings} {claims}"
+        );
         // Opening over Writer loads the add-on ahead of Return, unless paste is off.
         assert_eq!(warmed.exists(), settings != r#"{"paste":false}"#, "{settings}");
         picker.close();

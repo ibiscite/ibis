@@ -462,6 +462,14 @@ internal sealed class PickerEngine : IDisposable
         {
             return await RecoverAsync() ?? DeliveryReceipt.Disconnected(effect, held);
         }
+        catch (IOException error) when (!cancellation.IsCancellationRequested &&
+            error is not PickerRequestException { ClosesConnection: false })
+        {
+            // No grant came, but the engine may already have sent the citation into an app.
+            if (await RecoverAsync() is { } recorded)
+                return recorded;
+            throw;
+        }
         if (grant.Editor is not null)
             return null;
 

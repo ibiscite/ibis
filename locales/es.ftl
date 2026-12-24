@@ -1224,6 +1224,7 @@ picker-delivery-uncertain =
         [v-held] { picker-delivery-v-held }
         [ctrl-and-v-held] { picker-delivery-ctrl-and-v-held }
         [word-field] { picker-word-field-unconfirmed }
+        [no-answer] { picker-delivery-no-answer }
        *[partial-input] Ibis no pudo enviar el comando Pegar por completo. { picker-delivery-check }
     }
 picker-delivery-sent-copy-failed = Cita insertada en la aplicación. Ibis no pudo copiarla.
@@ -1232,6 +1233,7 @@ picker-delivery-app-unconfirmed-copy-failed = Cita enviada. Revisa el documento.
 picker-delivery-app-unconfirmed-generic = Cita enviada. Revisa el documento antes de volver a intentarlo.
 picker-delivery-app-confirmed-generic = Cita insertada en la aplicación.
 picker-delivery-partial-input = Ibis no pudo completar el pegado. Revisa el documento antes de volver a intentarlo.
+picker-delivery-no-answer = Ibis no puede saber si la cita se insertó. Revisa el documento.
 picker-delivery-ctrl-held = Ibis ha enviado el comando Pegar. Pulsa y suelta Ctrl antes de escribir.
 picker-delivery-v-held = Ibis ha enviado el comando Pegar. Pulsa y suelta V y borra la «v» que aparezca.
 picker-delivery-ctrl-and-v-held = Ibis ha enviado el comando Pegar. Pulsa y suelta Ctrl y después V. Borra la «v» que aparezca.

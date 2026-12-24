@@ -3,7 +3,9 @@ use block2::RcBlock;
 use dispatch2::{DispatchQueue, DispatchTime};
 use ibis_core::contract::ClipboardContent;
 use ibis_core::destination::{AppId, AppPaste, CopyReason, Decision, PastePermission, System, lookup};
-use ibis_native::paste::{self, Captured, CopiedReason, CopyAttempt, Delivered, LastTarget, capture, macos};
+use ibis_native::paste::{
+    self, Captured, CopiedReason, CopyAttempt, Delivered, LastTarget, capture, macos, untouched_since_press,
+};
 use ibis_native::site::{self, Front};
 use objc2::rc::Retained;
 use objc2_app_kit::{
@@ -59,6 +61,8 @@ thread_local! {
     static NEXT: Cell<u32> = const { Cell::new(1) };
     static WINDOW: RefCell<Option<Retained<NSWindow>>> = const { RefCell::new(None) };
     static PENDING: RefCell<Option<(u32, isize, CopyAttempt)>> = const { RefCell::new(None) };
+    /// The clipboard's count when the person last pressed Return, for the picker's next request.
+    static PRESSED: Cell<Option<isize>> = const { Cell::new(None) };
     /// The short selection taken at the last capture, handed to the search once.
     static BROWSER: RefCell<Option<String>> = const { RefCell::new(None) };
     static SELECTED: RefCell<Option<String>> = const { RefCell::new(None) };
@@ -276,6 +280,7 @@ unsafe extern "C" fn ibis_native_take_text(browser: u8, out: *mut u8, capacity: 
 
 fn cancel() {
     PENDING.set(None);
+    PRESSED.set(None);
     SELECTED.set(None);
     BROWSER.set(None);
     let _ = TARGET.change_destination(true, |_| Ok(()));
@@ -289,16 +294,28 @@ extern "C" fn ibis_native_cancel() {
     }
 }
 
+/// Main thread: the person pressed Return, or a button that delivers. What they
+/// copy from here on is theirs: the citation, however late, never replaces it.
+// SAFETY: This unique symbol only reads the clipboard's change count.
+#[unsafe(no_mangle)]
+extern "C" fn ibis_native_pressed() {
+    if MainThreadMarker::new().is_some() {
+        PRESSED.set(Some(NSPasteboard::generalPasteboard().changeCount()));
+    }
+}
+
+/// Main thread: `after_press` counts the clipboard from `ibis_native_pressed`.
 // SAFETY: This unique symbol returns a value token, never a native pointer.
 #[unsafe(no_mangle)]
-extern "C" fn ibis_native_begin() -> u32 {
+extern "C" fn ibis_native_begin(after_press: bool) -> u32 {
     if MainThreadMarker::new().is_none() {
         return 0;
     }
     let Ok(request) = write_token() else { return 0 };
     let board = NSPasteboard::generalPasteboard();
     let attempt = TARGET.begin_copy(|| 0, &[], |captured| captured.paste);
-    PENDING.set(Some((request, board.changeCount(), attempt)));
+    let pressed = if after_press { PRESSED.take() } else { None };
+    PENDING.set(Some((request, pressed.unwrap_or_else(|| board.changeCount()), attempt)));
     request
 }
 
@@ -325,7 +342,7 @@ unsafe extern "C" fn ibis_native_write(
     });
     let Some((_, mark, attempt)) = pending else { return 0 };
     let board = NSPasteboard::generalPasteboard();
-    if board.changeCount() != mark {
+    if !untouched_since_press(Some(mark), Some(board.changeCount())) {
         return 0;
     }
     // SAFETY: Each passed buffer outlives this call under the C ABI contract.
@@ -338,13 +355,22 @@ unsafe extern "C" fn ibis_native_write(
     // Nothing is read where macOS would ask the person first.
     let give_back = paste && give_back && clipboard::readable_without_asking(&board);
     let (receipt, marked) = SAVER.with(|saver| {
-        clipboard::write_citation(&board, saver, MARKED.take(), content, paste, give_back, |publish| {
-            TARGET
-                .write_copy(paste.then_some(attempt), || {
-                    Ok(publish()?.and_then(|count| i64::try_from(count).ok()))
-                })
-                .unwrap_or(0)
-        })
+        clipboard::write_citation(
+            &board,
+            saver,
+            MARKED.take(),
+            mark,
+            content,
+            paste,
+            give_back,
+            |publish| {
+                TARGET
+                    .write_copy(paste.then_some(attempt), || {
+                        Ok(publish()?.and_then(|count| i64::try_from(count).ok()))
+                    })
+                    .unwrap_or(0)
+            },
+        )
     });
     MARKED.set(marked);
     receipt
@@ -431,6 +457,9 @@ fn settle_clipboard(receipt: u32, pasted: bool) {
         return;
     };
     // A picker that began over the citation now begins over what replaced it.
+    if PRESSED.get() == Some(written) {
+        PRESSED.set(Some(count));
+    }
     PENDING.with_borrow_mut(|pending| {
         if let Some((_, mark, _)) = pending
             && *mark == written

@@ -221,7 +221,7 @@ internal static class EngineMethods
 {
     /// <summary>The shell's interface language, sent first on each new connection.</summary>
     internal static EngineMethod<PickerHelloRequest, PickerHelloResult> PickerHello { get; } =
-        new("picker/hello", true, 40000, EngineContractJson.Default.PickerHelloRequest, EngineContractJson.Default.PickerHelloResult);
+        new("picker/hello", true, 50000, EngineContractJson.Default.PickerHelloRequest, EngineContractJson.Default.PickerHelloResult);
     /// <summary>Take a fresh snapshot and follow changes on this connection.</summary>
     internal static EngineMethod<Subscribe, ChangeSnapshot> ChangesSubscribe { get; } =
         new("changes/subscribe", true, 10000, EngineContractJson.Default.Subscribe, EngineContractJson.Default.ChangeSnapshot);
@@ -230,7 +230,7 @@ internal static class EngineMethods
         new("picker/capture-policy", true, 10000, EngineContractJson.Default.PickerCapturePolicyRequest, EngineContractJson.Default.PasteChoice);
     /// <summary>Open the picker for a destination, or open it again after a reconnect.</summary>
     internal static EngineMethod<PickerOpenRequest, PickerOpenResult> LibraryOpen { get; } =
-        new(ActionIdConverter.Wire(ActionId.LibraryOpen), true, 40000, EngineContractJson.Default.PickerOpenRequest, EngineContractJson.Default.PickerOpenResult);
+        new(ActionIdConverter.Wire(ActionId.LibraryOpen), true, 50000, EngineContractJson.Default.PickerOpenRequest, EngineContractJson.Default.PickerOpenResult);
     /// <summary>Wait for the setup library list to change.</summary>
     internal static EngineMethod<WatchRequest, LibraryWatchResult> LibraryWatch { get; } =
         new("library/watch", true, 30000, EngineContractJson.Default.WatchRequest, EngineContractJson.Default.LibraryWatchResult);
@@ -320,7 +320,7 @@ internal static class EngineMethods
         new(ActionIdConverter.Wire(ActionId.PickerForms), true, 10000, EngineContractJson.Default.PickerFormsRequest, EngineContractJson.Default.FormDetails);
     /// <summary>Copy or paste the previewed citation; held open until the shell's native write ends.</summary>
     internal static EngineMethod<PickerDeliverRequest, PickerDeliverResult> PickerDeliver { get; } =
-        new(ActionIdConverter.Wire(ActionId.PickerDeliver), false, 2000, EngineContractJson.Default.PickerDeliverRequest, EngineContractJson.Default.PickerDeliverResult);
+        new(ActionIdConverter.Wire(ActionId.PickerDeliver), false, 10000, EngineContractJson.Default.PickerDeliverRequest, EngineContractJson.Default.PickerDeliverResult);
     /// <summary>Reconcile one operation after a lost reply, without repeating it.</summary>
     internal static EngineMethod<WriteLookup, WriteResolution> WriteLookup { get; } =
         new("write/lookup", true, 10000, EngineContractJson.Default.WriteLookup, EngineContractJson.Default.WriteResolution);
@@ -441,7 +441,7 @@ internal static class PublicDeadlines
     internal const int ImportPreview = 10000;
     internal const int Index = 20000;
     internal const int IndexStatus = 10000;
-    internal const int Libraries = 40000;
+    internal const int Libraries = 50000;
     internal const int Lookup = 10000;
     internal const int OpenAccess = 10000;
     internal const int Outputs = 10000;
@@ -605,7 +605,7 @@ internal abstract class PreviewRequests
 public sealed partial record DeliveryReceipt
 {
     internal static DeliveryReceipt Disconnected(DeliveryEffect effect, bool held) =>
-        new(false, effect, true, true, SettingsDeclaration.Text(effect switch
+        new(false, effect, true, true, true, SettingsDeclaration.Text(effect switch
         {
             DeliveryEffectCopied { Reason: CopyReason.ClipboardChanged } => "deliveryClipboardChanged",
             DeliveryEffectCopied { Reason: CopyReason.PriorPaste } => "deliveryPriorPaste",
@@ -621,6 +621,7 @@ public sealed partial record DeliveryReceipt
             DeliveryEffectUnknown { Uncertainty: PasteUncertainty.CtrlAndVHeld } => "deliveryCtrlAndVHeld",
             DeliveryEffectUnknown { Uncertainty: PasteUncertainty.WordField } => "wordFieldUnconfirmed",
             DeliveryEffectUnknown { Uncertainty: PasteUncertainty.PartialInput } => "deliveryPartialInput",
+            DeliveryEffectUnknown { Uncertainty: PasteUncertainty.NoAnswer } => "deliveryNoAnswer",
             DeliveryEffectWriteFailed => held ? "wordInsertFailed" : "deliveryWriteFailed",
             _ => throw new InvalidDataException(nameof(DeliveryEffect)),
         }));
@@ -1495,6 +1496,7 @@ public sealed partial record DeliveryReceipt(
     [property: JsonPropertyName("counts_for_login"), JsonRequired] bool CountsForLogin,
     [property: JsonPropertyName("effect"), JsonRequired] DeliveryEffect Effect,
     [property: JsonPropertyName("needs_attention"), JsonRequired] bool NeedsAttention,
+    [property: JsonPropertyName("say_outside"), JsonRequired] bool SayOutside,
     [property: JsonPropertyName("show"), JsonRequired] bool Show,
     [property: JsonPropertyName("text"), JsonRequired] string Text,
     [property: JsonPropertyName("copied_text")] string? CopiedText = null,
@@ -3636,7 +3638,7 @@ public sealed partial record PasteChoice(
     [property: JsonPropertyName("preference")] AppPaste? Preference = null);
 
 [JsonConverter(typeof(PasteUncertaintyConverter))]
-public enum PasteUncertainty { PartialInput, CtrlHeld, VHeld, CtrlAndVHeld, WordField }
+public enum PasteUncertainty { PartialInput, CtrlHeld, VHeld, CtrlAndVHeld, WordField, NoAnswer }
 
 internal sealed class PasteUncertaintyConverter : JsonConverter<PasteUncertainty>
 {
@@ -3647,6 +3649,7 @@ internal sealed class PasteUncertaintyConverter : JsonConverter<PasteUncertainty
         "v-held" => PasteUncertainty.VHeld,
         "ctrl-and-v-held" => PasteUncertainty.CtrlAndVHeld,
         "word-field" => PasteUncertainty.WordField,
+        "no-answer" => PasteUncertainty.NoAnswer,
         _ => null,
     };
 
@@ -3657,6 +3660,7 @@ internal sealed class PasteUncertaintyConverter : JsonConverter<PasteUncertainty
         PasteUncertainty.VHeld => "v-held",
         PasteUncertainty.CtrlAndVHeld => "ctrl-and-v-held",
         PasteUncertainty.WordField => "word-field",
+        PasteUncertainty.NoAnswer => "no-answer",
         _ => throw new JsonException($"Unknown PasteUncertainty {value}"),
     };
 
