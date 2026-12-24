@@ -564,21 +564,17 @@ impl PickerApplication {
             }
         ));
         app.add_action(&welcome);
-        let configure_shortcut = gio::SimpleAction::new("welcome-shortcut", Some(&bool::static_variant_type()));
+        let configure_shortcut = gio::SimpleAction::new("welcome-shortcut", None);
         configure_shortcut.connect_activate(glib::clone!(
             #[weak]
             app,
             #[weak(rename_to = state)]
             self,
-            move |_, configure| {
+            move |_, _| {
                 if let Some(window) = state.window.borrow().as_ref()
                     && let Some(welcome) = window.picker.welcome.get().filter(|welcome| welcome.is_visible())
                 {
-                    if configure.and_then(glib::Variant::get::<bool>) == Some(true) {
-                        state.configure_shortcut(&app, welcome.window());
-                    } else {
-                        state.start_shortcut(&app, welcome.window());
-                    }
+                    state.configure_shortcut(&app, welcome.window());
                 }
             }
         ));
@@ -1499,6 +1495,7 @@ enum Input {
     SetPreference(Preference, PreferenceValue),
     SetEditorEndpoint(bool),
     ChooseWritingPlaces(Vec<ibis_core::contract::settings::WritingPlace>),
+    UseRecommended(bool, bool),
     SetUnpaywallEmail(Option<String>),
     SetKey(PickerActionId, Option<String>),
     OpenSettingsFile,
@@ -2999,11 +2996,6 @@ impl Picker {
                 glib::clone!(
                     #[weak(rename_to = picker)]
                     self,
-                    move |choice| picker.choose_library_source(choice)
-                ),
-                glib::clone!(
-                    #[weak(rename_to = picker)]
-                    self,
                     move |key, value| picker.set_preference(key, value)
                 ),
                 glib::clone!(
@@ -3088,36 +3080,19 @@ impl Picker {
                     self,
                     move |action| {
                         use settings::WelcomeAction::*;
-                        match action {
-                            Practice => {
-                                window.present();
-                                picker.enqueue(Input::WelcomePractice);
-                            }
-                            Connect | Library | Finish => {
-                                if let Some(view) = picker.welcome.get() {
-                                    view.window().close();
-                                }
-                                picker.leave_practice();
-                                match action {
-                                    Connect => {
-                                        picker.show_settings(&window, None);
-                                        if let Some(view) = picker.settings.get() {
-                                            view.open_page(ibis_engine::settings::declaration::PageId::Libraries);
-                                        }
-                                    }
-                                    Library => {
-                                        if let Some(app) = window.application() {
-                                            app.activate_action("welcome-library", None);
-                                        }
-                                    }
-                                    Finish => {
-                                        picker.enqueue(Input::Open(None));
-                                        window.present();
-                                        picker.search.grab_focus();
-                                    }
-                                    Practice => unreachable!(),
-                                }
-                            }
+                        if matches!(action, Practice) {
+                            window.present();
+                            picker.enqueue(Input::WelcomePractice);
+                            return;
+                        }
+                        if let Some(view) = picker.welcome.get() {
+                            view.window().close();
+                        }
+                        picker.leave_practice();
+                        if matches!(action, Library)
+                            && let Some(app) = window.application()
+                        {
+                            app.activate_action("welcome-library", None);
                         }
                     }
                 ),
@@ -3131,11 +3106,17 @@ impl Picker {
                     self,
                     move |key, value| picker.set_preference(key, value)
                 ),
+                glib::clone!(
+                    #[weak(rename_to = picker)]
+                    self,
+                    move |on, login| picker.enqueue(Input::UseRecommended(on, login))
+                ),
             )
         });
         view.present(shortcut, status);
         self.leave_practice();
-        self.enqueue(Input::ReadSettings);
+        // Discovery also finds the libraries already on this computer.
+        self.enqueue(Input::Discover);
         if self.process.borrow().is_none() {
             self.start(false);
         }
@@ -3803,6 +3784,7 @@ impl Picker {
                 Input::SetPreference(key, value) => Turn::SetPreference(key, value),
                 Input::SetEditorEndpoint(on) => Turn::SetEditorEndpoint(on),
                 Input::ChooseWritingPlaces(places) => Turn::ChooseWritingPlaces(places),
+                Input::UseRecommended(on, login) => Turn::UseRecommended(on, login),
                 Input::SetUnpaywallEmail(email) => Turn::SetUnpaywallEmail(email),
                 Input::SetKey(command, binding) => Turn::SetKey(command, binding),
                 Input::OpenSettingsFile => Turn::OpenSettingsFile,
@@ -4079,6 +4061,7 @@ impl Picker {
                         | Input::SetPreference(..)
                         | Input::SetEditorEndpoint(_)
                         | Input::ChooseWritingPlaces(_)
+                        | Input::UseRecommended(..)
                         | Input::SetUnpaywallEmail(_)
                         | Input::SetKey(..)
                         | Input::OpenSettingsFile
@@ -4215,6 +4198,7 @@ impl Picker {
             Turn::SetPreference(..)
                 | Turn::SetEditorEndpoint(_)
                 | Turn::ChooseWritingPlaces(_)
+                | Turn::UseRecommended(..)
                 | Turn::SetUnpaywallEmail(_)
                 | Turn::SetKey(..)
                 | Turn::OpenSettingsFile
@@ -4730,7 +4714,7 @@ impl Picker {
                     } else if choosing_library {
                         picker.choose_library.set_sensitive(true);
                         if let Some(view) = picker.welcome.get().filter(|view| view.is_visible()) {
-                            view.library.reject(&error.to_string());
+                            view.reject_library(&error.to_string());
                         } else if let Some(view) = picker.settings.get().filter(|view| view.is_visible()) {
                             view.library.reject(&error.to_string());
                         } else {

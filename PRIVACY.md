@@ -252,8 +252,8 @@ there or later in Settings:
 | Recommended, on | Why |
 |---|---|
 | Online actions, with the basic lookups | Sends only the identifier or title you add, and a new reference's DOI for a retraction check |
-| Recent citations | Puts what you cite often first; kept on this computer |
-| Learn from searches | Ranks results; nothing is sent |
+| Citation history | Brings back what you cited lately; kept on this computer |
+| Learn from what I cite | Puts the papers you cite often higher; nothing is sent |
 | Open at Login | The shortcut works as soon as you sign in |
 
 | Not needed for most people, off | Why |
@@ -261,8 +261,9 @@ there or later in Settings:
 | Unpaywall, link checks, Wayback, ORCID | Unpaywall needs your email, link checks contact every linked site, Wayback publishes the link, ORCID is rarely needed |
 | DOI and tags on each result | Busier rows |
 | Remember the last search | Opens with your last search instead of an empty box |
-| Preview beside the list | A wider picker | A
-library or manuscript check extracts the identifiers or links locally and
+| Preview beside the list | A wider picker |
+
+A library or manuscript check extracts the identifiers or links locally and
 sends them individually. If your system names an HTTPS proxy (the
 `HTTPS_PROXY` environment, Windows Internet Options or macOS System
 Settings), requests go through it, and it sees the host of each. Ibis checks

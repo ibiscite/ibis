@@ -27,9 +27,8 @@ use ibis_engine::catalogue;
 use ibis_engine::settings::declaration::{
     Action, Binding, ChoiceStyle, Condition, Control, Declaration, Hit, Native, PageId, Row, RowId, WritingApp,
 };
-use std::cell::{Cell, OnceCell, RefCell};
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
-use std::path::Path;
 use std::rc::Rc;
 
 pub struct Settings {
@@ -201,17 +200,10 @@ fn failed(window: Option<&adw::Window>) {
     dialog.present(Some(window));
 }
 
-#[derive(Default)]
-struct FileOptions {
-    extensions: Vec<String>,
-    folder: Option<gio::File>,
-}
-
 impl Settings {
     pub fn new(
         parent: &adw::ApplicationWindow,
         declaration: Rc<Declaration>,
-        select: impl Fn(LibraryChoice) + 'static,
         select_preference: impl Fn(Preference, PreferenceValue) + 'static,
         set_key: impl Fn(PickerActionId, Option<String>) + 'static,
         settings_act: impl Fn(SettingsAct) + 'static,
@@ -230,7 +222,6 @@ impl Settings {
         window.set_application(parent.application().as_ref());
 
         let select_preference: Rc<dyn Fn(Preference, PreferenceValue)> = Rc::new(select_preference);
-        let select = Rc::new(select);
         let mut shortcut = None;
         let mut library = None;
         let search_grants = crate::system_search::grants();
@@ -316,10 +307,7 @@ impl Settings {
                             rendered
                         }
                         Control::Library => {
-                            let view = LibraryRow::new(row, &declaration.words, {
-                                let select = Rc::clone(&select);
-                                move |path| select(path)
-                            });
+                            let view = LibraryRow::new(row, &declaration.words);
                             let rendered = view.row.clone();
                             library = Some(view);
                             rendered
@@ -958,106 +946,16 @@ impl PasteAccess {
 pub struct LibraryRow {
     row: adw::ActionRow,
     problem: adw::ActionRow,
-    files: Rc<RefCell<FileOptions>>,
-    /// Libraries other reference managers have open, each one click away.
-    pub found: adw::PreferencesGroup,
-    found_rows: RefCell<Vec<(String, adw::ActionRow)>>,
-    welcome_file: OnceCell<adw::ActionRow>,
-    select: Rc<dyn Fn(LibraryChoice)>,
 }
 
 impl LibraryRow {
-    fn new(row: &Row, words: &BTreeMap<&'static str, String>, select: impl Fn(LibraryChoice) + 'static) -> Self {
+    fn new(row: &Row, words: &BTreeMap<&'static str, String>) -> Self {
         let row = action_row(row, words);
         row.set_subtitle(&word("library-checking"));
         Self {
             row,
             problem: adw::ActionRow::builder().use_markup(false).visible(false).build(),
-            files: Rc::default(),
-            found: adw::PreferencesGroup::builder()
-                .title(word("settings-found-title"))
-                .visible(false)
-                .build(),
-            found_rows: RefCell::default(),
-            welcome_file: OnceCell::new(),
-            select: Rc::new(select),
         }
-    }
-
-    fn welcome_file(
-        &self,
-        window: &adw::Window,
-        title: &str,
-        words: &BTreeMap<&'static str, String>,
-    ) -> adw::ActionRow {
-        let row = adw::ActionRow::builder()
-            .title(words.get(title).cloned().unwrap_or_else(|| word(title)))
-            .activatable(true)
-            .build();
-        let files = Rc::clone(&self.files);
-        let select = Rc::clone(&self.select);
-        let problem = self.problem.clone();
-        row.connect_activated(glib::clone!(
-            #[weak]
-            window,
-            #[weak]
-            problem,
-            move |_| {
-                problem.set_visible(false);
-                let files = files.borrow();
-                let select = Rc::clone(&select);
-                choose_file(
-                    &window,
-                    &files.extensions,
-                    files.folder.as_ref(),
-                    move |choice| match choice {
-                        FileChoice::Selected(path) => select(LibraryChoice::File(path)),
-                        FileChoice::Dismissed => {}
-                        FileChoice::Unavailable => show_problem(&problem, "settings-choice-failed"),
-                    },
-                );
-            }
-        ));
-        let _ = self.welcome_file.set(row.clone());
-        row
-    }
-
-    /// One row per found library with a Use button; the chosen one goes.
-    fn show_found(&self, state: &SettingsResult) {
-        let chosen = state.libraries.first().and_then(|library| library.file.clone());
-        if let Some(found) = &state.found_libraries {
-            for (_, row) in self.found_rows.take() {
-                self.found.remove(&row);
-            }
-            for library in found {
-                let row = adw::ActionRow::builder()
-                    .title(&library.name)
-                    .subtitle(&library.found_in)
-                    .tooltip_text(&library.file)
-                    .use_markup(false)
-                    .build();
-                let label = word("settings-use-found");
-                let using = gtk::Button::builder().label(&label).valign(gtk::Align::Center).build();
-                using.update_property(&[gtk::accessible::Property::Label(&format!("{label} {}", library.name))]);
-                row.add_suffix(&using);
-                row.set_activatable_widget(Some(&using));
-                let select = Rc::clone(&self.select);
-                let file = library.file.clone();
-                using.connect_clicked(move |using| {
-                    using.set_sensitive(false);
-                    select(LibraryChoice::File(file.clone()));
-                });
-                self.found.add(&row);
-                self.found_rows.borrow_mut().push((library.file.clone(), row));
-            }
-        }
-        let mut shown = false;
-        for (file, row) in self.found_rows.borrow().iter() {
-            let visible = chosen.as_deref() != Some(file.as_str());
-            row.set_visible(visible);
-            shown |= visible;
-        }
-        self.found.set_visible(shown);
     }
 
     fn loading(&self) {
@@ -1072,28 +970,15 @@ impl LibraryRow {
             |library| format!("{} · {}", library.name, library.status),
         );
         let file = saved.and_then(|library| library.file.as_deref());
-        self.files.replace(FileOptions {
-            extensions: state.library_extensions.clone(),
-            folder: file.and_then(|path| Path::new(path).parent()).map(gio::File::for_path),
-        });
         self.row.set_subtitle(&name);
-        if let Some(row) = self.welcome_file.get() {
-            row.set_subtitle(if file.is_some() { &name } else { "" });
-        }
         self.row.set_tooltip_text(file);
         self.problem.set_visible(false);
-        if self.welcome_file.get().is_some() {
-            self.show_found(state);
-        }
     }
 
     /// The engine refused the chosen library, in its own words.
     pub fn reject(&self, text: &str) {
         self.problem.set_title(text);
         self.problem.set_visible(true);
-        if let Some(row) = self.welcome_file.get().filter(|row| row.is_mapped()) {
-            row.grab_focus();
-        }
     }
 
     fn unavailable(&self) {

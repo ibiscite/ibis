@@ -25,18 +25,21 @@ while the installed app is open. They share the picker, and cites fall back to
    "Not Opened" prompt. Time from download to Welcome: under 2 minutes.
 3. With a fresh test profile, check that My Library is usable behind Welcome.
    Opening or closing the guide must not request access or start login.
-   Capture the three steps at large text and a narrow width in both themes.
-   Keep Back, step count and Close reachable while scrolling.
-   - On step 1, cancel the file chooser. Try Go to Library. Reopen from Help.
-   - On step 2, use Paste Here to Try, search for Shannon, add a work with
-     Tab, then press Enter. Check the actual citation in the sentence and
+   Capture the four steps at large text and a narrow width in both themes.
+   Nothing scrolls at the usual text size. Keep Back, step count and Close
+   reachable while scrolling at larger ones.
+   - On step 1, cancel the file chooser. Close, then reopen from Help: it
+     returns to the step you left.
+   - On step 2, use Try It, search for Shannon, add a second
+     work, then press Enter. Check the actual citation in the sentence and
      capture it. Check the clipboard, history, documents and library are
      unchanged. Try again, then Back. Repeat using Skip Practice.
    - On step 3, pick Markdown before LaTeX and check the resulting key format.
-     Compare shortcut and login with the OS. Change history and Online Actions.
-     Close, reopen and check the saved values in Settings. Try no writing
-     choices and no shortcut. Follow the launcher hint. Start Citing opens
-     the normal picker.
+     Try no writing choices.
+   - On step 4, turn Recommended on, then off, and check that every row is back
+     as it was. Compare shortcut and login with the OS. Close, reopen and check
+     the saved values in Settings. Try no shortcut and follow the launcher hint.
+     Add Your First Paper opens the Library.
 4. Deny shortcut, login, screen and paste access when explicitly requested.
    Verify the effective state and a usable fallback. On Mac open Accessibility
    in System Settings, return without granting, then grant and return. Check

@@ -224,6 +224,8 @@ final class SettingsModel: ObservableObject {
     @Published var previousNightlyZotero: PreviousNightlyZotero?
     /// Libraries other reference managers have open, from the last discovery read.
     @Published private(set) var foundLibraries: [FoundLibrary] = []
+    /// The ways to choose a library, from the same read.
+    @Published private(set) var librarySources: [SettingsLibrarySource] = []
     @Published private(set) var problem: String?
     @Published private(set) var resetUndo: SettingsUndo?
     private var restoreNativeReset: (() -> Void)?
@@ -331,9 +333,11 @@ final class SettingsModel: ObservableObject {
     }
 
     func discoverLibrary() {
-        guard ReviewState.requested == nil else { return }
         Task {
             guard let found = try? await engine.discoverZotero() else { return }
+            librarySources = found.librarySources?.sources ?? []
+            // Pictures never show what is on this Mac.
+            guard ReviewState.requested == nil else { return }
             zoteroPresence = found.zoteroPresence
             previousNightlyZotero = found.previousNightlyZotero
             foundLibraries = found.foundLibraries ?? []

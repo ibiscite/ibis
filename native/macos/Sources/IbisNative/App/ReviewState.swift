@@ -37,6 +37,7 @@ enum ReviewState: String, CaseIterable {
     case settingsUpdates = "settings-updates"
     case settingsUpdatesReady = "settings-updates-ready"
     case welcomeWriting = "welcome-writing"
+    case welcomeSettings = "welcome-settings"
     case welcomeLibrary = "welcome-library"
     case welcomePractice = "welcome-practice"
     case welcomeLanded = "welcome-landed"
@@ -175,7 +176,8 @@ enum ReviewState: String, CaseIterable {
 
     private var showsWelcome: Bool {
         switch self {
-        case .welcome, .welcomeLibrary, .welcomePractice, .welcomeLanded, .welcomeRecording, .welcomeWriting: true
+        case .welcome, .welcomeLibrary, .welcomePractice, .welcomeLanded, .welcomeRecording, .welcomeWriting,
+             .welcomeSettings: true
         default: false
         }
     }
@@ -187,7 +189,7 @@ enum ReviewState: String, CaseIterable {
         switch self {
         case .choose, .practice, .permission,
              .welcome, .welcomeLibrary, .welcomePractice, .welcomeLanded, .welcomeRecording, .welcomeWriting,
-             .demoLatex, .demoMarkdown, .demoWord, .demoAi, .demoAiEnd, .demoPicker, .demoTour, .demoPresentation, .demoCheck, .demoShare, .demoOutput, .demoIntro, .demoSlide, .demoFit, .demoWordWays,
+             .welcomeSettings, .demoLatex, .demoMarkdown, .demoWord, .demoAi, .demoAiEnd, .demoPicker, .demoTour, .demoPresentation, .demoCheck, .demoShare, .demoOutput, .demoIntro, .demoSlide, .demoFit, .demoWordWays,
              .demoNotes, .demoReveal: return .none
         case .missingLibrary: return .missing
         case .unreadableLibrary: return .unreadable
@@ -527,9 +529,8 @@ enum ReviewState: String, CaseIterable {
             if self == .welcomePractice || self == .welcomeLanded {
                 welcome.showStepForReview(.practice)
             }
-            if self == .welcomeWriting || self == .welcomeRecording {
-                welcome.showStepForReview(.writing)
-            }
+            if self == .welcomeWriting { welcome.showStepForReview(.writing) }
+            if self == .welcomeSettings || self == .welcomeRecording { welcome.showStepForReview(.settings) }
             guard let window = welcome.window else { return }
             if let area = screen?.visibleFrame {
                 window.setFrameOrigin(NSPoint(x: area.midX - window.frame.width / 2,

@@ -6264,6 +6264,7 @@ public sealed partial record SettingsCatalogueResult(
 [JsonDerivedType(typeof(SettingsChangeRequestSetDefaultFormat), "set-default-format")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetDefaultKeyFormat), "set-default-key-format")]
 [JsonDerivedType(typeof(SettingsChangeRequestChooseWritingPlaces), "choose-writing-places")]
+[JsonDerivedType(typeof(SettingsChangeRequestUseRecommended), "use-recommended")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetCitationLocale), "set-citation-locale")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetAppFormat), "set-app-format")]
 [JsonDerivedType(typeof(SettingsChangeRequestForgetApp), "forget-app")]
@@ -6360,6 +6361,9 @@ public sealed partial record SettingsChangeRequestSetDefaultKeyFormat(
     [property: JsonPropertyName("format")] string? Format = null) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestChooseWritingPlaces(
     [property: JsonPropertyName("places"), JsonRequired] WritingPlace[] Places) : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestUseRecommended(
+    [property: JsonPropertyName("login"), JsonRequired] bool Login,
+    [property: JsonPropertyName("on"), JsonRequired] bool On) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSetCitationLocale(
     [property: JsonPropertyName("locale")] string? Locale = null) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSetAppFormat(
@@ -6704,7 +6708,8 @@ public sealed partial record SettingsLibrary(
 
 public sealed partial record SettingsLibrarySource(
     [property: JsonPropertyName("id"), JsonRequired] SettingsLibrarySourceId Id,
-    [property: JsonPropertyName("label"), JsonRequired] string Label);
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("line"), JsonRequired] string Line);
 
 [JsonConverter(typeof(SettingsLibrarySourceIdConverter))]
 public enum SettingsLibrarySourceId { PreviousZotero, Zotero, ZoteroWeb, File }
@@ -6973,6 +6978,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("previous_nightly_zotero")] PreviousNightlyZotero? PreviousNightlyZotero = null,
     [property: JsonPropertyName("projects")] SettingsProject[]? Projects = null,
     [property: JsonPropertyName("recent_copies")] RecentCopy[]? RecentCopies = null,
+    [property: JsonPropertyName("recommended_login")] bool? RecommendedLogin = null,
     [property: JsonPropertyName("reset_undo")] SettingsUndo? ResetUndo = null,
     [property: JsonPropertyName("row_states")] SettingsRowState[]? RowStates = null,
     [property: JsonPropertyName("shortcut")] string? Shortcut = null,

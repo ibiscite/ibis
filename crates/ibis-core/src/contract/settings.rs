@@ -765,6 +765,12 @@ pub enum SettingsChangeRequest {
     ChooseWritingPlaces {
         places: Vec<WritingPlace>,
     },
+    /// Turn on the settings Welcome recommends, or put back the ones that
+    /// turned on. `login` is Open at Login now, which the shell holds.
+    UseRecommended {
+        on: bool,
+        login: bool,
+    },
     SetCitationLocale {
         locale: Option<String>,
     },
@@ -1107,6 +1113,8 @@ pub struct SettingsLibrarySources {
 pub struct SettingsLibrarySource {
     pub id: SettingsLibrarySourceId,
     pub label: String,
+    /// What choosing it means, for Welcome's rows.
+    pub line: String,
 }
 
 /// What a Choose Library button does. `zotero` and `previous-zotero` send
@@ -1254,6 +1262,9 @@ pub struct SettingsResult {
     /// Library sheet on every system. Only a discovery read fills it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub library_sources: Option<SettingsLibrarySources>,
+    /// What Open at Login should now be. Only `use-recommended` answers it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recommended_login: Option<bool>,
     pub file: SettingsFile,
     pub version: String,
     pub about_links: Vec<AboutLink>,

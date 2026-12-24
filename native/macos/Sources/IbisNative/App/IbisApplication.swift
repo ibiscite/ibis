@@ -200,17 +200,12 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         let window = WelcomeWindow(
             engine: engine, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries,
             updates: updates.status ?? ReviewState.requested?.updateStatus,
-            chooseLibrary: { [weak self] window, missing in self?.chooseLibraryFile(missing: missing, in: window) },
-            connectSource: { [weak self] in
-                self?.activateAppWindow()
-                self?.settings.show(.libraries)
-            },
+            useSource: { [weak self] window, source in self?.useLibrarySource(source, in: window) },
             openLibrary: { [weak self] in self?.showHome(section: .library) },
             tryPractice: { [weak self] in
                 guard let self, !updates.restarting, !panel.pickerIsOpen else { return }
                 panel.summonPractice()
             },
-            startCiting: { [weak self] in self?.showPicker(for: .reopen) },
             applied: { [weak self] saved in
                 guard let self else { return }
                 store.applySettings(saved)
@@ -1030,7 +1025,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         guard !updates.restarting else { return }
         toggleCount += 1
         // On Welcome's practice step the shortcut opens the isolated sample picker.
-        if welcomeWindow?.answersShortcut == true {
+        if let welcomeWindow, welcomeWindow.answersShortcut {
+            welcomeWindow.practiceOpened()
             panel.summonPractice()
             return
         }
@@ -1088,20 +1084,24 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 self.cancelLibraryChoice(in: window)
                 return
             }
-            switch sheet.sources[index].id {
-            case .previousZotero: self.useLibrary(.zotero(restoreNightly: true), fromSettings: window != nil)
-            case .zotero: self.useLibrary(.zotero(restoreNightly: false), fromSettings: window != nil)
-            case .zoteroWeb:
-                self.panel.choosingLibrary = false
-                self.showZoteroWeb()
-            case .file: self.chooseLibraryFile(missing: nil, in: window, extensions: sources.libraryExtensions)
-            }
+            self.useLibrarySource(sheet.sources[index].id, in: window, extensions: sources.libraryExtensions)
         }
         if let window {
             alert.beginSheetModal(for: window, completionHandler: finished)
         } else {
             activateTitledWindow()
             finished(alert.runModal())
+        }
+    }
+
+    private func useLibrarySource(_ source: SettingsLibrarySourceId, in window: NSWindow?, extensions: [String]? = nil) {
+        switch source {
+        case .previousZotero: useLibrary(.zotero(restoreNightly: true), fromSettings: window != nil)
+        case .zotero: useLibrary(.zotero(restoreNightly: false), fromSettings: window != nil)
+        case .zoteroWeb:
+            panel.choosingLibrary = false
+            showZoteroWeb()
+        case .file: chooseLibraryFile(missing: nil, in: window, extensions: extensions)
         }
     }
 

@@ -7,6 +7,7 @@ use ibis_core::contract::integration::{SourceControl, SourceInfo};
 use ibis_core::contract::picker::{PickerActionId, PickerFix};
 use ibis_core::contract::settings::*;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
+use ibis_os::sync::MutexExt;
 use std::path::{Path, PathBuf};
 
 const MACOS_PROFILE: &str = "com.ibiscite.ibis.native";
@@ -106,7 +107,16 @@ fn library_sources(result: &SettingsResult) -> SettingsLibrarySources {
         hint: say(hint),
         sources: sources
             .into_iter()
-            .map(|(id, label)| SettingsLibrarySource { id, label: say(label) })
+            .map(|(id, label)| SettingsLibrarySource {
+                id,
+                label: say(label),
+                line: say(match id {
+                    Id::PreviousZotero => "choice-previous-zotero-line",
+                    Id::Zotero => "choice-zotero-line",
+                    Id::ZoteroWeb => "choice-zotero-web-line",
+                    Id::File => "choice-file-line",
+                }),
+            })
             .collect(),
         cancel: say("writing-cancel"),
     }
@@ -418,6 +428,7 @@ pub fn change_settings(
                 Ok(())
             });
         }
+        SettingsChangeRequest::UseRecommended { on, login } => return use_recommended(owner, opened, on, login),
         SettingsChangeRequest::SetCitationLocale { locale } => {
             if let Some(locale) = locale.as_deref()
                 && !ibis_csl::locales().is_ok_and(|locales| locales.iter().any(|entry| entry.tag == locale))
@@ -767,6 +778,51 @@ fn with_undo(mut reply: SettingsResult, token: Option<u64>, message: &'static st
         seconds: super::owner::RESET_UNDO_SECONDS,
     });
     reply
+}
+
+/// On, turn on what Welcome recommends and remember which were off. Off, put
+/// those back. With nothing remembered, the rest are as Ibis starts and only
+/// Open at Login goes.
+fn use_recommended(
+    owner: &Owner,
+    opened: Option<&Opened>,
+    on: bool,
+    login: bool,
+) -> Result<SettingsResult, EngineError> {
+    let mut remembered = owner.recommended.recover_lock();
+    let switch = |portable: &mut Portable, key, on| {
+        if key == Preference::OnlineActions {
+            portable.set_online_actions(on);
+        } else {
+            let _ = set_preference(portable, key, &PreferenceValue::Switch(on));
+        }
+    };
+    let mut turned_on = Vec::new();
+    let mut reply = change(owner, opened, |portable| {
+        if on {
+            let now = preferences(portable);
+            turned_on.extend(
+                declaration::RECOMMENDED
+                    .into_iter()
+                    .filter(|key| now.value(*key) == PreferenceValue::Switch(false)),
+            );
+            for key in &turned_on {
+                switch(portable, *key, true);
+            }
+        } else if let Some(before) = remembered.as_ref() {
+            for key in &before.turned_on {
+                switch(portable, *key, false);
+            }
+        }
+        Ok(())
+    })?;
+    if on {
+        *remembered = Some(super::owner::Recommended { turned_on, login });
+        reply.recommended_login = Some(true);
+    } else {
+        reply.recommended_login = Some(remembered.take().is_some_and(|before| before.login));
+    }
+    Ok(reply)
 }
 
 fn change(
@@ -1334,6 +1390,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Result<S
         previous_nightly_zotero: None,
         found_libraries: None,
         library_sources: None,
+        recommended_login: None,
         online_services: portable.online_services().into_iter().collect(),
         row_states: row_states(
             &preferences,
@@ -2228,6 +2285,35 @@ mod tests {
     }
 
     #[test]
+    fn the_recommended_switch_puts_back_what_it_changed() {
+        let directory = tempfile::tempdir().unwrap();
+        let owner = Owner::open(directory.path().join("settings.json"));
+        let send = |request| {
+            change_settings(request, &owner, None, |_, _| -> Result<usize, EngineError> {
+                panic!("Not a library")
+            })
+            .unwrap()
+        };
+        let recommend = |on, login| {
+            let reply = send(SettingsChangeRequest::UseRecommended { on, login });
+            let values =
+                declaration::RECOMMENDED.map(|key| reply.preferences.value(key) == PreferenceValue::Switch(true));
+            (values, reply.recommended_login)
+        };
+        // Ibis starts with all of them on, so off only takes Open at Login away.
+        assert_eq!(recommend(false, true), ([true; 3], Some(false)));
+        send(SettingsChangeRequest::Set {
+            key: Preference::RecentCitations,
+            value: PreferenceValue::Switch(false),
+        });
+        assert_eq!(recommend(true, false), ([true; 3], Some(true)));
+        assert_eq!(recommend(false, true), ([true, false, true], Some(false)));
+        // Someone who already opened Ibis at login keeps it.
+        assert_eq!(recommend(true, true), ([true; 3], Some(true)));
+        assert_eq!(recommend(false, true), ([true, false, true], Some(true)));
+    }
+
+    #[test]
     fn lost_settings_read_replies_can_repeat_without_mutating() {
         for request in [SettingsReadRequest::Read {}, SettingsReadRequest::Discover {}] {
             let directory = tempfile::tempdir().unwrap();
@@ -2493,6 +2579,7 @@ mod tests {
                 | SettingsChangeRequest::SetDefaultFormat { .. }
                 | SettingsChangeRequest::SetDefaultKeyFormat { .. }
                 | SettingsChangeRequest::ChooseWritingPlaces { .. }
+                | SettingsChangeRequest::UseRecommended { .. }
                 | SettingsChangeRequest::SetAppFormat { .. }
                 | SettingsChangeRequest::ForgetApp { .. }
                 | SettingsChangeRequest::SetCitationLocale { .. }

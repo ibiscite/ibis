@@ -38,8 +38,7 @@ final class WelcomeTests: XCTestCase {
         var applied = 0
         let welcome = WelcomeWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
                                     libraries: LibrarySources(), updates: nil,
-                                    chooseLibrary: { _, _ in }, connectSource: {}, openLibrary: {},
-                                    tryPractice: {}, startCiting: {}) { _ in applied += 1 }
+                                    useSource: { _, _ in }, openLibrary: {}, tryPractice: {}) { _ in applied += 1 }
         welcome.showWindow(nil)
         defer { welcome.close() }
         try await eventually { welcome.loadForReview() }
@@ -54,7 +53,7 @@ final class WelcomeTests: XCTestCase {
         XCTAssertFalse(window.isVisible, "Escape closes the welcome")
     }
 
-    /// The Writing step records the shortcut in the Welcome window as Settings does.
+    /// The Settings step records the shortcut in the Welcome window as Settings does.
     @MainActor
     func testTheShortcutStepRecordsEveryKey() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
@@ -65,8 +64,7 @@ final class WelcomeTests: XCTestCase {
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
         let welcome = WelcomeWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
                                     libraries: LibrarySources(), updates: nil,
-                                    chooseLibrary: { _, _ in }, connectSource: {}, openLibrary: {},
-                                    tryPractice: {}, startCiting: {}) { _ in }
+                                    useSource: { _, _ in }, openLibrary: {}, tryPractice: {}) { _ in }
         let window = try XCTUnwrap(welcome.window)
 
         shortcuts.beginRecording()

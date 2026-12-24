@@ -21,6 +21,7 @@ internal static class LayoutTokens
     internal const int SettingsMinHeight = 240;
     internal const int WelcomeWidth = 760;
     internal const int WelcomeHeight = 520;
+    internal const int WelcomeSidePercent = 38;
 
     internal static (int Width, int Height) PickerFrame(PickerSize size) => size switch
     {

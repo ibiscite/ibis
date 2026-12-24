@@ -49,6 +49,7 @@ row.ibis-receipt { background-color: color-mix(in srgb, var(--success-bg-color) 
 /* The format chooser's preview page: the sentence that cites, then the entry, on paper. */
 .ibis-sample { font-family: serif; }
 .ibis-sample-heading { font-weight: bold; }
+.ibis-sentence { font-size: 1.2em; }
 
 .ibis-preview-paper {
   background: white;

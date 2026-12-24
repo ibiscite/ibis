@@ -6,13 +6,15 @@ Welcome opens by itself while no library is chosen and My Library is empty. Help
 opens it again. The engine declares its steps, writing places, examples and
 keys (`declaration::onboarding`), so all three apps show the same ones:
 
-1. **Your library is ready on this computer.** Start in My Library, open a file, or try the sample references.
-2. **Try your first citation.** The picker opens in practice over the sample references: search for "Shannon", Tab adds another, Enter cites into a line in Welcome. The clipboard and documents stay untouched. **Skip Practice** moves on.
-3. **Where do you write?** LaTeX, Markdown or Pandoc, Word, Google Docs, or anywhere else. Several may be chosen. The first that takes keys sets the key format. **Start Citing** finishes.
+1. **Welcome to Ibis.** My Library is ready. Beside it are the libraries found on this computer, Zotero, zotero.org and a library file, each with what happens to the references in it.
+2. **Try a citation.** The picker opens in practice over the sample references. Opening it, searching for "Shannon" and pressing Enter tick off as they happen, and the citation finishes a sentence in Welcome. The clipboard, documents and library stay untouched. **What else can I do?** then lists the next keys. **Skip Practice** moves on.
+3. **Where do you write?** LaTeX, Markdown, Word or LibreOffice, Google Docs, or anywhere else. Several may be chosen. The latest shows how its citation looks, whether it updates later, and its setup. The first that takes keys sets the key format.
+4. **Your settings.** One Recommended switch over the rows below it. It names what it would turn on, and turning it off puts back what was there. Beside it are the shortcut, how to make the first real citation and where Ibis waits. An empty library offers **Add Your First Paper**.
 
-Welcome also offers Open at Login, recent citations and Online Actions, the
-Word, Writer and other integrations, a few tips, and a line on where Ibis waits:
-the menu bar, the notification area or the background.
+One side explains and the other holds the controls. Each step fits without
+scrolling at the usual text size, and the window grows with larger text. When
+the screen has no room left, the middle scrolls and the buttons stay in view.
+Closing keeps the step and what was chosen; finishing starts over next time.
 
 **Found on This Computer** offers recent JabRef libraries and
 [JabRef, Mendeley and EndNote files](../compatibility.md#jabref-mendeley-and-endnote-files)
