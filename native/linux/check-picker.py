@@ -1168,8 +1168,14 @@ class LibraryPage:
         self.press(say("home-local-restore"))
 
     def row(self, title, *details):
-        wait(lambda: any(row.startswith(f"{title}\n") and all(word in row for word in details) for row in self.rows()),
-             f"the list did not show {title} {' '.join(details)}")
+        try:
+            wait(lambda: any(row.startswith(f"{title}\n") and all(word in row for word in details) for row in self.rows()), "")
+        except AssertionError:
+            # A search that was lost, another library and a list that never came each have another cause.
+            shown = [row.splitlines()[0] for row in [*self.rows()][:5]]
+            searched = [field.queryText().getText(0, -1) for field in self.shown(say("picker-search-label"))
+                        if "Text" in pyatspi.listInterfaces(field)]
+            raise AssertionError(f"the list did not show {' '.join((title, *details))}, but {shown}, with {searched} in Search") from None
 
     def gone(self, title):
         wait(lambda: (rows := self.rows()) and not any(row.startswith(f"{title}\n") for row in rows),
@@ -1306,6 +1312,8 @@ class LibraryPage:
 
     def take(self, name):
         click(self.frame, name)
+        if name == say("picker-commands"):  # GTK holds a button pressed this way down for a moment first.
+            wait(lambda: named(self.frame, say("palette-search-actions")), "Commands did not open")
 
     def drop(self, file):
         picker = wait(lambda: output("xdotool", "getactivewindow"), "the picker was not in front")

@@ -3737,13 +3737,16 @@ impl Picker {
         self.format.dismiss();
         self.close_details();
         self.search.grab_focus_without_selecting();
-        let intent = if self.palette.borrow().is_some() {
-            PickerIntent::ClosePalette
-        } else {
-            PickerIntent::OpenPalette { target }
-        };
         self.enqueue(Input::RecordUse(Some(PickerActionId::Actions), mouse));
-        self.enqueue(Input::Edit(intent));
+        if self.palette.borrow().is_some() {
+            self.enqueue(Input::Edit(PickerIntent::ClosePalette));
+        } else {
+            // Commands start with an empty Search. What is typed from here on looks for a command.
+            self.applying_query.set(true);
+            self.search.set_text("");
+            self.applying_query.set(false);
+            self.search_for(PickerIntent::OpenPalette { target });
+        }
     }
 
     fn focused_citation(&self) -> Option<PickerEditTarget> {
