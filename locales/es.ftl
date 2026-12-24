@@ -3244,6 +3244,7 @@ mcp-error-citation-format = Este formato exporta registros o marcadores de Zoter
 mcp-proposed-output = La propuesta espera revisión en el selector de Ibis.
 mcp-error-paused = El acceso de IA está en pausa. Reanúdalo en los ajustes de Ibis.
 mcp-error-search-disabled = La búsqueda y las citas están desactivadas para este asistente.
+mcp-error-outputs-disabled = «Proponer inserciones y exportaciones» está desactivado para esta app de IA en los ajustes de Ibis.
 mcp-error-keep-order = keep_order debe ser true o false.
 mcp-error-quotation = quotation debe ser true o false.
 mcp-error-omit-author = omit_author debe ser true o false.

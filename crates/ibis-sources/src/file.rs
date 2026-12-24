@@ -693,6 +693,7 @@ fn parse_with_budget(
         cut_short: parsed_cut_short,
         damaged_keys: parsed.damaged_keys,
         repeats: parsed.repeats,
+        entries: parsed.entries,
     })
 }
 
@@ -780,6 +781,7 @@ pub fn load_text(
         duplicate_keys: parsed.duplicate_keys,
         damaged_keys: parsed.damaged_keys,
         repeats: parsed.repeats,
+        entries: parsed.entries,
     })
 }
 

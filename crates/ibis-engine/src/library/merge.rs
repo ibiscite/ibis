@@ -353,6 +353,9 @@ pub struct Review {
     /// Gone from their source, or from one that is not connected. Ibis keeps
     /// them for the documents that cite them, and offers them nowhere.
     pub(crate) away: BTreeSet<ItemRef>,
+    /// What the connected source has, by the key each entry has in its file, in
+    /// small letters. Zotero's have none here.
+    here: BTreeMap<ItemRef, String>,
     /// Who answers to a key that others also carry, as an old name or while
     /// they are away.
     owners: BTreeMap<String, ItemRef>,
@@ -385,11 +388,10 @@ impl Review {
     /// Reviewed as if `source` were connected.
     fn beside(db: &Connection, source: Option<&str>, objects: &[LibraryObject]) -> Result<Self> {
         let (away, here) = (away(db, source)?, here(db, source)?);
-        let among = |found: &BTreeSet<String>| {
-            let ids = objects.iter().map(LibraryObject::id);
-            ids.filter(|id| found.contains(&id.key)).cloned().collect()
-        };
-        Self::reviewed(db, objects, among(&away), &among(&here))
+        let ids = || objects.iter().map(LibraryObject::id);
+        let away = ids().filter(|id| away.contains(&id.key)).cloned().collect();
+        let here = ids().filter_map(|id| Some((id.clone(), here.get(&id.key)?.clone())));
+        Self::reviewed(db, objects, away, here.collect())
     }
 
     /// Reviewed with what a read has just found to be away, and to be `here`.
@@ -397,10 +399,11 @@ impl Review {
         db: &Connection,
         objects: &[LibraryObject],
         away: BTreeSet<ItemRef>,
-        here: &BTreeSet<ItemRef>,
+        here: BTreeMap<ItemRef, String>,
     ) -> Result<Self> {
         let mut review = Self {
             away,
+            here,
             ..Self::default()
         };
         let mut edges = BTreeMap::new();
@@ -504,19 +507,31 @@ impl Review {
                 }
             }
         }
+        let mut named: BTreeMap<&str, BTreeSet<ItemRef>> = BTreeMap::new();
+        for (id, name) in &review.here {
+            let id = review.redirects.get(id).unwrap_or(id);
+            named.entry(name).or_default().insert(id.clone());
+        }
+        let nothing = BTreeSet::new();
         for (key, (mut owners, mut current)) in claims {
             if owners.len() < 2 {
                 continue;
             }
+            let named = named.get(key.as_str()).unwrap_or(&nothing) & &owners;
             // One that is away keeps its name while nothing here goes by it.
             for ids in [&mut owners, &mut current] {
                 if ids.iter().any(|id| !review.away.contains(id)) {
                     ids.retain(|id| !review.away.contains(id));
                 }
             }
-            // A key two of them go by finds the one in the connected source.
-            let chosen: BTreeSet<_> = current.intersection(here).cloned().collect();
-            let sole = [&owners, &current, &chosen].into_iter().find(|ids| ids.len() == 1);
+            // An entry's key in the connected file finds that entry, whatever
+            // the person calls it. Of two that go by one key, it is the one in
+            // the connected source.
+            let mut chosen = current.clone();
+            chosen.retain(|id| review.here.contains_key(id));
+            let sole = [&named, &owners, &current, &chosen]
+                .into_iter()
+                .find(|ids| ids.len() == 1);
             if let Some(owner) = sole.and_then(BTreeSet::first) {
                 review.owners.insert(key, owner.clone());
             } else if owners.is_disjoint(&review.away) {
@@ -613,16 +628,24 @@ fn away(db: &Connection, source: Option<&str>) -> Result<BTreeSet<String>> {
     rows.and_then(Iterator::collect).map_err(unavailable)
 }
 
-/// What `source` names now. An entry that lost its key to another is linked
-/// under its own id.
-fn here(db: &Connection, source: Option<&str>) -> Result<BTreeSet<String>> {
+/// The name a `.bib` entry goes by, from the identity its reader gives it.
+pub(crate) fn entry_name(external: &str) -> &str {
+    external.strip_prefix("record:").unwrap_or(external)
+}
+
+/// What `source` has now, as [`Review::here`] says it. An entry that lost its
+/// key to another, or left its file, is linked under its own ID.
+fn here(db: &Connection, source: Option<&str>) -> Result<BTreeMap<String, String>> {
     let mut rows = db
         .prepare(
-            "SELECT item FROM source_links WHERE iif(projection IS NULL, source, ?2) = ?1 AND external<>item
-             AND item NOT IN (SELECT item FROM source_items WHERE gone)",
+            "SELECT item, iif(projection IS NULL, external, '') FROM source_links
+             WHERE iif(projection IS NULL, source, ?2) = ?1 AND external<>item AND item NOT IN (SELECT item FROM source_items WHERE gone)",
         )
         .map_err(unavailable)?;
-    let rows = rows.query_map(params![source.unwrap_or_default(), ZOTERO], |row| row.get(0));
+    let rows = rows.query_map(params![source.unwrap_or_default(), ZOTERO], |row| {
+        let external: String = row.get(1)?;
+        Ok((row.get(0)?, entry_name(&external).to_ascii_lowercase()))
+    });
     rows.and_then(Iterator::collect).map_err(unavailable)
 }
 
@@ -754,8 +777,8 @@ pub(crate) fn review(db: &Connection, id: &LibraryId) -> Result<Review> {
 }
 
 /// A key that cites `now`, and cited another work, `before`: one in a source
-/// that is not connected, or the person's own. A document that has it may name
-/// the wrong one.
+/// that is not connected, or one of the person's own that the connected source
+/// took it from. A document that has it may name the wrong one.
 pub(crate) struct ReusedKey {
     pub key: String,
     pub now: Record,
@@ -774,13 +797,14 @@ pub(crate) fn reused_keys(db: &Connection, id: &LibraryId) -> Result<Vec<ReusedK
     let mut found = Vec::new();
     for before in records.values().filter(|r| !review.set_aside(&r.id)) {
         let away = review.away.contains(&before.id);
-        let own = |key: &&str| before.citation_keys.iter().any(|own| own.value == *key);
-        for key in before.lookup_keys().filter(|key| away || own(key)) {
+        let lost = |owner: &ItemRef| review.here.contains_key(owner) && !review.here.contains_key(&before.id);
+        for key in before.lookup_keys() {
             let owner = review.owners.get(&key.to_ascii_lowercase());
             if let Some(now) = owner
-                .filter(|id| !review.away.contains(*id) && **id != before.id)
+                .filter(|id| !review.away.contains(*id) && (away || lost(id)))
                 .and_then(|id| records.get(id))
-                && !crate::write::same_work(now, before)
+                && (!crate::write::same_work(now, before)
+                    || Description::of(&now.csl).contradicts(&Description::of(&before.csl)))
             {
                 found.push(ReusedKey {
                     key: key.to_owned(),
@@ -1002,10 +1026,6 @@ pub(crate) struct Base {
     added_at: Option<String>,
 }
 
-pub(crate) fn title(csl: &ibis_core::contract::Csl) -> Option<String> {
-    csl.get("title")?.as_str().map(str::to_lowercase)
-}
-
 impl Base {
     pub(crate) fn doi(&self) -> Option<String> {
         ibis_core::identifier::csl_doi(&self.csl)
@@ -1024,18 +1044,15 @@ impl Base {
         }
     }
 
-    /// Whether one entry of a file, read again, still names the work it named.
-    pub(crate) fn corrects(&self, before: &Self) -> bool {
-        Description::of(&self.csl).corrects(&Description::of(&before.csl))
-    }
-
-    /// Whether a saved reference says exactly this, in every field.
+    /// Whether a saved reference says exactly this. When it was added is no fact
+    /// about the work.
     pub(crate) fn is(&self, record: &Record) -> bool {
-        self.csl == Self::of(record).csl
+        let saved = Self::of(record);
+        self.csl == saved.csl && self.identifiers == saved.identifiers && self.warnings == saved.warnings
     }
 
     pub(crate) fn title(&self) -> Option<String> {
-        title(&self.csl)
+        self.csl.get("title")?.as_str().map(str::to_lowercase)
     }
 
     /// Whether both give the same title or the same DOI.

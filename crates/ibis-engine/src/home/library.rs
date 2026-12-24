@@ -194,6 +194,14 @@ impl Work {
         if offline {
             notes.push(self.words.get("review-offline"));
         }
+        for (id, count) in [
+            ("review-not-checked", review.not_checked),
+            ("review-held-back", review.held_back),
+        ] {
+            if !offline && count > 0 {
+                notes.push(self.words.counted(id, &[("count", count)]));
+            }
+        }
         suggested.extend(self.reviewed(review, HomeFindingKind::Identifier, bib, &mut findings));
 
         // The local review already explains the global switch. Keep service-specific failures.
