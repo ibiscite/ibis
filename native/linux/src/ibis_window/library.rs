@@ -294,6 +294,7 @@ impl Home {
         let scroller = gtk::ScrolledWindow::builder()
             .child(&list)
             .min_content_height(300)
+            .vexpand(true)
             .hscrollbar_policy(gtk::PolicyType::Never)
             .overflow(gtk::Overflow::Hidden)
             .css_classes(["card"])

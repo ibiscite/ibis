@@ -1514,8 +1514,14 @@ impl Reader {
                 return;
             };
             for item in outline.entries {
-                let entry = gtk::Button::with_label(&item.title);
-                entry.add_css_class("flat");
+                let title = gtk::Label::builder()
+                    .label(&item.title)
+                    .xalign(0.0)
+                    .ellipsize(gtk::pango::EllipsizeMode::End)
+                    .build();
+                let entry = gtk::Button::builder().child(&title).css_classes(["flat"]).build();
+                entry.set_tooltip_text(Some(&item.title));
+                entry.update_property(&[gtk::accessible::Property::Label(&item.title)]);
                 entry.set_margin_start(item.level.min(6) as i32 * 10);
                 reader.connect(entry.clone(), move |reader| {
                     reader.navigate(item.place, true);
@@ -2249,18 +2255,25 @@ impl Reader {
         } else {
             "preview-page-text"
         });
-        let dialog = adw::AlertDialog::new(Some(&title), None);
         let field = gtk::TextView::builder()
             .editable(false)
             .wrap_mode(gtk::WrapMode::WordChar)
+            .top_margin(design::GAP_GROUP)
+            .bottom_margin(design::GAP_GROUP)
+            .left_margin(design::GAP_SECTION)
+            .right_margin(design::GAP_SECTION)
             .build();
         field.update_property(&[gtk::accessible::Property::Label(&title)]);
         field.buffer().set_text(text);
-        let scroll = scroller(&field);
-        scroll.set_min_content_height(260);
-        dialog.set_extra_child(Some(&scroll));
-        dialog.add_response("close", &word("settings-cancel"));
-        dialog.set_close_response("close");
+        let view = adw::ToolbarView::new();
+        view.add_top_bar(&adw::HeaderBar::new());
+        view.set_content(Some(&scroller(&field)));
+        let dialog = adw::Dialog::builder()
+            .title(&title)
+            .content_width(560)
+            .content_height(480)
+            .child(&view)
+            .build();
         AdwDialogExt::set_focus(&dialog, Some(&field));
         dialog.present(Some(window));
     }
