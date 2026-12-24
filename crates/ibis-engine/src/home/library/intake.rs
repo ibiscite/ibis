@@ -140,6 +140,21 @@ fn names(objects: &[LibraryObject]) -> crate::write::ImportKeys {
 fn matching<'a>(works: &[(Identity, &'a Record)], same: &Identity) -> Option<&'a Record> {
     works.iter().find(|(other, _)| same.matches(other)).map(|(_, r)| *r)
 }
+/// The one reference that has this very PDF already, whatever it is called.
+fn owner<'a>(
+    works: &[(Identity, &'a Record)],
+    c: &Candidate,
+    objects: &[LibraryObject],
+    review: &merge::Review,
+) -> Option<&'a Record> {
+    let (Origin::Pdf, [file]) = (c.origin, c.files.as_slice()) else {
+        return None;
+    };
+    let mut owners = works
+        .iter()
+        .filter(|(_, r)| has_file(objects, review, &r.id, &file.hash));
+    owners.next().filter(|_| owners.next().is_none()).map(|(_, r)| *r)
+}
 fn evidence(record: &Record, objects: &[LibraryObject], review: &merge::Review) -> Result<Target> {
     let mut seen = vec![review.revision(&record.id).ok_or_else(stale_edit)?.clone()];
     seen.extend(objects.iter().filter_map(|o| match o {
@@ -303,10 +318,6 @@ impl Read<'_> {
         if self.full() {
             return;
         }
-        if summary(&record).0.trim().is_empty() {
-            self.reject(source.map(label).unwrap_or(record.id.key), "intake-no-title");
-            return;
-        }
         if field(&record, "type").is_empty() {
             record.csl.insert("type".into(), json!(fields::DEFAULT_TYPE));
         }
@@ -314,6 +325,15 @@ impl Read<'_> {
             record.csl.remove(key);
         }
         let same = Identity::of(&record);
+        if summary(&record).0.trim().is_empty() {
+            let Some(file) = files.first().filter(|_| origin == Origin::Pdf) else {
+                self.reject(source.map(label).unwrap_or(record.id.key), "intake-no-title");
+                return;
+            };
+            // Only to be shown: a file's name says nothing about which paper it is.
+            let name = file.path.file_stem().unwrap_or_default().to_string_lossy();
+            record.csl.insert("title".into(), json!(name));
+        }
         let mut found = Candidate {
             record,
             same,
@@ -340,7 +360,10 @@ impl Read<'_> {
                     one.repeat = found.repeat;
                 }
                 fill(&mut one.record, &found.record);
-                one.same = Identity::of(&one.record);
+                // Two copies of one PDF say the same; its title may be its name.
+                if one.origin != Origin::Pdf {
+                    one.same = Identity::of(&one.record);
+                }
                 for file in found.files {
                     if !one.files.iter().any(|f| f.hash == file.hash) {
                         one.files.push(file);
@@ -660,9 +683,6 @@ impl Read<'_> {
                 fields.entry(k).or_insert_with(|| v.clone());
             }
         }
-        fields
-            .entry("title")
-            .or_insert_with(|| json!(path.file_stem().unwrap_or_default().to_string_lossy()));
         self.offer(local_record(fields.into()), None, vec![file], Origin::Pdf, note);
     }
     /// `None` when only a search could find it and nobody agreed to one yet.
@@ -748,7 +768,7 @@ impl Read<'_> {
         for c in &mut self.proposal.candidates {
             self.work.cancel.check()?;
             if destination.is_none()
-                && let Some(prior) = matching(&saved, &c.same)
+                && let Some(prior) = matching(&saved, &c.same).or_else(|| owner(&saved, c, objects, review))
             {
                 c.target = Some(evidence(prior, objects, review)?);
             }

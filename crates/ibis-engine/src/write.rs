@@ -1070,6 +1070,12 @@ impl Identity {
                 .zip(other.author.as_ref())
                 .is_some_and(|(a, b)| a != b)
             && !self.year.as_ref().zip(other.year.as_ref()).is_some_and(|(a, b)| a != b)
+            // Two DOIs and none shared: an article and its preprint, not one work.
+            && !(self.has_doi() && other.has_doi())
+    }
+
+    fn has_doi(&self) -> bool {
+        self.ids.iter().any(|id| id.kind == "doi")
     }
 }
 
