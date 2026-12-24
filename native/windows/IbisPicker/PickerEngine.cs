@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using System.Threading.Channels;
 
 namespace IbisPicker;
@@ -572,7 +573,7 @@ internal sealed class PickerEngine : IDisposable
             reply = Expect(id, method.Name);
             relay.Send(channel, Request(method, id, parameters));
         }
-        return ReplyResult(await reply.WaitAsync(token), id).Deserialize(method.Reply)
+        return Read(ReplyResult(await reply.WaitAsync(token), id), method.Reply)
             ?? throw InvalidResponse("empty-result");
     }
 
@@ -600,6 +601,13 @@ internal sealed class PickerEngine : IDisposable
         return body.WrittenSpan.ToArray();
     }
 
+    // A union without its tag is a malformed answer, though the serializer calls it unsupported.
+    internal static T? Read<T>(JsonElement json, JsonTypeInfo<T> type)
+    {
+        try { return json.Deserialize(type); }
+        catch (NotSupportedException error) { throw new JsonException(error.Message, error); }
+    }
+
     internal static JsonElement ReplyResult(JsonElement response, long id)
     {
         if (response.ValueKind != JsonValueKind.Object || !response.TryGetProperty("jsonrpc", out var version) ||
@@ -613,7 +621,7 @@ internal sealed class PickerEngine : IDisposable
                 code.ValueKind != JsonValueKind.Number || !code.TryGetInt32(out int number))
                 throw InvalidResponse("refusal-code");
             var refusal = error.TryGetProperty("data", out var data)
-                ? data.Deserialize(EngineReader.For<ShellError>())
+                ? Read(data, EngineContractJson.Default.ShellError)
                 : null;
             throw new PickerRequestException(number,
                 refusal ?? throw InvalidResponse("missing-refusal"));
@@ -633,7 +641,7 @@ internal sealed class PickerEngine : IDisposable
         {
             if (frame.GetProperty("method").GetString() != "ibis/changed")
                 throw InvalidResponse("notification");
-            var change = frame.GetProperty("params").Deserialize(EngineReader.For<Change>())
+            var change = Read(frame.GetProperty("params"), EngineContractJson.Default.Change)
                 ?? throw InvalidResponse("change");
             Apply(change, live: true);
             return;
@@ -645,7 +653,7 @@ internal sealed class PickerEngine : IDisposable
         {
             if (turn.Method == EngineMethods.ChangesSubscribe.Name)
             {
-                var snapshot = result.Deserialize(EngineMethods.ChangesSubscribe.Reply)
+                var snapshot = Read(result, EngineMethods.ChangesSubscribe.Reply)
                     ?? throw InvalidResponse("snapshot");
                 session = snapshot.Session ?? throw InvalidResponse("session");
                 epoch = snapshot.Epoch;

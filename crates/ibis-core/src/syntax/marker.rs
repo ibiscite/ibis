@@ -10,6 +10,7 @@ use super::read::{bare_key, pandoc_bracket, pandoc_key_start};
 use crate::contract::{Cite, ScanProblem};
 use crate::locator::{read_given, read_leading, read_marked};
 use crate::scan::Work;
+use std::ops::Range;
 
 /// The longest marker read, brackets included.
 pub const MAX_MARKER_BYTES: usize = 4096;
@@ -23,6 +24,8 @@ pub struct Marker {
     pub narrative: bool,
     pub scan: bool,
     pub cites: Vec<Cite>,
+    /// Where each cite's key stands, in bytes like `start`. Empty for a Scan marker.
+    pub keys: Vec<Range<usize>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -230,7 +233,7 @@ fn bracket(text: &str, start: usize, work: &mut Work<'_>) -> Option<Found> {
     }
     // A problem names the whole marker, as the person sees it.
     let problem = |kind| Some(Found::Problem(MarkerProblem { kind, start, end }));
-    let mut cites = Vec::new();
+    let (mut cites, mut places) = (Vec::new(), Vec::new());
     for segment in segments(body) {
         let keys = key_starts(segment);
         let Some(&at) = keys.first() else {
@@ -249,6 +252,7 @@ fn bracket(text: &str, start: usize, work: &mut Work<'_>) -> Option<Found> {
         let Some(notes) = notes(&segment[at + 1 + used..]) else {
             return problem(ScanProblem::Locator);
         };
+        places.push(place(text, key));
         cites.push(Cite {
             key: key.to_owned(),
             prefix: unescape(prefix.trim()),
@@ -262,7 +266,14 @@ fn bracket(text: &str, start: usize, work: &mut Work<'_>) -> Option<Found> {
         end,
         narrative: false,
         cites,
+        keys: places,
     }))
+}
+
+/// Where `part` stands in `text`, which it is a slice of.
+pub(super) fn place(text: &str, part: &str) -> Range<usize> {
+    let start = part.as_ptr() as usize - text.as_ptr() as usize;
+    start..start + part.len()
 }
 
 /// `@key`, and its `[locator, suffix]` after one space.
@@ -282,6 +293,7 @@ fn narrative(text: &str, start: usize, work: &mut Work<'_>) -> Option<Marker> {
             key: key.to_owned(),
             ..Cite::default()
         }],
+        keys: vec![place(text, key)],
     };
     if let Some(open) = text[marker.end..].strip_prefix(" [") {
         let open = window(open, 0);

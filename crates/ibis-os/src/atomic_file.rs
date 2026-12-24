@@ -28,11 +28,12 @@ impl AtomicFile {
         Ok(staged)
     }
 
-    /// Wait for the disk now, before the caller's last look at the destination,
-    /// so publishing right after that look is only a rename.
-    pub fn stored(self) -> io::Result<Self> {
+    /// Wait for the disk now, before the caller's last look at the destination.
+    pub fn stored(self) -> io::Result<StoredFile> {
+        self.keep_permissions()?;
+        slow_disk(&self.path);
         self.file.sync_all()?;
-        Ok(self)
+        Ok(StoredFile(self))
     }
 
     /// Inspect the file identity before publication, while the destination
@@ -44,13 +45,7 @@ impl AtomicFile {
     /// Refuse a read-only target with `PermissionDenied`, even if the folder
     /// permits renaming over it. Keep an existing target's permissions.
     pub fn replace(self) -> io::Result<()> {
-        self.keep_permissions()?;
-        slow_disk(&self.path);
-        self.file.sync_all()?;
-        let path = self.path.clone();
-        self.place()?;
-        sync_directory(&path);
-        Ok(())
+        self.stored()?.replace()
     }
 
     /// `replace` without waiting for the disk, which can take seconds when it
@@ -72,32 +67,66 @@ impl AtomicFile {
         Ok(())
     }
 
+    /// [`StoredFile::create`], after waiting for the disk.
+    pub fn create(self) -> io::Result<()> {
+        self.stored()?.create()
+    }
+}
+
+/// A write the disk already holds whole. Publishing it is only a rename, so
+/// a save by someone else has no time to fall between the caller's last look
+/// at the destination and this.
+pub struct StoredFile(AtomicFile);
+
+impl StoredFile {
+    /// Like [`AtomicFile::replace`], without waiting for the disk again.
+    pub fn replace(self) -> io::Result<()> {
+        permissions(&self.0.path)?;
+        let path = self.0.path.clone();
+        self.0.place()?;
+        sync_directory(&path);
+        Ok(())
+    }
+
     /// Take a free name without replacing a file that appears during the write.
     /// The file appears whole or not at all: a no-replace rename where the
-    /// system has one, else a hard link. A drive with neither gives
-    /// `Unsupported` and is left alone, never part-written.
+    /// system has one, else a hard link. Most USB sticks have neither: there
+    /// the name is looked at once more, right before an ordinary rename.
     pub fn create(self) -> io::Result<()> {
         self.create_with(rename_new, |from, to| fs::hard_link(from, to))
     }
 
     fn create_with(
-        mut self,
+        self,
         rename: impl FnOnce(&Path, &Path) -> io::Result<()>,
         link: impl FnOnce(&Path, &Path) -> io::Result<()>,
     ) -> io::Result<()> {
-        self.file.sync_all()?;
-        drop(self.file);
-        let (from, to) = (self.temporary.path.as_path(), self.path.as_path());
+        let AtomicFile {
+            file,
+            mut temporary,
+            path,
+        } = self.0;
+        drop(file);
+        let (from, to) = (temporary.path.as_path(), path.as_path());
         match rename(from, to) {
-            Ok(()) => self.temporary.placed = true,
+            Ok(()) => temporary.placed = true,
             Err(error) if !unsupported(&error) => return Err(error),
-            // The staged name is removed when `self.temporary` drops.
-            Err(_) => link(from, to).map_err(|error| match error.kind() {
-                io::ErrorKind::AlreadyExists => error,
-                _ => io::Error::new(io::ErrorKind::Unsupported, error),
-            })?,
+            // The staged name is removed when `temporary` drops.
+            Err(_) => match link(from, to) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Err(error),
+                Err(_) => {
+                    match fs::symlink_metadata(to) {
+                        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                        Err(error) => return Err(error),
+                        Ok(_) => return Err(io::ErrorKind::AlreadyExists.into()),
+                    }
+                    fs::rename(from, to)?;
+                    temporary.placed = true;
+                }
+            },
         }
-        sync_directory(&self.path);
+        sync_directory(&path);
         Ok(())
     }
 }
@@ -229,14 +258,19 @@ mod tests {
     }
 
     #[test]
-    fn a_drive_without_an_atomic_create_is_refused_and_left_empty() -> io::Result<()> {
+    fn a_drive_like_a_usb_stick_takes_a_new_file_and_never_replaces_one() -> io::Result<()> {
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("invented.json");
-        let failure = AtomicFile::new(&path, b"invented")?
-            .create_with(refused, |_, _| Err(io::ErrorKind::PermissionDenied.into()))
-            .err();
-        assert_eq!(failure.map(|error| error.kind()), Some(io::ErrorKind::Unsupported));
-        assert_eq!(fs::read_dir(directory.path())?.count(), 0);
+        let create = |bytes| {
+            AtomicFile::new(&path, bytes)?
+                .stored()?
+                .create_with(refused, |_, _| Err(io::ErrorKind::PermissionDenied.into()))
+        };
+        create(b"invented")?;
+        let failure = create(b"other").err();
+        assert_eq!(failure.map(|error| error.kind()), Some(io::ErrorKind::AlreadyExists));
+        assert_eq!(fs::read(&path)?, b"invented");
+        assert_eq!(fs::read_dir(directory.path())?.count(), 1);
         Ok(())
     }
 
@@ -245,10 +279,15 @@ mod tests {
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("invented.json");
         let link = |from: &Path, to: &Path| fs::hard_link(from, to);
-        AtomicFile::new(&path, b"invented")?.create_with(refused, link)?;
+        AtomicFile::new(&path, b"invented")?
+            .stored()?
+            .create_with(refused, link)?;
         assert_eq!(fs::read(&path)?, b"invented");
         assert_eq!(fs::read_dir(directory.path())?.count(), 1);
-        let failure = AtomicFile::new(&path, b"other")?.create_with(refused, link).err();
+        let failure = AtomicFile::new(&path, b"other")?
+            .stored()?
+            .create_with(refused, link)
+            .err();
         assert_eq!(failure.map(|error| error.kind()), Some(io::ErrorKind::AlreadyExists));
         assert_eq!(fs::read(&path)?, b"invented");
         assert_eq!(fs::read_dir(directory.path())?.count(), 1);

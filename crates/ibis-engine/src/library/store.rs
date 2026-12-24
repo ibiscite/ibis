@@ -40,6 +40,19 @@ pub(crate) fn unavailable(_: impl std::fmt::Debug) -> EngineError {
     error(ErrorCode::SourceUnavailable)
 }
 
+/// The end of every change to the library. The journal goes last, which is when
+/// the change is made; only then is its folder flushed. When just that fails, on
+/// a full disk or a drive that went away, the change is there, so it is not
+/// called a failure: the person would make it twice.
+pub(crate) fn commit(tx: rusqlite::Transaction<'_>) -> Result<()> {
+    match tx.commit() {
+        Err(rusqlite::Error::SqliteFailure(why, _)) if why.extended_code == rusqlite::ffi::SQLITE_IOERR_DIR_FSYNC => {
+            Ok(())
+        }
+        done => done.map_err(unavailable),
+    }
+}
+
 /// What a backup does with a table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kept {
@@ -147,13 +160,7 @@ impl LocalLibrary {
     }
 
     pub(crate) fn data_root() -> Result<PathBuf> {
-        Ok(match std::env::var_os("IBIS_CONFIG_DIR") {
-            Some(path) => PathBuf::from(path),
-            None => directories::BaseDirs::new()
-                .ok_or(ErrorCode::SourceUnavailable)?
-                .data_local_dir()
-                .to_owned(),
-        })
+        paths::data_dir().ok_or_else(|| ErrorCode::SourceUnavailable.into())
     }
 
     /// Welcome only needs to know whether this profile already holds a record.
@@ -291,7 +298,7 @@ impl LocalLibrary {
         let mut objects = read_objects(&tx, &self.id)?;
         let item = save_in(&tx, &self.id, &mut objects, edit, fields, key, pdf)?;
         let snapshot = merge::snapshot(&tx, objects)?;
-        tx.commit().map_err(unavailable)?;
+        commit(tx)?;
         Ok(Saved {
             item,
             published: self.publish(snapshot),
@@ -460,7 +467,7 @@ fn create(db: &mut Connection) -> Result<String> {
             id
         }
     };
-    tx.commit().map_err(unavailable)?;
+    commit(tx)?;
     Ok(id)
 }
 

@@ -369,7 +369,7 @@ pub enum HomeResult {
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HomeBrowseRequest {
-    /// Return revision pairs for every match, up to 1,000.
+    /// Choose every match, up to 1,000: the rows and the revision pairs are then of all of them, from one reading.
     pub select_all: Option<bool>,
     pub language: Language,
     pub query: HomeLibraryQuery,

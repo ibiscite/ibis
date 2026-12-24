@@ -109,7 +109,7 @@ public sealed partial class PickerWindow
             ApplyAppearance(reader);
             FocusPreview(reader, origin);
         }
-        catch (Exception error) when (IsEngineError(error) || error is System.Runtime.InteropServices.COMException)
+        catch (Exception error) when (IsEngineError(error))
         {
             if (AppWindow.IsVisible)
                 SetStatus(SettingsDeclaration.Text("requestFailed"));

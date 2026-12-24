@@ -451,7 +451,6 @@ mod tests {
         };
         for footnote in [false, true] {
             let steps = send(json!({"method":"placement", "params":{
-                "kind":"insert",
                 "at":{"selection":"caret","paragraph":{"text":"A"},"preceding":"A","outline":[]},
                 "insert":{"kind":"citation","code":"invented","footnote":footnote}
             }}))

@@ -1827,7 +1827,6 @@ ai-apps-cause-read-only = el archivo es de solo lectura
 ai-apps-cause-read-only-disk = el disco es de solo lectura
 ai-apps-cause-in-use = otro programa lo está usando
 ai-apps-cause-full = el disco está lleno
-ai-apps-cause-unsafe-disk = este disco no puede guardarlo de forma segura
 ai-apps-cause-system = error del sistema { $code }
 
 # Native macOS picker and menu bar.
@@ -2579,6 +2578,7 @@ word-pane-action-engine-invalid-reply = Ibis devolvió una respuesta no válida.
 word-pane-action-engine-failed = Ibis falló: { $reason }
 word-pane-action-fields-refused = Ibis rechazó la solicitud: { $reason }
 word-pane-action-document-changed = El documento cambió mientras Ibis trabajaba. Repite la acción.
+word-pane-action-halfway = Word se detuvo sin completar el cambio. Elige Deshacer hasta que el documento vuelva a estar como antes y repite la acción.
 word-pane-action-citation-changed = La cita seleccionada cambió. Vuelve a leer las citas.
 word-pane-action-placeholder-changed = El documento cambió después de insertar el campo nuevo. Repite la acción.
 word-pane-action-style-placement = Elige un estilo que mantenga las citas en el mismo lugar, en el texto o en las notas.
@@ -2902,6 +2902,7 @@ settings-word-show-files = Mostrar archivos
 settings-updates-managed = { $value } mantiene Ibis al día. Actualiza Ibis como los demás paquetes de { $value }.
 settings-updates-damaged = La descarga no coincidía con los datos de la versión e Ibis la eliminó. Inténtalo más tarde.
 settings-updates-folder-locked = Ibis no puede escribir en su carpeta. Obtén la nueva versión en la página de versiones.
+settings-updates-held = { $value } estaba usando los archivos de Ibis, así que no se pudo instalar la actualización. Vuelve a intentarlo.
 settings-updates-io = No se pudo guardar la actualización. Comprueba que haya espacio libre y vuelve a intentarlo.
 settings-updates-whats-new = Novedades
 settings-updates-channel = Canal de actualizaciones

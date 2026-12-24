@@ -1081,10 +1081,11 @@ footnotes, where a client puts a new citation. `ibis schema fields` lists the
 fields.
 
 `move_fields` names the citations a change between note and in-text styles
-moves. The client measures the text before each one and what else its note
-says, asks `placement` with `"kind":"move"`, and carries out the steps in
-order. A note that says anything else keeps its citations. The client then
-reads the document and calls `fields` again.
+moves. Before it writes anything, the client measures the text and footnotes
+before each one and what else its note says, and calls `fields` again with
+those `places`. That answer is the whole change: `steps` to carry out in order,
+and then edits for the document as the steps leave it. A note that says
+anything else keeps its citations.
 
 The [Word runners and Office add-in](../plugins/word/README.md) drive Word through
 Apple Events, COM or Office.js. The [LibreOffice Writer runner](../plugins/libreoffice/README.md)

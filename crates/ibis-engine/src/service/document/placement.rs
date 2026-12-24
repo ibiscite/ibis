@@ -1,45 +1,31 @@
 //! Where citations and bibliographies go in Word, Writer and Google Docs. Each
 //! editor measures what stands around a place and carries out the steps that
 //! come back in order. What to space, move or delete is decided only here.
+use super::fields::Field;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
-/// What an editor asks before it changes where something stands.
+/// What an editor asks before it puts something new at the selection.
 #[derive(Debug, Deserialize, JsonSchema)]
-#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
-pub enum PlacementRequest {
-    /// Put something new at the selection.
-    Insert {
-        at: Box<WordPlacement>,
-        insert: WordInsertion,
-    },
-    /// Move the citations a `fields` answer names in `move_fields`: into notes,
-    /// or out of them into the text. Places in document order.
-    Move { notes: bool, places: Vec<CitationPlace> },
+#[serde(deny_unknown_fields)]
+pub struct PlacementRequest {
+    pub at: Box<WordPlacement>,
+    pub insert: WordInsertion,
 }
 
-/// The steps for a [`PlacementRequest`] of the same kind.
+// Without this any other method's answer would read as one that names no steps.
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "kind", rename_all = "kebab-case")]
-pub enum PlacementResult {
+#[serde(deny_unknown_fields)]
+pub struct PlacementResult {
     /// Absent when nothing can be put at the selection.
-    Insert {
-        #[serde(default)]
-        steps: Option<Vec<WordStep>>,
-    },
-    /// Last place first, so no step moves a place still to come. A citation
-    /// named by no step stays where it is.
-    Move { steps: Vec<MoveStep> },
+    #[serde(default)]
+    pub steps: Option<Vec<WordStep>>,
 }
 
 pub fn plan_placement(request: PlacementRequest) -> PlacementResult {
-    match request {
-        PlacementRequest::Insert { at, insert } => PlacementResult::Insert {
-            steps: plan_word_placement(&at, insert),
-        },
-        PlacementRequest::Move { notes, places } => PlacementResult::Move {
-            steps: plan_moves(notes, places),
-        },
+    PlacementResult {
+        steps: plan_word_placement(&request.at, request.insert),
     }
 }
 
@@ -53,6 +39,8 @@ pub struct CitationPlace {
     /// the same paragraph. The last two characters are enough. U+0002 stands
     /// for a note's reference mark.
     pub before: String,
+    /// How many footnotes stand before it in the document.
+    pub notes_before: u32,
     /// What the note says outside these citations. Absent in the text, and
     /// for a note that holds anything but text and these citations, or whose
     /// own words an editor cannot tell from them: such a note stays.
@@ -60,8 +48,8 @@ pub struct CitationPlace {
     pub outside: Option<String>,
 }
 
-/// One move. The field keeps its code and the text it shows; the refresh that
-/// follows rewrites it unless a person changed its wording.
+/// One move. The field keeps its code and the text it shows; the answer's edits
+/// then rewrite it unless a person changed its wording.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "step", rename_all = "kebab-case")]
 pub enum MoveStep {
@@ -83,9 +71,9 @@ pub struct SpacedCitation {
 /// spaced as new ones are. A space goes with one into its note only where coming
 /// back puts it again.
 /// A citation in a note that says anything else stays in its sentence.
-pub fn plan_moves(notes: bool, places: Vec<CitationPlace>) -> Vec<MoveStep> {
+pub(super) fn plan_moves(notes: bool, places: &[CitationPlace]) -> Vec<MoveStep> {
     places
-        .into_iter()
+        .iter()
         .rev()
         .filter_map(|place| {
             if notes {
@@ -93,24 +81,62 @@ pub fn plan_moves(notes: bool, places: Vec<CitationPlace>) -> Vec<MoveStep> {
                 let space = before.next_back().filter(|ch| *ch == ' ');
                 let spaced = before.next_back().is_some_and(needs_space);
                 return Some(MoveStep::ToNote {
-                    id: place.ids.into_iter().next()?,
+                    id: place.ids.first()?.clone(),
                     remove: space.filter(|_| spaced).map(String::from).unwrap_or_default(),
                 });
             }
             let bare = |ch: char| ch.is_whitespace() || matches!(ch, NOTE_MARK | '.' | ',' | ';');
-            if place.ids.is_empty() || !place.outside.is_some_and(|said| said.chars().all(bare)) {
+            if place.ids.is_empty() || !place.outside.as_ref().is_some_and(|said| said.chars().all(bare)) {
                 return None;
             }
             let mut spaced = place.before.chars().next_back().is_some_and(needs_space);
             let citations = place
                 .ids
-                .into_iter()
+                .iter()
+                .cloned()
                 .map(|id| SpacedCitation {
                     before: if std::mem::replace(&mut spaced, true) { " " } else { "" }.into(),
                     id,
                 })
                 .collect();
             Some(MoveStep::ToText { citations })
+        })
+        .collect()
+}
+
+/// The number of the note each field is in once `steps` are carried out, 0 in
+/// the text. New notes are footnotes; footnotes and endnotes count apart.
+pub(super) fn numbers_after(fields: &[Field], places: &[CitationPlace], steps: &[MoveStep]) -> Vec<u32> {
+    let mut entering = HashMap::new();
+    let mut leaving = HashSet::new();
+    for step in steps {
+        match step {
+            MoveStep::ToNote { id, .. } => {
+                let place = places.iter().find(|place| place.ids.first() == Some(id));
+                entering.insert(id.as_str(), place.map_or(0, |place| place.notes_before));
+            }
+            MoveStep::ToText { citations } => leaving.extend(citations.iter().map(|one| one.id.as_str())),
+        }
+    }
+    let mut added = 0;
+    let mut gone = BTreeSet::new();
+    fields
+        .iter()
+        .map(|field| {
+            if let Some(before) = entering.get(field.id.as_str()) {
+                added += 1;
+                return before + added;
+            }
+            if leaving.contains(field.id.as_str()) {
+                gone.insert((field.endnote, field.note));
+                return 0;
+            }
+            if field.note == 0 {
+                return 0;
+            }
+            let fewer = gone.iter().filter(|(endnote, _)| *endnote == field.endnote).count();
+            let more = if field.endnote { 0 } else { added };
+            (field.note + more).saturating_sub(u32::try_from(fewer).unwrap_or(u32::MAX))
         })
         .collect()
 }
@@ -285,6 +311,7 @@ mod tests {
         CitationPlace {
             ids: ids.iter().map(ToString::to_string).collect(),
             before: before.into(),
+            notes_before: 0,
             outside: Some(outside.into()),
         }
     }
@@ -314,6 +341,47 @@ mod tests {
     }
 
     #[test]
+    fn note_numbers_follow_the_moves() {
+        let field = |id: &str, note: u32| Field {
+            id: id.into(),
+            code: String::new(),
+            text: String::new(),
+            note,
+            endnote: id.starts_with('e'),
+            set: None,
+        };
+        let after = |notes, fields: &[Field], places: &[CitationPlace]| {
+            numbers_after(fields, places, &plan_moves(notes, places))
+        };
+        // A note without a citation stands between the two that go into notes.
+        let mut places = [text_place("b1", "a "), text_place("b2", "b ")];
+        places[1].notes_before = 2;
+        let fields = [
+            field("b1", 0),
+            field("n2.1", 2),
+            field("e1.1", 1),
+            field("b2", 0),
+            field("n3.1", 3),
+        ];
+        assert_eq!(after(true, &fields, &places), [1, 3, 1, 4, 5]);
+        // Of these the first note goes, the second says something and stays.
+        let places = [
+            note_place(&["n1.1", "n1.2"], "a", "\u{2} "),
+            note_place(&["n2.1"], "b", "\u{2} See "),
+            note_place(&["e1.1"], "c", "\u{2} "),
+        ];
+        let fields = [
+            field("n1.1", 1),
+            field("n1.2", 1),
+            field("n2.1", 2),
+            field("e1.1", 1),
+            field("e2.1", 2),
+            field("n4.1", 4),
+        ];
+        assert_eq!(after(false, &fields, &places), [0, 0, 1, 0, 1, 3]);
+    }
+
+    #[test]
     fn a_note_goes_with_its_citations_only_when_it_says_nothing_else() {
         for (outside, goes) in [
             ("", true),
@@ -321,21 +389,21 @@ mod tests {
             ("\u{2} See , p. 4", false),
             ("\u{2} (Vale, 2024)", false),
         ] {
-            let steps = plan_moves(false, vec![note_place(&["n1.1", "n1.2"], "text", outside)]);
+            let steps = plan_moves(false, &[note_place(&["n1.1", "n1.2"], "text", outside)]);
             let expected = to_text(&[(" ", "n1.1"), (" ", "n1.2")]);
             assert_eq!(steps, if goes { vec![expected] } else { vec![] }, "{outside:?}");
         }
         // One with a picture, or whose words may be a person's, is not vouched for.
         let mut unsure = note_place(&["n1.1"], "text", "\u{2} ");
         unsure.outside = None;
-        assert_eq!(plan_moves(false, vec![unsure]), []);
+        assert_eq!(plan_moves(false, &[unsure]), []);
     }
 
     #[test]
     fn moves_come_last_first_and_keep_neighbours_apart() {
         let steps = plan_moves(
             true,
-            vec![
+            &[
                 text_place("b1", "word "),
                 text_place("b2", "word (Vale, 2024) "),
                 text_place("b3", "("),
@@ -348,7 +416,7 @@ mod tests {
         assert_eq!(steps, [note("b3", ""), note("b2", " "), note("b1", " ")]);
         let back = plan_moves(
             false,
-            vec![
+            &[
                 note_place(&["n1.1"], "word", "\u{2} "),
                 note_place(&["n2.1"], "word\u{2}", "\u{2} "),
                 note_place(&["n3.1"], "(", "\u{2} "),
@@ -370,10 +438,10 @@ mod tests {
         #[test]
         fn coming_back_spaces_a_citation_as_a_new_one(text in ".{0,16}", gap in "[ (]{0,3}") {
             let before = format!("{text}{gap}");
-            let steps = plan_moves(true, vec![text_place("b1", &before)]);
+            let steps = plan_moves(true, &[text_place("b1", &before)]);
             let [MoveStep::ToNote { remove, .. }] = steps.as_slice() else { panic!("{steps:?}") };
             let kept = before.strip_suffix(remove.as_str()).unwrap();
-            let steps = plan_moves(false, vec![note_place(&["n1.1"], kept, "\u{2} ")]);
+            let steps = plan_moves(false, &[note_place(&["n1.1"], kept, "\u{2} ")]);
             let [MoveStep::ToText { citations }] = steps.as_slice() else { panic!("{steps:?}") };
             let spaced = kept.chars().next_back().is_some_and(needs_space);
             assert_eq!(citations[0].before, if spaced { " " } else { "" });

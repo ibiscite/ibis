@@ -1788,7 +1788,6 @@ ai-apps-cause-read-only = このファイルは読み取り専用です
 ai-apps-cause-read-only-disk = このディスクは読み取り専用です
 ai-apps-cause-in-use = 別のプログラムが使用中
 ai-apps-cause-full = ディスクに空き容量がありません
-ai-apps-cause-unsafe-disk = このディスクでは安全に保存できません
 ai-apps-cause-system = システムエラー{ $code }
 
 # Native macOS picker and menu bar.
@@ -2520,6 +2519,7 @@ word-pane-action-engine-invalid-reply = Ibisから無効な応答が返されま
 word-pane-action-engine-failed = Ibisの処理に失敗しました: { $reason }
 word-pane-action-fields-refused = Ibisが要求を拒否しました: { $reason }
 word-pane-action-document-changed = Ibisの処理中に文書が変更されました。もう一度実行してください。
+word-pane-action-halfway = 変更の途中でWordが停止しました。文書が元の状態に戻るまで［元に戻す］を選び、もう一度実行してください。
 word-pane-action-citation-changed = 選択した引用が変更されました。引用を読み込み直してください。
 word-pane-action-placeholder-changed = 新しいフィールドを挿入した後に文書が変更されました。もう一度実行してください。
 word-pane-action-style-placement = 引用の位置が本文内または注のまま変わらないスタイルを選んでください。
@@ -2819,6 +2819,7 @@ settings-word-show-files = ファイルを表示
 settings-updates-managed = { $value } がIbisを管理しています。ほかの { $value } パッケージと同じ方法で更新してください。
 settings-updates-damaged = ダウンロード内容がリリース情報と一致しないため削除しました。後でやり直してください。
 settings-updates-folder-locked = Ibisのフォルダに書き込めません。リリースページから新しいバージョンを入手してください。
+settings-updates-held = { $value }がIbisのファイルを使用していたため、アップデートをインストールできませんでした。やり直してください。
 settings-updates-io = アップデートを保存できませんでした。空き容量を確認してやり直してください。
 settings-updates-whats-new = 新機能
 settings-updates-channel = アップデートの入手元

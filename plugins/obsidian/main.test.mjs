@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import Module, { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -1314,7 +1314,9 @@ for (const [from, named] of [["the Ibis app's library", false], ["the plugin's o
   await opened.onChooseSuggestion(found[0]);
   Modal.prototype.open = open;
   // The review names the whole place, so two files of one name are told apart.
-  const place = await realpath(library);
+  const real = await realpath(library);
+  const home = homedir() + sep;
+  const place = real.startsWith(home) ? `~/${real.slice(home.length).replaceAll(sep, "/")}` : real;
   assert.equal(title, place);
   assert.match(await readFile(library, "utf8"), /@article\{lin2025,/);
   assert.equal(opened.inputEl.value, "lin2025");
