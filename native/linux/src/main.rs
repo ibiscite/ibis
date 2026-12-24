@@ -4842,7 +4842,9 @@ impl Picker {
                 .copied()
                 .filter(|action| choose.is_none_or(|choose| choose.id != action.id))
                 // An identifier with no match offers to cite it at once.
-                .chain(state.screen.no_match_actions.iter());
+                .chain(
+                    (state.screen.no_match_actions.iter()).filter(|action| offered.iter().all(|other| other.id != action.id)),
+                );
             for (button, slot) in self.empty_others.iter().zip(&self.empty_other_actions) {
                 let other = others.next();
                 button.set_visible(other.is_some());
