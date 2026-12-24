@@ -255,6 +255,10 @@ final class PickerStore: ObservableObject {
         send(.suggest(source: .clipboard, text: text.utf8.count <= 2048 ? text : ""))
     }
     private var editedDuringOpen = false
+    /// The app's selection on its way into the search, and whether typing or a kept search came first.
+    /// Ibis pastes only over text the person saw.
+    private var selectionIsComing = false
+    private var selectionStayedHidden = false
     private let announcer = PickerAnnouncer()
     private static let appRun = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
     private var formsTask: Task<Void, Never>?
@@ -695,6 +699,8 @@ final class PickerStore: ObservableObject {
         libraryLoading = false
         // Text typed while the library opens is the person's and must survive the reply.
         editedDuringOpen = false
+        selectionIsComing = false
+        selectionStayedHidden = false
         highlightHidden = false
         openingTask = Task {
             do {
@@ -751,7 +757,7 @@ final class PickerStore: ObservableObject {
                     send(intent)
                 } else {
                     // In the order they happened: what was selected, then what was typed.
-                    if let selection { send(.selected(text: selection)) }
+                    if let selection { selectionIsComing = true; send(.selected(text: selection)) }
                     else if let clue { send(clue) }
                     if let typed { searchInput(typed) }
                     if let pending, pending.query == query {
@@ -1071,6 +1077,7 @@ final class PickerStore: ObservableObject {
         inputs &+= 1
         if readingScreen { cancelScreenSearch() }
         if isOpening { editedDuringOpen = true }
+        if selectionIsComing { selectionShown(false) }
         highlightHidden = true
         searchSelectionIsSeeded = false
         query = text
@@ -1352,6 +1359,7 @@ final class PickerStore: ObservableObject {
             default: break
             }
         }
+        if case .selected? = intent, selectionIsComing { selectionShown(next.querySelected == true && query == next.query) }
         if let editingTarget, editingTarget.occurrence == nil, promotedEditingOccurrence == nil {
             if let previous = entry(editingTarget), let index = Int(exactly: previous.editTarget.index),
                next.citation.indices.contains(index), next.citation[index].row.id == editingTarget.item {
@@ -1575,12 +1583,18 @@ final class PickerStore: ObservableObject {
         refreshPasteDecision()
     }
 
+    private func selectionShown(_ shown: Bool) {
+        selectionIsComing = false
+        guard !shown else { return }
+        selectionStayedHidden = true
+        refreshPasteDecision()
+    }
+
     private func refreshPasteDecision(updateNotice: Bool = true, pasteEnabled: Bool? = nil) {
         guard let enabled = pasteEnabled ?? catalog?.pasteEnabled else { return }
         let previous = pasteDecision
-        pasteDecision = pasteTargetChanged
-            ? IbisTargetChanged
-            : nativePasteDecision(targetPID ?? 0, enabled)
+        let decision = pasteTargetChanged ? IbisTargetChanged : nativePasteDecision(targetPID ?? 0, enabled)
+        pasteDecision = selectionStayedHidden && decision == IbisPasted ? IbisSelectionNotShown : decision
         if updateNotice, pasteDecision != previous {
             send(.presentation(presentation: presentation()))
         }

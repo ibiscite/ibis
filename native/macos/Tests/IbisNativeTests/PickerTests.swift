@@ -668,7 +668,7 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
-    func testTypingReplacesTheSelectionTheSearchShowsHoweverEarly() async throws {
+    func testTypingReplacesTheSelectionAndPastesOnlyOverOneTheSearchShowed() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         let fixture = try Fixture()
         try fixture.identifyDaemon()
@@ -685,6 +685,7 @@ final class PickerTests: XCTestCase {
         }
         try send("b", key: 11, to: panel)
         try await eventually { store.settled && store.query == "b" && store.state?.querySelected == false }
+        XCTAssertNotEqual(store.deliveryTitle, PickerWords.text(.copyCitation), "the search showed the selection")
         store.dismiss()
         store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42)
         try await eventually { store.settled && store.query == "b" }
@@ -702,7 +703,7 @@ final class PickerTests: XCTestCase {
         store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42) { (nil, seed, nil) }
         store.type("bridges")
         try await eventually { store.settled && store.query == "bridges" && store.canRun(.deliver) }
-        XCTAssertNotEqual(store.deliveryTitle, PickerWords.text(.copyCitation), "it pastes, as after a slower key")
+        XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation), "typed before the search showed the selection")
     }
 
     @MainActor

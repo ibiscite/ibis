@@ -199,6 +199,30 @@ fn a_reference_the_open_library_lacks_stays_in_the_draft_and_the_picker_says_so(
     assert!(restarted.draft().is_empty() && said(&cleared).as_deref() == Some("Citation cleared."));
     act(&mut restarted, &engine, json!({"intent":"undo"}));
     assert_eq!(restarted.draft().items, items);
+
+    // Over another app it says this first: Return would leave the reference out.
+    let app = |id: &str| {
+        Some(ibis_core::destination::AppId {
+            system: ibis_core::destination::System::Windows,
+            id: id.into(),
+        })
+    };
+    let state = session(&engine, "apa").open(
+        &engine,
+        PickerOpening {
+            target_app: app("other.exe"),
+            ..ready_library()
+        },
+        scope("apa"),
+        Vec::new(),
+        ibis_core::contract::Language::English,
+        Some(PickerResume {
+            dismissed_for: Some(std::time::Duration::from_secs(1)),
+            destination: app("first.exe"),
+            ..restarted.draft().into()
+        }),
+    );
+    assert_eq!(said(&state).as_deref(), Some("1 paper isn’t in the open library."));
 }
 
 #[test]

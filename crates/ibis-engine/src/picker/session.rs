@@ -2296,7 +2296,8 @@ impl PickerSession {
                         .map(notice::problem)
                         .or_else(|| self.notices.removal(now)),
                     copy: copy.or_else(|| self.notices.receipt(now)),
-                    resumed: self.notices.resumed(now),
+                    // What Return would leave out matters more than where the draft came from.
+                    resumed: self.notices.resumed(now).filter(|_| self.missing.is_empty()),
                     remark: self.notices.remark(now).or_else(|| {
                         // It stands as long as it is true: these won't be in what Return inserts.
                         let count = (!self.missing.is_empty()).then_some(self.missing.len())?;

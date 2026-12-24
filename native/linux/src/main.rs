@@ -6460,7 +6460,7 @@ impl Picker {
         self.status.set_visible(!text.is_empty());
     }
 
-    fn disconnected(&self) {
+    fn disconnected(self: &Rc<Self>) {
         self.offering_sources.set(false);
         self.cancel_return();
         self.cancel_notice_timer();
