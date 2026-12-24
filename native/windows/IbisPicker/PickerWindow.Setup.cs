@@ -719,7 +719,12 @@ public sealed partial class PickerWindow
                     return;
 
                 if (choose() is { } request && !closing.IsCancellationRequested && origin?.IsClosed != true)
+                {
+                    // What is typed from here on is a search in the chosen library.
+                    if (origin is null && !formatOpen)
+                        Search.Text = "";
                     problem = await ApplySettingsChange(client, request, showPicker: origin is null);
+                }
             }
             catch (Exception error) when (error is COMException or UnauthorizedAccessException)
             {
@@ -766,7 +771,10 @@ public sealed partial class PickerWindow
             ShowPopup(forceForeground: true);
         else
         {
-            BeginLibraryOpen();
+            if (showPicker && !formatOpen)
+                BeginLibrarySwitch(Search.Text);
+            else
+                BeginLibraryOpen();
             await OpenLibrary(client, reload: true, summoned: false);
         }
         return null;

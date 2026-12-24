@@ -430,6 +430,16 @@ public sealed partial class PickerWindow : Window
         UpdateSettingsRows();
     }
 
+    /// <summary>What was typed since the choice is searched in the library that opens.</summary>
+    private void BeginLibrarySwitch(string typed)
+    {
+        BeginLibraryOpen(keepTyping: true);
+        if (!Search.IsEnabled || typed.Length == 0)
+            return;
+        Search.Text = typed;
+        Search.Select(typed.Length, 0);
+    }
+
     private void CompositionStarted(TextBox sender, TextCompositionStartedEventArgs args)
     {
         composing = true;
@@ -939,7 +949,11 @@ public sealed partial class PickerWindow : Window
             DrawReply(state, source, input, restoreQuery);
         // Undo took a library switch back. Typing since then changes nothing about that.
         if (state.Effect is PickerEffectReopenLibrary && AppWindow.IsVisible)
-            OpenForTarget(summoned: false);
+        {
+            reopenFor = capture;
+            BeginLibrarySwitch(formatOpen || Search.Text == state.Query ? "" : Search.Text);
+            Enqueue(client => OpenLibrary(client, reload: false, summoned: false));
+        }
         // The first turn after this reply, so nothing queued behind it changes what was shown.
         if (state.Deliver is { } press)
             Enqueue(client => Deliver(client, source, press), next: true);
