@@ -340,8 +340,6 @@ async function writeAll(context, found, snapshot, answer, replacements) {
     ? { id: own.id, font: (await ownFonts(context, [own.result]))[0] } : null;
   const changed = await untracked(context, found.tracking,
     (track) => writeEdits(context, found, snapshot, answer, replacements, decided, track));
-  Object.assign(styled, { stored: answer.prefs, prefs: answer.prefs });
-  if (snapshot.fields.length && answer.prefs !== snapshot.prefs) await rememberSides(context, found.state, snapshot.prefs, answer.prefs);
   return { written: answer.edits.length - changed.length, changed, kept: answer.kept, ...(tracked ? { tracked } : {}) };
 }
 
