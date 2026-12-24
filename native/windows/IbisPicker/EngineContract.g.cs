@@ -843,7 +843,8 @@ public sealed partial record AiAdditionState(
     [property: JsonPropertyName("keep_all")] AiAdditionDecision? KeepAll = null,
     [property: JsonPropertyName("next")] ulong? Next = null,
     [property: JsonPropertyName("previous")] ulong? Previous = null,
-    [property: JsonPropertyName("receipt")] AiAdditionReceipt? Receipt = null);
+    [property: JsonPropertyName("receipt")] AiAdditionReceipt? Receipt = null,
+    [property: JsonPropertyName("zotero_status")] string? ZoteroStatus = null);
 
 [JsonConverter(typeof(AnsweringEngineConverter))]
 public enum AnsweringEngine { Daemon, Private, InProcess }

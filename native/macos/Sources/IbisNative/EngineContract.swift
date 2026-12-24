@@ -1095,6 +1095,7 @@ struct AiAdditionState: Codable, Hashable, Sendable {
     let previous: UInt64?
     let receipt: AiAdditionReceipt?
     let unreviewed: [AiAddition]
+    let zoteroStatus: String?
 
     enum CodingKeys: String, CodingKey {
         case authorizeZotero = "authorize_zotero"
@@ -1106,6 +1107,7 @@ struct AiAdditionState: Codable, Hashable, Sendable {
         case previous = "previous"
         case receipt = "receipt"
         case unreviewed = "unreviewed"
+        case zoteroStatus = "zotero_status"
     }
 }
 
