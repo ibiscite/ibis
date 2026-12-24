@@ -23,7 +23,7 @@ def controls(driver, process, read):
     def require_foreground(window):
         if not owns_foreground(window):
             front = driver.foreground()
-            whose = "another window of Ibis" if driver.owner(front) == process.pid else driver.kind(front) or "no window"
+            whose = f"Ibis's {driver.title(front)!r}, not {driver.title(window)!r}," if driver.owner(front) == process.pid else driver.kind(front) or "no window"
             raise check.Refused(f"The check stopped before acting on a window outside Ibis: {whose} was in front")
 
     def press(window, *keys):
@@ -238,7 +238,8 @@ class LibraryPage:
 
         def opened():
             window = self.driver.foreground()
-            return window if window != self.home and self.driver.owner(window) == self.process.pid else None
+            ours = window != self.home and self.driver.owner(window) == self.process.pid
+            return window if ours and self.look(window, id="MoreButton").get("name") else None
 
         self.reader = self.wait(opened, "the Reader")
         self.go(self.reader, id="MoreButton")

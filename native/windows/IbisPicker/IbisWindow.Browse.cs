@@ -236,7 +236,7 @@ public sealed partial class IbisWindow
         Filter<string?>(w.Collections, view.Collections.Select(c => ((string?)c.Id, c.Title)), q.Collection,
             id => q with { Collection = id, SavedSearch = null });
         Filter<string?>(w.SavedSearches, view.SavedSearches.Select(c => ((string?)c.Id, c.Title)), q.SavedSearch,
-            id => q with { SavedSearch = id });
+            id => new(0, "", false, SavedSearch: id));  // Leaving one leaves its words and filters too.
         Filter<HomeLibraryPdf?>(w.Files, [(HomeLibraryPdf.With, w.WithPdf), (HomeLibraryPdf.Without, w.WithoutPdf)],
             q.Pdf, id => q with { Pdf = id, SavedSearch = null });
         var trash = new ToggleMenuFlyoutItem { Text = w.Trash, IsChecked = q.Trash };
