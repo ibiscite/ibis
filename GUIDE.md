@@ -60,8 +60,10 @@ Set `0` to try real lookups. `scripts/dev.sh shots` uses the real defaults offli
 Quick check runs Rust and script tests on Linux. A pull request also builds
 Windows and GNOME, and runs the Mac tests when it changes the Mac app. GitHub may
 have no free Mac: `Checks` then passes with a warning, and main tests the Mac app
-after the merge. Fix a red main before anything else. On Mac, Windows and Ubuntu,
-open the picker, search, cite in a text editor and Word, and open Settings.
+after the merge. Main checks one merge at a time and then the newest, so a merge in
+between is cancelled: not tested, not passed. Fix a red main before anything else.
+On Mac, Windows and Ubuntu, open the picker, search, cite in a text editor and Word,
+and open Settings.
 Compare the same screens side by side.
 
 ## Sharing one machine
