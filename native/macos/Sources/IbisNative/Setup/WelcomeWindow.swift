@@ -175,17 +175,20 @@ private struct WelcomeView: View {
                 Button(text("onboarding-card-close"), action: close)
                     .keyboardShortcut(.cancelAction)
             }
-            HStack(alignment: .top, spacing: DesignTokens.gapPage) {
+            HStack(spacing: DesignTokens.gapPage) {
                 // Only text sizes too large for the window make either side scroll.
                 ScrollView {
                     beside.frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .defaultScrollAnchor(.center, for: .alignment)
                 .scrollBounceBehavior(.basedOnSize)
                 .containerRelativeFrame(.horizontal) { width, _ in width * CGFloat(LayoutTokens.welcomeSidePercent) / 100 }
-                Form { controls }
-                    .formStyle(.grouped)
-                    .scrollBounceBehavior(.basedOnSize)
-                    .scrollContentBackground(.hidden)
+                ViewThatFits(in: .vertical) {
+                    form.fixedSize(horizontal: false, vertical: true)
+                    form
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.horizontal, -Self.formMargin)
             }
             .id(setup.step)
             navigation
@@ -193,6 +196,16 @@ private struct WelcomeView: View {
         .padding(.horizontal, DesignTokens.gapPage)
         .dynamicTypeSize((model.saved?.preferences.textSize ?? .default).dynamicTypeSize)
         .onPreferenceChange(AnchorFrames.self) { setup.reviewAnchors = $0 }
+    }
+
+    /// What a grouped form keeps free around its cards, so they can line up with the buttons.
+    private static let formMargin: CGFloat = 20
+
+    private var form: some View {
+        Form { controls }
+            .formStyle(.grouped)
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollContentBackground(.hidden)
     }
 
     private var beside: some View {
@@ -334,18 +347,34 @@ private struct WelcomeView: View {
         Section { sentence(setup.landed) }
         if setup.landed != nil {
             Section {
-                DisclosureGroup(text(declaration.movesTitle), isExpanded: $showsMoves) {
-                    ForEach(declaration.moves, id: \.self) { tip in
-                        LabeledContent {
-                            if let keys = tip.keys { PickerKeycap(glyph: keys) }
-                        } label: {
-                            Text(text(tip.title))
-                            Text(text(tip.line))
+                VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+                    // A disclosure group ignores VoiceOver's press here; a button does not.
+                    Button { showsMoves.toggle() } label: {
+                        HStack {
+                            Text(text(declaration.movesTitle))
+                            Spacer()
+                            Image(systemName: showsMoves ? "chevron.up" : "chevron.down")
+                                .foregroundStyle(.secondary).accessibilityHidden(true)
                         }
+                        .contentShape(.rect)
                     }
+                    .buttonStyle(.plain)
+                    if showsMoves { ForEach(declaration.moves, id: \.self, content: move) }
                 }
             }
         }
+    }
+
+    private func move(_ tip: OnboardingTip) -> some View {
+        HStack {
+            VStack(alignment: .leading) {
+                Text(text(tip.title))
+                Text(text(tip.line)).macTextStyle(.callout).foregroundStyle(supportingInk)
+            }
+            Spacer()
+            if let keys = tip.keys { PickerKeycap(glyph: keys) }
+        }
+        .accessibilityElement(children: .combine)
     }
 
     /// A line of someone's document. The accent marks what Ibis puts in.
@@ -355,7 +384,8 @@ private struct WelcomeView: View {
             if let citation {
                 Text("\(Text(parts[0]))\(Text(citation).foregroundStyle(.tint))\(Text(parts.last ?? ""))")
             } else {
-                Text("\(parts[0])\u{2026}")
+                // Nothing between the words and the dots, so they never sit alone on a line.
+                Text(parts[0].trimmingCharacters(in: CharacterSet(charactersIn: " \u{2068}")) + "\u{2026}")
             }
         }
         .font(.title3)
@@ -447,6 +477,6 @@ private struct WelcomeView: View {
 
     private func settingsRow(_ row: SettingsRow) -> some View {
         SettingsRowView(row: row, model: model, shortcuts: shortcuts, loginItem: loginItem,
-                        libraries: libraries, reloadLibrary: {}, focus: $focusedRow)
+                        libraries: libraries, reloadLibrary: {}, focus: $focusedRow, offersReset: false)
     }
 }

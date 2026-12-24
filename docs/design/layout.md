@@ -84,7 +84,8 @@ reveals the row, opens its group and puts focus on the control. The pages are in
 ## Welcome
 
 Show the current step, its explanation and its controls in reading order, the
-explanation on one side and the controls on the other. A step fits at the usual
+explanation on one side and the controls on the other, both centered between the
+header and the buttons. Cards end where the buttons end. A step fits at the usual
 text size; larger text makes the window larger. Only then stack the sides or
 scroll, keep Back, Skip and Continue reachable, and go to the top on a step change. Starting locally and
 practising never need an account.

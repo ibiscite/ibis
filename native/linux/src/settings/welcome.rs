@@ -627,7 +627,7 @@ impl Sentence {
         let before = self.words.split(['\u{2068}', '{']).next().unwrap_or_default();
         let Some(citation) = citation else {
             self.label.set_attributes(None);
-            self.label.set_label(&format!("{before}…"));
+            self.label.set_label(&format!("{}…", before.trim_end()));
             return;
         };
         let words = self.words.replace("{IBIS_VALUE}", citation);

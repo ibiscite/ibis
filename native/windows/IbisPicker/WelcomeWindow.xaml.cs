@@ -299,7 +299,7 @@ public sealed partial class WelcomeWindow : Window
     private static string Write(TextBlock sentence, string? citation)
     {
         var words = Text(Words.TrySentence).Split("{IBIS_VALUE}");
-        string[] parts = citation is null ? [words[0] + "\u2026", "", ""] : [words[0], citation, words[^1]];
+        string[] parts = citation is null ? [words[0].TrimEnd(' ', '\u2068') + "\u2026", "", ""] : [words[0], citation, words[^1]];
         foreach (var (run, part) in sentence.Inlines.OfType<Run>().Zip(parts))
             run.Text = part;
         return string.Concat(parts);

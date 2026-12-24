@@ -33,6 +33,7 @@
         </Grid.Resources>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -41,17 +42,18 @@
                 <ImageIconSource ImageSource="ms-appx:///Assets/Window.ico" />
             </TitleBar.IconSource>
         </TitleBar>
+        <TextBlock x:Name="Progress" Grid.Row="1" Margin="{StaticResource WelcomePageInset}"
+                   Style="{StaticResource CaptionTextBlockStyle}"
+                   AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
         <!-- Only text sizes too large for the window make the middle scroll; the buttons stay below it. -->
-        <ScrollViewer x:Name="PageScroll" Grid.Row="1"
+        <ScrollViewer x:Name="PageScroll" Grid.Row="2"
                       HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
             <Grid Padding="{StaticResource WelcomePageInset}" ColumnSpacing="{StaticResource GapPage}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition x:Name="Beside" />
                     <ColumnDefinition x:Name="Controls" />
                 </Grid.ColumnDefinitions>
-                <StackPanel Spacing="{StaticResource GapGroup}">
-                    <TextBlock x:Name="Progress" Style="{StaticResource CaptionTextBlockStyle}"
-                               AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
+                <StackPanel Spacing="{StaticResource GapGroup}" VerticalAlignment="Center">
                     <ContentControl x:Name="Hero" IsTabStop="False" AutomationProperties.AccessibilityView="Raw" />
                     <TextBlock x:Name="Heading" Style="{StaticResource TitleTextBlockStyle}"
                                AutomationProperties.HeadingLevel="Level1" TextWrapping="Wrap" />
@@ -64,7 +66,7 @@
                                 HorizontalContentAlignment="Stretch" IsTabStop="False" />
             </Grid>
         </ScrollViewer>
-        <Border Grid.Row="2" BorderThickness="0,1,0,0"
+        <Border Grid.Row="3" BorderThickness="0,1,0,0"
                 BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
             <local:PickerFooter Margin="{StaticResource WelcomeFooterInset}">
                 <Button x:Name="Back" Click="GoBack" ContentTemplate="{StaticResource WelcomeActionLabel}" />
