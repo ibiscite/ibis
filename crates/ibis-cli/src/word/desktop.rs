@@ -307,6 +307,9 @@ mod mac {
         match code {
             Some(-600) => Problem::NoDocument,
             Some(-128) => Problem::Changed,
+            // The scripts' own numbers, below.
+            Some(9001) => Problem::Selection,
+            Some(9002) => Problem::Protected,
             Some(-1712) => kind.timeout(),
             Some(-1743) => Problem::Automation,
             code => Problem::Word(code),
@@ -428,8 +431,8 @@ on run argv
     set d to active document
     if name of d is not docName or (id of active window as text) is not expectedWindow then error number -128
     my checkBoundDocument(d, expectedPath)
-    if read only of d or protection type of d is not no document protection then error number -128
-    if story type of selection is not main text story then error number -128
+    if read only of d or protection type of d is not no document protection then error number 9002
+    if story type of selection is not main text story then error number 9001
     set selectionStart to selection start of selection
     set selectionEnd to selection end of selection
     set here to paragraph 1 of (create range d start selectionEnd end selectionEnd)
@@ -486,8 +489,8 @@ on run argv
     set d to active document
     if name of d is not docName or (id of active window as text) is not expectedWindow then error number -128
     my checkBoundDocument(d, expectedPath)
-    if read only of d or protection type of d is not no document protection then error number -128
-    if story type of selection is not main text story then error number -128
+    if read only of d or protection type of d is not no document protection then error number 9002
+    if story type of selection is not main text story then error number 9001
     if (selection start of selection as text) is not expectedStart or (selection end of selection as text) is not expectedEnd then error number -128
     set selection start of selection to selection end of selection
     repeat with i from 6 to (count of argv) by 3
@@ -561,7 +564,7 @@ on editableDocument(argv)
     set d to active document
     if name of d is not docName or (id of active window as text) is not expectedWindow then error number -128
     my checkBoundDocument(d, expectedPath)
-    if read only of d or protection type of d is not no document protection then error number -128
+    if read only of d or protection type of d is not no document protection then error number 9002
     return d
   end tell
 end editableDocument
@@ -1237,6 +1240,9 @@ mod windows {
             }
             if reply["selection"] == true {
                 return Err(Problem::Selection);
+            }
+            if reply["protected"] == true {
+                return Err(Problem::Protected);
             }
             if let Some(error) = reply.get("error") {
                 // Word is not running: MK_E_UNAVAILABLE.

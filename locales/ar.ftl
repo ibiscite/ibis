@@ -434,6 +434,7 @@ picker-word-refused =
         [no-document] لم يُدرج. لا يوجد مستند مفتوح في Word.
         [changed] لم يُدرج. تغيّر المستند أثناء عمل Ibis. حاول مجددًا.
         [selection] لم يُدرج. لا يستطيع Ibis إضافة استشهاد هنا. انقر داخل النص الأساسي وحاول مجددًا.
+        [protected] لم يُدرج. هذا المستند محمي أو للقراءة فقط. اسمح بالتعديل في Word وحاول مجددًا.
         [zotero] لم يُدرج. يدير Zotero الاستشهادات في هذا المستند. للتبديل إلى Ibis، أنشئ نسخة من المستند واختر فيها «حدّث الاستشهادات». ما زال استشهادك في المنتقي.
         [unreadable] لم يُدرج. تعذّر على Ibis قراءة الاستشهادات الموجودة في هذا المستند.
         [reference] لم يُدرج. تعذّر على Ibis العثور على مرجع في مكتبتك.
@@ -1549,6 +1550,8 @@ word-pane-action-engine-invalid-reply = أعاد Ibis ردًا غير صالح.
 word-pane-action-engine-failed = أخفق Ibis: { $reason }
 word-pane-action-fields-refused = رفض Ibis الطلب: { $reason }
 word-pane-action-document-changed = تغيّر المستند أثناء عمل Ibis. أعد المحاولة.
+word-pane-action-selection = لا يستطيع Ibis الإضافة هنا. انقر داخل النص الأساسي ثم حاول مجددًا.
+word-pane-action-protected = هذا المستند محمي أو للقراءة فقط. اسمح بالتعديل في Word ثم حاول مجددًا.
 word-pane-action-halfway = توقف Word قبل إكمال التغيير. اختر «تراجع» حتى يعود المستند إلى ما كان عليه، ثم أعد المحاولة.
 word-pane-action-citation-changed = تغيّر الاستشهاد المحدد. أعد قراءة الاستشهادات.
 word-pane-action-placeholder-changed = تغيّر المستند بعد إدراج الحقل الجديد. أعد المحاولة.

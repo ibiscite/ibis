@@ -7913,7 +7913,7 @@ public sealed partial record WordInsertionRefused(
 public sealed partial record WordInsertionUnconfirmed : WordInsertion;
 
 [JsonConverter(typeof(WordRefusalConverter))]
-public enum WordRefusal { NoDocument, Automation, NotInFront, Changed, Selection, Zotero, Unreadable, Reference, Citation, Locator, Style, TooLarge, Failed }
+public enum WordRefusal { NoDocument, Automation, NotInFront, Changed, Selection, Protected, Zotero, Unreadable, Reference, Citation, Locator, Style, TooLarge, Failed }
 
 internal sealed class WordRefusalConverter : JsonConverter<WordRefusal>
 {
@@ -7924,6 +7924,7 @@ internal sealed class WordRefusalConverter : JsonConverter<WordRefusal>
         "not-in-front" => WordRefusal.NotInFront,
         "changed" => WordRefusal.Changed,
         "selection" => WordRefusal.Selection,
+        "protected" => WordRefusal.Protected,
         "zotero" => WordRefusal.Zotero,
         "unreadable" => WordRefusal.Unreadable,
         "reference" => WordRefusal.Reference,
@@ -7942,6 +7943,7 @@ internal sealed class WordRefusalConverter : JsonConverter<WordRefusal>
         WordRefusal.NotInFront => "not-in-front",
         WordRefusal.Changed => "changed",
         WordRefusal.Selection => "selection",
+        WordRefusal.Protected => "protected",
         WordRefusal.Zotero => "zotero",
         WordRefusal.Unreadable => "unreadable",
         WordRefusal.Reference => "reference",

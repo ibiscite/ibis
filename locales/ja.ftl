@@ -1225,6 +1225,7 @@ picker-word-refused =
         [no-document] 挿入されませんでした。Wordで書類が開かれていません。
         [changed] 挿入されませんでした。Ibisの処理中に書類が変更されました。もう一度お試しください。
         [selection] 挿入されませんでした。ここには引用を追加できません。本文をクリックして、もう一度お試しください。
+        [protected] 挿入されませんでした。この書類は保護されているか、読み取り専用です。Wordで編集を許可して、もう一度お試しください。
         [zotero] 挿入されませんでした。この書類の引用はZoteroが管理しています。Ibisに切り替えるには、書類のコピーを作成し、そのコピーで「引用を更新」を選択してください。引用はピッカーに残っています。
         [unreadable] 挿入されませんでした。この書類にすでにある引用を読み込めませんでした。
         [reference] 挿入されませんでした。参考文献がライブラリに見つかりませんでした。
@@ -2522,6 +2523,8 @@ word-pane-action-engine-invalid-reply = Ibisから無効な応答が返されま
 word-pane-action-engine-failed = Ibisの処理に失敗しました: { $reason }
 word-pane-action-fields-refused = Ibisが要求を拒否しました: { $reason }
 word-pane-action-document-changed = Ibisの処理中に文書が変更されました。もう一度実行してください。
+word-pane-action-selection = ここには追加できません。本文をクリックして、もう一度お試しください。
+word-pane-action-protected = この書類は保護されているか、読み取り専用です。Wordで編集を許可してから、もう一度お試しください。
 word-pane-action-halfway = 変更の途中でWordが停止しました。文書が元の状態に戻るまで［元に戻す］を選び、もう一度実行してください。
 word-pane-action-citation-changed = 選択した引用が変更されました。引用を読み込み直してください。
 word-pane-action-placeholder-changed = 新しいフィールドを挿入した後に文書が変更されました。もう一度実行してください。

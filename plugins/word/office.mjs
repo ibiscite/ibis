@@ -383,13 +383,19 @@ function loadEditable(context, window = context.document.activeWindow) {
   return () => window.isActive && !doc.isReadOnly && doc.protectionType === "NoProtection";
 }
 
+/** Why a loaded document can't be written: protected, or no longer the one in front. */
+function notEditable(window) {
+  return new WordActionError(window.isActive ? "actionProtected" : "actionDocumentChanged");
+}
+
 function locateCaret(found, range) {
   const fields = found.all.filter((entry) => entry.story === found.body)
     .map(({ result }) => result.compareLocationWith(range));
   const marks = found.notes.map(({ reference }) => reference.compareLocationWith(range));
   return () => {
     if (![...fields, ...marks].every((place) => precedes(place) || follows(place))) {
-      throw new WordActionError("actionDocumentChanged");
+      // Inside a citation or a note mark.
+      throw new WordActionError("actionSelection");
     }
     return {
       caret: true, story: { number: 0 },
@@ -410,9 +416,9 @@ async function captureInsertion(context, bibliography, original, found) {
   const collapsed = selection.compareLocationWith(range);
   const editable = loadEditable(context, window);
   await context.sync();
-  if (!editable() || (same && same.value !== "Equal") || !["MainDoc", "Section", "TableCell"].includes(body.type)) {
-    throw new WordActionError("actionDocumentChanged");
-  }
+  if (!editable()) throw notEditable(window);
+  if (same && same.value !== "Equal") throw new WordActionError("actionDocumentChanged");
+  if (!["MainDoc", "Section", "TableCell"].includes(body.type)) throw new WordActionError("actionSelection");
   const paragraph = range.paragraphs.getFirst();
   const paragraphs = bibliography ? doc.body.paragraphs : null;
   const previous = bibliography ? paragraph.getPreviousOrNullObject() : null;
@@ -427,7 +433,8 @@ async function captureInsertion(context, bibliography, original, found) {
   const stillEditable = loadEditable(context, window);
   const caret = found && !bibliography ? locateCaret(found, range) : null;
   await context.sync();
-  if (!stillEditable() || stillSelected.value !== "Equal") throw new WordActionError("actionDocumentChanged");
+  if (!stillEditable()) throw notEditable(window);
+  if (stillSelected.value !== "Equal") throw new WordActionError("actionDocumentChanged");
   const facts = {
     selection: collapsed.value === "Equal" ? "caret" : "range",
     paragraph: paragraphFacts(paragraph),

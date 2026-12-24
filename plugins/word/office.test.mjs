@@ -872,7 +872,7 @@ test("an inactive or protected Word window leaves the citation untouched", async
   await assert.rejects(insert());
   target.activeWindow.isActive = true;
   target.protectionType = "AllowOnlyReading";
-  await assert.rejects(insert());
+  await assert.rejects(insert(), { word: "actionProtected" });
   assert.deepEqual(word.main, []);
   assert.deepEqual(word.properties, []);
 });
@@ -1435,4 +1435,15 @@ test("a refused refresh names the citation that stopped it", async () => {
   await run("edit", { field: "b2", original: damaged, key: "vale2024" }, doc, ibis);
   assert.equal((await citations(doc))[1].text, "(Vale, 2024)");
   assert.deepEqual((await ask()).kept, []);
+});
+
+test("a caret in a footnote is not called a document that changed", async () => {
+  const word = new Word();
+  const selection = word.context.document.getSelection;
+  word.context.document.getSelection = () => {
+    const at = selection();
+    return { ...at, getRange: (where) => ({ ...at.getRange(where), parentBody: { load() {}, type: "Footnote" } }) };
+  };
+  await assert.rejects(run("insert", { style: "chicago-notes-bibliography", key: "vale2024" }, document(word.context), ibis),
+    { word: "actionSelection" });
 });

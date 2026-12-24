@@ -1655,6 +1655,7 @@ picker-word-refused =
         [no-document] Not inserted. No document is open in Word.
         [changed] Not inserted. The document changed while Ibis was working. Try again.
         [selection] Not inserted. Ibis can’t add a citation here. Click in the main text and try again.
+        [protected] Not inserted. This document is protected or read-only. Allow editing in Word and try again.
         [zotero] Not inserted. Zotero manages the citations in this document. To switch to Ibis, make a copy of the document and choose Refresh Citations there. Your citation is still in the picker.
         [unreadable] Not inserted. Ibis couldn’t read the citations already in this document.
         [reference] Not inserted. Ibis couldn’t find a reference in your library.
@@ -3664,6 +3665,8 @@ word-pane-action-engine-invalid-reply = Ibis returned an invalid answer.
 word-pane-action-engine-failed = Ibis failed: { $reason }
 word-pane-action-fields-refused = Ibis refused: { $reason }
 word-pane-action-document-changed = The document changed while Ibis worked. Run it again.
+word-pane-action-selection = Ibis can’t add this here. Click in the main text, then try again.
+word-pane-action-protected = This document is protected or read-only. Allow editing in Word, then try again.
 word-pane-action-halfway = Word stopped partway through the change. Choose Undo until the document is as it was, then try again.
 word-pane-action-citation-changed = The selected citation changed. Read the citations again.
 word-pane-action-placeholder-changed = The document changed after placing the new field. Run it again.

@@ -8520,6 +8520,7 @@ enum WordRefusal: String, Codable, Hashable, Sendable {
     case notInFront = "not-in-front"
     case changed = "changed"
     case selection = "selection"
+    case protected = "protected"
     case zotero = "zotero"
     case unreadable = "unreadable"
     case reference = "reference"

@@ -358,11 +358,14 @@ $undo = $null
       $switched = $switched -or $window.Hwnd -ne $request.window -or
         [Ibis.WordFocus]::GetForegroundWindow().ToInt32() -ne $request.window
     }
-    if ($request.action -in 'placement', 'placeholder', 'places', 'convert') {
-      $switched = $switched -or $doc.ReadOnly -or $doc.ProtectionType -ne -1
-    }
     if ($switched) {
       [Console]::Out.WriteLine('{"switched":true}')
+      [Console]::Out.Flush()
+      continue
+    }
+    if ($request.action -in 'placement', 'placeholder', 'places', 'convert' -and
+        ($doc.ReadOnly -or $doc.ProtectionType -ne -1)) {
+      [Console]::Out.WriteLine('{"protected":true}')
       [Console]::Out.Flush()
       continue
     }

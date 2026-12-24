@@ -405,6 +405,7 @@ picker-word-refused =
         [no-document] 未插入。Word 中没有打开的文稿。
         [changed] 未插入。Ibis 处理期间文稿发生了更改。请重试。
         [selection] 未插入。Ibis 无法在此处添加引用。请点按正文，然后重试。
+        [protected] 未插入。此文稿受保护或为只读。请在 Word 中允许编辑，然后重试。
         [zotero] 未插入。此文稿中的引用由 Zotero 管理。要切换到 Ibis，请制作文稿副本，并在副本中选择“刷新引用”。你的引用仍在选取器中。
         [unreadable] 未插入。Ibis 无法读取此文稿中已有的引用。
         [reference] 未插入。Ibis 在你的文献库中找不到某条参考文献。
@@ -1468,6 +1469,8 @@ word-pane-action-engine-invalid-reply = Ibis 返回了无效的响应。
 word-pane-action-engine-failed = Ibis 操作失败：{ $reason }
 word-pane-action-fields-refused = Ibis 拒绝了请求：{ $reason }
 word-pane-action-document-changed = Ibis 处理期间文档发生了更改。请重试。
+word-pane-action-selection = Ibis 无法在此处添加。请点按正文，然后重试。
+word-pane-action-protected = 此文稿受保护或为只读。请在 Word 中允许编辑，然后重试。
 word-pane-action-halfway = Word 在更改过程中停止。请反复选择“撤销”，直到文档恢复原样，然后重试。
 word-pane-action-citation-changed = 选定的引用已更改。请重新读取引用。
 word-pane-action-placeholder-changed = 插入新域后文档发生了更改。请重试。
