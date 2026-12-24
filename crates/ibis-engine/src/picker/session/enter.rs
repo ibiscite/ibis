@@ -166,7 +166,7 @@ impl PickerSession {
         if press.variant == DeliveryVariant::ReferenceList {
             self.prepare_reference_list(engine)?;
             let mut state = self.state(engine);
-            state.deliver = Self::delivery(&state, press);
+            state.deliver = self.delivery(&state, press);
             return Ok(state);
         }
         let mut state = self.state(engine);
@@ -198,26 +198,34 @@ impl PickerSession {
                 .citation
                 .iter()
                 .any(|entry| entry.row.id == page.item && entry.details.locator.as_ref() == Some(&page.locator))
-                .then(|| Self::grant(&state, press))
+                .then(|| self.grant(&state, press))
                 .flatten()
         } else {
             // A chosen row was on screen, but a new reply can have replaced the rows since.
             press.seen = clicked.or(press.seen);
-            Self::delivery(&state, press).filter(|_| clicked_is_current)
+            self.delivery(&state, press).filter(|_| clicked_is_current)
         };
         Ok(state)
     }
 
-    pub(super) fn delivery(state: &PickerState, press: Press) -> Option<PickerDelivery> {
+    pub(super) fn delivery(&self, state: &PickerState, press: Press) -> Option<PickerDelivery> {
         (state.citation_decided || (press.seen.is_some() && press.seen == state.highlight))
-            .then(|| Self::grant(state, press))
+            .then(|| self.grant(state, press))
             .flatten()
     }
 
-    fn grant(state: &PickerState, press: Press) -> Option<PickerDelivery> {
+    fn grant(&self, state: &PickerState, press: Press) -> Option<PickerDelivery> {
         let preview = state.screen.preview.as_ref()?;
         let (shown, shown_reason) = press.said();
+        let waits = !press.copy
+            && press.variant == DeliveryVariant::Primary
+            && shown == DeliveryAction::Paste
+            && self.app_takes_it();
         Some(PickerDelivery {
+            waiting: waits.then(|| {
+                let app = self.delivery_target().unwrap_or_default();
+                crate::catalogue::say(self.language, "picker-delivery-waiting", &[("app", &app)])
+            }),
             press: press.id.unwrap_or_default(),
             ticket: preview.ticket.clone(),
             content_hash: preview.content_hash.clone(),

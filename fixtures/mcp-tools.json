@@ -670,6 +670,10 @@
               "type": "string"
             },
             {
+              "const": "not-taken",
+              "type": "string"
+            },
+            {
               "const": "settings-read-timeout",
               "type": "string"
             },
@@ -2631,6 +2635,10 @@
             },
             {
               "const": "no-answer",
+              "type": "string"
+            },
+            {
+              "const": "not-taken",
               "type": "string"
             },
             {

@@ -321,6 +321,7 @@ pub(super) fn resolve_action_label(notice: &mut PickerNotice, language: Language
                 PickerFix::OpenZotero => PickerActionId::OpenSource,
                 PickerFix::AllowPaste => PickerActionId::AllowPaste,
                 PickerFix::AllowFileAccess => PickerActionId::AllowFileAccess,
+                PickerFix::DeliverAgain => PickerActionId::Deliver,
                 PickerFix::AllowScreenRecording | PickerFix::UseCopiedScreenshot | PickerFix::AllowAutomation => {
                     return None;
                 }
