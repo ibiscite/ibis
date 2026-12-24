@@ -415,8 +415,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
                 landed = snapshot().get("focus")
             if landed != expected:
                 raise AssertionError(f"{label} from {name(control)} reached {name(landed)}, not {name(expected)}. "
-                                     "If the picker's order changed on purpose, update TAB_ORDER, the "
-                                     "known ids in check-picker.ps1 and the README")
+                                     "If the picker's order changed on purpose, update TAB_ORDER")
             if expected == "Results" and last.get("selected") != [TITLES[0]]:
                 raise AssertionError(f"Focusing the results changed the highlighted result: {last}")
         print(f"UIA observed {label}: " + " -> ".join(name(control) for control in order), flush=True)

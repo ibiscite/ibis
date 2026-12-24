@@ -274,19 +274,13 @@ export async function documentStyle(doc) {
 }
 
 /**
- * The document's preferences, its citations, as `citations` lists them, and its first
+ * The document's citations, as `citations` lists them, and its first
  * bibliography field's id, or null when it has none.
  */
 export async function survey(doc) {
-  const { prefs, fields, others, caret } = await doc.read({ selection: true });
+  const { fields, others, caret } = await doc.read({ selection: true });
   const bibliography = fields.find(isBibliography);
-  return { caret, prefs, empty: !fields.length, citations: listCitations(fields), bibliography: bibliography?.id ?? null, others: others ?? {} };
-}
-
-/** Whether a document without a field had citations until Writer saved it. */
-export async function citationsLost({ prefs, empty }, ibis) {
-  if (!empty || !prefs) return false;
-  return Boolean((await ibis(request("word", { prefs, fields: [] }))).lost);
+  return { caret, citations: listCitations(fields), bibliography: bibliography?.id ?? null, others: others ?? {} };
 }
 
 function isBibliography({ code }) {

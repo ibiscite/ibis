@@ -178,13 +178,12 @@ fn shell_sources() -> Vec<std::path::PathBuf> {
         "native/linux/src",
         "plugins/word",
         "plugins/obsidian",
-        "plugins/libreoffice/extension",
+        "plugins/libreoffice",
     ] {
         walk(&root.join(dir), &mut files);
     }
-    // The other files beside the add-on only drive its tests.
-    for file in ["writer.mjs", "writer.py"] {
-        files.push(root.join("plugins/libreoffice").join(file));
+    for file in ["sidebar.html", "sidebar.mjs", "gdocs.mjs", "Code.js"] {
+        files.push(root.join("plugins/google-docs").join(file));
     }
     files.retain(|path| {
         let name = path.file_name().unwrap().to_string_lossy();
@@ -366,8 +365,7 @@ fn shell_literals() -> BTreeSet<String> {
             if code.starts_with("#[cfg(test)]") || code.starts_with("mod tests") {
                 break;
             }
-            let python_comment = relative.ends_with(".py") && (code.starts_with('#') || code.starts_with("\"\"\""));
-            if code.starts_with("//") || code.starts_with('*') || python_comment {
+            if code.starts_with("//") || code.starts_with('*') || (relative.ends_with(".py") && code.starts_with('#')) {
                 continue;
             }
             for capture in copy.literal.captures_iter(line) {

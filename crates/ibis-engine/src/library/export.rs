@@ -1,14 +1,16 @@
 //! A backup is a portable ZIP, independent of settings and of what Zotero holds.
 //! It holds every history and every row of a person's own work: `TABLES` says
-//! which tables those are. The journal is authoritative; restore never reads the
-//! plain files beside it.
+//! which tables those are. The journal is authoritative. Plain files can be edited separately and
+//! offered for review, never silently applied by restore.
 use super::{
     identity::random_id,
     merge::{self, History},
     store::{Kept, LocalLibrary, TABLES, install_pdf, read_objects, read_pdf, unavailable},
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
-use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, LibraryId, LibraryObject};
+use ibis_core::contract::{
+    EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, LibraryId, LibraryObject, Note, SnapshotObject,
+};
 use ibis_sources::pdf;
 use rusqlite::{Connection, TransactionBehavior, params, types::ValueRef};
 use serde::{Deserialize, Serialize};
@@ -294,6 +296,100 @@ impl LocalLibrary {
         tx.commit().map_err(unavailable)?;
         self.id = backup.library;
         self.publish(view)
+    }
+
+    pub fn add_note(&mut self, parent: &ItemRef, text: String) -> Result<ItemRef> {
+        let id = ItemRef {
+            library: self.id.clone(),
+            key: random_id()?,
+        };
+        let object = LibraryObject::Note(Note {
+            id: id.clone(),
+            parent: Some(parent.clone()),
+            text,
+        });
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(unavailable)?;
+        let mut objects = read_objects(&tx, &self.id)?;
+        if !objects.iter().any(|o| o.id() == parent && o.as_record().is_some()) {
+            return Err(ErrorCode::NotFound.into());
+        }
+        merge::save(&tx, &object)?;
+        objects.push(object);
+        let view = merge::snapshot(&tx, objects)?;
+        tx.commit().map_err(unavailable)?;
+        self.publish(view)?;
+        Ok(id)
+    }
+
+    pub fn preview_copy(&self, item: &ItemRef, input: &[u8]) -> Result<CopyReview> {
+        if input.len() as u64 > MAX_COPY {
+            return Err(ErrorCode::ResourceLimit.into());
+        }
+        let before = self.engine().snapshot()?.get(item).ok_or(ErrorCode::NotFound)?.clone();
+        let after = match &before.object {
+            LibraryObject::Record(record) => {
+                let LibraryObject::Record(mut edited) =
+                    serde_json::from_slice(input).map_err(|_| ErrorCode::BadInput)?
+                else {
+                    return Err(ErrorCode::BadInput.into());
+                };
+                let mut checked = record.clone();
+                checked.csl = std::mem::take(&mut edited.csl);
+                edited.csl = record.csl.clone();
+                if edited != *record
+                    || ["id", "file", "citation-key"]
+                        .iter()
+                        .any(|k| checked.csl.contains_key(k))
+                {
+                    return Err(ErrorCode::BadInput.into());
+                }
+                LibraryObject::Record(checked)
+            }
+            LibraryObject::Note(note) => {
+                let mut edited = note.clone();
+                edited.text = std::str::from_utf8(input).map_err(|_| ErrorCode::BadInput)?.to_owned();
+                LibraryObject::Note(edited)
+            }
+            _ => return Err(ErrorCode::BadInput.into()),
+        };
+        Ok(CopyReview { before, after })
+    }
+
+    pub fn accept_copy(&mut self, review: CopyReview) -> Result<()> {
+        let item = review.before.object.id();
+        if let LibraryObject::Record(record) = review.after {
+            return self
+                .edit(item, &review.before.fingerprints.full, record.csl, None)?
+                .published;
+        }
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(unavailable)?;
+        let mut objects = read_objects(&tx, &self.id)?;
+        let old = objects.iter_mut().find(|o| o.id() == item).ok_or(ErrorCode::NotFound)?;
+        if old != &review.before.object {
+            return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::AdditionChanged));
+        }
+        *old = review.after;
+        merge::save(&tx, old)?;
+        let view = merge::snapshot(&tx, objects)?;
+        tx.commit().map_err(unavailable)?;
+        self.publish(view)
+    }
+}
+
+pub struct CopyReview {
+    before: SnapshotObject,
+    after: LibraryObject,
+}
+
+impl CopyReview {
+    pub fn changes(&self) -> (&LibraryObject, &LibraryObject) {
+        (&self.before.object, &self.after)
     }
 }
 

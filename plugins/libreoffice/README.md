@@ -27,8 +27,6 @@ In Writer:
   no longer holds keeps the details in the document.
 - **Ibis › Restyle Document** changes the style and moves citations into or
   out of notes. Other text in a note stays there.
-- **Ibis › Save a Copy for Word…** writes a `.docx` with live citations and
-  leaves the open document as it is.
 
 Ibis can read citations made with Zotero. To let Ibis manage them, choose
 **Refresh Citations** and confirm. Declining leaves the document alone.
@@ -37,25 +35,8 @@ The add-on calls the hidden `ibis libreoffice edit` helper over bounded
 standard input and output. Only a request identifier travels in the picker’s
 script URL. The helper uses the same field engine as Word. When moving fields
 between hosts, Ibis changes the field wrapper and document preferences,
-retaining the embedded references, locators and bibliography.
-
-### Word files
-
-Writer keeps citations as reference marks, Word as fields. An open document
-always has reference marks, because Writer loses a field's code when a person
-undoes its deletion. `ibis_files.py` runs when Writer opens or saves a document:
-
-- Opening a `.docx` or `.rtf` turns its citation fields into reference marks.
-- **Save** and **Save As** in those formats write fields. The open document gets
-  its reference marks back at once, along with its Undo list. Redo is emptied.
-- Any other format, such as `.doc`, holds only the text of the citations. Ibis
-  says so once the file is saved.
-
-This also covers citations Zotero manages, which stay Zotero's. LibreOffice does
-not tell an extension which format **File › Save a Copy**, **Export** or
-**Email as Microsoft Word** writes, so those files have plain text citations.
-Use **Ibis › Save a Copy for Word…** instead. Ibis in Word recognises such a file
-and says what to do.
+retaining the embedded references, locators and bibliography. This requires
+live field codes. Saving as plain text loses them.
 
 Ubuntu and Debian package LibreOffice's Python support separately. Without
 `libreoffice-script-provider-python`, LibreOffice refuses the add-on, so Ibis names
@@ -111,8 +92,3 @@ temporary directory. It runs APA and Chicago notes through the runner, reopens
 the saved files to inspect their fields and bibliography, and checks that repeat
 refreshes write zero fields. It skips when LibreOffice with Python UNO is
 unavailable.
-
-`plugins::citations_stay_live_between_word_files_and_writer` installs the add-on
-in a headless Writer with its own profile. It opens Word files with the fields of
-`fixtures/zotero/word`, saves them, takes them through `.odt`, `.rtf` and `.doc`,
-and checks every code, the formatting, Undo and the open document.

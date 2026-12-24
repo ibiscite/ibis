@@ -45,12 +45,6 @@
             <prop oor:name="Target" oor:type="xs:string"><value>_self</value></prop>
             <prop oor:name="Context" oor:type="xs:string"><value>com.sun.star.text.TextDocument</value></prop>
           </node>
-          <node oor:name="m7" oor:op="replace">
-            <prop oor:name="URL" oor:type="xs:string"><value>vnd.sun.star.script:ibis.oxt|python|ibis.py$save_for_word?language=Python&amp;location=user:uno_packages</value></prop>
-            <prop oor:name="Title" oor:type="xs:string"><value>@SAVE_FOR_WORD@</value></prop>
-            <prop oor:name="Target" oor:type="xs:string"><value>_self</value></prop>
-            <prop oor:name="Context" oor:type="xs:string"><value>com.sun.star.text.TextDocument</value></prop>
-          </node>
         </node>
       </node>
     </node>

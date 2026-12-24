@@ -1,19 +1,17 @@
 //! The desktop and web APIs share the same checks and write protocol.
 //! Keep grants, upload destinations and version spaces strictly separate.
 
+use super::handoff::{DirectWriter, storage};
 use super::{Destination, MARKER, Receipt, WriteError, WriteProblem};
 use crate::Cancellation;
-use crate::library::store::LocalLibrary;
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::change::{ChangePresentation, ChangeSet, EntryChange, EntryChangeKind, FieldChange};
 use ibis_core::contract::{Fingerprint, ItemRef, LibraryId};
 use ibis_core::zotero::{Library, WebLibrary};
-use ibis_os::atomic_file::{lock_within, open_private};
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
-use std::fs::File;
 use std::path::Path;
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -417,6 +415,33 @@ impl Client {
         self.upload(library, key, created_version, pdf)
     }
 
+    pub(super) fn resume(
+        &self,
+        library: &str,
+        parent: &str,
+        key: &str,
+        child: &Value,
+        pdf: &Pdf,
+    ) -> Result<u64, WriteError> {
+        let data = &child["data"];
+        if data["parentItem"] != parent
+            || data["itemType"] != "attachment"
+            || data["linkMode"] != "imported_file"
+            || data["filename"] != pdf.title
+            || data["contentType"] != "application/pdf"
+        {
+            return Err(WriteProblem::Changed.into());
+        }
+        let version = child["version"].as_u64().ok_or(WriteProblem::ZoteroWrite)?;
+        if data["md5"] == checksum(pdf) {
+            return Ok(version);
+        }
+        if !data["md5"].is_null() {
+            return Err(WriteProblem::Changed.into());
+        }
+        self.upload(library, key, version, pdf)
+    }
+
     fn upload(&self, library: &str, key: &str, created_version: u64, pdf: &Pdf) -> Result<u64, WriteError> {
         let file = format!("{library}/items/{key}/file");
         let md5 = checksum(pdf);
@@ -612,7 +637,7 @@ impl Client {
         }
     }
 
-    fn item_version(&self, library: Library, key: &str) -> Result<Option<u64>, WriteError> {
+    pub(super) fn item(&self, library: Library, key: &str) -> Result<Option<Value>, WriteError> {
         if !valid_key(key) {
             return Err(WriteProblem::Invalid.into());
         }
@@ -621,68 +646,105 @@ impl Client {
             return Ok(None);
         }
         let item: Value = read_json(response)?;
-        if item["key"] != key || item["data"]["deleted"] == true || item["data"]["deleted"] == 1 {
+        if item["key"] != key
+            || !item["version"].is_u64()
+            || item["data"]["deleted"] == true
+            || item["data"]["deleted"] == 1
+        {
             return Err(WriteProblem::Changed.into());
         }
-        item["version"]
-            .as_u64()
-            .map(Some)
-            .ok_or_else(|| WriteProblem::Changed.into())
+        Ok(Some(item))
     }
 
-    /// The item that already has this DOI. Search results are candidates only.
-    /// Reject ambiguous or truncated answers instead of guessing from a title.
-    pub(super) fn lookup(&self, library: Library, fields: &Map<String, Value>) -> Result<Option<String>, WriteError> {
+    fn item_version(&self, library: Library, key: &str) -> Result<Option<u64>, WriteError> {
+        Ok(self.item(library, key)?.and_then(|item| item["version"].as_u64()))
+    }
+
+    /// Key first. Search results are candidates only. Reject ambiguous,
+    /// conflicting or truncated answers instead of guessing from a title.
+    pub(super) fn lookup(
+        &self,
+        library: Library,
+        key: Option<&str>,
+        fields: &Map<String, Value>,
+    ) -> Result<Option<(String, u64)>, WriteError> {
+        let scoped = key.map(|key| self.item(library, key)).transpose()?.flatten();
         let doi = |s: &str| ibis_core::identifier::public_doi(s).map(|id| id.to_ascii_lowercase());
-        let Some(wanted) = fields
+        let wanted = fields
             .get("DOI")
             .and_then(Value::as_str)
             .filter(|s| !s.trim().is_empty())
-        else {
-            return Ok(None);
-        };
-        let wanted = doi(wanted).ok_or(WriteProblem::Invalid)?;
-        let query = url::form_urlencoded::Serializer::new(String::new())
-            .append_pair("q", &wanted)
-            .finish();
-        let mut found: Option<String> = None;
-        for offset in (0..10000).step_by(100) {
-            let response = self.get(&format!(
-                "{}/items/top?{query}&qmode=everything&limit=100&start={offset}",
-                self.prefix(library)
-            ))?;
-            let total = header(&response, "Total-Results").and_then(|s| s.parse::<usize>().ok());
-            let items: Vec<Value> = read_json(response)?;
-            for item in &items {
-                let data = &item["data"];
-                let remote = data["DOI"]
-                    .as_str()
-                    .and_then(doi)
-                    .or_else(|| data["extra"].as_str()?.lines().find_map(doi));
-                if remote.as_ref() != Some(&wanted) {
-                    continue;
-                }
+            .map(|s| doi(s).ok_or(WriteProblem::Invalid))
+            .transpose()?;
+        let mut found: Option<(String, u64)> = None;
+        let mut consider = |item: &Value, direct: bool| -> Result<(), WriteError> {
+            let data = &item["data"];
+            let remote = data["DOI"]
+                .as_str()
+                .and_then(doi)
+                .or_else(|| data["extra"].as_str()?.lines().find_map(&doi));
+            if direct && (wanted != remote || wanted.is_none() && fields.get("title") != data.get("title")) {
+                return Err(WriteProblem::KeyTaken.into());
+            }
+            if direct || wanted.is_some() && wanted == remote {
                 let key = item["key"]
                     .as_str()
                     .filter(|key| valid_key(key))
                     .ok_or(WriteProblem::ZoteroWrite)?;
+                let version = item["version"].as_u64().ok_or(WriteProblem::ZoteroWrite)?;
                 if data["deleted"] == true
                     || data["deleted"] == 1
-                    || found.replace(key.to_owned()).is_some_and(|old| old != key)
+                    || found
+                        .replace((key.to_owned(), version))
+                        .is_some_and(|old| old.0 != key || old.1 != version)
                 {
                     return Err(WriteProblem::Repeated.into());
                 }
             }
-            if items.len() < 100 {
-                if total.is_some_and(|n| n > offset + items.len()) {
-                    return Err(WriteProblem::ZoteroWrite.into());
-                }
-                return Ok(found);
-            }
+            Ok(())
+        };
+        if let Some(item) = scoped {
+            consider(&item, true)?;
         }
-        Err(WriteProblem::TooLarge.into())
+        if let Some(id) = &wanted {
+            let query = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("q", id)
+                .finish();
+            for offset in (0..10000).step_by(100) {
+                let response = self.get(&format!(
+                    "{}/items/top?{query}&qmode=everything&limit=100&start={offset}",
+                    self.prefix(library)
+                ))?;
+                let total = header(&response, "Total-Results").and_then(|s| s.parse::<usize>().ok());
+                let items: Vec<Value> = read_json(response)?;
+                for item in &items {
+                    consider(item, false)?;
+                }
+                if items.len() < 100 {
+                    if total.is_some_and(|n| n > offset + items.len()) {
+                        return Err(WriteProblem::ZoteroWrite.into());
+                    }
+                    return Ok(found);
+                }
+            }
+            return Err(WriteProblem::TooLarge.into());
+        }
+        Ok(found)
     }
 
+    /// The local API rejects numeric personal scopes other than its
+    /// signed-in user. Never infer an account from users/0 or a title.
+    pub(crate) fn verify_scope(&self, target: WebLibrary) -> Result<(), WriteError> {
+        let path = match target {
+            WebLibrary::User(id) => format!("users/{id}"),
+            WebLibrary::Group(id) => format!("groups/{id}"),
+        };
+        let response = self.get(&format!("{path}/items?format=versions&limit=1"))?;
+        if response.status().as_u16() != 200 {
+            return Err(WriteProblem::ZoteroAuthorization.into());
+        }
+        Ok(())
+    }
     fn get(&self, path: &str) -> Result<Response<Body>, WriteError> {
         let response = self
             .headers(self.agent().get(format!("{}{path}", self.root)), false)
@@ -810,43 +872,33 @@ pub(crate) struct Citation<'a> {
     pub resolved: Option<(&'a ItemRef, &'a Fingerprint, &'a ItemRef)>,
 }
 
-/// One write to a Zotero library at a time: held until the write is settled,
-/// so a second window or app cannot send the same change.
-pub(super) struct DirectWriter {
-    local: LocalLibrary,
-    /// The library's own address, or `None` for the personal library of a
-    /// Zotero on this computer, which names no account.
-    target: Option<WebLibrary>,
-    _lock: Option<File>,
-}
-
 impl DirectWriter {
-    pub(super) fn open(settings: &Path, client: &Client, library: Library) -> Result<Self, WriteError> {
-        let local =
-            LocalLibrary::connect(&crate::settings::library_root(settings).map_err(storage)?).map_err(storage)?;
-        let target = match (library, &client.route) {
-            (Library::Group(id), _) => Some(WebLibrary::Group(id)),
-            (Library::User, Route::Web { account }) => Some(WebLibrary::User(*account)),
-            (Library::User, Route::Local { .. }) => None,
+    /// Only keys witnessed by this installation can stand in for an
+    /// active provider handle. Peer acknowledgements have no write version.
+    fn collection_links(&self) -> Result<HashMap<ItemRef, String>, WriteError> {
+        let Some(target) = self.target else {
+            return Ok(HashMap::new());
         };
-        let lock = target
-            .map(|target| {
-                let name = format!("zotero-writer-{target}.lock").replace('/', "-");
-                let file = open_private(&local.root.join(name)).map_err(storage)?;
-                lock_within(&file, Duration::from_secs(3)).map_err(storage)?;
-                Ok::<_, WriteError>(file)
+        let mut stmt = self
+            .local
+            .db
+            .prepare(
+                "SELECT item,external FROM zotero_jobs WHERE target=? AND version IS NOT NULL AND external IS NOT NULL",
+            )
+            .map_err(storage)?;
+        let links = stmt
+            .query_map([target.to_string()], |row| {
+                Ok((
+                    ItemRef {
+                        library: self.local.id.clone(),
+                        key: row.get(0)?,
+                    },
+                    row.get(1)?,
+                ))
             })
-            .transpose()?;
-        Ok(Self {
-            local,
-            target,
-            _lock: lock,
-        })
+            .map_err(storage)?;
+        links.collect::<Result<_, _>>().map_err(storage)
     }
-}
-
-fn storage(_: impl std::fmt::Debug) -> WriteError {
-    WriteProblem::NotSaved.into()
 }
 
 impl crate::Engine {
@@ -866,7 +918,7 @@ impl crate::Engine {
         let authorize = || connect(&settings, &self.zotero_root(), route, zotero);
         let client = authorize()?;
         let _journal = self.project_store()?.lock()?;
-        let writer = DirectWriter::open(&settings, &client, zotero)?;
+        let writer = crate::library::store::LocalLibrary::direct_writer(&settings, &client, zotero)?;
         let request = CollectionRequest {
             destination: &destination,
             name,
@@ -971,19 +1023,26 @@ impl Client {
 
     fn collection_members(
         &self,
+        writer: &DirectWriter,
         request: &CollectionRequest<'_>,
         report: &mut CollectionReport,
     ) -> Result<Vec<Membership>, WriteError> {
         let Destination::Zotero { library, zotero, .. } = request.destination else {
             return Err(WriteProblem::LibraryKind.into());
         };
+        let links = writer.collection_links()?;
         let scoped = |citation: &Citation<'_>| {
             let (id, _, external) = citation.resolved?;
-            [id, external]
-                .into_iter()
-                .find(|item| &item.library == library)
-                .map(|item| item.key.clone())
-                .filter(|key| valid_key(key))
+            let active = [id, external].into_iter().find(|item| &item.library == library);
+            let linked = links.get(id);
+            if active.zip(linked).is_some_and(|(a, b)| &a.key != b) {
+                return None;
+            }
+            active
+                .map(|item| &item.key)
+                .or(linked)
+                .filter(|k| valid_key(k))
+                .cloned()
         };
         let mut seen = HashSet::new();
         let keys: Vec<_> = request
@@ -1087,7 +1146,7 @@ impl Client {
             return Ok(report);
         }
         let version = self.library_version(*zotero)?;
-        let mut updates = self.collection_members(&request, &mut report)?;
+        let mut updates = self.collection_members(writer, &request, &mut report)?;
         if updates.is_empty() {
             return if confirm.is_some() {
                 Err(WriteProblem::Changed.into())
@@ -1363,7 +1422,12 @@ pub(super) mod tests {
             };
             (format!("GET /api/users/0/{path}"), "200 OK", 4, body)
         });
-        let writer = DirectWriter::open(&dir.path().join("settings.json"), &client, Library::User).unwrap();
+        let writer = crate::library::store::LocalLibrary::direct_writer(
+            &dir.path().join("settings.json"),
+            &client,
+            Library::User,
+        )
+        .unwrap();
         let item = ItemRef {
             library: LibraryId::new("invented").unwrap(),
             key: "ABCD2345".into(),
@@ -1402,41 +1466,8 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn one_doi_on_two_zotero_items_needs_the_person_and_one_names_that_item() {
-        let same = |key: &str| json!({"key":key,"version":27,"data":{"extra":"DOI: 10.1234/TIDES"}});
-        let near = json!({"key":"MNPQ2345","version":3,"data":{"DOI":"10.1234/tides-2"}});
-        for (items, expected) in [
-            (json!([near, same("ABCD2345")]), Ok(Some("ABCD2345".to_owned()))),
-            (json!([near]), Ok(None)),
-            (json!([same("ABCD2345"), same("EFGH6789")]), Err(WriteProblem::Repeated)),
-        ] {
-            let (client, done) = zotero(1, move |_, _, _| {
-                let path = "users/0/items/top?q=10.1234%2Ftides&qmode=everything&limit=100&start=0";
-                (format!("GET /api/{path}"), "200 OK", 27, items.clone())
-            });
-            let fields = json!({"title":"Tides","DOI":"https://doi.org/10.1234/tides"});
-            let found = client.lookup(Library::User, fields.as_object().unwrap());
-            assert_eq!(found.map_err(|error| error.kind()), expected);
-            done();
-        }
-    }
-
-    #[test]
-    fn only_one_writer_holds_a_zotero_library_at_a_time() {
-        let dir = tempfile::tempdir().unwrap();
-        let settings = dir.path().join("settings.json");
-        let (client, done) = zotero(0, |_, _, _| unreachable!());
-        let writer = DirectWriter::open(&settings, &client, Library::Group(42)).unwrap();
-        let file = || open_private(&writer.local.root.join("zotero-writer-group-42.lock")).unwrap();
-        assert!(lock_within(&file(), Duration::ZERO).is_err());
-        let again = file();
-        drop(writer);
-        assert!(lock_within(&again, Duration::from_secs(1)).is_ok());
-        done();
-    }
-
-    #[test]
     fn manuscript_collection_requires_the_reviewed_scope_and_reconciles_lost_replies() {
+        use crate::library::store::LocalLibrary;
         for (lost, partial, steps, count) in [(false, false, 15, 2), (false, true, 17, 1), (true, false, 16, 0)] {
             let dir = tempfile::tempdir().unwrap();
             let settings = dir.path().join("settings.json");
@@ -1555,7 +1586,7 @@ pub(super) mod tests {
             };
             let cancel = crate::Cancellation::default();
             let run = |confirm: Option<&Fingerprint>, cites: &[Citation]| {
-                let writer = DirectWriter::open(&settings, &client, Library::Group(42))?;
+                let writer = LocalLibrary::direct_writer(&settings, &client, Library::Group(42))?;
                 client.collect(
                     &writer,
                     CollectionRequest {

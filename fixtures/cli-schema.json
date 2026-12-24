@@ -31246,10 +31246,6 @@
                 },
                 "type": "array"
               },
-              "lost": {
-                "description": "The preferences say this Word document came from Writer, and none of\nits citations did: they were saved as plain text.",
-                "type": "boolean"
-              },
               "move_fields": {
                 "description": "On refresh, move only these citations to the placement named by\n`notes`, then read the new field order before applying any edits.",
                 "items": {
@@ -35741,10 +35737,6 @@
                   "$ref": "#/$defs/KeptField"
                 },
                 "type": "array"
-              },
-              "lost": {
-                "description": "The preferences say this Word document came from Writer, and none of\nits citations did: they were saved as plain text.",
-                "type": "boolean"
               },
               "move_fields": {
                 "description": "On refresh, move only these citations to the placement named by\n`notes`, then read the new field order before applying any edits.",

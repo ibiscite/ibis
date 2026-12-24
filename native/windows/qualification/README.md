@@ -1,53 +1,24 @@
-# Qualify the native Windows picker
+# Check the native Windows app
 
-The repeatable check runs [the WinUI development build](../README.md) against
-the invented [BibTeX matrix library](../../../fixtures/matrix/bibtex.bib).
-Record the source commit and tested build with each result. Keep a hosted
-result in its own row, even when it exercises the same steps as a Windows desktop.
+Every check starts the staged app from [the development build](../README.md)
+in its own temporary profile with invented libraries. Run them from the
+checkout on an unlocked Windows desktop with Python 3 on PATH. A step that a
+script can take belongs in `scripts/native_check.py`, so the Mac and GNOME run
+it too. What is left here needs a person or Windows itself.
 
-## Hosted and repeatable
-
-Build and stage the app using the development instructions. Run the command
-from the checkout on an unlocked Windows desktop with Python 3 on PATH.
+## Picker
 
 ```powershell
 python -B native/windows/qualification/check-picker.py "$bundle/IbisPicker.exe"
 ```
 
-The check creates a temporary profile, saves the fixture through the engine's
-Choose Library request, and prints the Windows build and candidate hashes.
-It opens the actual app, checks the HWND and its owning PID, then checks
-search focus, `invented`, the Best matches heading, both selections and their APA previews. It chooses APA
-in the Format popover when the captured app uses another format. Tab in a typed
-search adds the pending references. The focus walk starts with Shift+Tab and
-checks the highlighted result, citation preview, Format, Actions and Copy Citation. Shift+Tab from
-search goes to the citation preview, as on the Mac, and walks back from there. The check finds each control by its UI Automation id, so a
-control added to the order fails with its name. It also opens Settings with
-Ctrl+, and checks the opening shortcut, Replace Library, and the paste setting.
-It adds one reference with Shift+Enter and a second with Tab, checks the Page 417 hint, switches the
-second reference to Year only with Ctrl+L, then uses Backspace and Ctrl+Z to
-remove and restore the reference with its locator and form. Ctrl+Y repeats the
-removal, and Ctrl+Z restores the reference, locator and form again. The check
-then verifies Keep My Order in the references menu, reopens the picker, and
-clears the restored draft through Start Over in Actions.
-It checks that search keeps every letter typed immediately after Shift+Enter in
-Pandoc, after Backspace removes a reference, after Ctrl+Z restores it and after
-Ctrl+Y removes it again.
-The check records whether the window was already foreground when
-first observed and may ask Windows to bring it forward, but it sends a key
-only while the picker or its Settings window is in front. Exit status 2 means
-the check could not start, or refused to type, in the given environment. The
-check closes the picker and its engine when it finishes.
+It checks search, the previews, the focus order, adding and removing references
+with undo, Keep My Order and Start Over. It types only while the picker or its
+Settings window is in front. Exit status 2 means it could not start, or refused
+to type.
 
-Add `--bibliography` to check **Deliver Bibliography Entry** from the Commands
-menu and the Ctrl+K palette with paste turned off. The check selects APA again
-if the picker returns to another format after delivery. Both commands must copy
-the exact APA bibliography entry for the highlighted invented reference.
-
-| Evidence | System and source | Covered |
-| --- | --- | --- |
-| [First interactive proof](https://github.com/ibiscite/ibis/actions/runs/46223282099) | Windows Server 2025, `09e03a19` | WinUI launch, HWND owner, focus after foregrounding, real input, and UI Automation selection and preview. |
-| [Checked-copy proof](https://github.com/ibiscite/ibis/actions/runs/46229979300) | Windows Server 2025, `eacdb852` | Return, the Copy citation button, exact clipboard text, rapid Down then Return, no-match and busy-clipboard preservation, and readback after exit. |
+Add `--bibliography` to check **Deliver Bibliography Entry** with paste turned
+off.
 
 ## Reference actions and drag
 
@@ -71,13 +42,8 @@ On the same desktop, run the focused Settings check with an invented profile:
 python -B native/windows/qualification/check-settings-search.py "$bundle/IbisPicker.exe" --shots target/settings-search-shots
 ```
 
-It types into the native search field with the sidebar open at the default
-width and through the navigation toggle at narrow width. It checks that an
-unmatched query leaves the page in place, that **Show authors** focuses the
-toggle on **Citing**, and that a newer category selection or Back keeps the
-page selected. It toggles **Show authors** with the keyboard and reads the
-saved value through the engine. The timings include UI Automation and polling
-overhead. `--shots` runs both themes and saves a Settings capture at each width.
+It checks search, moving to a result, Back, and a toggle saved with the
+keyboard, at both widths and in both themes.
 
 ## Capture review screens
 
@@ -88,17 +54,8 @@ the Windows picker and its engine as described above, then run:
 python -B native/windows/qualification/shots.py "$bundle/IbisPicker.exe" target/windows-shots
 ```
 
-The command uses the same invented library and IDs as the Mac and GTK
-galleries in `fixtures/review-scenarios.json`. It captures `empty`, `results`,
-`chosen`, `citation-details`, `format-popover`, `palette`, `missing-library`, `no-matches`, five
-Settings pages and `welcome` as PNGs under `light/`
-and `dark/`. Add `--only results settings-general` to capture specific states.
-Each state uses a fresh profile. The harness opens a disposable foreground
-document, drives the owned picker, and saves pixels from the owned window.
-
-On Windows 10 Education 22H2 x64, build `19045.6456`, the development app
-from `e45cb59a` passed the repeatable picker check and rendered all six review
-states in light and dark appearance.
+It saves the scenes of `fixtures/review-scenarios.json` as PNGs under `light/`
+and `dark/`. Add `--only results settings-general` for some of them.
 
 ## Clear citation history
 
@@ -197,13 +154,6 @@ registers for automation.
    cursor in the main text and leave the fields unchanged. Return to the
    main text and verify that refresh succeeds.
 
-On Windows 10 Education 22H2 x64 (19045.6456), Microsoft 365 Word x64
-(16.0.20326.20318) passed live picker insertion, locator edit, bibliography,
-restyle, refresh, save and reopen, the two-citation note round trip and the
-header refusal. The WinUI stage came from the Check Library review, with
-engine and native library from `63ec518b`. The Office pane, manual clipboard
-paste and a live Zotero add-in round trip still need desktop qualification.
-
 ## Drop a bibliography from Explorer
 
 Use the staged build and a disposable `IBIS_CONFIG_DIR`. Start with
@@ -220,39 +170,11 @@ temporary Explorer folder and put a malformed `.json` file in the same folder.
    dismiss. Quit Ibis from the tray and launch it with the same profile.
    Search for `harbour` again to confirm the dropped library was saved.
 
-## Windows 10, Windows 11, and NVDA
+## First use and NVDA
 
-Record these in separate acceptance rows. On each desktop, note the source
-commit or candidate hashes, Windows edition and build from `winver`, keyboard
-layout, display scaling, and the outcome. For an NVDA run, also record the
-NVDA version and the spoken words for the invented references. Use the current
-[Windows design guidelines](https://learn.microsoft.com/en-us/windows/apps/design/guidelines-overview)
-and [Windows accessibility guidance](https://learn.microsoft.com/en-us/windows/apps/design/accessibility/accessibility-overview)
-when interpreting what the desktop shows and what NVDA reads.
-
-| Acceptance | Status | Evidence to record |
-| --- | --- | --- |
-| Windows 10 x64 | Partly proven | By hand at `81606e32` on Windows 10 22H2, build 19045: the shortcut summons the picker; dismissing it returns to the previous app; choosing a BibTeX library, then reopening it; keeping the previous library on cancel; a moved library with Find…; warnings, and reload when the library changes; search by title, creator, year and key; preview; per-citation format; key citations for Pandoc and Typst; saying it will copy and why; full keyboard use, delivery included; the search field symbol persisting. `check-picker.py` passed on the same desktop with the picker built from `fa7957fa` ([#2449](https://github.com/ibiscite/ibis/pull/2449)). By hand at `38121985` on the same build: CSL-JSON, RIS and CSV libraries; a damaged RIS library's warning; DOI and romanised Hangul search; a key-less reference refused for Pandoc with the reason and copy disabled; a pasted `(Vale, 2024)` in Notepad. `check-picker.py` passed 8 of 10 runs there; the other two lost the search field in UI Automation just after Tab wrapped. A non-library file is refused, but Settings says only "Ibis couldn't finish this request" because the engine's settings reply carries no reason text yet. Not yet proven: launch from the Start menu. |
-| Windows 11 x64 | Open | The desktop journey below, including foreground on direct launch. |
-| NVDA | Open | Speech for the search, results, preview, and Copy citation control and status on the systems tested. |
-
-On Predator (Windows 10 22H2 x64, build 19045), the staged development
-build at `3623e3ce4` opened Welcome in a fresh profile and saved
-[`sample.bib`](../../../fixtures/website/sample.bib) through the Windows file
-chooser. The picker found `vale2024lanterns`. Its initial format in that
-session was Pandoc. Choosing APA produced `(Vale, 2024)`, and **Copy Citation**
-sent that exact text through the clipboard into a disposable Notepad document.
-Restarting the picker and engine reopened the saved library. Package
-installation and launch from the Start menu still need a separate run.
-
-On the same physical desktop at WinUI commit `20a35bfe`, a fresh profile
-accepted the invented library through Welcome and the native file chooser.
-From an empty Notepad document, the opening shortcut focused search.
-The key `vale2024lanterns` found the reference and Return pasted exactly
-`(Vale, 2024)` in APA and restored editor focus. With automatic paste off,
-Copy Citation left a second document empty until Ctrl+V inserted the same
-text. A new Ibis process retained the chosen library.
-([#2888](https://github.com/ibiscite/ibis/pull/2888))
+Do this on Windows 10 and Windows 11, once with
+[NVDA](https://www.nvaccess.org/about-nvda/). Record the results in the pull
+request that asked for them.
 
 1. Launch the staged app with a fresh profile and confirm Welcome opens.
    Use **Choose Library…** to select the staged `sample.bib` and finish Welcome.
@@ -280,8 +202,6 @@ text. A new Ibis process retained the chosen library.
    copy feedback are understandable without watching the window. Use
    [NVDA Speech Viewer](https://download.nvaccess.org/documentation/userGuide.html#SpeechViewer)
    to record only the invented fixture's spoken output.
-
-Installed MSIX and automated paste into other apps have their own acceptance.
 
 ## Search from screen
 

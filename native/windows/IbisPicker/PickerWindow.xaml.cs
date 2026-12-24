@@ -50,9 +50,7 @@ public sealed partial class PickerWindow : Window
     private long libraryRevision;
     private bool InputPending => shownInputRevision != inputRevision;
 
-    public PickerWindow() : this(connectServices: true) { }
-
-    private PickerWindow(bool connectServices)
+    public PickerWindow()
     {
         InitializeComponent();
         SettingsDeclaration.Mirror(this);
@@ -68,7 +66,7 @@ public sealed partial class PickerWindow : Window
         AutomationProperties.SetName(ActionsButton, (string)ActionsButton.Content);
         CopyCitation.Content = SettingsDeclaration.Text("editCopy");
         dispatcher = DispatcherQueue;
-        ConfigurePopup(connectServices);
+        ConfigurePopup();
         ConfigureCommands();
         ConfigureRows();
         ConfigureCitation();
@@ -100,12 +98,9 @@ public sealed partial class PickerWindow : Window
             }
         };
         Closed += (_, _) => Shutdown();
-        if (connectServices)
-        {
-            StartSettingsWatch();
-            _ = ObserveDesktop();
-            _ = LoadPreviewKeys();
-        }
+        StartSettingsWatch();
+        _ = ObserveDesktop();
+        _ = LoadPreviewKeys();
     }
 
     // The picker owns the tray even when hidden. WinUI exits when this last window closes.

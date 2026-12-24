@@ -340,29 +340,6 @@ fn a_bibliography_lists_what_the_document_cites() {
 }
 
 #[test]
-fn a_document_writer_saved_without_citations_is_not_called_uncited() {
-    let engine = engine();
-    let mut paper = Paper::new();
-    let refresh = |paper: &mut Paper| run(paper, Command::Refresh, None, false, &mut ask(&engine)).unwrap_err();
-    assert_eq!(refresh(&mut paper), Problem::Refused("no-citations".into()));
-    run(
-        &mut paper,
-        Command::Insert(cite("vale2024")),
-        Some("apa"),
-        false,
-        &mut ask(&engine),
-    )
-    .unwrap();
-    carry(&mut paper, FieldsApp::Libreoffice).unwrap();
-    assert!(paper.fields[0].0.starts_with("ZOTERO_ITEM "), "{}", paper.fields[0].0);
-    paper.fields.clear();
-    paper.noted.clear();
-    let problem = refresh(&mut paper);
-    assert_eq!(problem, Problem::Refused("citations-lost".into()));
-    assert!(problem.sentence().contains("LibreOffice"), "{}", problem.sentence());
-}
-
-#[test]
 fn a_restyle_moves_citations_between_the_text_and_footnotes() {
     let engine = engine();
     let mut paper = Paper::new();

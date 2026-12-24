@@ -222,7 +222,7 @@ pub(crate) fn groups(port: u16, closed: impl FnOnce() -> Option<Vec<Group>>) -> 
 
 use crate::write::{
     WriteError, WriteProblem,
-    zotero::{self, Route},
+    zotero::{self, Client, Route},
 };
 use ibis_core::zotero::Library;
 
@@ -249,5 +249,35 @@ impl Module {
         let target = info.zotero_web.ok_or(WriteProblem::LibraryKind)?;
         let (account, _) = crate::service::zotero_web::write_key(settings, target)?;
         Ok((zotero::library(target), Route::Web { account }))
+    }
+
+    pub(crate) fn writer(
+        &self,
+        engine: &crate::Engine,
+        settings: &Path,
+        route: &Route,
+        target: WebLibrary,
+    ) -> Result<Client, WriteError> {
+        let client = zotero::connect(settings, &engine.zotero_root(), route, zotero::library(target))?;
+        match route {
+            Route::Web { account } if matches!(target,WebLibrary::User(id) if id!=*account) => {
+                return Err(WriteProblem::ZoteroAuthorization.into());
+            }
+            Route::Local { profile, .. } => {
+                if !engine.libraries().is_ok_and(|list| {
+                    list.libraries.iter().any(|info| {
+                        &info.id == profile
+                            && info.zotero == Some(zotero::library(target))
+                            && info.refresh_error.is_none()
+                            && info.zotero_read == Some(ZoteroRead::Live)
+                    })
+                }) {
+                    return Err(WriteProblem::NotOpen.into());
+                }
+                client.verify_scope(target)?;
+            }
+            _ => (),
+        }
+        Ok(client)
     }
 }

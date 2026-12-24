@@ -27,7 +27,6 @@ export default {
   "failed": "Ibis couldn’t finish. Nothing was changed.",
   "field-changed": "A Writer field changed before it could be saved.",
   "format": "The file isn’t a Writer text document.",
-  "format-plain": "This file format can’t hold live citations, so the file has them as plain text. To keep them live, also save the document as .odt or .docx.",
   "no-citation": "The citation from the Ibis picker didn’t arrive in time. Choose it again.",
   "no-ibis": "Ibis isn’t installed, or this add-on can’t find it. Install Ibis from ibiscite.org, then try again.",
   "no-picker": "Ibis couldn’t open its picker. Open Ibis, then press its shortcut.",
@@ -40,13 +39,11 @@ export default {
   "program": "LibreOffice with bundled Python is required. Set LIBREOFFICE_PROGRAM to its program folder.",
   "read-only": "Writer opened the document read-only. Close it in other apps and check permissions.",
   "reply": "Writer automation ended without a reply.",
-  "save-for-word": "Save a Copy for Word…",
   "selection": "Put the cursor in the main text or a footnote, then try again.",
   "start": "The private LibreOffice instance didn’t start.",
   "step-bibliography": "Add Bibliography",
   "step-insert": "Add Citation",
   "step-locator": "Edit Citation",
   "step-refresh": "Refresh Citations",
-  "unfinished": "LibreOffice didn’t finish the change. Check the document, then try again.",
-  "word-plain": "The citations in the Word file are plain text, because Ibis couldn’t keep them live. Save the document again before you close it."
+  "unfinished": "LibreOffice didn’t finish the change. Check the document, then try again."
 };

@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
-import { citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, fields, findClues, run, survey, unlink, workKey } from "./client.mjs";
+import { citations, citedRecords, citeClues, documentLanguage, documentOptions, fields, findClues, run, survey, unlink, workKey } from "./client.mjs";
 import { document as wordDocument, otherManagers, spaceAfter, textDocument } from "./office.mjs";
 
 const executable = process.env.IBIS;
@@ -682,18 +682,6 @@ test("the Document tab finds the bibliography, and asks before rewriting under T
   assert.equal(await doc.tracking(), true);
   word.context.document.changeTrackingMode = "Off";
   assert.equal(await doc.tracking(), false);
-});
-
-test("a document Writer saved with its citations as text is not taken for one without citations", async () => {
-  const word = new Word();
-  const doc = document(word.context);
-  assert.equal(await citationsLost(await survey(doc), ibis), false);
-  await apa(word, "insert", { key: "vale2024" });
-  const surveyed = await survey(doc);
-  assert.equal(await citationsLost(surveyed, ibis), false);
-  assert.equal(await citationsLost({ ...surveyed, empty: true }, ibis), false);
-  const prefs = surveyed.prefs.replace('value="Field"', 'value="ReferenceMark"');
-  assert.equal(await citationsLost({ ...surveyed, empty: true, prefs }, ibis), true);
 });
 
 test("a cited work is one work by its identity, however its citations spell it", () => {
