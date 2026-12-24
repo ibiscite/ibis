@@ -104,7 +104,7 @@ node plugins/libreoffice/writer.mjs refresh --document draft.odt -- --file inven
 ## Headless check
 
 ```powershell
-cargo test --locked -p ibis --test all -- --exact plugins::libreoffice
+cargo test --locked -p ibis --test all -- plugins::libreoffice
 ```
 
 The check creates its own BibTeX library, Writer documents and Ibis config in a
@@ -113,7 +113,7 @@ the saved files to inspect their fields and bibliography, and checks that repeat
 refreshes write zero fields. It skips when LibreOffice with Python UNO is
 unavailable.
 
-`plugins::citations_stay_live_between_word_files_and_writer` installs the add-on
-in a headless Writer with its own profile. It opens Word files with the fields of
-`fixtures/zotero/word`, saves them, takes them through `.odt`, `.rtf` and `.doc`,
-and checks every code, the formatting, Undo and the open document.
+The four `plugins::libreoffice_and_word_files` tests each install the add-on in a
+headless Writer with its own profile. Each opens a Word file with the fields of
+`fixtures/zotero/word`, saves it, takes it through `.odt`, `.rtf` and `.doc`, and
+checks every code, the formatting, Undo and the open document.

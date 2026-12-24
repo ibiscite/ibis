@@ -45,10 +45,10 @@ AREAS = {
     "Word through the daemon": ("(binary_id(=ibis::daemon) & test(/word/))", (
         *DAEMON, "crates/ibis-cli/src/word", "crates/ibis-cli/tests/daemon.rs", "crates/ibis-engine/src/picker/",
         "crates/ibis-engine/src/grants", DOCUMENTS)),
-    "plugins::libreoffice": ("(test(=plugins::libreoffice) | test(/^plugins::citations_stay_live/))", (
+    "plugins::libreoffice": ("test(/^plugins::libreoffice/)", (
         "plugins/libreoffice/", "crates/ibis-cli/src/libreoffice.rs", "crates/ibis-engine/src/libreoffice.rs", DOCUMENTS)),
     "plugins::google_docs": ("test(=plugins::google_docs)", (
-        "plugins/google-docs/", "plugins/word/client.mjs", "plugins/word/session.mjs",
+        "plugins/google-docs/", "plugins/word/client.mjs", "plugins/word/served.mjs", "plugins/word/session.mjs",
         "plugins/word/deadlines.generated.mjs", "plugins/word/picker-inputs.generated.mjs",
         "crates/ibis-cli/src/word/gdocs.rs", "crates/ibis-cli/src/word/picker.rs", "crates/ibis-engine/src/google_docs.rs")),
     "plugins::obsidian": ("test(=plugins::obsidian)", (
