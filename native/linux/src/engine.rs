@@ -145,6 +145,7 @@ pub enum Turn {
     NoticeShown(u64, NoticePrompt),
     ChooseLibrary(String),
     ChooseZotero,
+    UseMyLibrary,
     RestoreNightly,
     Discover,
     Edit(PickerIntent),
@@ -301,10 +302,11 @@ impl Stream {
                 self.previous_zotero = result.previous_nightly_zotero.is_some();
                 Ok(Reply::Settings(Box::new(result)))
             }
-            Turn::ChooseLibrary(_) | Turn::ChooseZotero | Turn::RestoreNightly => {
+            Turn::ChooseLibrary(_) | Turn::ChooseZotero | Turn::UseMyLibrary | Turn::RestoreNightly => {
                 let request = match turn {
                     Turn::ChooseLibrary(file) => SettingsChangeRequest::ChooseFile { file },
                     Turn::ChooseZotero => SettingsChangeRequest::ChooseZotero {},
+                    Turn::UseMyLibrary => SettingsChangeRequest::UseMyLibrary {},
                     Turn::RestoreNightly => SettingsChangeRequest::RestoreNightly {},
                     _ => unreachable!(),
                 };

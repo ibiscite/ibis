@@ -694,6 +694,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             foreach (var source in offered)
                 AddCard(source.Label, source.Line, source.Id switch
                 {
+                    SettingsLibrarySourceId.MyLibrary => Symbol.Home,
                     SettingsLibrarySourceId.ZoteroWeb => Symbol.World,
                     SettingsLibrarySourceId.File => Symbol.OpenFile,
                     _ => Symbol.Library,
@@ -718,6 +719,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     private Action SourceAction(SettingsLibrarySourceId source, Action pickFile) => source switch
     {
+        SettingsLibrarySourceId.MyLibrary => () => SubmitLibrary(new SettingsChangeRequestUseMyLibrary()),
         SettingsLibrarySourceId.PreviousZotero => () => SubmitLibrary(new SettingsChangeRequestRestoreNightly()),
         SettingsLibrarySourceId.Zotero => () => SubmitLibrary(new SettingsChangeRequestChooseZotero()),
         SettingsLibrarySourceId.ZoteroWeb => () => ZoteroWeb?.Invoke(),

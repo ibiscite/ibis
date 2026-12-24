@@ -6,7 +6,7 @@ Welcome opens by itself while no library is chosen and My Library is empty. Help
 opens it again. The engine declares its steps, writing places, examples and
 keys (`declaration::onboarding`), so all three apps show the same ones:
 
-1. **Welcome to Ibis.** My Library is ready. Beside it are the libraries found on this computer, Zotero, zotero.org and a library file, each with what happens to the references in it.
+1. **Welcome to Ibis.** My Library is ready. Beside it are the libraries found on this computer, Zotero, zotero.org and a library file, each with what happens to the references in it. Once one is chosen, **Use My Library** leads back.
 2. **Try a citation.** The picker opens in practice over the sample references. Opening it, searching for "Shannon" and pressing Enter tick off as they happen, and the citation finishes a sentence in Welcome. The clipboard, documents and library stay untouched. **What else can I do?** then lists the next keys. **Skip Practice** moves on.
 3. **Where do you write?** LaTeX, Markdown, Word or LibreOffice, Google Docs, or anywhere else. Several may be chosen. The latest shows how its citation looks, whether it updates later, and its setup. The first that takes keys sets the key format.
 4. **Your settings.** One Recommended switch over the rows below it. It names what it would turn on, and turning it off puts back what was there. Beside it are the shortcut, how to make the first real citation and where Ibis waits. An empty library offers **Add Your First Paper**.
@@ -29,8 +29,7 @@ citation, in the empty picker. It uses the same login item as Settings.
 
 Practice runs over a few famous papers for one picker connection. Return sends
 the citation to a line inside Ibis. It never touches the clipboard, the saved
-library, recent citations or the saved draft. Sample citations end with
-` [Sample]`. **Use Your Own Library…** stays available throughout. Practice with
+library, recent citations or the saved draft. The citation looks like a real one. **Use Your Own Library…** stays available throughout. Practice with
 the person's own library is planned
 ([#2363](https://github.com/ibiscite/ibis/issues/2363)).
 

@@ -691,7 +691,7 @@ struct SettingsRowView: View {
                              @ViewBuilder recorder: () -> some View) -> some View {
         LabeledContent {
             HStack(spacing: DesignTokens.gapRelated) {
-                if let restore { SettingsResetButton(action: restore) }
+                if offersReset, let restore { SettingsResetButton(action: restore) }
                 recorder().focused(focus, equals: row.id)
             }
         } label: {

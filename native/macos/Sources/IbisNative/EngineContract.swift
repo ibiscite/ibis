@@ -6597,6 +6597,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case setAppDelivery(app: String, choice: AppPaste?)
     case chooseFile(file: String)
     case chooseZotero
+    case useMyLibrary
     case keepBib(file: String?)
     case restoreNightly
     case resetAll
@@ -6693,6 +6694,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "set-app-delivery": self = .setAppDelivery(app: try container.decode(String.self, forKey: .app), choice: try container.decodeIfPresent(AppPaste.self, forKey: .choice))
         case "choose-file": self = .chooseFile(file: try container.decode(String.self, forKey: .file))
         case "choose-zotero": self = .chooseZotero
+        case "use-my-library": self = .useMyLibrary
         case "keep-bib": self = .keepBib(file: try container.decodeIfPresent(String.self, forKey: .file))
         case "restore-nightly": self = .restoreNightly
         case "reset-all": self = .resetAll
@@ -6776,6 +6778,8 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
             try container.encode(file, forKey: .file)
         case .chooseZotero:
             try container.encode("choose-zotero", forKey: .operation)
+        case .useMyLibrary:
+            try container.encode("use-my-library", forKey: .operation)
         case let .keepBib(file):
             try container.encode("keep-bib", forKey: .operation)
             try container.encodeIfPresent(file, forKey: .file)
@@ -7370,6 +7374,7 @@ struct SettingsLibrarySource: Codable, Hashable, Sendable {
 }
 
 enum SettingsLibrarySourceId: String, Codable, Hashable, Sendable {
+    case myLibrary = "my-library"
     case previousZotero = "previous-zotero"
     case zotero = "zotero"
     case zoteroWeb = "zotero-web"

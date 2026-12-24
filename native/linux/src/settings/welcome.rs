@@ -384,11 +384,9 @@ impl Libraries {
             row.set_visible(shown);
         }
         // The pressed choice leaves the list, so say what is in use and move on.
-        if self.chosen.take()
-            && let Some(library) = state.libraries.first()
-        {
+        if self.chosen.take() {
             self.using.upcast_ref::<gtk::Widget>().announce(
-                &format!("{}. {}", library.name, library.status),
+                &format!("{}. {}", self.using.title(), self.using.subtitle().unwrap_or_default()),
                 gtk::AccessibleAnnouncementPriority::Medium,
             );
             if let Some(next) = self.window.default_widget() {
@@ -417,6 +415,7 @@ impl Libraries {
         for source in &sheet.sources {
             use SettingsLibrarySourceId::*;
             let icon = match source.id {
+                MyLibrary => "user-home-symbolic",
                 Zotero | PreviousZotero => "accessories-dictionary-symbolic",
                 ZoteroWeb => "network-server-symbolic",
                 File => "document-open-symbolic",
@@ -427,6 +426,7 @@ impl Libraries {
             let problem = self.problem.clone();
             let extensions = extensions.to_vec();
             self.choice(icon, &source.label, &source.line, None, move || match id {
+                MyLibrary => select(LibraryChoice::Mine),
                 Zotero => select(LibraryChoice::Zotero),
                 PreviousZotero => select(LibraryChoice::PreviousZotero),
                 ZoteroWeb => select(LibraryChoice::ZoteroWeb),

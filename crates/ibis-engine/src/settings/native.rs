@@ -85,6 +85,9 @@ fn library_sources(result: &SettingsResult) -> SettingsLibrarySources {
         _ => "choice-zotero-help",
     };
     let mut sources = Vec::new();
+    if !result.libraries.is_empty() {
+        sources.push((Id::MyLibrary, "choice-my-library"));
+    }
     if matches!(previous, Some(PreviousNightlyZotero::Available)) {
         sources.push((Id::PreviousZotero, "picker-native-use-previous-zotero"));
     }
@@ -111,6 +114,7 @@ fn library_sources(result: &SettingsResult) -> SettingsLibrarySources {
                 id,
                 label: say(label),
                 line: say(match id {
+                    Id::MyLibrary => "choice-my-library-line",
                     Id::PreviousZotero => "choice-previous-zotero-line",
                     Id::Zotero => "choice-zotero-line",
                     Id::ZoteroWeb => "choice-zotero-web-line",
@@ -722,6 +726,17 @@ pub fn change_settings(
             LibrarySetting::Bibtex(path)
         }
         SettingsChangeRequest::ChooseZotero {} => LibrarySetting::Zotero(ZoteroLibrary::User.into()),
+        SettingsChangeRequest::UseMyLibrary {} => {
+            let (saved, token) = owner
+                .change_library_with_undo(|settings| {
+                    settings.portable.library = None;
+                    settings.portable.search_library = None;
+                    Ok(())
+                })
+                .map_err(EngineError::from)?;
+            let reply = result(&saved, owner.path(), None)?;
+            return Ok(with_undo(reply, token, super::owner::LIBRARY_SWITCHED));
+        }
         SettingsChangeRequest::RestoreNightly {} => {
             let current = before.as_ref().ok_or(ErrorCode::BadInput)?;
             let settings = current.cites().map_err(crate::settings::SettingsError::code)?;
@@ -2285,6 +2300,31 @@ mod tests {
     }
 
     #[test]
+    fn a_chosen_library_can_be_left_for_my_library_and_undone() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("invented.bib");
+        let owner = Owner::open(directory.path().join("settings.json"));
+        let offers_mine = || {
+            let read = read_settings(SettingsReadRequest::Discover {}, &owner, None).unwrap();
+            read.library_sources.unwrap().sources[0].id == SettingsLibrarySourceId::MyLibrary
+        };
+        assert!(!offers_mine(), "My Library is already the one in use");
+        let choose = SettingsChangeRequest::ChooseFile {
+            file: file.to_string_lossy().into_owned(),
+        };
+        change_settings(choose, &owner, None, |_, _| Ok(0)).unwrap();
+        assert!(offers_mine());
+        let send = |request| change_settings(request, &owner, None, |_, _| panic!("Nothing opens")).unwrap();
+        let left = send(SettingsChangeRequest::UseMyLibrary {});
+        assert!(left.libraries.is_empty());
+        assert!(!offers_mine());
+        let back = send(SettingsChangeRequest::UndoReset {
+            token: left.reset_undo.unwrap().token,
+        });
+        assert_eq!(back.libraries[0].file.as_deref(), file.to_str());
+    }
+
+    #[test]
     fn the_recommended_switch_puts_back_what_it_changed() {
         let directory = tempfile::tempdir().unwrap();
         let owner = Owner::open(directory.path().join("settings.json"));
@@ -2588,6 +2628,7 @@ mod tests {
                 | SettingsChangeRequest::SetOutsideFiles { .. }
                 | SettingsChangeRequest::KeepBib { .. }
                 | SettingsChangeRequest::ResetAll {}
+                | SettingsChangeRequest::UseMyLibrary {}
                 | SettingsChangeRequest::SetBackupFolder { .. }
                 | SettingsChangeRequest::ApplyFolderBackup { .. }
                 | SettingsChangeRequest::KeepMySettings { .. }

@@ -86,7 +86,7 @@ fn picker(s: &mut Session<'_>, file: &str) -> Value {
     let practice = s
         .request::<Practice>(json!({"action":"type","query":"shannon"}))
         .unwrap();
-    assert_eq!(practice["preview"]["text"], "(Shannon, 1948) [Sample]");
+    assert_eq!(practice["preview"]["text"], "(Shannon, 1948)");
     assert_eq!(
         s.run(ShellMethod::Practice, json!({"action":"complete"}))["completed"],
         practice["preview"]["text"]

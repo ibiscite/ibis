@@ -6347,6 +6347,7 @@ public sealed partial record SettingsCatalogueResult(
 [JsonDerivedType(typeof(SettingsChangeRequestSetAppDelivery), "set-app-delivery")]
 [JsonDerivedType(typeof(SettingsChangeRequestChooseFile), "choose-file")]
 [JsonDerivedType(typeof(SettingsChangeRequestChooseZotero), "choose-zotero")]
+[JsonDerivedType(typeof(SettingsChangeRequestUseMyLibrary), "use-my-library")]
 [JsonDerivedType(typeof(SettingsChangeRequestKeepBib), "keep-bib")]
 [JsonDerivedType(typeof(SettingsChangeRequestRestoreNightly), "restore-nightly")]
 [JsonDerivedType(typeof(SettingsChangeRequestResetAll), "reset-all")]
@@ -6415,6 +6416,7 @@ public sealed partial record SettingsChangeRequestSetAppDelivery(
 public sealed partial record SettingsChangeRequestChooseFile(
     [property: JsonPropertyName("file"), JsonRequired] string File) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestChooseZotero : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestUseMyLibrary : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestKeepBib(
     [property: JsonPropertyName("file")] string? File = null) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestRestoreNightly : SettingsChangeRequest;
@@ -6820,12 +6822,13 @@ public sealed partial record SettingsLibrarySource(
     [property: JsonPropertyName("line"), JsonRequired] string Line);
 
 [JsonConverter(typeof(SettingsLibrarySourceIdConverter))]
-public enum SettingsLibrarySourceId { PreviousZotero, Zotero, ZoteroWeb, File }
+public enum SettingsLibrarySourceId { MyLibrary, PreviousZotero, Zotero, ZoteroWeb, File }
 
 internal sealed class SettingsLibrarySourceIdConverter : JsonConverter<SettingsLibrarySourceId>
 {
     internal static SettingsLibrarySourceId? Parse(string? wire) => wire switch
     {
+        "my-library" => SettingsLibrarySourceId.MyLibrary,
         "previous-zotero" => SettingsLibrarySourceId.PreviousZotero,
         "zotero" => SettingsLibrarySourceId.Zotero,
         "zotero-web" => SettingsLibrarySourceId.ZoteroWeb,
@@ -6835,6 +6838,7 @@ internal sealed class SettingsLibrarySourceIdConverter : JsonConverter<SettingsL
 
     internal static string Wire(SettingsLibrarySourceId value) => value switch
     {
+        SettingsLibrarySourceId.MyLibrary => "my-library",
         SettingsLibrarySourceId.PreviousZotero => "previous-zotero",
         SettingsLibrarySourceId.Zotero => "zotero",
         SettingsLibrarySourceId.ZoteroWeb => "zotero-web",

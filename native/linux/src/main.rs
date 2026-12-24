@@ -1479,6 +1479,7 @@ enum Input {
     NoticeShown(u64, NoticePrompt),
     ChooseLibrary(String),
     ChooseZotero,
+    UseMyLibrary,
     RestoreNightly,
     Discover,
     Command(PickerActionId),
@@ -3204,6 +3205,7 @@ impl Picker {
             self.choose_library.set_sensitive(false);
             self.enqueue(match choice {
                 settings::LibraryChoice::File(path) => Input::ChooseLibrary(path),
+                settings::LibraryChoice::Mine => Input::UseMyLibrary,
                 settings::LibraryChoice::Zotero => Input::ChooseZotero,
                 settings::LibraryChoice::PreviousZotero => Input::RestoreNightly,
                 settings::LibraryChoice::ZoteroWeb => return,
@@ -3722,6 +3724,7 @@ impl Picker {
                 Input::NoticeShown(opening, prompt) => Turn::NoticeShown(opening, prompt),
                 Input::ChooseLibrary(path) => Turn::ChooseLibrary(path),
                 Input::ChooseZotero => Turn::ChooseZotero,
+                Input::UseMyLibrary => Turn::UseMyLibrary,
                 Input::RestoreNightly => Turn::RestoreNightly,
                 Input::Discover => Turn::Discover,
                 Input::StartPractice | Input::WelcomePractice => {
@@ -3940,6 +3943,10 @@ impl Picker {
             });
             picker.search.set_text("");
             picker.settings_saved(&saved);
+            // Welcome's choices follow the library in use.
+            if picker.welcome.get().is_some_and(|view| view.is_visible()) {
+                picker.enqueue(Input::Discover);
+            }
         }
         picker.search.set_sensitive(true);
         picker.library_extensions.replace(opened.library_extensions);
@@ -4008,7 +4015,10 @@ impl Picker {
             Turn::Open { editor, .. } => editor.clone(),
             _ => None,
         };
-        let choosing_library = matches!(turn, Turn::ChooseLibrary(_) | Turn::ChooseZotero | Turn::RestoreNightly);
+        let choosing_library = matches!(
+            turn,
+            Turn::ChooseLibrary(_) | Turn::ChooseZotero | Turn::UseMyLibrary | Turn::RestoreNightly
+        );
         let opening_practice = matches!(turn, Turn::PracticeOpen);
         let resolving_enter = matches!(turn, Turn::Edit(PickerIntent::Enter { .. }));
         let picking = matches!(&turn, Turn::Search(_) | Turn::Move(_) | Turn::Highlight(_))
@@ -5796,6 +5806,7 @@ impl Picker {
                 self,
                 move |source| match source {
                     Id::File => picker.open_file_chooser(None),
+                    Id::MyLibrary => picker.choose_library_source(settings::LibraryChoice::Mine),
                     Id::Zotero => picker.choose_library_source(settings::LibraryChoice::Zotero),
                     Id::PreviousZotero => picker.choose_library_source(settings::LibraryChoice::PreviousZotero),
                     Id::ZoteroWeb => picker.choose_library_source(settings::LibraryChoice::ZoteroWeb),

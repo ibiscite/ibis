@@ -72,6 +72,8 @@ pub enum SettingsAct {
 
 pub enum LibraryChoice {
     File(String),
+    /// Only My Library, without another one beside it.
+    Mine,
     Zotero,
     /// The previous Nightly's Zotero choice, offered once.
     PreviousZotero,

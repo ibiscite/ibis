@@ -1096,6 +1096,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
 
     private func useLibrarySource(_ source: SettingsLibrarySourceId, in window: NSWindow?, extensions: [String]? = nil) {
         switch source {
+        case .myLibrary: useLibrary(.mine, fromSettings: window != nil)
         case .previousZotero: useLibrary(.zotero(restoreNightly: true), fromSettings: window != nil)
         case .zotero: useLibrary(.zotero(restoreNightly: false), fromSettings: window != nil)
         case .zoteroWeb:

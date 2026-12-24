@@ -99,7 +99,6 @@ impl PickerPractice {
         let result = self
             .engine
             .prepare_citation(&request, &Cancellation::default())?
-            .mark_sample()?
             .into_result();
         Ok(PickerPracticePreview {
             text: result.text,

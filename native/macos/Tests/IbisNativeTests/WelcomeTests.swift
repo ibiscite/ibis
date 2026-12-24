@@ -20,7 +20,7 @@ final class WelcomeTests: XCTestCase {
         store.type("shannon")
         try await eventually { store.settled && store.practiceResult?.preview != nil }
         store.deliver()
-        try await eventually { store.practiceResult?.completed?.contains("[Sample]") == true }
+        try await eventually { store.practiceResult?.completed?.contains("Shannon") == true }
         XCTAssertEqual(landed, store.practiceResult?.completed, "Welcome's Try it page gets the citation")
     }
 

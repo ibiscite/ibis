@@ -681,6 +681,8 @@ pub enum SettingsChangeRequest {
         file: String,
     },
     ChooseZotero {},
+    /// Leave the chosen library, so only My Library stays open.
+    UseMyLibrary {},
     /// Keep a `.bib` of the open libraries at this absolute path, current
     /// as they change; none stops. An existing file must be one Ibis wrote.
     KeepBib {
@@ -1117,12 +1119,14 @@ pub struct SettingsLibrarySource {
     pub line: String,
 }
 
-/// What a Choose Library button does. `zotero` and `previous-zotero` send
+/// What a Choose Library button does. `my-library` sends `UseMyLibrary`,
+/// offered while another library is chosen. `zotero` and `previous-zotero` send
 /// `ChooseZotero` and `RestoreNightly`; `zotero-web` opens the zotero.org
 /// detail page; `file` opens the system's file chooser.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum SettingsLibrarySourceId {
+    MyLibrary,
     PreviousZotero,
     Zotero,
     ZoteroWeb,

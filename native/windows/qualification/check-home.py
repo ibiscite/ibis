@@ -427,7 +427,7 @@ def journey(app, env, step):
             picker = search()
             require(picker)
             driver.text("shannon")
-            wait(process, lambda: read(picker).get("preview") == "(Shannon, 1948) [Sample]", "practice preview")
+            wait(process, lambda: read(picker).get("preview") == "(Shannon, 1948)", "practice preview")
             press(picker, check.ENTER)
             window("Welcome to Ibis")
             wait(process, lambda: picker not in driver.windows(), "practice to close")

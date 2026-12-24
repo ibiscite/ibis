@@ -6,6 +6,7 @@ import Foundation
 final class LibrarySources: ObservableObject {
     enum Choice {
         case file(URL)
+        case mine
         case zotero(restoreNightly: Bool)
     }
 
@@ -50,6 +51,7 @@ final class LibrarySources: ObservableObject {
             let result: SettingsResult
             switch choice {
             case let .file(file): result = try await engine.chooseLibrary(file)
+            case .mine: result = try await engine.changeSettings(.useMyLibrary)
             case let .zotero(restoreNightly): result = try await engine.chooseZotero(restoreNightly: restoreNightly)
             }
             sessionFile = nil

@@ -303,7 +303,10 @@ private struct WelcomeView: View {
         .help(saved?.file ?? "")
         .accessibilityElement(children: .combine)
         .onChange(of: saved?.name) {
-            if let saved { AccessibilityNotification.Announcement("\(saved.name). \(saved.status)").post() }
+            // The choices follow the library in use.
+            model.discoverLibrary()
+            let status = [saved?.name ?? text(declaration.libraryName), saved?.status ?? text(declaration.libraryReady)]
+            AccessibilityNotification.Announcement(status.joined(separator: ". ")).post()
         }
     }
 
