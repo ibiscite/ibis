@@ -322,12 +322,12 @@ impl Additions {
             if decision == OpenReference {
                 return Ok(Some(open.key.clone()));
             }
-            (
-                open.rows.clone(),
-                open.path.clone(),
-                open.project.clone(),
-                state.language,
-            )
+            let mut rows = open.rows.clone();
+            if decision == Dismiss {
+                // Nobody gives up a paper that the message only counts.
+                rows.retain(|(_, key)| *key == open.key);
+            }
+            (rows, open.path.clone(), open.project.clone(), state.language)
         };
         let path = match decision {
             Dismiss => None,

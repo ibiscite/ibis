@@ -1875,12 +1875,14 @@ impl ProjectPicker {
 
     /// One Copy up to its grant, which is held for the shell's answer.
     fn cite(&mut self) -> Value {
+        self.cite_key("lantern")
+    }
+
+    fn cite_key(&mut self, key: &str) -> Value {
         self.cited += 1;
-        let state = self
-            .engine
-            .call("picker/act", json!({"intent":"type","query":"lantern"}));
+        let state = self.engine.call("picker/act", json!({"intent":"type","query":key}));
         let preview = &state["screen"]["preview"];
-        assert_eq!(preview["text"], "[@lantern]", "{preview}");
+        assert_eq!(preview["text"], format!("[@{key}]"), "{preview}");
         self.engine.reply(
             "picker/deliver",
             json!({
@@ -2056,6 +2058,25 @@ fn a_failed_addition_names_the_paper_and_one_press_tries_again() {
     assert_eq!(added["undo"]["project"], "Invented atlas");
     assert!(added["notice"]["text"].as_str().unwrap().contains("Invented Lantern"));
     assert!(picker.bib().contains("@book{lantern,") && picker.rows().is_empty());
+    picker.engine.close();
+}
+
+#[test]
+fn dismissing_a_message_keeps_the_papers_it_only_counts() {
+    let mut picker = ProjectPicker::new("% Invented\n", &format!("{LANTERN}{BRIDGE}"), false);
+    // Its drive is gone.
+    std::fs::remove_file(&picker.bib).unwrap();
+    for key in ["lantern", "bridge"] {
+        assert!(picker.cite_key(key)["result"].is_object());
+        picker.answer("written");
+    }
+    let text = |news: &Value| news["open"][0]["text"].as_str().unwrap_or_default().to_owned();
+    let both = |news: &Value| text(news).contains("Invented Lantern") && text(news).contains("more reference");
+    let open = picker.additions(both)["open"][0].clone();
+    picker.decide(&open, "dismiss");
+    let left = picker.additions(|news| !text(news).contains("Invented Lantern"));
+    names(&left["open"][0], &["Invented Bridge"]);
+    assert_eq!(picker.rows().len(), 1);
     picker.engine.close();
 }
 
