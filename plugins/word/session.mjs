@@ -4,6 +4,8 @@ import { TimedOut } from "./client.mjs";
 import { deadlineMs, deliveryAck } from "./deadlines.generated.mjs";
 import { replacesAdjacentPickerInput } from "./picker-inputs.generated.mjs";
 
+const RECEIPT_MS = 2_000;
+
 export function paneRequest(server, method, params, signal) {
   return fetch("/rpc", {
     signal, method: "POST", mode: "same-origin", redirect: "error",
@@ -231,7 +233,7 @@ export function pickerSession(opening, call, unavailable, { follow, suggestions 
       opened ??= await open(opening());
       return await work();
     } catch (error) {
-      if (error.kind === "picker" || ["timed-out", "invalid-frame"].includes(error.code)) {
+      if (error.retire || error.kind === "picker" || ["timed-out", "invalid-frame"].includes(error.code)) {
         close();
       }
       throw error;
@@ -294,13 +296,18 @@ export function pickerSession(opening, call, unavailable, { follow, suggestions 
       const grantUntil = now() + deadlineMs["picker/deliver"];
       const grant = await send("picker/deliver", request, grantUntil);
       const until = now() + deadlineMs["picker/delivery-receipt"];
+      // Stop early enough to still say how it ended, which keeps the citation in the picker.
+      const writeUntil = until - RECEIPT_MS;
       await call("picker", { session, acknowledge: deliveryAck.held }, remaining(grantUntil));
       remaining(grantUntil);
       let effect = { outcome: "unknown", uncertainty: "word-field" };
       let writeStarted = false;
+      let over = false;
       // The adapter calls this immediately before it queues a mutation.
       const beginWrite = () => {
-        remaining(until);
+        // What answers too late writes nothing.
+        if (over) throw new TimedOut(unavailable);
+        remaining(writeUntil);
         const previous = writeStarted;
         writeStarted = true;
         return () => { writeStarted = previous; };
@@ -313,21 +320,32 @@ export function pickerSession(opening, call, unavailable, { follow, suggestions 
         // Office can commit even if it never resolves the promise. Once it
         // starts writing, only a successful reply proves what happened.
         const expired = new Promise((_, reject) => {
-          timer = setTimeout(() => reject(new TimedOut(unavailable)), remaining(until));
+          timer = setTimeout(() => reject(new TimedOut(unavailable)), remaining(writeUntil));
         });
         await Promise.race([write(grant, beginWrite), expired]);
         effect = { outcome: grant.word ? "word-inserted" : "paste-sent" };
       } catch (error) {
-        if (!writeStarted) effect = { outcome: "write-failed" };
-        throw failure(error);
+        over = true;
+        if (writeStarted) throw failure(error);
+        effect = { outcome: "write-failed" };
+        throw error instanceof TimedOut ? new NothingAdded(unavailable) : error;
       } finally {
         clearTimeout(timer);
         await send("picker/delivery-receipt", {
           delivery: request.delivery, effect,
-        }, until).catch(error => { throw failure(error); });
+        }, until).catch(error => {
+          // Ibis may not know that nothing went in, so the session ends. The person does.
+          throw over && !writeStarted && error instanceof TimedOut
+            ? Object.assign(new NothingAdded(unavailable), { retire: true }) : failure(error);
+        });
       }
     }),
   };
+}
+
+/** The time for a citation ran out before anything was written. Unless `retire` is set, the session and its citation stay. */
+export class NothingAdded extends Error {
+  code = "nothing-added";
 }
 
 /** The grant carries share-safe records for local document formatting. */

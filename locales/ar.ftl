@@ -1544,6 +1544,7 @@ word-pane-invalid-clue-too-long = هذا العنصر النائب طويل جد
 word-pane-invalid-clue-too-many-references = في هذا العنصر النائب مراجع كثيرة جدًا.
 word-pane-changed = تغيّرت بعض الاستشهادات في Word. حدّث القائمة وحاول مجددًا.
 word-pane-unavailable = تعذّر على Ibis الإجابة. افتح Ibis، ثم حاول مجددًا.
+word-pane-nothing-added = لم يُضَف شيء. نفد الوقت المتاح لـ Ibis، وقد يحدث هذا في مستند طويل. حاول مجددًا.
 word-pane-no-library = اختر مكتبة في Ibis، ثم حاول مجددًا.
 word-pane-word-error = تعذّر على Word إكمال هذا الإجراء.
 word-pane-did-not-finish = تعذّر على Ibis تحديث الاستشهادات.

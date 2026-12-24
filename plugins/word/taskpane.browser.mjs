@@ -111,6 +111,37 @@ test("a citation Word has is not reported as failed when only the list cannot be
   assert.doesNotMatch(await status(page), /^error/);
 });
 
+test("a citation that takes too long says that nothing went in, and the next try cites it", { skip }, async () => {
+  const page = await pane();
+  await search(page, "vale lanterns");
+  // The first formatting of a long document, whose answer comes too late.
+  let answer;
+  const asked = new Promise((resolve) => {
+    void page.route("**/rpc", async (route) => {
+      if (answer || route.request().postDataJSON().method !== "fields") return route.continue();
+      const late = new Promise((release) => { answer = release; });
+      resolve();
+      await late;
+      return route.continue();
+    });
+  });
+  await page.clock.install();
+  await page.locator("#query input").press("Enter");
+  await asked;
+  await page.clock.fastForward(29_000);
+  await idle(page);
+  assert.equal(await status(page), "error: Nothing was added. Ibis ran out of time, which can happen in a long document. Try again.");
+  answer();
+  await page.clock.runFor(1000);
+  await page.waitForTimeout(500);
+  assert.deepEqual(await texts(page), []);
+  await page.clock.resume();
+  await page.locator("#query input").press("Enter");
+  await page.waitForTimeout(100);
+  await idle(page);
+  assert.deepEqual(await texts(page), ["(Vale, 2024)"]);
+});
+
 test("a quotation refused in a Zotero document names Zotero", { skip }, async () => {
   const page = await pane();
   await cite(page, "fen clouds");
