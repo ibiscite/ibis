@@ -2681,8 +2681,12 @@ libreoffice-addon-selection = 本文または脚注にカーソルを置いて�
 libreoffice-addon-not-in-citation = 引用にカーソルを置いてやり直してください。
 libreoffice-addon-kept-edited = 引用または文献リストが手作業で変更されているため、Ibisはそのまま残しました。Ibisでもう一度書き込むには、「引用を更新」を選んでください。
 libreoffice-addon-restore-edited = 引用または文献リストが手作業で変更されているため、Ibisはそのまま残しました。変更をIbisの内容に置き換えますか？
+libreoffice-addon-kept-held = 引用または文献リストのテキストに、承認待ちの変更、注、画像のいずれかが含まれているため、Ibisはそのまま残しました。先にそれを処理してから、「引用を更新」を選んでください。
+libreoffice-addon-copied = 引用のように見えて更新できないテキストがあるため、Ibisはそのまま残しました。LibreOfficeはコピーした引用を通常のテキストとして貼り付けます。更新可能な引用にしたい場所では、文献をもう一度引用してください。
 libreoffice-addon-file-kept = このファイル内の引用をWriterで更新可能にできませんでした。別の形式で保存する前に「引用を更新」を選んでください。
 libreoffice-addon-word-plain = Ibisが引用を更新可能なまま保存できなかったため、Wordファイル内の引用は通常のテキストになっています。書類を閉じる前に、もう一度保存してください。それでも直らない場合は、引用を更新可能なまま残せる.odtで保存してください。
+libreoffice-addon-word-beside = 保存前のファイルには、更新可能な引用が残っています。Ibisはこのファイルと同じ場所に残しました:
+libreoffice-addon-word-held = Wordファイル内で、注、画像、フィールドのいずれかを含む引用または文献リストが通常のテキストになっています。開いている書類では更新可能なままです。更新可能なまま残すには、書類を.odtでも保存してください。
 libreoffice-addon-format-plain = このファイル形式は更新可能な引用を保存できないため、ファイル内の引用は通常のテキストになっています。更新可能なまま残すには、書類を.odtまたは.docxでも保存してください。
 libreoffice-addon-on-clipboard = 引用はクリップボードにあるので、代わりに貼り付けることができます。
 

@@ -31274,6 +31274,10 @@
                 "description": "It stands where no note can, as in a header or a caption's frame, so\nit stays in the text in every style.",
                 "type": "boolean"
               },
+              "held": {
+                "description": "Its text holds more than a citation can say, such as a part marked as\ndeleted or a note. Neither the text nor its place changes.",
+                "type": "boolean"
+              },
               "id": {
                 "description": "The client's name for the field, echoed in its edit.",
                 "type": "string"
@@ -32216,6 +32220,11 @@
               {
                 "const": "custom-bibliography",
                 "description": "The bibliography was edited in Zotero (entries added, left out or rewritten).",
+                "type": "string"
+              },
+              {
+                "const": "held",
+                "description": "Its text holds more than Ibis can write again ([`Field::held`]).",
                 "type": "string"
               }
             ]
@@ -38138,6 +38147,11 @@
               {
                 "const": "custom-bibliography",
                 "description": "The bibliography was edited in Zotero (entries added, left out or rewritten).",
+                "type": "string"
+              },
+              {
+                "const": "held",
+                "description": "Its text holds more than Ibis can write again ([`Field::held`]).",
                 "type": "string"
               }
             ]

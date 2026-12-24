@@ -112,6 +112,7 @@ impl Document for Paper {
                 code: code.clone(),
                 text: text.clone(),
                 fixed: false,
+                held: false,
             })
             .collect();
         Ok(Snapshot {
@@ -340,6 +341,7 @@ fn a_citation_joins_a_document_that_keeps_them_in_its_own_style() {
             kept: 0,
             changed: 0,
             edited: 0,
+            held: 0,
             unresolved: 0,
             outdated: false,
         }
@@ -424,6 +426,7 @@ fn a_bibliography_lists_what_the_document_cites() {
             kept: 0,
             changed: 0,
             edited: 0,
+            held: 0,
             unresolved: 0,
             outdated: false,
         }

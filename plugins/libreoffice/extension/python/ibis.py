@@ -128,14 +128,11 @@ def edit(command, *args):
         writer = Writer(document, live=True)
         with writer.still():
             survey = writer.look_over()
-        # Text pasted from a Word file brings Word's fields with it, and a
-        # citation copied in Writer comes as text only.
-        pasted, copied = from_word(document, survey.word), survey.plain
-        step = Step(document, title) if pasted or copied else None
+        # Text pasted from a Word file brings Word's fields with it.
+        pasted = from_word(document, survey.word)
+        step = Step(document, title) if pasted else None
         failed = "failed"
         try:
-            if copied:
-                writer.relink()
             done, failed = run(writer, "to-writer", title=title) if pasted else (None, None)
             if not failed:
                 done, failed = run(
@@ -154,11 +151,16 @@ def edit(command, *args):
         say(WORDS["library-kept"])
     elif done.get("unresolved"):
         say(WORDS["embedded-kept"])
+    elif done.get("held") and (once(document, "kept-held") or command != "insert"):
+        say(WORDS["kept-held"])
     elif done.get("edited") and command == "refresh":
         if ask(WORDS["restore-edited"]):
             edit("restore")
     elif done.get("edited") and (once(document, "kept-edited") or command != "insert"):
         say(WORDS["kept-edited"])
+    # Writer pastes a copied citation as text only, and the same words may be typed.
+    elif survey.copied and (command == "refresh" or any([once(document, text) for text in survey.copied])):
+        say(WORDS["copied"])
 
 
 # The Ibis picker sends a citation here, and `ibis` holds what it chose.
@@ -213,9 +215,9 @@ def save_for_word(*_):
     except IOException:
         failed = WORDS["not-saved"]
     finally:
-        lent.give_back()
-    if failed:
-        say(failed)
+        unfinished = lent.give_back()
+    if failed or unfinished or lent.left:
+        say(failed or WORDS["unfinished" if unfinished else "word-held"])
 
 
 # Opens the Ibis picker over Writer; its Enter comes back through `insert`.

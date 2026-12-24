@@ -89,7 +89,10 @@ class Step(unohelper.Base, XUndoManagerListener):
 
     def end(self, failed):
         """What to say in the end, given what stopped the command, if anything."""
-        self.manager.leaveUndoContext()
+        try:
+            self.manager.leaveUndoContext()
+        except Exception:
+            failed = failed or "unfinished"
         self.manager.removeUndoManagerListener(self)
         if failed and self.changed:
             try:
@@ -196,7 +199,8 @@ def run(writer, command, *args, title="", moved=None, **asked):
 
 class Lent:
     """The citations as Word fields while a Word file is written, then as they were.
-    `failed` says what stopped it, when the file gets them as plain text."""
+    `failed` says what stopped it, when the file gets them as plain text, and
+    `left` that some are plain text there."""
 
     def __init__(self, document):
         self.document = document
@@ -206,22 +210,28 @@ class Lent:
         self.writer = Writer(document)
         self.writer.lending = "ibis-" + secrets.token_hex(8)
         document.lockControllers()
-        if document.getUndoManager().isLocked():  # Undo is what puts the document back.
-            self.failed = "unfinished"
-            return
         try:
+            if document.getUndoManager().isLocked():  # Undo is what puts the document back.
+                self.failed = "unfinished"
+                return
             self.failed = run(self.writer, "to-word", title=self.writer.lending)[1]
             if self.failed:
                 self.writer.give_back()  # Plain text in the file, and no half of it.
-        except BaseException:
-            document.unlockControllers()
-            raise
+        except Exception:
+            self.failed = "failed"
+
+    @property
+    def left(self):
+        return self.writer.left
 
     def give_back(self, modified=None):
+        """Whether the document could not be put back as it was."""
+        kept = True
         try:
-            self.writer.give_back()
+            kept = self.writer.give_back()
             if self.selection is not None:
                 self.document.getCurrentController().select(self.selection)
         finally:
             self.document.unlockControllers()
-            self.document.setModified(self.modified if modified is None else modified)
+            self.document.setModified(kept or (self.modified if modified is None else modified))
+        return kept

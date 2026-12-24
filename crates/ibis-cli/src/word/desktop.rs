@@ -858,6 +858,7 @@ on applyFields(d, argv)
                                 code: code.to_owned(),
                                 text: text.to_owned(),
                                 fixed: false,
+                                held: false,
                             });
                         }
                     }
@@ -1287,6 +1288,7 @@ mod windows {
                     code: text(&field["code"]),
                     text: text(&field["text"]),
                     fixed: false,
+                    held: false,
                 })
                 .collect();
             Ok(Snapshot {

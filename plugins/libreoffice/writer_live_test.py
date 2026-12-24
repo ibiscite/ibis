@@ -107,13 +107,13 @@ class WriterLiveTest(unittest.TestCase):
         self.body.insertString(self.body.getEnd(), text, False)
         self.view().gotoRange(self.body.getEnd(), False)
 
-    def cite(self, *references):
+    def cite(self, *references, style="apa"):
         type(self).serial += 1
         token = str(self.serial).zfill(32)
         request = self.requests / "request.json"
         request.touch(mode=0o600)
         request.write_text(json.dumps({"token": token, "sent": int(time.time()), "citation": {
-            "style": "apa", "references": references}}))
+            "style": style, "references": references}}))
         return self.command("insert", token)
 
     def command(self, name, *args):
@@ -434,16 +434,203 @@ class WriterLiveTest(unittest.TestCase):
         self.assertEqual(self.command("refresh"), [])
         self.assertEqual(len(self.names()), 1)
 
-    def test_one_undo_takes_back_a_copy_made_live(self):
+    # What the person wrote stays theirs: in doubt Ibis leaves it and says so.
+
+    def moved(self):
+        """A citation cut and pasted, whose mark grows over what is typed next."""
+        self.view().gotoRange(self.mark(), False)
+        self.dispatch(".uno:Cut")
+        self.dispatch(".uno:Paste")
+
+    def test_typed_words_that_look_like_a_citation_stay_as_typed(self):
         self.type("Claim.")
         self.cite(VALE)
-        self.type(" And so (Vale, 2024).")
-        before = self.body.getString()
-        self.assertEqual(self.restyle("MLA"), [])
-        self.assertEqual(self.body.getString(), "Claim. (Vale) And so (Vale).")
-        self.dispatch(".uno:Undo")
-        self.assertEqual(self.body.getString(), before)
+        self.type(" The incorrect label was “(Vale, 2024)”.")
+        told = self.restyle("MLA")
+        self.assertEqual(self.body.getString(), "Claim. (Vale) The incorrect label was “(Vale, 2024)”.")
         self.assertEqual(len(self.names()), 1)
+        self.assertEqual(told, [self.words["copied"]])
+        self.assertEqual(self.restyle("APA"), [])  # Said once.
+        self.assertEqual(self.command("refresh"), [self.words["copied"]])  # And when asked to look.
+
+    def test_words_after_a_moved_citation_in_a_note_stay(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.assertEqual(self.restyle("Chicago (notes)"), [])
+        self.moved()
+        self.dispatch(".uno:InsertText", Text=" Compare the earlier edition.")
+        note = self.document.getFootnotes().getByIndex(0)
+        self.assertIn("Compare", self.mark().getString())
+        self.restyle("APA")
+        self.assertEqual(self.document.getFootnotes().getCount(), 1)
+        self.assertIn("(Vale, 2024)", note.getString())
+        self.assertIn("Compare the earlier edition.", note.getString())
+
+    def test_a_note_right_after_a_moved_citation_stays(self):
+        self.type("Claim. ")
+        self.cite(VALE)
+        self.moved()
+        note = self.document.createInstance("com.sun.star.text.Footnote")
+        self.body.insertTextContent(self.view().getEnd(), note, False)
+        note.setString("Translations checked.")
+        self.view().gotoRange(self.body.getEnd(), False)
+        self.assertEqual(self.restyle("MLA"), [])
+        self.assertEqual(self.mark().getString(), "(Vale)")
+        self.assertEqual(self.document.getFootnotes().getCount(), 1)
+
+    def test_a_citation_with_a_part_under_review_is_left_and_named(self):
+        for style in ("MLA", "Chicago (notes)"):
+            for start, size, typed in ((7, 6, "draft "), (5, 6, ""), (5, 6, "?")):
+                for seen in (True, False):
+                    with self.subTest(style=style, start=start, typed=typed, seen=seen):
+                        self.tearDown()
+                        self.setUp()
+                        self.type("Claim.")
+                        self.cite(VALE)
+                        if typed == "draft ":
+                            self.within(self.mark(), start).setString(typed)
+                        self.document.RecordChanges = True
+                        if typed == "?":  # Only added, and part of what the citation then says.
+                            size = 0
+                            self.within(self.mark(), start).setString(typed)
+                        self.within(self.mark(), start, size).setString("")
+                        self.document.RecordChanges = False
+                        before = self.shown()
+                        self.document.ShowChanges = seen
+                        told = self.restyle(style)
+                        self.document.ShowChanges = True
+                        self.assertEqual(self.shown(), before)
+                        self.assertEqual(self.document.getFootnotes().getCount(), 0)
+                        self.assertEqual(told, [self.words["kept-held"]])
+
+    def test_a_note_in_a_citation_or_bibliography_stays(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.command("add_bibliography")
+        listed = self.document.getTextSections().getByIndex(0).getAnchor()
+        for place in (self.within(self.mark(), 5), self.within(listed, 5)):
+            note = self.document.createInstance("com.sun.star.text.Footnote")
+            place.getText().insertTextContent(place, note, False)
+            note.setString("Translations checked.")
+        for style in ("MLA", "Chicago (notes)", "APA"):
+            self.assertEqual(self.restyle(style), [self.words["kept-held"]])
+            self.assertEqual(self.document.getFootnotes().getCount(), 2)
+        # In a Word file its text and note stay too, and the open document is as it was.
+        self.save_as("noted.docx")
+        self.said.clear()
+        self.save()
+        self.assertEqual(self.said, [self.words["word-held"]])
+        self.assertEqual(self.document.getFootnotes().getCount(), 2)
+        self.assertEqual(len(self.names()), 1)
+        path = self.folder / "noted.docx"
+        self.assertEqual(ZipFile(path).read("word/document.xml").count(b"<w:footnoteReference"), 2)
+
+    def test_two_raised_numbers_stay_apart(self):
+        self.type("Results")
+        self.cite(VALE, style="nature")
+        self.view().gotoRange(self.mark().getEnd(), False)
+        self.cite(FEN)
+        self.assertEqual(self.body.getString(), "Results1 2")
+
+    # A Word file is never the worse for a save that went wrong.
+
+    def save(self):
+        """What the jobs of Jobs.xcu do at Ctrl+S."""
+        self.files.saving(self.context, self.document)
+        try:
+            self.document.store()
+        finally:
+            self.files.saved(self.context, self.document)
+
+    def live(self, path):
+        return ZipFile(path).read("word/document.xml").count(b"ZOTERO_ITEM")
+
+    def test_a_save_that_ibis_cannot_finish_leaves_the_last_live_file(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        path = self.save_as("good.docx")
+        self.save()
+        self.assertEqual(self.live(path), 1)
+        self.type(" More.")
+        found, self.session.ibis_command = self.session.ibis_command, lambda: "/bin/false"
+        self.addCleanup(setattr, self.session, "ibis_command", found)
+        self.said.clear()
+        self.save()
+        beside = [file for file in self.folder.glob("good*.docx") if file != path]
+        self.assertEqual([self.live(file) for file in beside], [1])
+        self.assertEqual(len(self.said), 1)
+        self.assertIn(beside[0].name, self.said[0])
+        self.assertEqual(len(self.names()), 1)
+        self.type(" And more.")  # The next save has nothing live to keep, and leaves the copy.
+        self.save()
+        self.assertEqual([self.live(file) for file in self.folder.glob("good*.docx") if file != path], [1])
+        self.session.ibis_command = found
+        self.type(" At last.")
+        self.save()
+        self.assertEqual(self.live(path), 1)
+
+    def test_a_change_during_a_save_costs_no_citation(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        lent = self.session.Lent(self.document)
+        self.assertIsNone(lent.failed)
+        self.body.insertString(self.body.getEnd(), " Typed meanwhile.", False)
+        self.assertTrue(lent.give_back(False))
+        self.assertTrue(self.document.isModified())
+        self.assertEqual(self.body.getString(), "Claim. (Vale, 2024) Typed meanwhile.")
+        self.assertEqual(self.restyle("MLA"), [])
+        self.assertEqual(self.body.getString(), "Claim. (Vale) Typed meanwhile.")
+
+    def test_a_word_field_that_fails_leaves_nothing_behind(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.type(" And")
+        self.cite(FEN)
+        set_code, calls = self.writer.set_code, []
+
+        def second_fails(field, code):
+            calls.append(code)
+            if len(calls) == 2:
+                raise UnoException("refused", None)
+            set_code(field, code)
+
+        self.writer.set_code = second_fails
+        self.addCleanup(setattr, self.writer, "set_code", set_code)
+        lent = self.session.Lent(self.document)
+        self.assertTrue(lent.failed)
+        lent.give_back()
+        self.assertEqual(self.writer.fields_from_word(self.document), [])
+        self.assertEqual(self.body.getString(), "Claim. (Vale, 2024) And (Fen, 2023)")
+        self.assertEqual(len(self.names()), 2)
+
+    def test_an_ibis_that_falls_silent_midway_leaves_the_paper_as_it_was(self):
+        for number in range(4):
+            self.type(f" Claim {number}.")
+            self.cite(VALE if number % 2 else FEN)
+        self.command("add_bibliography")
+        before = self.body.getString(), sorted(self.names()), self.writer.Writer(self.document).read()
+        # Ibis itself, up to its last word: the citations are in notes by then.
+        silent = self.folder / "silent"
+        silent.write_text(f"""#!/usr/bin/python3
+import subprocess, sys, time
+ibis = subprocess.Popen([{IBIS!r}, *sys.argv[1:]], stdout=subprocess.PIPE)
+while header := ibis.stdout.readline():
+    body = ibis.stdout.read(2 + int(header.split(b":")[1]))
+    if b'"write"' in body[:400] or b'"action":"write"' in body:
+        open({str(silent)!r} + ".reached", "w").close()
+        time.sleep(30)
+    sys.stdout.buffer.write(header + body)
+    sys.stdout.buffer.flush()
+""")
+        silent.chmod(0o755)
+        found, deadline = self.session.ibis_command, self.session.DEADLINE
+        self.addCleanup(setattr, self.session, "ibis_command", found)
+        self.addCleanup(setattr, self.session, "DEADLINE", deadline)
+        self.session.ibis_command, self.session.DEADLINE = lambda: str(silent), 4
+        self.assertEqual(self.restyle("Chicago (notes)"), [self.words["failed"]])
+        self.assertTrue(silent.with_name("silent.reached").exists())
+        self.assertEqual(self.document.getFootnotes().getCount(), 0)
+        self.assertEqual((self.body.getString(), sorted(self.names()), self.writer.Writer(self.document).read()), before)
 
 
 if __name__ == "__main__":

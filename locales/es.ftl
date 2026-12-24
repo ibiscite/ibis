@@ -2750,8 +2750,12 @@ libreoffice-addon-selection = Coloca el cursor en el texto principal o en una no
 libreoffice-addon-not-in-citation = Coloca el cursor en una cita y vuelve a intentarlo.
 libreoffice-addon-kept-edited = Cambiaste a mano una cita o la bibliografía, así que Ibis la dejó como está. Para que Ibis vuelva a escribirla, elige Actualizar citas.
 libreoffice-addon-restore-edited = Cambiaste a mano una cita o la bibliografía, así que Ibis la dejó como está. ¿Quieres reemplazar tus cambios por lo que escribe Ibis?
+libreoffice-addon-kept-held = Ibis dejó una cita o la bibliografía como está, porque su texto contiene un cambio por aceptar o rechazar, una nota o una imagen. Resuélvelo primero y después elige Actualizar citas.
+libreoffice-addon-copied = Hay texto que parece una cita pero no es actualizable, así que Ibis lo dejó como está. LibreOffice pega una cita copiada como texto sin formato. Donde quieras una actualizable, vuelve a citar la referencia.
 libreoffice-addon-file-kept = Ibis no pudo activar en Writer las citas de este archivo. Elige Actualizar citas antes de guardarlo en otro formato.
 libreoffice-addon-word-plain = Las citas del archivo de Word son texto sin formato, porque Ibis no pudo mantenerlas activas. Vuelve a guardar el documento antes de cerrarlo. Si no funciona, guárdalo como .odt, que las mantiene activas.
+libreoffice-addon-word-beside = El archivo anterior a este guardado aún tiene las citas actualizables. Ibis lo conservó junto a este:
+libreoffice-addon-word-held = En el archivo de Word, una cita o la bibliografía es texto sin formato, porque contiene una nota, una imagen o un campo. En el documento abierto sigue siendo actualizable. Para conservarla así, guarda también el documento como .odt.
 libreoffice-addon-format-plain = Este formato de archivo no admite citas activas, así que en el archivo son texto sin formato. Para mantenerlas activas, guarda también el documento como .odt o .docx.
 libreoffice-addon-on-clipboard = La cita está en el portapapeles. Puedes pegarla en su lugar.
 

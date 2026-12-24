@@ -2503,8 +2503,12 @@ libreoffice-addon-selection = 请将光标放在正文或脚注中，然后重�
 libreoffice-addon-not-in-citation = 请将光标放在引用中，然后重试。
 libreoffice-addon-kept-edited = 你手动修改过某条引用或参考文献表，因此 Ibis 将其保留原样。要让 Ibis 重新写入，请选择“刷新引用”。
 libreoffice-addon-restore-edited = 你手动修改过某条引用或参考文献表，因此 Ibis 将其保留原样。要用 Ibis 写入的内容替换你的修改吗？
+libreoffice-addon-kept-held = 某条引用或参考文献表的文字中有待接受或拒绝的修订、脚注或图片，因此 Ibis 将其保留原样。请先处理，再选择“刷新引用”。
+libreoffice-addon-copied = 有些文字看起来像引用，但不可更新，因此 Ibis 将其保留原样。LibreOffice 会把复制的引用粘贴为纯文本。需要可更新的引用时，请在该处重新引用这条文献。
 libreoffice-addon-file-kept = Ibis 未能让此文件中的引用在 Writer 中可更新。请在存为其他格式之前选择“刷新引用”。
 libreoffice-addon-word-plain = Ibis 未能让引用保持可更新状态，因此 Word 文件中的引用是纯文本。请在关闭文稿前重新保存。如果仍然不行，请将文稿存为 .odt，它能让引用保持可更新。
+libreoffice-addon-word-beside = 这次保存之前的文件仍有可更新的引用。Ibis 已把它保留在同一位置：
+libreoffice-addon-word-held = 在 Word 文件中，某条引用或参考文献表是纯文本，因为其中有脚注、图片或字段。在打开的文稿中它仍可更新。要保持可更新，请同时将文稿存为 .odt。
 libreoffice-addon-format-plain = 此文件格式无法保存可更新的引用，因此文件中的引用是纯文本。要让引用保持可更新，请将文稿另存一份 .odt 或 .docx。
 libreoffice-addon-on-clipboard = 引用已拷贝到剪贴板，你可以改为粘贴引用。
 

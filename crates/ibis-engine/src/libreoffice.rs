@@ -272,6 +272,8 @@ const WORDS: &[&str] = &[
     "not-in-citation",
     "kept-edited",
     "restore-edited",
+    "kept-held",
+    "copied",
     "file-kept",
     "document",
     "position",
@@ -291,6 +293,8 @@ const WORDS: &[&str] = &[
     "on-clipboard",
     "save-for-word",
     "word-plain",
+    "word-beside",
+    "word-held",
     "format-plain",
 ];
 

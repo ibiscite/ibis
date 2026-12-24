@@ -40,10 +40,11 @@ In Writer:
 
 A citation or bibliography the person changed by hand stays as they left it, and
 Ibis says so. **Refresh Citations** then offers to write it again.
-Writer pastes a copied citation as plain text. At its next command Ibis makes such
-a copy live again when it reads exactly like a citation it has seen in the open
-document. It can't tell a copied `[1]` from other text, so with a numbered style
-add the citation again instead of copying it.
+One that holds more than Ibis can write again, such as a part marked as deleted, a
+note or a picture, is never rewritten or moved.
+Writer pastes a copied citation as plain text, and the same words may be typed.
+Ibis leaves both as they are and says once that they aren't live. Cite the
+reference again instead of copying a citation.
 
 Ibis can read citations made with Zotero. To let Ibis manage them, choose
 **Refresh Citations** and confirm. Declining leaves the document alone.

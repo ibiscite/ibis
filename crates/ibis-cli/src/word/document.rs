@@ -33,6 +33,9 @@ pub(crate) struct DocField {
     /// It stands where no note can, such as a caption's frame.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fixed: bool,
+    /// Its text holds more than Ibis can write again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub held: bool,
 }
 
 /// The front document's name, its preferences as `(name, value)` pieces, and its fields.
@@ -81,6 +84,7 @@ impl Snapshot {
             note: field.note,
             endnote: field.id.starts_with('e'),
             fixed: field.fixed,
+            held: field.held,
             set: None,
         })
     }
@@ -391,6 +395,9 @@ pub(crate) enum Outcome {
         /// Those of `kept` whose text the person changed.
         #[serde(skip_serializing_if = "is_zero")]
         edited: usize,
+        /// Those of `kept` whose text holds more than Ibis can write again.
+        #[serde(skip_serializing_if = "is_zero")]
+        held: usize,
         changed: usize,
         /// Citations with a reference the current library does not have.
         #[serde(skip_serializing_if = "is_zero")]
@@ -552,6 +559,7 @@ fn run_steps(
         code: code.into(),
         text: String::new(),
         fixed: false,
+        held: false,
     });
     let planned = match ask(&projected, Some((id, set.clone())), false) {
         Err(Problem::Refused(reason))
@@ -632,6 +640,7 @@ pub(crate) fn carry(document: &mut dyn Document, app: FieldsApp) -> Result<Outco
         kept: 0,
         changed: 0,
         edited: 0,
+        held: 0,
         unresolved: 0,
         outdated: false,
     })
@@ -675,14 +684,12 @@ fn store(
     if inserted.is_some_and(|id| changed.iter().any(|changed| changed == id)) {
         return Err(Problem::Changed);
     }
+    let kept = |reason| answer.kept.iter().filter(|field| field.reason == reason).count();
     Ok(Outcome::Written {
         written: edits.len() - changed.len(),
         kept: answer.kept.len(),
-        edited: answer
-            .kept
-            .iter()
-            .filter(|field| field.reason == KeptReason::Edited)
-            .count(),
+        edited: kept(KeptReason::Edited),
+        held: kept(KeptReason::Held),
         changed: changed.len(),
         unresolved: answer.unresolved.len(),
         outdated: answer.outdated,
