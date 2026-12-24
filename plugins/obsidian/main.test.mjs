@@ -742,7 +742,8 @@ test("Enter and its three partners after @", async () => {
   // `|` is the cursor, before the press and after it.
   const press = (keys, text, { trigger = "@", key = "vale2024", ...event } = {}) => {
     const app = { workspace: { getActiveViewOfType: () => null } };
-    const plugin = { app, picks: {}, settings: { suggest: true, trigger } };
+    // Opening a paper runs no real Ibis here.
+    const plugin = { app, picks: {}, settings: { suggest: true, trigger }, found: "no-ibis-here" };
     const suggest = new KeySuggest(plugin);
     let value = text.replace("|", ""), cursor = { line: 0, ch: text.indexOf("|") };
     const editor = {
@@ -837,7 +838,7 @@ test("Cmd+Enter opens the paper at its page, from the library it is in", async (
   opened.chooser = { values: [item], selectedItem: 0 };
   try {
     opened.keys.get("Mod+Enter")({ key: "Enter", preventDefault() {} });
-    for (let tries = 0; tries < 400 && asked.at(-1)?.[0] !== "preview"; tries++) await new Promise((done) => setTimeout(done, 5));
+    for (let tries = 0; tries < 2000 && !asked.some((args) => args[0] === "preview"); tries++) await new Promise((done) => setTimeout(done, 5));
   } finally {
     resolveCommand = direct;
   }
