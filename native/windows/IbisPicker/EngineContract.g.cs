@@ -1448,11 +1448,9 @@ public sealed partial record DeliveryIntentCopy : DeliveryIntent;
 public sealed partial record DeliveryIntentCopyBibliography : DeliveryIntent;
 public sealed partial record DeliveryIntentReturn(
     [property: JsonPropertyName("shown"), JsonRequired] DeliveryAction Shown,
-    [property: JsonPropertyName("refusal")] CopyReason? Refusal = null,
     [property: JsonPropertyName("shown_reason")] CopyReason? ShownReason = null) : DeliveryIntent;
 public sealed partial record DeliveryIntentReturnBibliography(
     [property: JsonPropertyName("shown"), JsonRequired] DeliveryAction Shown,
-    [property: JsonPropertyName("refusal")] CopyReason? Refusal = null,
     [property: JsonPropertyName("shown_reason")] CopyReason? ShownReason = null) : DeliveryIntent;
 
 [JsonConverter(typeof(DeliveryOutcomeConverter))]
@@ -1521,6 +1519,36 @@ public sealed partial record DeliveryReceipt(
     [property: JsonPropertyName("text"), JsonRequired] string Text,
     [property: JsonPropertyName("copied_text")] string? CopiedText = null,
     [property: JsonPropertyName("fix")] PickerFix? Fix = null);
+
+[JsonConverter(typeof(DeliveryVariantConverter))]
+public enum DeliveryVariant { Copy, Bibliography, Primary, ReferenceList }
+
+internal sealed class DeliveryVariantConverter : JsonConverter<DeliveryVariant>
+{
+    internal static DeliveryVariant? Parse(string? wire) => wire switch
+    {
+        "copy" => DeliveryVariant.Copy,
+        "bibliography" => DeliveryVariant.Bibliography,
+        "primary" => DeliveryVariant.Primary,
+        "reference-list" => DeliveryVariant.ReferenceList,
+        _ => null,
+    };
+
+    internal static string Wire(DeliveryVariant value) => value switch
+    {
+        DeliveryVariant.Copy => "copy",
+        DeliveryVariant.Bibliography => "bibliography",
+        DeliveryVariant.Primary => "primary",
+        DeliveryVariant.ReferenceList => "reference-list",
+        _ => throw new JsonException($"Unknown DeliveryVariant {value}"),
+    };
+
+    public override DeliveryVariant Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown DeliveryVariant");
+
+    public override void Write(Utf8JsonWriter writer, DeliveryVariant value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
 
 [JsonConverter(typeof(DensityConverter))]
 public enum Density { Comfortable, Compact }
@@ -3508,6 +3536,7 @@ public sealed partial record PickerAction(
     [property: JsonPropertyName("short_label"), JsonRequired] string ShortLabel,
     [property: JsonPropertyName("symbol"), JsonRequired] string Symbol,
     [property: JsonPropertyName("checked")] bool? Checked = null,
+    [property: JsonPropertyName("deliver")] DeliveryVariant? Deliver = null,
     [property: JsonPropertyName("edit_target")] PickerEditTarget? EditTarget = null,
     [property: JsonPropertyName("group")] string? Group = null,
     [property: JsonPropertyName("intent")] PickerIntent? Intent = null,
@@ -3732,7 +3761,8 @@ public sealed partial record PickerDeliverRequest(
     [property: JsonPropertyName("content_hash"), JsonRequired] string ContentHash,
     [property: JsonPropertyName("delivery"), JsonRequired] string Delivery,
     [property: JsonPropertyName("intent"), JsonRequired] DeliveryIntent Intent,
-    [property: JsonPropertyName("ticket"), JsonRequired] string Ticket);
+    [property: JsonPropertyName("ticket"), JsonRequired] string Ticket,
+    [property: JsonPropertyName("refusal")] CopyReason? Refusal = null);
 
 public sealed partial record PickerDeliverResult(
     [property: JsonPropertyName("give_back"), JsonRequired] bool GiveBack,
@@ -3742,8 +3772,15 @@ public sealed partial record PickerDeliverResult(
     [property: JsonPropertyName("editor")] PickerEditorDelivery? Editor = null,
     [property: JsonPropertyName("html")] string? Html = null,
     [property: JsonPropertyName("project_append")] ProjectAppendUndo? ProjectAppend = null,
+    [property: JsonPropertyName("reopen")] bool? Reopen = null,
     [property: JsonPropertyName("rtf")] string? Rtf = null,
     [property: JsonPropertyName("word")] PickerWordCitation? Word = null);
+
+public sealed partial record PickerDelivery(
+    [property: JsonPropertyName("content_hash"), JsonRequired] string ContentHash,
+    [property: JsonPropertyName("intent"), JsonRequired] DeliveryIntent Intent,
+    [property: JsonPropertyName("press"), JsonRequired] ulong Press,
+    [property: JsonPropertyName("ticket"), JsonRequired] string Ticket);
 
 public sealed partial record PickerDeliveryReceiptRequest(
     [property: JsonPropertyName("delivery"), JsonRequired] string Delivery,
@@ -4101,8 +4138,6 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentToggleLargerPicker), "toggle-larger-picker")]
 [JsonDerivedType(typeof(PickerIntentRefreshNotice), "refresh-notice")]
 [JsonDerivedType(typeof(PickerIntentNoticeInteraction), "notice-interaction")]
-[JsonDerivedType(typeof(PickerIntentReferenceList), "reference-list")]
-[JsonDerivedType(typeof(PickerIntentRunPalette), "run-palette")]
 [JsonDerivedType(typeof(PickerIntentNoticeContext), "notice-context")]
 [JsonDerivedType(typeof(PickerIntentInputUsed), "input-used")]
 [JsonDerivedType(typeof(PickerIntentPresentation), "presentation")]
@@ -4138,8 +4173,12 @@ public sealed partial record PickerIntentPreview : PickerIntent;
 public sealed partial record PickerIntentEnter(
     [property: JsonPropertyName("run_action"), JsonRequired] bool RunAction,
     [property: JsonPropertyName("clicked")] ItemRef? Clicked = null,
+    [property: JsonPropertyName("copy")] bool? Copy = null,
     [property: JsonPropertyName("page")] PickerEnterPage? Page = null,
-    [property: JsonPropertyName("seen")] ItemRef? Seen = null) : PickerIntent;
+    [property: JsonPropertyName("press")] ulong? Press = null,
+    [property: JsonPropertyName("seen")] ItemRef? Seen = null,
+    [property: JsonPropertyName("shown")] ulong? Shown = null,
+    [property: JsonPropertyName("variant")] DeliveryVariant? Variant = null) : PickerIntent;
 public sealed partial record PickerIntentAdd : PickerIntent;
 public sealed partial record PickerIntentReopenLast : PickerIntent;
 public sealed partial record PickerIntentRowAction(
@@ -4192,9 +4231,6 @@ public sealed partial record PickerIntentRefreshNotice : PickerIntent;
 public sealed partial record PickerIntentNoticeInteraction(
     [property: JsonPropertyName("id"), JsonRequired] ulong Id,
     [property: JsonPropertyName("paused"), JsonRequired] bool Paused) : PickerIntent;
-public sealed partial record PickerIntentReferenceList : PickerIntent;
-public sealed partial record PickerIntentRunPalette(
-    [property: JsonPropertyName("item")] ItemRef? Item = null) : PickerIntent;
 public sealed partial record PickerIntentNoticeContext(
     [property: JsonPropertyName("offers"), JsonRequired] NoticePrompt[] Offers,
     [property: JsonPropertyName("completed_deliveries")] ulong? CompletedDeliveries = null,
@@ -4922,7 +4958,6 @@ public sealed partial record PickerState(
     [property: JsonPropertyName("can_undo"), JsonRequired] bool CanUndo,
     [property: JsonPropertyName("citation"), JsonRequired] PickerEntry[] Citation,
     [property: JsonPropertyName("citation_decided"), JsonRequired] bool CitationDecided,
-    [property: JsonPropertyName("deliver"), JsonRequired] bool Deliver,
     [property: JsonPropertyName("format_held"), JsonRequired] bool FormatHeld,
     [property: JsonPropertyName("forms"), JsonRequired] CitationForm[] Forms,
     [property: JsonPropertyName("keep_order"), JsonRequired] bool KeepOrder,
@@ -4934,10 +4969,10 @@ public sealed partial record PickerState(
     [property: JsonPropertyName("added_label")] string? AddedLabel = null,
     [property: JsonPropertyName("announcement")] PickerAnnouncement? Announcement = null,
     [property: JsonPropertyName("count_label")] string? CountLabel = null,
+    [property: JsonPropertyName("deliver")] PickerDelivery? Deliver = null,
     [property: JsonPropertyName("effect")] PickerEffect? Effect = null,
     [property: JsonPropertyName("format")] string? Format = null,
     [property: JsonPropertyName("format_scope")] PickerFormatScope? FormatScope = null,
-    [property: JsonPropertyName("held_return")] ulong? HeldReturn = null,
     [property: JsonPropertyName("highlight")] ItemRef? Highlight = null,
     [property: JsonPropertyName("palette")] PickerPalette? Palette = null,
     [property: JsonPropertyName("reads_as")] string? ReadsAs = null,
