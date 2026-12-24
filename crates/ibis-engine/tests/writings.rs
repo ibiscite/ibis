@@ -2,7 +2,8 @@
 use ibis_core::contract::*;
 use ibis_engine::settings::{Settings, writings};
 use ibis_engine::{
-    Cancellation, Engine, KeyCheck, ProjectAssessmentState as Assessment, SourceCapability, request::KeyCitationRequest,
+    Cancellation, Engine, KeyCheck, ProjectAssessmentState as Assessment, ProjectMutation, SourceCapability,
+    request::KeyCitationRequest,
 };
 use serde_json::json;
 use std::sync::Arc;
@@ -233,6 +234,65 @@ fn a_project_follows_its_link_again_only_when_its_file_is_chosen_again() {
     assert_eq!(save("apa", None), link);
     assert_eq!(save("apa", Some(true)), link);
     assert_eq!(save("apa", None), real);
+}
+
+#[test]
+#[cfg(unix)]
+fn a_project_saved_through_a_link_by_an_older_ibis_keeps_working() {
+    use ibis_engine::settings;
+    use std::os::unix::fs::symlink;
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let (link, real, moved) = (root.join("Dropbox"), root.join("real"), root.join("CloudStorage"));
+    std::fs::create_dir(&real).unwrap();
+    std::fs::write(real.join("refs.bib"), "").unwrap();
+    symlink(&real, &link).unwrap();
+    let path = root.join("settings.json");
+    let project = json!({"name": "Atlas", "format": "pandoc", "bibliography": link.join("refs.bib")});
+    std::fs::write(&path, json!({"schema_version": 2, "writings": [project]}).to_string()).unwrap();
+    let cite = || {
+        let engine = engine().with_online_settings(path.clone());
+        let loaded = settings::load(&path);
+        let writing = writings::find(loaded.cites().unwrap(), "Atlas").unwrap();
+        let request: KeyCitationRequest =
+            serde_json::from_value(json!({"keys":[{"key":"vale2024"}],"output":{"kind":"csl","style":"apa"}})).unwrap();
+        let cited = engine.cite_writing_keys(writing, &request, &Cancellation::default());
+        cited.unwrap().bibliography.unwrap().mutation
+    };
+    assert!(matches!(cite(), Some(ProjectMutation::Appended { .. })));
+    assert!(
+        std::fs::read_to_string(real.join("refs.bib"))
+            .unwrap()
+            .contains("vale2024")
+    );
+    // The real place is kept, so the link can lead elsewhere from now on.
+    let saved: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(saved["writings"][0]["bibliography"], json!(real.join("refs.bib")));
+    std::fs::remove_file(&link).unwrap();
+    std::fs::write(real.join("refs.bib"), "").unwrap();
+    assert!(matches!(cite(), Some(ProjectMutation::Appended { .. })));
+
+    // A cloud app moves the folder: nothing is written until the person looks.
+    std::fs::write(real.join("refs.bib"), "").unwrap();
+    std::fs::rename(&real, &moved).unwrap();
+    symlink(&moved, &real).unwrap();
+    let Some(ProjectMutation::Refused { problem }) = cite() else {
+        panic!("a moved folder was written to");
+    };
+    let said = ibis_engine::catalogue::problem(&problem, ibis_engine::catalogue::Audience::App);
+    assert!(said.contains("Choose it again"), "{said}");
+    let again = Some(real.join("refs.bib"));
+    let chosen = settings::Owner::open(path.clone()).change(|settings| {
+        let format = writings::find(settings, "Atlas")?.format.clone();
+        writings::update(settings, "Atlas", format, again, None)
+    });
+    assert_eq!(chosen.unwrap().1.bibliography, Some(moved.join("refs.bib")));
+    assert!(matches!(cite(), Some(ProjectMutation::Appended { .. })));
+    assert!(
+        std::fs::read_to_string(moved.join("refs.bib"))
+            .unwrap()
+            .contains("vale2024")
+    );
 }
 
 #[test]

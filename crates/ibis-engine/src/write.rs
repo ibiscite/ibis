@@ -454,6 +454,7 @@ impl Engine {
                 let path = saved
                     .and_then(|saved| project_file(saved, &project))
                     .ok_or(WriteProblem::NoTarget)?;
+                settings::keep_followed(settings_path);
                 let file = Target::of(Chosen::saved(&path))?;
                 let snapshot = self.snapshot().map_err(|_| WriteProblem::UnknownReference)?;
                 let record = snapshot

@@ -77,6 +77,50 @@ fn nothing_is_written_through_a_link_off_this_computers_disks() {
 }
 
 #[test]
+#[cfg(unix)]
+fn a_library_reached_through_a_linked_folder_takes_additions() {
+    use std::os::unix::fs::symlink;
+    let work = Fixture::new();
+    let root = work.bib.parent().unwrap().canonicalize().unwrap();
+    let (link, real, moved) = (root.join("Dropbox"), root.join("real"), root.join("CloudStorage"));
+    fs::create_dir(&real).unwrap();
+    fs::write(real.join("papers.bib"), BIB).unwrap();
+    // Saved as the person picked it, through the link.
+    symlink(&real, &link).unwrap();
+    let engine = Engine::new().unwrap().without_file_watches();
+    engine
+        .open_file(&link.join("papers.bib"), &Cancellation::default())
+        .unwrap();
+    let work = Fixture { engine, ..work };
+    let add = |title: &str| {
+        let id = work.add("codex", title)?.id;
+        work.decide(AiAdditionDecision::Add { id })
+    };
+    add("Quiet signals").unwrap();
+    assert!(
+        fs::read_to_string(real.join("papers.bib"))
+            .unwrap()
+            .contains("Quiet signals")
+    );
+    assert!(link.symlink_metadata().unwrap().is_symlink());
+    // The cloud app moves the real folder while Ibis has the library open.
+    fs::rename(&real, &moved).unwrap();
+    symlink(&moved, &real).unwrap();
+    let refused = add("Loud signals").unwrap_err();
+    assert_eq!(refused.kind, WriteProblem::LinkMoved);
+    let said = crate::catalogue::problem(refused.problem(), crate::catalogue::Audience::App);
+    assert!(said.contains("Choose it again"), "{said}");
+    // The next read, as each opening of the picker or the Library makes, finds it.
+    work.engine.reload_files(None, &Cancellation::default()).unwrap();
+    add("Loud signals").unwrap();
+    assert!(
+        fs::read_to_string(moved.join("papers.bib"))
+            .unwrap()
+            .contains("Loud signals")
+    );
+}
+
+#[test]
 fn unverified_ai_addition_confirms_once_and_undo_preserves_crlf_and_later_entries() {
     use AiAdditionDecision::*;
     let fixture = Fixture::new();
