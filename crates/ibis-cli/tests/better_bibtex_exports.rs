@@ -3,6 +3,7 @@
 #![cfg(test)]
 
 use ibis_engine::test_support::TestHome;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
@@ -233,4 +234,41 @@ fn unreadable_zotero_preferences_do_not_block_writes() {
     std::fs::write(prefs, "user_pref(not valid").unwrap();
     let (code, errors) = sort(&home, &own);
     assert_eq!(code, 0, "{errors}");
+}
+
+#[test]
+fn an_app_cannot_add_to_a_file_better_bibtex_exports() {
+    let home = TestHome::new().unwrap();
+    let kept = library(&home, "kept.bib");
+    let add = || {
+        let mut child = home
+            .command(env!("CARGO_BIN_EXE_ibis"))
+            .args(["mcp", "--file"])
+            .arg(&kept)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut input = child.stdin.take().unwrap();
+        for message in [
+            serde_json::json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
+                "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "Invented Client", "version": "1"}
+            }}),
+            serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "add_reference", "arguments": {
+                "fields": {"type": "book", "title": "A Second Invented Guide"}
+            }}}),
+        ] {
+            writeln!(input, "{message}").unwrap();
+        }
+        drop(input);
+        String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
+    };
+    assert!(add().contains("\"pending\""));
+    better_bibtex(&home, &[(&kept, None)]);
+    let refused = add();
+    assert!(
+        !refused.contains("\"pending\"") && refused.contains("Better BibTeX"),
+        "{refused}"
+    );
 }
