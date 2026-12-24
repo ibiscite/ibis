@@ -39,6 +39,16 @@ public sealed partial class PreviewWindow
             2 => hits.Select((hit, index) => new PreviewNavigationRow(hit.Snippet, hit.Place, match: index)).ToArray(),
             _ => null,
         };
+        ShowPageInSidebar();
+    }
+
+    private void ShowPageInSidebar()
+    {
+        if (SidebarMode.SelectedIndex != 1 || SidebarItems.ItemsSource is not PreviewNavigationRow[] rows ||
+            place.Page < 1 || place.Page > rows.Length)
+            return;
+        SidebarItems.SelectedIndex = (int)place.Page - 1;
+        SidebarItems.ScrollIntoView(SidebarItems.SelectedItem);
     }
 
     private void ClearSidebarImages()

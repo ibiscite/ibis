@@ -50,7 +50,7 @@
                 </Grid.RowDefinitions>
                 <ComboBox x:Name="SidebarMode" HorizontalAlignment="Stretch" SelectionChanged="SidebarModeChanged" />
                 <ListView x:Name="SidebarItems" Grid.Row="1" IsItemClickEnabled="True" ItemClick="SidebarItemClicked"
-                          SelectionMode="None" ItemTemplate="{StaticResource PreviewNavigationTemplate}"
+                          SelectionMode="Single" ItemTemplate="{StaticResource PreviewNavigationTemplate}"
                           ContainerContentChanging="SidebarRowChanging" />
             </Grid>
             <ScrollViewer Grid.Column="1" x:Name="Viewport" ZoomMode="Enabled" MinZoomFactor="0.25" MaxZoomFactor="4"

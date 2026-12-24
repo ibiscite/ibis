@@ -484,6 +484,7 @@ public sealed partial class PreviewWindow : Window
             if (move)
                 SetVertical(where);
             UpdateIndicator(info.Indicator);
+            ShowPageInSidebar();
             _ = DrawTiles();
             if (selectionOrigin is null)
                 _ = Remember();

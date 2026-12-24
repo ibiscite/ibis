@@ -174,6 +174,7 @@ struct Reader {
     jump: Cell<Option<PreviewPlace>>,
     contents: gtk::Box,
     pages: gtk::StringList,
+    page_list: gtk::ListView,
     page_selection: gtk::SingleSelection,
     thumbnails: tokio::sync::Semaphore,
     indicator: gtk::Label,
@@ -731,6 +732,7 @@ pub fn open(
         jump: Cell::new(None),
         contents,
         pages,
+        page_list: page_list.clone(),
         page_selection,
         thumbnails: tokio::sync::Semaphore::new(2),
         indicator,
@@ -1514,6 +1516,8 @@ impl Reader {
         let previous = self.place.replace(place);
         self.page_selection.set_selected(place.page.saturating_sub(1));
         if previous.page != place.page {
+            self.page_list
+                .scroll_to(place.page.saturating_sub(1), gtk::ListScrollFlags::NONE, None);
             self.page_revision.set(self.page_revision.get() + 1);
             self.say("");
         }
