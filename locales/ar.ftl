@@ -1760,6 +1760,7 @@ home-cited = المُستشهد به
 home-choose-document = اختر مستندًا…
 home-drop-document = أفلت هنا ملف Word أو OpenDocument أو Markdown أو LaTeX أو Quarto.
 home-report-changed = هذا التقرير قديم. تحقّق من المستند مرة أخرى.
+home-bib-damaged-at = تعذّرت قراءة مدخل السطر { $line } فترك Ibis الملف كما هو. أصلحه ثم أعد المحاولة.
 home-check-document-help = تحقّق من الاستشهادات وابحث عن مشكلات في هذا المستند.
 home-reveal-file-help = حدّد المستند في مجلده.
 home-open-link-help = افتح الرابط في متصفحك.

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Edit one Writer document through a private, headless UNO session.
 
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 import json
 from pathlib import Path
 import secrets
@@ -14,7 +14,6 @@ import uno
 from com.sun.star.connection import NoConnectException
 from com.sun.star.document.MacroExecMode import NEVER_EXECUTE
 from com.sun.star.document.UpdateDocMode import NO_UPDATE
-from com.sun.star.lang import DisposedException
 
 
 TEXT = "com.sun.star.text."
@@ -90,12 +89,13 @@ def office(soffice, profile):
                 time.sleep(0.1)
         desktop = remote.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", remote)
         yield desktop, remote
-    except DisposedException:
-        # LibreOffice itself ended. What it said is all there is to go on.
-        desktop = None
-        code = process.wait(timeout=20)
-        said.seek(0)
-        print(f"LibreOffice ended with {code}:", said.read()[-8000:].decode(errors="replace"), file=sys.stderr)
+    except Exception:
+        # When LibreOffice itself ended, what it said is all there is to go on.
+        with suppress(subprocess.TimeoutExpired):
+            code = process.wait(timeout=5)
+            desktop = None
+            said.seek(0)
+            print(f"LibreOffice ended with {code}:", said.read()[-8000:].decode(errors="replace"), file=sys.stderr)
         raise
     finally:
         stop(process, desktop)

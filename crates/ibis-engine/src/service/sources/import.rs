@@ -119,7 +119,12 @@ fn connected(source: &crate::settings::LibrarySetting) -> String {
     match source {
         crate::settings::LibrarySetting::Bibtex(path) => {
             let path = ibis_sources::folder::library_file(path);
-            let path = path.canonicalize().unwrap_or(path);
+            // A file that is gone keeps its name: its folder may be a link, as `/tmp` is on a Mac.
+            let gone = || {
+                let mut folders = path.ancestors().skip(1);
+                folders.find_map(|folder| Some(folder.canonicalize().ok()?.join(path.strip_prefix(folder).ok()?)))
+            };
+            let path = path.canonicalize().ok().or_else(gone).unwrap_or(path);
             ibis_sources::library_id(&path).as_str().to_owned()
         }
         _ => merge::ZOTERO.to_owned(),
@@ -1093,7 +1098,7 @@ mod tests {
         assert!([&cited, &corrected].iter().all(|id| kept.iter().any(|o| o.id() == *id)));
         // Without its file too, only the corrected one is offered.
         let offline = merge::committed(&library.db, &library.id).unwrap();
-        assert!(offline.get(&cited).is_none() && offline.get(&corrected).is_some());
+        assert!(offline.listed(&cited).is_none() && offline.listed(&corrected).is_some());
     }
 
     #[test]
