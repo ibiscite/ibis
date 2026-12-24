@@ -3,7 +3,7 @@
 //! The SQLite data column is a read cache. Never journal a source projection.
 use super::{
     identity::random_id,
-    store::{LocalLibrary, read_objects, unavailable},
+    store::{LocalLibrary, commit, read_objects, unavailable},
 };
 use ibis_core::contract::{
     CitationItem, CitationKey, CitationKeySource, Collection, EngineError, ErrorCode, ErrorReason, Fingerprint,
@@ -895,7 +895,7 @@ impl LocalLibrary {
             replay_in(&tx, &self.id, other)?;
         }
         let view = snapshot(&tx, read_objects(&tx, &self.id)?)?;
-        tx.commit().map_err(unavailable)?;
+        commit(tx)?;
         self.publish(view)
     }
 
@@ -911,7 +911,7 @@ impl LocalLibrary {
         }
         decide_in(&tx, before, item, decision)?;
         let view = snapshot(&tx, read_objects(&tx, &self.id)?)?;
-        tx.commit().map_err(unavailable)?;
+        commit(tx)?;
         self.publish(view)
     }
 }

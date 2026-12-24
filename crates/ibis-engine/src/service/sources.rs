@@ -764,6 +764,34 @@ impl Engine {
         FILE.watch(path, observation, model, Box::new(callback))
     }
 
+    /// Whether every library file still is as these references were read from it.
+    pub(crate) fn reads_current_files(&self) -> bool {
+        self.changed_files().is_empty()
+    }
+
+    fn changed_files(&self) -> Vec<PathBuf> {
+        let files: Vec<_> = {
+            let registry = self.shared.sources.recover_lock();
+            let slots = registry.slots.values();
+            slots.map(|slot| (slot.path.clone(), slot.revision.clone())).collect()
+        };
+        let changed = files.into_iter().filter(|(path, revision)| !revision.is_current(path));
+        changed.map(|(path, _)| path).collect()
+    }
+
+    /// Read the library files that changed again, for an engine that doesn't
+    /// watch them. One that can't be read now stays as it was last read.
+    pub(crate) fn read_changed_files(&self, cancel: &Cancellation) {
+        for path in self.changed_files() {
+            if let Ok(reload) = self.prepare_file_reload(&path, cancel)
+                && reload.read.is_ok()
+            {
+                // A newer read of the same file may have come first.
+                let _ = self.accept_file_reload(reload);
+            }
+        }
+    }
+
     /// File watchers publish after a quiet interval. Check the actual source
     /// before a picker writes, while holding the publication barrier that ties
     /// these revisions to the in-memory citation snapshot.

@@ -1788,7 +1788,6 @@ ai-apps-cause-read-only = このファイルは読み取り専用です
 ai-apps-cause-read-only-disk = このディスクは読み取り専用です
 ai-apps-cause-in-use = 別のプログラムが使用中
 ai-apps-cause-full = ディスクに空き容量がありません
-ai-apps-cause-unsafe-disk = このディスクでは安全に保存できません
 ai-apps-cause-system = システムエラー{ $code }
 
 # Native macOS picker and menu bar.

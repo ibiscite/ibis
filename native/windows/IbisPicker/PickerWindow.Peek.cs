@@ -161,7 +161,7 @@ public sealed partial class PickerWindow
             peekRetry = error.Failure.Retry;
             ShowPeek(row, peekDetails);
         }
-        catch (Exception error) when (IsEngineError(error) || error is System.Runtime.InteropServices.COMException)
+        catch (Exception error) when (IsEngineError(error))
         {
             if (!CurrentPeek(request) || token.IsCancellationRequested)
                 return;
@@ -206,12 +206,12 @@ public sealed partial class PickerWindow
                         SetStatus(SettingsDeclaration.Text("requestFailed"));
                     break;
                 case PreviewWireEffectCopy copy:
-                    CopyText(copy.Text);
+                    Copy(copy.Text);
                     break;
             }
         }
         catch (OperationCanceledException) { }
-        catch (Exception error) when (IsEngineError(error) || error is System.Runtime.InteropServices.COMException)
+        catch (Exception error) when (IsEngineError(error))
         {
             SetStatus(SettingsDeclaration.Text("requestFailed"));
         }
