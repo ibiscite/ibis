@@ -7665,6 +7665,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case searchIcon = "search-icon"
     case pickerPlacement = "picker-placement"
     case shortcutPortal = "shortcut-portal"
+    case aiPermission = "ai-permission"
     case onlinePermission = "online-permission"
     case editorPermission = "editor-permission"
     case resetPickerKeys = "reset-picker-keys"
