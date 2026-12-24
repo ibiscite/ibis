@@ -724,7 +724,7 @@ test("typing @ suggests references and writes the key", { skip: !process.env.IBI
   assert.deepEqual(others.map((item) => item.key), ["taylor2026"]);
 });
 
-test("keys held with Enter add a reference or write the brackets", async () => {
+test("Shift+Enter adds a reference and asks for the next", async () => {
   const { KeySuggest } = IbisPlugin;
   // `|` is the cursor, before the press and after it.
   const press = (keys, text, { trigger = "@", key = "vale2024", ...event } = {}) => {
@@ -738,7 +738,7 @@ test("keys held with Enter add a reference or write the brackets", async () => {
     };
     suggest.context = { ...suggest.onTrigger(cursor, editor), editor };
     suggest.highlighted = { key };
-    const pressed = { key: "Enter", shiftKey: keys === "Shift+Enter", metaKey: keys === "Mod+Enter", ...event };
+    const pressed = { key: "Enter", shiftKey: keys === "Shift+Enter", ...event };
     if (keys === "Enter") suggest.selectSuggestion(suggest.highlighted, pressed);
     else suggest.keys.get(keys)(pressed);
     return { text: `${value.slice(0, cursor.ch)}|${value.slice(cursor.ch)}`, asks: !!suggest.onTrigger(cursor, editor) };
@@ -746,10 +746,6 @@ test("keys held with Enter add a reference or write the brackets", async () => {
   for (const [keys, before, after] of [
     ["Enter", "As @va| says", "As @vale2024| says"],
     ["Enter", "As [@va|]", "As [@vale2024|]"],
-    ["Mod+Enter", "As @va|.", "As [@vale2024]|."],
-    ["Mod+Enter", "As [@va|] says", "As [@vale2024]| says"],
-    ["Mod+Enter", "As [see @va|, p. 4] says", "As [see @vale2024, p. 4]| says"],
-    ["Mod+Enter", "As [@va|", "As [@vale2024]|"],
     ["Shift+Enter", "As @va|.", "As [@vale2024; @|]."],
     ["Shift+Enter", "As [@fen2023; @va|].", "As [@fen2023; @vale2024; @|]."],
     ["Shift+Enter", "As [@va|, p. 4].", "As [@vale2024, p. 4; @|]."],
