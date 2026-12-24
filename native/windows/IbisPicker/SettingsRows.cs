@@ -93,6 +93,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
         Control? focus = null;
         InfoBar? warning = null;
+        bool library = false;
         var key = (row.Binding as SettingsBinding.Preference)?.Key;
         if (row.SettingsKey is { } fileKey)
         {
@@ -194,6 +195,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             onLibrary: _ =>
             {
                 LibraryStatus(card);
+                library = true;
             },
             onDetail: detail =>
             {
@@ -297,6 +299,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         parent.Children.Add(card);
         if (warning is not null)
             parent.Children.Add(warning);
+        if (library)
+            parent.Children.Add(FoundPanel());
         return new RenderedRow(card, focus);
     }
 
@@ -657,7 +661,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     /// <summary>Libraries other reference managers have open (JabRef), under the library row in
     /// Welcome, each one click away. The engine fills them on a discovery read.</summary>
-    private StackPanel FoundPanel()
+    internal StackPanel FoundPanel()
     {
         var heading = new TextBlock
         {
@@ -836,11 +840,9 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     private void UpdateLibrary()
     {
+        ShowFound();
         if (libraryCard is not { } card)
-        {
-            ShowFound();
             return;
-        }
 
         var source = saved?.Libraries.FirstOrDefault();
         card.Header = source?.Name ?? Text("noLibrarySelected");

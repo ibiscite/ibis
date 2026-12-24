@@ -53,6 +53,7 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
         super.showWindow(sender)
         window?.makeKeyAndOrderFront(sender)
         refreshFacts()
+        model.discoverLibrary()
     }
 
     var answersShortcut: Bool {
@@ -205,7 +206,7 @@ private struct WelcomeView: View {
         .padding(.vertical, DesignTokens.gapRelated)
     }
 
-    private var library: some View {
+    @ViewBuilder private var library: some View {
         Section {
             Button(text(declaration.file), action: choose)
             Button(text("settings-welcome-connect"), action: connect)
@@ -215,6 +216,11 @@ private struct WelcomeView: View {
             }
         }
         .disabled(model.busy || libraries.isReplacing)
+        if model.foundLibraries.contains(where: { $0.file != libraries.saved?.file }) {
+            Section(text("settings-found-title")) {
+                FoundLibraryRows(model: model, libraries: libraries)
+            }
+        }
     }
 
     @ViewBuilder private var practicePage: some View {

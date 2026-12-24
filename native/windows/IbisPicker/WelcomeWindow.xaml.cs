@@ -49,6 +49,7 @@ public sealed partial class WelcomeWindow : Window
                     AddButton(Words.File, () => chooseFile(this, Rows, null));
                     AddButton("settings-welcome-connect", connect);
                     AddButton(Words.Sample, () => { Show(index + 1); tryPractice(); });
+                    panel.Children.Add(Rows.FoundPanel());
                     break;
                 case OnboardingStepId.Practice:
                     panel.Children.Add(sentence);

@@ -707,6 +707,7 @@ struct SettingsRowView: View {
         } label: {
             SavedLibrarySummary(libraries: libraries)
         }
+        FoundLibraryRows(model: model, libraries: libraries)
     }
 
     /// The state macOS reports for a native status row.
