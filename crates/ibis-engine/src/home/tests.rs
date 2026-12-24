@@ -1610,6 +1610,7 @@ fn a_change_saved_as_cancel_arrives_is_reported_as_saved() {
         Ok(HomeResult::LibraryChanged {
             message: "Undo".into(),
             item: None,
+            undo: None,
         }),
     );
     assert_ne!(state.status, "Canceled.");

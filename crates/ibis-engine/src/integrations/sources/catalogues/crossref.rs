@@ -189,12 +189,8 @@ pub(super) fn resolves(http: &Http, doi: &str) -> Result<bool, Limited> {
 }
 
 /// Crossref's DOI for a work with exactly this title and year, if just one has it.
-pub(super) fn missing_doi(http: &Http, title: &str, year: i64) -> Result<Option<String>, Limited> {
-    let body = match bibliographic(http, title, "DOI,title,issued") {
-        Ok(body) => body,
-        Err(error) if error.reason == Some(ErrorReason::OnlineLimited) => return Err(Limited),
-        Err(_) => return Ok(None),
-    };
+pub(super) fn missing_doi(http: &Http, title: &str, year: i64) -> Result<Option<String>, EngineError> {
+    let body = bibliographic(http, title, "DOI,title,issued")?;
     let wanted = plain(title);
     let found: Vec<String> = array(&body["message"]["items"])
         .filter(|item| {

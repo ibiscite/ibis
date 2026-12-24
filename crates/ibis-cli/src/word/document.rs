@@ -239,8 +239,11 @@ pub(crate) enum Problem {
     /// The engine could not be asked.
     Engine,
     /// The selection is not in the main text.
-    #[cfg(windows)]
+    #[cfg(any(target_os = "macos", windows))]
     Selection,
+    /// The document is read-only or protected against editing.
+    #[cfg(any(target_os = "macos", windows))]
+    Protected,
     /// macOS has not let Ibis control Word (Apple Events error -1743).
     #[cfg(target_os = "macos")]
     Automation,
@@ -256,8 +259,10 @@ impl Problem {
             Self::Automation => WordRefusal::Automation,
             #[cfg(target_os = "macos")]
             Self::ReadTimedOut => WordRefusal::Failed,
-            #[cfg(windows)]
+            #[cfg(any(target_os = "macos", windows))]
             Self::Selection => WordRefusal::Selection,
+            #[cfg(any(target_os = "macos", windows))]
+            Self::Protected => WordRefusal::Protected,
             Self::NoDocument => WordRefusal::NoDocument,
             Self::Switched => WordRefusal::NotInFront,
             Self::Changed => WordRefusal::Changed,
@@ -279,6 +284,10 @@ impl Problem {
     /// Whether the document was found to be another, or changed, before
     /// anything was done to it.
     fn refused(&self) -> bool {
+        #[cfg(any(target_os = "macos", windows))]
+        if matches!(self, Self::Selection | Self::Protected) {
+            return true;
+        }
         matches!(self, Self::Switched | Self::Changed | Self::NoDocument)
     }
 
@@ -304,8 +313,12 @@ impl Problem {
             Self::Refused(reason) => ibis_engine::catalogue::text(&format!("word-pane-refusal-{reason}"), None, &[])
                 .unwrap_or_else(|| format!("Ibis could not write this citation: {reason}.")),
             Self::Engine => "Ibis could not be asked.".to_owned(),
-            #[cfg(windows)]
-            Self::Selection => "Put the cursor in the main text, then try again.".to_owned(),
+            #[cfg(any(target_os = "macos", windows))]
+            Self::Selection => ibis_engine::catalogue::text("word-pane-action-selection", None, &[])
+                .unwrap_or_else(|| Self::Changed.sentence()),
+            #[cfg(any(target_os = "macos", windows))]
+            Self::Protected => ibis_engine::catalogue::text("word-pane-action-protected", None, &[])
+                .unwrap_or_else(|| Self::Changed.sentence()),
             #[cfg(target_os = "macos")]
             Self::Automation => "macOS hasn’t let Ibis control Word. In System Settings → Privacy & Security → \
                                  Automation, turn on Microsoft Word under Ibis."
@@ -435,7 +448,6 @@ fn run_steps(
     if !command.refreshes() && !matches!(command, Command::Revise(..)) {
         document.capture_placement(matches!(command, Command::Bibliography))?;
     }
-    let style = style.filter(|_| restyle || snapshot.prefs.is_none());
     let mut ask_with =
         |snapshot: &Snapshot, set: Option<(&str, FieldSet)>, adopt_zotero, places| -> Result<FieldsAnswer, Problem> {
             let request = FieldsRequest {
@@ -444,6 +456,8 @@ fn run_steps(
                 app,
                 prefs: snapshot.prefs.clone(),
                 style: style.map(str::to_owned),
+                default_style: !restyle,
+                locale: None,
                 places,
                 fields: snapshot
                     .fields()

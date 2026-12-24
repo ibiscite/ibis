@@ -55,11 +55,12 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         }
         function Find-PopupElement($condition) {
             $item = $root.FindFirst($descendants, $condition)
-            if ($item -and -not $item.Current.IsOffscreen) { return $item }
+            # The rest of a long review is reached by scrolling.
+            if ($item -and ($ReviewQuery.scrolled -or -not $item.Current.IsOffscreen)) { return $item }
             $owned = [System.Windows.Automation.PropertyCondition]::new($a::ProcessIdProperty, $Owner)
             foreach ($popup in $a::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $owned)) {
                 $item = $popup.FindFirst($descendants, $condition)
-                if ($item -and -not $item.Current.IsOffscreen) { return $item }
+                if ($item -and ($ReviewQuery.scrolled -or -not $item.Current.IsOffscreen)) { return $item }
             }
         }
         function Find-Id($id) {
@@ -136,18 +137,6 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                 return @{ step = $step; fills = [bool]$fills; practiced = [bool](Find-Named 'Try Again') }
             }
             return @{ step = 0 }
-        }
-        if ($Action -ceq 'ReferenceReady') {
-            $name = Find-PopupItem 'Lanterns.bib'
-            return @{ ready = [bool]$name }
-        }
-        if ($Action -ceq 'StartReferences' -and $root.Current.Name -ceq 'Ibis') {
-            $button = Find-PopupItem ('Start a References File' + [char]0x2026) ([System.Windows.Automation.ControlType]::Button)
-            if ($button -and $button.Current.IsEnabled -and $button.Current.ProcessId -eq $Owner) {
-                $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-                return @{ ready = $true }
-            }
-            return @{ ready = $false }
         }
         if ($Action -cin @('WelcomeNext', 'WelcomeSkip') -and $root.Current.Name -ceq 'Welcome to Ibis') {
             $button = if ($Action -ceq 'WelcomeNext') { Find-Id 'Next' } else { Find-Id 'Alternative' }
@@ -753,7 +742,9 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                 $name = $name -creplace '(?s), [^,]*$', ''
             }
             # Fluent wraps the citation variable in a bidirectional isolate.
-            $evidence.previewTop = [int]($preview.Current.BoundingRectangle.Top - $root.Current.BoundingRectangle.Top)
+            # A citation that is being drawn anew has no place for a moment.
+            $place = $preview.Current.BoundingRectangle
+            if (-not $place.IsEmpty) { $evidence.previewTop = [int]($place.Top - $root.Current.BoundingRectangle.Top) }
             $evidence.preview = $name -creplace '^Citation: ', '' -creplace '(?s)^\u2068(.*)\u2069$', '$1'
         }
         if ($null -ne $ReviewQuery) {

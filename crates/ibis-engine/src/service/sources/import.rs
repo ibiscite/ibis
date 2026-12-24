@@ -93,7 +93,8 @@ enum Recognized {
     Linked,
     /// The same item of a Zotero library that has another ID now: a second
     /// profile, a moved data folder and zotero.org each give it one. Zotero
-    /// makes its item keys at random, so one names the same item in each.
+    /// makes its item keys at random, so one names the same item in each. Its
+    /// title or DOI must still be the one last read, or it is a new reference.
     Rehomed,
     /// The same key and contents in a file that has moved.
     Moved,
@@ -326,7 +327,13 @@ impl LocalLibrary {
                         }
                         direct => direct,
                     },
-                    Recognized::Rehomed => elsewhere.get(&id.key).copied().flatten(),
+                    Recognized::Rehomed => match elsewhere.get(&id.key).copied().flatten() {
+                        Some(index) => {
+                            let base = serde_json::from_str(&bases[&index]).map_err(unavailable)?;
+                            entry.incoming.agrees(&base).then_some(index)
+                        }
+                        None => None,
+                    },
                     Recognized::Moved => known(false, &id.key),
                     Recognized::Doi => {
                         let mut owners: Vec<_> = entry.doi.iter().filter_map(|doi| dois.get(doi)).flatten().collect();
@@ -1264,12 +1271,13 @@ mod tests {
         let home = TestHome::new().unwrap();
         let mut library = LocalLibrary::open_in(&home.config_dir()).unwrap();
         let item = |place: &str, key: &str, title: &str| {
+            let (title, doi) = title.split_once(" doi:").unwrap_or((title, ""));
             LibraryObject::Record(Record {
                 id: ItemRef {
                     library: LibraryId::digest(place.as_bytes()),
                     key: key.into(),
                 },
-                csl: serde_json::from_value(json!({"title": title, "type": "book"})).unwrap(),
+                csl: serde_json::from_value(json!({"title": title, "type": "book", "DOI": doi})).unwrap(),
                 citation_keys: vec![],
                 aliases: vec![],
                 identifiers: vec![],
@@ -1290,18 +1298,30 @@ mod tests {
             };
             external.iter().map(local).collect::<Vec<_>>()
         };
-        let one = read(vec![item("app", "ITEM0001", "Tides"), item("app", "ITEM0002", "Lamps")]);
+        let one = read(vec![
+            item("app", "ITEM0001", "Tides"),
+            item("app", "ITEM0002", "Lamps doi:10.5555/lamps"),
+        ]);
         // The same words are read elsewhere, and one item is new there.
         let two = read(vec![
             item("org", "ITEM0003", "Shores"),
             item("org", "ITEM0001", "Tides"),
-            item("org", "ITEM0002", "Lamps, Revised"),
+            item("org", "ITEM0002", "Lamps, Revised doi:10.5555/LAMPS"),
         ]);
         assert_eq!(two[1..], one);
         assert_eq!(
-            read(vec![item("app", "ITEM0001", "Tides"), item("app", "ITEM0002", "Lamps")]),
+            read(vec![
+                item("app", "ITEM0001", "Tides"),
+                item("app", "ITEM0002", "Lamps doi:10.5555/lamps")
+            ]),
             one
         );
+        // Neither the title nor the DOI is the one last read, so it is another work.
+        let other = read(vec![
+            item("org", "ITEM0001", "Bridges"),
+            item("org", "ITEM0002", "TIDES"),
+        ]);
+        assert!(other.iter().all(|new| !one.contains(new)));
         // Two libraries read together each keep their own.
         let both = read(vec![
             item("app", "ITEM0001", "Tides"),

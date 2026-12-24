@@ -520,7 +520,7 @@ fn latex(
             let group: Vec<&str> = body.split(',').map(str::trim).filter(|key| !key.is_empty()).collect();
             let locator = postnote
                 .filter(|_| group.len() == 1)
-                .and_then(|note| locator::read_given(&note.replace('~', " ")));
+                .and_then(|note| place(&note.replace('~', " ")));
             keys.extend(group.into_iter().map(|key| (key, locator.clone())));
             rest = after;
             if !multi {
@@ -918,8 +918,14 @@ fn supplement(text: &str) -> Option<Locator> {
     let inside = text.strip_prefix('[')?;
     let end = inside.find([']', '[', '\n', '#', '@'])?;
     (inside[end..].starts_with(']') && end <= 200)
-        .then(|| locator::read_given(inside[..end].trim()))
+        .then(|| place(&inside[..end]))
         .flatten()
+}
+
+/// The place that opens a postnote or supplement: `12--14`, `p. 3, my emphasis`.
+fn place(text: &str) -> Option<Locator> {
+    let text = text.trim();
+    locator::read_given(text).or_else(|| locator::read_leading(text).map(|(locator, _)| locator))
 }
 
 // ---- Quotations ----

@@ -147,7 +147,7 @@ def library(app, step):
     edit(title), back() to the list;
     merge(keep, other), restore(), undo(button), said(message), found(words, title) in the picker, and picture(path) of its own window;
     then in the picker: picker() opens it with an empty Search, typed(text), press_down() and press_return(), listed(*titles)
-    says which of them are shown, in order, chosen(citation) waits for that row's preview, told(message) for a message, and cited(seconds) is what Return
+    says which of them are shown, in order, chosen(citation) waits for that row's preview, told(message) for a message, rub_out() takes back a letter, and cited(seconds) is what Return
     delivered in that time, if anything. command(words) runs one of its commands, choose_library(file) answers the dialog,
     offered(*names) says whether one of these buttons is on screen, take(name) presses it, to_library() goes
     back through the picker, and library_again() turns to the Library window that is still open.
@@ -448,7 +448,7 @@ def matches(app, look):
             until(lambda: app.listed(atlas, census)[:1] == [census], "the whole word first")
             app.chosen(cited[census])
         app.press_return()
-        assert app.cited() == cited[census], "Return did not cite the first row shown"
+        assert (text := app.cited()) == cited[census], f"Return cited {text}, not the first row shown"
     # A row the person moved to stays, while they finish the word and add a page, another work, or both. Then without a pause.
     for start, rest, pause in (("quar", ", p. 23", True), ("quart", "z, p. 23", True), ("quart", "z, p. 23", False),
                                ("quart", "z p. 23", False), ("mineral, quart", "z, p. 23", False),
@@ -468,6 +468,31 @@ def matches(app, look):
             look(app.picture)
         app.press_return()
         assert (text := app.cited()) == paged, f"After {start!r} and {rest!r} Return cited {text}, not the chosen row"
+    # The chosen row also stays, with another work typed after it, once its page is corrected or the results are sorted another way.
+    app.picker()
+    app.typed("quart, p. 23")
+    _, second = both(atlas, census)
+    app.press_down()
+    app.chosen(cited[second].replace(")", ", p. 23)"))
+    app.rub_out()
+    app.typed("5; okoro")
+    app.press_return()
+    paged = f"(Okoro, 2021; {cited[second][1:-1]}, p. 25)"
+    assert (text := app.cited()) == paged, f"With its page corrected Return cited {text}, not the chosen row"
+    for order in ("picker-sort-by-year", "picker-sort-by-relevance"):  # The second time puts back what was there.
+        app.picker()
+        app.typed("mineral")
+        _, second = both(atlas, census)
+        app.press_down()
+        app.take(say("picker-commands"))
+        app.told(say(order))  # The list of commands is open.
+        app.typed(say(order))
+        app.press_return()
+        both(atlas, census)
+        app.chosen(cited[second])
+        app.typed("; okoro")
+        app.press_return()
+        assert (text := app.cited()) == f"(Okoro, 2021; {cited[second][1:]}", f"After {say(order)} Return cited {text}, not the chosen row"
     # Of two pasted keys Ibis has only one. Choosing a row for that one must not hide that the other is missing.
     app.picker()
     app.typed("@atlas @nobody2020")
@@ -505,6 +530,7 @@ def left_library(app, look, switch_to):
     app.row("Paper kites and DNA")
     switch_to(chosen)
     app.library_again()
+    app.search("DNA")  # The Mac starts another library with an empty Search, and Ibis's own references come first.
     app.row("Paper boats and DNA")
     app.gone("Paper kites and DNA")
     look(app.picture)
@@ -588,8 +614,8 @@ class Try:
 
     def begin(self):
         """The last pass is invalidated before build, even on an uncatchable interruption."""
-        for old in self.pictures.glob("*.png"):
-            old.unlink()
+        for name in STEPS:
+            (self.pictures / f"{name}.png").unlink(missing_ok=True)
         self.save()
         # A container has no Git, so its caller says which code this is.
         self.report["revision"] = os.environ.get("IBIS_REVISION") or revision()
@@ -625,10 +651,10 @@ class Try:
             row.update(result="pass")
             del row["reason"]
         except Exception as error:
+            print(f"{self.report['system']} {name}: {type(error).__name__}: {error}", file=sys.stderr)
             if not alone or isinstance(error, Unavailable):
                 raise
             row["reason"] = "check-failed" if isinstance(error, AssertionError) else "error"
-            print(f"{self.report['system']} {name}: {type(error).__name__}: {error}", file=sys.stderr)
         finally:
             row["seconds"] = round(monotonic() - then, 3)
             if self.screen and row["result"] != "pass":

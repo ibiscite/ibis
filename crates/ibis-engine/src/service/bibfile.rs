@@ -30,7 +30,8 @@ const CHECK_LINE: &str = "% If this file is changed, Ibis stops rewriting it. Ch
 pub(crate) enum Owner {
     /// Empty, or as Ibis last wrote it.
     Ibis,
-    /// Ibis wrote it and someone changed it since.
+    /// Ibis wrote it and it does not match its own check: changed since, or
+    /// from an Ibis that wrote no check, where nobody can tell.
     Changed,
     Other,
 }
