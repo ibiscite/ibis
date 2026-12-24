@@ -3,7 +3,7 @@
 
 mod checked_documents;
 mod cloud;
-mod document;
+pub(crate) mod document;
 mod library;
 mod offers;
 mod pack_scope;
