@@ -457,7 +457,8 @@ fn offered(state: &PickerState, id: PickerActionId) -> Option<&PickerAction> {
 #[test]
 fn start_over_is_offered_only_when_there_is_something_to_start_over() {
     let (_dir, engine) = two_books();
-    let mut picker = session(&engine, "pandoc");
+    let (vale, _) = ids(&engine);
+    let mut picker = with_recent(&engine, vec![vale]);
     let starts_over = |state: &PickerState| offered(state, PickerActionId::StartOver).unwrap().enabled;
 
     let fresh = picker.state(&engine);
@@ -472,6 +473,7 @@ fn start_over_is_offered_only_when_there_is_something_to_start_over() {
 fn restart_to_update_is_offered_only_while_an_update_waits() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "pandoc");
+    picker.begin_notices(picker.notice_memory().clone());
     assert!(offered(&picker.state(&engine), PickerActionId::RespondToNotice).is_none());
     let update = PickerIntent::NoticeContext {
         offers: vec![NoticePrompt::RestartToUpdate],
