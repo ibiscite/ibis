@@ -29,6 +29,7 @@ pub(crate) mod gdocs;
 #[cfg(any(target_os = "macos", windows))]
 mod install;
 pub(crate) mod picker;
+mod styled;
 
 const PORT: u16 = 37477;
 const CERT: &str = "localhost.pem";

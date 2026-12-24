@@ -480,6 +480,33 @@ fn a_restyle_moves_citations_between_the_text_and_footnotes() {
     assert_eq!(paper.noted, noted, "a refresh in an in-text style leaves notes alone");
 }
 
+/// Undo in Word brings the citations back and leaves the preferences.
+#[test]
+fn an_undone_restyle_gives_its_style_back_and_can_be_made_again() {
+    let engine = engine();
+    let mut paper = cited(&engine);
+    let mut restyle = |paper: &mut Paper, style: Option<&str>| {
+        run(paper, Command::Refresh, style, style.is_some(), &mut ask(&engine)).unwrap();
+        (paper.fields.clone(), paper.noted.clone())
+    };
+    let undo = |paper: &mut Paper, to: &(Vec<(String, String)>, Vec<bool>)| (paper.fields, paper.noted) = to.clone();
+    let start = (paper.fields.clone(), paper.noted.clone());
+    let notes = restyle(&mut paper, NOTES);
+    let back = restyle(&mut paper, Some("apa"));
+    assert_eq!(back.1, start.1);
+
+    undo(&mut paper, &notes);
+    assert_eq!(
+        restyle(&mut paper, Some("apa")).1,
+        start.1,
+        "the citations leave their notes again"
+    );
+    // Undone and only refreshed, it stays in the style that came back.
+    undo(&mut paper, &notes);
+    assert_eq!(restyle(&mut paper, None), notes);
+    assert!(paper.read().unwrap().prefs.unwrap().contains("chicago-notes"));
+}
+
 /// Two citations and a bibliography in the text, in APA.
 fn cited(engine: &Engine) -> Paper {
     let mut paper = Paper::new();

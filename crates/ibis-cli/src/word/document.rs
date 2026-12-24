@@ -12,6 +12,8 @@ use ibis_engine::{
 };
 use serde::Serialize;
 
+use super::styled;
+
 /// The code of a citation field before the engine fills it in.
 pub(super) const PLACEHOLDER: &str = " ADDIN ZOTERO_ITEM CSL_CITATION {} ";
 pub(super) const BIBLIOGRAPHY: &str =
@@ -436,13 +438,15 @@ fn run_steps(
         document.capture_placement(matches!(command, Command::Bibliography))?;
     }
     let style = style.filter(|_| restyle || snapshot.prefs.is_none());
+    let current = styled::current(&snapshot);
+    let current = current.as_deref();
     let mut ask_with =
         |snapshot: &Snapshot, set: Option<(&str, FieldSet)>, adopt_zotero, places| -> Result<FieldsAnswer, Problem> {
             let request = FieldsRequest {
                 adopt_zotero,
                 current_library,
                 app,
-                prefs: snapshot.prefs.clone(),
+                prefs: current.map(str::to_owned),
                 style: style.map(str::to_owned),
                 places,
                 fields: snapshot
@@ -479,7 +483,7 @@ fn run_steps(
                 return Err(Problem::Changed);
             }
             let answer = ask(&snapshot, Some((&original.id, set)), false)?;
-            return store(document, &snapshot, &answer, None);
+            return store(document, &snapshot, current, &answer, None);
         }
         Command::Refresh | Command::RefreshFromLibrary => {
             let answer = match ask(&snapshot, None, false) {
@@ -487,12 +491,12 @@ fn run_steps(
                     document.confirm_zotero()?;
                     // Consent applies only to the unchanged snapshot. Never
                     // move notes or retry a host write on its strength.
-                    return store(document, &snapshot, &ask(&snapshot, None, true)?, None);
+                    return store(document, &snapshot, current, &ask(&snapshot, None, true)?, None);
                 }
                 result => result?,
             };
             if answer.move_fields.is_empty() {
-                return store(document, &snapshot, &answer, None);
+                return store(document, &snapshot, current, &answer, None);
             }
             // Field numbers are positions. A newly inserted field must never
             // inherit a move intended for the previous occupant.
@@ -503,14 +507,14 @@ fn run_steps(
             // itself can stop it.
             let answer = ask_with(&snapshot, None, false, Some(places))?;
             if answer.steps.is_empty() {
-                return store(document, &snapshot, &answer, None);
+                return store(document, &snapshot, current, &answer, None);
             }
             let written = match document.convert(&answer.steps) {
                 Err(problem) if problem.refused() => return Err(problem),
                 converted => converted.and_then(|()| {
                     let moved = document.read()?;
                     let answer = snapshot.follow(&moved, answer)?;
-                    store(document, &moved, &answer, None)
+                    store(document, &moved, current, &answer, None)
                 }),
             };
             return written.map_err(|problem| stopped(document, &snapshot, problem));
@@ -573,7 +577,7 @@ fn run_steps(
             return Err(Problem::Changed);
         }
         let answer = ask(&next, Some((&id, set)), false)?;
-        store(document, &next, &answer, Some(&id))
+        store(document, &next, current, &answer, Some(&id))
     })();
     // A timed-out Apple Event may still write the field. Leave it for review.
     if written
@@ -622,6 +626,7 @@ pub(crate) fn carry(document: &mut dyn Document, app: FieldsApp) -> Result<Outco
 fn store(
     document: &mut dyn Document,
     snapshot: &Snapshot,
+    current: Option<&str>,
     answer: &FieldsAnswer,
     inserted: Option<&str>,
 ) -> Result<Outcome, Problem> {
@@ -654,6 +659,12 @@ fn store(
     };
     if inserted.is_some_and(|id| changed.iter().any(|changed| changed == id)) {
         return Err(Problem::Changed);
+    }
+    if let Some(old) = current.filter(|old| **old != *answer.prefs && !snapshot.fields.is_empty()) {
+        let differs = edits
+            .iter()
+            .any(|edit| edit.code != edit.expect || (!edit.code_only && edit.text != edit.old_text));
+        styled::remember(snapshot, old, &answer.prefs, differs);
     }
     Ok(Outcome::Written {
         written: edits.len() - changed.len(),
