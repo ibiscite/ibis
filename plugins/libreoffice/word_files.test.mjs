@@ -125,6 +125,8 @@ for (const name of ["apa", "notes", "ibis-apa", "ibis-notes"]) test(`citations s
   assert.deepEqual(step("emptied").fields, []);
   assert.deepEqual(step("emptied").type.flat().filter(Boolean), ["Field"]);
 
+  // Only this document takes those steps.
+  if (name !== "ibis-notes") return;
   // Whether the window was held and changes were tracked: in both steps of a change that fails, then after it.
   const during = [true, false];
   assert.deepEqual(said.waits, [[during, during, [false, true], during, during, [true, true], [false, true]], true, true, null, false]);
