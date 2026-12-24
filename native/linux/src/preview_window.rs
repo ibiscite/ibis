@@ -1314,8 +1314,9 @@ impl Reader {
         let key = gtk::EventControllerKey::new();
         key.set_propagation_phase(gtk::PropagationPhase::Capture);
         let weak = Rc::downgrade(reader);
-        key.connect_key_pressed(move |_, key, _, modifiers| {
+        key.connect_key_pressed(move |_, key, code, modifiers| {
             use gdk::{Key, ModifierType as Mod};
+            let key = crate::keys::latin(key, code, modifiers);
             let Some(reader) = weak.upgrade() else {
                 return glib::Propagation::Proceed;
             };

@@ -469,6 +469,21 @@ final class PickerTests: XCTestCase {
         XCTAssertNil(store.matchingAction("\r", modifiers: .option))
     }
 
+    /// The keyboard here is American, so each key keeps its place and only the typed letter is foreign.
+    @MainActor
+    func testALetterKeyWorksOnALayoutWithoutLatinLetters() throws {
+        let window = NSWindow()
+        for typed in ["л", "κ", "ن", "ל"] {
+            let command = try keyEvent(typed, key: 40, flags: .command, to: window)
+            XCTAssertEqual(command.shortcutCharacter, "k", typed)
+            XCTAssertEqual(PickerActionKey.binding(for: command), "Command+k", typed)
+            // Typing in the search field stays typing.
+            XCTAssertEqual(try keyEvent(typed, key: 40, flags: [], to: window).shortcutCharacter, typed)
+        }
+        // A Latin layout keeps its own letter, wherever its key is.
+        XCTAssertEqual(try keyEvent("j", key: 40, flags: .command, to: window).shortcutCharacter, "j")
+    }
+
     @MainActor
     func testActivatingAPaletteRowRunsItsCommandAndRestoresTheSearch() async throws {
         let fixture = try Fixture()

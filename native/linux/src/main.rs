@@ -2790,6 +2790,7 @@ impl Picker {
                 if picker.row_menu_open.get() {
                     return glib::Propagation::Proceed;
                 }
+                let key = keys::latin(key, code, modifiers);
                 if picker.format.is_open() {
                     if picker.composing.get() {
                         return glib::Propagation::Proceed;
