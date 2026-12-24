@@ -544,6 +544,9 @@ class LibraryPage:
         assert self.native.ibis_focused(), "the picker lost the keyboard"
         self.native.helper("type", text)
 
+    def rub_out(self):
+        self.native.key("delete")
+
     def press_down(self):
         self.native.key("down")
 
