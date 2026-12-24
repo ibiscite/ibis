@@ -1660,6 +1660,7 @@ picker-word-refused =
         [no-document] Not inserted. No document is open in Word.
         [changed] Not inserted. The document changed while Ibis was working. Try again.
         [selection] Not inserted. Ibis can’t add a citation here. Click in the main text and try again.
+        [protected] Not inserted. This document is protected or read-only. Allow editing in Word and try again.
         [zotero] Not inserted. Zotero manages the citations in this document. To switch to Ibis, make a copy of the document and choose Refresh Citations there. Your citation is still in the picker.
         [unreadable] Not inserted. Ibis couldn’t read the citations already in this document.
         [reference] Not inserted. Ibis couldn’t find a reference in your library.
@@ -3613,6 +3614,7 @@ word-pane-no-citations = No citations yet.
 word-pane-citations-lost = If this document had citations, LibreOffice saved them as plain text. Open the original in Writer and choose Ibis › Save a Copy for Word.
 word-pane-empty-citation = Empty citation
 word-pane-manual = Edited by hand
+word-pane-list-edited = The bibliography was edited by hand, so Ibis no longer updates it. Restore replaces those edits and adds new works.
 word-pane-missing = Reference details missing
 word-pane-locked = Locked in Zotero
 word-pane-keep = Keep
@@ -3673,11 +3675,12 @@ word-pane-action-engine-invalid-reply = Ibis returned an invalid answer.
 word-pane-action-engine-failed = Ibis failed: { $reason }
 word-pane-action-fields-refused = Ibis refused: { $reason }
 word-pane-action-document-changed = The document changed while Ibis worked. Run it again.
+word-pane-action-selection = Ibis can’t add this here. Click in the main text, then try again.
+word-pane-action-protected = This document is protected or read-only. Allow editing in Word, then try again.
 word-pane-action-halfway = Word stopped partway through the change. Choose Undo until the document is as it was, then try again.
 word-pane-action-citation-changed = The selected citation changed. Read the citations again.
 word-pane-action-placeholder-changed = The document changed after placing the new field. Run it again.
 word-pane-action-style-placement = Choose a style that keeps citations in the same place, in the text or in notes.
-word-pane-action-choose-language = Choose a language from the list.
 word-pane-action-clues-changed = The document changed. Find Placeholders again.
 word-pane-action-field-missing = Word didn’t keep the new field.
 word-pane-action-clues-not-formatted = Ibis didn’t format every selected placeholder.
@@ -3694,6 +3697,8 @@ word-pane-refusal-unknown-style = Ibis doesn’t recognize this citation style.
 word-pane-refusal-unreadable-prefs = Ibis couldn’t read the citation preferences in this document.
 word-pane-refusal-unreadable-field = Ibis couldn’t read a citation. Check for a missing reference and try Swap.
 word-pane-refusal-same-id = Ibis couldn’t tell two citations apart. Refresh the list and try again.
+# $message is one of the refusals here, $citation the text of the citation it is about.
+word-pane-refusal-named = { $message } Citation: { $citation }
 word-pane-refusal-reference = Ibis couldn’t find a reference in your library.
 word-pane-refusal-citation = This citation style can’t format one of the references as requested.
 word-pane-refusal-locator-not-printed = This citation style can’t show the page or section you entered.
@@ -3726,6 +3731,7 @@ word-pane-updates-made =
 word-pane-no-updates = No updates needed.
 # Citations whose text the writer edited by hand, which a refresh left alone.
 word-pane-kept-edited = { $count } kept as edited.
+word-pane-unprinted = This style doesn’t print the pages you entered. Ibis keeps them for a style that does.
 # Citations another reference manager ($app, such as Mendeley or EndNote) put in the document. Ibis does not change them.
 word-pane-other-citations =
     { $count ->

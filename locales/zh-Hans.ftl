@@ -408,6 +408,7 @@ picker-word-refused =
         [no-document] 未插入。Word 中没有打开的文稿。
         [changed] 未插入。Ibis 处理期间文稿发生了更改。请重试。
         [selection] 未插入。Ibis 无法在此处添加引用。请点按正文，然后重试。
+        [protected] 未插入。此文稿受保护或为只读。请在 Word 中允许编辑，然后重试。
         [zotero] 未插入。此文稿中的引用由 Zotero 管理。要切换到 Ibis，请制作文稿副本，并在副本中选择“刷新引用”。你的引用仍在选取器中。
         [unreadable] 未插入。Ibis 无法读取此文稿中已有的引用。
         [reference] 未插入。Ibis 在你的文献库中找不到某条参考文献。
@@ -1422,6 +1423,7 @@ word-pane-no-citations = 尚无引用。
 word-pane-citations-lost = 如果此文稿原本包含引用，LibreOffice 已将其保存为纯文本。请在 Writer 中打开原文稿，然后选择“Ibis”›“为 Word 保存副本”。
 word-pane-empty-citation = 空引用
 word-pane-manual = 已手动编辑
+word-pane-list-edited = 参考文献表经过手动编辑，Ibis 不再更新它。“恢复”会替换这些编辑并加入新文献。
 word-pane-missing = 缺少参考文献详细信息
 word-pane-locked = 已在 Zotero 中锁定
 word-pane-keep = 保留
@@ -1470,11 +1472,12 @@ word-pane-action-engine-invalid-reply = Ibis 返回了无效的响应。
 word-pane-action-engine-failed = Ibis 操作失败：{ $reason }
 word-pane-action-fields-refused = Ibis 拒绝了请求：{ $reason }
 word-pane-action-document-changed = Ibis 处理期间文档发生了更改。请重试。
+word-pane-action-selection = Ibis 无法在此处添加。请点按正文，然后重试。
+word-pane-action-protected = 此文稿受保护或为只读。请在 Word 中允许编辑，然后重试。
 word-pane-action-halfway = Word 在更改过程中停止。请反复选择“撤销”，直到文档恢复原样，然后重试。
 word-pane-action-citation-changed = 选定的引用已更改。请重新读取引用。
 word-pane-action-placeholder-changed = 插入新域后文档发生了更改。请重试。
 word-pane-action-style-placement = 请选择保留引用原有位置的样式，使其仍位于正文或注释中。
-word-pane-action-choose-language = 请从列表中选择一种语言。
 word-pane-action-clues-changed = 文档已更改。请重新查找占位符。
 word-pane-action-field-missing = Word 未保留新域。
 word-pane-action-clues-not-formatted = Ibis 未能为所有选定的占位符设置格式。
@@ -1483,6 +1486,7 @@ word-pane-refusal-unknown-style = Ibis 无法识别此引用样式。
 word-pane-refusal-unreadable-prefs = Ibis 无法读取此文稿中的引用偏好设置。
 word-pane-refusal-unreadable-field = Ibis 无法读取某条引用。请检查是否缺少参考文献，并尝试“替换”。
 word-pane-refusal-same-id = Ibis 无法区分两条引用。请刷新列表后重试。
+word-pane-refusal-named = { $message }引用：{ $citation }
 word-pane-refusal-reference = Ibis 在你的文献库中找不到某条参考文献。
 word-pane-refusal-citation = 此引用样式无法按要求格式化其中一条参考文献。
 word-pane-refusal-locator-not-printed = 此引用样式无法显示你输入的页码或章节。
@@ -1498,6 +1502,7 @@ word-pane-updates-made = { $count ->
 }
 word-pane-no-updates = 无需更新。
 word-pane-kept-edited = { $count } 处保留了手动编辑。
+word-pane-unprinted = 此样式不显示你输入的页码。Ibis 会保留它们，供能显示页码的样式使用。
 word-pane-copied = { $count ->
    *[other] 已将 { $count } 部作品拷贝为 { $format }。
 }

@@ -245,7 +245,7 @@ for (const name of ["ibis-apa", "notes"]) {
     assert.equal((await doc.command("refresh")).written, 0);
     const style = name === "notes" ? "apa" : "chicago-notes-bibliography";
     await doc.command("refresh", { style, defaultStyle: false });
-    assert.equal(await documentStyle(doc.adapter()), style);
+    assert.equal(documentStyle(await doc.adapter().read()), style);
     assert.equal((await doc.command("refresh")).written, 0);
     doc.undo();
     if (name !== "notes") doc.undo(); // The separate blank-reference batch.
@@ -375,7 +375,7 @@ test("APA to Chicago author-date rewrites two citations and the list in one writ
   assert.equal(result.written, 3);
   assert.equal(doc.writes, 4);
   assert.equal(doc.line.value, "(Vale 2024) (Fen 2023)");
-  assert.equal(await documentStyle(doc.adapter()), "chicago-author-date");
+  assert.equal(documentStyle(await doc.adapter().read()), "chicago-author-date");
   assert.equal(doc.data.text.trimEnd().split("\n").length, 5);
   assert.equal((await doc.command("refresh")).written, 0);
   assert.equal(doc.writes, 4);
@@ -633,7 +633,7 @@ async function openedSidebar(doc, answer = () => undefined) {
     if (own) return own;
     if (url.endsWith("/pair")) return ok({ token: "invented" });
     if (method === "changes") return new Response(new ReadableStream({}));
-    if (method === "field-review") return ok(params.map(() => ({ issues: [], actions: [] })));
+    if (method === "field-review") return ok({ prefs: params.prefs, fields: params.fields.map(() => ({ issues: [], actions: [] })) });
     if (method !== "picker") return ok(await call(binary, ["--file", bib], method, params));
     if (params.acknowledge) return ok(null);
     const { id, method: turn, params: intent } = params.frame;
