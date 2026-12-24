@@ -387,6 +387,33 @@ fn set_appearance(home: &Home, value: &str) {
     assert_eq!(run(set), Answer::Saved);
 }
 
+/// Someone edits the settings file by hand while Ibis waits for a busy disk
+/// with its own change ready.
+#[test]
+fn an_edit_of_the_settings_file_during_a_save_is_never_replaced() {
+    let home = Home::new();
+    set_appearance(&home, "light");
+    let folder = home.config().join(PICKER_PROFILE);
+    let mut ours = alone(&home);
+    let mut ours = ours
+        .args(["settings", "set", "appearance", "dark"])
+        .env("IBIS_TEST_SLOW_DISK", "settings.json")
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    wait_for("the change to be ready", READINESS_TIMEOUT, || {
+        let ready = folder.join("settings.json.tmp-1").exists();
+        ready.then_some(()).ok_or("not yet")
+    })
+    .unwrap();
+    std::thread::sleep(Duration::from_secs(1));
+    let file = folder.join("settings.json");
+    let theirs = std::fs::read_to_string(&file).unwrap().replace("light", "system");
+    std::fs::write(&file, &theirs).unwrap();
+    assert!(!ours.wait().unwrap().success(), "Ibis said it saved");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), theirs);
+}
+
 const BACKUP: Save<String> = Save {
     arrange: |home| {
         set_appearance(home, "dark");
