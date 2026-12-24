@@ -1384,6 +1384,7 @@ impl<'a> Connection<'a> {
             ShellMethod::Maintenance => answer::<shell_methods::Maintenance>(params, crate::system_actions::maintain),
             ShellMethod::SystemReferenceChange => answer::<shell_methods::SystemReferenceChange>(params, |request| {
                 use ibis_core::contract::system_actions::{AiAdditionDecision as Decision, SystemReferenceChange};
+                let authorizing = matches!(request, SystemReferenceChange::AuthorizeZoteroAdds {});
                 let proposal = match &request {
                     SystemReferenceChange::ReviewAiAddition {
                         decision: Decision::Add { id } | Decision::Remove { id },
@@ -1391,6 +1392,9 @@ impl<'a> Connection<'a> {
                     _ => None,
                 };
                 let result = crate::system_actions::change_reference(request, &self.settings, self.services.engine);
+                if authorizing && result.is_ok() {
+                    self.refresh_additions();
+                }
                 if let Some(id) = proposal
                     && let Ok(proposal) = crate::write::Proposals::beside(&self.settings).get(&id)
                     && let Some(outcome) = proposal.outcome()
