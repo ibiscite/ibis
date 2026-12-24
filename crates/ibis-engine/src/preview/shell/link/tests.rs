@@ -878,7 +878,8 @@ fn restored_links_follow_projected_files_and_local_merges() {
     let mut local = LocalLibrary::open_in(f.root.path()).unwrap();
     assert_eq!(reference.library, local.id);
     let mut other = f.another_file();
-    f.begin(&mut other);
+    // The copy Ibis keeps is named after the file it comes from.
+    assert_eq!(f.begin(&mut other).rows[0].source, "voyages");
     f.send(&mut other, Command::Create {}).unwrap();
     let retired = f.confirm(&mut other);
     use crate::library::merge::Decision;

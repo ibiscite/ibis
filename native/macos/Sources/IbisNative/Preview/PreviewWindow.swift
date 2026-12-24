@@ -902,7 +902,7 @@ private struct PreviewRoot: View {
                         }
                     }
                     .listStyle(.sidebar)
-                    .onChange(of: reader.current.page) { _, page in
+                    .onChange(of: reader.current.page, initial: true) { _, page in
                         if reader.sidebar == .pages { sidebar.scrollTo(page) }
                     }
                 }
