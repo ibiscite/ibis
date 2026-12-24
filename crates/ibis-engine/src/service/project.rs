@@ -468,7 +468,7 @@ impl Engine {
     /// The files the person chose: every open library file and each project's
     /// `.bib`, at the real place seen when they chose it, so a link pointed
     /// elsewhere since then carries nothing along.
-    pub(crate) fn chosen_files(&self) -> Vec<Chosen> {
+    fn chosen_files(&self) -> Vec<Chosen> {
         let open = self.shared.sources.recover_lock().file_paths();
         let mut chosen: Vec<Chosen> = open
             .into_iter()
@@ -513,15 +513,6 @@ impl Engine {
             }
             None => (path.to_owned(), false),
         })
-    }
-
-    /// Where a change may go to the `.bib` a document names: beside the
-    /// document, or a file the person chose. A document can come from anyone,
-    /// so on its own it opens no other place to a change.
-    pub(crate) fn named_by_document(&self, document: &Path, bibliography: &Path) -> Option<PathBuf> {
-        let real = Chosen::file(bibliography).ok()?;
-        let beside = document.parent().is_some_and(|folder| real.starts_with(folder));
-        (beside || self.chosen_files().contains(&real)).then(|| real.into())
     }
 
     pub(crate) fn proposal_path(&self, library: &LibraryId) -> Option<PathBuf> {

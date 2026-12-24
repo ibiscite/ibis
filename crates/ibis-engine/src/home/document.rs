@@ -58,39 +58,6 @@ pub(super) fn exports(words: Words, document: Option<&Path>) -> Vec<HomeExport> 
 }
 
 impl Work {
-    /// The manuscript's own `.bib` and, for each key it cites that neither an
-    /// open library nor that file holds, the one reference the key's words
-    /// clearly name. A likely typo is fixed in the manuscript instead.
-    fn additions(&self, document: &Path, findings: &[Finding]) -> Option<(std::path::PathBuf, Vec<CitedAs>)> {
-        let wanted: Vec<(&str, &crate::MissingHelp)> = findings
-            .iter()
-            .filter(|finding| finding.problem == DocumentProblem::Missing)
-            .filter_map(|finding| Some((finding.key.as_deref()?, finding.help.as_ref()?)))
-            .filter(|(_, help)| help.decided && help.near_keys.is_empty())
-            .collect();
-        if wanted.is_empty() {
-            return None;
-        }
-        let file = self
-            .engine
-            .named_by_document(document, &crate::own_bibliography(document)?)?;
-        let text = std::fs::read_to_string(&file).ok()?;
-        let bib = ibis_sources::bibtex_edit::BibFile::read(&text).ok()?;
-        let mut additions: Vec<CitedAs> = Vec::new();
-        for (key, help) in wanted {
-            if bib.key_taken(key) || additions.iter().any(|added| added.key.eq_ignore_ascii_case(key)) {
-                continue;
-            }
-            if let Some(candidate) = help.candidates.first() {
-                additions.push(CitedAs {
-                    key: key.to_owned(),
-                    item: ItemSelector::Id(candidate.item.clone()),
-                });
-            }
-        }
-        (!additions.is_empty()).then_some((file, additions))
-    }
-
     /// The document the person chose, resolved here once for the whole job.
     pub(super) fn document(&self, path: String) -> Result<HomeDocument, String> {
         self.supported(Path::new(&path))?;
@@ -193,7 +160,7 @@ impl Work {
             summary.push_str(" · ");
             summary.push_str(&self.words.counted("library-skipped", &[("count", skipped)]));
         }
-        let additions = self.additions(Path::new(&document.path), &read.findings);
+        let additions = additions(Path::new(&document.path), &read.findings);
         let mut findings = self.findings(&document, read.findings, additions.as_ref(), true);
         if let Some(links) = &links {
             for object in links.snapshot.objects() {
@@ -734,6 +701,39 @@ fn excerpt(line: &str, key: &str) -> String {
         text.push('…');
     }
     text
+}
+
+/// The manuscript's own `.bib` and, for each key it cites that neither an
+/// open library nor that file holds, the one reference the key's words
+/// clearly name. A likely typo is fixed in the manuscript instead.
+fn additions(document: &Path, findings: &[Finding]) -> Option<(std::path::PathBuf, Vec<CitedAs>)> {
+    let wanted: Vec<(&str, &crate::MissingHelp)> = findings
+        .iter()
+        .filter(|finding| finding.problem == DocumentProblem::Missing)
+        .filter_map(|finding| Some((finding.key.as_deref()?, finding.help.as_ref()?)))
+        .filter(|(_, help)| help.decided && help.near_keys.is_empty())
+        .collect();
+    if wanted.is_empty() {
+        return None;
+    }
+    // The person opened this document, so the file it names is theirs too,
+    // wherever that is. The review shows its real place before any change.
+    let file = PathBuf::from(Chosen::file(&crate::own_bibliography(document)?).ok()?);
+    let text = std::fs::read_to_string(&file).ok()?;
+    let bib = ibis_sources::bibtex_edit::BibFile::read(&text).ok()?;
+    let mut additions: Vec<CitedAs> = Vec::new();
+    for (key, help) in wanted {
+        if bib.key_taken(key) || additions.iter().any(|added| added.key.eq_ignore_ascii_case(key)) {
+            continue;
+        }
+        if let Some(candidate) = help.candidates.first() {
+            additions.push(CitedAs {
+                key: key.to_owned(),
+                item: ItemSelector::Id(candidate.item.clone()),
+            });
+        }
+    }
+    (!additions.is_empty()).then_some((file, additions))
 }
 
 pub(super) fn report(message: String, findings: Vec<HomeFinding>, saved: Option<String>) -> HomeResult {
