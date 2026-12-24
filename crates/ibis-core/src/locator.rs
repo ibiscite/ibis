@@ -203,7 +203,7 @@ pub fn read_leading(text: &str) -> Option<(Locator, &str)> {
         .filter_map(|end| {
             // Pandoc and LaTeX write a range's dash as two or three hyphens.
             let value = rest[..end].trim_end().replace("---", "-").replace("--", "-");
-            printed(&value).then_some((end, value))
+            (printed(&value) && !(ends_in_word(&value) && !rest[end..].trim().is_empty())).then_some((end, value))
         })
         .last()?;
     Some((Locator { term, value }, &rest[end..]))
@@ -235,6 +235,16 @@ pub fn read_marked(text: &str) -> Option<Locator> {
         })
         .or_else(labelled)
         .or_else(page)
+}
+
+/// Whether a list ends in letters that more words would make a word: the
+/// `I` of `5, I disagree`, or the `a` of `3, a map`.
+fn ends_in_word(value: &str) -> bool {
+    let Some((before, last)) = value.rsplit_once([',', '&']) else {
+        return false;
+    };
+    let last = last.trim();
+    last.chars().all(char::is_alphabetic) && (last.chars().count() == 1 || before.contains(char::is_numeric))
 }
 
 /// A printed value with a number in it: `2.1`, `S12`, `e123`, `12f.`, but not
@@ -685,6 +695,22 @@ fn to_roman(mut value: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_list_of_pages_stops_where_the_sentence_goes_on() {
+        for (text, value, rest) in [
+            ("p. 5, I disagree", "5", ", I disagree"),
+            ("p. 5, mix well", "5", ", mix well"),
+            ("fig. 3, a map", "3", ", a map"),
+            ("pp. xi, I disagree", "xi", ", I disagree"),
+            ("pp. 5, 7 and more", "5, 7", " and more"),
+            ("pp. xi, xii and more", "xi, xii", " and more"),
+            ("pp. 5, xii", "5, xii", ""),
+        ] {
+            let (locator, left) = read_leading(text).unwrap();
+            assert_eq!((locator.value.as_str(), left), (value, rest), "{text}");
+        }
+    }
 
     #[test]
     fn playback_time_has_two_digit_seconds_and_minutes_after_hours() {
