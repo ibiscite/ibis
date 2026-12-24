@@ -67,17 +67,6 @@ impl Checks {
         }
     }
 
-    /// A read-only Library view uses the same publication as a picker.
-    pub fn open_zotero(
-        &self,
-        engine: &mut Engine,
-        libraries: &[crate::request::ZoteroLibrary],
-        profile: Option<&str>,
-        cancel: &Cancellation,
-    ) -> Result<(), EngineError> {
-        self.zotero.open(engine, libraries, profile, false, cancel).map(|_| ())
-    }
-
     /// Warm the host from disk without waiting on Zotero at startup.
     pub fn preload_zotero(&self, engine: Engine, settings: PathBuf) {
         let cache = self.zotero.clone();
@@ -3072,7 +3061,7 @@ mod tests {
                 };
                 let (source, _, _) = cx.engine.preview_snapshot(target, &Cancellation::default()).unwrap();
                 assert_eq!(source.reference, Some(item));
-                assert_eq!(source.path, pdf);
+                assert_eq!(source.path.canonicalize().unwrap(), pdf.canonicalize().unwrap());
                 Ok(PreviewReply::Empty {})
             })
             .unwrap();

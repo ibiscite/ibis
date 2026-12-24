@@ -689,6 +689,7 @@ internal static class EngineReader
             new Tagged<AiAdditionDecision>(EngineContractJson.Default.AiAdditionDecision),
             new Tagged<DeliveryEffect>(EngineContractJson.Default.DeliveryEffect),
             new Tagged<DeliveryIntent>(EngineContractJson.Default.DeliveryIntent),
+            new Tagged<DroppedFiles>(EngineContractJson.Default.DroppedFiles),
             new Tagged<Event>(EngineContractJson.Default.Event),
             new Tagged<HomeChange>(EngineContractJson.Default.HomeChange),
             new Tagged<HomeChangeResult>(EngineContractJson.Default.HomeChangeResult),
@@ -1652,6 +1653,52 @@ public sealed partial record DisplayRun(
 
 public sealed partial record DisplayTree(
     [property: JsonPropertyName("nodes"), JsonRequired] DisplayNode[] Nodes);
+
+[JsonConverter(typeof(DropPlaceConverter))]
+public enum DropPlace { Picker, Library, Window }
+
+internal sealed class DropPlaceConverter : JsonConverter<DropPlace>
+{
+    internal static DropPlace? Parse(string? wire) => wire switch
+    {
+        "picker" => DropPlace.Picker,
+        "library" => DropPlace.Library,
+        "window" => DropPlace.Window,
+        _ => null,
+    };
+
+    internal static string Wire(DropPlace value) => value switch
+    {
+        DropPlace.Picker => "picker",
+        DropPlace.Library => "library",
+        DropPlace.Window => "window",
+        _ => throw new JsonException($"Unknown DropPlace {value}"),
+    };
+
+    public override DropPlace Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown DropPlace");
+
+    public override void Write(Utf8JsonWriter writer, DropPlace value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "use", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(DroppedFilesOpenLibrary), "open-library")]
+[JsonDerivedType(typeof(DroppedFilesLookUpPdf), "look-up-pdf")]
+[JsonDerivedType(typeof(DroppedFilesOpenDocument), "open-document")]
+[JsonDerivedType(typeof(DroppedFilesImport), "import")]
+[JsonDerivedType(typeof(DroppedFilesRefused), "refused")]
+public abstract partial record DroppedFiles;
+public sealed partial record DroppedFilesOpenLibrary(
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : DroppedFiles;
+public sealed partial record DroppedFilesLookUpPdf(
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : DroppedFiles;
+public sealed partial record DroppedFilesOpenDocument(
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : DroppedFiles;
+public sealed partial record DroppedFilesImport(
+    [property: JsonPropertyName("paths"), JsonRequired] string[] Paths) : DroppedFiles;
+public sealed partial record DroppedFilesRefused(
+    [property: JsonPropertyName("text"), JsonRequired] string Text) : DroppedFiles;
 
 public sealed partial record EntryChange(
     [property: JsonPropertyName("change"), JsonRequired] EntryChangeKind Change,
@@ -4515,7 +4562,7 @@ public sealed partial record PickerPreviewResult(
     [property: JsonPropertyName("rtf")] string? Rtf = null);
 
 [JsonConverter(typeof(PickerProblemKindConverter))]
-public enum PickerProblemKind { NoLibrary, LibraryMissing, LibraryUnreadable, LibraryRefreshFailed, LibraryWarnings, UnmatchedReference, ProjectBibliographyRequired, FormatUnavailable, InvalidLocator, InvalidCitation, NoSelection, OrderUnavailable, NothingToUndo, NothingToRedo, NoDraft, NoMissingFile, TextSizeLimit, NoSearch, NoScreenText, NoNotice, PasteNotAllowed, SettingsUnreadable }
+public enum PickerProblemKind { NoLibrary, LibraryMissing, LibraryUnreadable, LibraryRefreshFailed, LibraryWarnings, UnmatchedReference, FormatUnavailable, InvalidLocator, InvalidCitation, NoSelection, OrderUnavailable, NothingToUndo, NothingToRedo, NoDraft, NoMissingFile, TextSizeLimit, NoSearch, NoScreenText, NoNotice, PasteNotAllowed, SettingsUnreadable }
 
 internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKind>
 {
@@ -4527,7 +4574,6 @@ internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKi
         "library-refresh-failed" => PickerProblemKind.LibraryRefreshFailed,
         "library-warnings" => PickerProblemKind.LibraryWarnings,
         "unmatched-reference" => PickerProblemKind.UnmatchedReference,
-        "project-bibliography-required" => PickerProblemKind.ProjectBibliographyRequired,
         "format-unavailable" => PickerProblemKind.FormatUnavailable,
         "invalid-locator" => PickerProblemKind.InvalidLocator,
         "invalid-citation" => PickerProblemKind.InvalidCitation,
@@ -4554,7 +4600,6 @@ internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKi
         PickerProblemKind.LibraryRefreshFailed => "library-refresh-failed",
         PickerProblemKind.LibraryWarnings => "library-warnings",
         PickerProblemKind.UnmatchedReference => "unmatched-reference",
-        PickerProblemKind.ProjectBibliographyRequired => "project-bibliography-required",
         PickerProblemKind.FormatUnavailable => "format-unavailable",
         PickerProblemKind.InvalidLocator => "invalid-locator",
         PickerProblemKind.InvalidCitation => "invalid-citation",
@@ -7262,6 +7307,7 @@ internal sealed class SyncProblemConverter : JsonConverter<SyncProblem>
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "action", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(SystemActionPickerLink), "picker-link")]
+[JsonDerivedType(typeof(SystemActionDropFiles), "drop-files")]
 [JsonDerivedType(typeof(SystemActionSearch), "search")]
 [JsonDerivedType(typeof(SystemActionReferences), "references")]
 [JsonDerivedType(typeof(SystemActionCite), "cite")]
@@ -7283,6 +7329,9 @@ internal sealed class SyncProblemConverter : JsonConverter<SyncProblem>
 public abstract partial record SystemAction;
 public sealed partial record SystemActionPickerLink(
     [property: JsonPropertyName("url"), JsonRequired] string Url) : SystemAction;
+public sealed partial record SystemActionDropFiles(
+    [property: JsonPropertyName("paths"), JsonRequired] string[] Paths,
+    [property: JsonPropertyName("place"), JsonRequired] DropPlace Place) : SystemAction;
 public sealed partial record SystemActionSearch(
     [property: JsonPropertyName("query"), JsonRequired] string Query) : SystemAction;
 public sealed partial record SystemActionReferences(
@@ -7336,6 +7385,7 @@ public sealed partial record SystemActionRequest(
 [JsonDerivedType(typeof(SystemActionResultMcpClients), "mcp-clients")]
 [JsonDerivedType(typeof(SystemActionResultAiStatus), "ai-status")]
 [JsonDerivedType(typeof(SystemActionResultAiAdditions), "ai-additions")]
+[JsonDerivedType(typeof(SystemActionResultDroppedFiles), "dropped-files")]
 [JsonDerivedType(typeof(SystemActionResultCitationReview), "citation-review")]
 [JsonDerivedType(typeof(SystemActionResultSpotlightLibraries), "spotlight-libraries")]
 [JsonDerivedType(typeof(SystemActionResultSpotlightPage), "spotlight-page")]
@@ -7357,6 +7407,8 @@ public sealed partial record SystemActionResultAiStatus(
     [property: JsonPropertyName("pdf_index")] string? PdfIndex = null) : SystemActionResult;
 public sealed partial record SystemActionResultAiAdditions(
     [property: JsonPropertyName("state"), JsonRequired] AiAdditionState State) : SystemActionResult;
+public sealed partial record SystemActionResultDroppedFiles(
+    [property: JsonPropertyName("dropped"), JsonRequired] DroppedFiles Dropped) : SystemActionResult;
 public sealed partial record SystemActionResultCitationReview(
     [property: JsonPropertyName("review"), JsonRequired] CitationReview Review) : SystemActionResult;
 public sealed partial record SystemActionResultSpotlightLibraries(

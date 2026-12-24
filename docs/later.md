@@ -114,7 +114,13 @@ late results. Measure idle CPU before and after.
 - Check the Claude plugin directory listing once the verified organisation
   is ready.
 
-## 9. Ideas
+## 9. Folder sync
+
+The engine's side is in `crates/ibis-engine/src/sync/`. No app shows it yet, so
+`restore_review` and `approve_restore` in `folder.rs`, which wait for a person
+to look at restored changes, have no screen. They get one with folder sync.
+
+## 10. Ideas
 
 - Build a Zotero collection from a manuscript's citations and export Wikipedia
   `{{cite Q}}` from a Wikidata QID.
