@@ -1245,13 +1245,8 @@ impl View {
             None => {}
             Some(Wire::Undo {}) => {
                 let (back, _) = self.undo.clone().ok_or(ErrorCode::NotFound)?;
-                let undone = marks::change(cx.settings, &paper, back);
-                // Undo that a later note refuses can't become possible again.
-                let over = |error: &EngineError| error.reason == Some(ErrorReason::HighlightChanged);
-                if undone.as_ref().map_or_else(over, |_| true) {
-                    self.undo = None;
-                }
-                undone?;
+                marks::change(cx.settings, &paper, back)?;
+                self.undo = None;
             }
             Some(change) => {
                 let (change, name) = match change {
