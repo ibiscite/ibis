@@ -692,6 +692,12 @@ on moveToText(d, kind, j, said, citations)
     set p to start of content of note reference of holder
     -- Text put beside a mark can take on its raised look.
     set superscript of font object of (create range d start begun end p) to false
+    -- Words added to the note meanwhile stay, and the person hears of it.
+    try
+      my checkUnchanged(my noteState(holder), said)
+    on error
+      error number -2700
+    end try
     delete holder
   end tell
 end moveToText"#;
@@ -761,10 +767,21 @@ on writeField{index}(d, args)
       set content of field code of {field} to code
       return "written"
     end if
-    -- Undo takes back one of these at a time, the last first: once the old
-    -- text shows again, its code must be back too.
-    set content of result range of {field} to txt
-    set content of field code of {field} to code
+    if nowCode ends with " {{}}" or nowCode ends with " {{}} " then
+      -- A new citation is never seen without its reference.
+      set content of field code of {field} to code
+      set content of result range of {field} to txt
+    else
+      -- Undo takes back one of these at a time, the last first: once the old
+      -- text shows again, its code must be back too.
+      set content of result range of {field} to txt
+      try
+        set content of field code of {field} to code
+      on error whyNot number whyNumber
+        set content of result range of {field} to oldText
+        error whyNot number whyNumber
+      end try
+    end if
     set r to result range of {field}
     set base to start of content of r
     set italic of font object of r to false
