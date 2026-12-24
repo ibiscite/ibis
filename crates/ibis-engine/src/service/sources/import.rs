@@ -418,11 +418,17 @@ impl LocalLibrary {
             fresh.push((&observed.id, id, encoded, projection));
         }
         // Two entries can trade keys, so every old link goes before a new one.
+        // A reference that lost its key to another keeps a link under its own
+        // ID with what its entry last said, and is known again by that.
         for (external, item, ..) in &fresh {
             tx.execute(
-                "DELETE FROM source_links WHERE source=?1 AND (external=?2 OR item=?3)",
+                "UPDATE source_links SET external=item WHERE source=?1 AND external=?2 AND item<>?3",
                 params![external.library.as_str(), external.key, item],
             )
+            .and(tx.execute(
+                "DELETE FROM source_links WHERE item=?2 AND (source=?1 OR ?3 AND projection IS NOT NULL)",
+                params![external.library.as_str(), item, private],
+            ))
             .map_err(unavailable)?;
         }
         for (external, item, base, projection) in &fresh {

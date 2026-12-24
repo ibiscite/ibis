@@ -1385,6 +1385,44 @@ fn a_correction_does_not_follow_the_key_to_another_work() {
     }
 }
 
+/// A slip in the file, saved and put right, or another branch of it.
+#[test]
+fn a_reference_comes_back_when_its_entry_does_after_another_took_its_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let (w, source, tide) = edited_source(dir.path());
+    let open = |text: &str| {
+        std::fs::write(dir.path().join("tide.bib"), text).unwrap();
+        let opened = window(dir.path()).engine.open_chosen(
+            &w.settings,
+            Some(&source),
+            None,
+            LibraryView::App,
+            &Default::default(),
+        );
+        assert_eq!(opened, Ok(None));
+        let shown = LocalLibrary::open_in(dir.path()).unwrap().engine().snapshot().unwrap();
+        shown.unique_key_owner("tide").cloned().unwrap()
+    };
+    let lamp = "@book{lamp,title={Invented Lamp}}";
+    let before = open(&format!("{SOURCE}\n{lamp}"));
+    assert_eq!(before, tide);
+    for slip in [
+        // Another work is pasted over the entry.
+        "@book{tide,title={Another Work},doi={10.1234/other}}".to_owned(),
+        // The entry goes, and the next one is given its key.
+        lamp.replace("lamp", "tide"),
+    ] {
+        assert_ne!(open(&slip), tide);
+        assert_eq!(open(&format!("{SOURCE}\n{lamp}")), tide, "{slip}");
+        assert_eq!(stored(dir.path(), &tide).csl["title"], "Local Tide");
+    }
+    // One that never had a DOI is known by its contents.
+    let plain = "@book{tide,title={Plain Tide}}";
+    let first = open(&format!("{plain}\n{lamp}"));
+    assert_ne!(open(&lamp.replace("lamp", "tide")), first);
+    assert_eq!(open(&format!("{plain}\n{lamp}")), first);
+}
+
 #[test]
 fn a_corrected_doi_is_the_same_reference_in_ibis_or_its_file() {
     let dir = tempfile::tempdir().unwrap();
