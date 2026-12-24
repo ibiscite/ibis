@@ -102,11 +102,12 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             }
         }
 
-        if ($Action -ceq 'HomeReviewControl' -and $root.Current.Name -ceq 'Ibis') {
+        if ($Action -ceq 'HomeReviewControl') {
             $element = if ($ReviewQuery.id) { Find-PopupId $ReviewQuery.id }
                        elseif ($null -ne $ReviewQuery.field) { Find-Field $ReviewQuery.name $ReviewQuery.field }
                        else { Find-PopupItem $ReviewQuery.name }
-            if (-not $element -or -not $element.Current.IsEnabled) { return @{} }
+            if (-not $element) { return @{} }
+            if (-not $element.Current.IsEnabled) { return @{ disabled = $true } }
             if ($ReviewQuery.focus) {
                 try { $element.SetFocus() } catch { return @{} }
             }
@@ -264,7 +265,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                           exportFocused = [bool]($focused -and $focused.Current.ProcessId -eq $Owner -and
                                                   $focused.Current.Name -ceq 'Export References' -and
                                                   $focused.Current.HelpText -ceq 'Visual Studio Code')
-                          exported = [bool]((Find-Named 'Saved the cited references.'))
+                          exported = [bool]((Find-Named 'Saved the references.'))
                           existing = [bool]($existing -and -not $existing.Current.IsOffscreen)
                           empty = [bool]($empty -and -not $empty.Current.IsOffscreen) }
             }
@@ -334,9 +335,10 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             if ($row -and $row.Current.AutomationId -ceq 'LibraryRow' -and $row.Current.IsEnabled -and
                 $row.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selection)) {
                 if ($ReviewQuery.select) { $selection.Select() }
+                if ($ReviewQuery.add) { $selection.AddToSelection() }
                 if ($ReviewQuery.focus -and -not $row.Current.IsOffscreen) { $row.SetFocus() }
                 return @{ found = $true; selected = $selection.Current.IsSelected; focused = $row.Current.HasKeyboardFocus
-                          details = $row.Current.HelpText }
+                          details = $row.Current.HelpText; top = $row.Current.BoundingRectangle.Top }
             }
             return @{ found = $false; selected = $false }
         }
@@ -704,7 +706,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         $format = Find-Id 'FormatChooser'
         $evidence.libraryReady = [bool]($format -and $format.Current.IsEnabled -and -not $format.Current.IsOffscreen)
         $labels = @('A Gazetteer of Invented Harbours', 'Lanterns at the Edge of Maps', 'Reference Actions', 'Start Over', 'Deliver Bibliography Entry',
-            'Invented lantern census')
+            'Invented lantern census', 'Quartzite atlas', 'A quartz census', 'Basalt notes, east', 'Basalt notes, west')
         $headings = @('Best matches', 'Closest matches', 'Cited here recently', 'Recently added', 'Pasted list')
         $list = Find-Named 'Search results'
         if ($list -and -not $list.Current.IsOffscreen) {

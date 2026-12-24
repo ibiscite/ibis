@@ -1712,6 +1712,8 @@ pub struct Onboarding {
     /// Shown once the first citation has landed.
     pub moves: Vec<OnboardingTip>,
     pub preview_title: &'static str,
+    /// Beside a chosen place whose setup is not the one shown: show it.
+    pub writing_set_up: &'static str,
     /// Where do you write? Several may be chosen; the first that takes keys
     /// sets the key format.
     pub writing: Vec<OnboardingWriting>,
@@ -1756,8 +1758,9 @@ pub struct OnboardingTryStep {
 }
 
 /// The settings that suit most people, as one switch over rows that each say
-/// why. The switch is on while every row is. Off, it names what it would turn
-/// on. `settings/change` `use-recommended` does both ways, and the settings
+/// why. The switch is on while every row it can turn on is. Off, it names what
+/// it would turn on; a row that the system refuses to turn on is named instead
+/// as the exception. `settings/change` `use-recommended` does both ways, and the settings
 /// result's `recommended_login` says what Open at Login, which the shell
 /// holds, should then be.
 #[derive(Serialize, JsonSchema)]
@@ -1765,6 +1768,7 @@ pub struct OnboardingTryStep {
 pub struct Recommended {
     pub title: &'static str,
     pub all_on: &'static str,
+    pub except: &'static str,
     pub turns_on: &'static str,
     pub rows: Vec<Row>,
 }
@@ -1796,6 +1800,7 @@ fn recommended(platform: Platform) -> Recommended {
     Recommended {
         title: "recommended-title",
         all_on: "recommended-all-on",
+        except: "recommended-except",
         turns_on: "recommended-turns-on",
         rows,
     }
@@ -1820,7 +1825,8 @@ pub struct OnboardingWriting {
     pub line: &'static str,
     /// The practice paper cited as this place gets it.
     pub example: String,
-    /// What this place needs set up, shown while it is the latest one chosen.
+    /// What this place needs set up. One place's rows show at a time, so the
+    /// step never scrolls: the latest one chosen, or the one asked for.
     pub setup: Vec<Row>,
 }
 
@@ -1884,6 +1890,7 @@ fn onboarding(platform: Platform) -> Onboarding {
         moves_title: "settings-welcome-moves-title",
         moves: moves(platform),
         preview_title: "settings-welcome-preview-title",
+        writing_set_up: "settings-welcome-writing-set-up",
         writing: writing(platform),
         recommended: recommended(platform),
         shortcut: shortcut_row(platform),
@@ -1965,17 +1972,11 @@ fn writing(platform: Platform) -> Vec<OnboardingWriting> {
 /// One key as this system writes it, with its default key here.
 fn tip(platform: Platform, command: PickerActionId, title: &'static str, line: &'static str) -> OnboardingTip {
     let system = platform.system();
-    // Adding to a citation is Tab in a typed search on every system, whatever key Toggle has.
-    let keys: &[&str] = if command == PickerActionId::Toggle {
-        &[crate::keys::TYPED_ADD]
-    } else {
-        crate::keys::defaults(command, system)
-    };
     OnboardingTip {
         command,
         title,
         line,
-        keys: keys
+        keys: crate::keys::defaults(command, system)
             .first()
             .and_then(|key| crate::keys::Binding::parse(key))
             .map(|binding| binding.label(system)),
@@ -2404,8 +2405,10 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         onboarding.try_again,
         onboarding.moves_title,
         onboarding.preview_title,
+        onboarding.writing_set_up,
         onboarding.recommended.title,
         onboarding.recommended.all_on,
+        onboarding.recommended.except,
         onboarding.recommended.turns_on,
         onboarding.cite,
         onboarding.cite_unset,
@@ -2838,6 +2841,19 @@ mod tests {
             let settings = welcome.recommended.rows.len() + 1;
             assert!(practised <= 6 && writing <= 7 && settings <= 5, "{platform:?}");
             assert!(welcome.moves.iter().all(|tip| tip.keys.is_some()), "{platform:?}");
+            let add = welcome
+                .moves
+                .iter()
+                .find(|tip| tip.command == PickerActionId::Toggle)
+                .unwrap();
+            let key = crate::keys::Binding::parse("Shift+Return")
+                .unwrap()
+                .label(platform.system());
+            assert_eq!(
+                add.keys.as_deref(),
+                Some(key.as_str()),
+                "{platform:?}: Welcome teaches the add key"
+            );
         }
     }
 

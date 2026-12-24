@@ -270,6 +270,17 @@ impl Proposal {
         })
     }
 
+    /// Nothing was written. A request from an AI app waits again, so a passing
+    /// failure or a crash costs the person only another press of Add.
+    fn unwritten(&mut self) {
+        self.receipt = None;
+        self.status = if self.source.is_some() {
+            Status::Pending
+        } else {
+            Status::Rejected
+        };
+    }
+
     pub fn title(&self) -> &str {
         self.fields.get("title").and_then(Value::as_str).unwrap_or("")
     }
@@ -451,10 +462,10 @@ impl Engine {
                 None,
             ),
             AddReference::Project { project, item } => {
-                let saved = saved.filter(|saved| !saved.device.ai_search_denied.contains(app));
                 let path = saved
                     .and_then(|saved| project_file(saved, &project))
                     .ok_or(WriteProblem::NoTarget)?;
+                settings::keep_followed(settings_path);
                 let file = Target::of(Chosen::saved(&path))?;
                 let snapshot = self.snapshot().map_err(|_| WriteProblem::UnknownReference)?;
                 let record = snapshot
@@ -654,9 +665,7 @@ impl Engine {
                 let key = match &proposal.preferred_key {
                     Some(key) if bibliography.key_taken(key) => return Err(WriteProblem::KeyTaken.into()),
                     Some(key) => key.clone(),
-                    None => KeyStyle::infer(current.snapshot.objects())
-                        .key(&fields, |key| bibliography.key_taken(key))
-                        .ok_or(WriteProblem::NoFreeKey)?,
+                    None => KeyStyle::infer(current.snapshot.objects()).key(&fields, |key| bibliography.key_taken(key)),
                 };
                 let mut fields = proposal.fields.clone();
                 if proposal.source.is_some() {
@@ -762,8 +771,7 @@ impl Engine {
                 // A dropped Zotero response can follow a successful write.
                 // Recovery checks the exact object key before settling it.
                 if error.kind != WriteProblem::ZoteroWrite {
-                    proposal.receipt = None;
-                    proposal.status = Status::Rejected;
+                    proposal.unwritten();
                     store.save(proposal)?;
                 }
                 return Err(error);
@@ -771,7 +779,7 @@ impl Engine {
         }
         proposal.status = status;
         let _ = store.save(proposal);
-        let _ = self.reload_files(Some(proposal.target.library()), &Cancellation::default());
+        let _ = self.reload_libraries(Some(proposal.target.library()), &Cancellation::default());
         Ok(attachment_saved)
     }
 
@@ -909,11 +917,7 @@ fn permit_commit<T>(
                 file,
                 project: Some(name),
             } = &proposal.target
-                && saved
-                    .filter(|saved| !saved.device.ai_search_denied.contains(&source.app))
-                    .and_then(|saved| project_file(saved, name))
-                    .as_ref()
-                    != Some(&file.path)
+                && saved.and_then(|saved| project_file(saved, name)).as_ref() != Some(&file.path)
             {
                 return Err(WriteProblem::NotOpen.into());
             }
@@ -1001,12 +1005,31 @@ fn resolve(
     Ok((fields, Some(reason)))
 }
 
+#[derive(Clone)]
 pub(crate) struct Identity {
     ids: Vec<identifier::Identifier>,
     title: String,
     author: Option<String>,
     year: Option<String>,
     book: bool,
+}
+
+/// The author or year a work is filed under.
+#[derive(Clone, Copy, Hash)]
+enum Part<'a> {
+    Any,
+    Missing,
+    Is(&'a str),
+}
+impl<'a> Part<'a> {
+    fn of(stated: &'a Option<String>) -> Self {
+        stated.as_deref().map_or(Self::Missing, Self::Is)
+    }
+}
+
+fn filing(of: &impl std::hash::Hash) -> u64 {
+    use std::hash::BuildHasher;
+    std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default().hash_one(of)
 }
 
 impl Identity {
@@ -1065,6 +1088,55 @@ impl Identity {
         self.ids.iter().any(|id| other.ids.contains(id))
     }
 
+    /// Both state an identifier of one kind, and not the same: two papers, even
+    /// under one title or in one book. A book can have an ISBN for each binding.
+    pub(crate) fn contradicts(&self, other: &Self) -> bool {
+        self.ids.iter().filter(|id| id.kind != "isbn").any(|id| {
+            let mut stated = other.ids.iter().filter(|one| one.kind == id.kind).peekable();
+            stated.peek().is_some() && !stated.any(|one| self.ids.contains(one))
+        })
+    }
+
+    /// Where a work is filed among many. One that matches it is under one of the
+    /// places it is `sought` at, so no work is compared with every other.
+    pub(crate) fn filed(&self) -> Vec<u64> {
+        let mut places = self.id_places();
+        if !self.title.is_empty() {
+            for author in [Part::of(&self.author), Part::Any] {
+                for year in [Part::of(&self.year), Part::Any] {
+                    places.push(self.title_place(author, year));
+                }
+            }
+        }
+        places
+    }
+
+    /// The places for its identifiers, then those for its title. A missing
+    /// author or year agrees with any.
+    pub(crate) fn sought(&self) -> [Vec<u64>; 2] {
+        let parts = |part| match part {
+            Part::Missing => vec![Part::Any],
+            stated => vec![stated, Part::Missing],
+        };
+        let mut titles = vec![];
+        if !self.title.is_empty() {
+            for author in parts(Part::of(&self.author)) {
+                for year in parts(Part::of(&self.year)) {
+                    titles.push(self.title_place(author, year));
+                }
+            }
+        }
+        [self.id_places(), titles]
+    }
+
+    fn id_places(&self) -> Vec<u64> {
+        self.ids.iter().map(|id| filing(&(&id.kind, &id.value))).collect()
+    }
+
+    fn title_place(&self, author: Part, year: Part) -> u64 {
+        filing(&(&self.title, author, year))
+    }
+
     pub(crate) fn matches(&self, other: &Self) -> bool {
         let title = !self.title.is_empty() && self.title == other.title;
         self.ids.iter().any(|id| {
@@ -1076,6 +1148,12 @@ impl Identity {
                 .zip(other.author.as_ref())
                 .is_some_and(|(a, b)| a != b)
             && !self.year.as_ref().zip(other.year.as_ref()).is_some_and(|(a, b)| a != b)
+            // Two DOIs and none shared: an article and its preprint, not one work.
+            && !(self.has_doi() && other.has_doi())
+    }
+
+    fn has_doi(&self) -> bool {
+        self.ids.iter().any(|id| id.kind == "doi")
     }
 }
 

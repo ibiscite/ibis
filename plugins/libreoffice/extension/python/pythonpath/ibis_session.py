@@ -5,6 +5,7 @@
 to read the document, place an empty field, write fields or take one out.
 Everything one command changes is one step in Edit › Undo."""
 
+from contextlib import nullcontext
 import json
 import os
 import secrets
@@ -12,15 +13,18 @@ import subprocess
 import sys
 import threading
 
+import unohelper
 from com.sun.star.awt.MessageBoxButtons import BUTTONS_OK, BUTTONS_YES_NO, DEFAULT_BUTTON_NO
 from com.sun.star.awt.MessageBoxType import INFOBOX, QUERYBOX
+from com.sun.star.document import XUndoManagerListener
 from ibis_writer import Writer, WriterError
 # Ibis writes this module when it builds the add-on: the words shown in Writer,
 # in the person's Ibis language (the rest come from `ibis`), and the `ibis`
 # that built it, the one program this add-on runs.
 from ibis_build import IBIS, WORDS, MAX_FRAME
 
-# Ibis answers within this many seconds, or the command stops.
+# Ibis says something within this many seconds, or the command stops. While it
+# writes many citations it says how far it is.
 DEADLINE = 120
 
 
@@ -64,10 +68,42 @@ def frames(stream):
         yield json.loads(stream.read(size))
 
 
-def run(writer, command, *args, title="", **asked):
+class Step(unohelper.Base, XUndoManagerListener):
+    """One step in Edit › Undo. What stops partway goes back as a whole."""
+
+    def __init__(self, document, title):
+        self.manager = document.getUndoManager()
+        self.changed = False
+        self.manager.addUndoManagerListener(self)
+        self.manager.enterUndoContext(title)
+
+    def end(self, failed):
+        """What to say in the end, given what stopped the command, if anything."""
+        self.manager.leaveUndoContext()
+        self.manager.removeUndoManagerListener(self)
+        if failed and self.changed:
+            try:
+                self.manager.undo()
+                self.manager.clearRedo()
+            except Exception:
+                return "unfinished"
+        return failed
+
+    def leftContext(self, event):
+        # An empty step is cancelled instead, and one inside another goes back with it.
+        self.changed = event.UndoContextDepth == 0
+
+    def other(self, _):
+        pass
+
+    undoActionAdded = actionUndone = actionRedone = allActionsCleared = redoActionsCleared = resetAll = other
+    enteredContext = enteredHiddenContext = leftHiddenContext = cancelledContext = disposing = other
+
+
+def run(writer, command, *args, title="", moved=None, **asked):
     """What Ibis made of the command: its outcome, or the key of what stopped it.
-    `asked` answers the questions a command from the menu may have."""
-    document = writer.document
+    `moved` hears how much is written, out of how much; `asked` answers the
+    questions a command from the menu may have."""
     actions = {
         "read": writer.read,
         "selected": writer.selected,
@@ -83,26 +119,35 @@ def run(writer, command, *args, title="", **asked):
     if ibis is None:
         return None, "no-ibis"
     done, failed = None, None
-    undo = None
+    step = None
     try:
         process = subprocess.Popen(
             [ibis, "libreoffice", "edit", command, *args], stdin=subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **hidden())
     except OSError:
         return None, "no-ibis"
-    watchdog = threading.Timer(DEADLINE, process.kill)
-    watchdog.start()
+
+    def wait():
+        timer = threading.Timer(DEADLINE, process.kill)
+        timer.start()
+        return timer
+
+    watchdog = wait()
     try:
         for message in frames(process.stdout):
-            if "action" in message:
-                if undo is None and message["action"] in ("placeholder", "convert", "write"):
+            watchdog.cancel()  # The person may take their time with a question.
+            if "moved" in message:
+                if moved is not None:
+                    moved(*message["moved"])
+            elif "action" in message:
+                if step is None and message["action"] in ("placeholder", "convert", "write"):
                     # A late insert gets no actions and leaves Undo alone.
-                    manager = document.getUndoManager()
-                    manager.enterUndoContext(title)
-                    undo = manager
-                action = actions[message.pop("action")]
+                    step = Step(writer.document, title)
+                name = message.pop("action")
                 try:
-                    reply = {"result": action(**message)}
+                    # The window stays free while the person answers a question.
+                    with nullcontext() if name in asked else writer.still():
+                        reply = {"result": actions[name](**message)}
                 except WriterError as error:
                     reply = {"error": str(error)}
                 except Exception as error:
@@ -117,11 +162,13 @@ def run(writer, command, *args, title="", **asked):
                 failed = message["failed"]
             elif "done" in message:
                 done = message["done"]
+            watchdog = wait()
+            if "done" in message:
                 break
         else:
-            failed = failed or "unfinished"
+            failed = failed or "failed"
     except Exception:
-        failed = "unfinished"
+        failed = "failed"
         process.kill()
     finally:
         try:
@@ -129,10 +176,10 @@ def run(writer, command, *args, title="", **asked):
         except OSError:
             pass
         if process.wait() != 0 and failed is None:
-            failed = "unfinished"
+            failed = "failed"
         watchdog.cancel()
-        if undo is not None:
-            undo.leaveUndoContext()
+        if step:
+            failed = step.end(failed)
     return done, failed
 
 

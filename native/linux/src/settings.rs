@@ -46,7 +46,6 @@ pub struct Settings {
     file: Option<(adw::ActionRow, String)>,
     editor: Option<Rc<EditorRow>>,
     unpaywall_email: Option<Rc<UnpaywallEmailRow>>,
-    settings_act: Rc<dyn Fn(SettingsAct)>,
     updates: Rc<updates::Updates>,
     /// The dim state words beside rows that open a page of their own.
     states: Vec<(RowId, gtk::Label)>,
@@ -62,7 +61,6 @@ pub enum SettingsAct {
     OpenFile,
     Reset,
     ClearHistory,
-    Undo(u64),
     SetEditorEndpoint(bool),
     SetUnpaywallEmail(Option<String>),
     Read,
@@ -223,6 +221,7 @@ impl Settings {
             .height_request(crate::layout_tokens::SETTINGS_MIN_HEIGHT as i32)
             .build();
         window.set_application(parent.application().as_ref());
+        crate::keys::close_on_escape(&window);
 
         let select_preference: Rc<dyn Fn(Preference, PreferenceValue)> = Rc::new(select_preference);
         let select: Rc<dyn Fn(LibraryChoice)> = Rc::new(select);
@@ -384,7 +383,7 @@ impl Settings {
                                 }
                             ) =>
                         {
-                            login::row(row, &declaration.words, &window, Rc::new(|_| {}))
+                            login::row(row, &declaration.words, &window, Rc::new(|_, _| {}))
                         }
                         Control::Integration { app } => integration_row(app, row, &declaration.words, &window),
                         _ if let Binding::Native { key } = &row.binding
@@ -574,7 +573,6 @@ impl Settings {
             file,
             editor,
             unpaywall_email,
-            settings_act,
             updates,
             states,
             portal,
@@ -642,6 +640,10 @@ impl Settings {
         self.window.is_visible()
     }
 
+    pub fn toasts(&self) -> &adw::ToastOverlay {
+        &self.toast
+    }
+
     pub fn copy_diagnostics(&self, text: &str) {
         self.window.clipboard().set_text(text);
         self.toast
@@ -665,17 +667,6 @@ impl Settings {
     }
 
     pub fn saved(&self, state: &SettingsResult) {
-        if let Some(undo) = &state.reset_undo {
-            let toast = adw::Toast::builder()
-                .title(undo.text.as_str())
-                .button_label(undo.label.as_str())
-                .timeout(undo.seconds)
-                .build();
-            let token = undo.token;
-            let settings_act = Rc::clone(&self.settings_act);
-            toast.connect_button_clicked(move |_| settings_act(SettingsAct::Undo(token)));
-            self.toast.add_toast(toast);
-        }
         for preference in &self.preferences {
             preference.confirm(&state.preferences.value(preference.key));
             if let Some(key) = preference.depends_on
@@ -1220,7 +1211,7 @@ impl KeyRows {
         let pressed = gtk::EventControllerKey::new();
         pressed.set_propagation_phase(gtk::PropagationPhase::Capture);
         let weak = Rc::downgrade(&keys);
-        pressed.connect_key_pressed(move |_, key, _, state| {
+        pressed.connect_key_pressed(move |_, key, code, state| {
             let Some(keys) = weak.upgrade() else {
                 return glib::Propagation::Proceed;
             };
@@ -1234,6 +1225,7 @@ impl KeyRows {
             if key == gdk::Key::Escape && modifiers.is_empty() {
                 keys.record(None);
             } else {
+                let key = crate::keys::latin(key, code, modifiers);
                 keys.change(command, Some(crate::keys::binding(key, modifiers)));
             }
             glib::Propagation::Stop
@@ -1356,7 +1348,10 @@ impl PreferenceRow {
                 style: ChoiceStyle::Segmented,
                 ..
             } => {
-                let group = adw::ToggleGroup::builder().valign(gtk::Align::Center).build();
+                let group = adw::ToggleGroup::builder()
+                    .valign(gtk::Align::Center)
+                    .can_shrink(false)
+                    .build();
                 for option in options {
                     group.add(
                         adw::Toggle::builder()
@@ -1532,6 +1527,20 @@ pub enum FileChoice {
     Unavailable,
 }
 
+/// The files a dialog offers. GNOME shows the filter's name.
+pub fn files_named(extensions: &[impl AsRef<str>]) -> gtk::FileFilter {
+    let filter = gtk::FileFilter::new();
+    for extension in extensions {
+        filter.add_suffix(extension.as_ref());
+    }
+    let names: Vec<_> = extensions
+        .iter()
+        .map(|extension| format!("*.{}", extension.as_ref()))
+        .collect();
+    filter.set_name(Some(&names.join(", ")));
+    filter
+}
+
 pub fn choose_file(
     parent: &impl IsA<gtk::Window>,
     extensions: &[String],
@@ -1544,11 +1553,7 @@ pub fn choose_file(
         .build();
     dialog.set_initial_folder(folder);
     if !extensions.is_empty() {
-        let filter = gtk::FileFilter::new();
-        filter.set_name(Some(&word("app-tray-library")));
-        for extension in extensions {
-            filter.add_suffix(extension);
-        }
+        let filter = files_named(extensions);
         let filters = gio::ListStore::new::<gtk::FileFilter>();
         filters.append(&filter);
         dialog.set_filters(Some(&filters));

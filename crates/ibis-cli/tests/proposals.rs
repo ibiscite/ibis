@@ -154,26 +154,130 @@ fn proposal_status_is_scoped_to_the_configured_app_and_grants_stay_local() {
 }
 
 #[test]
-fn project_append_cannot_probe_keys_after_search_is_revoked() {
+fn no_tool_tells_which_references_exist_after_search_is_turned_off() {
+    let home = Home::new();
+    let (_, libraries, _) = home.run(&["libraries", "--file", "refs.bib", "--json"]);
+    let libraries: Value = serde_json::from_str(&libraries).unwrap();
+    let settings = home.home.config_dir().join(ibis_engine::settings::PROFILE);
+    std::fs::create_dir_all(&settings).unwrap();
+    let saved = json!({
+        "schema_version":2, "ai_search_denied":["codex"], "online_actions":true,
+        "attachment_text":[libraries["data"]["libraries"][0]["id"]],
+        "ai_grants":{"codex":{"highlights":{"by":"settings","time":1}}},
+    });
+    std::fs::write(settings.join("settings.json"), saved.to_string()).unwrap();
+    let codex = ["mcp", "--file", "refs.bib", "--settings-client", "codex"];
+    let listed = names(&home.mcp(&codex, &[list(1)])[1]);
+    // What is left works on what the app sends itself.
+    assert_eq!(listed.iter().find(|name| *name == "search"), None);
+    assert!(listed.iter().any(|name| name == "lookup"), "{listed:?}");
+    let call = |id, name, arguments: &Value| json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":name,"arguments":arguments}});
+    for (name, arguments) in [
+        ("add_reference", json!({"fields":{"type":"book","title":"KEY"}})),
+        ("project_append", json!({"project":"Invented","ref":"KEY"})),
+        ("read", json!({"attachment":"KEY"})),
+        ("propose_insert", json!({"refs":["KEY"]})),
+        ("propose_export", json!({"refs":["KEY"]})),
+        ("attachments", json!({"ref":"KEY"})),
+        ("highlights", json!({"ref":"KEY"})),
+        ("index_pdfs", json!({"ref":"KEY"})),
+    ] {
+        assert!(!listed.iter().any(|listed| listed == name), "{name}");
+        for key in ["lee2024", "absent"] {
+            let arguments = serde_json::from_str(&arguments.to_string().replace("KEY", key)).unwrap();
+            let replies = home.mcp(&codex, &[call(1, name, &arguments)]);
+            assert_eq!(
+                replies[1]["result"]["structuredContent"]["error"]["code"], "invalid-search-disabled",
+                "{name} {key}: {}",
+                replies[1]
+            );
+        }
+    }
+    let checked = home.mcp(
+        &codex,
+        &[call(1, "check_identifiers", &json!({"target":{"scope":"library"}}))],
+    );
+    assert_eq!(
+        checked[1]["result"]["structuredContent"]["error"]["code"], "invalid-search-disabled",
+        "{}",
+        checked[1]
+    );
+}
+
+/// The scope decides, however a target is written, and a target Ibis can't read is refused.
+#[test]
+fn with_search_off_an_online_check_takes_only_a_value_the_app_sends() {
     let home = Home::new();
     let settings = home.home.config_dir().join(ibis_engine::settings::PROFILE);
     std::fs::create_dir_all(&settings).unwrap();
-    std::fs::write(settings.join("settings.json"), r#"{"ai_search_denied":["codex"]}"#).unwrap();
-    let append = |id, key| {
-        json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{
-            "name":"project_append","arguments":{"project":"Invented","ref":key}
-        }})
+    let saved = json!({"schema_version":2, "ai_search_denied":["codex"], "online_actions":true, "online_services":[]});
+    std::fs::write(settings.join("settings.json"), saved.to_string()).unwrap();
+    let codex = ["mcp", "--file", "refs.bib", "--settings-client", "codex"];
+    let bib = home.home.path().join("refs.bib");
+    let code = |name: &str, target: &Value| {
+        let call =
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":{"target":target}}});
+        home.mcp(&codex, &[call])[1]["result"]["structuredContent"]["error"]["code"].clone()
     };
-    let replies = home.mcp(
-        &["mcp", "--file", "refs.bib", "--settings-client", "codex"],
-        &[list(1), append(2, "lee2024"), append(3, "absent")],
-    );
-    assert!(!names(&replies[1]).iter().any(|name| name == "project_append"));
-    for reply in &replies[2..] {
-        assert_eq!(
-            reply["result"]["structuredContent"]["error"]["code"],
-            "invalid-search-disabled"
-        );
+    let checks: Vec<_> = home.mcp(&codex, &[list(1)])[1]["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|tool| !tool["inputSchema"]["properties"]["target"].is_null())
+        .map(|tool| tool["name"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(checks.len(), 5, "{checks:?}");
+    for name in &checks {
+        for target in [
+            json!({"scope":"library"}),
+            json!({"scope":"library","library":null}),
+            json!(["library", null]),
+            json!({"scope":"bib","path":bib}),
+            json!(["bib", bib]),
+            json!({"scope":"manuscript","document":bib}),
+            json!(["manuscript", bib]),
+        ] {
+            assert_eq!(code(name, &target), "invalid-search-disabled", "{name} {target}");
+        }
+        for target in [
+            json!("library"),
+            json!(["library"]),
+            json!([]),
+            json!({}),
+            json!({"library":null}),
+            json!({"scope":["library"]}),
+            json!([["library", null]]),
+            Value::Null,
+        ] {
+            assert_eq!(code(name, &target), "invalid-arguments", "{name} {target}");
+        }
+        let one = json!({"scope":"one","value":"10.5555/invented"});
+        assert_ne!(code(name, &one), "invalid-search-disabled", "{name}");
+    }
+}
+
+/// A tool that works without search takes only text and one target. A new kind
+/// of argument belongs here once it can't name something of the person's.
+#[test]
+fn a_tool_offered_without_search_names_no_file_or_reference() {
+    let home = Home::new();
+    let settings = home.home.config_dir().join(ibis_engine::settings::PROFILE);
+    std::fs::create_dir_all(&settings).unwrap();
+    let saved = json!({"schema_version":2, "ai_search_denied":["codex"], "online_actions":true});
+    std::fs::write(settings.join("settings.json"), saved.to_string()).unwrap();
+    let replies = home.mcp(&["mcp", "--file", "refs.bib", "--settings-client", "codex"], &[list(1)]);
+    for tool in replies[1]["result"]["tools"].as_array().unwrap() {
+        for name in tool["inputSchema"]["properties"]
+            .as_object()
+            .into_iter()
+            .flat_map(|fields| fields.keys())
+        {
+            assert!(
+                ["identifier", "style", "target", "url"].contains(&name.as_str()),
+                "{} takes {name}",
+                tool["name"]
+            );
+        }
     }
 }
 

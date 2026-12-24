@@ -221,15 +221,19 @@ class Notepad:
             self.stop()
             raise
 
-    def matches(self, suffix=""):
+    def added(self):
+        """What stands after the original text, or None while Notepad is not in front or the original changed."""
         d = self.driver
         if self.process.poll() is not None or d.owner(self.window) != self.process.pid or d.owner(self.edit) != self.process.pid:
             raise RuntimeError("Lost the owned Notepad document")
         if d.foreground() != self.window or self.path.stem not in d.title(self.window):
-            return False
+            return None
         text = ctypes.create_unicode_buffer(512)
         d.message(self.edit, 0x000D, len(text), ctypes.addressof(text))  # WM_GETTEXT
-        return text.value == self.original + suffix
+        return text.value.removeprefix(self.original) if text.value.startswith(self.original) else None
+
+    def matches(self, suffix=""):
+        return self.added() == suffix
 
     def press(self, *keys, suffix=""):
         if not self.matches(suffix):

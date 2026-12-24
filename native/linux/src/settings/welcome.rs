@@ -14,7 +14,7 @@ pub struct Welcome {
     pages: adw::Carousel,
     libraries: Libraries,
     practice: Practice,
-    writing: Writing,
+    writing: Rc<Writing>,
     settings: Recommended,
     /// Buttons and progress follow the step, the practice and the library.
     refresh: Rc<dyn Fn()>,
@@ -55,6 +55,7 @@ impl Welcome {
             .default_height(in_text(WELCOME_HEIGHT))
             .build();
         window.set_application(parent.application().as_ref());
+        crate::keys::close_on_escape(&window);
 
         let libraries = Libraries::new(&window, onboarding, words, Rc::new(select));
         let practice = Practice::new(onboarding, words);
@@ -661,6 +662,8 @@ struct Writing {
     places: Rc<RefCell<Vec<WritingPlace>>>,
     /// The place last pressed, where focus returns once its save ends.
     pressed: Rc<Cell<Option<WritingPlace>>>,
+    /// The chosen place whose setup was asked for, in place of the latest one.
+    asked: Rc<Cell<Option<WritingPlace>>>,
     options: Vec<Place>,
     sentence: Sentence,
     line: gtk::Label,
@@ -671,7 +674,8 @@ struct Place {
     check: gtk::CheckButton,
     example: String,
     line: String,
-    setup: Option<adw::PreferencesGroup>,
+    /// What it needs set up, and the button that shows it.
+    setup: Option<(adw::PreferencesGroup, gtk::Button)>,
 }
 
 impl Writing {
@@ -680,7 +684,7 @@ impl Writing {
         onboarding: &Onboarding,
         words: &Words,
         choose: impl Fn(Vec<WritingPlace>) + 'static,
-    ) -> Self {
+    ) -> Rc<Self> {
         let beside = column();
         let sentence = Sentence::new(text(words, onboarding.try_sentence));
         let line = dim("");
@@ -739,7 +743,20 @@ impl Writing {
                         }
                     }
                     controls.append(&group);
-                    group
+                    let show = gtk::Button::builder()
+                        .label(text(words, onboarding.writing_set_up))
+                        .valign(gtk::Align::Center)
+                        .visible(false)
+                        .build();
+                    // Its own words name a button before its Label property does.
+                    show.reset_relation(gtk::AccessibleRelation::LabelledBy);
+                    show.update_property(&[gtk::accessible::Property::Label(&format!(
+                        "{}, {}",
+                        text(words, onboarding.writing_set_up),
+                        text(words, place.title)
+                    ))]);
+                    row.add_suffix(&show);
+                    (group, show)
                 });
                 Place {
                     id,
@@ -750,43 +767,69 @@ impl Writing {
                 }
             })
             .collect();
-        let writing = Self {
+        let writing = Rc::new(Self {
             beside,
             controls,
             rows,
             places,
             pressed,
+            asked: Rc::default(),
             options,
             sentence,
             line,
-        };
+        });
+        for place in &writing.options {
+            if let Some((_, show)) = &place.setup {
+                let (id, check) = (place.id, place.check.clone());
+                show.connect_clicked(glib::clone!(
+                    #[weak]
+                    writing,
+                    move |_| {
+                        writing.asked.set(Some(id));
+                        // The button leaves, so the keyboard stays on its row.
+                        check.grab_focus();
+                        writing.show();
+                        writing.say();
+                    }
+                ));
+            }
+        }
         writing.show();
         writing
     }
 
-    /// The latest place chosen, or the one that needs nothing.
+    /// The place asked for, the latest one chosen, or the one that needs nothing.
     fn show(&self) {
-        let latest = self.places.borrow().last().copied();
+        let places = self.places.borrow();
+        let shown_id = self.asked.get().or(places.last().copied());
         let shown = self
             .options
             .iter()
-            .find(|place| Some(place.id) == latest)
+            .find(|place| Some(place.id) == shown_id)
             .or(self.options.last());
         if let Some(place) = shown {
             self.sentence.show(Some(&place.example));
             self.line.set_label(&place.line);
         }
         for place in &self.options {
-            if let Some(setup) = &place.setup {
-                setup.set_visible(Some(place.id) == latest);
+            if let Some((setup, show)) = &place.setup {
+                let shown = Some(place.id) == shown_id;
+                setup.set_visible(shown);
+                show.set_visible(!shown && places.contains(&place.id));
             }
         }
+    }
+
+    fn say(&self) {
+        self.line
+            .announce(&self.line.label(), gtk::AccessibleAnnouncementPriority::Low);
     }
 
     fn finished(&self, saved: Option<Vec<WritingPlace>>) {
         let failed = saved.is_none();
         if let Some(places) = saved {
             self.places.replace(places);
+            self.asked.set(None);
         }
         for place in &self.options {
             place.check.set_active(self.places.borrow().contains(&place.id));
@@ -795,8 +838,7 @@ impl Writing {
         if failed {
             self.line.set_label(&word("settings-choice-failed"));
         }
-        self.line
-            .announce(&self.line.label(), gtk::AccessibleAnnouncementPriority::Low);
+        self.say();
         self.rows.set_sensitive(true);
         let pressed = self.pressed.take();
         if let Some(place) = self.options.iter().find(|place| Some(place.id) == pressed) {
@@ -812,8 +854,8 @@ struct Recommended {
     controls: gtk::Box,
     preferences: Vec<(RowId, Rc<PreferenceRow>)>,
     login: Option<gtk::Switch>,
-    /// Each row's name and whether it is on, in order.
-    states: Rc<RefCell<Vec<(RowId, String, bool)>>>,
+    /// Each row's name and state, in order.
+    states: Rc<RefCell<Vec<(RowId, String, RowState)>>>,
     show: Rc<dyn Fn()>,
     cite: gtk::Label,
     cite_words: String,
@@ -839,7 +881,7 @@ impl Recommended {
         let states: Vec<_> = declared
             .rows
             .iter()
-            .map(|row| (row.id, text(words, row.label), false))
+            .map(|row| (row.id, text(words, row.label), RowState::Off))
             .collect();
         let states = Rc::new(RefCell::new(states));
         // Showing the rows' state must not send it back.
@@ -853,22 +895,26 @@ impl Recommended {
             showing,
             #[strong(rename_to = all_on)]
             text(words, declared.all_on),
+            #[strong(rename_to = except)]
+            text(words, declared.except),
             #[strong(rename_to = turns_on)]
             text(words, declared.turns_on),
             move || {
-                let off: Vec<_> = states
-                    .borrow()
-                    .iter()
-                    .filter(|(.., on)| !on)
-                    .map(|(_, name, _)| name.clone())
-                    .collect();
+                let named = |state| {
+                    let states = states.borrow();
+                    let names = states.iter().filter(|(.., now)| *now == state);
+                    names.map(|(_, name, _)| name.as_str()).collect::<Vec<_>>().join(", ")
+                };
+                let (off, refused) = (named(RowState::Off), named(RowState::Refused));
                 showing.set(true);
                 all.set_active(off.is_empty());
                 showing.set(false);
-                all.set_subtitle(&if off.is_empty() {
-                    all_on.clone()
+                all.set_subtitle(&if !off.is_empty() {
+                    turns_on.replace("{IBIS_VALUE}", &off)
+                } else if !refused.is_empty() {
+                    except.replace("{IBIS_VALUE}", &refused)
                 } else {
-                    turns_on.replace("{IBIS_VALUE}", &off.join(", "))
+                    all_on.clone()
                 });
             }
         ));
@@ -891,9 +937,9 @@ impl Recommended {
                         show,
                         #[strong(rename_to = id)]
                         row.id,
-                        move |on| {
-                            // A refused request leaves it as it was, off.
-                            set_state(&states, id, on.unwrap_or(false));
+                        move |on, refused| {
+                            let off = if refused { RowState::Refused } else { RowState::Off };
+                            set_state(&states, id, if on { RowState::On } else { off });
                             show();
                         }
                     )),
@@ -969,13 +1015,13 @@ impl Recommended {
         for (row, preference) in &self.preferences {
             let value = state.preferences.value(preference.key);
             preference.confirm(&value);
-            set_state(&self.states, *row, matches!(value, PreferenceValue::Switch(true)));
+            set_state(&self.states, *row, RowState::from(matches!(value, PreferenceValue::Switch(true))));
         }
         // The desktop holds Open at Login, so the switch's answer goes there.
         if let (Some(on), Some(login)) = (state.recommended_login, &self.login)
             && login.state() != on
         {
-            set_state(&self.states, RowId::LoginItem, on);
+            set_state(&self.states, RowId::LoginItem, RowState::from(on));
             login.set_active(on);
         }
         (self.show)();
@@ -989,9 +1035,23 @@ impl Recommended {
     }
 }
 
-fn set_state(states: &RefCell<Vec<(RowId, String, bool)>>, id: RowId, on: bool) {
+/// `Refused` is off because the desktop said no, so Recommended cannot turn it on.
+#[derive(Clone, Copy, PartialEq)]
+enum RowState {
+    On,
+    Off,
+    Refused,
+}
+
+impl From<bool> for RowState {
+    fn from(on: bool) -> Self {
+        if on { Self::On } else { Self::Off }
+    }
+}
+
+fn set_state(states: &RefCell<Vec<(RowId, String, RowState)>>, id: RowId, now: RowState) {
     if let Some(state) = states.borrow_mut().iter_mut().find(|(row, ..)| *row == id) {
-        state.2 = on;
+        state.2 = now;
     }
 }
 

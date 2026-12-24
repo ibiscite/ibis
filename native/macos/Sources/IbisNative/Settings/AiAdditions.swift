@@ -106,7 +106,11 @@ final class AiAdditions: ObservableObject {
         answered = request.id
         let decision: AiAdditionDecision = add ? .add(id: request.id) : .dontAdd(id: request.id)
         let change = SystemReferenceChange.reviewAiAddition(decision: decision)
-        await apply(change)
+        // An addition that could not be written still waits, so ask about it again.
+        if await !apply(change), let page = await readPage(0) {
+            firstPage = page
+            answered = nil
+        }
         return true
     }
 
@@ -131,14 +135,17 @@ final class AiAdditions: ObservableObject {
         await apply(request)
     }
 
-    private func apply(_ request: SystemReferenceChange) async {
+    @discardableResult
+    private func apply(_ request: SystemReferenceChange) async -> Bool {
         do {
             try await engine.changeReference(request)
             problem = nil
+            return true
         } catch {
             let text = pickerError(error)
             if problem != text { NoticeHUD.shared.show(text) }
             problem = text
+            return false
         }
     }
 }
@@ -183,6 +190,7 @@ struct AiAdditionsSettings: View {
                         }
                     }
                 }
+                if let status = state.zoteroStatus { Text(status).foregroundStyle(.secondary) }
                 if state.authorizeZotero {
                     Button(PickerWords.text(.aiAuthorizeZotero)) { additions.authorizeZotero() }
                 }

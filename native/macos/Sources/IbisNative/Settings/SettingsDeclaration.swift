@@ -146,6 +146,7 @@ struct Onboarding: Hashable, Sendable {
     let trySentence: String
     let trySteps: [OnboardingTryStep]
     let writing: [OnboardingWriting]
+    let writingSetUp: String
 }
 struct OnboardingStep: Hashable, Sendable {
     let id: OnboardingStepId
@@ -262,6 +263,7 @@ struct SettingsOption: Hashable, Sendable {
 }
 struct SettingsRecommended: Hashable, Sendable {
     let allOn: String
+    let except: String
     let rows: [SettingsRow]
     let title: String
     let turnsOn: String
@@ -1597,19 +1599,6 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .deliverBibliography),
-                            capability: .always,
-                            control: .shortcut(recordable: true, unavailable: nil),
-                            enabledWhen: nil,
-                            help: "settings-key-help",
-                            helpLine: "settings-key-line",
-                            id: .keyDeliverBibliography,
-                            label: "picker-deliver-entry",
-                            searchWords: ["settings-key-words"],
-                            settingsKey: "keys.deliver-bibliography.macos",
-                            target: nil
-                        ),
-                        SettingsRow(
                             binding: .pickerKey(command: .citationDetails),
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
@@ -1659,6 +1648,19 @@ enum SettingsDeclaration {
                             label: "picker-reopen-last",
                             searchWords: ["settings-key-words"],
                             settingsKey: "keys.reopen-last.macos",
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .pickerKey(command: .copyEntry),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyCopyEntry,
+                            label: "picker-copy-entry",
+                            searchWords: ["settings-key-words"],
+                            settingsKey: "keys.copy-entry.macos",
                             target: nil
                         )
                     ],
@@ -1946,6 +1948,19 @@ enum SettingsDeclaration {
                             label: "picker-keep-my-order",
                             searchWords: ["settings-key-words"],
                             settingsKey: "keys.keep-order.macos",
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .pickerKey(command: .deliverBibliography),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyDeliverBibliography,
+                            label: "picker-deliver-entry",
+                            searchWords: ["settings-key-words"],
+                            settingsKey: "keys.deliver-bibliography.macos",
                             target: nil
                         ),
                         SettingsRow(
@@ -2504,11 +2519,11 @@ enum SettingsDeclaration {
     static let keyPage = pages[5].groups[0].rows[0]
     static let keyFormat = pages[5].groups[0].rows[1]
     static let keyCopy = pages[5].groups[0].rows[2]
-    static let keyDeliverBibliography = pages[5].groups[0].rows[3]
-    static let keyCitationDetails = pages[5].groups[0].rows[4]
-    static let keyUndo = pages[5].groups[0].rows[5]
-    static let keyRedo = pages[5].groups[0].rows[6]
-    static let keyReopenLast = pages[5].groups[0].rows[7]
+    static let keyCitationDetails = pages[5].groups[0].rows[3]
+    static let keyUndo = pages[5].groups[0].rows[4]
+    static let keyRedo = pages[5].groups[0].rows[5]
+    static let keyReopenLast = pages[5].groups[0].rows[6]
+    static let keyCopyEntry = pages[5].groups[0].rows[7]
     static let keyClearSearch = pages[5].groups[1].rows[0]
     static let keySearchFromScreen = pages[5].groups[1].rows[1]
     static let keyRespondToNotice = pages[5].groups[1].rows[2]
@@ -2528,30 +2543,31 @@ enum SettingsDeclaration {
     static let keyKeyboardHelp = pages[5].groups[4].rows[2]
     static let keyWhyFormat = pages[5].groups[5].rows[0]
     static let keyKeepOrder = pages[5].groups[5].rows[1]
-    static let keyReferenceList = pages[5].groups[5].rows[2]
-    static let keyStartOver = pages[5].groups[5].rows[3]
-    static let keySortRelevance = pages[5].groups[5].rows[4]
-    static let keySortYear = pages[5].groups[5].rows[5]
-    static let keySortDateAdded = pages[5].groups[5].rows[6]
-    static let keyCitedSinceOpening = pages[5].groups[5].rows[7]
-    static let keyLookupOnline = pages[5].groups[5].rows[8]
-    static let keyRetractionCheck = pages[5].groups[5].rows[9]
-    static let keyFindFreeCopy = pages[5].groups[5].rows[10]
-    static let keyDeadLinkCheck = pages[5].groups[5].rows[11]
-    static let keyArchiveLink = pages[5].groups[5].rows[12]
-    static let keySaveArchiveLink = pages[5].groups[5].rows[13]
-    static let keyCopyOnlineResult = pages[5].groups[5].rows[14]
-    static let keyWordBibliography = pages[5].groups[5].rows[15]
-    static let keyWordRefresh = pages[5].groups[5].rows[16]
-    static let keyWordRestyle = pages[5].groups[5].rows[17]
-    static let keyLargerPicker = pages[5].groups[5].rows[18]
-    static let keyKeepOpen = pages[5].groups[5].rows[19]
-    static let keyResetPosition = pages[5].groups[5].rows[20]
-    static let keyOpenIbisWindow = pages[5].groups[5].rows[21]
-    static let keyShareReferences = pages[5].groups[5].rows[22]
-    static let keyVerifyCitations = pages[5].groups[5].rows[23]
-    static let keyPractice = pages[5].groups[5].rows[24]
-    static let resetPickerKeys = pages[5].groups[5].rows[25]
+    static let keyDeliverBibliography = pages[5].groups[5].rows[2]
+    static let keyReferenceList = pages[5].groups[5].rows[3]
+    static let keyStartOver = pages[5].groups[5].rows[4]
+    static let keySortRelevance = pages[5].groups[5].rows[5]
+    static let keySortYear = pages[5].groups[5].rows[6]
+    static let keySortDateAdded = pages[5].groups[5].rows[7]
+    static let keyCitedSinceOpening = pages[5].groups[5].rows[8]
+    static let keyLookupOnline = pages[5].groups[5].rows[9]
+    static let keyRetractionCheck = pages[5].groups[5].rows[10]
+    static let keyFindFreeCopy = pages[5].groups[5].rows[11]
+    static let keyDeadLinkCheck = pages[5].groups[5].rows[12]
+    static let keyArchiveLink = pages[5].groups[5].rows[13]
+    static let keySaveArchiveLink = pages[5].groups[5].rows[14]
+    static let keyCopyOnlineResult = pages[5].groups[5].rows[15]
+    static let keyWordBibliography = pages[5].groups[5].rows[16]
+    static let keyWordRefresh = pages[5].groups[5].rows[17]
+    static let keyWordRestyle = pages[5].groups[5].rows[18]
+    static let keyLargerPicker = pages[5].groups[5].rows[19]
+    static let keyKeepOpen = pages[5].groups[5].rows[20]
+    static let keyResetPosition = pages[5].groups[5].rows[21]
+    static let keyOpenIbisWindow = pages[5].groups[5].rows[22]
+    static let keyShareReferences = pages[5].groups[5].rows[23]
+    static let keyVerifyCitations = pages[5].groups[5].rows[24]
+    static let keyPractice = pages[5].groups[5].rows[25]
+    static let resetPickerKeys = pages[5].groups[5].rows[26]
     static let aiPage = pages[6]
     static let pauseAi = pages[6].groups[0].rows[0]
     static let aiApps = pages[6].groups[0].rows[1]
@@ -2723,7 +2739,7 @@ enum SettingsDeclaration {
                 DemoStep(
                     hint: "demo-step-bibliography-hint",
                     id: .bibliography,
-                    keys: PickerKeyChord(key: "Return", modifiers: [.command]),
+                    keys: PickerKeyChord(key: "k", modifiers: [.command]),
                     title: "demo-step-bibliography"
                 ),
                 DemoStep(
@@ -2829,7 +2845,7 @@ enum SettingsDeclaration {
         moves: [
             OnboardingTip(
                 command: .toggle,
-                keys: "⇥",
+                keys: "⇧↩",
                 line: "settings-welcome-tip-several-line",
                 title: "settings-welcome-tip-several"
             ),
@@ -2856,6 +2872,7 @@ enum SettingsDeclaration {
         previewTitle: "settings-welcome-preview-title",
         recommended: SettingsRecommended(
             allOn: "recommended-all-on",
+            except: "recommended-except",
             rows: [
                 SettingsRow(
                     binding: .preference(key: .onlineActions),
@@ -3058,7 +3075,8 @@ enum SettingsDeclaration {
                 setup: [],
                 title: "settings-welcome-writing-anywhere"
             )
-        ]
+        ],
+        writingSetUp: "settings-welcome-writing-set-up"
     )
 
     static let help: [HelpItem] = [
@@ -3317,6 +3335,7 @@ enum SettingsDeclaration {
         "picker-citation-details": .pickerCitationDetails,
         "picker-cited-since-opening": .pickerCitedSinceOpening,
         "picker-clear-search": .pickerClearSearch,
+        "picker-copy-entry": .pickerCopyEntry,
         "picker-deliver-entry": .pickerDeliverEntry,
         "picker-keep-my-order": .pickerKeepMyOrder,
         "picker-keep-open": .pickerKeepOpen,
@@ -3369,6 +3388,7 @@ enum SettingsDeclaration {
         "picker-word-refresh": .pickerWordRefresh,
         "picker-word-restyle": .pickerWordRestyle,
         "recommended-all-on": .recommendedAllOn,
+        "recommended-except": .recommendedExcept,
         "recommended-title": .recommendedTitle,
         "recommended-turns-on": .recommendedTurnsOn,
         "recommended-why-learn": .recommendedWhyLearn,
@@ -3698,6 +3718,7 @@ enum SettingsDeclaration {
         "settings-welcome-writing-line": .settingsWelcomeWritingLine,
         "settings-welcome-writing-markdown": .settingsWelcomeWritingMarkdown,
         "settings-welcome-writing-markdown-line": .settingsWelcomeWritingMarkdownLine,
+        "settings-welcome-writing-set-up": .settingsWelcomeWritingSetUp,
         "settings-welcome-writing-title": .settingsWelcomeWritingTitle,
         "settings-welcome-writing-word": .settingsWelcomeWritingWord,
         "settings-welcome-writing-word-line": .settingsWelcomeWritingWordLine,
@@ -3776,7 +3797,9 @@ enum SettingsDeclaration {
         "preview-no-text": .previewNoText,
         "preview-note": .previewNote,
         "preview-open": .previewOpen,
+        "preview-open-elsewhere": .previewOpenElsewhere,
         "preview-open-in": .previewOpenIn,
+        "preview-open-library-file": .previewOpenLibraryFile,
         "preview-open-original": .previewOpenOriginal,
         "preview-open-window": .previewOpenWindow,
         "preview-open-zotero": .previewOpenZotero,

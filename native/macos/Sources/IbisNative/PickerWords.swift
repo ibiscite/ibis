@@ -495,6 +495,7 @@ enum PickerWord {
     case pickerCitationDetails
     case pickerCitedSinceOpening
     case pickerClearSearch
+    case pickerCopyEntry
     case pickerDeliverEntry
     case pickerKeepMyOrder
     case pickerKeepOpen
@@ -547,6 +548,7 @@ enum PickerWord {
     case pickerWordRefresh
     case pickerWordRestyle
     case recommendedAllOn
+    case recommendedExcept
     case recommendedTitle
     case recommendedTurnsOn
     case recommendedWhyLearn
@@ -876,6 +878,7 @@ enum PickerWord {
     case settingsWelcomeWritingLine
     case settingsWelcomeWritingMarkdown
     case settingsWelcomeWritingMarkdownLine
+    case settingsWelcomeWritingSetUp
     case settingsWelcomeWritingTitle
     case settingsWelcomeWritingWord
     case settingsWelcomeWritingWordLine
@@ -954,7 +957,9 @@ enum PickerWord {
     case previewNoText
     case previewNote
     case previewOpen
+    case previewOpenElsewhere
     case previewOpenIn
+    case previewOpenLibraryFile
     case previewOpenOriginal
     case previewOpenWindow
     case previewOpenZotero
@@ -1354,7 +1359,7 @@ enum PickerWords {
             .windowShare: "المشاركة",
             .windowShareEmpty: "أنشئ حزمة من المراجع وملف \u{200e}.bib وملفات PDF لمشاركتها.",
             .wordFieldUnconfirmed: "لم يؤكد Word الإدراج. تحقّق من وجود الاستشهاد في المستند قبل إعادة المحاولة.",
-            .wordInsertFailed: "تعذّر على Word إدراج الاستشهاد القابل للتعديل. أعد فتح المنتقي واختر «نسخ» لاستخدام نص عادي.",
+            .wordInsertFailed: "لم يُدرج. تعذّر على Word إضافة الاستشهاد. ما زال في المنتقي.",
             .wordInserted: "أُدرج استشهاد قابل للتعديل في Word.",
             .wrongPeer: "تعذّر على Ibis التحقق من محركه المحلي.",
             .zoteroLibraryHint: "مكتبتك في Zotero، مفتوحًا كان أو مغلقًا",
@@ -1469,7 +1474,7 @@ enum PickerWords {
             .demoStepAdd: "استشهد بمرجعين معًا",
             .demoStepAddHint: "أضف مرجعًا بهذا المفتاح، ثم اختر آخر واضغط Return.",
             .demoStepBibliography: "الصق مدخلًا من قائمة المراجع",
-            .demoStepBibliographyHint: "اضغط هذا المفتاح بدلًا من Return.",
+            .demoStepBibliographyHint: "اضغط هذا المفتاح، ثم اختره من القائمة.",
             .demoStepCite: "استشهد بمرجع",
             .demoStepCiteHint: "افتح Ibis في المستند واكتب turing ثم اضغط Return.",
             .demoStepCommands: "افتح الأوامر",
@@ -1551,6 +1556,7 @@ enum PickerWords {
             .pickerCitationDetails: "تفاصيل الاستشهاد",
             .pickerCitedSinceOpening: "ما استُشهد به منذ الفتح",
             .pickerClearSearch: "امسح البحث",
+            .pickerCopyEntry: "انسخ مدخل قائمة المراجع",
             .pickerDeliverEntry: "سلّم مدخل قائمة المراجع",
             .pickerKeepMyOrder: "حافظ على ترتيبي",
             .pickerKeepOpen: "أبقِ النافذة مفتوحة",
@@ -1603,6 +1609,7 @@ enum PickerWords {
             .pickerWordRefresh: "حدّث الاستشهادات",
             .pickerWordRestyle: "غيّر نمط المستند",
             .recommendedAllOn: "كلها مفعّلة",
+            .recommendedExcept: "كلها مفعّلة، عدا: \u{2068}{IBIS_VALUE}\u{2069}",
             .recommendedTitle: "الإعدادات الموصى بها",
             .recommendedTurnsOn: "يفعّل: \u{2068}{IBIS_VALUE}\u{2069}",
             .recommendedWhyLearn: "يقدّم الأوراق التي تستشهد بها كثيرًا. ولا يُرسل شيء.",
@@ -1753,8 +1760,8 @@ enum PickerWords {
             .settingsOnlineActionsHelp: "عندما تطلب البحث، يُرسل المعرّف أو الرابط أو عبارة البحث إلى الخدمات التي اخترتها فقط.",
             .settingsOnlineActionsWords: "الخصوصية الإنترنت الشبكة سحب بحث تحقق الروابط أرشيف PubMed Crossref OpenAlex Wayback",
             .settingsOnlineServices: "الخدمات عبر الإنترنت",
-            .settingsOnlineServicesHelp: "لا يُرسل شيء إلى أي خدمة حتى تفعّلها. عند تفعيل الإجراءات عبر الإنترنت، يُبحث عن روابط البرامج والوسائط في مصدرها: PyPI أو npm أو CRAN أو GitHub أو Zenodo أو YouTube أو Vimeo أو Spotify أو Apple Podcasts.",
-            .settingsOnlineServicesLine: "لا يُرسل شيء إلى أي خدمة حتى تفعّلها.",
+            .settingsOnlineServicesHelp: "لا يرسل Ibis بيانات إلا إلى الخدمات المفعّلة، وفقط عند البحث عن مرجع أو التحقق منه أو إضافته. عند تفعيل الإجراءات عبر الإنترنت، يُبحث عن روابط البرامج والوسائط في مصدرها: PyPI أو npm أو CRAN أو GitHub أو Zenodo أو YouTube أو Vimeo أو Spotify أو Apple Podcasts.",
+            .settingsOnlineServicesLine: "لا يرسل Ibis بيانات إلا إلى الخدمات المفعّلة.",
             .settingsOnlineServicesWords: "الخصوصية الإنترنت الشبكة الخدمات أرشيف البريد الوصول المفتوح Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback Unpaywall ORCID PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify برامج بودكاست",
             .settingsOpenFailed: "تعذّر على Ibis فتح ملف الإعدادات.",
             .settingsPageResetDone: "أُعيد ضبط الصفحة.",
@@ -1932,6 +1939,7 @@ enum PickerWords {
             .settingsWelcomeWritingLine: "اختر كل ما ينطبق. يستشهد Ibis بالطريقة التي يحتاجها كل منها، ويمكنك تغييرها في الإعدادات.",
             .settingsWelcomeWritingMarkdown: "\u{200f}Markdown أو Obsidian",
             .settingsWelcomeWritingMarkdownLine: "يحتوي مستندك على مفتاح الورقة. وينشئ Pandoc الاستشهاد منه عند التصدير.",
+            .settingsWelcomeWritingSetUp: "إعداد",
             .settingsWelcomeWritingTitle: "أين تكتب؟",
             .settingsWelcomeWritingWord: "\u{200f}Word أو LibreOffice",
             .settingsWelcomeWritingWordLine: "مع إضافة Ibis يمكن تحديث الاستشهادات لاحقًا. وبدونها تكون نصًا عاديًا.",
@@ -2010,7 +2018,9 @@ enum PickerWords {
             .previewNoText: "هذه الصفحة صورة بلا نص",
             .previewNote: "ملاحظة (اختيارية)",
             .previewOpen: "افتح المعاينة",
+            .previewOpenElsewhere: "فتح في تطبيق آخر",
             .previewOpenIn: "افتح في…",
+            .previewOpenLibraryFile: "فتح ملف المكتبة",
             .previewOpenOriginal: "افتح في…",
             .previewOpenWindow: "افتح المعاينة",
             .previewOpenZotero: "افتح في Zotero",
@@ -2342,7 +2352,7 @@ enum PickerWords {
             .windowShare: "Share",
             .windowShareEmpty: "Build a pack of references, a .bib file and PDFs to share.",
             .wordFieldUnconfirmed: "Word didn’t confirm the insert. Check whether the citation is in the document before retrying.",
-            .wordInsertFailed: "Word couldn’t insert the editable citation. Reopen the picker and choose Copy to use fixed text.",
+            .wordInsertFailed: "Not inserted. Word couldn’t add the citation. It’s still in the picker.",
             .wordInserted: "Inserted an editable citation in Word.",
             .wrongPeer: "Ibis couldn’t verify its local engine.",
             .zoteroLibraryHint: "Your Zotero library, open or closed",
@@ -2457,7 +2467,7 @@ enum PickerWords {
             .demoStepAdd: "Cite two at once",
             .demoStepAddHint: "Add one with this key, then choose another and press Return.",
             .demoStepBibliography: "Paste a bibliography entry",
-            .demoStepBibliographyHint: "Press this key instead of Return.",
+            .demoStepBibliographyHint: "Press this key, then choose it in the list.",
             .demoStepCite: "Cite a reference",
             .demoStepCiteHint: "Open Ibis in the document, type turing, then press Return.",
             .demoStepCommands: "Open Commands",
@@ -2539,6 +2549,7 @@ enum PickerWords {
             .pickerCitationDetails: "Citation Details",
             .pickerCitedSinceOpening: "Cited Since Opening",
             .pickerClearSearch: "Clear Search",
+            .pickerCopyEntry: "Copy Bibliography Entry",
             .pickerDeliverEntry: "Deliver Bibliography Entry",
             .pickerKeepMyOrder: "Keep My Order",
             .pickerKeepOpen: "Keep Window Open",
@@ -2591,6 +2602,7 @@ enum PickerWords {
             .pickerWordRefresh: "Update Citations",
             .pickerWordRestyle: "Restyle Document",
             .recommendedAllOn: "All on",
+            .recommendedExcept: "All on, except: \u{2068}{IBIS_VALUE}\u{2069}",
             .recommendedTitle: "Recommended settings",
             .recommendedTurnsOn: "Turns on: \u{2068}{IBIS_VALUE}\u{2069}",
             .recommendedWhyLearn: "Puts the papers you cite often higher. Nothing is sent.",
@@ -2741,8 +2753,8 @@ enum PickerWords {
             .settingsOnlineActionsHelp: "Only selected services receive an identifier, link, or search phrase when you ask.",
             .settingsOnlineActionsWords: "privacy internet network PubMed Crossref OpenAlex Wayback retraction lookup check links archive",
             .settingsOnlineServices: "Online services",
-            .settingsOnlineServicesHelp: "Nothing is sent to a service until you switch it on. With Online actions on, a link to software or media is looked up where it lives: PyPI, npm, CRAN, GitHub, Zenodo, YouTube, Vimeo, Spotify or Apple Podcasts.",
-            .settingsOnlineServicesLine: "Nothing is sent to a service until you switch it on.",
+            .settingsOnlineServicesHelp: "Ibis sends data only to the services that are on, and only when you look up, check or add a reference. With Online actions on, a link to software or media is looked up where it lives: PyPI, npm, CRAN, GitHub, Zenodo, YouTube, Vimeo, Spotify or Apple Podcasts.",
+            .settingsOnlineServicesLine: "Ibis sends data only to the services that are on.",
             .settingsOnlineServicesWords: "privacy internet network services Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback archive Unpaywall ORCID email open access software PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify podcast",
             .settingsOpenFailed: "Ibis couldn’t open the settings file.",
             .settingsPageResetDone: "Page reset.",
@@ -2920,6 +2932,7 @@ enum PickerWords {
             .settingsWelcomeWritingLine: "Choose any that apply. Ibis cites the way each one needs, and Settings can change it.",
             .settingsWelcomeWritingMarkdown: "Markdown or Obsidian",
             .settingsWelcomeWritingMarkdownLine: "Your document holds the paper’s key. Pandoc builds the citation from it when you export.",
+            .settingsWelcomeWritingSetUp: "Set Up",
             .settingsWelcomeWritingTitle: "Where do you write?",
             .settingsWelcomeWritingWord: "Word or LibreOffice",
             .settingsWelcomeWritingWordLine: "With the Ibis add-in, citations can be updated later. Without it, they are plain text.",
@@ -2998,7 +3011,9 @@ enum PickerWords {
             .previewNoText: "This page is an image without text",
             .previewNote: "Note (optional)",
             .previewOpen: "Open Preview",
+            .previewOpenElsewhere: "Open in Another App",
             .previewOpenIn: "Open in…",
+            .previewOpenLibraryFile: "Open Library File",
             .previewOpenOriginal: "Open in…",
             .previewOpenWindow: "Open Preview",
             .previewOpenZotero: "Open in Zotero",
@@ -3330,7 +3345,7 @@ enum PickerWords {
             .windowShare: "Compartir",
             .windowShareEmpty: "Crea un paquete de referencias, un archivo .bib y archivos PDF para compartir.",
             .wordFieldUnconfirmed: "Word no ha confirmado la inserción. Comprueba si la cita está en el documento antes de volver a intentarlo.",
-            .wordInsertFailed: "Word no pudo insertar la cita editable. Vuelve a abrir el selector y elige Copiar para usar texto sin formato.",
+            .wordInsertFailed: "No se insertó. Word no pudo añadir la cita. Sigue en el selector.",
             .wordInserted: "Se insertó una cita editable en Word.",
             .wrongPeer: "Ibis no pudo verificar su motor local.",
             .zoteroLibraryHint: "Tu biblioteca de Zotero, tanto si Zotero está abierto como si está cerrado",
@@ -3445,7 +3460,7 @@ enum PickerWords {
             .demoStepAdd: "Citar dos a la vez",
             .demoStepAddHint: "Añade una con esta tecla, elige otra y pulsa Retorno.",
             .demoStepBibliography: "Pegar una entrada bibliográfica",
-            .demoStepBibliographyHint: "Pulsa esta tecla en lugar de Retorno.",
+            .demoStepBibliographyHint: "Pulsa esta tecla y elígela en la lista.",
             .demoStepCite: "Citar una referencia",
             .demoStepCiteHint: "Abre Ibis en el documento, escribe turing y pulsa Retorno.",
             .demoStepCommands: "Abrir Comandos",
@@ -3527,6 +3542,7 @@ enum PickerWords {
             .pickerCitationDetails: "Detalles de la cita",
             .pickerCitedSinceOpening: "Referencias citadas desde que se abrió Ibis",
             .pickerClearSearch: "Borrar búsqueda",
+            .pickerCopyEntry: "Copiar entrada bibliográfica",
             .pickerDeliverEntry: "Pegar o copiar entrada bibliográfica",
             .pickerKeepMyOrder: "Respetar mi orden",
             .pickerKeepOpen: "Mantener la ventana abierta",
@@ -3579,6 +3595,7 @@ enum PickerWords {
             .pickerWordRefresh: "Actualizar citas",
             .pickerWordRestyle: "Cambiar el estilo del documento",
             .recommendedAllOn: "Todos activados",
+            .recommendedExcept: "Todos activados, excepto: \u{2068}{IBIS_VALUE}\u{2069}",
             .recommendedTitle: "Ajustes recomendados",
             .recommendedTurnsOn: "Activa: \u{2068}{IBIS_VALUE}\u{2069}",
             .recommendedWhyLearn: "Sube los artículos que citas a menudo. No se envía nada.",
@@ -3729,8 +3746,8 @@ enum PickerWords {
             .settingsOnlineActionsHelp: "Cuando solicitas una consulta, solo los servicios que has seleccionado reciben un identificador, un enlace o una frase de búsqueda.",
             .settingsOnlineActionsWords: "privacidad internet red PubMed Crossref OpenAlex Wayback retractación buscar comprobar enlaces archivar",
             .settingsOnlineServices: "Servicios en línea",
-            .settingsOnlineServicesHelp: "No se envía nada a un servicio hasta que lo actives. Con las acciones en línea activadas, los enlaces a software o contenido multimedia se consultan en el sitio de origen: PyPI, npm, CRAN, GitHub, Zenodo, YouTube, Vimeo, Spotify o Apple Podcasts.",
-            .settingsOnlineServicesLine: "Ibis solo envía datos a los servicios que actives.",
+            .settingsOnlineServicesHelp: "Ibis solo envía datos a los servicios activados, y solo cuando buscas, compruebas o añades una referencia. Con las acciones en línea activadas, los enlaces a software o contenido multimedia se consultan en el sitio de origen: PyPI, npm, CRAN, GitHub, Zenodo, YouTube, Vimeo, Spotify o Apple Podcasts.",
+            .settingsOnlineServicesLine: "Ibis solo envía datos a los servicios activados.",
             .settingsOnlineServicesWords: "privacidad internet red servicios Crossref DataCite PubMed arXiv Open Library OpenAlex Internet Archive Wayback Unpaywall ORCID acceso abierto correo electrónico PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify software pódcast",
             .settingsOpenFailed: "Ibis no pudo abrir el archivo de ajustes.",
             .settingsPageResetDone: "Se han restablecido los ajustes de la página.",
@@ -3908,6 +3925,7 @@ enum PickerWords {
             .settingsWelcomeWritingLine: "Elige todos los que uses. Ibis cita como cada uno necesita, y puedes cambiarlo en Ajustes.",
             .settingsWelcomeWritingMarkdown: "Markdown u Obsidian",
             .settingsWelcomeWritingMarkdownLine: "Tu documento guarda la clave del artículo. Pandoc crea la cita a partir de ella al exportar.",
+            .settingsWelcomeWritingSetUp: "Configurar",
             .settingsWelcomeWritingTitle: "¿Dónde escribes?",
             .settingsWelcomeWritingWord: "Word o LibreOffice",
             .settingsWelcomeWritingWordLine: "Con el complemento de Ibis, las citas se pueden actualizar después. Sin él, son texto sin formato.",
@@ -3986,7 +4004,9 @@ enum PickerWords {
             .previewNoText: "Esta página es una imagen sin texto",
             .previewNote: "Nota (opcional)",
             .previewOpen: "Abrir vista previa",
+            .previewOpenElsewhere: "Abrir en otra aplicación",
             .previewOpenIn: "Abrir en…",
+            .previewOpenLibraryFile: "Abrir el archivo de la biblioteca",
             .previewOpenOriginal: "Abrir en…",
             .previewOpenWindow: "Abrir vista previa",
             .previewOpenZotero: "Abrir en Zotero",
@@ -4318,7 +4338,7 @@ enum PickerWords {
             .windowShare: "共有",
             .windowShareEmpty: "参考文献、.bibファイル、PDFをまとめて、共有用のパックを作成できます。",
             .wordFieldUnconfirmed: "Wordで引用の挿入を確認できませんでした。再試行する前に、書類に引用が入っているか確認してください。",
-            .wordInsertFailed: "Wordで編集可能な引用を挿入できませんでした。プレーンテキストを使うには、ピッカーを開き直して「コピー」を選択してください。",
+            .wordInsertFailed: "挿入されませんでした。Wordで引用を追加できませんでした。引用はピッカーに残っています。",
             .wordInserted: "Wordに編集可能な引用を挿入しました。",
             .wrongPeer: "このコンピュータのIbisエンジンを確認できませんでした。",
             .zoteroLibraryHint: "Zoteroを開いていても、閉じていてもライブラリを利用できます",
@@ -4433,7 +4453,7 @@ enum PickerWords {
             .demoStepAdd: "2件まとめて引用",
             .demoStepAddHint: "このキーで1件追加し、もう1件を選んでReturnを押してください。",
             .demoStepBibliography: "文献リストの項目をペースト",
-            .demoStepBibliographyHint: "Returnの代わりにこのキーを押してください。",
+            .demoStepBibliographyHint: "このキーを押して、リストから選んでください。",
             .demoStepCite: "文献を引用",
             .demoStepCiteHint: "書類でIbisを開き、turingと入力してReturnを押してください。",
             .demoStepCommands: "コマンドを開く",
@@ -4515,6 +4535,7 @@ enum PickerWords {
             .pickerCitationDetails: "引用の詳細",
             .pickerCitedSinceOpening: "起動後の引用",
             .pickerClearSearch: "検索内容を消去",
+            .pickerCopyEntry: "文献リストの項目をコピー",
             .pickerDeliverEntry: "文献リストの項目を出力",
             .pickerKeepMyOrder: "指定した順序を保持",
             .pickerKeepOpen: "ウインドウを開いたままにする",
@@ -4567,6 +4588,7 @@ enum PickerWords {
             .pickerWordRefresh: "引用を更新",
             .pickerWordRestyle: "書類の引用スタイルを変更",
             .recommendedAllOn: "すべてオン",
+            .recommendedExcept: "次を除きすべてオン：\u{2068}{IBIS_VALUE}\u{2069}",
             .recommendedTitle: "おすすめの設定",
             .recommendedTurnsOn: "オンにする設定：\u{2068}{IBIS_VALUE}\u{2069}",
             .recommendedWhyLearn: "よく引用する論文を上に表示します。何も送信されません。",
@@ -4717,8 +4739,8 @@ enum PickerWords {
             .settingsOnlineActionsHelp: "検索を依頼したときに、選択したサービスだけが識別子、リンク、または検索語句を受け取ります。",
             .settingsOnlineActionsWords: "プライバシー インターネット ネットワーク PubMed Crossref OpenAlex Wayback 撤回 照会 リンク 確認 アーカイブ",
             .settingsOnlineServices: "オンラインサービス",
-            .settingsOnlineServicesHelp: "有効にするまで各サービスにデータは送信されません。オンライン操作をオンにすると、ソフトウェアやメディアのリンクを掲載元のPyPI、npm、CRAN、GitHub、Zenodo、YouTube、Vimeo、Spotify、Apple Podcastsで照会します。",
-            .settingsOnlineServicesLine: "サービスをオンにしない限り、サービスには何も送信されません。",
+            .settingsOnlineServicesHelp: "Ibisは、オンになっているサービスにのみ、参考文献を検索、確認、追加するときだけデータを送信します。オンライン操作をオンにすると、ソフトウェアやメディアのリンクを掲載元のPyPI、npm、CRAN、GitHub、Zenodo、YouTube、Vimeo、Spotify、Apple Podcastsで照会します。",
+            .settingsOnlineServicesLine: "Ibisは、オンになっているサービスにのみデータを送信します。",
             .settingsOnlineServicesWords: "プライバシー インターネット ネットワーク サービス Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback アーカイブ Unpaywall ORCID メール オープンアクセス PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify ソフトウェア ポッドキャスト",
             .settingsOpenFailed: "Ibisの設定ファイルを開けませんでした。",
             .settingsPageResetDone: "このページの設定をリセットしました。",
@@ -4896,6 +4918,7 @@ enum PickerWords {
             .settingsWelcomeWritingLine: "当てはまるものをすべて選んでください。Ibisはそれぞれに合う形で引用します。設定で変更できます。",
             .settingsWelcomeWritingMarkdown: "Markdownまたは Obsidian",
             .settingsWelcomeWritingMarkdownLine: "書類には論文のキーが入ります。書き出すときに、Pandocがそこから引用を作ります。",
+            .settingsWelcomeWritingSetUp: "設定",
             .settingsWelcomeWritingTitle: "どのアプリで書きますか？",
             .settingsWelcomeWritingWord: "Word または LibreOffice",
             .settingsWelcomeWritingWordLine: "Ibis アドインがあれば、引用をあとから更新できます。ない場合は通常のテキストです。",
@@ -4974,7 +4997,9 @@ enum PickerWords {
             .previewNoText: "このページはテキストのない画像です",
             .previewNote: "メモ（任意）",
             .previewOpen: "プレビューを開く",
+            .previewOpenElsewhere: "別のアプリで開く",
             .previewOpenIn: "別のアプリで開く…",
+            .previewOpenLibraryFile: "ライブラリファイルを開く",
             .previewOpenOriginal: "別のアプリで開く…",
             .previewOpenWindow: "プレビューを開く",
             .previewOpenZotero: "Zoteroで開く",
@@ -5306,7 +5331,7 @@ enum PickerWords {
             .windowShare: "共享",
             .windowShareEmpty: "打包参考文献、.bib 文件和 PDF 以便共享。",
             .wordFieldUnconfirmed: "Word 未确认插入。重试前请检查引用是否已在文稿中。",
-            .wordInsertFailed: "Word 无法插入可编辑引用。请重新打开选取器并选择“拷贝”，以使用纯文本。",
+            .wordInsertFailed: "未插入。Word 无法添加此引用。引用仍在选取器中。",
             .wordInserted: "已在 Word 中插入可编辑的引用。",
             .wrongPeer: "Ibis 无法验证其本地引擎。",
             .zoteroLibraryHint: "你的 Zotero 文献库，无论 Zotero 是否打开",
@@ -5421,7 +5446,7 @@ enum PickerWords {
             .demoStepAdd: "同时引用两篇文献",
             .demoStepAddHint: "用此键添加一篇，再选择另一篇并按回车键。",
             .demoStepBibliography: "粘贴参考文献条目",
-            .demoStepBibliographyHint: "按此键代替回车键。",
+            .demoStepBibliographyHint: "按此键，然后在列表中选择它。",
             .demoStepCite: "引用一篇文献",
             .demoStepCiteHint: "在文档中打开 Ibis，输入 turing，然后按回车键。",
             .demoStepCommands: "打开命令",
@@ -5503,6 +5528,7 @@ enum PickerWords {
             .pickerCitationDetails: "引用详细信息",
             .pickerCitedSinceOpening: "打开后引用的文献",
             .pickerClearSearch: "清除搜索",
+            .pickerCopyEntry: "拷贝参考文献条目",
             .pickerDeliverEntry: "粘贴或拷贝参考文献条目",
             .pickerKeepMyOrder: "保持我的顺序",
             .pickerKeepOpen: "保持窗口打开",
@@ -5555,6 +5581,7 @@ enum PickerWords {
             .pickerWordRefresh: "更新引用",
             .pickerWordRestyle: "更改文稿样式",
             .recommendedAllOn: "全部开启",
+            .recommendedExcept: "全部开启，除了：\u{2068}{IBIS_VALUE}\u{2069}",
             .recommendedTitle: "推荐设置",
             .recommendedTurnsOn: "将开启：\u{2068}{IBIS_VALUE}\u{2069}",
             .recommendedWhyLearn: "将常引用的论文排在前面。不会发送任何内容。",
@@ -5705,8 +5732,8 @@ enum PickerWords {
             .settingsOnlineActionsHelp: "只有你选中的服务才会在你请求查询时收到标识符、链接或搜索词。",
             .settingsOnlineActionsWords: "隐私 互联网 网络 撤稿 查询 检查 链接 存档 privacy internet network PubMed Crossref OpenAlex Wayback retraction lookup check links archive",
             .settingsOnlineServices: "在线服务",
-            .settingsOnlineServicesHelp: "启用服务前不会向其发送任何内容。打开“在线操作”后，Ibis 会在软件或媒体链接的来源网站查询：PyPI、npm、CRAN、GitHub、Zenodo、YouTube、Vimeo、Spotify 或 Apple Podcasts。",
-            .settingsOnlineServicesLine: "在你打开某项服务之前，不会向其发送任何内容。",
+            .settingsOnlineServicesHelp: "Ibis 只向已打开的服务发送数据，而且只在你查找、核对或添加参考文献时发送。打开“在线操作”后，Ibis 会在软件或媒体链接的来源网站查询：PyPI、npm、CRAN、GitHub、Zenodo、YouTube、Vimeo、Spotify 或 Apple Podcasts。",
+            .settingsOnlineServicesLine: "Ibis 只向已打开的服务发送数据。",
             .settingsOnlineServicesWords: "隐私 互联网 网络 服务 存档 电子邮件 开放获取 privacy internet network services Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback archive Unpaywall ORCID email open access PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify 软件 播客",
             .settingsOpenFailed: "Ibis 无法打开设置文件。",
             .settingsPageResetDone: "已重置此页。",
@@ -5884,6 +5911,7 @@ enum PickerWords {
             .settingsWelcomeWritingLine: "选择所有适用项。Ibis 会按每个应用需要的方式引用，也可以在“设置”中更改。",
             .settingsWelcomeWritingMarkdown: "Markdown 或 Obsidian",
             .settingsWelcomeWritingMarkdownLine: "文档保存论文的引用键。导出时 Pandoc 据此生成引用。",
+            .settingsWelcomeWritingSetUp: "设置",
             .settingsWelcomeWritingTitle: "你在哪里写作？",
             .settingsWelcomeWritingWord: "Word 或 LibreOffice",
             .settingsWelcomeWritingWordLine: "装有 Ibis 加载项时，引用以后可以更新。没有时，引用为纯文本。",
@@ -5962,7 +5990,9 @@ enum PickerWords {
             .previewNoText: "此页是没有文本的图像",
             .previewNote: "笔记（可选）",
             .previewOpen: "打开预览",
+            .previewOpenElsewhere: "在其他应用中打开",
             .previewOpenIn: "打开方式…",
+            .previewOpenLibraryFile: "打开文献库文件",
             .previewOpenOriginal: "打开方式…",
             .previewOpenWindow: "打开预览",
             .previewOpenZotero: "在 Zotero 中打开",

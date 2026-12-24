@@ -117,6 +117,20 @@ extension PickerKeyChord {
     }
 }
 
+extension NSEvent {
+    /// The character a shortcut is read from. A Russian, Greek or Arabic layout
+    /// types no Latin letter, so its key is read as the layout types it with
+    /// Command held, as the system reads menu shortcuts.
+    var shortcutCharacter: String? {
+        let typed = charactersIgnoringModifiers
+        guard specialKey == nil, let typed, !typed.isEmpty, !typed.allSatisfy(\.isASCII),
+              !modifierFlags.intersection([.command, .option, .control]).isEmpty,
+              let latin = characters(byApplyingModifiers: modifierFlags.intersection(.shift).union(.command)),
+              latin.count == 1, latin.allSatisfy(\.isASCII) else { return typed }
+        return latin
+    }
+}
+
 extension PickerActionKey {
     /// The engine's words for a pressed key: modifiers as `Control`, `Alt`,
     /// `Shift`, `Command`, then the key. Nil for a modifier alone.
@@ -130,7 +144,7 @@ extension PickerActionKey {
         let key: String
         if let name = named[event.keyCode] {
             key = name
-        } else if let typed = event.charactersIgnoringModifiers?.lowercased(), typed.count == 1,
+        } else if let typed = event.shortcutCharacter?.lowercased(), typed.count == 1,
                   let scalar = typed.unicodeScalars.first, scalar.isASCII, !CharacterSet.controlCharacters.contains(scalar) {
             key = typed
         } else {

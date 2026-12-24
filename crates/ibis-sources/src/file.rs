@@ -316,6 +316,11 @@ pub struct SourceRevision {
 }
 
 impl SourceRevision {
+    /// What the file held.
+    pub fn digest(&self) -> &Fingerprint {
+        &self.digest
+    }
+
     /// Check a selected path against the bytes and canonical identity it supplied.
     pub fn is_current(&self, path: &Path) -> bool {
         SourceSnapshot::read_with(path, || {}, &io::Scope::new(&|| false))
@@ -716,6 +721,22 @@ pub fn library_id(absolute: &Path) -> ibis_core::contract::LibraryId {
     }
 }
 
+/// The id of the library a person named by `path`, a file or a folder, before
+/// it is read: the one its reader gives it, from its real place on the disk.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Callers run this on the bounded source I/O worker (inspect_io)."
+)]
+pub fn named_library_id(path: &Path) -> ibis_core::contract::LibraryId {
+    let path = crate::folder::library_file(path);
+    // A file that is gone keeps its name: its folder may be a link, as `/tmp` is on a Mac.
+    let gone = || {
+        let mut folders = path.ancestors().skip(1);
+        folders.find_map(|folder| Some(folder.canonicalize().ok()?.join(path.strip_prefix(folder).ok()?)))
+    };
+    library_id(&path.canonicalize().ok().or_else(gone).unwrap_or(path.clone()))
+}
+
 /// The library kind a file name can identify before the first read.
 pub fn file_kind(path: &Path) -> ibis_core::contract::LibraryKind {
     use ibis_core::contract::LibraryKind;
@@ -865,6 +886,11 @@ fn located(
     Ok((source.to_path_buf(), library, objects, located))
 }
 
+fn file_name(path: &Path) -> Option<String> {
+    use unicode_normalization::UnicodeNormalization;
+    Some(path.file_name()?.to_str()?.nfc().collect::<String>().to_lowercase())
+}
+
 /// The references in the library file at `path` that have `file` attached,
 /// each with its full fingerprint in the file as it is now.
 /// Only an attachment with the file's own name is looked for on the disk.
@@ -876,19 +902,15 @@ pub fn attachment_parents(
 ) -> Result<Vec<(ibis_core::contract::ItemRef, Fingerprint)>, SourceError> {
     let (source, _, objects, located) = located(path, cancelled)?;
     let base = source.parent().ok_or(SourceError::Unavailable)?;
-    let name = |path: &Path| {
-        use unicode_normalization::UnicodeNormalization;
-        Some(path.file_name()?.to_str()?.nfc().collect::<String>().to_lowercase())
-    };
     let real = |path: PathBuf| io::bounded(move || canonical_attachment_path(&path).map_err(file_io_error));
-    let (wanted, wanted_name) = (real(file.to_path_buf())?, name(file));
+    let (wanted, wanted_name) = (real(file.to_path_buf())?, file_name(file));
     let storage = std::cell::OnceCell::new();
     let mut parents: Vec<_> = located
         .into_iter()
         .filter(|(_, files)| {
             files.iter().any(|(_, location)| {
                 let location = Path::new(location);
-                name(location) == wanted_name
+                file_name(location) == wanted_name
                     && within(base, location, outside_library, || {
                         storage.get_or_init(crate::zotero_source::storage_folders)
                     })
@@ -1411,6 +1433,19 @@ mod tests {
             assert!(revision.is_none());
         }
         assert_eq!(loads.parses(), 1);
+    }
+
+    /// A permission is kept under this id, so a file has it before it is read
+    /// and while it is away, however its path is written.
+    #[test]
+    fn a_library_has_the_id_its_reader_gives_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("atlas.bib");
+        std::fs::write(&path, "@book{atlas, title={Invented atlas}}").unwrap();
+        let (loaded, ..) = FileLoads::default().open(&path, &|| false).unwrap();
+        assert_eq!(named_library_id(&path), loaded.library);
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(named_library_id(&path), loaded.library);
     }
 
     /// Better BibTeX writes each file's full path in Zotero's storage; such

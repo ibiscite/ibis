@@ -170,6 +170,101 @@ fn the_library_chosen_in_the_app_is_read_when_none_is_named() {
     assert_eq!(search("meteor").0.as_array().unwrap().len(), 1);
 }
 
+/// Refreshes from the library as the Writer add-on does, answering for the document.
+fn writer(home: &Home, prefs: &str, fields: &Value) -> (Value, Value) {
+    use ibis_engine::protocol::{read_response_frame, write_frame};
+    let properties: Vec<_> = prefs
+        .as_bytes()
+        .chunks(255)
+        .enumerate()
+        .map(|(at, piece)| json!([format!("ZOTERO_PREF_{}", at + 1), std::str::from_utf8(piece).unwrap()]))
+        .collect();
+    let mut child = home
+        .command(&["libreoffice", "edit", "refresh-library"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let mut output = std::io::BufReader::new(child.stdout.take().unwrap());
+    let mut written = json!([]);
+    loop {
+        let asked = read_response_frame(&mut output).unwrap().unwrap();
+        if asked.get("moved").is_some() {
+            continue;
+        }
+        let result = match asked["action"].as_str() {
+            Some("read") => json!({"properties": properties, "fields": fields}),
+            Some("write") => {
+                written = asked["edits"].clone();
+                json!([])
+            }
+            Some(other) => panic!("unexpected {other}"),
+            None => {
+                // Ibis waits for no answer now, or the test fails here instead of hanging.
+                drop(input);
+                child.wait().unwrap();
+                return (asked, written);
+            }
+        };
+        write_frame(&mut input, &json!({ "result": result })).unwrap();
+    }
+}
+
+#[test]
+fn a_manuscript_is_checked_against_the_library_chosen_in_the_app() {
+    let home = Home::new();
+    let library = home.library("refs.bib");
+    home.choose(PROFILE, &library);
+    home.populate(Some(&library));
+    let draft = library.with_file_name("draft.md");
+    std::fs::write(&draft, "See [@lee2024].\n").unwrap();
+    let (status, out, err) = home.run(&["check", draft.to_str().unwrap()]);
+    assert_eq!(status, 0, "{out}{err}");
+}
+
+#[test]
+fn a_document_keeps_its_newer_details_when_the_library_cannot_be_read_again() {
+    let home = Home::new();
+    let library = home.library("refs.bib");
+    home.choose(PROFILE, &library);
+    home.populate(Some(&library));
+    let cite = json!({
+        "app": "libreoffice", "style": "apa",
+        "fields": [{"id": "one", "set": {"citation": [{"item": {"by": "key", "value": "lee2024"}}]}}]
+    });
+    let (status, out, err) = home.run(&[
+        "--app-libraries",
+        "call",
+        "fields",
+        "--params",
+        &cite.to_string(),
+        "--json",
+    ]);
+    assert_eq!(status, 0, "{out}{err}");
+    let reply: Value = serde_json::from_str(&out).unwrap();
+    let prefs = reply["data"]["prefs"].as_str().unwrap();
+    let field = |edit: &Value| json!([{"id": "one", "at": 0, "note": 0, "code": edit["code"], "text": edit["text"]}]);
+    let document = field(&reply["data"]["edits"][0]);
+    assert!(document.to_string().contains("2024"), "{document}");
+
+    // The source has a correction that only this document has seen.
+    std::fs::write(&library, BIB.replace("2024}", "2031}")).unwrap();
+    let (answer, edits) = writer(&home, prefs, &document);
+    assert!(
+        answer["done"].is_object() && answer["done"].get("outdated").is_none(),
+        "{answer}"
+    );
+    assert!(edits[0]["text"].as_str().unwrap().contains("2031"), "{edits}");
+    let document = field(&edits[0]);
+    assert_eq!(writer(&home, prefs, &document).1, json!([]));
+
+    std::fs::rename(&library, library.with_extension("moved")).unwrap();
+    let (answer, edits) = writer(&home, prefs, &document);
+    assert_eq!(answer["done"]["outdated"], true, "{answer}");
+    assert_eq!(edits, json!([]), "the saved copy is older than the document");
+}
+
 #[test]
 fn the_platform_profile_supplies_the_mcp_library() {
     let home = Home::new();

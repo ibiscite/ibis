@@ -122,14 +122,15 @@ impl ScreenInput<'_> {
             .library_problem
             .filter(|problem| problem.cause == PickerProblemKind::SettingsUnreadable);
         let can_format = ready && !editor && self.scope.is_some();
-        let toggle = self
+        let staged = self
             .entries
             .iter()
-            .find(|entry| entry.added && Some(&entry.row.id) == selected)
-            .map_or_else(
-                || w(crate::keys::label_id(PickerActionId::Toggle)),
-                |entry| crate::catalogue::say(lang, "picker-remove-named", &[("name", &entry.row.title)]),
-            );
+            .find(|entry| entry.added && Some(&entry.row.id) == selected);
+        let removes = staged.is_some();
+        let toggle = staged.map_or_else(
+            || w(crate::keys::label_id(PickerActionId::Toggle)),
+            |entry| crate::catalogue::say(lang, "picker-remove-named", &[("name", &entry.row.title)]),
+        );
         use PickerActionId::*;
         let notice_command = self.notice.and_then(|notice| notice.command);
         let pastes = self
@@ -245,10 +246,15 @@ impl ScreenInput<'_> {
                     group: (!cmd.group.is_empty()).then(|| w(cmd.group)),
                     enabled,
                     refusal: (!enabled).then(|| self.refusal(id, cmd.refusal)),
-                    keys: self.keys.get(&id).map_or_else(
-                        || crate::keys::default_chords(id, crate::SYSTEM),
-                        |keys| keys.iter().map(crate::keys::Binding::chord).collect(),
-                    ),
+                    // The key adds, and this now removes.
+                    keys: if id == Toggle && removes {
+                        Vec::new()
+                    } else {
+                        self.keys.get(&id).map_or_else(
+                            || crate::keys::default_chords(id, crate::SYSTEM),
+                            |keys| keys.iter().map(crate::keys::Binding::chord).collect(),
+                        )
+                    },
                 }
             })
             .collect::<Vec<_>>();
@@ -280,10 +286,11 @@ impl ScreenInput<'_> {
                 _ if self.practice => (
                     E::PracticeSearch,
                     w("picker-sample-card-title"),
-                    Some(w(if mac {
-                        "picker-sample-card-line-mac"
-                    } else {
-                        "picker-sample-card-line"
+                    Some(w(match (self.entries.is_empty(), mac) {
+                        (true, true) => "picker-sample-card-line-mac",
+                        (true, false) => "picker-sample-card-line",
+                        (false, true) => "picker-sample-card-more-mac",
+                        (false, false) => "picker-sample-card-more",
                     })),
                     Some(ChooseLibrary),
                     None,
@@ -516,8 +523,8 @@ impl ScreenInput<'_> {
             no_match_actions: Vec::new(),
             notice: None,
             enter_action,
-            typed_add: None,
-            pending_typed_add: None,
+            add_key: None,
+            can_add: false,
             show_action_row: ready && !self.palette,
             keys,
             format_context,

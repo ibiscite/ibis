@@ -38,7 +38,7 @@ internal abstract record HelpCommand {
     }
 }
 internal sealed record HelpItem(HelpCommand Command, bool GroupStart, string Label);
-internal sealed record Onboarding(string ChoicesTitle, string Cite, string CiteUnset, Demo Demo, string FirstPaper, long FoundLimit, string Home, string LibraryName, string LibraryReady, string LibraryTitle, OnboardingTip[] Moves, string MovesTitle, string PreviewTitle, SettingsRecommended Recommended, SettingsRow Shortcut, OnboardingStep[] Steps, string Title, string TryAgain, string TryDone, string TryDoneTitle, string TryOpen, string TrySentence, OnboardingTryStep[] TrySteps, OnboardingWriting[] Writing);
+internal sealed record Onboarding(string ChoicesTitle, string Cite, string CiteUnset, Demo Demo, string FirstPaper, long FoundLimit, string Home, string LibraryName, string LibraryReady, string LibraryTitle, OnboardingTip[] Moves, string MovesTitle, string PreviewTitle, SettingsRecommended Recommended, SettingsRow Shortcut, OnboardingStep[] Steps, string Title, string TryAgain, string TryDone, string TryDoneTitle, string TryOpen, string TrySentence, OnboardingTryStep[] TrySteps, OnboardingWriting[] Writing, string WritingSetUp);
 internal sealed record OnboardingStep(OnboardingStepId Id, string Line, string Next, string? Other, string Title);
 internal enum OnboardingStepId { Library, Practice, Writing, Settings }
 internal sealed record OnboardingTip(PickerActionId Command, string? Keys, string Line, string Title);
@@ -114,7 +114,7 @@ internal abstract record SettingsControl {
 internal sealed record SettingsGroup(bool Collapsed, string? Footer, string Id, SettingsRow[] Rows, string? Title);
 internal enum SettingsNative { OpeningShortcut, PasteAccess, ShortcutPortal, ScreenReading, LoginItem, Updates, AutomaticUpdates, UpdateChannel }
 internal sealed record SettingsOption(string Id, string Label);
-internal sealed record SettingsRecommended(string AllOn, SettingsRow[] Rows, string Title, string TurnsOn);
+internal sealed record SettingsRecommended(string AllOn, string Except, SettingsRow[] Rows, string Title, string TurnsOn);
 internal sealed record SettingsRow(SettingsBinding Binding, SettingsCapability Capability, SettingsControl Control, SettingsCondition? EnabledWhen, string Help, string HelpLine, SettingsRowId Id, string Label, string[] SearchWords, string? SettingsKey, SettingsPageId? Target);
 internal sealed record SettingsStatusAction(SettingsAction Id, string Label);
 internal sealed record SettingsStatusState(SettingsStatusAction? Action, string Id, string Text);
@@ -1362,6 +1362,19 @@ internal static partial class SettingsDeclaration {
                             ["settings-key-words"],
                             "keys.reopen-last.windows",
                             null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.CopyEntry),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyCopyEntry,
+                            "picker-copy-entry",
+                            ["settings-key-words"],
+                            "keys.copy-entry.windows",
+                            null
                         )
                     ],
                     "settings-keys-citing"
@@ -2308,7 +2321,7 @@ internal static partial class SettingsDeclaration {
                 new DemoStep(
                     "demo-step-bibliography-hint",
                     DemoEvent.Bibliography,
-                    null,
+                    new PickerKeyChord("k", [KeyModifier.Control]),
                     "demo-step-bibliography"
                 ),
                 new DemoStep(
@@ -2414,7 +2427,7 @@ internal static partial class SettingsDeclaration {
         [
             new OnboardingTip(
                 PickerActionId.Toggle,
-                "TAB",
+                "Shift+Enter",
                 "settings-welcome-tip-several-line",
                 "settings-welcome-tip-several"
             ),
@@ -2441,6 +2454,7 @@ internal static partial class SettingsDeclaration {
         "settings-welcome-preview-title",
         new SettingsRecommended(
             "recommended-all-on",
+            "recommended-except",
             [
                 new SettingsRow(
                     new SettingsBinding.Preference(SettingsPreference.OnlineActions),
@@ -2643,7 +2657,8 @@ internal static partial class SettingsDeclaration {
                 [],
                 "settings-welcome-writing-anywhere"
             )
-        ]
+        ],
+        "settings-welcome-writing-set-up"
     );
 
     internal static readonly HelpItem[] Help = [
@@ -2809,7 +2824,7 @@ internal static partial class SettingsDeclaration {
             ["demo-step-add"] = "استشهد بمرجعين معًا",
             ["demo-step-add-hint"] = "أضف مرجعًا بهذا المفتاح، ثم اختر آخر واضغط Return.",
             ["demo-step-bibliography"] = "الصق مدخلًا من قائمة المراجع",
-            ["demo-step-bibliography-hint"] = "اضغط هذا المفتاح بدلًا من Return.",
+            ["demo-step-bibliography-hint"] = "اضغط هذا المفتاح، ثم اختره من القائمة.",
             ["demo-step-cite"] = "استشهد بمرجع",
             ["demo-step-cite-hint"] = "افتح Ibis في المستند واكتب turing ثم اضغط Return.",
             ["demo-step-commands"] = "افتح الأوامر",
@@ -2886,6 +2901,7 @@ internal static partial class SettingsDeclaration {
             ["picker-citation-details"] = "تفاصيل الاستشهاد",
             ["picker-cited-since-opening"] = "ما استُشهد به منذ الفتح",
             ["picker-clear-search"] = "امسح البحث",
+            ["picker-copy-entry"] = "انسخ مدخل قائمة المراجع",
             ["picker-deliver-entry"] = "سلّم مدخل قائمة المراجع",
             ["picker-keep-my-order"] = "حافظ على ترتيبي",
             ["picker-keep-open"] = "أبقِ النافذة مفتوحة",
@@ -2930,6 +2946,7 @@ internal static partial class SettingsDeclaration {
             ["picker-word-refresh"] = "حدّث الاستشهادات",
             ["picker-word-restyle"] = "غيّر نمط المستند",
             ["recommended-all-on"] = "كلها مفعّلة",
+            ["recommended-except"] = "كلها مفعّلة، عدا: \u2068{IBIS_VALUE}\u2069",
             ["recommended-title"] = "الإعدادات الموصى بها",
             ["recommended-turns-on"] = "يفعّل: \u2068{IBIS_VALUE}\u2069",
             ["recommended-why-learn"] = "يقدّم الأوراق التي تستشهد بها كثيرًا. ولا يُرسل شيء.",
@@ -3070,8 +3087,8 @@ internal static partial class SettingsDeclaration {
             ["settings-online-actions-help"] = "عندما تطلب البحث، يُرسل المعرّف أو الرابط أو عبارة البحث إلى الخدمات التي اخترتها فقط.",
             ["settings-online-actions-words"] = "الخصوصية الإنترنت الشبكة سحب بحث تحقق الروابط أرشيف PubMed Crossref OpenAlex Wayback",
             ["settings-online-services"] = "الخدمات عبر الإنترنت",
-            ["settings-online-services-help"] = "لا يُرسل شيء إلى أي خدمة حتى تفعّلها. عند تفعيل الإجراءات عبر الإنترنت، يُبحث عن روابط البرامج والوسائط في مصدرها: PyPI أو npm أو CRAN أو GitHub أو Zenodo أو YouTube أو Vimeo أو Spotify أو Apple Podcasts.",
-            ["settings-online-services-line"] = "لا يُرسل شيء إلى أي خدمة حتى تفعّلها.",
+            ["settings-online-services-help"] = "لا يرسل Ibis بيانات إلا إلى الخدمات المفعّلة، وفقط عند البحث عن مرجع أو التحقق منه أو إضافته. عند تفعيل الإجراءات عبر الإنترنت، يُبحث عن روابط البرامج والوسائط في مصدرها: PyPI أو npm أو CRAN أو GitHub أو Zenodo أو YouTube أو Vimeo أو Spotify أو Apple Podcasts.",
+            ["settings-online-services-line"] = "لا يرسل Ibis بيانات إلا إلى الخدمات المفعّلة.",
             ["settings-online-services-words"] = "الخصوصية الإنترنت الشبكة الخدمات أرشيف البريد الوصول المفتوح Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback Unpaywall ORCID PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify برامج بودكاست",
             ["settings-open-failed"] = "تعذّر على Ibis فتح ملف الإعدادات.",
             ["settings-page-reset-done"] = "أُعيد ضبط الصفحة.",
@@ -3244,6 +3261,7 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-writing-line"] = "اختر كل ما ينطبق. يستشهد Ibis بالطريقة التي يحتاجها كل منها، ويمكنك تغييرها في الإعدادات.",
             ["settings-welcome-writing-markdown"] = "\u200fMarkdown أو Obsidian",
             ["settings-welcome-writing-markdown-line"] = "يحتوي مستندك على مفتاح الورقة. وينشئ Pandoc الاستشهاد منه عند التصدير.",
+            ["settings-welcome-writing-set-up"] = "إعداد",
             ["settings-welcome-writing-title"] = "أين تكتب؟",
             ["settings-welcome-writing-word"] = "\u200fWord أو LibreOffice",
             ["settings-welcome-writing-word-line"] = "مع إضافة Ibis يمكن تحديث الاستشهادات لاحقًا. وبدونها تكون نصًا عاديًا.",
@@ -3326,7 +3344,9 @@ internal static partial class SettingsDeclaration {
             ["preview-no-text"] = "هذه الصفحة صورة بلا نص",
             ["preview-note"] = "ملاحظة (اختيارية)",
             ["preview-open"] = "افتح المعاينة",
+            ["preview-open-elsewhere"] = "فتح في تطبيق آخر",
             ["preview-open-in"] = "افتح في…",
+            ["preview-open-library-file"] = "فتح ملف المكتبة",
             ["preview-open-original"] = "افتح في…",
             ["preview-open-window"] = "افتح المعاينة",
             ["preview-open-zotero"] = "افتح في Zotero",
@@ -3419,7 +3439,7 @@ internal static partial class SettingsDeclaration {
             ["missingShortcut"] = "اختصار Ibis غير متاح.",
             ["tryAgain"] = "حاول مجددًا",
             ["timedOut"] = "لم يردّ Ibis في الوقت المحدد.",
-            ["wordInsertFailed"] = "تعذّر على Word إدراج الاستشهاد القابل للتعديل. أعد فتح المنتقي واختر «نسخ» لاستخدام نص عادي.",
+            ["wordInsertFailed"] = "لم يُدرج. تعذّر على Word إضافة الاستشهاد. ما زال في المنتقي.",
             ["disconnected"] = "توقف محرك Ibis. حاول مجددًا.",
             ["invalidFrame"] = "أرسل محرك Ibis استجابة غير صالحة.",
             ["noEngine"] = "تعذّر على Ibis تشغيل محركه المحلي.",
@@ -3681,7 +3701,7 @@ internal static partial class SettingsDeclaration {
             ["demo-step-add"] = "Cite two at once",
             ["demo-step-add-hint"] = "Add one with this key, then choose another and press Return.",
             ["demo-step-bibliography"] = "Paste a bibliography entry",
-            ["demo-step-bibliography-hint"] = "Press this key instead of Return.",
+            ["demo-step-bibliography-hint"] = "Press this key, then choose it in the list.",
             ["demo-step-cite"] = "Cite a reference",
             ["demo-step-cite-hint"] = "Open Ibis in the document, type turing, then press Return.",
             ["demo-step-commands"] = "Open Commands",
@@ -3758,6 +3778,7 @@ internal static partial class SettingsDeclaration {
             ["picker-citation-details"] = "Citation Details",
             ["picker-cited-since-opening"] = "Cited Since Opening",
             ["picker-clear-search"] = "Clear Search",
+            ["picker-copy-entry"] = "Copy Bibliography Entry",
             ["picker-deliver-entry"] = "Deliver Bibliography Entry",
             ["picker-keep-my-order"] = "Keep My Order",
             ["picker-keep-open"] = "Keep Window Open",
@@ -3802,6 +3823,7 @@ internal static partial class SettingsDeclaration {
             ["picker-word-refresh"] = "Update Citations",
             ["picker-word-restyle"] = "Restyle Document",
             ["recommended-all-on"] = "All on",
+            ["recommended-except"] = "All on, except: \u2068{IBIS_VALUE}\u2069",
             ["recommended-title"] = "Recommended settings",
             ["recommended-turns-on"] = "Turns on: \u2068{IBIS_VALUE}\u2069",
             ["recommended-why-learn"] = "Puts the papers you cite often higher. Nothing is sent.",
@@ -3942,8 +3964,8 @@ internal static partial class SettingsDeclaration {
             ["settings-online-actions-help"] = "Only selected services receive an identifier, link, or search phrase when you ask.",
             ["settings-online-actions-words"] = "privacy internet network PubMed Crossref OpenAlex Wayback retraction lookup check links archive",
             ["settings-online-services"] = "Online services",
-            ["settings-online-services-help"] = "Nothing is sent to a service until you switch it on. With Online actions on, a link to software or media is looked up where it lives: PyPI, npm, CRAN, GitHub, Zenodo, YouTube, Vimeo, Spotify or Apple Podcasts.",
-            ["settings-online-services-line"] = "Nothing is sent to a service until you switch it on.",
+            ["settings-online-services-help"] = "Ibis sends data only to the services that are on, and only when you look up, check or add a reference. With Online actions on, a link to software or media is looked up where it lives: PyPI, npm, CRAN, GitHub, Zenodo, YouTube, Vimeo, Spotify or Apple Podcasts.",
+            ["settings-online-services-line"] = "Ibis sends data only to the services that are on.",
             ["settings-online-services-words"] = "privacy internet network services Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback archive Unpaywall ORCID email open access software PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify podcast",
             ["settings-open-failed"] = "Ibis couldn’t open the settings file.",
             ["settings-page-reset-done"] = "Page reset.",
@@ -4116,6 +4138,7 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-writing-line"] = "Choose any that apply. Ibis cites the way each one needs, and Settings can change it.",
             ["settings-welcome-writing-markdown"] = "Markdown or Obsidian",
             ["settings-welcome-writing-markdown-line"] = "Your document holds the paper’s key. Pandoc builds the citation from it when you export.",
+            ["settings-welcome-writing-set-up"] = "Set Up",
             ["settings-welcome-writing-title"] = "Where do you write?",
             ["settings-welcome-writing-word"] = "Word or LibreOffice",
             ["settings-welcome-writing-word-line"] = "With the Ibis add-in, citations can be updated later. Without it, they are plain text.",
@@ -4198,7 +4221,9 @@ internal static partial class SettingsDeclaration {
             ["preview-no-text"] = "This page is an image without text",
             ["preview-note"] = "Note (optional)",
             ["preview-open"] = "Open Preview",
+            ["preview-open-elsewhere"] = "Open in Another App",
             ["preview-open-in"] = "Open in…",
+            ["preview-open-library-file"] = "Open Library File",
             ["preview-open-original"] = "Open in…",
             ["preview-open-window"] = "Open Preview",
             ["preview-open-zotero"] = "Open in Zotero",
@@ -4291,7 +4316,7 @@ internal static partial class SettingsDeclaration {
             ["missingShortcut"] = "The Ibis shortcut is unavailable.",
             ["tryAgain"] = "Try Again",
             ["timedOut"] = "Ibis didn’t answer in time.",
-            ["wordInsertFailed"] = "Word couldn’t insert the editable citation. Reopen the picker and choose Copy to use fixed text.",
+            ["wordInsertFailed"] = "Not inserted. Word couldn’t add the citation. It’s still in the picker.",
             ["disconnected"] = "The Ibis engine stopped. Try again.",
             ["invalidFrame"] = "The Ibis engine sent an invalid response.",
             ["noEngine"] = "Ibis couldn’t start its local engine.",
@@ -4553,7 +4578,7 @@ internal static partial class SettingsDeclaration {
             ["demo-step-add"] = "Citar dos a la vez",
             ["demo-step-add-hint"] = "Añade una con esta tecla, elige otra y pulsa Retorno.",
             ["demo-step-bibliography"] = "Pegar una entrada bibliográfica",
-            ["demo-step-bibliography-hint"] = "Pulsa esta tecla en lugar de Retorno.",
+            ["demo-step-bibliography-hint"] = "Pulsa esta tecla y elígela en la lista.",
             ["demo-step-cite"] = "Citar una referencia",
             ["demo-step-cite-hint"] = "Abre Ibis en el documento, escribe turing y pulsa Retorno.",
             ["demo-step-commands"] = "Abrir Comandos",
@@ -4630,6 +4655,7 @@ internal static partial class SettingsDeclaration {
             ["picker-citation-details"] = "Detalles de la cita",
             ["picker-cited-since-opening"] = "Referencias citadas desde que se abrió Ibis",
             ["picker-clear-search"] = "Borrar búsqueda",
+            ["picker-copy-entry"] = "Copiar entrada bibliográfica",
             ["picker-deliver-entry"] = "Pegar o copiar entrada bibliográfica",
             ["picker-keep-my-order"] = "Respetar mi orden",
             ["picker-keep-open"] = "Mantener la ventana abierta",
@@ -4674,6 +4700,7 @@ internal static partial class SettingsDeclaration {
             ["picker-word-refresh"] = "Actualizar citas",
             ["picker-word-restyle"] = "Cambiar el estilo del documento",
             ["recommended-all-on"] = "Todos activados",
+            ["recommended-except"] = "Todos activados, excepto: \u2068{IBIS_VALUE}\u2069",
             ["recommended-title"] = "Ajustes recomendados",
             ["recommended-turns-on"] = "Activa: \u2068{IBIS_VALUE}\u2069",
             ["recommended-why-learn"] = "Sube los artículos que citas a menudo. No se envía nada.",
@@ -4814,8 +4841,8 @@ internal static partial class SettingsDeclaration {
             ["settings-online-actions-help"] = "Cuando solicitas una consulta, solo los servicios que has seleccionado reciben un identificador, un enlace o una frase de búsqueda.",
             ["settings-online-actions-words"] = "privacidad internet red PubMed Crossref OpenAlex Wayback retractación buscar comprobar enlaces archivar",
             ["settings-online-services"] = "Servicios en línea",
-            ["settings-online-services-help"] = "No se envía nada a un servicio hasta que lo actives. Con las acciones en línea activadas, los enlaces a software o contenido multimedia se consultan en el sitio de origen: PyPI, npm, CRAN, GitHub, Zenodo, YouTube, Vimeo, Spotify o Apple Podcasts.",
-            ["settings-online-services-line"] = "Ibis solo envía datos a los servicios que actives.",
+            ["settings-online-services-help"] = "Ibis solo envía datos a los servicios activados, y solo cuando buscas, compruebas o añades una referencia. Con las acciones en línea activadas, los enlaces a software o contenido multimedia se consultan en el sitio de origen: PyPI, npm, CRAN, GitHub, Zenodo, YouTube, Vimeo, Spotify o Apple Podcasts.",
+            ["settings-online-services-line"] = "Ibis solo envía datos a los servicios activados.",
             ["settings-online-services-words"] = "privacidad internet red servicios Crossref DataCite PubMed arXiv Open Library OpenAlex Internet Archive Wayback Unpaywall ORCID acceso abierto correo electrónico PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify software pódcast",
             ["settings-open-failed"] = "Ibis no pudo abrir el archivo de ajustes.",
             ["settings-page-reset-done"] = "Se han restablecido los ajustes de la página.",
@@ -4988,6 +5015,7 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-writing-line"] = "Elige todos los que uses. Ibis cita como cada uno necesita, y puedes cambiarlo en Ajustes.",
             ["settings-welcome-writing-markdown"] = "Markdown u Obsidian",
             ["settings-welcome-writing-markdown-line"] = "Tu documento guarda la clave del artículo. Pandoc crea la cita a partir de ella al exportar.",
+            ["settings-welcome-writing-set-up"] = "Configurar",
             ["settings-welcome-writing-title"] = "¿Dónde escribes?",
             ["settings-welcome-writing-word"] = "Word o LibreOffice",
             ["settings-welcome-writing-word-line"] = "Con el complemento de Ibis, las citas se pueden actualizar después. Sin él, son texto sin formato.",
@@ -5070,7 +5098,9 @@ internal static partial class SettingsDeclaration {
             ["preview-no-text"] = "Esta página es una imagen sin texto",
             ["preview-note"] = "Nota (opcional)",
             ["preview-open"] = "Abrir vista previa",
+            ["preview-open-elsewhere"] = "Abrir en otra aplicación",
             ["preview-open-in"] = "Abrir en…",
+            ["preview-open-library-file"] = "Abrir el archivo de la biblioteca",
             ["preview-open-original"] = "Abrir en…",
             ["preview-open-window"] = "Abrir vista previa",
             ["preview-open-zotero"] = "Abrir en Zotero",
@@ -5163,7 +5193,7 @@ internal static partial class SettingsDeclaration {
             ["missingShortcut"] = "El atajo de Ibis no está disponible.",
             ["tryAgain"] = "Volver a intentar",
             ["timedOut"] = "Ibis no respondió a tiempo.",
-            ["wordInsertFailed"] = "Word no pudo insertar la cita editable. Vuelve a abrir el selector y elige Copiar para usar texto sin formato.",
+            ["wordInsertFailed"] = "No se insertó. Word no pudo añadir la cita. Sigue en el selector.",
             ["disconnected"] = "El motor de Ibis se ha detenido. Inténtalo de nuevo.",
             ["invalidFrame"] = "El motor de Ibis ha enviado una respuesta no válida.",
             ["noEngine"] = "Ibis no pudo arrancar su motor local.",
@@ -5425,7 +5455,7 @@ internal static partial class SettingsDeclaration {
             ["demo-step-add"] = "2件まとめて引用",
             ["demo-step-add-hint"] = "このキーで1件追加し、もう1件を選んでReturnを押してください。",
             ["demo-step-bibliography"] = "文献リストの項目をペースト",
-            ["demo-step-bibliography-hint"] = "Returnの代わりにこのキーを押してください。",
+            ["demo-step-bibliography-hint"] = "このキーを押して、リストから選んでください。",
             ["demo-step-cite"] = "文献を引用",
             ["demo-step-cite-hint"] = "書類でIbisを開き、turingと入力してReturnを押してください。",
             ["demo-step-commands"] = "コマンドを開く",
@@ -5502,6 +5532,7 @@ internal static partial class SettingsDeclaration {
             ["picker-citation-details"] = "引用の詳細",
             ["picker-cited-since-opening"] = "起動後の引用",
             ["picker-clear-search"] = "検索内容を消去",
+            ["picker-copy-entry"] = "文献リストの項目をコピー",
             ["picker-deliver-entry"] = "文献リストの項目を出力",
             ["picker-keep-my-order"] = "指定した順序を保持",
             ["picker-keep-open"] = "ウインドウを開いたままにする",
@@ -5546,6 +5577,7 @@ internal static partial class SettingsDeclaration {
             ["picker-word-refresh"] = "引用を更新",
             ["picker-word-restyle"] = "書類の引用スタイルを変更",
             ["recommended-all-on"] = "すべてオン",
+            ["recommended-except"] = "次を除きすべてオン：\u2068{IBIS_VALUE}\u2069",
             ["recommended-title"] = "おすすめの設定",
             ["recommended-turns-on"] = "オンにする設定：\u2068{IBIS_VALUE}\u2069",
             ["recommended-why-learn"] = "よく引用する論文を上に表示します。何も送信されません。",
@@ -5686,8 +5718,8 @@ internal static partial class SettingsDeclaration {
             ["settings-online-actions-help"] = "検索を依頼したときに、選択したサービスだけが識別子、リンク、または検索語句を受け取ります。",
             ["settings-online-actions-words"] = "プライバシー インターネット ネットワーク PubMed Crossref OpenAlex Wayback 撤回 照会 リンク 確認 アーカイブ",
             ["settings-online-services"] = "オンラインサービス",
-            ["settings-online-services-help"] = "有効にするまで各サービスにデータは送信されません。オンライン操作をオンにすると、ソフトウェアやメディアのリンクを掲載元のPyPI、npm、CRAN、GitHub、Zenodo、YouTube、Vimeo、Spotify、Apple Podcastsで照会します。",
-            ["settings-online-services-line"] = "サービスをオンにしない限り、サービスには何も送信されません。",
+            ["settings-online-services-help"] = "Ibisは、オンになっているサービスにのみ、参考文献を検索、確認、追加するときだけデータを送信します。オンライン操作をオンにすると、ソフトウェアやメディアのリンクを掲載元のPyPI、npm、CRAN、GitHub、Zenodo、YouTube、Vimeo、Spotify、Apple Podcastsで照会します。",
+            ["settings-online-services-line"] = "Ibisは、オンになっているサービスにのみデータを送信します。",
             ["settings-online-services-words"] = "プライバシー インターネット ネットワーク サービス Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback アーカイブ Unpaywall ORCID メール オープンアクセス PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify ソフトウェア ポッドキャスト",
             ["settings-open-failed"] = "Ibisの設定ファイルを開けませんでした。",
             ["settings-page-reset-done"] = "このページの設定をリセットしました。",
@@ -5860,6 +5892,7 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-writing-line"] = "当てはまるものをすべて選んでください。Ibisはそれぞれに合う形で引用します。設定で変更できます。",
             ["settings-welcome-writing-markdown"] = "Markdownまたは Obsidian",
             ["settings-welcome-writing-markdown-line"] = "書類には論文のキーが入ります。書き出すときに、Pandocがそこから引用を作ります。",
+            ["settings-welcome-writing-set-up"] = "設定",
             ["settings-welcome-writing-title"] = "どのアプリで書きますか？",
             ["settings-welcome-writing-word"] = "Word または LibreOffice",
             ["settings-welcome-writing-word-line"] = "Ibis アドインがあれば、引用をあとから更新できます。ない場合は通常のテキストです。",
@@ -5942,7 +5975,9 @@ internal static partial class SettingsDeclaration {
             ["preview-no-text"] = "このページはテキストのない画像です",
             ["preview-note"] = "メモ（任意）",
             ["preview-open"] = "プレビューを開く",
+            ["preview-open-elsewhere"] = "別のアプリで開く",
             ["preview-open-in"] = "別のアプリで開く…",
+            ["preview-open-library-file"] = "ライブラリファイルを開く",
             ["preview-open-original"] = "別のアプリで開く…",
             ["preview-open-window"] = "プレビューを開く",
             ["preview-open-zotero"] = "Zoteroで開く",
@@ -6035,7 +6070,7 @@ internal static partial class SettingsDeclaration {
             ["missingShortcut"] = "Ibisのショートカットを利用できません。",
             ["tryAgain"] = "再試行",
             ["timedOut"] = "Ibisから時間内に応答がありませんでした。",
-            ["wordInsertFailed"] = "Wordで編集可能な引用を挿入できませんでした。プレーンテキストを使うには、ピッカーを開き直して「コピー」を選択してください。",
+            ["wordInsertFailed"] = "挿入されませんでした。Wordで引用を追加できませんでした。引用はピッカーに残っています。",
             ["disconnected"] = "Ibisエンジンが停止しました。もう一度お試しください。",
             ["invalidFrame"] = "Ibisエンジンは無効な応答を送信しました。",
             ["noEngine"] = "このコンピュータのIbisエンジンを起動できませんでした。",
@@ -6297,7 +6332,7 @@ internal static partial class SettingsDeclaration {
             ["demo-step-add"] = "同时引用两篇文献",
             ["demo-step-add-hint"] = "用此键添加一篇，再选择另一篇并按回车键。",
             ["demo-step-bibliography"] = "粘贴参考文献条目",
-            ["demo-step-bibliography-hint"] = "按此键代替回车键。",
+            ["demo-step-bibliography-hint"] = "按此键，然后在列表中选择它。",
             ["demo-step-cite"] = "引用一篇文献",
             ["demo-step-cite-hint"] = "在文档中打开 Ibis，输入 turing，然后按回车键。",
             ["demo-step-commands"] = "打开命令",
@@ -6374,6 +6409,7 @@ internal static partial class SettingsDeclaration {
             ["picker-citation-details"] = "引用详细信息",
             ["picker-cited-since-opening"] = "打开后引用的文献",
             ["picker-clear-search"] = "清除搜索",
+            ["picker-copy-entry"] = "拷贝参考文献条目",
             ["picker-deliver-entry"] = "粘贴或拷贝参考文献条目",
             ["picker-keep-my-order"] = "保持我的顺序",
             ["picker-keep-open"] = "保持窗口打开",
@@ -6418,6 +6454,7 @@ internal static partial class SettingsDeclaration {
             ["picker-word-refresh"] = "更新引用",
             ["picker-word-restyle"] = "更改文稿样式",
             ["recommended-all-on"] = "全部开启",
+            ["recommended-except"] = "全部开启，除了：\u2068{IBIS_VALUE}\u2069",
             ["recommended-title"] = "推荐设置",
             ["recommended-turns-on"] = "将开启：\u2068{IBIS_VALUE}\u2069",
             ["recommended-why-learn"] = "将常引用的论文排在前面。不会发送任何内容。",
@@ -6558,8 +6595,8 @@ internal static partial class SettingsDeclaration {
             ["settings-online-actions-help"] = "只有你选中的服务才会在你请求查询时收到标识符、链接或搜索词。",
             ["settings-online-actions-words"] = "隐私 互联网 网络 撤稿 查询 检查 链接 存档 privacy internet network PubMed Crossref OpenAlex Wayback retraction lookup check links archive",
             ["settings-online-services"] = "在线服务",
-            ["settings-online-services-help"] = "启用服务前不会向其发送任何内容。打开“在线操作”后，Ibis 会在软件或媒体链接的来源网站查询：PyPI、npm、CRAN、GitHub、Zenodo、YouTube、Vimeo、Spotify 或 Apple Podcasts。",
-            ["settings-online-services-line"] = "在你打开某项服务之前，不会向其发送任何内容。",
+            ["settings-online-services-help"] = "Ibis 只向已打开的服务发送数据，而且只在你查找、核对或添加参考文献时发送。打开“在线操作”后，Ibis 会在软件或媒体链接的来源网站查询：PyPI、npm、CRAN、GitHub、Zenodo、YouTube、Vimeo、Spotify 或 Apple Podcasts。",
+            ["settings-online-services-line"] = "Ibis 只向已打开的服务发送数据。",
             ["settings-online-services-words"] = "隐私 互联网 网络 服务 存档 电子邮件 开放获取 privacy internet network services Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback archive Unpaywall ORCID email open access PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify 软件 播客",
             ["settings-open-failed"] = "Ibis 无法打开设置文件。",
             ["settings-page-reset-done"] = "已重置此页。",
@@ -6732,6 +6769,7 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-writing-line"] = "选择所有适用项。Ibis 会按每个应用需要的方式引用，也可以在“设置”中更改。",
             ["settings-welcome-writing-markdown"] = "Markdown 或 Obsidian",
             ["settings-welcome-writing-markdown-line"] = "文档保存论文的引用键。导出时 Pandoc 据此生成引用。",
+            ["settings-welcome-writing-set-up"] = "设置",
             ["settings-welcome-writing-title"] = "你在哪里写作？",
             ["settings-welcome-writing-word"] = "Word 或 LibreOffice",
             ["settings-welcome-writing-word-line"] = "装有 Ibis 加载项时，引用以后可以更新。没有时，引用为纯文本。",
@@ -6814,7 +6852,9 @@ internal static partial class SettingsDeclaration {
             ["preview-no-text"] = "此页是没有文本的图像",
             ["preview-note"] = "笔记（可选）",
             ["preview-open"] = "打开预览",
+            ["preview-open-elsewhere"] = "在其他应用中打开",
             ["preview-open-in"] = "打开方式…",
+            ["preview-open-library-file"] = "打开文献库文件",
             ["preview-open-original"] = "打开方式…",
             ["preview-open-window"] = "打开预览",
             ["preview-open-zotero"] = "在 Zotero 中打开",
@@ -6907,7 +6947,7 @@ internal static partial class SettingsDeclaration {
             ["missingShortcut"] = "Ibis 快捷键不可用。",
             ["tryAgain"] = "重试",
             ["timedOut"] = "Ibis 未能及时响应。",
-            ["wordInsertFailed"] = "Word 无法插入可编辑引用。请重新打开选取器并选择“拷贝”，以使用纯文本。",
+            ["wordInsertFailed"] = "未插入。Word 无法添加此引用。引用仍在选取器中。",
             ["disconnected"] = "Ibis 引擎已停止。请重试。",
             ["invalidFrame"] = "Ibis 引擎发送了无效的响应。",
             ["noEngine"] = "Ibis 无法启动其本地引擎。",

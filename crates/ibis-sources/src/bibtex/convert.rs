@@ -879,6 +879,8 @@ fn pieces_from_chunks<'a>(chunks: impl Iterator<Item = &'a Chunk>, unknown: &mut
     while let Some(chunk) = chunks.next() {
         match chunk {
             Chunk::Normal(s) => tex_pieces(s, true, &mut pieces, unknown),
+            // Without a letter there is no case to keep, as in the second dash of `-{-}`.
+            Chunk::Verbatim(s) if !s.contains(char::is_alphabetic) => tex_pieces(s, true, &mut pieces, unknown),
             Chunk::Verbatim(s) => {
                 // A braced first letter, such as `{\"U}ber` or `{B}ayesian`,
                 // protects the word it starts. Protecting the letter alone

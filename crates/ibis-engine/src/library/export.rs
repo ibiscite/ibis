@@ -5,7 +5,7 @@
 use super::{
     identity::random_id,
     merge::{self, History},
-    store::{Kept, LocalLibrary, TABLES, install_pdf, read_objects, read_pdf, unavailable},
+    store::{Kept, LocalLibrary, TABLES, commit, install_pdf, read_objects, read_pdf, unavailable},
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, LibraryId, LibraryObject};
@@ -209,6 +209,8 @@ impl Backup {
 
 impl LocalLibrary {
     pub fn backup<W: Write + Seek>(&self, output: W) -> Result<W> {
+        // One moment of the library, whatever another window saves meanwhile.
+        let moment = self.db.unchecked_transaction().map_err(unavailable)?;
         let backup = Backup {
             version: 3,
             library: self.id.clone(),
@@ -219,6 +221,7 @@ impl LocalLibrary {
             borrowed: read_borrowed(&self.db)?,
             links: read_links(&self.db)?,
         };
+        drop(moment);
         let mut zip = ZipWriter::new(output);
         let history = serde_json::to_vec(&backup).map_err(unavailable)?;
         put(&mut zip, "history.json", &history, MAX_HISTORY)?;
@@ -291,7 +294,7 @@ impl LocalLibrary {
             }
             install_pdf(&self.root, &data)?;
         }
-        tx.commit().map_err(unavailable)?;
+        commit(tx)?;
         self.id = backup.library;
         self.publish(view)
     }
