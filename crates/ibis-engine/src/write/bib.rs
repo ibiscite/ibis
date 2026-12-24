@@ -147,7 +147,7 @@ pub(crate) fn undo(
         return Ok(());
     }
     let target = target(path)?;
-    let backup = store.latest_backup(&target)?.ok_or(WriteProblem::Changed)?;
+    let backup = store.latest_backup(&target, &current)?.ok_or(WriteProblem::Changed)?;
     let before = read(&backup)?;
     let text = token(&backup, &before, &current);
     if text == *expected {
