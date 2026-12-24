@@ -31,6 +31,10 @@ pub(crate) enum Target {
         url: String,
     },
     ReviewAdditions,
+    /// The library's references that match, for the person to change there.
+    SearchLibrary {
+        query: String,
+    },
     CheckLibrary,
     /// Without `confirm`, only show what the collection would hold.
     ZoteroCollection {
@@ -84,6 +88,7 @@ impl Target {
             Self::OpenDocument { path } | Self::OpenFile { path } => HomeTarget::OpenDocument { path: path.clone() },
             Self::Reveal { path } => HomeTarget::Reveal { path: path.clone() },
             Self::OpenLink { url } => HomeTarget::OpenLink { url: url.clone() },
+            Self::SearchLibrary { query } => HomeTarget::SearchLibrary { query: query.clone() },
             Self::ReviewAdditions => HomeTarget::ReviewAdditions {},
             Self::CheckLibrary => HomeTarget::CheckLibrary {},
             Self::ZoteroCollection { .. } | Self::Archive { .. } | Self::Rename(_) => HomeTarget::Run {

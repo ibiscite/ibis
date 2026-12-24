@@ -2747,6 +2747,9 @@ home-attention-more = { $count ->
 }
 home-attention-key = يستخدم أكثر من مدخل المفتاح { $key }
 home-attention-unread = تعذّرت قراءة { $entry }: { $reason }
+home-attention-shared-key = يستخدم أكثر من مرجع المفتاح { $key }
+home-show-references = اعرض المراجع
+home-show-references-help = اعرضها في المكتبة، حيث يمكنك تغيير مفتاح أو دمجها.
 home-review-additions = راجع الإضافات
 home-review-additions-help = اعرض المراجع التي تطلب تطبيقات الذكاء الاصطناعي إضافتها.
 home-open-file = افتح الملف

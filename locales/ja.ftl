@@ -2665,6 +2665,9 @@ home-attention-more = { $count ->
 }
 home-attention-key = 引用キー{ $key }が複数の項目で使われています
 home-attention-unread = { $entry }を読み取れません：{ $reason }
+home-attention-shared-key = 引用キー{ $key }が複数の文献で使われています
+home-show-references = 文献を表示
+home-show-references-help = ライブラリで表示します。引用キーの変更や文献の統合ができます。
 home-review-additions = 追加を確認
 home-review-additions-help = AIアプリが追加を求めている文献を表示します。
 home-open-file = ファイルを開く

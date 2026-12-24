@@ -48,6 +48,10 @@ impl Home {
             }
             HomeTarget::CheckDocument { path } => self.run(HomeWork::CheckDocument { path }),
             HomeTarget::ReviewAdditions {} => self.select(HomeSection::AddedByAi),
+            HomeTarget::SearchLibrary { query } => {
+                self.select(HomeSection::Library);
+                self.search_library(query);
+            }
             HomeTarget::CheckLibrary {} => self.run(HomeWork::CheckLibrary {}),
         }
     }

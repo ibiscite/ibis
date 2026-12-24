@@ -65,6 +65,9 @@ public sealed partial class IbisWindow
             case HomeTargetReviewAdditions:
                 ReviewAiAdditions();
                 break;
+            case HomeTargetSearchLibrary search:
+                await ReadLibraryBrowseAsync(client, new(0, search.Query, false), retain: false);
+                break;
             case HomeTargetCheckLibrary:
                 await CheckLibraryAsync(client);
                 break;

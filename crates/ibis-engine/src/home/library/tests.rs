@@ -1287,3 +1287,51 @@ fn projected_records_with_missing_titles_can_still_change_keys() {
     assert!(!after.csl.contains_key("title"));
     assert_eq!(after.citation_key(), Ok(Some("shoal")));
 }
+
+#[test]
+fn a_key_two_references_share_has_a_line_that_shows_both_until_one_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = window(dir.path());
+    let mut local = LocalLibrary::connect(dir.path()).unwrap();
+    let [river, tide] = ["River", "Tide"].map(|title| {
+        let fields = serde_json::from_value(json!({"type":"book","title":title})).unwrap();
+        local.add(fields, Some(title), None).unwrap().item
+    });
+    // As after a sync: each computer gave its own reference the same key.
+    for (item, key) in [(&river, "DBLP:tide"), (&tide, "dblp:Tide")] {
+        let objects = read_objects(&local.db, &local.id).unwrap();
+        let mut object = objects.into_iter().find(|object| object.id() == item).unwrap();
+        let LibraryObject::Record(record) = &mut object else {
+            panic!()
+        };
+        record.citation_keys[0].value = key.into();
+        merge::save(&local.db, &object).unwrap();
+    }
+    let mut session = crate::home::Session::default();
+    let mut attention = || {
+        let request = HomeOverviewRequest {
+            language: Language::English,
+            library_file: None,
+        };
+        let engine = crate::Engine::new().unwrap().without_file_watches();
+        session.overview(request, engine, w.settings.clone()).unwrap().attention
+    };
+    let lines = attention();
+    let [line] = lines.as_slice() else { panic!("{lines:?}") };
+    let titles = line.location.as_deref().unwrap().split(" · ").collect::<BTreeSet<_>>();
+    assert_eq!(titles, BTreeSet::from(["River", "Tide"]));
+    let HomeTarget::SearchLibrary { query } = line.action.as_ref().unwrap().target.clone() else {
+        panic!("{line:?}")
+    };
+    let shown = read(
+        &w,
+        HomeLibraryQuery {
+            query,
+            ..Default::default()
+        },
+    );
+    assert_eq!(shown.rows.len(), 2);
+    let original = shown.selection.into_iter().find(|row| row.item == tide);
+    save(&w, draft(original, &[("title", "Tide"), (fields::KEY, "tide2026")]));
+    assert_eq!(attention(), []);
+}

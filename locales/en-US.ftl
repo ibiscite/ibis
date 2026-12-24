@@ -3676,6 +3676,9 @@ home-attention-more = { $count ->
 }
 home-attention-key = More than one entry uses the key { $key }
 home-attention-unread = { $entry } can’t be read: { $reason }
+home-attention-shared-key = More than one reference uses the key { $key }
+home-show-references = Show References
+home-show-references-help = See them in the Library, where you can change a key or merge them.
 home-review-additions = Review Additions
 home-review-additions-help = See the references AI apps ask to add.
 home-open-file = Open File

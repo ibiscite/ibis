@@ -922,6 +922,16 @@ impl Home {
         }
     }
 
+    /// Only this search, without the filters that were on.
+    pub(super) fn search_library(self: &Rc<Self>, text: String) {
+        self.filter_library(|query| {
+            *query = HomeLibraryQuery {
+                query: text,
+                ..Default::default()
+            }
+        });
+    }
+
     fn filter_library(self: &Rc<Self>, filter: impl FnOnce(&mut HomeLibraryQuery)) {
         {
             let mut query = self.library.query.borrow_mut();

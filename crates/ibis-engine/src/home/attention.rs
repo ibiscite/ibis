@@ -14,7 +14,12 @@ const LINES: usize = 20;
 pub(super) type Line = (HomeFinding, Option<Target>);
 
 impl Work {
-    pub(super) fn attention(&self, overview: &HomeLibraryOverview, saved: &Settings) -> Vec<Line> {
+    pub(super) fn attention(
+        &self,
+        overview: &HomeLibraryOverview,
+        saved: &Settings,
+        shared: Vec<(String, Vec<String>)>,
+    ) -> Vec<Line> {
         let mut lines = Vec::new();
         let waiting = crate::write::waiting_additions(&self.settings, saved);
         if waiting > 0 {
@@ -25,6 +30,13 @@ impl Work {
                 None,
                 Some(Target::ReviewAdditions),
             ));
+        }
+        for (key, titles) in shared {
+            let text = self.words.with("home-attention-shared-key", &[("key", &key)]);
+            // Side by side, one can get another key or join the other.
+            let query = format!("key:\"{key}\"");
+            let show = Some(Target::SearchLibrary { query });
+            lines.push(line(HomeFindingKind::Key, text, Some(titles.join(" · ")), show));
         }
         if let Some(path) = overview.path.as_ref().filter(|_| overview.problem.is_none()) {
             let libraries = self.engine.libraries().map(|health| health.libraries);

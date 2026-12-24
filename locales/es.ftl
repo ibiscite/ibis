@@ -2734,6 +2734,9 @@ home-attention-more = { $count ->
 }
 home-attention-key = Más de una entrada usa la clave { $key }
 home-attention-unread = No se puede leer { $entry }: { $reason }
+home-attention-shared-key = Más de una referencia usa la clave { $key }
+home-show-references = Mostrar referencias
+home-show-references-help = Míralas en la biblioteca, donde puedes cambiar una clave o fusionarlas.
 home-review-additions = Revisar referencias
 home-review-additions-help = Mira las referencias que las apps de IA piden añadir.
 home-open-file = Abrir archivo

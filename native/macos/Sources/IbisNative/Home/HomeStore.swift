@@ -460,9 +460,13 @@ final class HomeStore: ObservableObject {
         showingLibraryDetail = false
     }
 
-    func clearFilters() {
+    func clearFilters() { searchLibrary("") }
+
+    /// Only this search, without the filters that were on.
+    private func searchLibrary(_ query: String) {
         resetSelection()
         libraryFilters = LibraryFilters()
+        libraryFilters.query = query
         librarySavedSearch = nil
         readLibrary()
     }
@@ -687,6 +691,9 @@ final class HomeStore: ObservableObject {
             run(.checkDocument(path: path))
         case .checkLibrary:
             run(.checkLibrary)
+        case let .searchLibrary(query):
+            select(.library)
+            searchLibrary(query)
         case .reviewAdditions:
             select(.addedByAi)
         }

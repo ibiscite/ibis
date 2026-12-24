@@ -153,7 +153,9 @@ impl Session {
         let work = Work::local(&settings, Words(request.language), engine);
         let mut overview = work.library_overview(source.as_ref(), saved, explicit);
         let tools = work.library_tools(&overview);
-        let lines = work.attention(&overview, saved);
+        // A library that cannot be read says so where its references are listed.
+        let shared = self.browse.shared_keys(&work.settings).unwrap_or_default();
+        let lines = work.attention(&overview, saved, shared);
         (overview.actions, overview.attention) = self.state.recover_lock().memory.overview(work.words, tools, lines)?;
         self.browse.connected.clear();
         self.browse.zotero = None;

@@ -874,6 +874,10 @@ pub enum HomeTarget {
     CheckLibrary {},
     /// Show the references AI apps ask to add.
     ReviewAdditions {},
+    /// Show the Library with only this search on.
+    SearchLibrary {
+        query: String,
+    },
     OpenDocument {
         path: String,
     },

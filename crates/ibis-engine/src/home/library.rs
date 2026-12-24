@@ -363,6 +363,23 @@ impl Browse {
         Ok((read, cache))
     }
 
+    /// Each key that several of the library's references claim, so that it
+    /// cites none of them, with their titles.
+    pub(super) fn shared_keys(&mut self, settings: &Path) -> Result<Vec<(String, Vec<String>)>, EngineError> {
+        let (_read, cache) = self.snapshot(settings)?;
+        let records = cache.objects.iter().filter_map(LibraryObject::as_record);
+        let shared = cache.review.conflicts.iter().filter_map(|conflict| match conflict {
+            merge::Conflict::Key { key, owners } => Some((key, owners)),
+            _ => None,
+        });
+        Ok(shared
+            .map(|(key, owners)| {
+                let owners = records.clone().filter(|record| owners.contains(&record.id));
+                (key.clone(), owners.map(|record| summary(record).0).collect())
+            })
+            .collect())
+    }
+
     pub(crate) fn read(&mut self, request: HomeBrowseRequest, settings: &Path) -> Result<HomeLibraryView, EngineError> {
         let connected = self.connected.clone();
         let problem = self.problem.clone();
