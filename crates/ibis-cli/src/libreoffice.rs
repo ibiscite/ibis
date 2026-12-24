@@ -39,6 +39,7 @@ pub(super) fn command() -> Command {
                 .subcommand(Command::new("restyle"))
                 .subcommand(Command::new("locator"))
                 .subcommand(Command::new("refresh").about("Every citation and bibliography brought up to date"))
+                .subcommand(Command::new("restore").about("The same, also what the person changed by hand"))
                 .subcommand(Command::new("refresh-library").about("The same, with details from the current library"))
                 .subcommand(Command::new("to-word").about("Citations as Word's fields, while Writer saves a Word file"))
                 .subcommand(Command::new("to-writer").about("Citations from a Word file as Writer's own marks")),
@@ -174,11 +175,17 @@ fn change(
     let libraries = Libraries::new(engine, matches, defaults);
     let output = writer.output;
     let mut fields = |request: &ibis_engine::FieldsRequest| {
+        let mut request = request.clone();
+        if name == "restore" {
+            for field in &mut request.fields {
+                field.set = field.corrected().then_some(ibis_engine::FieldSet::Restore);
+            }
+        }
         // Nobody to hear it is no reason to stop.
         let mut moved = |done, total| {
             let _ = protocol::write_frame(&mut *output.borrow_mut(), &json!({ "moved": [done, total] }));
         };
-        libraries.fields(request, &mut moved).map_err(|_| Problem::Engine)
+        libraries.fields(&request, &mut moved).map_err(|_| Problem::Engine)
     };
     document::run_in(
         writer,
@@ -261,9 +268,9 @@ impl<R: BufRead, W: Write> Writer<'_, R, W> {
             .flatten()
             .ok_or(Problem::Word(None))?;
         match reply.get("error").and_then(Value::as_str) {
-            Some(key @ ("selection" | "paragraph" | "field-changed" | "cancelled" | "read-only")) => {
-                Err(Problem::Refused(key.into()))
-            }
+            Some(
+                key @ ("selection" | "not-in-citation" | "paragraph" | "field-changed" | "cancelled" | "read-only"),
+            ) => Err(Problem::Refused(key.into())),
             Some(_) => Err(Problem::Word(None)),
             None => reply.get_mut("result").map(Value::take).ok_or(Problem::Word(None)),
         }
@@ -349,7 +356,13 @@ fn sentence(problem: &Problem) -> String {
         Problem::Refused(reason)
             if matches!(
                 reason.as_str(),
-                "selection" | "paragraph" | "field-changed" | "cancelled" | "read-only" | "no-citation"
+                "selection"
+                    | "not-in-citation"
+                    | "paragraph"
+                    | "field-changed"
+                    | "cancelled"
+                    | "read-only"
+                    | "no-citation"
             ) =>
         {
             reason.clone()

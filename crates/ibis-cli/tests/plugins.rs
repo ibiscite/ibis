@@ -39,6 +39,11 @@ fn libreoffice() {
 }
 
 #[test]
+fn writer_leaves_what_a_person_wrote_alone() {
+    node_tests("libreoffice", "writer_live.test.mjs", &[], true);
+}
+
+#[test]
 fn libreoffice_round_trip_in_the_text() {
     writer("writer.test.mjs", "round trip with apa$");
 }

@@ -3,12 +3,18 @@
 a document is opened or saved (Jobs.xcu): a Word file's fields become Writer's
 marks in the open document, and are fields again in the Word file it saves."""
 
+from itertools import count
+from pathlib import Path
+import shutil
+from zipfile import BadZipFile, ZipFile
+
+import uno
 import unohelper
 from com.sun.star.document import XDocumentEventListener
 from com.sun.star.lang import XServiceInfo
 from com.sun.star.task import XJob
 from ibis_build import FORMATS, WORDS
-from ibis_session import Lent, message_box, run
+from ibis_session import Lent, message_box, once, run
 from ibis_writer import Writer, from_word, has_marks, says_marks
 
 NAME = "org.ibiscite.ibis.Files"
@@ -21,11 +27,13 @@ def shown(context, document):
         return
     # Opening is no change of the person's to save or undo.
     modified = document.isModified()
-    run(Writer(document), "to-writer")
+    _, failed = run(Writer(document), "to-writer")
     document.getUndoManager().clear()
     document.setModified(modified)
     if not modified:
         document.addDocumentEventListener(FirstLayout())
+    if failed:
+        message_box(context, document, WORDS["file-kept"])
 
 
 class FirstLayout(unohelper.Base, XDocumentEventListener):
@@ -43,16 +51,51 @@ class FirstLayout(unohelper.Base, XDocumentEventListener):
 
 def saving(context, document):
     if format_of(document) == "word" and says_marks(document):
-        lent[document.RuntimeUID] = Lent(document)
+        held = lent[document.RuntimeUID] = Lent(document)
+        # Writer writes the file now whatever happened, over the last one that was live.
+        held.beside = keep(document) if held.failed else None
+
+
+def is_live(path):
+    """Whether a Word file holds citations as fields."""
+    try:
+        with ZipFile(path) as file:
+            return any(b"ZOTERO_" in file.read(name) for name in file.namelist()
+                       if name.startswith("word/") and name.endswith(".xml"))
+    except BadZipFile:
+        return b"ZOTERO_" in path.read_bytes()
+
+
+def keep(document):
+    """A copy of the document's file beside it, if that has live citations."""
+    try:
+        path = Path(uno.fileUrlToSystemPath(document.getURL()))
+        if not is_live(path):
+            return None
+        for number in count(1):
+            beside = path.with_name(f"{path.stem} (live citations{f' {number}' if number > 1 else ''}){path.suffix}")
+            if not beside.exists():
+                shutil.copy2(path, beside)
+                return beside if is_live(beside) else None
+    except Exception:  # It is not on this computer, or its folder takes no new file.
+        return None
 
 
 def saved(context, document, modified=False):
     held = lent.pop(document.RuntimeUID, None)
     if held is None:
+        # Said when the person chose the format too, but not for a file that came in it.
+        if not modified and format_of(document) is None and has_marks(document) and once(document, "format-plain"):
+            message_box(context, document, WORDS["format-plain"])
         return
-    held.give_back(modified)
+    unfinished = held.give_back(modified)
     if held.failed and not modified:
-        message_box(context, document, WORDS["word-plain"])
+        beside = f"\n\n{WORDS['word-beside']}\n{held.beside}" if held.beside else ""
+        message_box(context, document, WORDS["word-plain"] + beside)
+    elif held.left and not modified:
+        message_box(context, document, WORDS["word-held"])
+    elif unfinished:
+        message_box(context, document, WORDS["unfinished"])
 
 
 def saved_as(context, document):
@@ -61,9 +104,13 @@ def saved_as(context, document):
     if kept == "word" and says_marks(document):
         document.store()
     elif kept == "writer" and from_word(document):
-        run(Writer(document), "to-writer", title=WORDS["step-refresh"])
-        document.store()
+        _, failed = run(Writer(document), "to-writer", title=WORDS["step-refresh"])
+        if failed:
+            message_box(context, document, WORDS["file-kept"])
+        else:
+            document.store()
     elif kept is None and (has_marks(document) or from_word(document)):
+        once(document, "format-plain")
         message_box(context, document, WORDS["format-plain"])
 
 

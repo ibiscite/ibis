@@ -30,6 +30,12 @@ pub(crate) struct DocField {
     pub note: u32,
     pub code: String,
     pub text: String,
+    /// It stands where no note can, such as a caption's frame.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fixed: bool,
+    /// Its text holds more than Ibis can write again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub held: bool,
 }
 
 /// The front document's name, its preferences as `(name, value)` pieces, and its fields.
@@ -81,6 +87,8 @@ impl Snapshot {
             text: field.text.clone(),
             note: field.note,
             endnote: field.id.starts_with('e'),
+            fixed: field.fixed,
+            held: field.held,
             set: None,
         })
     }
@@ -389,8 +397,11 @@ pub(crate) enum Outcome {
         written: usize,
         kept: usize,
         /// Those of `kept` whose text the person changed.
-        #[serde(skip)]
+        #[serde(skip_serializing_if = "is_zero")]
         edited: usize,
+        /// Those of `kept` whose text holds more than Ibis can write again.
+        #[serde(skip_serializing_if = "is_zero")]
+        held: usize,
         changed: usize,
         /// Citations with a reference the current library does not have.
         #[serde(skip_serializing_if = "is_zero")]
@@ -543,43 +554,42 @@ fn run_steps(
         FieldsApp::Word => code,
         FieldsApp::Libreoffice | FieldsApp::GoogleDocs => code.trim().trim_start_matches("ADDIN "),
     };
-    let code = code.to_owned();
-    let insert = if matches!(set, FieldSet::Citation(_) | FieldSet::ResolvedCitation(_)) {
-        // Resolve the new references before Word can change the selection or
-        // add a space. The final formatting still uses the field's actual
-        // position because it can change what the citation style prints.
-        let mut projected = snapshot.clone();
-        let id = "pending-citation";
-        projected.fields.push(DocField {
-            id: id.into(),
-            at: i64::MAX,
-            note: 0,
-            code: code.clone(),
-            text: String::new(),
-        });
-        let answer = match ask(&projected, Some((id, set.clone())), false) {
-            Ok(answer) => answer,
-            Err(Problem::Refused(reason))
-                if matches!(
-                    reason.as_str(),
-                    "citation" | "locator-not-printed" | "style-cannot-write"
-                ) =>
-            {
-                ask(&snapshot, None, false)?
-            }
-            Err(problem) => return Err(problem),
-        };
-        Insertion::Citation {
-            code: code.clone(),
-            footnote: answer.notes,
-            raised: answer.raised,
+    // Resolve the new references, and hear any refusal, before Word can change
+    // the selection or add a space. The final formatting still uses the
+    // field's actual position because it can change what the style prints.
+    let mut projected = snapshot.clone();
+    let id = "pending";
+    projected.fields.push(DocField {
+        id: id.into(),
+        at: i64::MAX,
+        note: 0,
+        code: code.into(),
+        text: String::new(),
+        fixed: false,
+        held: false,
+    });
+    let planned = match ask(&projected, Some((id, set.clone())), false) {
+        Err(Problem::Refused(reason))
+            if matches!(
+                reason.as_str(),
+                "citation" | "locator-not-printed" | "style-cannot-write"
+            ) =>
+        {
+            ask(&snapshot, None, false)?
         }
-    } else {
+        planned => planned?,
+    };
+    let insert = match set {
         // A new bibliography goes under a heading of its own, as the style names its list.
-        Insertion::Bibliography {
-            code: code.clone(),
-            heading: ask(&snapshot, None, false)?.bibliography_heading,
-        }
+        FieldSet::Bibliography => Insertion::Bibliography {
+            code: code.into(),
+            heading: planned.bibliography_heading,
+        },
+        _ => Insertion::Citation {
+            code: code.into(),
+            footnote: planned.notes,
+            raised: planned.raised,
+        },
     };
     let id = document.placeholder(insert)?;
     let written = (|| {
@@ -604,7 +614,7 @@ fn run_steps(
     if written
         .as_ref()
         .is_err_and(|error| *error != Problem::ChangeUnconfirmed)
-        && document.remove(&id, &code).is_err()
+        && document.remove(&id, code).is_err()
     {
         return Err(Problem::ChangeUnconfirmed);
     }
@@ -637,6 +647,7 @@ pub(crate) fn carry(document: &mut dyn Document, app: FieldsApp) -> Result<Outco
         kept: 0,
         changed: 0,
         edited: 0,
+        held: 0,
         unresolved: 0,
         outdated: false,
         tracked: snapshot.tracked,
@@ -681,14 +692,12 @@ fn store(
     if inserted.is_some_and(|id| changed.iter().any(|changed| changed == id)) {
         return Err(Problem::Changed);
     }
+    let kept = |reason| answer.kept.iter().filter(|field| field.reason == reason).count();
     Ok(Outcome::Written {
         written: edits.len() - changed.len(),
         kept: answer.kept.len(),
-        edited: answer
-            .kept
-            .iter()
-            .filter(|field| field.reason == KeptReason::Edited)
-            .count(),
+        edited: kept(KeptReason::Edited),
+        held: kept(KeptReason::Held),
         changed: changed.len(),
         unresolved: answer.unresolved.len(),
         outdated: answer.outdated,

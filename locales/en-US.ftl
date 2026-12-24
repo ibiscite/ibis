@@ -3169,7 +3169,15 @@ libreoffice-addon-no-ibis = Ibis isn’t installed, or this add-on can’t find 
 libreoffice-addon-no-picker = Ibis couldn’t open its picker. Open Ibis, then press its shortcut.
 libreoffice-addon-failed = Ibis couldn’t finish. Nothing was changed.
 libreoffice-addon-selection = Put the cursor in the main text or a footnote, then try again.
+libreoffice-addon-not-in-citation = Put the cursor in a citation, then try again.
+libreoffice-addon-kept-edited = You changed a citation or the bibliography by hand, so Ibis left it as it is. To have Ibis write it again, choose Refresh Citations.
+libreoffice-addon-restore-edited = You changed a citation or the bibliography by hand, so Ibis left it as it is. Replace your changes with what Ibis writes?
+libreoffice-addon-kept-held = Ibis left a citation or the bibliography as it is, because its text holds a change to accept or reject, a note or a picture. Deal with that first, then choose Refresh Citations.
+libreoffice-addon-copied = Some text looks like a citation but isn’t live, so Ibis left it as it is. LibreOffice pastes a copied citation as plain text. Where you want a live one, cite the reference again.
+libreoffice-addon-file-kept = Ibis couldn’t make the citations in this file live in Writer. Choose Refresh Citations before you save it in another format.
 libreoffice-addon-word-plain = The citations in the Word file are plain text, because Ibis couldn’t keep them live. Save the document again before you close it. If that doesn’t help, save it as .odt, which keeps them live.
+libreoffice-addon-word-beside = The file from before this save still has live citations. Ibis kept it beside this one:
+libreoffice-addon-word-held = In the Word file, a citation or the bibliography is plain text, because it holds a note, a picture or a field. It’s still live in the open document. To keep it live, also save the document as .odt.
 libreoffice-addon-format-plain = This file format can’t hold live citations, so the file has them as plain text. To keep them live, also save the document as .odt or .docx.
 
 settings-libreoffice-line = Live citations in Writer, from the picker and an Ibis menu.
@@ -3706,6 +3714,7 @@ word-pane-refusal-no-style = Choose a citation style for this document.
 word-pane-refusal-unknown-style = Ibis doesn’t recognize this citation style.
 word-pane-refusal-unreadable-prefs = Ibis couldn’t read the citation preferences in this document.
 word-pane-refusal-unreadable-field = Ibis couldn’t read a citation. Check for a missing reference and try Swap.
+word-pane-refusal-second-bibliography = This document already has a bibliography. Refresh it to update the entries.
 word-pane-refusal-same-id = Ibis couldn’t tell two citations apart. Refresh the list and try again.
 # $message is one of the refusals here, $citation the text of the citation it is about.
 word-pane-refusal-named = { $message } Citation: { $citation }

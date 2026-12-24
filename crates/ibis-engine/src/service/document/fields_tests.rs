@@ -55,6 +55,8 @@ fn field(id: &str, note: u32, set: Option<FieldSet>) -> Field {
         text: String::new(),
         note,
         endnote: false,
+        fixed: false,
+        held: false,
         set,
     }
 }
@@ -1392,6 +1394,46 @@ fn damaged_citations_are_repaired_one_at_a_time_and_the_last_one_settles_the_doc
 }
 
 #[test]
+fn a_new_citation_is_no_repair_of_a_damaged_one() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request = numbered(&engine, &["vale2024"]);
+    request.fields[0].code.truncate(120);
+    let damaged = request.fields[0].id.clone();
+    for code in ["", "ZOTERO_ITEM CSL_CITATION {}", "ADDIN ZOTERO_ITEM CSL_CITATION {}"] {
+        let mut request = request.clone();
+        let mut new = field("new", 0, Some(FieldSet::Citation(vec![cite("fen2023", None)])));
+        new.code = code.into();
+        request.fields.insert(1, new);
+        assert_eq!(
+            refused(&engine, &request),
+            FieldsRefusal::UnreadableField(damaged.clone()),
+            "two works would both be [1]"
+        );
+    }
+}
+
+#[test]
+fn a_held_citation_or_bibliography_is_named_and_left() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request = numbered(&engine, &["vale2024", "fen2023"]);
+    for index in [0, 2] {
+        request.fields[index].held = true;
+        request.fields[index].set = Some(FieldSet::Restore);
+    }
+    let held = [0, 2].map(|index: usize| (request.fields[index].id.clone(), KeptReason::Held));
+    for style in ["modern-language-association", "chicago-notes-bibliography"] {
+        request.style = Some(style.into());
+        let refreshed = answer(&engine, &request);
+        let kept = refreshed.kept.iter().map(|field| (field.id.clone(), field.reason));
+        assert_eq!(kept.collect::<Vec<_>>(), held);
+        for edit in &refreshed.edits {
+            assert_eq!(edit.code_only, edit.id != request.fields[1].id, "{style}");
+        }
+        assert!(refreshed.move_fields.iter().all(|id| *id == request.fields[1].id));
+    }
+}
+
+#[test]
 fn malformed_codes_and_ambiguous_preferences_are_refused_before_conversion() {
     let (engine, _folder) = open(None);
     let mut request = word_fixture("apa");
@@ -2018,4 +2060,35 @@ fn an_address_that_two_works_go_by_is_no_answer() {
             );
         }
     }
+}
+
+#[test]
+fn a_document_has_one_bibliography() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request = numbered(&engine, &["vale2024"]);
+    let mut second = request.fields[1].clone();
+    second.id = "second".into();
+    second.code = String::new();
+    second.text = String::new();
+    second.set = Some(FieldSet::Bibliography);
+    request.fields.push(second);
+    assert_eq!(refused(&engine, &request), FieldsRefusal::SecondBibliography);
+    // A document that has two already is still refreshed.
+    let first = request.fields[1].clone();
+    request.fields[2] = Field {
+        id: "second".into(),
+        ..first
+    };
+    answer(&engine, &request);
+}
+
+#[test]
+fn a_citation_that_can_not_have_a_note_stays_where_it_is() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request = numbered(&engine, &["vale2024", "vale2024"]);
+    request.fields[1].fixed = true;
+    request.style = Some("chicago-notes-bibliography".into());
+    let restyled = answer(&engine, &request);
+    assert_eq!(restyled.move_fields, [request.fields[0].id.clone()]);
+    assert!(restyled.edits.iter().any(|edit| edit.id == request.fields[1].id));
 }
