@@ -74,6 +74,13 @@ struct CachedPreview {
     result: Result<RenderedPreview, PickerStatus>,
 }
 
+/// A row the person moved to, and the search that listed it.
+struct Picked {
+    item: ItemRef,
+    words: String,
+    typed: String,
+}
+
 #[derive(Default)]
 pub struct PickerSession {
     pub(super) announcements: super::announcements::Announcements,
@@ -103,6 +110,10 @@ pub struct PickerSession {
     query_offered: bool,
     /// The app's selection that last became the search.
     selected: Option<String>,
+    /// The words that found the rows of the last search.
+    searched: Option<String>,
+    /// The row the person moved to, kept while they type around its words.
+    picked: Option<Picked>,
     last_search: String,
     palette_source_query: String,
     palette_from_key: bool,
@@ -1063,6 +1074,9 @@ impl PickerSession {
             RemoveFilter { .. } => {}
             Sort { sort } => {
                 self.sort = sort;
+                if self.chosen != self.highlight {
+                    self.highlight = None;
+                }
                 self.search(engine)?;
             }
             Highlight { item } => {
@@ -1071,9 +1085,7 @@ impl PickerSession {
                         self.palette_highlight = Some(item);
                     }
                 } else if self.rows().any(|row| row.id == item) {
-                    self.focused_occurrence = None;
-                    self.highlight = Some(item.clone());
-                    self.chosen = Some(item);
+                    self.pick(item);
                 }
             }
             Preview => {}
@@ -1107,9 +1119,7 @@ impl PickerSession {
                 } else {
                     let rows: Vec<_> = self.rows().map(|row| row.id.clone()).collect();
                     if let Some(item) = moved(&rows, self.highlight.as_ref(), step) {
-                        self.focused_occurrence = None;
-                        self.highlight = Some(item.clone());
-                        self.chosen = Some(item);
+                        self.pick(item);
                     }
                 }
             }
@@ -1345,6 +1355,7 @@ impl PickerSession {
         self.palette_source_query.clear();
         self.palette_highlight = None;
         self.palette_commands.clear();
+        self.picked.take_if(|picked| !self.query.contains(&picked.typed));
         if !self.opening.searchable() && !self.practice && !self.online.has_lookup() {
             self.found = None;
             self.clear_selection();
@@ -1358,7 +1369,7 @@ impl PickerSession {
         };
         let mut found = search(
             engine,
-            &self.query,
+            self.settled_query(),
             &self.recent,
             self.language,
             super::SearchPresentation {
@@ -1378,6 +1389,13 @@ impl PickerSession {
             &snapshot,
             library,
         );
+        // New words select their first match. A row stays only when the person moved to
+        // it, or when the same words were searched again behind their back.
+        let same = self.searched.as_ref().is_none_or(|words| *words == found.words);
+        if !same && self.chosen != self.highlight {
+            self.highlight = None;
+        }
+        self.searched = Some(found.words.clone());
         self.found = Some(found);
         self.move_hidden_highlight_to_shelf();
         let shelf_selected = self.highlight.is_none()
@@ -1392,11 +1410,62 @@ impl PickerSession {
                 .as_ref()
                 .is_some_and(|id| self.rows().any(|row| &row.id == id))
         {
-            let next = self.rows().next().map(|row| row.id.clone());
-            self.highlight = next;
-            self.chosen = None;
+            let words = self.searched.as_deref().unwrap_or_default().trim();
+            let back = self.picked.as_ref().filter(|picked| picked.words == words);
+            let back = back.and_then(|picked| self.rows().find(|row| row.id == picked.item));
+            self.chosen = back.map(|row| row.id.clone());
+            self.highlight = self
+                .chosen
+                .clone()
+                .or_else(|| self.rows().next().map(|row| row.id.clone()));
+        }
+        // The choice holds for the words as they grow, not for a page behind them.
+        let typed = self.query.trim();
+        if let Some(picked) = &mut self.picked
+            && self.chosen.as_ref() == Some(&picked.item)
+            && typed.starts_with(&picked.typed)
+            && self.searched.as_deref().is_some_and(|words| words.trim() == typed)
+        {
+            picked.typed = typed.to_owned();
+            picked.words = typed.to_owned();
         }
         Ok(())
+    }
+
+    /// The person moved to a row.
+    fn pick(&mut self, item: ItemRef) {
+        self.focused_occurrence = None;
+        self.highlight = Some(item.clone());
+        self.chosen = Some(item.clone());
+        let words = self.searched.as_deref().unwrap_or_default().trim();
+        self.picked = (!words.is_empty()).then(|| Picked {
+            item,
+            words: words.to_owned(),
+            typed: self.query.trim().to_owned(),
+        });
+    }
+
+    /// The typed search. A page still being typed after a chosen row's words is not
+    /// searched for: `lantern, p` would find other references than `lantern, p. 23`.
+    fn settled_query(&self) -> &str {
+        let read = || {
+            self.chosen
+                .as_ref()
+                .filter(|item| self.highlight.as_ref() == Some(*item))?;
+            let words = self
+                .searched
+                .as_deref()
+                .map(str::trim)
+                .filter(|words| !words.is_empty())?;
+            let end = self.query.find(words)? + words.len();
+            let tail = self.query[end..].trim_start().strip_prefix(',')?;
+            let whole = ibis_core::locator::settled(tail)?;
+            Some(match whole {
+                "" => &self.query[..end],
+                _ => &self.query[..self.query.len() - (tail.len() - whole.len())],
+            })
+        };
+        read().unwrap_or(&self.query)
     }
 
     pub(super) fn palette_input(&self) -> Option<&str> {

@@ -522,7 +522,9 @@ public sealed partial class PickerWindow : Window
 
     private void ResultSelected(object sender, SelectionChangedEventArgs args)
     {
-        if (!applying && shownState?.Query == Search.Text && Results.SelectedItem is PickerResult result)
+        // The list reports a selection the app made too; only the person's own is a choice.
+        if (!applying && shownState?.Query == Search.Text && Results.SelectedItem is PickerResult result
+            && result.Row.Id != shownState.Highlight)
             SubmitAct(new PickerIntentHighlight(result.Row.Id));
     }
 
@@ -797,7 +799,7 @@ public sealed partial class PickerWindow : Window
                 }
                 // Delivery gives the captured window focus.
                 hidden = true;
-                reopen = grant.Reopen;
+                reopen = grant.Reopen == true;
                 HidePopup(returnFocus: true, forDelivery: true);
                 return receipt;
             }, receipt => Task.Run(() => NativePaste.Paste(receipt, () => engine.Running)), closing.Token,

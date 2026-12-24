@@ -851,11 +851,14 @@ fn mcp_stdio_replay(local: bool) {
         assert_eq!(duplicate["error"]["code"], -32600, "{duplicate}");
     }
     assert_eq!(next()["id"], "ready");
+    // In one step, as Ibis saves it: half a file would pause the app.
+    let changed = settings.with_extension("new");
     std::fs::write(
-        &settings,
+        &changed,
         r#"{"schema_version":2,"ai_grants":{"codex":{"adding_denied":true}}}"#,
     )
     .unwrap();
+    std::fs::rename(&changed, &settings).unwrap();
     drop(lock);
     drop(input);
     for id in ["first", "reuse", "last"] {
@@ -3066,6 +3069,7 @@ fn shell_replies_are_captured_for_the_shells() {
         ("preview-text", "preview/text", json!({"doc":doc,"page":1})),
         ("preview-find", "preview/find", json!({"doc":doc,"query":"herons"})),
         ("preview-go-to", "preview/go-to", json!({"doc":doc,"printed":"xiv"})),
+        ("preview-highlights", "preview/highlights", json!({"doc":doc})),
         (
             "preview-select",
             "preview/select",
@@ -5993,12 +5997,50 @@ fn choosing_a_file_that_is_not_a_library_says_why() {
     engine.close();
 }
 
+#[cfg(unix)]
+#[test]
+fn a_pdf_picked_through_a_link_is_the_real_file() {
+    let home = Home::new();
+    let _library = home.library();
+    let real = home.0.path().canonicalize().unwrap().join("invented.pdf");
+    std::fs::write(&real, "%PDF-invented").unwrap();
+    let link = real.with_file_name("link.pdf");
+    std::os::unix::fs::symlink("invented.pdf", &link).unwrap();
+    let mut reader = PrivateEngine::start(&home);
+    reader.call("changes/subscribe", json!({}));
+    let mut error = |path: &std::path::Path| {
+        shell_turn(
+            &mut reader,
+            "preview/open",
+            json!({"target":{"kind":"file","path":path}}),
+        );
+        let answer = read_response_frame(&mut reader.output).unwrap().unwrap();
+        answer["params"]["event"]["reply"]["error"].as_str().unwrap().to_owned()
+    };
+    let opened = error(&real);
+    assert_eq!(error(&link), opened);
+    std::fs::remove_file(&real).unwrap();
+    assert_ne!(error(&link), opened);
+    reader.close();
+}
+
 #[test]
 fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
     let home = Home::new();
     let library = home.library();
-    let destination = home.0.path().join("project.bib");
+    // The person picked the file through a link where the system has them.
+    let real = home.0.path().join("real");
+    std::fs::create_dir(&real).unwrap();
+    let destination = real.join("kept.bib");
     std::fs::write(&destination, "").unwrap();
+    #[cfg(unix)]
+    let picked = {
+        std::os::unix::fs::symlink("real", home.0.path().join("via")).unwrap();
+        std::os::unix::fs::symlink("kept.bib", real.join("project.bib")).unwrap();
+        home.0.path().join("via/project.bib")
+    };
+    #[cfg(not(unix))]
+    let picked = destination.clone();
 
     let cursor = home.0.path().join(".cursor");
     std::fs::create_dir(&cursor).unwrap();
@@ -6010,27 +6052,40 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
     shell.call("settings/change", json!({"operation":"choose-file","file":library}));
     shell.call(
         "settings/change",
-        json!({"operation":"save-project","name":"Invented project","format":"apa","bibliography":destination}),
+        json!({"operation":"save-project","name":"Invented project","format":"apa","bibliography":picked}),
     );
-    let propose = || {
+    // All an app is ever told, its error output included.
+    let told = std::cell::RefCell::new(String::new());
+    let ask = |tool: &str, arguments: Value| {
         let mut process = home
             .command()
             .args(["mcp", "--app-libraries", "--settings-client", "cursor"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
             .spawn()
             .unwrap();
         writeln!(process.stdin.take().unwrap(), "{}", json!({
             "jsonrpc":"2.0","id":1,"method":"tools/call","params":{
-                "name":"project_append",
-                "arguments":{"ref":"lantern","project":"Invented project"},
+                "name":tool,
+                "arguments":arguments,
                 "_meta":{"io.modelcontextprotocol/protocolVersion":ibis::mcp::PROTOCOL_VERSION,"io.modelcontextprotocol/clientCapabilities":{}}
             }
         })).unwrap();
         let output = process.wait_with_output().unwrap();
         assert!(output.status.success());
+        for said in [&output.stdout, &output.stderr] {
+            told.borrow_mut().push_str(&String::from_utf8_lossy(said));
+        }
         serde_json::from_slice::<Value>(&output.stdout).unwrap()
     };
+    let propose = || ask("project_append", json!({"ref":"lantern","project":"Invented project"}));
+    let checked = ask("bib_check", json!({"path":picked}));
+    assert_eq!(
+        checked["result"]["structuredContent"]["findings"],
+        json!([]),
+        "{checked}"
+    );
     let no_destination = propose();
     assert_eq!(no_destination["result"]["isError"], true, "{no_destination}");
     shell.call(
@@ -6067,15 +6122,38 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
     };
     desktop.close();
     assert_eq!(pending["state"]["confirmation"]["id"], id);
-    assert!(
-        pending["state"]["confirmation"]["explanation"]
-            .as_str()
-            .unwrap()
-            .contains("Invented project")
+    let explanation = pending["state"]["confirmation"]["explanation"].as_str().unwrap();
+    let place = Path::new("real").join("kept.bib");
+    for text in ["Invented project", place.to_str().unwrap()] {
+        assert!(explanation.contains(text), "{explanation}");
+    }
+    let listed = |status: &str| {
+        let answer = ask("additions", json!({}));
+        let additions = answer["result"]["structuredContent"]["additions"].as_array().unwrap();
+        let mine = additions.iter().find(|addition| addition["addition"] == id);
+        assert_eq!(mine.unwrap()["status"], status, "{answer}");
+    };
+    listed("pending");
+    let added = ask(
+        "add_reference",
+        json!({"fields":{"type":"book","title":"Invented Harbour"}}),
     );
+    assert_eq!(added["result"]["structuredContent"]["status"], "pending", "{added}");
+    ask("libraries", json!({}));
+    // The link pointed elsewhere takes neither the project nor its permission.
+    #[cfg(unix)]
+    {
+        let other = Home::new();
+        std::fs::write(other.0.path().join("project.bib"), "").unwrap();
+        std::fs::remove_file(home.0.path().join("via")).unwrap();
+        std::os::unix::fs::symlink(other.0.path(), home.0.path().join("via")).unwrap();
+        let moved = ask("bib_check", json!({"path":picked}));
+        assert_eq!(moved["result"]["isError"], true, "{moved}");
+    }
 
     let decide = |choice| json!({"action":"review-ai-addition","decision":{"choice":choice,"id":id}});
     assert_eq!(shell.call("system/reference-change", decide("add"))["completed"], true);
+    listed("applied");
     let receipt = shell.call("write/lookup", json!({"operation":id}));
     assert_eq!(receipt["outcome"]["target"], "project");
     assert_eq!(receipt["outcome"]["undo"], id);
@@ -6096,8 +6174,21 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
         shell.call("write/lookup", json!({"operation":id}))["outcome"]["status"],
         "undone"
     );
+    listed("undone");
     assert!(std::fs::read_to_string(&destination).unwrap().is_empty());
     assert_eq!(std::fs::read_to_string(&library).unwrap(), LANTERN);
+    // The saved place is now reached through a link, or gone.
+    std::fs::rename(&real, home.0.path().join("before")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("before", &real).unwrap();
+    let refused = propose();
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    // The review shows the person the whole place. The app never learns it.
+    let told = told.take();
+    let folder = home.0.path().file_name().unwrap().to_str().unwrap();
+    for place in ["kept.bib", "invented.bib", folder] {
+        assert!(!told.contains(place), "{place}: {told}");
+    }
     shell.close();
 }
 
