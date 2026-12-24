@@ -169,8 +169,10 @@ public sealed partial class PickerWindow
         if (capture is not null && previewWindows.FirstOrDefault(reader =>
             WinRT.Interop.WindowNative.GetWindowHandle(reader) == foreground)?.ActiveTitle is { } title)
             capture = capture with { Clue = new PickerIntentSuggest(PickerSuggestionKind.Pdf, title) };
-        if (pressedIn is { } window && window != MainWindow(foreground))
-            capture = capture is null ? null : capture with { Target = null };
+        // Pressed in Ibis itself, the earlier target stays.
+        if (pressedIn is { } window && !OwnWindowActive(window) &&
+            capture is { Target: not null } taken && MainWindow(taken.Window) != window)
+            capture = taken with { Target = null };
         captureSuperseded = false;
     }
 
