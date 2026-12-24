@@ -3692,6 +3692,7 @@ home-local-cite = انسخ الاستشهاد
 home-local-trash = سلة المحذوفات
 home-local-move-to-trash = انقل إلى سلة المحذوفات
 home-local-restore = استعد المرجع
+home-local-undo = تراجع عن { $action }
 home-local-collections = المجموعات
 home-local-new-collection = مجموعة جديدة
 home-local-add-to-collection = أضف إلى مجموعة

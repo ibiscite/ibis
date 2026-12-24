@@ -630,14 +630,18 @@ impl Home {
         let matches = dim(&view.matches);
         matches.set_hexpand(true);
         w.found.append(&matches);
-        let flat = |label: &str, run: fn(&Rc<Home>)| {
+        let flat = |label: &str, run: Box<dyn Fn(&Rc<Home>)>| {
             let button = button(label, false);
             button.add_css_class("flat");
             self.on_click(&button, run);
             w.found.append(&button);
         };
-        if view.can_undo {
-            flat(&words.undo, |home| home.change_library(HomeLibraryChange::Undo {}));
+        if let Some(undo) = &view.undo {
+            let change = undo.change.clone();
+            flat(
+                &undo.label,
+                Box::new(move |home| home.change_library(HomeLibraryChange::Undo { change: change.clone() })),
+            );
         }
         let unfiltered = HomeLibraryQuery {
             sort: query.sort,
@@ -646,9 +650,10 @@ impl Home {
             ..Default::default()
         };
         if *query != unfiltered {
-            flat(&words.clear_filters, |home| {
-                home.filter_library(|query| *query = HomeLibraryQuery::default())
-            });
+            flat(
+                &words.clear_filters,
+                Box::new(|home| home.filter_library(|query| *query = HomeLibraryQuery::default())),
+            );
         }
     }
 

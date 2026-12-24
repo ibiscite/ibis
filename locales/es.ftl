@@ -3640,6 +3640,7 @@ home-local-cite = Copiar cita
 home-local-trash = Papelera
 home-local-move-to-trash = Mover a la papelera
 home-local-restore = Restaurar
+home-local-undo = Deshacer { $action }
 home-local-collections = Colecciones
 home-local-new-collection = Nueva colección
 home-local-add-to-collection = Añadir a una colección

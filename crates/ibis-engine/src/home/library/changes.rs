@@ -164,22 +164,25 @@ enum Reverse {
 }
 #[derive(Serialize, Deserialize)]
 pub(super) struct Batch {
+    pub action: String,
     count: usize,
     guards: Vec<HomeLibraryItem>,
     reverse: Vec<Reverse>,
 }
-pub(super) fn undo(db: &Connection, revs: &Revisions) -> Result<Option<Batch>, EngineError> {
+/// The last change, by its name, while nothing it touched has changed since.
+pub(super) fn undo(db: &Connection, revs: &Revisions) -> Result<Option<(Fingerprint, Batch)>, EngineError> {
     let data: Option<String> = db
         .query_row("SELECT data FROM library_undo", [], |r| r.get(0))
         .optional()
         .map_err(unavailable)?;
-    let Some(data) = data else { return Ok(None) };
-    let batch: Batch = serde_json::from_str(&data).map_err(unavailable)?;
+    let Some((batch, data)) = data.and_then(|data| Some((serde_json::from_str::<Batch>(&data).ok()?, data))) else {
+        return Ok(None);
+    };
     Ok(batch
         .guards
         .iter()
         .all(|g| revs.get(&g.item).ok().as_ref() == Some(&g.revision))
-        .then_some(batch))
+        .then(|| (Fingerprint::of_bytes(data.as_bytes()), batch)))
 }
 
 fn name(value: &str) -> Result<&str, EngineError> {
@@ -221,7 +224,7 @@ impl Work {
             SaveSearch { .. } => "home-local-save-search",
             SetVenue { .. } => "home-local-apply-venue",
             Merge { .. } => "local-merge",
-            Undo {} => "picker-undo",
+            Undo { .. } => "picker-undo",
         };
         let message = |count| {
             format!(
@@ -251,7 +254,7 @@ impl Work {
         let mut reverse = vec![];
         let mut selected = None;
         let mut count = 1;
-        let clear_undo = matches!(change, Undo {} | DeletePermanently { .. });
+        let clear_undo = matches!(change, Undo { .. } | DeletePermanently { .. });
         let restoring = matches!(change, Restore { .. } | DeletePermanently { .. });
         let mut check = |item: &ItemRef, revision: &Fingerprint| {
             if revs.get(item)? != *revision
@@ -480,8 +483,9 @@ impl Work {
                     }
                 }
             }
-            Undo {} => {
-                let batch = undo(&tx, &revs)?.ok_or_else(stale_edit)?;
+            Undo { change } => {
+                let last = undo(&tx, &revs)?.filter(|(last, _)| *last == change);
+                let (_, batch) = last.ok_or_else(stale_edit)?;
                 count = batch.count;
                 for action in batch.reverse {
                     match action {
@@ -538,9 +542,15 @@ impl Work {
                     })
                 })
                 .collect::<Result<_, EngineError>>()?;
+            let batch = Batch {
+                action: action.into(),
+                count,
+                guards,
+                reverse,
+            };
             tx.execute(
                 "INSERT INTO library_undo VALUES(1,?)",
-                [serde_json::to_string(&Batch { guards, reverse, count }).map_err(unavailable)?],
+                [serde_json::to_string(&batch).map_err(unavailable)?],
             )
             .map_err(unavailable)?;
         }

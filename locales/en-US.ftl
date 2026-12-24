@@ -3785,6 +3785,7 @@ home-local-cite = Copy Citation
 home-local-trash = Trash
 home-local-move-to-trash = Move to Trash
 home-local-restore = Restore
+home-local-undo = Undo { $action }
 home-local-collections = Collections
 home-local-new-collection = New Collection
 home-local-add-to-collection = Add to Collection

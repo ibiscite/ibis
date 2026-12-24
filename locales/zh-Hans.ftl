@@ -3367,6 +3367,7 @@ home-local-cite = 拷贝引用
 home-local-trash = 废纸篓
 home-local-move-to-trash = 移到废纸篓
 home-local-restore = 恢复
+home-local-undo = 撤销{ $action }
 home-local-collections = 收藏夹
 home-local-new-collection = 新建收藏夹
 home-local-add-to-collection = 添加到收藏夹
