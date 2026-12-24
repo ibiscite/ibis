@@ -45,13 +45,26 @@ fn an_unreadable_file_lets_nothing_paste_until_it_is_replaced() -> io::Result<()
     let directory = tempfile::tempdir()?;
     let deliveries = deliveries_in(&directory);
     assert!(deliveries.claim(&id('a'), WriteTarget::Clipboard, None)?);
-    fs::write(directory.path().join("deliveries.json"), "not json")?;
+    fs::write(directory.path().join("deliveries.json"), "not json\n")?;
     assert!(deliveries.claim(&id('a'), WriteTarget::Clipboard, None).is_err());
     assert!(deliveries.claim(&id('d'), WriteTarget::Clipboard, None).is_err());
     // A file that cannot be written refuses the claim, so nothing pastes.
     let blocked = Deliveries::open(directory.path().join("blocked.json"));
     fs::create_dir(directory.path().join("blocked.json"))?;
     assert!(blocked.claim(&id('e'), WriteTarget::Clipboard, None).is_err());
+    Ok(())
+}
+
+#[test]
+fn a_file_a_power_cut_damaged_does_not_stop_later_deliveries() -> io::Result<()> {
+    for cut in ["", "\0\0\0\0", "{\"version\":2,\"entries\":[{\"own"] {
+        let directory = tempfile::tempdir()?;
+        let deliveries = deliveries_in(&directory);
+        fs::write(directory.path().join("deliveries.json"), cut)?;
+        assert!(!deliveries.contains(&id('a')));
+        assert!(deliveries.claim(&id('a'), WriteTarget::Clipboard, None)?);
+        assert!(!deliveries.claim(&id('a'), WriteTarget::Clipboard, None)?);
+    }
     Ok(())
 }
 
@@ -70,7 +83,7 @@ fn the_file_keeps_only_recent_ids() -> io::Result<()> {
     // An hour-old claim is forgotten.
     let mut old = file;
     old["entries"][0]["at_ms"] = 1.into();
-    fs::write(directory.path().join("deliveries.json"), old.to_string())?;
+    fs::write(directory.path().join("deliveries.json"), format!("{old}\n"))?;
     assert!(deliveries.claim(&id('b'), WriteTarget::Clipboard, None)?);
     assert!(deliveries.claim(&format!("{:032x}", 1).try_into().unwrap(), WriteTarget::Clipboard, None)?);
     Ok(())
