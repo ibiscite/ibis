@@ -705,7 +705,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         $format = Find-Id 'FormatChooser'
         $evidence.libraryReady = [bool]($format -and $format.Current.IsEnabled -and -not $format.Current.IsOffscreen)
         $labels = @('A Gazetteer of Invented Harbours', 'Lanterns at the Edge of Maps', 'Reference Actions', 'Start Over', 'Deliver Bibliography Entry',
-            'Invented lantern census')
+            'Invented lantern census', 'Quartzite atlas', 'A quartz census', 'Basalt notes, east', 'Basalt notes, west')
         $headings = @('Best matches', 'Closest matches', 'Cited here recently', 'Recently added', 'Pasted list')
         $list = Find-Named 'Search results'
         if ($list -and -not $list.Current.IsOffscreen) {

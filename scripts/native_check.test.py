@@ -67,7 +67,8 @@ for key in sys.argv[1:]:
         def step(name):
             yield lambda take: ran.append(name)
 
-        check.library(MagicMock(folder=self.root), step)
+        with patch.object(check, "matches", lambda app, look: look(app.picture)):
+            check.library(MagicMock(folder=self.root), step)
         self.assertEqual(tuple(ran), check.LIBRARY)
         self.assertNotIn("{", check.say("home-local-changed", count="1"))
 

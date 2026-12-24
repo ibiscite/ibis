@@ -18,7 +18,7 @@ from gi.repository import GLib
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from native_check import Try, library, say
+from native_check import Try, library, say, until
 
 
 def plain(name):
@@ -411,76 +411,6 @@ def row_menu_keys(frame, _citation, _reopen, _app):
                      for node in walk(app)), "Reference Actions did not open the shelf menu")
     key("Escape")
     print("The row menu copied a citation key, and Peek and Reference Actions followed the shelf.")
-
-
-def first_match(frame, citation, reopen, _app):
-    # More letters put another work first, and the selection goes with it unless the person moved it.
-    fish, census = "Lanternfish atlas", "A lantern census"
-    expected = citation("census").encode()
-    for pause in (True, False):
-        type_text("lant")
-        if pause:
-            wait(lambda: selected(frame, fish), "lant did not select the newest match")
-        type_text("ern")
-        wait(lambda: [title for title, _ in result_rows(frame, (fish, census))][:1] == [census],
-             "lantern did not put the exact word first")
-        wait(lambda: selected(frame, census), "the first row shown was not the selected one")
-        key("Return")
-        wait(lambda: clipboard() == expected, "Return did not cite the first row shown")
-        subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"before the next citation",
-                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
-        frame = reopen()
-    print("Return cited the first row shown after more typing changed the order.")
-
-    # A row the person moved to stays through what they type next.
-    type_text("lant")
-    _, chosen = wait(lambda: len(rows := [title for title, _ in result_rows(frame, (fish, census))]) == 2 and rows,
-                     "lant did not show both works")
-    key("Down")
-    wait(lambda: selected(frame, chosen), "Down did not select the next row")
-    expected = "(Taylor, 2026, p. 23)" if chosen == fish else "(Vale, 2020, p. 23)"
-    type_text(", p. 23")
-    wait(lambda: named(frame, expected), "a page typed after a chosen row did not reach its citation")
-    assert selected(frame, chosen), "typing a page moved the selection"
-    key("Return")
-    wait(lambda: clipboard() == expected.encode(), "Return did not cite the chosen row with its page")
-    print("A row chosen by hand stayed while a page was typed.")
-
-    # Return right after typing, over two works that match equally well, never cites the second.
-    frame = reopen()
-    twins = {"Invented harbour notes, east": "east", "Invented harbour notes, west": "west"}
-    type_text("harbour")
-    first, _ = wait(lambda: len(rows := [title for title, _ in result_rows(frame, twins)]) == 2 and rows,
-                    "both harbour notes were not shown")
-    key("ctrl+a", "BackSpace")
-    wait(lambda: not any(result_rows(frame, twins)), "Search did not reset")
-    subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"before the tie",
-                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
-    type_text("harbour")
-    key("Return")
-    time.sleep(1.5)
-    cited, open_still = clipboard(), frame.getState().contains(pyatspi.STATE_SHOWING)
-    if open_still:
-        assert cited == b"before the tie" and len(list(result_rows(frame, twins))) == 2, "the list was not left as it was"
-        key("Return")
-    expected = citation(twins[first]).encode()
-    wait(lambda: clipboard() == expected, "Return did not cite the first of two equal matches")
-    print("Return over two equal matches", "showed them, and a second one" if open_still else "", "cited the first.")
-
-    # A row the person moved to stays while they finish the word and add a page.
-    frame = reopen()
-    type_text("lanter")
-    _, chosen = wait(lambda: len(rows := [title for title, _ in result_rows(frame, (fish, census))]) == 2 and rows,
-                     "lanter did not show both works")
-    key("Down")
-    wait(lambda: selected(frame, chosen), "Down did not select the next row")
-    expected = "(Taylor, 2026, p. 23)" if chosen == fish else "(Vale, 2020, p. 23)"
-    type_text("n, p. 23")
-    wait(lambda: named(frame, expected), "finishing the word and adding a page lost the chosen row")
-    assert selected(frame, chosen), "finishing the word moved the selection"
-    key("Return")
-    wait(lambda: clipboard() == expected.encode(), "Return did not cite the chosen row")
-    print("A row chosen by hand stayed while the word was finished.")
 
 
 def delayed_adds(frame, _citation, _reopen, app):
@@ -1156,6 +1086,31 @@ class LibraryPage:
         type_text(words)
         wait(lambda: selected(frame, title), f"the picker did not find {title}")
 
+    def picker(self):
+        self.frame = self.reopen()
+        key("ctrl+a", "BackSpace")
+        wait(lambda: named(self.frame, say("picker-search-label")).queryText().getText(0, -1) == "", "Search was not empty")
+        subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"before the citation", check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+
+    def typed(self, text):
+        type_text(text)
+
+    def press_down(self):
+        key("Down")
+
+    def press_return(self):
+        key("Return")
+
+    def listed(self, *titles):
+        return [title for title, _ in result_rows(self.frame, titles)]
+
+    def chosen(self, citation):
+        wait(lambda: named(self.frame, citation), f"the preview did not show {citation}")
+
+    def cited(self, seconds=15):
+        return until(lambda: (text := clipboard().decode()) != "before the citation" and text, seconds=seconds)
+
 
 def library_page(_frame, _citation, reopen, app):
     with tempfile.TemporaryDirectory() as folder:
@@ -1583,25 +1538,18 @@ def x11_check(build, paste, first_citation):
                 exercise(build, "website/sample.bib", move_then_copy, "ctrl+q")
                 exercise(build, "website/sample.bib", verify_citations, "app.quit")
                 exercise(build, "website/sample.bib", delayed_adds, "app.quit")
-                with tempfile.TemporaryDirectory() as folder:
-                    library = Path(folder) / "menu.bib"
-                    library.write_text("".join(
-                        f"@book{{{citekey}, title = {{{title}}}, author = {{Taylor, Avery}}, year = {{2026}}}}\n"
-                        for title, citekey in MENU_TITLES.items()
-                    ))
-                    exercise(build, library, row_menu_keys, "app.quit", text_scale=2)
-                    library = Path(folder) / "order.bib"
-                    library.write_text(
-                        "@book{fish, title = {Lanternfish atlas}, author = {Taylor, Avery}, year = {2026}}\n"
-                        "@book{census, title = {A lantern census}, author = {Vale, Mira}, year = {2020}}\n"
-                        "@book{east, title = {Invented harbour notes, east}, author = {Okoro, Sam}, year = {2021}}\n"
-                        "@book{west, title = {Invented harbour notes, west}, author = {Fen, Oriel}, year = {2021}}\n")
-                    exercise(build, library, first_match, "app.quit")
                 exercise(build, "website/sample.bib", details_and_headings, "app.quit")
                 exercise(build, "website/sample.bib", repeated_page, "app.quit")
                 if os.environ.get("IBIS_PDFIUM") or build.with_name("libpdfium.so").is_file():
                     exercise(build, "native-macos/Tidal Notebook.bib", preview_attachment, "app.quit")
                 resume_draft(build)
+            with tempfile.TemporaryDirectory() as folder:
+                library = Path(folder) / "menu.bib"
+                library.write_text("".join(
+                    f"@book{{{citekey}, title = {{{title}}}, author = {{Taylor, Avery}}, year = {{2026}}}}\n"
+                    for title, citekey in MENU_TITLES.items()
+                ))
+                exercise(build, library, row_menu_keys, "app.quit", text_scale=2, step="large-text")
             with ATTEMPT.step("welcome") as look:
                 first_run(build, look)
             x11_paste(build)

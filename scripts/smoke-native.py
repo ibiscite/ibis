@@ -16,7 +16,7 @@ import sys
 import tempfile
 import time
 
-from native_check import Try, Unavailable, library as library_steps, say
+from native_check import Try, Unavailable, library as library_steps, say, until
 
 
 WAIT_DEADLINE = ContextVar("native_wait_deadline", default=None)
@@ -415,6 +415,38 @@ class LibraryPage:
         self.native.helper("type", words)
         wait_for(lambda: shows(self.native.helper("strings", self.native.app.pid, self.native.picker_title)["strings"], title),
                  f"the picker finds {title}")
+
+    def picker(self):
+        if not self.native.picker_onscreen():
+            self.native.app.toggle()
+        wait_for(self.native.ibis_focused, "the picker has the keyboard")
+        self.native.key(self.native.select_all)
+        self.native.helper("key", "delete")
+        wait_for(lambda: self.native.ibis_focused(""), "Search is empty")
+        prime_clipboard(self.native)
+
+    def typed(self, text):
+        assert self.native.ibis_focused(), "the picker lost the keyboard"
+        self.native.helper("type", text)
+
+    def press_down(self):
+        self.native.key("down")
+
+    def press_return(self):
+        self.native.key("return")
+
+    def shown(self):
+        return self.native.helper("strings", self.native.app.pid, self.native.picker_title)["strings"]
+
+    def listed(self, *titles):
+        text = "".join(self.shown())  # Highlighting splits a title into pieces.
+        return sorted((title for title in titles if title in text), key=text.index)
+
+    def chosen(self, citation):
+        wait_for(lambda: shows([text.translate(ISOLATES) for text in self.shown()], citation), f"the preview shows {citation}")
+
+    def cited(self, seconds=15):
+        return until(lambda: (text := self.native.clipboard()) != CLIPBOARD_SENTINEL and text, seconds=seconds)
 
 
 class MacApp:

@@ -13,12 +13,12 @@ import tempfile
 from time import monotonic, sleep
 
 ROOT = Path(__file__).resolve().parents[1]
-LIBRARY = ("library-add", "library-edit", "library-import", "library-collection", "library-trash", "library-found")
+LIBRARY = ("library-add", "library-edit", "library-import", "library-collection", "library-trash", "library-found", "matches")
 STEPS = ("welcome", "shortcut", "search", "cite", "undo", "home", *LIBRARY, "settings", "quit")
 # The rows of the testers' table that steps are about. A step proves only part of its row, unless the row is in WHOLE.
 ROWS = {"welcome": "G1", "shortcut": "B1", "search": "B1", "cite": "B1", "undo": "B8", "library-add": "E1",
         "library-edit": "E1", "library-found": "E1", "library-import": "E2", "library-collection": "E4",
-        "library-trash": "E5", "settings": "G2"}
+        "library-trash": "E5", "matches": "B1", "settings": "G2"}
 WHOLE = {"E2", "E4", "E5"}
 
 # The words every app reads, so wording changes cannot strand a check.
@@ -135,7 +135,10 @@ def library(app, step):
     press(button), typing(field), type(text), fill(field, text, nth) and save(button), or Return, until the form closes;
     pick(file), reviewed(title) and noted(message) in the review; search(words), sort(by), keep_search(name);
     row(title, *details), gone(title), order(*titles), choose(*titles), edit(title), back() to the list;
-    merge(keep, other), restore(), undo(), said(message), found(words, title) in the picker, and picture(path) of its own window.
+    merge(keep, other), restore(), undo(), said(message), found(words, title) in the picker, and picture(path) of its own window;
+    then in the picker: picker() opens it with an empty Search, typed(text), press_down() and press_return(), listed(*titles)
+    says which of them are shown, in order, chosen(citation) waits for that row's preview, and cited(seconds) is what Return
+    delivered in that time, if anything.
     """
     title, edited, collection = "Invented lamp survey", "Invented lantern census", "Invented shelf"
     tide, cafe, saved = "Invented tide tables", "Invented café ledger", "Invented harbour search"
@@ -253,8 +256,81 @@ def library(app, step):
         app.filter(trash, trash)
         app.row(edited)
     with step("library-found") as look:
+        file = app.folder / "Invented matches.bib"
+        file.write_text("@book{atlas, title = {Quartzite atlas}, author = {Taylor, Avery}, year = {2026}}\n"
+                        "@book{census, title = {A quartz census}, author = {Vale, Mira}, year = {2020}}\n"
+                        "@book{east, title = {Basalt notes, east}, author = {Okoro, Sam}, year = {2021}}\n"
+                        "@book{west, title = {Basalt notes, west}, author = {Fen, Oriel}, year = {2021}}\n", encoding="utf-8")
+        app.menu(add, say("home-local-import"))
+        app.pick(file)
+        app.reviewed("A quartz census")
+        app.save(say("home-local-save"))
+        app.row("A quartz census", "Vale", "2020")
         app.found("lantern census", edited)
         look(app.picture)
+    with step("matches") as look:
+        matches(app, look)
+
+
+def until(condition, description=None, seconds=15):
+    """What `condition` gives once it holds. Without a description, running out of time gives nothing."""
+    deadline = monotonic() + seconds
+    while not (value := condition()):
+        if monotonic() >= deadline:
+            if description:
+                raise AssertionError(f"Timed out waiting for {description}")
+            return None
+        sleep(.1)
+    return value
+
+
+def matches(app, look):
+    """Return cites the row that is on screen, however fast a person types."""
+    atlas, census = "Quartzite atlas", "A quartz census"
+    cited = {atlas: "(Taylor, 2026)", census: "(Vale, 2020)", "Basalt notes, east": "(Okoro, 2021)", "Basalt notes, west": "(Fen, 2021)"}
+    basalt = [title for title in cited if title.startswith("Basalt")]
+
+    def both(*titles):
+        return until(lambda: len(rows := app.listed(*titles)) == 2 and rows, f"both {' and '.join(titles)}")
+
+    # More letters put another work first, and the choice goes with it. The second time, Return follows the last letter.
+    for pause in (True, False):
+        app.picker()
+        app.typed("quar")
+        if pause:
+            both(atlas, census)
+        app.typed("tz")
+        if pause:
+            until(lambda: app.listed(atlas, census)[:1] == [census], "the whole word first")
+            app.chosen(cited[census])
+        app.press_return()
+        assert app.cited() == cited[census], "Return did not cite the first row shown"
+    # A row the person moved to stays, while they finish the word and add a page.
+    for start, rest in (("quar", ", p. 23"), ("quart", "z, p. 23")):
+        app.picker()
+        app.typed(start)
+        _, second = both(atlas, census)
+        app.press_down()
+        app.chosen(cited[second])
+        app.typed(rest)
+        paged = cited[second].replace(")", ", p. 23)")
+        app.chosen(paged)
+        look(app.picture)
+        app.press_return()
+        assert app.cited() == paged, "Return did not cite the chosen row with its page"
+    # Of two works that match equally well, Return right after typing cites the first or shows both, never the second.
+    app.picker()
+    app.typed("basalt")
+    first, _ = both(*basalt)
+    app.picker()
+    app.typed("basalt")
+    app.press_return()
+    text = app.cited(1.5)
+    if not text:
+        both(*basalt)
+        app.press_return()
+        text = app.cited()
+    assert text == cited[first], "Return did not cite the first of two equal matches"
 
 
 class Try:

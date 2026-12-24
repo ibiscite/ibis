@@ -582,7 +582,54 @@ def journey(app, env, step):
                 press(picker, check.ESCAPE)
                 wait(process, lambda: picker not in driver.windows(), "picker to hide")
 
-            check.native_check.library(LibraryPage(Path(env["HOME"]), driver, process, read, home, found), step)
+            class Page(LibraryPage):
+                """Its hands in the picker, which cites into Notepad and leaves Notepad and the clipboard as they were."""
+
+                open = None
+
+                def picture(self, path):
+                    if self.open in driver.windows():
+                        capture_window(self.open, process.pid, path)
+                    else:
+                        super().picture(path)
+
+                def picker(self):
+                    if self.open not in driver.windows():
+                        wait(process, editor.matches, "Notepad foreground")
+                        editor.press(*shortcut)
+                    self.open = search(library_ready=True)
+                    press(self.open, check.CTRL, 0x41)
+                    press(self.open, 0x08)  # Backspace
+                    wait(process, lambda: read(self.open).get("query") == "", "an empty Search")
+
+                def typed(self, text):
+                    require(self.open)
+                    driver.text(text)
+
+                def press_down(self):
+                    press(self.open, 0x28)
+
+                def press_return(self):
+                    if not act(self.open, "KeepClipboard"):
+                        raise check.native_check.Unavailable()
+                    press(self.open, check.ENTER)
+
+                def listed(self, *titles):
+                    return [title for title in dict.fromkeys(read(self.open).get("titles", [])) if title in titles]
+
+                def chosen(self, citation):
+                    wait(process, lambda: read(self.open).get("preview") == citation, f"the preview {citation}")
+
+                def cited(self, seconds=15):
+                    text = check.native_check.until(editor.added, seconds=seconds)
+                    if text:
+                        if not read(self.open, action="RestoreClipboard", reviewQuery=text).get("ready"):
+                            raise AssertionError("Clipboard restoration failed")
+                        editor.press(check.CTRL, 0x5A, suffix=text)
+                        wait(process, editor.matches, "one Undo in Notepad")
+                    return text
+
+            check.native_check.library(Page(Path(env["HOME"]), driver, process, read, home, found), step)
             with step("settings") as look:
                 wait(process, editor.matches, "Notepad foreground")
                 editor.press(*shortcut)

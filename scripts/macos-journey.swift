@@ -119,7 +119,7 @@ func press(_ element: AXUIElement) -> Bool {
 }
 
 let menuButtons: Set<String> = [kAXMenuButtonRole, kAXPopUpButtonRole]
-let keyCodes: [String: CGKeyCode] = ["a": 0, "g": 5, "y": 16, "return": 36, "delete": 51, "escape": 53]
+let keyCodes: [String: CGKeyCode] = ["a": 0, "g": 5, "y": 16, "return": 36, "delete": 51, "escape": 53, "down": 125]
 
 func post(_ code: CGKeyCode, _ flags: CGEventFlags, unicode: [UniChar] = [], to target: pid_t? = nil) {
     let source = CGEventSource(stateID: .hidSystemState)
