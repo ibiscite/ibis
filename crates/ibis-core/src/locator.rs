@@ -265,6 +265,23 @@ pub(crate) fn parse_typed(query: &str, labels: &[(String, LocatorTerm)], from: u
     trailing(query, Some(labels), from)
 }
 
+/// What to read of `tail`, typed after a comma, while its locator is still being typed:
+/// nothing for the start of a label (`p`, `chap.`), and `p. 23` of `p. 23-`.
+pub fn settled(tail: &str) -> Option<&str> {
+    let word = tail.trim().to_lowercase();
+    let word = word.trim_end_matches('.');
+    let names = |label: &Label| [label.words, label.short, label.dotted].into_iter().flatten();
+    if word.is_empty()
+        || LABELS
+            .iter()
+            .any(|label| names(label).any(|name| name.starts_with(word)))
+    {
+        return Some("");
+    }
+    let whole = tail.trim_end_matches(['-', '–', '—', ',', '&', ' ']);
+    (whole.len() < tail.trim_end().len() && read(whole.trim_start(), true).is_some()).then_some(whole)
+}
+
 fn trailing(query: &str, typed_labels: Option<&[(String, LocatorTerm)]>, from: usize) -> Option<TrailingLocator> {
     let q = query.trim_end();
     let floor = q.len().saturating_sub(MAX_LOCATOR_LEN);

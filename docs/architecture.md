@@ -524,8 +524,18 @@ entry when the output has one. An empty draft previews the highlighted
 reference. The read is cached for the shown revision and leaves the delivery
 ticket alone. Shells discard replies when the highlight or revision changes.
 
-Running a command with the `run-palette` intent returns the query to display
-and feedback in `reads_as` or the notice. Row activation sends the row ID.
+Return, the main button, a delivery command and a chosen row all send `enter`,
+with the shell's input count (`press`), the revision on screen (`shown`), the
+variant asked for and whether the keys that copy were down (`copy`). The engine remembers what its last screens showed, so
+it alone decides whether the press delivers: now, or with the library when the
+picker is still opening. It answers with `deliver`, the ticket and intent to
+send, and the shell has one rule: deliver if nothing was typed, moved, composed
+or closed since that press. Running a command the same way returns the query to
+display and feedback in `reads_as` or the notice; a chosen row sends its ID.
+After a refused search or move the engine also refuses what was typed ahead,
+until the shell reads `picker/format` and shows what was kept. That reply, and
+the reply to a press that ran a command, retire every press made on an earlier
+screen, so a second Return cannot act on what the first one uncovered.
 If the shell needs to do something, `effect` names it, once, after applying
 that reply: run a command as its key would, open a link or file (at a page),
 copy text, Quick Look, reveal a file, or save a copy. Row menus, the palette
