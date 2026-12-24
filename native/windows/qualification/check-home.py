@@ -1,5 +1,7 @@
 """Check the offline WinUI Library and an invented Quarto document in Home."""
 import argparse
+from contextlib import contextmanager
+import ctypes
 import shutil
 from pathlib import Path
 import subprocess
@@ -20,7 +22,9 @@ def controls(driver, process, read):
 
     def require_foreground(window):
         if not owns_foreground(window):
-            raise check.Refused("The check stopped before acting on a window outside Ibis")
+            front = driver.foreground()
+            whose = f"Ibis's {driver.title(front)!r}, not {driver.title(window)!r}," if driver.owner(front) == process.pid else driver.kind(front) or "no window"
+            raise check.Refused(f"The check stopped before acting on a window outside Ibis: {whose} was in front")
 
     def press(window, *keys):
         require_foreground(window)
@@ -81,9 +85,12 @@ def library_controls(driver, process, read):
 class LibraryPage:
     """The Ibis window's hands for the Library steps every system shares: native_check.library."""
 
+    held = False
+
     def __init__(self, folder, driver, process, read, home, find):
         self.folder, self.driver, self.process, self.home, self.found = folder, driver, process, home, find
-        self.read = lambda action, **query: read(home, action=action, reviewQuery=query)
+        self.look = lambda window, **query: read(window, action="HomeReviewControl", reviewQuery=query)
+        self.read = lambda action, **query: read(self.home, action=action, reviewQuery=query)
         self.require, self.keys, _, self.pick = controls(driver, process, read)
         self.focus, _, _, self.open_menu = library_controls(driver, process, read)
 
@@ -131,14 +138,18 @@ class LibraryPage:
 
     def typing(self, name):
         self.wait(lambda: self.field(name).get("focused"), f"the keyboard to start in {name}")
+        self.typed_in = name, 0
 
     def type(self, text):
         self.require(self.home)
         self.driver.text(text)
+        # The next button takes the keyboard at once, also from letters still on their way.
+        self.wait(lambda: self.field(*self.typed_in).get("text") == text, f"{text} in {self.typed_in[0]}")
 
     def fill(self, name, text, nth=0):
         self.wait(lambda: self.field(name, nth, focus=True).get("focused"), f"keyboard focus on {name}")
         self.keys(self.home, check.CTRL, 0x41)
+        self.typed_in = name, nth
         self.type(text) if text else self.keys(self.home, 0x08)
         self.wait(lambda: self.field(name, nth).get("text") == text, f"the typed text in {name}")
 
@@ -153,10 +164,10 @@ class LibraryPage:
         self.wait(lambda: self.read("HomeReviewControl", id="LibraryStatus").get("name") == message, message)
 
     def reviewed(self, title):
-        self.wait(lambda: self.read("HomeReviewControl", name=title).get("checked") == "On", f"{title} in the review")
+        self.wait(lambda: self.read("HomeReviewControl", name=title, scrolled=True).get("checked") == "On", f"{title} in the review")
 
     def noted(self, message):
-        self.wait(lambda: self.read("HomeReviewControl", name=message).get("name"), f"{message} in the review")
+        self.wait(lambda: self.read("HomeReviewControl", name=message, scrolled=True).get("name"), f"{message} in the review")
 
     def search(self, words):
         self.fill(say("picker-search-label"), words)
@@ -192,7 +203,8 @@ class LibraryPage:
         self.wait(lambda: self.read("HomeLibraryRow", title=title).get("found") is False, f"{title} to leave the list")
 
     def choose(self, *titles):
-        self.focus(self.home, "LibraryRefresh")  # Ready again once the last change has redrawn the list.
+        if not self.held:
+            self.focus(self.home, "LibraryRefresh")  # Ready again once the last change has redrawn the list.
         for title in titles:
             self.wait(lambda: self.read("HomeLibraryRow", title=title, select=title == titles[0],
                                         add=title != titles[0]).get("selected"), f"{title} selected")
@@ -215,6 +227,67 @@ class LibraryPage:
 
     def back(self):
         pass  # The details stand beside the list.
+
+    def tool(self, name):
+        self.bar("LibraryInfo")
+        self.press(name)
+
+    def page_text(self, title):
+        self.choose(title)
+        self.bar("LibraryOpen")
+
+        def opened():
+            window = self.driver.foreground()
+            ours = window != self.home and self.driver.owner(window) == self.process.pid
+            return window if ours and self.look(window, id="MoreButton").get("name") else None
+
+        self.reader = self.wait(opened, "the Reader")
+        self.go(self.reader, id="MoreButton")
+        self.go(self.reader, name=say("preview-page-text"))
+
+    def go(self, window, **control):
+        self.wait(lambda: self.look(window, focus=True, **control).get("focused"), f"keyboard focus on {control}")
+        self.keys(window, check.ENTER)
+
+    def can_highlight(self):
+        save = self.look(self.reader, id="PrimaryButton")
+        return False if save.get("disabled") else True if save.get("name") == say("preview-highlight") else None
+
+    def select_text(self):
+        self.wait(lambda: self.look(self.reader, name=say("preview-page-text"), field=0, focus=True).get("focused"), "the page's text")
+        self.keys(self.reader, check.CTRL, 0x41)
+
+    def leave_reader(self):
+        self.keys(self.reader, check.ESCAPE)
+        self.wait(lambda: self.can_highlight() is None, "Page Text to close")
+        self.keys(self.reader, 0x12, 0x73)  # Alt+F4
+        self.wait(lambda: self.reader not in self.driver.windows(), "the Reader to close")
+
+    def library_file(self):
+        return next(self.folder.parent.rglob("library.sqlite"))  # Beside the home folder of this test profile.
+
+    @contextmanager
+    def engine_held(self):
+        """Nothing the Library asks for is answered until this ends."""
+        kernel, ntdll = ctypes.WinDLL("kernel32", use_last_error=True), ctypes.WinDLL("ntdll")
+        kernel.OpenProcess.restype = ctypes.c_void_p
+        engine = Path(self.process.args[0]).with_name("ibis.exe")
+        found = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"Name='ibis.exe'\" | "
+                                "ForEach-Object { \"$($_.ProcessId) $($_.ExecutablePath)\" }"],
+                               capture_output=True, text=True, check=True, timeout=30).stdout.splitlines()
+        engines = [int(pid) for pid, _, path in (line.partition(" ") for line in found) if path and Path(path) == engine]
+        assert engines, "no engine to hold"
+        handles = [ctypes.c_void_p(kernel.OpenProcess(0x0800, False, pid)) for pid in engines]  # PROCESS_SUSPEND_RESUME
+        for handle in handles:
+            ntdll.NtSuspendProcess(handle)
+        self.held = True
+        try:
+            yield
+        finally:
+            self.held = False
+            for handle in handles:
+                ntdll.NtResumeProcess(handle)
+                kernel.CloseHandle(handle)
 
 
 def welcome_library(app, module, driver):
@@ -449,6 +522,21 @@ def journey(app, env, step):
     def picture(window):
         return lambda path: capture_window(window, process.pid, path)
 
+    process = None
+    every_step = step
+
+    @contextmanager
+    def step(name, **options):
+        """A step that shows how it failed: Ibis's own window alone."""
+        with every_step(name, **options) as look:
+            try:
+                yield look
+            except AssertionError:
+                ours = [w for w in driver.windows() if process and driver.owner(w) == process.pid]
+                if ours:
+                    look(picture(driver.foreground() if driver.foreground() in ours else ours[0]))
+                raise
+
     with step("welcome") as look:
         before = sequence()
         with check.open_picker(app, env, module, driver) as (process, automation):
@@ -494,11 +582,14 @@ def journey(app, env, step):
             wait(process, lambda: read(picker, action="ReadAddPalette").get("chosen"), "Add Reference")
             press(picker, check.ENTER)
             home = window("Ibis")
-            wait(process, lambda: act(home, "StartReferences"), "Start a References File")
+            wait(process, lambda: read(home, action="HomeReviewControl", reviewQuery={"id": "CloseButton"}).get("name"),
+                 "the Add Reference form")
+            press(home, check.ESCAPE)
+            library_controls(driver, process, read)[3](home, "LibraryAdd", say("home-start-references"))
             file_name(library)
             wait(process, library.is_file, "new references file")
-            wait(process, lambda: read(home, action="ReferenceReady").get("ready"), "selected file")
-            press(home, check.ESCAPE)
+            wait(process, lambda: read(home, action="HomeReviewControl", reviewQuery={"name": library.stem}).get("name"),
+                 "the new file as the library")
             if driver.owner(picker) != process.pid or picker in driver.windows():
                 raise check.Refused("Expected the owned, hidden picker")
             driver.message(picker, 0x0010)  # WM_CLOSE
@@ -580,8 +671,7 @@ def journey(app, env, step):
             home = show_window(driver, process, "Ibis")
 
             def found(words, title):
-                press(home, 0x12, 0x73)
-                wait(process, lambda: home not in driver.windows(), "Home to close")
+                page.leave_library()
                 wait(process, editor.matches, "Notepad foreground")
                 editor.press(*shortcut)
                 picker = search(library_ready=True)
@@ -605,17 +695,70 @@ def journey(app, env, step):
                         super().picture(path)
 
                 def picker(self):
+                    self.leave_settings()
                     if self.open not in driver.windows():
-                        wait(process, editor.matches, "Notepad foreground")
-                        editor.press(*shortcut)
+                        if driver.foreground() == self.home:
+                            press(self.home, *shortcut)
+                        else:
+                            wait(process, editor.matches, "Notepad foreground")
+                            editor.press(*shortcut)
                     self.open = search(library_ready=True)
                     press(self.open, check.CTRL, 0x41)
                     press(self.open, 0x08)  # Backspace
                     wait(process, lambda: read(self.open).get("query") == "", "an empty Search")
 
+                def command(self, words):
+                    self.typed(f">{words}")
+                    wait(process, lambda: self.look(self.open, name=words).get("name"), f"{words} in Commands")
+                    press(self.open, check.ENTER)
+
+                def take(self, name):
+                    self.wait(lambda: self.look(self.front(), name=name, focus=True).get("focused"), name)
+                    press(self.front(), check.ENTER)
+
+                def front(self):
+                    """The window of Ibis the person is in: Choose Library opens its menu in Settings."""
+                    window = driver.foreground()
+                    return window if driver.owner(window) == process.pid else self.open
+
+                def leave_settings(self):
+                    settings = self.front()
+                    if settings in driver.windows() and driver.title(settings) == "Ibis Settings":
+                        press(settings, 0x12, 0x73)  # Alt+F4
+                        wait(process, lambda: settings not in driver.windows(), "Settings to close")
+
+                def choose_library(self, file):
+                    self.pick(file)
+                    wait(process, lambda: read(self.front(), action="HomeReviewControl",
+                                               reviewQuery={"name": file.name}).get("name"), f"{file.name} as the library")
+                    self.picker()
+
+                def offered(self, *names):
+                    return any(self.look(self.open, name=name).get("name") for name in names)
+
+                def to_library(self):
+                    self.picker()
+                    press(self.open, check.CTRL, check.SHIFT, 0x4C)
+                    self.home = show_window(driver, process, "Ibis")
+
+                def library_again(self):
+                    if self.open in driver.windows():
+                        press(self.open, check.ESCAPE)
+                        wait(process, lambda: self.open not in driver.windows(), "picker to hide")
+                    show_window(driver, process, "Ibis")
+
+                def leave_library(self):
+                    if self.home in driver.windows():
+                        show_window(driver, process, "Ibis")
+                        press(self.home, 0x12, 0x73)  # Alt+F4
+                        wait(process, lambda: self.home not in driver.windows(), "the Library to close")
+
                 def typed(self, text):
                     require(self.open)
                     driver.text(text)
+
+                def rub_out(self):
+                    press(self.open, 0x08)
 
                 def press_down(self):
                     press(self.open, 0x28)
@@ -631,6 +774,9 @@ def journey(app, env, step):
                 def chosen(self, citation):
                     wait(process, lambda: read(self.open).get("preview") == citation, f"the preview {citation}")
 
+                def told(self, message):
+                    wait(process, lambda: self.look(self.open, name=message).get("name"), f"the picker to say {message}")
+
                 def cited(self, seconds=15):
                     text = check.native_check.until(editor.added, seconds=seconds)
                     if text:
@@ -640,7 +786,9 @@ def journey(app, env, step):
                         wait(process, editor.matches, "one Undo in Notepad")
                     return text
 
-            check.native_check.library(Page(Path(env["HOME"]), driver, process, read, home, found), step)
+            page = Page(Path(env["HOME"]), driver, process, read, home, found)
+            check.native_check.library(page, step)
+            page.leave_library()
             with step("settings") as look:
                 wait(process, editor.matches, "Notepad foreground")
                 editor.press(*shortcut)

@@ -595,12 +595,13 @@ impl PickerSession {
                             .map(|content| content.text.to_owned())
                     }
                     CopyEntry => {
+                        // Rich, as Return copies it, so the italics come along.
                         let format = self.format().filter(|id| {
                             outputs::find(id).is_some_and(|output| {
                                 matches!(output.output, OutputSpec::Csl { .. }) && !output.entries
                             })
                         });
-                        super::super::bibliography(
+                        let entry = super::super::bibliography(
                             engine,
                             // A one-off copy keeps nothing.
                             &mut super::super::Entries::default(),
@@ -611,7 +612,17 @@ impl PickerSession {
                             self.language,
                             self.online.lookup(),
                         )
-                        .map(|entry| entry.content.text)
+                        .ok_or(ErrorCode::NotFound)?;
+                        let rich = !self.choices.plain_references;
+                        let mut state = self.state(engine);
+                        state.effect = Some(PickerEffect::CopyCitation {
+                            content: PickerDragResult {
+                                text: entry.content.text,
+                                html: entry.html.filter(|_| rich),
+                                rtf: entry.rtf.filter(|_| rich),
+                            },
+                        });
+                        return Ok(state);
                     }
                     CopyCitation | OpenPreview | OpenPdf | OpenPdfInZotero | OpenAtPage | OpenLink | QuickLookPdf
                     | RevealPdf | CopyPdfPath | SavePdfCopy | RevealInZotero | ShowInBibdesk | AddLookupBibtex

@@ -266,11 +266,14 @@ pub fn peek(
             other => {
                 let (message, recovery, retry) = match other {
                     Ok(Reply::Failure {
-                        error, recovery, retry, ..
-                    }) => (error, recovery, retry),
-                    _ => ("picker-native-request-failed".to_owned(), None, false),
+                        message,
+                        recovery,
+                        retry,
+                        ..
+                    }) => (message, recovery, retry),
+                    _ => (word("picker-native-request-failed"), None, false),
                 };
-                view.append(&gtk::Label::new(Some(&word(&message))));
+                view.append(&gtk::Label::new(Some(&message)));
                 if retry {
                     let button = gtk::Button::with_label(&word("preview-retry"));
                     let retry_slot = slot.clone();
@@ -499,8 +502,7 @@ pub fn append_preferences(page: &adw::PreferencesPage) {
 }
 
 pub fn choose_file(app: &adw::Application) {
-    let filter = gtk::FileFilter::new();
-    filter.add_mime_type("application/pdf");
+    let filter = crate::settings::files_named(&["pdf"]);
     let filters = gio::ListStore::new::<gtk::FileFilter>();
     filters.append(&filter);
     let dialog = gtk::FileDialog::builder()
@@ -970,13 +972,16 @@ impl Reader {
                 Ok(Reply::Open { value }) => *value,
                 other => {
                     if reader.open.get() {
-                        let (error, recovery, retry) = match other {
+                        let (message, recovery, retry) = match other {
                             Ok(Reply::Failure {
-                                error, recovery, retry, ..
-                            }) => (error, recovery, retry),
-                            _ => ("picker-native-request-failed".into(), None, false),
+                                message,
+                                recovery,
+                                retry,
+                                ..
+                            }) => (message, recovery, retry),
+                            _ => (word("picker-native-request-failed"), None, false),
                         };
-                        reader.open_error(&error, recovery, retry, move |reader| {
+                        reader.open_error(&message, recovery, retry, move |reader| {
                             reader.load(target.clone(), library_file.clone(), location.clone());
                         });
                     }
@@ -1106,6 +1111,7 @@ impl Reader {
             .build();
         entry.update_property(&[gtk::accessible::Property::Label(&field_label)]);
         dialog.set_extra_child(Some(&entry));
+        AdwDialogExt::set_focus(&dialog, Some(&entry));
         self.page_dialog.set(Some(&dialog));
         let reader = self.clone();
         glib::spawn_future_local(async move {
@@ -1183,7 +1189,7 @@ impl Reader {
 
     fn open_error(
         self: &Rc<Self>,
-        error: &str,
+        message: &str,
         recovery: Option<PreviewRecovery>,
         can_retry: bool,
         retry: impl Fn(&Rc<Self>) + 'static,
@@ -1193,7 +1199,7 @@ impl Reader {
         }
         self.indicator.set_text("");
         let state = adw::StatusPage::builder()
-            .title(word(error))
+            .title(message)
             .icon_name("document-open-symbolic")
             .build();
         let actions = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
@@ -2062,9 +2068,11 @@ impl Reader {
     }
 
     fn jump_match(self: &Rc<Self>, index: usize) {
-        let Some(place) = self.hits.borrow().get(index).map(|hit| hit.place) else {
+        let Some(mut place) = self.hits.borrow().get(index).map(|hit| hit.place) else {
             return;
         };
+        // The lines before it stay in view, an inch of them.
+        place.y = place.y.saturating_sub(72).max(0);
         self.current_hit.set(Some(index));
         self.draw_marks();
         self.match_count();
@@ -2202,7 +2210,7 @@ impl Reader {
                 {
                     return reader.say(&error.to_string());
                 }
-                Ok(Reply::Failure { error, .. }) => return reader.say(&word(&error)),
+                Ok(Reply::Failure { message, .. }) => return reader.say(&message),
                 _ => return reader.say(&word("picker-native-request-failed")),
             };
             match effect {
@@ -2266,7 +2274,10 @@ impl Reader {
             });
             let dialog = adw::AlertDialog::new(Some(&title), None);
             let body = column();
-            let note = gtk::Entry::builder().placeholder_text(word("preview-note")).build();
+            let note = gtk::Entry::builder()
+                .placeholder_text(word("preview-note"))
+                .activates_default(true)
+                .build();
             note.update_property(&[gtk::accessible::Property::Label(&word("preview-note"))]);
             let buffer = reading.map(|(text, scan)| {
                 let field = gtk::TextView::builder()
@@ -2286,6 +2297,11 @@ impl Reader {
             dialog.add_response("cancel", &word("settings-cancel"));
             dialog.set_close_response("cancel");
             dialog.add_response("save", &word("preview-highlight"));
+            dialog.set_default_response(Some("save"));
+            // Words are chosen in the text first. Without it, the note comes first.
+            if buffer.is_none() {
+                AdwDialogExt::set_focus(&dialog, Some(&note));
+            }
             if let Some((buffer, _)) = &buffer {
                 dialog.set_response_enabled("save", false);
                 let weak = dialog.downgrade();

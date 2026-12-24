@@ -91,8 +91,9 @@ pub(super) fn sources(
     ))
 }
 
-// A provider projection and collection membership can change without writing
-// the record history. Both belong to the revision a person reviewed.
+// A provider projection, collection membership and what the source last said
+// under a person's correction can change without writing the record history.
+// All belong to the revision a person reviewed.
 pub(super) struct Revisions<'a> {
     pub(super) review: &'a merge::Review,
     extra: BTreeMap<String, Vec<Fingerprint>>,
@@ -122,12 +123,12 @@ impl<'a> Revisions<'a> {
             }
         }
         let mut stmt = db
-            .prepare("SELECT item,source,external,projection FROM source_links ORDER BY source")
+            .prepare("SELECT item,source,external,projection,base FROM source_links ORDER BY source")
             .map_err(unavailable)?;
         let mut rows = stmt.query([]).map_err(unavailable)?;
         while let Some(row) = rows.next().map_err(unavailable)? {
             let key: String = row.get(0).map_err(unavailable)?;
-            for index in 1..=3 {
+            for index in 1..=4 {
                 if let Some(value) = row.get::<_, Option<String>>(index).map_err(unavailable)? {
                     if index == 3 {
                         projected.insert(key.clone());
@@ -221,6 +222,18 @@ pub(super) struct Batch {
     guards: Vec<HomeLibraryItem>,
     reverse: Vec<Reverse>,
 }
+impl Batch {
+    pub(super) fn offer(&self, change: Fingerprint, words: Words) -> HomeLibraryUndo {
+        HomeLibraryUndo {
+            // "Attach PDF…" opened a window; taking it back does not.
+            label: words.with(
+                "home-local-undo",
+                &[("action", words.get(&self.action).trim_end_matches('…'))],
+            ),
+            change,
+        }
+    }
+}
 /// The last change, by its name, while nothing it touched has changed since.
 pub(super) fn undo(db: &Connection, revs: &Revisions) -> Result<Option<(Fingerprint, Batch)>, EngineError> {
     let data: Option<String> = db
@@ -258,17 +271,17 @@ impl Work {
         use HomeLibraryChange::*;
         let change = match change {
             ReadIntake { paths, text, target } => {
-                return self.read_intake(intake::Inputs::given(paths, text, target)?, false, vec![]);
+                return self.read_intake(intake::Inputs::given(paths, text, target)?, None, Default::default());
             }
             LookUpIntake { revision, picks } => {
                 use ibis_os::sync::MutexExt;
                 let again = {
                     let pending = self.intake.recover_lock();
-                    pending.as_ref().and_then(|p| p.again(revision, &picks))
+                    pending.as_ref().map(|p| p.again(revision, &picks))
                 };
-                let (mut inputs, decided) = again.ok_or_else(stale_edit)?;
+                let (mut inputs, decided) = again.ok_or_else(stale_edit)??;
                 inputs.online = true;
-                return self.read_intake(inputs, false, decided);
+                return self.read_intake(inputs, None, decided);
             }
             change => change,
         };
@@ -629,17 +642,24 @@ impl Work {
                     .as_ref()
                     .filter(|p| p.revision() == revision)
                     .ok_or_else(stale_edit)?;
-                let saved = match proposal.save(self, &tx, &local.id, &mut objects, &revs, picks.clone()) {
+                let saved = if proposal.joins_two_works(&picks)? {
+                    Err("intake-two-works")
+                } else {
+                    match proposal.save(self, &tx, &local.id, &mut objects, &revs, picks.clone()) {
+                        Ok(saved) => Ok(saved),
+                        Err(error) if error.reason == Some(ErrorReason::AdditionChanged) => Err("intake-changed"),
+                        Err(error) => return Err(error),
+                    }
+                };
+                let saved = match saved {
                     Ok(saved) => saved,
-                    Err(error) if error.reason == Some(ErrorReason::AdditionChanged) => {
-                        let (mut inputs, decided) = proposal.again(revision, &picks).ok_or_else(stale_edit)?;
-                        // Nobody agreed to send what a changed file holds now.
-                        inputs.online = false;
+                    Err(why) => {
+                        let (mut inputs, decided) = proposal.again(revision, &picks)?;
+                        inputs.send_nothing();
                         drop(pending);
                         drop(tx);
-                        return self.read_intake(inputs, true, decided);
+                        return self.read_intake(inputs, Some(why), decided);
                     }
-                    Err(error) => return Err(error),
                 };
                 affected = saved.affected;
                 reverse = saved.reverse;
@@ -654,6 +674,7 @@ impl Work {
             tx.execute("DELETE FROM library_undo", []).map_err(unavailable)?;
         }
         let mut after = read_objects(&tx, &local.id)?;
+        let mut undo = None;
         if !reverse.is_empty() {
             let review = merge::review_objects(&tx, &local.id, &after)?;
             review.follow(&mut after);
@@ -674,11 +695,10 @@ impl Work {
                 guards,
                 reverse,
             };
-            tx.execute(
-                "INSERT INTO library_undo VALUES(1,?)",
-                [serde_json::to_string(&batch).map_err(unavailable)?],
-            )
-            .map_err(unavailable)?;
+            let data = serde_json::to_string(&batch).map_err(unavailable)?;
+            tx.execute("INSERT INTO library_undo VALUES(1,?)", [&data])
+                .map_err(unavailable)?;
+            undo = Some(batch.offer(Fingerprint::of_bytes(data.as_bytes()), self.words));
         }
         // A change that cannot be read back is not saved. Nothing after the
         // commit can fail, so a saved change is never reported as a problem.
@@ -691,6 +711,7 @@ impl Work {
         Ok(HomeResult::LibraryChanged {
             item: selected,
             message: message(count),
+            undo,
         })
     }
 }

@@ -971,6 +971,10 @@ def resume_draft(binary):
                     wait(lambda: not draft(), "Undo did not remove the draft")
                     key("ctrl+shift+z")
                     wait(draft, "Ctrl+Shift+Z did not restore the draft")
+                    key("BackSpace")
+                    wait(lambda: not draft(), "Backspace in an empty search did not remove the last reference")
+                    key("ctrl+z")
+                    wait(draft, "Undo did not bring back the reference that Backspace removed")
                     key("ctrl+z")
                     wait(lambda: not draft(), "Undo did not remove the draft for the palette check")
                     type_text(">redo")
@@ -1063,8 +1067,9 @@ class LibraryPage:
             self.press(button)
         else:
             key("Return")
-        wait(lambda: not any(node.getRole() in (pyatspi.ROLE_DIALOG, pyatspi.ROLE_ALERT) and
-                             node.getState().contains(pyatspi.STATE_SHOWING) for node in walk(self.window)),
+        # The message that says what was done is an alert too, but one without a name.
+        wait(lambda: not any((node.getRole() == pyatspi.ROLE_DIALOG or node.getRole() == pyatspi.ROLE_ALERT and node.name)
+                             and node.getState().contains(pyatspi.STATE_SHOWING) for node in walk(self.window)),
              "the form did not close after saving")
 
     def field(self, name, nth=0):
@@ -1083,8 +1088,8 @@ class LibraryPage:
         type_text(text) if text else key("BackSpace")
         wait(lambda: field.queryText().getText(0, -1) == text, f"{name} did not take the typed text")
 
-    def pick(self, file):
-        dialog = wait(lambda: output("xdotool", "search", "--onlyvisible", "--name", f"^{say('home-local-import')}$"),
+    def pick(self, file, title=say("home-local-import")):
+        dialog = wait(lambda: output("xdotool", "search", "--onlyvisible", "--name", f"^{title}$"),
                       "the file dialog did not open")
         output("xdotool", "windowactivate", "--sync", dialog)
 
@@ -1092,7 +1097,7 @@ class LibraryPage:
             # A slash opens the dialog's location field, but only once the dialog takes the keyboard.
             type_text("/")
             time.sleep(0.3)
-            return next((node for frame in walk(self.desktop) if frame.name == say("home-local-import")
+            return next((node for frame in walk(self.desktop) if frame.name == title
                          for node in walk(frame) if node.getRole() in (pyatspi.ROLE_TEXT, pyatspi.ROLE_ENTRY)
                          and node.getState().contains(pyatspi.STATE_FOCUSED)), None)
 
@@ -1107,6 +1112,8 @@ class LibraryPage:
 
         wait(typed, "the file dialog did not take the whole path")
         key("Return")
+        wait(lambda: subprocess.run(["xdotool", "search", "--onlyvisible", "--name", f"^{title}$"], capture_output=True).returncode,
+             "the file dialog did not close")
 
     def reviewed(self, title):
         wait(lambda: any(node.getState().contains(pyatspi.STATE_CHECKED)
@@ -1132,7 +1139,15 @@ class LibraryPage:
              f"the list was not in the order {', '.join(titles)}")
 
     def merge(self, keep, _other):
-        self.act(say("local-merge"), keep)
+        self.act(say("local-merge"))
+        circle = wait(lambda: self.shown(keep, pyatspi.ROLE_RADIO_BUTTON), f"the merge did not offer {keep}")[0]
+        for step in ("Tab", "Tab", "Tab", "Down", "Down"):  # By keyboard: GTK gives this circle no action to press.
+            if any(node.getState().contains(pyatspi.STATE_FOCUSED) for node in self.shown(keep)):
+                break
+            key(step)
+            time.sleep(.2)
+        key("space")
+        wait(lambda: circle.getState().contains(pyatspi.STATE_CHECKED), f"the merge did not take {keep}")
         self.save(say("local-merge"))
 
     def restore(self):
@@ -1159,10 +1174,17 @@ class LibraryPage:
     def select_all(self):
         self.menu(say("picker-more"), say("home-local-select-all"))
 
+    def running(self, name):
+        """What the running app was started with."""
+        return re.search(rf"\0{name}=([^\0]+)", Path(f"/proc/{self.app.pid}/environ").read_text())[1]
+
+    def library_file(self):
+        return next(Path(self.running("IBIS_CONFIG_DIR")).rglob("library.sqlite"))
+
     @contextmanager
     def engine_held(self):
         """Nothing the Library asks for is answered until this ends."""
-        engine = daemon_pid(re.search(r"\0XDG_RUNTIME_DIR=([^\0]+)", Path(f"/proc/{self.app.pid}/environ").read_text())[1])
+        engine = daemon_pid(self.running("XDG_RUNTIME_DIR"))
         os.kill(engine, signal.SIGSTOP)
         try:
             yield
@@ -1197,8 +1219,102 @@ class LibraryPage:
         subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"before the citation", check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
 
+    def reader(self):
+        # The page's own text has the same name as the command.
+        return next((frame for frame in walk(self.desktop) if frame.getRole() == pyatspi.ROLE_FRAME
+                     and named(frame, say("preview-page-text"))), None)
+
+    def page_text(self, title):
+        self.choose(title)
+        self.press(say("home-open-reference"))
+        frame = wait(self.reader, "the Reader did not show the PDF")
+        output("xdotool", "windowactivate", "--sync", output("xdotool", "search", "--onlyvisible", "--name", f"^{frame.name}$"))
+        click(frame, say("preview-window"))
+        # Each page has a part by this name too, so look for the one in the menu.
+        beside = wait(lambda: named(frame, say("preview-passages")), "the Reader's commands did not open")
+        click(beside.parent, say("preview-page-text"))
+
+    def review(self):
+        return (node for node in walk(self.reader()) if node.getRole() in (pyatspi.ROLE_DIALOG, pyatspi.ROLE_ALERT))
+
+    def can_highlight(self):
+        try:
+            # The strip over the page has this button too, hidden until something is selected there.
+            save = next((save for part in self.review() if (save := named(part, say("preview-highlight")))), None)
+            return save and save.getState().contains(pyatspi.STATE_SENSITIVE)
+        except GLib.Error:
+            return None
+
+    def select_text(self):
+        text = next(node for part in self.review() for node in walk(part)
+                    if node.getRole() == pyatspi.ROLE_TEXT and node.queryText().characterCount)
+        # In a dialog GTK gives these a little off, so aim for the middle.
+        box = text.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+        output("xdotool", "mousemove", "--window", output("xdotool", "getactivewindow"),
+               str(box.x + box.width // 2), str(box.y + box.height // 2), "click", "1")
+        key("ctrl+a")
+
+    def leave_reader(self):
+        key("Escape")
+        key("alt+F4")
+        wait(lambda: not self.reader(), "the Reader did not close")
+
+    def tool(self, name):
+        self.press(name)
+
+    def to_library(self):
+        self.reopen()
+        key("ctrl+shift+l")
+        wait(lambda: output("xdotool", "getactivewindow") == self.xid, "the picker did not open the Library")
+
+    def leave_library(self):
+        pass  # The steps after it read the clipboard.
+
+    def library_again(self):
+        output("xdotool", "windowactivate", "--sync", self.xid)
+
+    def command(self, words):
+        type_text(f">{words.lower()}")
+        wait(lambda: selected(self.frame, words), f"{words} was not selected in Commands")
+        key("Return")
+
+    def choose_library(self, file):
+        self.pick(file, say("picker-open-library"))
+
+    def offered(self, *names):
+        try:
+            return any(plain(node.name) in names and node.getRole() == pyatspi.ROLE_PUSH_BUTTON
+                       and node.getState().contains(pyatspi.STATE_SHOWING) for node in walk(self.frame))
+        except GLib.Error:
+            return False
+
+    def take(self, name):
+        click(self.frame, name)
+
+    def drop(self, file):
+        picker = wait(lambda: output("xdotool", "getactivewindow"), "the picker was not in front")
+        with subprocess.Popen([sys.executable, "-W", "ignore", ROOT / "native/linux/drag-file.py", file], stdout=subprocess.PIPE, text=True) as source:
+            try:
+                assert source.stdout.readline() == "ready\n", "there was nothing to drag"
+                output("xdotool", "mousemove", "20", "20", "mousedown", "1")
+                for step in ("200", "240", "280"):  # A few moves, because one jump is not a drag.
+                    output("xdotool", "mousemove", "--window", picker, step, step, "sleep", "0.2")
+                output("xdotool", "mouseup", "1")
+                assert source.stdout.readline() == "taken\n", "the picker did not take the file"
+            finally:
+                source.terminate()
+
+    def dismiss(self):
+        picker = output("xdotool", "getactivewindow")
+        key("Escape")
+        wait(lambda: subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^Ibis$"], capture_output=True,
+                                    text=True).stdout.split().count(picker) == 0, "Escape did not hide the picker")
+
     def typed(self, text):
         type_text(text)
+
+    def rub_out(self):
+        key("BackSpace")
 
     def press_down(self):
         key("Down")
@@ -1214,6 +1330,9 @@ class LibraryPage:
 
     def chosen(self, citation):
         wait(lambda: named(self.frame, citation), f"the preview did not show {citation}")
+
+    def told(self, message):
+        wait(lambda: named(self.frame, plain(message)), f"the picker did not say {message}")
 
     def cited(self, seconds=15):
         return until(lambda: (text := clipboard().decode()) != "before the citation" and text, seconds=seconds)
@@ -1657,8 +1776,7 @@ def x11_check(build, paste, first_citation):
                 exercise(build, "website/sample.bib", enter_keys, "app.quit")
                 exercise(build, "website/sample.bib", details_and_headings, "app.quit")
                 exercise(build, "website/sample.bib", repeated_page, "app.quit")
-                if os.environ.get("IBIS_PDFIUM") or build.with_name("libpdfium.so").is_file():
-                    exercise(build, "native-macos/Tidal Notebook.bib", preview_attachment, "app.quit")
+                exercise(build, "native-macos/Tidal Notebook.bib", preview_attachment, "app.quit")
                 resume_draft(build)
             with tempfile.TemporaryDirectory() as folder:
                 library = Path(folder) / "menu.bib"
@@ -1715,8 +1833,10 @@ if __name__ == "__main__":
         parser.error("Run under xvfb-run and dbus-run-session.")
     ATTEMPT.begin()
     try:
+        if not (args.paste or os.environ.get("IBIS_PDFIUM") or build.with_name("libpdfium.so").is_file()):
+            raise FileNotFoundError("PDFium is missing, so Ibis can read no PDF. Run scripts/pdfium.py and set IBIS_PDFIUM.")
         x11_check(build, args.paste, args.first_citation)
     except (Exception, KeyboardInterrupt) as error:
         ATTEMPT.end(error)
         raise
-    ATTEMPT.end()
+    raise SystemExit(ATTEMPT.end())

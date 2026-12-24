@@ -363,6 +363,9 @@ pub enum HomeResult {
     LibraryChanged {
         message: String,
         item: Option<ItemRef>,
+        /// Takes back this change. The Library's own Undo is for the newest
+        /// one, which another window may have made since.
+        undo: Option<HomeLibraryUndo>,
     },
 }
 
@@ -423,7 +426,7 @@ pub struct HomeLibraryItem {
 
 /// The change Undo takes back. Sending its name means a newer change is never
 /// taken back in its place.
-#[derive(Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct HomeLibraryUndo {
     pub change: Fingerprint,
     pub label: String,
@@ -460,6 +463,8 @@ pub struct HomeLibraryRow {
     pub title: String,
     pub author: String,
     pub year: String,
+    /// What tells this reference from another of its title, on one line.
+    pub told_apart: String,
     pub details: Vec<RecordProperty>,
     pub has_pdf: bool,
     pub pdf_actions: Vec<LibraryPdfAction>,

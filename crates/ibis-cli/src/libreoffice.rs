@@ -16,6 +16,7 @@ use ibis_core::contract::{EngineError, ErrorCode, ExitCode};
 use ibis_engine::libreoffice::{State, Status, status};
 use ibis_engine::{CitationPlace, Engine, FieldsApp, MoveStep, libreoffice, protocol};
 use serde_json::{Value, json};
+use std::cell::RefCell;
 use std::io::{BufRead, Write};
 
 pub(super) fn command() -> Command {
@@ -64,6 +65,7 @@ pub(super) fn run(
             Ok(ExitCode::Ok)
         }
         Some(("edit", edit)) => {
+            let output = RefCell::new(output);
             let (name, params) = edit.subcommand().ok_or(EngineError::new(ErrorCode::Usage))?;
             let answer = change(
                 engine,
@@ -73,7 +75,7 @@ pub(super) fn run(
                 params,
                 &mut Writer {
                     input,
-                    output,
+                    output: &output,
                     placed: None,
                 },
             );
@@ -81,7 +83,7 @@ pub(super) fn run(
                 Ok(outcome) => json!({ "done": outcome }),
                 Err(problem) => json!({ "failed": sentence(problem) }),
             };
-            protocol::write_frame(output, &line).map_err(|_| EngineError::new(ErrorCode::Internal))?;
+            protocol::write_frame(*output.borrow_mut(), &line).map_err(|_| EngineError::new(ErrorCode::Internal))?;
             Ok(if answer.is_ok() {
                 ExitCode::Ok
             } else {
@@ -150,10 +152,10 @@ fn change(
                 })
                 .collect();
             // The list starts on the document's own style, so Apply alone changes nothing.
-            let current = writer.read()?.prefs.map(|prefs| {
-                let current = ibis_engine::Field::document_style(&prefs, FieldsApp::Libreoffice);
-                choices.iter().position(|(_, style)| Some(style) == current.as_ref())
-            });
+            let snapshot = writer.read()?;
+            let codes = snapshot.fields.iter().map(|field| field.code.as_str());
+            let current = ibis_engine::Field::document_style(FieldsApp::Libreoffice, snapshot.prefs.as_deref(), codes)
+                .map(|current| choices.iter().position(|(_, style)| *style == current));
             let index = writer.choose(
                 "step-restyle",
                 "style",
@@ -170,7 +172,14 @@ fn change(
         _ => Edit::Refresh,
     };
     let libraries = Libraries::new(engine, matches, defaults);
-    let mut fields = |request: &ibis_engine::FieldsRequest| libraries.fields(request).map_err(|_| Problem::Engine);
+    let output = writer.output;
+    let mut fields = |request: &ibis_engine::FieldsRequest| {
+        // Nobody to hear it is no reason to stop.
+        let mut moved = |done, total| {
+            let _ = protocol::write_frame(&mut *output.borrow_mut(), &json!({ "moved": [done, total] }));
+        };
+        libraries.fields(request, &mut moved).map_err(|_| Problem::Engine)
+    };
     document::run_in(
         writer,
         FieldsApp::Libreoffice,
@@ -184,7 +193,8 @@ fn change(
 /// The open Writer document, through the add-on on the other end of the pipes.
 struct Writer<'a, R, W> {
     input: &'a mut R,
-    output: &'a mut W,
+    /// Shared with the word of how far the citations are.
+    output: &'a RefCell<W>,
     /// The empty field placed for this command, where the cursor goes after.
     placed: Option<String>,
 }
@@ -245,7 +255,7 @@ impl<R: BufRead, W: Write> Writer<'_, R, W> {
     }
 
     fn ask(&mut self, request: Value) -> Result<Value, Problem> {
-        protocol::write_frame(self.output, &request).map_err(|_| Problem::Word(None))?;
+        protocol::write_frame(&mut *self.output.borrow_mut(), &request).map_err(|_| Problem::Word(None))?;
         let mut reply = protocol::read_response_frame(self.input)
             .ok()
             .flatten()

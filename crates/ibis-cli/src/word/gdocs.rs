@@ -179,7 +179,7 @@ fn handle(
             Ok(Value::Null)
         }
         (Some("POST"), Some("/pair")) => {
-            if json_body(reader, &request)? != json!({}) {
+            if json_body(reader, &request, protocol::MAX_REQUEST_BYTES)? != json!({}) {
                 return Err(denied());
             }
             let token = pairing
@@ -204,7 +204,7 @@ fn handle(
             if !pairing.accepts(origin, authorization).map_err(unreadable)? {
                 return Err(refuse("401 Unauthorized", "token"));
             }
-            let call = json_body(reader, &request)?;
+            let call = json_body(reader, &request, super::MAX_DOCUMENT_BYTES)?;
             // Reading the body can outlive a grant. Recheck before dispatch.
             if !pairing.accepts(origin, authorization).map_err(unreadable)? {
                 return Err(refuse("401 Unauthorized", "token"));
@@ -428,7 +428,7 @@ mod tests {
     fn size_and_framing_are_checked_before_allocating() {
         let raw = request("/pair", "", "{}");
         let send = |s: &str| send_request(s, &fresh().1, &Mutex::default());
-        let too_big = format!("Length: {}", protocol::MAX_REQUEST_BYTES + 1);
+        let too_big = format!("Length: {}", super::super::MAX_DOCUMENT_BYTES + 1);
         assert_eq!(send(&raw.replace("Length: 2", &too_big)), Err("size"));
         assert_eq!(
             send(&request("/pair", "Transfer-Encoding: chunked\r\n", "{}")),

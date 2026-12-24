@@ -13,6 +13,8 @@ pub(crate) fn search_works(
     asked: &mut Vec<OnlineService>,
     cancel: &Cancellation,
 ) -> Result<Option<(Vec<Value>, OnlineService)>, EngineError> {
+    // No service is named as asked for text that is never sent.
+    place::may_leave(query)?;
     let mut unreached = None;
     let mut fallback = None;
     for source in CATALOGUES {

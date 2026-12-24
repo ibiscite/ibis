@@ -230,6 +230,47 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_from_another_system_leaves_this_ones_picker_keys() {
+        use crate::settings::Shortcuts;
+        use ibis_core::{contract::picker::PickerActionId, destination::System};
+        let command = PickerActionId::Peek;
+        let keys = |system, key: &str| {
+            [(
+                command,
+                Shortcuts::from(std::collections::BTreeMap::from([(system, key.to_owned())])),
+            )]
+            .into()
+        };
+        let other = if crate::SYSTEM == System::Macos {
+            System::Windows
+        } else {
+            System::Macos
+        };
+        let mut there = Settings::default();
+        there.portable.text_size = Some(TextSize::Larger);
+        there.portable.keys = keys(other, "Alt+Q");
+        let text = |settings: &Settings, on: System| {
+            let mut copy: serde_json::Value =
+                serde_json::from_str(&backup::export(settings, "0.0.0").unwrap()).unwrap();
+            copy["made_on"] = serde_json::json!(on);
+            backup::parse(&copy.to_string()).unwrap()
+        };
+        let mut here = Settings::default();
+        here.portable.keys = keys(crate::SYSTEM, "Alt+W");
+        let restored = |copy: &Backup| {
+            let plan = backup::plan(&here, copy, |_| true);
+            plan.restored
+                .portable
+                .keys
+                .get(&command)
+                .map(|keys| keys.by_system().len())
+        };
+        assert_eq!(restored(&text(&there, other)), Some(2));
+        // This system's own backup says that it had none.
+        assert_eq!(restored(&text(&there, crate::SYSTEM)), Some(1));
+    }
+
+    #[test]
     fn applying_a_copy_with_another_library_keeps_it_for_undo() {
         use crate::settings::LibrarySetting;
         let dir = tempfile::tempdir().unwrap();
