@@ -983,16 +983,7 @@ final class HomeStore: ObservableObject {
         case .finishDocument, .exportDocument, .exportReferences: savedFiles[destination] = nil
         default: break
         }
-        let source: URL?
-        switch work {
-        case .copyCitation where destination == .library,
-             .reviewBibliography where destination == .library,
-             .openReference where destination == .library,
-             .libraryChange:
-            source = nil
-        default:
-            source = libraryFile
-        }
+        let source = libraryFile
         task = Task { [weak self, startHome] in
             do {
                 let request = HomeStartRequest(language: PickerWords.language, libraryFile: source?.path, work: work)

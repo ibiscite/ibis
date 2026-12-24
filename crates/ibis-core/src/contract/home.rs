@@ -460,6 +460,8 @@ pub struct HomeLibraryRow {
     pub title: String,
     pub author: String,
     pub year: String,
+    /// What tells this reference from another of its title, on one line.
+    pub told_apart: String,
     pub details: Vec<RecordProperty>,
     pub has_pdf: bool,
     pub pdf_actions: Vec<LibraryPdfAction>,

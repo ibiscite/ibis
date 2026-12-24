@@ -3799,6 +3799,26 @@ fn reference_actions_copy_each_export_format_and_open_the_doi() {
         run(PickerRowAction::OpenLink),
         "https://doi.org/10.5555/invented.1%3F%23"
     );
+    // The reference keeps its italics, unless settings ask for plain text.
+    for plain in [false, true] {
+        picker.set_choices(
+            &engine,
+            PickerChoices {
+                plain_references: plain,
+                ..Default::default()
+            },
+        );
+        let intent = PickerIntent::RowAction {
+            item: menu.items[0].clone(),
+            action: PickerRowAction::CopyEntry,
+        };
+        let Some(PickerEffect::CopyCitation { content }) = picker.act(&engine, intent).unwrap().effect else {
+            panic!("no copy");
+        };
+        assert!(content.text.contains("lanterns"));
+        assert_eq!(content.html.is_none(), plain);
+        assert_eq!(content.rtf.is_none(), plain);
+    }
     let shelf = act(&mut picker, &engine, json!({"intent":"add"}));
     let commands = act(&mut picker, &engine, json!({"intent":"type","query":">open reference"}));
     let result = act(

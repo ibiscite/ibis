@@ -2445,6 +2445,7 @@ public sealed partial record HomeLibraryRow(
     [property: JsonPropertyName("revision"), JsonRequired] string Revision,
     [property: JsonPropertyName("sources"), JsonRequired] string[] Sources,
     [property: JsonPropertyName("title"), JsonRequired] string Title,
+    [property: JsonPropertyName("told_apart"), JsonRequired] string ToldApart,
     [property: JsonPropertyName("venue"), JsonRequired] string Venue,
     [property: JsonPropertyName("year"), JsonRequired] string Year);
 

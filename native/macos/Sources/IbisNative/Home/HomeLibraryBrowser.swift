@@ -232,7 +232,7 @@ struct HomeLibraryBrowser: View {
                         ForEach(0..<2, id: \.self) { i in
                             Button(store.libraryRows.first(where: { $0.item == ids[i] })?.title ?? ids[i].key) {
                                 merging = Merging(keep: items[i], retire: items[1-i],
-                                                  summary: "\(described(ids[1-i]))\n→ \(described(ids[i]))")
+                                                  summary: "\(described(ids[1-i]))\n\n→ \(described(ids[i]))")
                             }
                         }
                     }
@@ -244,7 +244,7 @@ struct HomeLibraryBrowser: View {
 
     private func described(_ item: ItemRef) -> String {
         guard let row = store.libraryRows.first(where: { $0.item == item }) else { return item.key }
-        return [row.title, row.author, row.year, row.key].filter { !$0.isEmpty }.joined(separator: " · ")
+        return "\(row.title)\n\(row.toldApart)"
     }
 
     private func filters(_ library: HomeLibraryView) -> some View {

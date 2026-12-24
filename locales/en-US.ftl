@@ -1905,6 +1905,7 @@ home-local-check = Checked offline. Turn on Online actions to check links and DO
 home-incomplete-check = Part of the document couldn’t be checked.
 home-check-marker = Unreadable citation marker
 home-check-missing = { $key } isn’t in your library
+home-check-hint = { $finding }. { $hint }
 home-check-near = Did you mean { $keys }?
 home-check-candidate = Perhaps { $work }.
 home-fix-add = Add to { $file }
@@ -2038,7 +2039,7 @@ review-not-checked = { $count ->
 home-check-link-dead = Broken link: { $url }
 home-check-link-unavailable = Couldn’t check this link: { $url }
 home-check-link-refused = This link isn’t allowed by the online link rules
-home-exported = Saved the cited references.
+home-exported = Saved the references.
 home-export-partial = Saved the references Ibis could export. Some citations need attention.
 home-export-empty = There are no resolved references to export.
 home-finished =
@@ -2798,6 +2799,7 @@ picker-native-resumed-other-app = Your draft is open in a different app.
 picker-chosen-references = Chosen references
 picker-chosen-count = { $count } chosen
 picker-keyboard-help = Keyboard Shortcuts
+picker-native-main-menu = Main Menu
 picker-key-move = Move Highlight
 picker-key-run-action = Run Action
 picker-key-next-control = Next Control
@@ -3941,6 +3943,7 @@ record-length = Shorten this text and remove any null characters.
 intake-review = Review References
 intake-folder = Choose Folder…
 intake-changed = A file or your Library changed. Ibis read it again. Review the updated list before saving.
+intake-two-works = Two different works can’t complete the same reference. Save one of them as a new reference.
 intake-no-title = This reference doesn’t have a title.
 intake-folder-empty = Ibis couldn’t find any readable references or PDFs in this folder.
 intake-unreadable = Ibis couldn’t read this entry. Check its format and punctuation.
@@ -3948,11 +3951,25 @@ intake-limit = Ibis couldn’t read everything. Try fewer files or smaller files
 intake-repeat = In this list twice, with different details
 intake-key = Another reference already uses its citation key, so this one gets a new key
 intake-summary = New: { $new }. Already in your Library: { $held }. Couldn’t read: { $unread }.
+intake-no-pdf = PDFs Ibis couldn’t open: { $count }.
 intake-conflict = In your Library with different details
 intake-existing = Already in your Library
 intake-fill = Add Missing Details and Files
 intake-both = Save as a New Reference
 intake-new = New reference
+intake-rest = { $count ->
+    [one] { $count } more reference
+   *[other] { $count } more references
+ }
+intake-rest-reason = { $saves ->
+    [0] None of these is saved.
+   *[other] Saves { $saves } of them.
+ }{ $left ->
+    [0] {""}
+   *[other] { " " }Leaves out { $left } that are already in your Library or need your decision. Import the file again to see those first
+ }
+intake-trashed = In the Trash
+intake-restore = Take Out of the Trash
 intake-saved = References saved: { $count }
 intake-attach = Attach PDF…
 intake-prefer = Open First

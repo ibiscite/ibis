@@ -384,8 +384,7 @@ public sealed partial class IbisWindow
                 var keep = new RadioButtons
                 {
                     Header = w.Keep,
-                    ItemsSource = rows.Select(r => string.Join(" · ",
-                        new[] { r.Title, r.Author, r.Year, r.Key }.Where(part => part.Length > 0))).ToArray(),
+                    ItemsSource = rows.Select(r => $"{r.Title}\n{r.ToldApart}").ToArray(),
                     SelectedIndex = 0,
                 };
                 if (await Confirm(w.Merge, keep, w.Merge) && keep.SelectedIndex is 0 or 1)

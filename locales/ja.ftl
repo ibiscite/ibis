@@ -1974,6 +1974,7 @@ picker-native-access-why = { $app } が元のアプリで ⌘V を押すには�
 picker-native-access-turn-on = リストで{ $app }をオンにする
 picker-native-access-drag = リストに表示されていない場合は、このアイコンをリストにドラッグしてください。
 picker-native-move-earlier = 前に移動
+picker-native-main-menu = メインメニュー
 picker-native-move-later = 後ろに移動
 picker-native-reference-count = { $count }件を選択中
 picker-native-read-locator = { $term } { $value }
@@ -2688,6 +2689,7 @@ home-upload-changed = アカウントまたはパックが変更されました�
 home-upload-limit = サービスの上限を超えています。小さいパックにして再確認してください。
 home-zenodo-token-help = 権限をdeposit:writeに限定してZenodoトークンを作成
 home-uploaded-zenodo = ファイル { $files } 件を含むZenodoの下書きを作成しました。自分だけが閲覧できます。開いて著者を追加し、準備ができたらZenodoで「公開」を押してください。
+home-check-hint = { $finding }。{ $hint }
 home-check-near = { $keys } のことですか？
 home-check-candidate = { $work } かもしれません。
 home-fix-add = { $file } に追加
@@ -3702,6 +3704,7 @@ record-length = テキストを短くし、ヌル文字を削除してくださ�
 intake-review = 参考文献を確認
 intake-folder = フォルダを選択…
 intake-changed = ファイルまたはライブラリが変更されたため、再度読み込みました。保存する前に更新された一覧を確認してください。
+intake-two-works = 異なる2つの文献で同じ参考文献を補完することはできません。どちらか一方を新しい参考文献として保存してください。
 intake-no-title = この参考文献にはタイトルがありません。
 intake-folder-empty = このフォルダに読み込める参考文献やPDFが見つかりませんでした。
 intake-unreadable = この項目を読み込めませんでした。形式と句読点を確認してください。
@@ -3709,11 +3712,24 @@ intake-limit = すべてを読み込めませんでした。ファイルの数�
 intake-repeat = この一覧に2回あり、情報が異なります
 intake-key = 引用キーが別の参考文献で使われているため、新しいキーを付けます
 intake-summary = 新規：{ $new }。ライブラリにあるもの：{ $held }。読み込めなかったもの：{ $unread }。
+intake-no-pdf = Ibisが開けなかったPDF: { $count }。
 intake-conflict = ライブラリの情報と異なります
 intake-existing = ライブラリにあります
 intake-fill = 不足している情報とファイルを追加
 intake-both = 新しい参考文献として保存
 intake-new = 新しい参考文献
+intake-rest = { $count ->
+   *[other] ほか { $count } 件の文献
+ }
+intake-rest-reason = { $saves ->
+    [0] これらは保存されません。
+   *[other] このうち { $saves } 件を保存します。
+ }{ $left ->
+    [0] {""}
+   *[other] ライブラリにすでにあるもの、または確認が必要なもの { $left } 件は除きます。もう一度ファイルを読み込むと、それらが先に表示されます
+ }
+intake-trashed = ゴミ箱にあります
+intake-restore = ゴミ箱から出す
 intake-saved = 保存した参考文献：{ $count }
 intake-attach = PDFを添付…
 intake-prefer = 最初に開く

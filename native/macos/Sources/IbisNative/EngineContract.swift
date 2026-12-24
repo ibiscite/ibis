@@ -2406,6 +2406,7 @@ struct HomeLibraryRow: Codable, Hashable, Sendable {
     let revision: Fingerprint
     let sources: [String]
     let title: String
+    let toldApart: String
     let venue: String
     let year: String
 
@@ -2421,6 +2422,7 @@ struct HomeLibraryRow: Codable, Hashable, Sendable {
         case revision = "revision"
         case sources = "sources"
         case title = "title"
+        case toldApart = "told_apart"
         case venue = "venue"
         case year = "year"
     }
