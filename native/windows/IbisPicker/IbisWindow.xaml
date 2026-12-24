@@ -265,9 +265,6 @@
                                     <TextBlock x:Name="LibraryReportMessage" Style="{ThemeResource BodyStrongTextBlockStyle}"
                                                TextWrapping="Wrap" IsTextSelectionEnabled="True"
                                                AutomationProperties.LiveSetting="Polite" />
-                                    <StackPanel x:Name="LibraryFindings" Spacing="{StaticResource GapTight}" />
-                                    <TextBlock x:Name="LibraryReportNote" TextWrapping="Wrap" IsTextSelectionEnabled="True"
-                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                     <ContentPresenter x:Name="LibraryPreview" />
                                 </StackPanel>
                             </StackPanel>

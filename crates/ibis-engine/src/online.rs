@@ -48,7 +48,7 @@ pub use review::{
     IdentifierIssue, IdentifierProblem, OpenAccessCheck, OpenAccessResult, OpenAccessStatus, SuggestedChange,
     Suggestions, fixes,
 };
-pub(crate) use review::{identifiers, names, open_access, open_access_checks, unpaywall_ready};
+pub(crate) use review::{identifiers, names, open_access, open_access_checks, still_stands, unpaywall_ready};
 
 /// The filename supplies the stable ID. Named software is requested
 /// explicitly. Every other catalogue has its own Settings switch.

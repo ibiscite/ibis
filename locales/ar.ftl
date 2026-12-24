@@ -2741,18 +2741,26 @@ home-attention-additions = { $count ->
    *[other] { $count } مرجع من تطبيقات الذكاء الاصطناعي ينتظر قرارك
 }
 home-attention-more = { $count ->
-    [zero] لا مدخلات أخرى تحتاج إلى انتباه
-    [one] مدخل آخر يحتاج إلى انتباه
-    [two] مدخلان آخران يحتاجان إلى انتباه
-    [few] { $count } مدخلات أخرى تحتاج إلى انتباه
-    [many] { $count } مدخلًا آخر يحتاج إلى انتباه
-   *[other] { $count } مدخل آخر يحتاج إلى انتباه
+    [zero] لا شيء آخر
+    [one] سطر آخر يظهر حين يُحلّ أحد هذه
+    [two] سطران آخران يظهران حين تُحلّ هذه
+    [few] { $count } أسطر أخرى تظهر حين تُحلّ هذه
+    [many] { $count } سطرًا آخر يظهر حين تُحلّ هذه
+   *[other] { $count } سطر آخر يظهر حين تُحلّ هذه
+}
+home-attention-corrections = { $count ->
+    [zero] لا مراجع للتصحيح
+    [one] يمكن تصحيح مرجع واحد
+    [two] يمكن تصحيح مرجعين معًا
+    [few] يمكن تصحيح { $count } مراجع معًا
+    [many] يمكن تصحيح { $count } مرجعًا معًا
+   *[other] يمكن تصحيح { $count } مرجع معًا
 }
 home-attention-key = يستخدم أكثر من مدخل المفتاح { $key }
 home-attention-unread = تعذّرت قراءة { $entry }: { $reason }
 home-attention-shared-key = يستخدم أكثر من مرجع المفتاح { $key }
-home-show-references = اعرض المراجع
-home-show-references-help = اعرضها في المكتبة، حيث يمكنك تغيير مفتاح أو دمجها.
+home-show-references = اعرض في المكتبة
+home-show-references-help = اعرضه في المكتبة، حيث يمكنك تغيير المراجع أو دمجها.
 home-attention-leave = اتركه كما هو
 home-attention-leave-help = أخفِ هذا السطر. يمكنك إظهاره مجددًا.
 home-attention-leave-done = تُرك كما هو

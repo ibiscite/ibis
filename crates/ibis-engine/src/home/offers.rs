@@ -4,6 +4,7 @@
 
 use super::Words;
 use super::attention::Line;
+use super::checked_library::CheckedLibrary;
 use crate::Engine;
 use crate::request::{BibRequest, CitedAs};
 use crate::write::bibtools::BibResult;
@@ -11,6 +12,7 @@ use ibis_core::contract::change::EntryFields;
 use ibis_core::contract::home::*;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, LibraryId};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Target {
@@ -170,18 +172,19 @@ pub(super) fn revision() -> Result<u64, EngineError> {
     Ok((bits >> 11).max(1))
 }
 
-/// A document's report, a library check's report and the overview are shown
-/// at once, and each ends only when a newer one of its kind arrives.
+/// A document's report and the overview are shown at once, and each ends only
+/// when a newer one of its kind arrives.
 #[derive(Default)]
 pub(super) struct Memory {
     pub document: Option<Offers>,
-    pub library: Option<Offers>,
     pub overview: Option<Offers>,
+    /// What the last library check found, for the overview.
+    pub checked: Option<Arc<CheckedLibrary>>,
 }
 
 impl Memory {
     pub(super) fn find(&self, offer: HomeOffer) -> Option<(&Offers, &Target)> {
-        [&self.document, &self.library, &self.overview]
+        [&self.document, &self.overview]
             .into_iter()
             .flatten()
             .find(|offers| offers.revision == offer.revision)

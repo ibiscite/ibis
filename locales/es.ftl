@@ -2731,15 +2731,20 @@ home-attention-additions = { $count ->
    *[other] { $count } referencias de apps de IA esperan tu decisión
 }
 home-attention-more = { $count ->
-    [one] 1 entrada más requiere atención
-    [many] { $count } entradas más requieren atención
-   *[other] { $count } entradas más requieren atención
+    [one] 1 más aparecerá cuando se resuelva una de estas
+    [many] { $count } más aparecerán a medida que se resuelvan estas
+   *[other] { $count } más aparecerán a medida que se resuelvan estas
+}
+home-attention-corrections = { $count ->
+    [one] Se puede corregir 1 referencia
+    [many] Se pueden corregir { $count } referencias a la vez
+   *[other] Se pueden corregir { $count } referencias a la vez
 }
 home-attention-key = Más de una entrada usa la clave { $key }
 home-attention-unread = No se puede leer { $entry }: { $reason }
 home-attention-shared-key = Más de una referencia usa la clave { $key }
-home-show-references = Mostrar referencias
-home-show-references-help = Míralas en la biblioteca, donde puedes cambiar una clave o fusionarlas.
+home-show-references = Mostrar en la biblioteca
+home-show-references-help = Búscala en la biblioteca, donde puedes cambiar o fusionar referencias.
 home-attention-leave = Dejar así
 home-attention-leave-help = Oculta esta línea. Puedes volver a mostrarla.
 home-attention-leave-done = Se deja como está

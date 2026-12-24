@@ -764,14 +764,14 @@ fn each_entry_the_library_leaves_out_has_a_line_until_it_is_mended() {
 #[test]
 fn the_overview_shows_the_first_problems_and_counts_the_rest() {
     let mut fixture = Fixture::new();
-    let broken: String = (0..23)
+    let broken: String = (0..53)
         .map(|n| format!("@book{{broken{n}, title={{Invented}}, year}}\n"))
         .collect();
     fs::write(&fixture.library, broken).unwrap();
     let overview = fixture.overview();
     let lines = lines(&overview);
-    assert_eq!(lines.len(), 21);
-    assert_eq!(lines[20], ("3 more entries need attention".into(), None, None));
+    assert_eq!(lines.len(), 51);
+    assert_eq!(lines[50], ("3 more show as these go".into(), None, None));
 }
 
 #[test]
@@ -782,7 +782,7 @@ fn a_line_left_as_it_is_stays_hidden_until_it_is_asked_for_or_its_problem_change
     fs::write(&fixture.library, broken("year") + &lantern).unwrap();
     let choose = |fixture: &mut Fixture, action: &HomeAction| {
         let job = fixture.run(HomeWork::Offered { offer: offer(action) });
-        let Some(HomeResult::LibraryChanged { message, .. }) = job.result else {
+        let Some(HomeResult::Attention { message }) = job.result else {
             panic!("{}", job.status)
         };
         message
@@ -839,40 +839,73 @@ fn an_addition_an_ai_app_asks_for_has_a_line_until_it_is_decided() {
 }
 
 #[test]
-fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_review() {
+fn what_check_library_finds_joins_the_list_until_it_is_corrected() {
     let mut fixture = Fixture::new();
-    fs::write(
-        &fixture.library,
-        format!("{LIBRARY}\n@article{{fen2025, author={{Fen, Rui}}, title={{Invented Bridges}}, year={{2025}}, doi={{https://doi.org/10.5555/Bridges}}}}\n"),
-    )
-    .unwrap();
-    let report = fixture.report(HomeWork::CheckLibrary {});
-    assert_eq!(report.message, "1 change to review, 1 other finding.");
-    assert_eq!(report.findings.len(), 1);
-    assert!(matches!(report.findings[0].kind, HomeFindingKind::Identifier));
-    assert!(report.findings[0].action.is_none());
-    assert!(
-        report.findings[0].text.contains("not-a-doi"),
-        "{}",
-        report.findings[0].text
-    );
-    let offer = report.fixes.unwrap();
-    // Reading the overview again must not end the review the check opened.
-    fixture.overview();
-    let change = fixture.jobs.change(HomeChange::Offered { offer, apply: None }).unwrap();
-    let BibRequest::Fix { path, set, .. } = change.request else {
-        panic!("expected corrections")
+    let entry =
+        |key: &str, doi: &str| format!("@article{{{key}, title={{Invented {key}}}, year={{2025}}, doi={{{doi}}}}}\n");
+    let library = [
+        entry("vale", "not-a-doi"),
+        entry("fen", "https://doi.org/10.5555/Bridges"),
+        entry("tern", "https://doi.org/10.5555/Tide"),
+    ];
+    fs::write(&fixture.library, library.concat()).unwrap();
+    let check = |fixture: &mut Fixture, work| {
+        let job = fixture.run(work);
+        let Some(HomeResult::Attention { message }) = job.result else {
+            panic!("{}", job.status)
+        };
+        message
     };
-    assert_eq!(path, fixture.library);
-    let [entry] = set.as_slice() else {
-        panic!("expected one correction")
-    };
-    assert_eq!(
-        (entry.key.as_str(), entry.doi.as_deref()),
-        ("fen2025", Some("10.5555/Bridges"))
-    );
     let words = Words(Language::default());
-    assert_eq!(report.note.unwrap(), words.get("review-offline"));
+    let said = format!("2 changes to review, 1 other finding. {}", words.get("review-offline"));
+    assert_eq!(check(&mut fixture, HomeWork::CheckLibrary {}), said);
+
+    let labels = |overview: &HomeLibraryOverview| -> Vec<(String, String)> {
+        let lines = lines(overview).into_iter();
+        lines
+            .map(|(text, _, action)| (text, action.unwrap().to_owned()))
+            .collect()
+    };
+    let line = |text: &str, action: &str| (text.to_owned(), action.to_owned());
+    let together = line("2 references can be corrected together", "Review Changes");
+    let vale = line("vale — The DOI not-a-doi isn’t valid.", "Show in Library");
+    let fen = line("fen — Write the DOI as 10.5555/Bridges.", "Review Changes");
+    let tern = line("tern — Write the DOI as 10.5555/Tide.", "Review Changes");
+    let overview = fixture.overview();
+    assert_eq!(labels(&overview), [together, vale.clone(), fen.clone(), tern.clone()]);
+
+    let corrected = |fixture: &Fixture, action: &HomeAction| {
+        let offer = offer(action);
+        let change = fixture.jobs.change(HomeChange::Offered { offer, apply: None }).unwrap();
+        let BibRequest::Fix { path, set, .. } = change.request else {
+            panic!("expected corrections")
+        };
+        assert_eq!(path, fixture.library);
+        set.into_iter()
+            .map(|entry| (entry.key, entry.doi.unwrap()))
+            .collect::<Vec<_>>()
+    };
+    // Reading the overview again must not end a review that is open.
+    fixture.overview();
+    let both = corrected(&fixture, overview.attention[0].action.as_ref().unwrap());
+    let fixed = |key: &str, doi: &str| (key.to_owned(), doi.to_owned());
+    assert_eq!(both, [fixed("fen", "10.5555/Bridges"), fixed("tern", "10.5555/Tide")]);
+    let one = corrected(&fixture, overview.attention[2].action.as_ref().unwrap());
+    assert_eq!(one, [fixed("fen", "10.5555/Bridges")]);
+
+    // One left as it is stays out of the correction for all.
+    let leave = offer(overview.attention[2].leave.as_ref().unwrap());
+    check(&mut fixture, HomeWork::Offered { offer: leave });
+    let left = line("1 line left as it is", "Show Again");
+    assert_eq!(labels(&fixture.overview()), [vale.clone(), tern, left]);
+
+    let mended = [
+        entry("vale", "not-a-doi"),
+        entry("fen", "10.5555/Bridges"),
+        entry("tern", "10.5555/Tide"),
+    ];
+    fs::write(&fixture.library, mended.concat()).unwrap();
+    assert_eq!(labels(&fixture.overview()), [vale]);
 }
 
 #[test]

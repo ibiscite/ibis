@@ -57,14 +57,22 @@ def exercise(app, environment, library, module, driver, pictures):
                 assert not state()["tidy"]
                 return
 
-            def reviewed():
-                current = state()
-                return all(current.get(part) for part in ("summary", "offline", "finding", "entry", "comparison"))
+            def shows(*parts):
+                def shown():
+                    current = state()
+                    return all(current.get(part) for part in parts)
 
-            try:
-                wait(process, reviewed, "the summary, invalid DOI finding and before-and-after DOI")
-            except AssertionError as error:
-                raise AssertionError(f"{error}. Last UIA state {state()}") from error
+                try:
+                    wait(process, shown, f"the {', '.join(parts)}")
+                except AssertionError as error:
+                    raise AssertionError(f"{error}. Last UIA state {state()}") from error
+
+            shows("summary", "offline", "finding", "entry")
+            wait(process, lambda: read(home, action="HomeReviewControl",
+                                       reviewQuery={"id": "home-review-changes", "focus": True}).get("focused"),
+                 "Review Changes beside the DOI to correct")
+            press(home, check.ENTER)
+            shows("comparison")
             if pictures is not None:
                 capture_window(home, process.pid, pictures / "home-check-library.png")
             press(home, 0x1B)

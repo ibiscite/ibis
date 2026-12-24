@@ -160,6 +160,22 @@ struct HomeContent: View {
     }
 }
 
+/// What needs the person now, as the core lists it.
+private struct HomeAttention: View {
+    @ObservedObject var store: HomeStore
+    let words: HomeWords
+
+    var body: some View {
+        if let lines = store.overview?.attention, !lines.isEmpty {
+            Section(words.needsAttention) {
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                    HomeFindingRow(store: store, finding: line, words: words)
+                }
+            }
+        }
+    }
+}
+
 /// The Library stays reachable alongside the open document.
 struct HomeLibraryTools: View {
     @ObservedObject var store: HomeStore
@@ -200,18 +216,7 @@ struct HomeLibraryTools: View {
                     ReviewChangesView(store: store, review: review, words: ReviewChangesWords(words)).id(review.id)
                 }
             }
-            let attention = store.overview?.attention ?? []
-            let findings = store.reports[.library]?.findings ?? []
-            if !attention.isEmpty || !findings.isEmpty {
-                Section(words.needsAttention) {
-                    ForEach(Array(attention.enumerated()), id: \.offset) { _, finding in
-                        HomeFindingRow(store: store, finding: finding, words: words)
-                    }
-                    ForEach(Array(findings.enumerated()), id: \.offset) { index, finding in
-                        HomeFindingRow(store: store, index: index, finding: finding, words: words)
-                    }
-                }
-            }
+            HomeAttention(store: store, words: words)
             Section {
                 ForEach(store.sidebarDocuments, id: \.self) { url in
                     Button {
@@ -512,6 +517,7 @@ private struct HomeCitedView: View {
                     ReviewChangesView(store: store, review: review, words: ReviewChangesWords(words)).id(review.id)
                 }
             }
+            HomeAttention(store: store, words: words)
             if let report = store.reports[.cited] {
                 Section {
                     Text(report.message).textSelection(.enabled)

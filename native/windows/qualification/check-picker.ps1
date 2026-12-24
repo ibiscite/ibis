@@ -160,8 +160,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             $history = Find-Id 'CitedMessage'
             $refresh = Find-Id 'CitedRefresh'
             $problem = Find-Id 'Problem'
-            $summary = Find-Id 'LibraryReportMessage'
-            $note = Find-Id 'LibraryReportNote'
+            $summary = Find-Id 'LibraryStatus'
             # Each review entry groups its title and field comparisons in one selectable block.
             $finding = $entry = $comparison = $false
             if ($summary -and -not $summary.Current.IsOffscreen) {
@@ -184,7 +183,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                       ready = [bool]($refresh -and $refresh.Current.IsEnabled -and -not $refresh.Current.IsOffscreen)
                       problem = [bool]($problem -and -not $problem.Current.IsOffscreen)
                       summary = [bool]($summary -and -not $summary.Current.IsOffscreen -and $summary.Current.Name)
-                      offline = [bool]($note -and -not $note.Current.IsOffscreen -and $note.Current.Name -match 'Online actions')
+                      offline = [bool]($summary -and -not $summary.Current.IsOffscreen -and $summary.Current.Name -match 'Online actions')
                       finding = $finding
                       entry = $entry
                       comparison = $comparison }

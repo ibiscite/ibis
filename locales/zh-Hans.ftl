@@ -2486,13 +2486,16 @@ home-attention-additions = { $count ->
    *[other] AI 应用请求添加的 { $count } 条参考文献正等待你决定
 }
 home-attention-more = { $count ->
-   *[other] 另有 { $count } 个条目需要注意
+   *[other] 另有 { $count } 项，处理完上面的内容后会显示
+}
+home-attention-corrections = { $count ->
+   *[other] 可以一起更正 { $count } 条参考文献
 }
 home-attention-key = 多个条目使用了引用键 { $key }
 home-attention-unread = 无法读取 { $entry }：{ $reason }
 home-attention-shared-key = 多条参考文献使用了引用键 { $key }
-home-show-references = 显示参考文献
-home-show-references-help = 在文献库中查看，可以更改引用键或合并参考文献。
+home-show-references = 在文献库中显示
+home-show-references-help = 在文献库中查看，可以更改或合并参考文献。
 home-attention-leave = 保持原样
 home-attention-leave-help = 隐藏此行。之后可以重新显示。
 home-attention-leave-done = 已保持原样

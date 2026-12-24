@@ -2,6 +2,7 @@
 //! the overview is read, so a line goes when its problem does, or when the
 //! person leaves it as it is.
 
+use super::checked_library::CheckedLibrary;
 use super::{Target, Work};
 use crate::service::LibraryInfo;
 use crate::service::preflight::{ImportRejection, ImportRejectionReason};
@@ -9,9 +10,10 @@ use crate::settings::Settings;
 use ibis_core::contract::Fingerprint;
 use ibis_core::contract::home::{HomeFinding, HomeFindingKind, HomeLibraryOverview, HomeResult};
 use ibis_sources::{SourceWarning, WarningCause, WarningCode};
+use std::path::Path;
 
 /// Lines before the rest become a count. Each one mended lets the next in.
-const LINES: usize = 20;
+const LINES: usize = 50;
 
 /// The lines the person left, beside the settings.
 const LEFT: &str = "attention-left.json";
@@ -25,7 +27,7 @@ pub(super) struct Line {
 }
 
 impl Line {
-    fn new(kind: HomeFindingKind, text: String) -> Self {
+    pub(super) fn new(kind: HomeFindingKind, text: String) -> Self {
         Self {
             finding: HomeFinding {
                 kind,
@@ -45,13 +47,13 @@ impl Line {
         self
     }
 
-    fn offers(mut self, target: Target) -> Self {
+    pub(super) fn offers(mut self, target: Target) -> Self {
         self.target = Some(target);
         self
     }
 
     /// The person may leave the problem `parts` tell from every other.
-    fn may_stay(mut self, parts: &[&str]) -> Self {
+    pub(super) fn may_stay(mut self, parts: &[&str]) -> Self {
         self.problem = Some(Fingerprint::of_bytes(parts.join("\0").as_bytes()));
         self
     }
@@ -68,6 +70,7 @@ impl Work {
         overview: &HomeLibraryOverview,
         saved: &Settings,
         shared: Vec<(String, Vec<String>)>,
+        checked: Option<&CheckedLibrary>,
     ) -> Vec<Line> {
         let mut lines = Vec::new();
         let waiting = crate::write::waiting_additions(&self.settings, saved);
@@ -92,15 +95,15 @@ impl Work {
                 lines.extend(self.left_out(&info, path));
             }
         }
+        if let Some(checked) = checked.filter(|_| overview.problem.is_none()) {
+            lines.extend(self.checked_lines(checked, overview.bibliography.as_deref().map(Path::new)));
+        }
         self.shown(lines)
     }
 
     /// The first lines the person has not left, and what becomes of the rest.
     fn shown(&self, lines: Vec<Line>) -> Vec<Line> {
-        let left = self.left();
-        let (left, mut shown): (Vec<_>, Vec<_>) = lines
-            .into_iter()
-            .partition(|line| line.problem.as_ref().is_some_and(|problem| left.contains(problem)));
+        let (left, mut shown): (Vec<_>, Vec<_>) = lines.into_iter().partition(|line| self.is_left(line));
         let more = shown.len().saturating_sub(LINES);
         if more > 0 {
             shown.truncate(LINES);
@@ -115,16 +118,24 @@ impl Work {
         shown
     }
 
-    fn left(&self) -> Vec<Fingerprint> {
-        std::fs::read(self.settings.with_file_name(LEFT))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
+    pub(super) fn is_left(&self, line: &Line) -> bool {
+        line.problem
+            .as_ref()
+            .is_some_and(|problem| self.left().contains(problem))
+    }
+
+    fn left(&self) -> &[Fingerprint] {
+        self.left.get_or_init(|| {
+            std::fs::read(self.settings.with_file_name(LEFT))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                .unwrap_or_default()
+        })
     }
 
     /// Stop showing `lines`, or show them again.
     pub(super) fn leave(&self, lines: Vec<Fingerprint>, stay: bool) -> Result<HomeResult, String> {
-        let mut left = self.left();
+        let mut left = self.left().to_vec();
         left.retain(|line| !lines.contains(line));
         if stay {
             left.extend(lines);
@@ -134,13 +145,12 @@ impl Work {
             .and_then(|bytes| ibis_os::atomic_file::AtomicFile::new(&self.settings.with_file_name(LEFT), &bytes))
             .and_then(ibis_os::atomic_file::AtomicFile::replace)
             .map_err(|_| self.words.get("home-attention-not-saved"))?;
-        Ok(HomeResult::LibraryChanged {
+        Ok(HomeResult::Attention {
             message: self.words.get(if stay {
                 "home-attention-leave-done"
             } else {
                 "home-attention-show-done"
             }),
-            item: None,
         })
     }
 

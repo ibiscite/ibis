@@ -2664,13 +2664,16 @@ home-attention-additions = { $count ->
    *[other] AIアプリからの文献{ $count }件が確認を待っています
 }
 home-attention-more = { $count ->
-   *[other] ほかに{ $count }件の項目に注意が必要です
+   *[other] ほかに{ $count }件あります。上の項目が片付くと表示されます
+}
+home-attention-corrections = { $count ->
+   *[other] { $count }件の文献をまとめて修正できます
 }
 home-attention-key = 引用キー{ $key }が複数の項目で使われています
 home-attention-unread = { $entry }を読み取れません：{ $reason }
 home-attention-shared-key = 引用キー{ $key }が複数の文献で使われています
-home-show-references = 文献を表示
-home-show-references-help = ライブラリで表示します。引用キーの変更や文献の統合ができます。
+home-show-references = ライブラリに表示
+home-show-references-help = ライブラリで表示します。文献の変更や統合ができます。
 home-attention-leave = このままにする
 home-attention-leave-help = この行を隠します。あとで再表示できます。
 home-attention-leave-done = このままにしました

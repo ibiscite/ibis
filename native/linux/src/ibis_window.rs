@@ -886,8 +886,8 @@ impl Home {
             work,
             HomeWork::Share { .. } | HomeWork::AcknowledgePack { .. } | HomeWork::Upload { .. }
         );
-        // A check or a new library changes what the Library page says.
-        if matches!(work, HomeWork::CheckLibrary {} | HomeWork::StartReferences { .. }) {
+        // A new library changes what the Library page says.
+        if matches!(work, HomeWork::StartReferences { .. }) {
             self.overview_stale.set(true);
         }
         self.busy.set(true);
@@ -916,18 +916,14 @@ impl Home {
                 home.library_file.borrow().clone()
             };
             if matches!(work, HomeWork::Cited {} | HomeWork::CitedSinceOpening {}) {
-                let library = library.clone();
-                match home.call(move |stream| stream.home_overview(library)).await {
-                    Ok(overview) => {
-                        home.overview.replace(Some(overview));
-                    }
-                    Err(error) if error.kind() == io::ErrorKind::Interrupted => return,
-                    Err(_) => {
-                        home.overview.take();
-                    }
-                }
+                home.read_overview(library.clone()).await;
             }
-            let answer = home.run_job(library, work.clone(), generation).await;
+            let answer = home.run_job(library.clone(), work.clone(), generation).await;
+            if let Ok(state) = &answer
+                && matches!(state.result, Some(HomeResult::Attention { .. }))
+            {
+                home.read_overview(library).await;
+            }
             if generation != home.generation.get() {
                 return;
             }
@@ -954,6 +950,18 @@ impl Home {
                 }
             }
         });
+    }
+
+    async fn read_overview(self: &Rc<Self>, library: Option<String>) {
+        match self.call(move |stream| stream.home_overview(library)).await {
+            Ok(overview) => {
+                self.overview.replace(Some(overview));
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => {
+                self.overview.take();
+            }
+        }
     }
 
     async fn run_job(
@@ -1028,11 +1036,6 @@ impl Home {
             return;
         };
         let say = |text: String| self.messages.borrow_mut()[slot(destination)] = Some(text);
-        // A library check contributes one preview for its file.
-        let fixes = match &result {
-            HomeResult::Report { report } => report.fixes,
-            _ => None,
-        };
         let mut bibliography_items = Vec::new();
         match result {
             HomeResult::Document { document } => self.set_document(document),
@@ -1124,6 +1127,7 @@ impl Home {
                     self.draw_record(dialog, *form);
                 }
             }
+            HomeResult::Attention { message } => say(message),
             HomeResult::LibraryChanged { item, message } => {
                 if let Some(dialog) = self.library.saving.take() {
                     dialog.force_close();
@@ -1162,13 +1166,6 @@ impl Home {
         {
             self.busy.set(false);
             self.review_bibliography(destination, bibliography_items);
-        } else if let Some(offer) = fixes
-            && self.section.get() == destination
-            && self.pending_document.borrow().is_none()
-        {
-            self.busy.set(false);
-            self.job.take();
-            self.preview(None, None, offer);
         } else {
             self.end(destination);
         }
@@ -1837,6 +1834,7 @@ impl Home {
             group.add(&row);
             group.add(&self.library_tools(&overview.actions));
             self.page.append(&group);
+            self.attention(words, &overview.attention);
         }
         if let Some(review) = self.inline_review(model, None) {
             self.page.append(&review);

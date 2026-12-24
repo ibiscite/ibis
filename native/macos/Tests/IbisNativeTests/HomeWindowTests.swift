@@ -341,26 +341,32 @@ final class HomeWindowTests: XCTestCase {
             checkLibrary != nil && !store.busy
         }
         try XCTUnwrap(checkLibrary)()
-        try await eventually(details: "The library check should preview one DOI correction inline.",
-                             observed: store.messages[.cited]) {
-            !store.busy && store.inlineReview() != nil
+        let correct = {
+            store.overview?.attention.compactMap(\.action).first {
+                if case .change = $0.target { true } else { false }
+            }
         }
-
-        let fixes = try XCTUnwrap(store.reports[.cited]?.fixes)
+        try await eventually(details: "The library check should list one DOI correction.",
+                             observed: store.messages[.cited]) {
+            !store.busy && correct() != nil
+        }
+        XCTAssertTrue(store.overview?.attention.contains { $0.text.contains("not-a-doi") } == true)
+        store.perform(try XCTUnwrap(correct()))
+        try await eventually { !store.busy && store.inlineReview() != nil }
         XCTAssertNil(controller.window?.attachedSheet)
         let cancelled = try XCTUnwrap(store.inlineReview())
         XCTAssertEqual(cancelled.changes.presentation, .inline)
         store.cancelReview(cancelled)
         XCTAssertNil(store.reviewing)
-        try XCTUnwrap(checkLibrary)()
+        store.perform(try XCTUnwrap(correct()))
         try await eventually { !store.busy && store.inlineReview() != nil }
         let review = try XCTUnwrap(store.inlineReview())
         store.applyReview(cancelled)
         XCTAssertFalse(store.busy)
-        XCTAssertNotEqual(store.reports[.cited]?.fixes, fixes, "A new check makes a new offer.")
         store.applyReview(review)
         store.applyReview(review)
         try await eventually { store.receipt != nil && !store.busy }
+        try await eventually(details: "The corrected reference should leave the list.") { correct() == nil }
         store.undoReceipt()
         try await eventually { store.receipt == nil && !store.busy }
     }

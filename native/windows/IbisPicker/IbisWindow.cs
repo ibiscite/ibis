@@ -400,7 +400,6 @@ public sealed partial class IbisWindow : Window
     {
         ClearPreview();
         LibraryReport.Visibility = Visibility.Collapsed;
-        LibraryFindings.Children.Clear();
     }
 
     private void ReviewKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs args)

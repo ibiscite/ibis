@@ -630,14 +630,10 @@ final class HomeStore: ObservableObject {
             do {
                 let result = try await engine.requestHomeOverview(.init(language: PickerWords.language, libraryFile: source?.path))
                 guard !Task.isCancelled, let self, libraryFile == source else { return }
-                if overview?.path != result.path || overview?.name != result.name || result.problem != nil {
-                    reports[.library] = nil
-                }
                 overview = result
             } catch {
                 guard !Task.isCancelled, let self, libraryFile == source else { return }
                 overview = nil
-                reports[.library] = nil
                 messages[.library] = problem(error)
             }
         }
@@ -747,7 +743,7 @@ final class HomeStore: ObservableObject {
             run(.checkDocument(path: recheck), in: .thisDocument)
         } else {
             end(section: destination)
-            if section == .library { readOverview() }
+            if section == .library || section == .cited { readOverview() }
         }
     }
 
@@ -1052,6 +1048,9 @@ final class HomeStore: ObservableObject {
         case let .read(item): openPreview?(item)
         case let .recordProblems(form):
             recordReply?(form)
+        case let .attention(message):
+            messages[destination] = message
+            readOverview()
         case let .libraryChanged(item, message):
             recordReply?(nil)
             chosen = [:]
@@ -1067,11 +1066,6 @@ final class HomeStore: ObservableObject {
             if addingReference { referenceTarget = file.lastPathComponent }
             receipt = nil
             messages[destination] = message
-        }
-        if case .checkLibrary = work, case let .report(report) = result {
-            readOverview()
-            end(section: destination, reviewing: report)
-            return
         }
         end(section: destination)
         if checkOnlineAfterChoosing, case let .document(next) = result {
@@ -1091,14 +1085,12 @@ final class HomeStore: ObservableObject {
         } } }
     }
 
-    private func end(section destination: HomeSection, reviewing report: HomeReport? = nil) {
+    private func end(section destination: HomeSection) {
         recordReply = nil
         busy = false
         job = nil
         task = nil
-        if let fixes = report?.fixes {
-            preview(in: destination, fixes)
-        } else if let pendingShare {
+        if let pendingShare {
             self.pendingShare = nil
             share(pendingShare.references, asDraft: pendingShare.draft)
         } else if let pendingDocument {

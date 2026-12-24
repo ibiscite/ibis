@@ -2647,7 +2647,6 @@ public sealed partial record HomeReport(
     [property: JsonPropertyName("actions")] HomeAction[]? Actions = null,
     [property: JsonPropertyName("batch")] HomeAction? Batch = null,
     [property: JsonPropertyName("citations")] HomeCitation[]? Citations = null,
-    [property: JsonPropertyName("fixes")] HomeOffer? Fixes = null,
     [property: JsonPropertyName("link")] string? Link = null,
     [property: JsonPropertyName("note")] string? Note = null,
     [property: JsonPropertyName("project_append")] ProjectAppendUndo? ProjectAppend = null,
@@ -2666,6 +2665,7 @@ public sealed partial record HomeReport(
 [JsonDerivedType(typeof(HomeResultRead), "read")]
 [JsonDerivedType(typeof(HomeResultLibrary), "library")]
 [JsonDerivedType(typeof(HomeResultRecordProblems), "record-problems")]
+[JsonDerivedType(typeof(HomeResultAttention), "attention")]
 [JsonDerivedType(typeof(HomeResultLibraryChanged), "library-changed")]
 public abstract partial record HomeResult;
 public sealed partial record HomeResultPack(
@@ -2696,6 +2696,8 @@ public sealed partial record HomeResultLibrary(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeResult;
 public sealed partial record HomeResultRecordProblems(
     [property: JsonPropertyName("form"), JsonRequired] RecordForm Form) : HomeResult;
+public sealed partial record HomeResultAttention(
+    [property: JsonPropertyName("message"), JsonRequired] string Message) : HomeResult;
 public sealed partial record HomeResultLibraryChanged(
     [property: JsonPropertyName("message"), JsonRequired] string Message,
     [property: JsonPropertyName("item")] ItemRef? Item = null) : HomeResult;

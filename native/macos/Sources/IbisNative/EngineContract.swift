@@ -2642,7 +2642,6 @@ struct HomeReport: Codable, Hashable, Sendable {
     let citations: [HomeCitation]?
     let files: [String]
     let findings: [HomeFinding]
-    let fixes: HomeOffer?
     let link: String?
     let message: String
     let note: String?
@@ -2657,7 +2656,6 @@ struct HomeReport: Codable, Hashable, Sendable {
         case citations = "citations"
         case files = "files"
         case findings = "findings"
-        case fixes = "fixes"
         case link = "link"
         case message = "message"
         case note = "note"
@@ -2679,6 +2677,7 @@ enum HomeResult: Codable, Hashable, Sendable {
     case read(item: ItemRef)
     case library(message: String, path: String)
     case recordProblems(form: RecordForm)
+    case attention(message: String)
     case libraryChanged(item: ItemRef?, message: String)
 
     private enum CodingKeys: String, CodingKey {
@@ -2711,6 +2710,7 @@ enum HomeResult: Codable, Hashable, Sendable {
         case "read": self = .read(item: try container.decode(ItemRef.self, forKey: .item))
         case "library": self = .library(message: try container.decode(String.self, forKey: .message), path: try container.decode(String.self, forKey: .path))
         case "record-problems": self = .recordProblems(form: try container.decode(RecordForm.self, forKey: .form))
+        case "attention": self = .attention(message: try container.decode(String.self, forKey: .message))
         case "library-changed": self = .libraryChanged(item: try container.decodeIfPresent(ItemRef.self, forKey: .item), message: try container.decode(String.self, forKey: .message))
         default: throw DecodingError.dataCorruptedError(forKey: .outcome, in: container, debugDescription: "Unknown HomeResult")
         }
@@ -2757,6 +2757,9 @@ enum HomeResult: Codable, Hashable, Sendable {
         case let .recordProblems(form):
             try container.encode("record-problems", forKey: .outcome)
             try container.encode(form, forKey: .form)
+        case let .attention(message):
+            try container.encode("attention", forKey: .outcome)
+            try container.encode(message, forKey: .message)
         case let .libraryChanged(item, message):
             try container.encode("library-changed", forKey: .outcome)
             try container.encodeIfPresent(item, forKey: .item)

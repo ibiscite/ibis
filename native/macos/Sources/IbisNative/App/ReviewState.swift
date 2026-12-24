@@ -447,10 +447,15 @@ enum ReviewState: String, CaseIterable {
                     store.select(.cited)
                     await waitFor("Check Library in Cited") { checkLibrary != nil && !store.busy }
                     checkLibrary?()
-                    await waitFor("the library report") {
-                        store.reports[.cited]?.findings.contains { $0.text.contains("not-a-doi") } == true
-                            && !store.busy && store.inlineReview() != nil
+                    let lines = { store.overview?.attention ?? [] }
+                    await waitFor("what the check found") {
+                        lines().contains { $0.text.contains("not-a-doi") } && !store.busy
                     }
+                    let correct = lines().compactMap(\.action).first {
+                        if case .change = $0.target { true } else { false }
+                    }
+                    if let correct { store.perform(correct) }
+                    await waitFor("the correction") { !store.busy && store.inlineReview() != nil }
                     _ = await readyWindows { [window] }
                     reportSidebarRegions(store.reviewSidebar, in: window)
                     reportFieldRegions(in: window, capture: window.frame)

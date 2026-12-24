@@ -3,6 +3,7 @@
 
 mod attention;
 mod checked_documents;
+mod checked_library;
 mod cloud;
 pub(crate) mod document;
 mod library;
@@ -155,7 +156,9 @@ impl Session {
         let tools = work.library_tools(&overview);
         // A library that cannot be read says so where its references are listed.
         let shared = self.browse.shared_keys(&work.settings).unwrap_or_default();
-        let lines = work.attention(&overview, saved, shared);
+        let checked = self.state.recover_lock().memory.checked.clone();
+        let checked = checked.filter(|checked| checked.source == library::check_key(source.as_ref()));
+        let lines = work.attention(&overview, saved, shared, checked.as_deref());
         (overview.actions, overview.attention) = self.state.recover_lock().memory.overview(work.words, tools, lines)?;
         self.browse.connected.clear();
         self.browse.zotero = None;
@@ -340,7 +343,6 @@ impl Session {
         );
         let replaceable = read || matches!(request.work, ChooseDocument { .. });
         let checks_document = read || matches!(request.work, UndoRename { .. } | Offered { .. });
-        let checks_library = matches!(request.work, CheckLibrary {});
         let mut state = self.state.recover_lock();
         if state
             .last
@@ -401,6 +403,8 @@ impl Session {
             offers: offers::revision()?,
             targets: Default::default(),
             checked_path: Default::default(),
+            checked_library: Default::default(),
+            left: Default::default(),
             manuscript: Default::default(),
             // A finding, its preview and its apply use the same library snapshot.
             engine: if checks_document {
@@ -428,6 +432,7 @@ impl Session {
             .spawn(move || {
                 let mut checked_path = None;
                 let mut offers = None;
+                let mut checked_library = None;
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     if !offered {
                         return Err(words.get("home-report-changed"));
@@ -449,15 +454,18 @@ impl Session {
                             checked_path = Some(path);
                         }
                         if let HomeResult::Report { report } = result {
-                            offers = Some(work.bind(report, checks_library));
+                            offers = Some(work.bind(report));
+                        } else {
+                            checked_library = work.checked_library.into_inner();
                         }
                     })
                 }))
                 .unwrap_or_else(|_| Err(words.error(ErrorCode::Internal.into())));
                 progress.finish(result, |result, memory| {
-                    if checks_library {
-                        memory.library = offers;
-                    } else if checks_document && offers.is_some() {
+                    if let Some(checked) = checked_library {
+                        memory.checked = Some(Arc::new(checked));
+                    }
+                    if checks_document && offers.is_some() {
                         memory.document = offers;
                     }
                     if let HomeResult::Report { report } = result
@@ -504,6 +512,9 @@ impl Session {
 }
 
 struct Work {
+    checked_library: std::cell::RefCell<Option<checked_library::CheckedLibrary>>,
+    /// The problems the person left as they are, once read.
+    left: std::cell::OnceCell<Vec<Fingerprint>>,
     checked_path: std::cell::Cell<Option<String>>,
     // All rename previews use the same bytes. Only their fingerprint survives the job.
     manuscript: std::cell::OnceCell<Option<(String, Fingerprint)>>,
@@ -526,6 +537,8 @@ impl Work {
             offers: 0,
             targets: Default::default(),
             checked_path: Default::default(),
+            checked_library: Default::default(),
+            left: Default::default(),
             manuscript: Default::default(),
             engine: engine.with_online_settings(settings.to_owned()),
             settings: settings.to_owned(),
@@ -549,12 +562,6 @@ impl Work {
         action
     }
 
-    fn offer(&self, target: Target) -> HomeOffer {
-        let offer = self.next_offer();
-        self.targets.borrow_mut().push(target);
-        offer
-    }
-
     fn next_offer(&self) -> HomeOffer {
         HomeOffer {
             revision: self.offers,
@@ -562,7 +569,7 @@ impl Work {
         }
     }
 
-    fn bind(self, report: &HomeReport, library: bool) -> Offers {
+    fn bind(self, report: &HomeReport) -> Offers {
         Offers {
             revision: self.offers,
             targets: self.targets.into_inner(),
@@ -571,7 +578,7 @@ impl Work {
                 .as_ref()
                 .filter(|tools| !tools.exports.is_empty())
                 .map(|tools| (tools.path.clone(), tools.finish.is_some())),
-            engine: (!library).then_some(self.engine),
+            engine: Some(self.engine),
         }
     }
 
@@ -667,10 +674,9 @@ impl Work {
             AcknowledgePack { .. } | Upload { .. } => Err(self.words.get("home-upload-changed")),
             StartReferences { destination } => self.start_references(destination),
             CheckLibrary {} => {
-                let result = self.check_library(match &source {
-                    Some(settings::LibrarySetting::Bibtex(path)) => Some(path.as_path()),
-                    _ => None,
-                });
+                let bib = matches!(&source, Some(settings::LibrarySetting::Bibtex(path))
+                    if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")));
+                let result = self.check_library(library::check_key(source.as_ref()), bib);
                 if result.is_ok() {
                     self.checked_now(source.as_ref());
                 }

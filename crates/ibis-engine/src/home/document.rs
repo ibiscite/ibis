@@ -715,7 +715,6 @@ pub(super) fn report(message: String, findings: Vec<HomeFinding>, saved: Option<
             project_append: None,
             citations: Vec::new(),
             note: None,
-            fixes: None,
             batch: None,
             link: None,
             undo: None,

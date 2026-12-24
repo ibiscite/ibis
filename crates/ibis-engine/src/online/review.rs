@@ -158,6 +158,11 @@ fn suggest(record: &Record, fields: Map<String, Value>, reason: String) -> Optio
     })
 }
 
+/// Whether `record` still reads as it did when `change` was suggested.
+pub(crate) fn still_stands(change: &SuggestedChange, record: &Record) -> bool {
+    suggest(record, change.fields.clone(), String::new()).is_some_and(|now| now.entry.fields == change.entry.fields)
+}
+
 /// One fix per entry, its suggestions' fields together, in the shape a
 /// `bib` fix's `set` takes. Names keep only their CSL parts.
 pub fn fixes(suggested: &[SuggestedChange]) -> Vec<ibis_core::contract::change::EntryFields> {

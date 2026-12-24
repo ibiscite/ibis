@@ -3674,14 +3674,18 @@ home-attention-additions = { $count ->
    *[other] { $count } references from AI apps wait for your decision
 }
 home-attention-more = { $count ->
-    [one] 1 more entry needs attention
-   *[other] { $count } more entries need attention
+    [one] 1 more shows when one of these goes
+   *[other] { $count } more show as these go
+}
+home-attention-corrections = { $count ->
+    [one] 1 reference can be corrected
+   *[other] { $count } references can be corrected together
 }
 home-attention-key = More than one entry uses the key { $key }
 home-attention-unread = { $entry } can’t be read: { $reason }
 home-attention-shared-key = More than one reference uses the key { $key }
-home-show-references = Show References
-home-show-references-help = See them in the Library, where you can change a key or merge them.
+home-show-references = Show in Library
+home-show-references-help = Find it in the Library, where you can change or merge references.
 home-attention-leave = Leave It
 home-attention-leave-help = Hide this line. You can show it again.
 home-attention-leave-done = Left as it is

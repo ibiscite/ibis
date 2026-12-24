@@ -355,6 +355,10 @@ pub enum HomeResult {
     RecordProblems {
         form: Box<RecordForm>,
     },
+    /// What needs attention changed: read the overview again.
+    Attention {
+        message: String,
+    },
     LibraryChanged {
         message: String,
         item: Option<ItemRef>,
@@ -810,10 +814,6 @@ pub struct HomeReport {
     /// What a check left out, such as the online lookups when they are off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
-    /// A library check's corrections to its file: show this change for review
-    /// as soon as the report is drawn.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fixes: Option<HomeOffer>,
     /// Review all proposed additions to the same file together.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub batch: Option<Box<HomeAction>>,

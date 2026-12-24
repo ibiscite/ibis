@@ -107,26 +107,21 @@ public sealed partial class IbisWindow
         ClearLibraryReport();
         var result = await JobAsync(client, new HomeWorkCheckLibrary(), source.Path);
         await ReadOverviewAsync(client);
-        if (result is not HomeResultReport { Report: var report } || overview is not { Problem: null } current ||
-            current.Path != source.Path || current.Name != source.Name)
-            return;
+        if (result is HomeResultAttention checkedNow)
+            SayInLibrary(checkedNow.Message);
+    }
 
-        LibraryReportMessage.Text = report.Message;
-        LibraryReportNote.Text = report.Note ?? "";
-        LibraryReportNote.Visibility = report.Note is null ? Visibility.Collapsed : Visibility.Visible;
-        DrawFindings(LibraryFindings, report.Findings);
-        LibraryReport.Visibility = Visibility.Visible;
-        FrameworkElementAutomationPeer.CreatePeerForElement(LibraryReportMessage)
+    private void SayInLibrary(string message)
+    {
+        LibraryStatus.Text = message;
+        FrameworkElementAutomationPeer.CreatePeerForElement(LibraryStatus)
             ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
-        if (report.Fixes is { } fixes)
-            await PreviewAsync(client, fixes);
     }
 
     private async Task PreviewLibraryAsync(PickerEngine client, HomeAction action, HomeOffer offer)
     {
         ClearLibraryReport();
         LibraryReportMessage.Text = action.Label;
-        LibraryReportNote.Visibility = Visibility.Collapsed;
         LibraryReport.Visibility = Visibility.Visible;
         try { await PreviewAsync(client, offer); }
         catch (PickerRequestException)
