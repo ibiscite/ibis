@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using IbisPicker;
 
 var cold = await CheckActivation();
@@ -329,7 +330,7 @@ static async Task CheckReaderShare()
 
 static async Task CheckPickerReplies()
 {
-    static T Read<T>(string json) => JsonSerializer.Deserialize(json, EngineReader.For<T>()) ?? throw new JsonException();
+    static T Read<T>(string json) => JsonSerializer.Deserialize(json, (JsonTypeInfo<T>)EngineContractJson.Default.GetTypeInfo(typeof(T))!) ?? throw new JsonException();
     static void Reject<T>(string json)
     {
         try { Read<T>(json); }
@@ -386,7 +387,7 @@ static void CheckTaggedReplies()
     const string sync = """
         {"epoch":1,"session":"desktop","sequence":9,"revision":9,"event":{"needed":true,"kind":"sync-attention"}}
         """;
-    if (JsonSerializer.Deserialize(sync, EngineReader.For<Change>())?.Event is not EventSyncAttention { Needed: true })
+    if (JsonSerializer.Deserialize(sync, EngineContractJson.Default.Change)?.Event is not EventSyncAttention { Needed: true })
         throw new Exception("Missing sync review signal.");
 
     // Exercise the generated reader directly, including an array of findings with its own tag.
@@ -401,7 +402,7 @@ static void CheckTaggedReplies()
             }}
           ]},"outcome":"{{{outcome}}}"}},"kind":"job"}}
         """;
-    var change = JsonSerializer.Deserialize(Report("report", "run"), EngineReader.For<Change>());
+    var change = JsonSerializer.Deserialize(Report("report", "run"), EngineContractJson.Default.Change);
     if (change?.Event is not EventJob { Job.Result: HomeResultReport {
         Report.Findings: [{ Action: { Line.After: "new", Target: HomeTargetRun { Offer: { Revision: 7, Number: 2 } } } }] } })
         throw new Exception("Expected a nested fix with both tags last.");
@@ -417,7 +418,7 @@ static void CheckTaggedReplies()
 
     foreach (string invalid in new[] { Report("unknown", "run"), Report("report", "unknown") })
     {
-        try { JsonSerializer.Deserialize(invalid, EngineReader.For<Change>()); }
+        try { JsonSerializer.Deserialize(invalid, EngineContractJson.Default.Change); }
         catch (JsonException) { continue; }
         throw new Exception("Accepted an unknown reply variant.");
     }
@@ -507,7 +508,7 @@ static void CheckPreviewReplies()
     {
         try
         {
-            JsonSerializer.Deserialize(malformed, EngineMethods.PreviewTile.Reply);
+            PickerEngine.Read(JsonDocument.Parse(malformed).RootElement, EngineMethods.PreviewTile.Reply);
         }
         catch (JsonException)
         {
@@ -534,7 +535,7 @@ static async Task CheckEarlyPreviewChange(PickerEngine engine, CancellationToken
     static Change Cancelled(ulong job, ulong sequence) => JsonSerializer.Deserialize($$"""
         {"event":{"job":{{job}},"reply":{"kind":"cancelled"},"kind":"preview"},
          "sequence":{{sequence}},"epoch":1,"revision":{{job}}}
-        """, EngineReader.For<Change>()) ?? throw new Exception("Missing preview change.");
+        """, EngineContractJson.Default.Change) ?? throw new Exception("Missing preview change.");
 
     var current = engine.PreviewCompletion(42);
     engine.PublishChange(Cancelled(42, 1) with { Revision = 41 });
