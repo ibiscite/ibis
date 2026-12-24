@@ -10748,6 +10748,96 @@
                 "shortFlagAliases": [],
                 "subcommandRequired": false,
                 "subcommands": {}
+              },
+              "to-word": {
+                "aliases": [],
+                "arguments": {
+                  "help": {
+                    "action": "Help",
+                    "allowHyphenValues": false,
+                    "allowNegativeNumbers": false,
+                    "arity": {
+                      "max": 0,
+                      "min": 0
+                    },
+                    "conflicts": [],
+                    "default": [],
+                    "delimiter": null,
+                    "exclusive": false,
+                    "global": false,
+                    "help": "Print help",
+                    "hidden": false,
+                    "ignoreCase": false,
+                    "index": null,
+                    "last": false,
+                    "long": "help",
+                    "longAliases": [],
+                    "possibleValues": {},
+                    "requireEquals": false,
+                    "required": false,
+                    "short": "h",
+                    "shortAliases": [],
+                    "spelling": "--help",
+                    "terminator": null,
+                    "trailingVarArg": false,
+                    "valueNames": []
+                  }
+                },
+                "argumentsRequiredElseHelp": false,
+                "description": "Citations as Word's fields, while Writer saves a Word file",
+                "groups": {},
+                "hidden": false,
+                "longFlag": null,
+                "longFlagAliases": [],
+                "shortFlag": null,
+                "shortFlagAliases": [],
+                "subcommandRequired": false,
+                "subcommands": {}
+              },
+              "to-writer": {
+                "aliases": [],
+                "arguments": {
+                  "help": {
+                    "action": "Help",
+                    "allowHyphenValues": false,
+                    "allowNegativeNumbers": false,
+                    "arity": {
+                      "max": 0,
+                      "min": 0
+                    },
+                    "conflicts": [],
+                    "default": [],
+                    "delimiter": null,
+                    "exclusive": false,
+                    "global": false,
+                    "help": "Print help",
+                    "hidden": false,
+                    "ignoreCase": false,
+                    "index": null,
+                    "last": false,
+                    "long": "help",
+                    "longAliases": [],
+                    "possibleValues": {},
+                    "requireEquals": false,
+                    "required": false,
+                    "short": "h",
+                    "shortAliases": [],
+                    "spelling": "--help",
+                    "terminator": null,
+                    "trailingVarArg": false,
+                    "valueNames": []
+                  }
+                },
+                "argumentsRequiredElseHelp": false,
+                "description": "Citations from a Word file as Writer's own marks",
+                "groups": {},
+                "hidden": false,
+                "longFlag": null,
+                "longFlagAliases": [],
+                "shortFlag": null,
+                "shortFlagAliases": [],
+                "subcommandRequired": false,
+                "subcommands": {}
               }
             }
           },

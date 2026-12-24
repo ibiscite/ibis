@@ -143,22 +143,32 @@ Settings › Community plugins.
 | --- | --- |
 | Enter | Insert the reference, with any already chosen |
 | Shift+Enter | Add it and search for the next one: `[@vale2024lanterns; @fen2023clouds]` |
-| Cmd+Enter (Ctrl+Enter) | Author in the sentence: `@vale2024lanterns` |
-| Alt+Enter | Link to the reference's note: `[[vale2024lanterns]]` |
+| Cmd+Enter (Ctrl+Enter) | Open the paper in the Ibis app |
+| Option+Enter (Alt+Enter) | Cite differently: add it and type its page, its wording or how the author shows |
 | Backspace in an empty search | Take back the last one chosen |
 
 - Type a page or a signal with the search: `see vale lanterns p 12` inserts
   `[see @vale2024lanterns, p. 12]`. A `-` first leaves out the author.
-- Open a chosen reference above the search to change its locator, wording, or
-  how the author shows. Tab to a reference and press Enter to open it from the
-  keyboard. Use **Move Earlier** and **Move Later** to change citation order.
+- The details of a reference take the place of the search. They hold its page,
+  the words before and after it, and where the author shows: in brackets, in
+  the sentence (`@vale2024lanterns`) or left out. The citation below follows as
+  you type. Enter inserts it, Shift+Enter keeps the change and goes on
+  searching, and Esc goes back. **Link to Its Note** writes
+  `[[vale2024lanterns]]`.
+- Click a reference above the search, or Tab to it and press Enter, to open its
+  details. Its arrows change the order.
 - An empty search lists the works this note cites, then those you cite most.
 - A DOI, arXiv ID or ISBN no library has gets a **Look up … online** row. Ibis
   shows the entry and, on **Apply**, adds it to your first `.bib` file or
   Zotero. This needs Online actions on in Ibis › Settings › Permissions.
 
-**Type `@`** to get suggestions as you write, as in Zettlr. If another plugin
-also answers `@`, set the trigger to `[@` or `@@`.
+**Type `@`** to get suggestions as you write, as in Zettlr. Enter writes
+`@vale2024lanterns`. Shift+Enter adds it to a citation in brackets and suggests
+the next one: `[@vale2024lanterns; @fen2023clouds]`. Cmd+Enter (Ctrl+Enter)
+opens the paper and writes nothing. Option+Enter (Alt+Enter) writes the
+citation and opens its details. For one reference in
+brackets, type `[@`. If another plugin also answers `@`, set the trigger to
+`[@` or `@@`.
 
 **Ibis: Edit citation at cursor**, or right-click a citation, opens it in the
 search with its references and locators filled in. Enter applies the edit in

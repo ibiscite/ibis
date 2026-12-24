@@ -112,17 +112,19 @@ pub(crate) enum Format {
     Ris,
     Csv,
     Endnote,
+    Tagged,
 }
 
 /// Each format with the file names it goes by: the one place a format is named.
 /// Front ends take their chooser and drop lists from here. EndNote online saves
 /// RIS as `.txt`, but that name alone does not say a file is a library.
-const NAMES: [(Format, &[&str]); 5] = [
+const NAMES: [(Format, &[&str]); 6] = [
     (Format::Bibtex, &["bib", "bibtex", "biblatex"]),
     (Format::CslJson, &["json", "csljson"]),
     (Format::Ris, &["ris", "txt"]),
     (Format::Csv, &["csv"]),
     (Format::Endnote, &["xml"]),
+    (Format::Tagged, &["enw"]),
 ];
 
 impl Format {
@@ -135,6 +137,7 @@ impl Format {
     ) -> Result<crate::ParsedLibrary, SourceError> {
         Ok(match self {
             Self::CslJson => csl_json::load_str(library, text)?,
+            Self::Tagged => exported::ris::tagged(library, text, previous)?,
             Self::Ris => exported::ris::load(library, text, previous)?,
             Self::Csv => exported::csv::load(library, text, previous)?,
             Self::Endnote => crate::endnote::load_xml(library, text)?,
@@ -175,7 +178,7 @@ impl Format {
             ],
             Self::CslJson => &[BibliographicRecords, NativeCitationKeys, AttachmentText],
             // No citation keys and no attachments.
-            Self::Ris | Self::Csv | Self::Endnote => &[BibliographicRecords],
+            Self::Tagged | Self::Ris | Self::Csv | Self::Endnote => &[BibliographicRecords],
         }
     }
 
@@ -277,7 +280,7 @@ fn watched_path(path: &Path) -> std::io::Result<PathBuf> {
 }
 
 /// The exact bytes and source identity seen by a completed load. Pass this to
-/// `SourceWatch::with_snapshot` to avoid parsing an unchanged source again.
+/// `SourceWatch::with_library` to avoid parsing an unchanged source again.
 #[derive(Clone, PartialEq, Eq)]
 pub struct SourceSnapshot {
     source: PathBuf,
@@ -288,6 +291,11 @@ pub struct SourceSnapshot {
 impl SourceSnapshot {
     pub(crate) fn text(&self) -> Arc<String> {
         self.text.clone()
+    }
+
+    /// The bytes read.
+    pub fn size(&self) -> usize {
+        self.text.len()
     }
 
     /// What two observations compare, without keeping the text alive.
@@ -742,7 +750,7 @@ pub fn load_text(
                 crate::SourceCapability::BibliographicRecords,
                 crate::SourceCapability::NativeCitationKeys,
             ],
-            Format::Ris | Format::Csv | Format::Endnote => crate::SourceCapability::SNAPSHOT,
+            Format::Tagged | Format::Ris | Format::Csv | Format::Endnote => crate::SourceCapability::SNAPSHOT,
         },
         snapshot: Snapshot::new(objects).map_err(|_| SourceError::InvalidData)?,
         warnings: parsed.warnings,
@@ -1054,7 +1062,7 @@ fn plain_path(path: &Path) -> PathBuf {
 }
 
 #[cfg(windows)]
-pub(crate) fn plain_disk(path: &Path) -> PathBuf {
+pub fn plain_disk(path: &Path) -> PathBuf {
     use std::path::{Component, Prefix};
     let mut parts = path.components();
     if let Some(Component::Prefix(prefix)) = parts.next()
@@ -1070,7 +1078,7 @@ pub(crate) fn plain_disk(path: &Path) -> PathBuf {
 }
 
 #[cfg(not(windows))]
-pub(crate) fn plain_disk(path: &Path) -> PathBuf {
+pub fn plain_disk(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
@@ -1103,20 +1111,8 @@ impl SourceWatch {
         })
     }
 
-    /// Check once after registration, but publish only if the source differs
-    /// from the completed load. Ordinary notifications reload after two identical reads.
-    pub fn with_snapshot(
-        path: &Path,
-        snapshot: SourceSnapshot,
-        mut changed: impl FnMut(Result<LoadedLibrary, SourceError>) + Send + 'static,
-    ) -> Result<Self, SourceError> {
-        Self::start(path, Some(snapshot), None, move |candidate| {
-            changed(candidate.map(|(loaded, _)| loaded));
-            None
-        })
-    }
-
-    /// Seed parsing with the already loaded model. The callback gets its exact
+    /// Check once after registration, but publish only if the source differs from
+    /// `observation`. Seed parsing with the already loaded model. The callback gets its exact
     /// source revision and returns the installed model, or None on rejection.
     pub fn with_library(
         path: &Path,

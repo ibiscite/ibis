@@ -10,7 +10,7 @@ final class HomeWindowTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = HomeStore(engine: fixture.client(), libraryFile: fixture.library, openPicker: {},
-                              useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in })
+                              useLibrary: { _ in }, dropPDF: { _ in })
         // Built as the app builds it: the Added by AI page draws its list only with additions.
         let additions = AiAdditions(engine: fixture.client())
         let controller = HomeWindow(store: store, additions: additions, closed: {})
@@ -37,7 +37,7 @@ final class HomeWindowTests: XCTestCase {
         let fixture = try Fixture()
         _ = try fixture.identifyDaemon()
         let store = HomeStore(engine: fixture.client(), libraryFile: nil, openPicker: {},
-                              useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in },
+                              useLibrary: { _ in }, dropPDF: { _ in },
                               noteRecentDocument: { _ in })
         defer { store.close() }
         await store.load()
@@ -68,7 +68,7 @@ final class HomeWindowTests: XCTestCase {
         let fixture = try Fixture()
         _ = try fixture.identifyDaemon()
         let store = HomeStore(engine: fixture.client(), libraryFile: nil, openPicker: {},
-                              useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in })
+                              useLibrary: { _ in }, dropPDF: { _ in })
         defer { store.close() }
         await store.load()
         try await eventually { store.library != nil }
@@ -102,8 +102,7 @@ final class HomeWindowTests: XCTestCase {
         let addition = HomeWork.libraryChange(change: .createCollection(name: "Invented Instruments"))
         var requests: [HomeStartRequest] = []
         let store = HomeStore(engine: engine, libraryFile: fixture.library, openPicker: {},
-                              useLibrary: { _ in }, dropPDF: { _ in XCTFail("Expected a Library import") },
-                              lookup: { _ in }, startHome: { request in
+                              useLibrary: { _ in }, dropPDF: { _ in XCTFail("Expected a Library import") }, startHome: { request in
                                   requests.append(request)
                                   if request.work == addition { return held.stream }
                                   return try await engine.startHome(request)
@@ -120,7 +119,7 @@ final class HomeWindowTests: XCTestCase {
                                             result: .libraryChanged(item: nil, message: ""), running: false, status: ""))
         held.continuation.finish()
         try await eventually { requests.count == 2 && !store.busy }
-        XCTAssertEqual(requests.last?.work, .libraryChange(change: .importFiles(paths: [fixture.library.path])))
+        XCTAssertEqual(requests.last?.work, .libraryChange(change: .readIntake(paths: [fixture.library.path], target: nil, text: "")))
         XCTAssertNil(requests.last?.libraryFile)
         XCTAssertEqual(store.section, .addedByAi)
     }
@@ -138,7 +137,7 @@ final class HomeWindowTests: XCTestCase {
         var requests: [HomeWork] = []
         var remembered: [URL] = []
         let store = HomeStore(engine: engine, libraryFile: fixture.library, openPicker: {},
-                              useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in },
+                              useLibrary: { _ in }, dropPDF: { _ in },
                               startHome: { request in
                                   requests.append(request.work)
                                   return try await engine.startHome(request)
@@ -190,14 +189,13 @@ final class HomeWindowTests: XCTestCase {
         try FileManager.default.copyItem(at: samples.appendingPathComponent("lanterns.bib"), to: library)
         let original = try Data(contentsOf: document)
         let store = HomeStore(engine: fixture.client(), libraryFile: library, openPicker: {},
-                              useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in },
+                              useLibrary: { _ in }, dropPDF: { _ in },
                               noteRecentDocument: { _ in })
         var rename: (() -> Void)?
         store.didShowAction = { action, perform in
-            if case let .rename(_, _, from, line, path, to) = action.target {
-                XCTAssertEqual(action.labelId, "home-fix-rename")
-                XCTAssertEqual([from, to, path], ["clouds2052", "clouds2025", document.path])
-                XCTAssertEqual(line, 8)
+            if action.labelId == "home-fix-rename", let line = action.line {
+                XCTAssertTrue(line.before.contains("clouds2052"))
+                XCTAssertTrue(line.after.contains("clouds2025"))
                 rename = perform
             }
         }
@@ -227,7 +225,7 @@ final class HomeWindowTests: XCTestCase {
         let changes = EngineClient.HomeJobs.makeStream()
         var remembered: [URL] = []
         let store = HomeStore(engine: fixture.client(), libraryFile: fixture.library, openPicker: {},
-                              useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in },
+                              useLibrary: { _ in }, dropPDF: { _ in },
                               startHome: { request in
                                   XCTAssertEqual(request.work, .openDocument(path: manuscript.path))
                                   changes.continuation.yield(checking)
@@ -284,7 +282,7 @@ final class HomeWindowTests: XCTestCase {
         let engine = fixture.client()
         var checks = 0
         let store = HomeStore(engine: engine, libraryFile: library, openPicker: {},
-                              useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in },
+                              useLibrary: { _ in }, dropPDF: { _ in },
                               startHome: { request in
                                   if request.work == .checkDocument(path: draft.path) { checks += 1 }
                                   return try await engine.startHome(request)
@@ -293,7 +291,7 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { !store.busy }
         let report = try XCTUnwrap(store.reports[.thisDocument])
         let index = try XCTUnwrap(report.findings.firstIndex {
-            if case .add? = $0.action?.target { return true }
+            if case .change? = $0.action?.target { return true }
             return false
         })
         store.perform(try XCTUnwrap(report.findings[index].action), finding: index)
@@ -327,7 +325,7 @@ final class HomeWindowTests: XCTestCase {
         try Data(#"{"online_actions":false}"#.utf8).write(to: fixture.settings)
         try fixture.identifyDaemon()
         let store = HomeStore(engine: fixture.client(), libraryFile: library, openPicker: {},
-                              useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in })
+                              useLibrary: { _ in }, dropPDF: { _ in })
         var checkLibrary: (() -> Void)?
         store.didShowAction = { action, perform in
             if case .checkLibrary = action.target, store.section == .cited { checkLibrary = perform }
@@ -347,7 +345,7 @@ final class HomeWindowTests: XCTestCase {
             !store.busy && store.inlineReview() != nil
         }
 
-        let report = try XCTUnwrap(store.reports[.cited])
+        let fixes = try XCTUnwrap(store.reports[.cited]?.fixes)
         XCTAssertNil(controller.window?.attachedSheet)
         let cancelled = try XCTUnwrap(store.inlineReview())
         XCTAssertEqual(cancelled.changes.presentation, .inline)
@@ -358,9 +356,7 @@ final class HomeWindowTests: XCTestCase {
         let review = try XCTUnwrap(store.inlineReview())
         store.applyReview(cancelled)
         XCTAssertFalse(store.busy)
-        XCTAssertEqual(review.request,
-                       .fix(apply: review.changes.confirm, capitals: nil, documents: nil, files: nil, journals: nil, keys: nil,
-                            path: library.path, pdfs: nil, set: report.fixes, sort: nil))
+        XCTAssertNotEqual(store.reports[.cited]?.fixes, fixes, "A new check makes a new offer.")
         store.applyReview(review)
         store.applyReview(review)
         try await eventually { store.receipt != nil && !store.busy }
@@ -372,7 +368,7 @@ final class HomeWindowTests: XCTestCase {
         let reply = Data("""
             {"outcome":"report","report":{"files":[],"findings":[
               {"kind":"free-copy","text":"A free copy of Invented Bridges",
-               "action":{"consent":"direct","help":"Open copy","label":"Open","label_id":"open","revision":1,
+               "action":{"help":"Open copy","label":"Open","label_id":"open",
                          "target":{"command":"open-link","url":"https://example.org/invented-bridges.pdf"}}}
             ],"message":"1 finding"}}
             """.utf8)

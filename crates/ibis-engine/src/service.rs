@@ -174,6 +174,9 @@ pub struct ZoteroGroup {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SearchHit {
     pub item: SnapshotObject,
+    /// The title without formatting marks, for a list that shows plain text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     pub score: u32,
     pub matched: Vec<MatchField>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -190,6 +193,18 @@ pub struct SearchHit {
     /// The record's link was dead at the last recent link check.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dead_link: bool,
+}
+/// One reference with its title as every front end shows it.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Shown {
+    #[serde(flatten)]
+    pub item: SnapshotObject,
+    /// The title without formatting marks, for a card that shows plain text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+pub(crate) fn plain_title(item: &SnapshotObject) -> Option<String> {
+    item.object.as_record()?.summary().title
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SearchDisplay {
@@ -290,7 +305,7 @@ impl<T: Serialize> DispatchResult<T> {
 pub enum Reply {
     Libraries(health::Checked<LibrariesResult>),
     Search(Box<SearchResult>),
-    Show(Box<health::Checked<SnapshotObject>>),
+    Show(Box<health::Checked<Shown>>),
     ZoteroLink(health::Checked<ZoteroLinkResult>),
     Citation(Box<health::Checked<CitationResult>>),
     Project(health::Checked<ProjectResult>),
@@ -571,14 +586,9 @@ impl Engine {
         self.watch_files = false;
         self
     }
-    /// Read PDF attachments with `program`, an `ibis` executable started as
-    /// a short-lived child for each file. The desktop app
-    /// never parses a PDF itself.
-    pub fn with_pdf_reader(mut self, program: std::path::PathBuf) -> Self {
-        self.pdf = Some(ibis_sources::pdf::PdfReader::new(program));
-        self
-    }
-    pub fn with_pdf_index(mut self, reader: ibis_sources::pdf::PdfReader) -> Self {
+    /// Read PDF attachments with `reader`, which starts an `ibis` executable as
+    /// a short-lived child for each file. The desktop app never parses a PDF itself.
+    pub fn with_pdf_reader(mut self, reader: ibis_sources::pdf::PdfReader) -> Self {
         self.pdf = Some(reader);
         self
     }
@@ -668,10 +678,12 @@ impl Engine {
         }
     }
     /// An isolated IPv4-loopback transport for synthetic clients.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn with_zotero_port(port: u16) -> Result<Self, EngineError> {
         Self::with_zotero_profile(port, b"")
     }
     /// The same, with `profile` standing for a Zotero profile's data directory.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn with_zotero_profile(port: u16, profile: &[u8]) -> Result<Self, EngineError> {
         let mut engine = Self::new()?;
         engine.resources = Arc::new(sources::Owners::on_port(port, profile));
@@ -1045,6 +1057,7 @@ impl Engine {
                     SearchHit {
                         updates,
                         dead_link,
+                        title: plain_title(hit.item),
                         item: hit.item.clone(),
                         score: hit.score,
                         display: request.display.and_then(|language| {
@@ -1068,28 +1081,6 @@ impl Engine {
         Ok((result, total))
     }
 
-    /// Record references after a local client has confirmed insertion.
-    pub fn record_search_citation(
-        &self,
-        app: &ibis_core::destination::AppId,
-        items: &[ItemRef],
-    ) -> Result<(), EngineError> {
-        if items.len() > crate::MAX_CITATION_ITEMS {
-            return Err(ErrorCode::BadInput.into());
-        }
-        if let Some(settings) = self.online_settings.as_deref() {
-            crate::recents::learning::record(
-                settings,
-                crate::recents::learning::Context {
-                    app: Some(app),
-                    ..Default::default()
-                },
-                items,
-            )
-            .map_err(|_| error(ErrorCode::SourceUnavailable))?;
-        }
-        Ok(())
-    }
     pub fn show(&self, request: &ShowRequest) -> Result<SnapshotObject, EngineError> {
         Ok(self.show_checked(request)?.value)
     }
@@ -1102,13 +1093,6 @@ impl Engine {
             source_health: consulted(&state, &request.item, &selected.object.id().library),
             value: selected.clone(),
         })
-    }
-    pub fn cite_keys(
-        &self,
-        request: &KeyCitationRequest,
-        cancel: &Cancellation,
-    ) -> Result<CitationResult, EngineError> {
-        Ok(self.cite_keys_checked(request, cancel)?.value)
     }
     /// The citation, with the health of every library: finding a key reads them all.
     pub fn cite_keys_checked(
@@ -1515,7 +1499,7 @@ impl State {
         libraries.retain(|id, _| !replaced.contains(id));
         libraries.extend(entries.into_iter().map(|(info, _)| (info.id.clone(), info)));
         let index = if combined.fingerprints().full == old.index.snapshot().fingerprints().full
-            && combined.same_redirects(old.index.snapshot())
+            && combined.same_held(old.index.snapshot())
         {
             old.index.clone()
         } else {

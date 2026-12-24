@@ -50,33 +50,20 @@ public sealed partial class IbisWindow
             case HomeTargetOpenLink link:
                 await OpenLinkAsync(link.Url);
                 break;
-            case HomeTargetZoteroCollection collection:
-                DrawReport(await JobAsync(client, new HomeWorkZoteroCollection(
-                    Library: collection.Library, Path: collection.Path, Revision: action.Revision, Confirm: collection.Confirm)));
+            case HomeTargetRun run:
+                if (run.ClearsReport) ClearFindings();
+                var result = await JobAsync(client, new HomeWorkOffered(run.Offer));
+                if (result is HomeResultOpen page) await OpenLinkAsync(page.Uri);
+                else DrawReport(result);
                 break;
-            case HomeTargetArchive archive:
-                if (await JobAsync(client, new HomeWorkArchiveLink(action.Revision, archive.Url)) is HomeResultOpen snapshot)
-                    await OpenLinkAsync(snapshot.Uri);
+            case HomeTargetChange { Recheck: { } document } change:
+                await PreviewAsync(client, change.Offer, document, row);
                 break;
-            case HomeTargetAdd add:
-                var entries = add.Entries.Select(entry => new CitedAs(new ItemSelectorId(entry.Item), entry.Key)).ToArray();
-                await PreviewAsync(client, apply => new BibRequestAdd(entries, add.File, apply, action.Revision), add.Path, row);
-                break;
-            case HomeTargetRename rename:
-                DrawReport(await JobAsync(client,
-                    new HomeWorkRenameKey(rename.From, rename.Line, rename.Path, action.Revision, rename.To)));
+            case HomeTargetChange change:
+                await PreviewLibraryAsync(client, action, change.Offer);
                 break;
             case HomeTargetCheckLibrary:
                 await CheckLibraryAsync(client);
-                break;
-            case HomeTargetTidyFile tidy:
-                await PreviewLibraryAsync(client, action, new BibRequestFix(tidy.Path, Capitals: true, Journals: true));
-                break;
-            case HomeTargetRenameFiles files:
-                await PreviewLibraryAsync(client, action, new BibRequestFix(files.Path, Files: true));
-                break;
-            case HomeTargetFreePdfs pdfs:
-                await PreviewLibraryAsync(client, action, new BibRequestFix(pdfs.Path, Pdfs: true));
                 break;
         }
     });
@@ -147,6 +134,6 @@ public sealed class FindingRow(HomeFinding finding, bool primary = false) : INot
     public string ActionName => Finding.Action?.Label ?? "";
     public string ActionHelp => Finding.Action?.Help ?? "";
     public Visibility FixVisibility => Finding.Action is null || Preview is not null ? Visibility.Collapsed : Visibility.Visible;
-    public string? RenamePreview => Finding.Action?.Target is HomeTargetRename rename ? $"\u2212 {rename.Before}\n+ {rename.After}" : null;
+    public string? RenamePreview => Finding.Action?.Line is { } line ? $"\u2212 {line.Before}\n+ {line.After}" : null;
     public Visibility PreviewVisibility => RenamePreview is null ? Visibility.Collapsed : Visibility.Visible;
 }

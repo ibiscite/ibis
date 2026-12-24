@@ -10,6 +10,7 @@ mod shell_replies;
 use ibis::daemon::{Connection, Endpoint};
 use ibis_engine::actions::{ActionId, Route};
 use ibis_engine::protocol::{read_response_frame, write_frame};
+use ibis_engine::test_support::choose_delivery;
 use ibis_engine::{Cancellation, Engine, Method};
 use readiness::{READINESS_TIMEOUT, wait_for};
 use serde_json::{Value, json};
@@ -2198,6 +2199,227 @@ fn picker_open_shows_and_grants_paste_for_a_ready_resumed_citation() {
 /// captured from a private engine on an invented library, checked against the
 /// engine's types and written to `target/shell-replies` for the shells'
 /// decoders. Nothing is committed: each run makes its own.
+// Capture the final job through home/cancel, which returns a finished job
+// unchanged. The native decoders get the same review and save replies.
+fn intake_job(engine: &mut PrivateEngine, frames: &mut Vec<Value>, work: Value) -> Value {
+    let start = shell_turn(engine, "home/start", json!({"language":"en-US","work":work}));
+    let id = start[1]["engine"]["result"]["id"].clone();
+    assert!(!id.is_null(), "{start:?}");
+    frames.extend(start);
+    loop {
+        let event = read_response_frame(&mut engine.output).unwrap().unwrap();
+        let job = &event["params"]["event"]["job"];
+        if job["id"] == id && job["running"] == false {
+            let answer = shell_turn(engine, "home/cancel", json!({"id":id}));
+            let finished = answer[1]["engine"]["result"].clone();
+            frames.extend(answer);
+            assert!(!finished["result"].is_null(), "{finished}");
+            return finished["result"].clone();
+        }
+    }
+}
+
+/// An engine whose Library is in a folder this test can read too.
+fn intake_engine(home: &Home) -> PrivateEngine {
+    let config = home.config();
+    std::fs::create_dir_all(&config).unwrap();
+    PrivateEngine::spawn(home.command().env("IBIS_CONFIG_DIR", config).arg("__picker_stdio"))
+}
+
+/// The bytes of the PDF that Open shows for a reference.
+fn opened(home: &Home, engine: &mut PrivateEngine, item: &Value) -> Vec<u8> {
+    let open = json!({"action":"open-reference","item":item});
+    assert_eq!(intake_job(engine, &mut vec![], open)["outcome"], "read");
+    // Only the folder counts: the Library is kept beside these settings.
+    let settings = home.config().join("settings.json");
+    let item = serde_json::from_value(item.clone()).unwrap();
+    let (path, _) = ibis_engine::library::store::LocalLibrary::saved_pdf(&settings, &item, None, &Default::default())
+        .unwrap()
+        .unwrap();
+    std::fs::read(path).unwrap()
+}
+
+fn intake_change(change: Value) -> Value {
+    json!({"action":"library-change","change":change})
+}
+
+#[test]
+fn intake_reviews_one_folder_keeps_copies_and_undoes_the_batch() {
+    let home = Home::new();
+    let folder = home.0.path().join("invented intake");
+    std::fs::create_dir(&folder).unwrap();
+    let paper = |title: &str| {
+        ibis_sources::pdf::invented::invented_pdf_with_details(&["Invented water levels"], &[("Title", title)], None)
+    };
+    let lake = folder.join("lake.pdf");
+    let river = folder.join("river.pdf");
+    std::fs::write(&river, paper("River")).unwrap();
+    std::fs::write(&lake, paper("Lake")).unwrap();
+    std::fs::write(folder.join("bad.pdf"), b"%PDF-1.4\nBroken").unwrap();
+    std::fs::write(folder.join("data.bib"), "@book{river,title={River},file={river.pdf}}").unwrap();
+    let mut engine = intake_engine(&home);
+    let mut transcript = shell_turn(&mut engine, "changes/subscribe", json!({}));
+    let read = intake_change(json!({"action":"read-intake","paths":[folder],"text":""}));
+    let review = intake_job(&mut engine, &mut transcript, read);
+    let rows = review["review"]["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 3, "{review}");
+    let picks = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row["state"] == "selected")
+        .map(|(index, _)| json!({"index":index}))
+        .collect::<Vec<_>>();
+    assert_eq!(picks.len(), 2, "{review}");
+    let save = |review: &Value| {
+        intake_change(json!({"action":"save-intake","revision":review["review"]["revision"],"picks":picks}))
+    };
+    std::fs::write(&lake, paper("Lake revised")).unwrap();
+    let refreshed = intake_job(&mut engine, &mut transcript, save(&review));
+    assert!(refreshed["review"]["message"].is_string(), "{refreshed}");
+    let saved = intake_job(&mut engine, &mut transcript, save(&refreshed));
+    assert!(saved["message"].as_str().unwrap().contains('2'), "{saved}");
+    engine.close();
+    let papers =
+        [("River", &river), ("Lake revised", &lake)].map(|(title, file)| (title, std::fs::read(file).unwrap()));
+    std::fs::remove_dir_all(&folder).unwrap();
+    let mut engine = intake_engine(&home);
+    let mut transcript = shell_turn(&mut engine, "changes/subscribe", json!({}));
+    let query = json!({"language":"en-US","query":{"query":"","trash":false,"offset":0,"pdf":"with"}});
+    let page = engine.call("home/browse", query.clone());
+    assert_eq!(page["total"], 2, "{page}");
+    for row in page["rows"].as_array().unwrap() {
+        let paper = papers.iter().find(|(title, _)| row["title"] == *title).unwrap();
+        assert_eq!(opened(&home, &mut engine, &row["item"]), paper.1, "{row}");
+    }
+    intake_job(&mut engine, &mut transcript, intake_change(json!({"action":"undo"})));
+    assert_eq!(engine.call("home/browse", query)["total"], 0);
+    engine.close();
+}
+
+#[test]
+fn intake_replacement_assigns_a_new_id_preference_and_unlink_are_reversible() {
+    let home = Home::new();
+    let mut engine = intake_engine(&home);
+    let mut frames = shell_turn(&mut engine, "changes/subscribe", json!({}));
+    let pdf = home.0.path().join("first.pdf");
+    let another = home.0.path().join("second.pdf");
+    let bytes =
+        |title: &str| ibis_sources::pdf::invented::invented_pdf_with_details(&["Invented"], &[("Title", title)], None);
+    std::fs::write(&pdf, bytes("First")).unwrap();
+    std::fs::write(&another, bytes("Second")).unwrap();
+    let mut change = |engine: &mut PrivateEngine, change| intake_job(engine, &mut frames, intake_change(change));
+    let install = |engine: &mut PrivateEngine, path: &Path, target: Value| {
+        let mut transcript = vec![];
+        let review = intake_job(
+            engine,
+            &mut transcript,
+            intake_change(json!({"action":"read-intake","paths":[path],"text":"","target":target})),
+        );
+        intake_job(
+            engine,
+            &mut transcript,
+            intake_change(
+                json!({"action":"save-intake","revision":review["review"]["revision"],"picks":[{"index":0}]}),
+            ),
+        )
+    };
+    let item = install(&mut engine, &pdf, Value::Null)["item"].clone();
+    let actions = |engine: &mut PrivateEngine| {
+        engine.call(
+            "home/browse",
+            json!({"language":"en-US","query":{"query":"","offset":0,"trash":false,"selected":item}}),
+        )["selected"]["pdf_actions"]
+            .clone()
+    };
+    let attach = actions(&mut engine)[0]["target"].clone();
+    assert_eq!(install(&mut engine, &another, attach)["item"], item);
+    let target = |engine: &mut PrivateEngine, operation: &str| {
+        actions(engine)
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["operation"] == operation && a["label"].as_str().unwrap().contains("second.pdf"))
+            .unwrap()["target"]
+            .clone()
+    };
+    let file = target(&mut engine, "prefer");
+    change(&mut engine, json!({"action":"prefer-pdf","file":file}));
+    assert_eq!(opened(&home, &mut engine, &item), bytes("Second"));
+    std::fs::write(&another, bytes("Replacement")).unwrap();
+    assert_eq!(install(&mut engine, &another, file.clone())["item"], item);
+    let new = target(&mut engine, "unlink");
+    assert_ne!(file["item"], new["item"]);
+    assert_eq!(opened(&home, &mut engine, &item), bytes("Replacement"));
+    change(&mut engine, json!({"action":"unlink-pdf","file":new}));
+    assert_eq!(opened(&home, &mut engine, &item), bytes("First"));
+    change(&mut engine, json!({"action":"undo"}));
+    assert_eq!(opened(&home, &mut engine, &item), bytes("Replacement"));
+    engine.close();
+}
+
+#[test]
+fn intake_ignores_the_doi_of_a_cited_work_and_never_attaches_a_paper_twice() {
+    let home = Home::new();
+    let mut engine = intake_engine(&home);
+    engine.call(
+        "settings/change",
+        json!({"operation":"set","key":"online_actions","value":false}),
+    );
+    let mut frames = shell_turn(&mut engine, "changes/subscribe", json!({}));
+    let mut run = |engine: &mut PrivateEngine, change| intake_job(engine, &mut frames, intake_change(change));
+    let paper = home.0.path().join("harbor.pdf");
+    std::fs::write(
+        &paper,
+        ibis_sources::pdf::invented::invented_pdf_with_details(
+            &["Invented harbors", "Compare doi:10.5555/cited.work"],
+            &[("Title", "Invented harbors")],
+            None,
+        ),
+    )
+    .unwrap();
+    let read = |paths: Value, text: &str| json!({"action":"read-intake","paths":paths,"text":text});
+    let save = |review: &Value, pick: Value| json!({"action":"save-intake","revision":review["review"]["revision"],"picks":[pick]});
+
+    let cited = "@book{cited,title={A different invented work},doi={10.5555/cited.work}}";
+    let review = run(&mut engine, read(json!([]), cited));
+    run(&mut engine, save(&review, json!({"index":0})));
+    let review = run(&mut engine, read(json!([paper]), ""));
+    assert_eq!(review["review"]["rows"][0]["state"], "selected", "{review}");
+    let item = run(&mut engine, save(&review, json!({"index":0})))["item"].clone();
+
+    let review = run(&mut engine, read(json!([paper]), ""));
+    // Already here with this very file: nothing to add.
+    assert_eq!(review["review"]["rows"][0]["state"], "available", "{review}");
+    assert_eq!(review["review"]["rows"][0]["choices"][0]["choice"], "both", "{review}");
+    // Nor can the same file be attached to it again by hand.
+    let query = json!({"language":"en-US","query":{"query":"","offset":0,"trash":false,"selected":item}});
+    let attach = engine.call("home/browse", query)["selected"]["pdf_actions"][0]["target"].clone();
+    let direct = json!({"action":"read-intake","paths":[paper],"text":"","target":attach});
+    let review = run(&mut engine, direct);
+    assert_eq!(review["review"]["rows"][0]["state"], "unreadable", "{review}");
+
+    // Two chapters in one book's PDF are two works, each with the file.
+    let book = home.0.path().join("book.bib");
+    std::fs::write(
+        &book,
+        "@incollection{one,title={Invented reeds},file={harbor.pdf}}\n\
+         @incollection{two,title={Invented rushes},file={harbor.pdf}}",
+    )
+    .unwrap();
+    let review = run(&mut engine, read(json!([book]), ""));
+    let states = review["review"]["rows"].as_array().unwrap().iter();
+    assert_eq!(
+        states.map(|row| &row["state"]).collect::<Vec<_>>(),
+        ["selected", "selected"],
+        "{review}"
+    );
+
+    let bytes = std::fs::read(&paper).unwrap();
+    std::fs::remove_file(&paper).unwrap();
+    assert_eq!(opened(&home, &mut engine, &item), bytes);
+    engine.close();
+}
+
 #[test]
 fn shell_replies_are_captured_for_the_shells() {
     let home = Home::new();
@@ -2286,16 +2508,16 @@ fn shell_replies_are_captured_for_the_shells() {
         transcripts.push(("app-updates.recovered", recovered));
         updater.close();
     }
-    // A sorting preview: one change set for the Review Changes view, nothing written.
-    let sorting = shell_turn(engine, "bib/run", json!({"action":"fix","path":library,"sort":true}));
-    assert_eq!(reply(&sorting)["result"]["outcome"], "preview");
-    assert!(
-        reply(&sorting)["result"]["changes"]["diff"]
-            .as_str()
-            .unwrap()
-            .starts_with("--- a/invented.bib")
-    );
-    transcripts.push(("bib-run", sorting));
+    // A preview of what the overview offers: one change set for the Review Changes view, nothing written.
+    let entries = std::fs::read_to_string(&library).unwrap();
+    std::fs::write(&library, entries.replace("Invented Lantern", "Invented DNA Lantern")).unwrap();
+    let (tidying, offer) = tidy(engine, &library);
+    assert_eq!(tidying["changes"]["entries"].as_array().unwrap().len(), 1, "{tidying}");
+    transcripts.push((
+        "bib-run",
+        shell_turn(engine, "bib/run", json!({"action":"offered","offer":offer})),
+    ));
+    std::fs::write(&library, entries).unwrap();
     let formats = shell_turn(engine, "settings/catalogue", json!({"catalogue":"styles"}));
     assert!(
         reply(&formats)["result"]["options"]
@@ -2675,7 +2897,7 @@ fn shell_replies_are_captured_for_the_shells() {
     assert!(
         actions
             .iter()
-            .any(|action| action["target"] == json!({"command":"tidy-file","path":library})),
+            .any(|action| action["label_id"] == "home-tidy-file" && action["target"]["command"] == "change"),
         "{result}"
     );
     window.extend(overview);
@@ -2732,6 +2954,22 @@ fn shell_replies_are_captured_for_the_shells() {
     assert_eq!(reply(&cancelled)["result"], finished);
     window.extend(cancelled);
     window.extend(shell_turn(&mut window_engine, "home/cancel", json!({"id":0})));
+    let proposal = intake_job(
+        &mut window_engine,
+        &mut window,
+        intake_change(json!({
+            "action":"read-intake","paths":[],"text":"@book{reed,title={Invented Reed}}"
+        })),
+    );
+    assert_eq!(proposal["review"]["rows"][0]["state"], "selected", "{proposal}");
+    let saved = intake_job(
+        &mut window_engine,
+        &mut window,
+        intake_change(json!({
+            "action":"save-intake","revision":proposal["review"]["revision"],"picks":[{"index":0}]
+        })),
+    );
+    assert_eq!(saved["outcome"], "library-changed");
     window_engine.close();
     transcripts.push(("home-model.document", window));
 
@@ -3455,17 +3693,17 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
         )
         .unwrap();
         let app = AppId { system, id: id.into() };
-        Grants::beside(&settings)
-            .set_choice(
-                &app,
-                if system == System::Linux {
-                    AppPaste::CopyOnly
-                } else {
-                    AppPaste::Paste
-                },
-                Some(identity.clone()),
-            )
-            .unwrap();
+        choose_delivery(
+            &Grants::beside(&settings),
+            &app,
+            if system == System::Linux {
+                AppPaste::CopyOnly
+            } else {
+                AppPaste::Paste
+            },
+            Some(&identity),
+        )
+        .unwrap();
         let paste_lock = profile.join("apps.json.delivery.lock");
         std::fs::remove_file(&paste_lock).unwrap();
         let _daemon = relay.then(|| Process(home.command().arg("daemon").spawn().unwrap()));
@@ -3888,18 +4126,28 @@ fn welcome_and_picker_agree_on_the_default_library() {
     shell.close();
 }
 
+/// The overview's offer to tidy this library, and its preview.
+fn tidy(engine: &mut PrivateEngine, library: &Path) -> (Value, Value) {
+    let overview = engine.call("home/overview", json!({"language":"en-US", "library_file":library}));
+    let actions = overview["actions"].as_array().unwrap();
+    let action = actions.iter().find(|action| action["label_id"] == "home-tidy-file");
+    let offer = action.unwrap()["target"]["offer"].clone();
+    let preview = engine.call("bib/run", json!({"action":"offered","offer":offer}));
+    (preview, offer)
+}
+
 #[test]
 fn lost_bib_reply_recovers_only_the_owners_exact_undo_after_restart() {
     let home = Home::new();
     let path = home.library();
+    std::fs::write(&path, LANTERN.replace("Invented Lantern", "Invented DNA Lantern")).unwrap();
     let before = std::fs::read(&path).unwrap();
     let mut writer = PrivateEngine::start(&home);
     let snapshot = writer.call("changes/subscribe", json!({}));
-    let mut params = json!({"action":"replace","path":path,"find":"Lantern","replace":"Beacon","fields":["title"]});
-    let preview = writer.call("bib/run", params.clone());
+    let (preview, _) = tidy(&mut writer, &path);
     let operation = &preview["changes"]["confirm"];
     assert!(operation.is_string(), "{preview}");
-    params["apply"] = operation.clone();
+    let params = &preview["apply"];
     write_frame(
         &mut writer.input,
         &json!({"jsonrpc":"2.0", "id":writer.next, "method":"bib/run", "params":params}),
@@ -4976,20 +5224,14 @@ fn picker_capture_policy_reads_current_settings_and_the_bound_app_grant() {
     };
 
     assert_eq!(policy(&editor, None), json!({"enabled":true,"preference":null}));
-    grants.set_choice(&editor, AppPaste::CopyOnly, None).unwrap();
+    choose_delivery(&grants, &editor, AppPaste::CopyOnly, None).unwrap();
     assert_eq!(policy(&editor, None), json!({"enabled":true,"preference":"copy-only"}));
     // Linux paste permission is desktop-wide: no single program is approved.
     if ibis_engine::SYSTEM == System::Linux {
-        assert!(
-            grants
-                .set_choice(&unlisted, AppPaste::Paste, Some(identity.clone()))
-                .is_err()
-        );
+        assert!(choose_delivery(&grants, &unlisted, AppPaste::Paste, Some(&identity)).is_err());
         save(false);
     } else {
-        grants
-            .set_choice(&unlisted, AppPaste::Paste, Some(identity.clone()))
-            .unwrap();
+        choose_delivery(&grants, &unlisted, AppPaste::Paste, Some(&identity)).unwrap();
         assert_eq!(
             policy(&unlisted, Some(&identity)),
             json!({"enabled":true,"preference":"paste"})
@@ -5058,7 +5300,7 @@ fn picker_capture_and_delivery_use_the_native_destination() {
         } else {
             choice
         };
-        grants.set_choice(&app, choice, Some(identity.clone())).unwrap();
+        choose_delivery(&grants, &app, choice, Some(&identity)).unwrap();
         let policy = engine.call("picker/capture-policy", json!({"app":id,"identity":identity}));
         // Linux leaves paste off until the person turns it on.
         assert_eq!(policy, json!({"enabled":system != System::Linux,"preference":choice}));
@@ -5616,7 +5858,7 @@ fn first_run_paste_holds_app_policy_until_the_native_acknowledgement() {
     let (started, running) = std::sync::mpsc::channel();
     let writer = std::thread::spawn(move || {
         started.send(()).unwrap();
-        grants.set_choice(&app, AppPaste::CopyOnly, None).unwrap();
+        choose_delivery(&grants, &app, AppPaste::CopyOnly, None).unwrap();
     });
     running
         .recv_timeout(READINESS_TIMEOUT)
