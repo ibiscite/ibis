@@ -150,9 +150,9 @@ essential lives only in a tooltip.
   (Japanese, Chinese), Up, Down, Return and Escape belong to it; picker commands
   run only on keys the field left unhandled. Once native controls pass Escape
   through, the picker tries closing a popover, closing citation details,
-  closing Peek, leaving Commands, clearing search, and hiding the picker, in
-  that order. It never discards the citation: only Start Over does, and Undo
-  brings it back. A held Escape takes one step.
+  closing Peek, leaving Commands, going back to the search, clearing it, and
+  hiding the picker, in that order. It never discards the citation: only Start
+  Over does, and Undo brings it back. A held Escape takes one step.
 - **Click-away keeps the draft.** The picker stays visible while pinned,
   reviewing an addition, reading the screen, using a chooser, or while one of
   its companion windows owns focus. The shell checks focus on its own system.

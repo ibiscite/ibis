@@ -451,6 +451,32 @@ fn ordinary_return_resolves_recovery_and_survives_passive_notices() {
 }
 
 #[test]
+fn start_over_and_a_messages_button_are_offered_only_when_there_is_something_to_act_on() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "pandoc");
+    let offered = |state: &PickerState, id| state.screen.actions.iter().find(|action| action.id == id).cloned();
+    let starts_over = |state: &PickerState| offered(state, PickerActionId::StartOver).unwrap().enabled;
+
+    let fresh = picker.state(&engine);
+    assert!(fresh.highlight.is_some() && !starts_over(&fresh));
+    act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let added = act(&mut picker, &engine, json!({"intent":"add"}));
+    assert!(starts_over(&added));
+    assert!(!starts_over(&act(&mut picker, &engine, json!({"intent":"start-over"}))));
+
+    assert!(offered(&fresh, PickerActionId::RespondToNotice).is_none());
+    let mut picker = session(&engine, "pandoc");
+    let update = PickerIntent::NoticeContext {
+        offers: vec![NoticePrompt::RestartToUpdate],
+        completed_deliveries: 0,
+        crash_report: None,
+    };
+    let ready = picker.act(&engine, update).unwrap();
+    let answer = offered(&ready, PickerActionId::RespondToNotice).unwrap();
+    assert!(answer.enabled && answer.label == "Restart to Update");
+}
+
+#[test]
 fn screen_text_searches_like_typing_and_empty_text_preserves_the_search() {
     let (_dir, engine) = two_books();
     let recognized = || PickerIntent::ScreenText {

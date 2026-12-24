@@ -2375,7 +2375,8 @@ impl PickerSession {
             can_keep_order: self.can_keep_order(),
             can_undo: self.undo.is_some(),
             can_redo: self.redo.is_some(),
-            has_draft: self.resumed.is_some() || self.has_citation() || !entries.is_empty() || !self.query.is_empty(),
+            // The highlighted row alone is nothing the person built.
+            has_draft: self.has_citation() || self.held.is_some() || !self.query.is_empty(),
             has_last_citation: self.has_last_citation,
             scope: self.scope.as_ref(),
             format: format.as_deref(),
