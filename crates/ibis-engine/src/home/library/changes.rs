@@ -684,7 +684,7 @@ impl Work {
         // commit can fail, so a saved change is never reported as a problem.
         merge::snapshot(&tx, after)?;
         self.cancel.check()?;
-        tx.commit().map_err(unavailable)?;
+        crate::library::store::commit(tx)?;
         if let Some(mut pending) = reviewed {
             pending.take();
         }
