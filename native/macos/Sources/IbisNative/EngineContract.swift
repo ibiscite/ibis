@@ -3699,6 +3699,7 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case addReference = "add-reference"
     case peek = "peek"
     case quickLookPdf = "quick-look-pdf"
+    case openReference = "open-reference"
     case format = "format"
     case whyFormat = "why-format"
     case keepOrder = "keep-order"
@@ -3707,6 +3708,7 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case startOver = "start-over"
     case reopenLast = "reopen-last"
     case deliverBibliography = "deliver-bibliography"
+    case copyEntry = "copy-entry"
     case referenceList = "reference-list"
     case rowMenu = "row-menu"
     case clearSearch = "clear-search"
@@ -3749,7 +3751,6 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case allowPaste = "allow-paste"
     case allowFileAccess = "allow-file-access"
     case library = "library"
-    case openReference = "open-reference"
     case openAtPage = "open-at-page"
     case revealInZotero = "reveal-in-zotero"
     case enableOnlineLookup = "enable-online-lookup"
@@ -4297,11 +4298,11 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case preview
     case enter(clicked: ItemRef?, copy: Bool?, page: PickerEnterPage?, press: UInt64?, runAction: Bool, seen: ItemRef?, shown: UInt64?, variant: DeliveryVariant?)
     case add
+    case openReference(item: ItemRef?)
     case reopenLast
     case rowAction(action: PickerRowAction, item: ItemRef)
     case citeSuggestion
     case toggle(item: ItemRef, target: PickerEditTarget?)
-    case toggleHighlighted
     case `repeat`(occurrence: UInt64)
     case remove(item: ItemRef, occurrence: UInt64?)
     case reorder(item: ItemRef, occurrence: UInt64?, step: Int64)
@@ -4394,11 +4395,11 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "preview": self = .preview
         case "enter": self = .enter(clicked: try container.decodeIfPresent(ItemRef.self, forKey: .clicked), copy: try container.decodeIfPresent(Bool.self, forKey: .copy), page: try container.decodeIfPresent(PickerEnterPage.self, forKey: .page), press: try container.decodeIfPresent(UInt64.self, forKey: .press), runAction: try container.decode(Bool.self, forKey: .runAction), seen: try container.decodeIfPresent(ItemRef.self, forKey: .seen), shown: try container.decodeIfPresent(UInt64.self, forKey: .shown), variant: try container.decodeIfPresent(DeliveryVariant.self, forKey: .variant))
         case "add": self = .add
+        case "open-reference": self = .openReference(item: try container.decodeIfPresent(ItemRef.self, forKey: .item))
         case "reopen-last": self = .reopenLast
         case "row-action": self = .rowAction(action: try container.decode(PickerRowAction.self, forKey: .action), item: try container.decode(ItemRef.self, forKey: .item))
         case "cite-suggestion": self = .citeSuggestion
         case "toggle": self = .toggle(item: try container.decode(ItemRef.self, forKey: .item), target: try container.decodeIfPresent(PickerEditTarget.self, forKey: .target))
-        case "toggle-highlighted": self = .toggleHighlighted
         case "repeat": self = .`repeat`(occurrence: try container.decode(UInt64.self, forKey: .occurrence))
         case "remove": self = .remove(item: try container.decode(ItemRef.self, forKey: .item), occurrence: try container.decodeIfPresent(UInt64.self, forKey: .occurrence))
         case "reorder": self = .reorder(item: try container.decode(ItemRef.self, forKey: .item), occurrence: try container.decodeIfPresent(UInt64.self, forKey: .occurrence), step: try container.decode(Int64.self, forKey: .step))
@@ -4484,6 +4485,9 @@ enum PickerIntent: Codable, Hashable, Sendable {
             try container.encodeIfPresent(variant, forKey: .variant)
         case .add:
             try container.encode("add", forKey: .intent)
+        case let .openReference(item):
+            try container.encode("open-reference", forKey: .intent)
+            try container.encodeIfPresent(item, forKey: .item)
         case .reopenLast:
             try container.encode("reopen-last", forKey: .intent)
         case let .rowAction(action, item):
@@ -4496,8 +4500,6 @@ enum PickerIntent: Codable, Hashable, Sendable {
             try container.encode("toggle", forKey: .intent)
             try container.encode(item, forKey: .item)
             try container.encodeIfPresent(target, forKey: .target)
-        case .toggleHighlighted:
-            try container.encode("toggle-highlighted", forKey: .intent)
         case let .`repeat`(occurrence):
             try container.encode("repeat", forKey: .intent)
             try container.encode(occurrence, forKey: .occurrence)
@@ -5069,7 +5071,9 @@ struct PickerScopeSuggestion: Codable, Hashable, Sendable {
 
 struct PickerScreen: Codable, Hashable, Sendable {
     let actions: [PickerAction]
+    let addKey: PickerKeyChord?
     let addition: PickerAddition?
+    let canAdd: Bool?
     let chosenLabel: String?
     let deliveryPlan: DeliveryPlan
     let empty: PickerEmpty?
@@ -5087,7 +5091,6 @@ struct PickerScreen: Codable, Hashable, Sendable {
     let noMatchActions: [PickerAction]
     let notice: PickerNotice?
     let peekTarget: PickerRow?
-    let pendingTypedAdd: PickerKeyChord?
     let preview: PickerPreviewResult?
     let previewPending: Bool?
     let referenceList: PickerReferenceList?
@@ -5106,11 +5109,12 @@ struct PickerScreen: Codable, Hashable, Sendable {
     let sortOptions: [PickerSortOption]
     let stayRules: [PickerStayRule]
     let tokens: [PickerCitationToken]
-    let typedAdd: PickerKeyChord?
 
     enum CodingKeys: String, CodingKey {
         case actions = "actions"
+        case addKey = "add_key"
         case addition = "addition"
+        case canAdd = "can_add"
         case chosenLabel = "chosen_label"
         case deliveryPlan = "delivery_plan"
         case empty = "empty"
@@ -5128,7 +5132,6 @@ struct PickerScreen: Codable, Hashable, Sendable {
         case noMatchActions = "no_match_actions"
         case notice = "notice"
         case peekTarget = "peek_target"
-        case pendingTypedAdd = "pending_typed_add"
         case preview = "preview"
         case previewPending = "preview_pending"
         case referenceList = "reference_list"
@@ -5147,7 +5150,6 @@ struct PickerScreen: Codable, Hashable, Sendable {
         case sortOptions = "sort_options"
         case stayRules = "stay_rules"
         case tokens = "tokens"
-        case typedAdd = "typed_add"
     }
 }
 
@@ -7761,6 +7763,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case keyStartOver = "key-start-over"
     case keyReopenLast = "key-reopen-last"
     case keyDeliverBibliography = "key-deliver-bibliography"
+    case keyCopyEntry = "key-copy-entry"
     case keyReferenceList = "key-reference-list"
     case keyClearSearch = "key-clear-search"
     case keySearchFromScreen = "key-search-from-screen"

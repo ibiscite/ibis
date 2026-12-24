@@ -5127,7 +5127,11 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
         assert!(shorthand["state"]["reads_as"].is_null());
         assert!(entry["details"]["locator"].is_null());
         assert_eq!(shorthand["preview"]["text"], preview["text"]);
-        assert_eq!(typed["state"]["screen"]["typed_add"]["key"], "Tab");
+        assert_eq!(typed["state"]["screen"]["can_add"], true);
+        assert_eq!(
+            typed["state"]["screen"]["add_key"],
+            json!({"modifiers":["shift"],"key":"Return"})
+        );
         let staged = engine.call("picker/practice", json!({"action":"add"}));
         assert_eq!(staged["state"]["query"], "");
         assert_eq!(staged["state"]["citation"][0]["added"], true);

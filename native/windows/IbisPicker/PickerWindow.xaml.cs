@@ -498,6 +498,7 @@ public sealed partial class PickerWindow : Window
             Search.SelectAll();
         else
             Search.Select(text.Length, 0);
+        searchSelectionIsSeeded = select;
     }
 
     /// <summary>The engine turns the snip's lines into a search, or says it found no text.</summary>
@@ -601,10 +602,7 @@ public sealed partial class PickerWindow : Window
         Hint(button, action);
     }
 
-    /// <summary>A click with the modifiers that make Return copy also copies, as the button's tooltip says.</summary>
-    private void CopyClicked(object sender, RoutedEventArgs args) =>
-        Press(copy: PickerKeys.Pressed(Windows.System.VirtualKey.Enter, 0) is { } pressed &&
-            PickerKeys.Has(Action(PickerActionId.Copy)?.Keys, pressed));
+    private void CopyClicked(object sender, RoutedEventArgs args) => Press();
 
     private long BeginInput()
     {

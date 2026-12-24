@@ -142,8 +142,8 @@ fn picker_turn(params: &Value) -> bool {
         Some(ShellMethod::Act) => match p["intent"].as_str() {
             Some("enter") => p["run_action"] == false,
             Some(
-                "type" | "add" | "toggle-highlighted" | "move" | "highlight" | "clear-search" | "start-over"
-                | "use-format" | "details" | "remove",
+                "type" | "add" | "move" | "highlight" | "clear-search" | "start-over" | "use-format" | "details"
+                | "remove",
             ) => true,
             _ => false,
         },

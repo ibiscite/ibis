@@ -202,7 +202,7 @@ pub fn editor(
     locators: &[PickerLocator],
     forms: &[&PickerForm],
     send: impl Fn(PickerIntent) + 'static,
-    close: impl Fn() + 'static,
+    cite: impl Fn() + 'static,
 ) -> (gtk::Box, adw::EntryRow) {
     // libadwaita rows in one boxed list, as GNOME draws a short form in a popover.
     let fields = gtk::Box::builder()
@@ -306,10 +306,10 @@ pub fn editor(
         let changed = Rc::clone(&changed);
         entry.connect_changed(move |_| changed());
     }
-    let closed = Rc::new(close);
+    let cite = Rc::new(cite);
     for entry in [&locator, &before, &after] {
-        let closed = Rc::clone(&closed);
-        entry.connect_entry_activated(move |_| closed());
+        let cite = Rc::clone(&cite);
+        entry.connect_entry_activated(move |_| cite());
     }
     let on_kind = Rc::clone(&changed);
     kind.connect_selected_notify(move |_| on_kind());

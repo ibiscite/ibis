@@ -385,9 +385,9 @@ def row_menu_keys(frame, _citation, _reopen, _app):
     wait(lambda: clipboard() == expected_key, "Return did not copy the bottom row's citation key")
     wait(lambda: search.getState().contains(pyatspi.STATE_FOCUSED), "the row action did not return to Search")
     print("The row menu exposed named actions and returned focus to Search.")
-    key("Tab")
+    key("shift+Return")
     search = named(frame, say("picker-search-label"))
-    wait(lambda: search.queryText().getText(0, -1) == "", "Tab did not add the work to the shelf")
+    wait(lambda: search.queryText().getText(0, -1) == "", "Shift+Enter did not add the work to the shelf")
     key(str(f9))
     wait(lambda: named(frame, say("picker-peek-entry")), "Peek did not follow the added work")
     click(frame, say("picker-commands"))
@@ -417,11 +417,11 @@ def delayed_adds(frame, _citation, _reopen, app):
     os.kill(int(relay), signal.SIGSTOP)
     try:
         type_text("Vale")
-        key("Down", "Tab")
+        key("Down", "shift+Return")
         type_text("Clockwork clouds")
         wait(lambda: search.queryText().getText(0, -1) == "Clockwork clouds",
              "typing before the first Add reply did not replace the query", seconds=1)
-        key("Tab")
+        key("shift+Return")
     finally:
         os.kill(int(relay), signal.SIGCONT)
     wait(lambda: search.queryText().getText(0, -1) == "" and any(
@@ -745,7 +745,7 @@ def repeated_page(frame, _citation, _reopen, _app):
     title = "Lantern gardens and the rhythm of imaginary cities"
     type_text("lantern 12")
     wait(lambda: selected(frame, title), "Lantern was not selected")
-    key("Tab")
+    key("shift+Return")
 
     def shelf():
         return next((node for node in walk(frame) if node.getRole() == pyatspi.ROLE_PUSH_BUTTON
@@ -784,9 +784,85 @@ def repeated_page(frame, _citation, _reopen, _app):
         assert field.queryText().getText(0, -1) == expected, (route, field.queryText().getText(0, -1), expected)
         key("ctrl+a")
         type_text(value)
-        key("Return")
+        key("alt+Return")
         wait(lambda: shelf() and value in plain(shelf().name), route + " lost a page")
         print(route, plain(shelf().name), flush=True)
+
+
+def enter_keys(frame, citation, reopen, app):
+    """Enter cites, Shift+Enter adds and goes on, Ctrl+Enter opens the paper, Alt+Enter opens the details."""
+    title = "Lantern gardens and the rhythm of imaginary cities"
+    second = "Maps of islands that drift"
+    search = named(frame, say("picker-search-label"))
+    query = lambda: search.queryText().getText(0, -1)
+
+    def locator():
+        return next((node for node in walk(frame) if plain(node.name) == say("locator-page")
+                     and node.getState().contains(pyatspi.STATE_FOCUSED)), None)
+
+    def shelf(*parts):
+        return next((node for node in walk(frame) if node.getRole() == pyatspi.ROLE_PUSH_BUTTON
+                     and all(part in plain(node.name) for part in parts)), None)
+
+    # Tab only moves, whatever is typed.
+    type_text("lantern")
+    wait(lambda: selected(frame, title), "Lantern was not selected")
+    key("Tab")
+    wait(lambda: not search.getState().contains(pyatspi.STATE_FOCUSED), "Tab did not leave Search")
+    assert query() == "lantern", "Tab changed the search"
+    key("Escape")
+    wait(lambda: search.getState().contains(pyatspi.STATE_FOCUSED), "Escape did not return to Search")
+
+    # Ctrl+C copies the person's own selection, else the citation.
+    key("ctrl+a", "ctrl+c")
+    wait(lambda: clipboard() == b"lantern", "Ctrl+C did not copy the selected words")
+    assert frame.getState().contains(pyatspi.STATE_SHOWING), "copying words left the picker"
+
+    # Alt+Enter opens the page; Alt+Enter again goes back; Enter there cites.
+    key("alt+Return")
+    wait(locator, "Alt+Enter did not open the page field")
+    key("alt+Return")
+    wait(lambda: not locator() and search.getState().contains(pyatspi.STATE_FOCUSED), "Alt+Enter did not go back")
+    key("alt+Return")
+    wait(locator, "Alt+Enter did not open the page field again")
+    type_text("12")
+    wait(lambda: shelf("Vale", "12"), "the page did not reach the citation")
+
+    # Shift+Enter in the details keeps the page and goes on searching.
+    key("shift+Return")
+    wait(lambda: not locator() and search.getState().contains(pyatspi.STATE_FOCUSED) and query() == "",
+         "Shift+Enter in the details did not go on searching")
+    assert shelf("Vale", "12"), "Shift+Enter lost the page"
+
+    # Shift+Enter adds, and never takes a reference out.
+    for _ in range(2):
+        type_text("maps of islands")
+        wait(lambda: selected(frame, second), "Maps was not selected")
+        key("shift+Return")
+        wait(lambda: query() == "" and shelf("Vale", "12", "Reed"), "Shift+Enter did not keep both references")
+
+    # Ctrl+Enter opens the reference: this one has neither a PDF nor a link, and it says so.
+    type_text("maps of islands")
+    wait(lambda: selected(frame, second), "Maps was not selected")
+    key("ctrl+Return")
+    wait(lambda: named(frame, say("home-no-reference-link")), "Ctrl+Enter did not say there is nothing to open")
+    assert query() == "maps of islands" and shelf("Vale", "12", "Reed"), "Ctrl+Enter changed the citation"
+
+    # Enter in the details cites, page and all, and the picker leaves.
+    key("ctrl+a")
+    type_text("lantern")
+    wait(lambda: selected(frame, title), "Lantern was not selected")
+    key("alt+Return")
+    wait(locator, "Alt+Enter did not open the page field")
+    type_text("47")
+    wait(lambda: shelf("47"), "the second page did not reach the citation")
+    key("Return")
+    wait(lambda: b"Vale" in clipboard() and b"47" in clipboard() and b"Reed" in clipboard(),
+         "Enter in the details did not cite")
+    frame = reopen()
+    wait(lambda: named(frame, say("picker-search-label")).queryText().getText(0, -1) == "" and not shelf("Vale"),
+         "the citation was still open after Enter")
+    print("The Enter keys, Tab and Ctrl+C did their own jobs.")
 
 
 def details_and_headings(frame, _citation, _reopen, _app):
@@ -797,11 +873,7 @@ def details_and_headings(frame, _citation, _reopen, _app):
     # A lone list of matches stands without a heading, as the engine says.
     assert not named(frame, say("picker-best-matches")), "a lone list of matches showed a heading"
     key("shift+Return")
-    wait(lambda: search.queryText().getText(0, -1) == "lantern"
-         and search.queryText().getNSelections() and tuple(search.queryText().getSelection(0)) == (0, len("lantern")),
-         "Shift+Return did not select the retained search")
-    wait(lambda: named(frame, say("picker-remove-named", name=title), pyatspi.ROLE_PUSH_BUTTON),
-         "Shift+Return did not mark the highlighted result as added")
+    wait(lambda: search.queryText().getText(0, -1) == "", "Shift+Enter did not clear the search for the next one")
     shelf_button = wait(lambda: next((node for node in walk(frame)
                                     if node.getRole() == pyatspi.ROLE_PUSH_BUTTON and "Vale" in plain(node.name)), None),
                         "the single-reference shelf did not appear")
@@ -814,15 +886,15 @@ def details_and_headings(frame, _citation, _reopen, _app):
     type_text("see")
     key("Tab")
     type_text("emphasis added")
-    key("Return")
-    wait(lambda: search.getState().contains(pyatspi.STATE_FOCUSED), "Return in details did not return to Search")
+    key("alt+Return")
+    wait(lambda: search.getState().contains(pyatspi.STATE_FOCUSED), "Alt+Enter in details did not return to Search")
     wait(lambda: any("417" in plain(node.name) and "emphasis added" in plain(node.name) and "see" in plain(node.name) for node in walk(frame)),
          "the citation preview did not incorporate locator, before and after")
     key("ctrl+a")
     type_text("maps of islands")
     wait(lambda: selected(frame, "Maps of islands that drift"), "the second reference was not selected")
-    key("Tab")
-    wait(lambda: search.queryText().getText(0, -1) == "", "Tab did not add the second reference")
+    key("shift+Return")
+    wait(lambda: search.queryText().getText(0, -1) == "", "Shift+Enter did not add the second reference")
     def shelf():
         return next((node for node in walk(frame)
                      if node.getRole() == pyatspi.ROLE_PUSH_BUTTON and "417" in plain(node.name)), None)
@@ -844,7 +916,7 @@ def details_and_headings(frame, _citation, _reopen, _app):
          "removing the reference did not update the preview")
     assert shelf().queryAction().doAction(0)
     wait(lambda: not named(frame, details), "clicking the open shelf did not fold it")
-    print("GTK applied page, before, after, Shift+Return, Tab, reordering and Delete without reopening details.")
+    print("GTK applied page, before, after, Alt+Enter, Shift+Enter, reordering and Delete without reopening details.")
 
 
 def resume_draft(binary):
@@ -868,7 +940,7 @@ def resume_draft(binary):
                     frame = frame_for(app)
                     type_text("Synthetic signals 417")
                     wait(lambda: selected(frame, "Synthetic signals"), "the invented reference was not selected")
-                    key("Tab")
+                    key("shift+Return")
                     search = named(frame, say("picker-search-label"))
                     draft = lambda: named(frame, "(Taylor, 2026, p. 417)", pyatspi.ROLE_PUSH_BUTTON)
                     wait(lambda: search.queryText().getText(0, -1) == "" and draft(), "the draft was not added")
@@ -1091,9 +1163,9 @@ def first_run(binary):
                      and search.getState().contains(pyatspi.STATE_FOCUSED), "practice Search did not take focus")
                 type_text("shannon")
                 wait(lambda: named(frame, say("picker-native-practice-confirm")), "practice did not offer completion")
-                key("Tab")
+                key("shift+Return")
                 wait(lambda: not named(frame, say("picker-search-label")).queryText().getText(0, -1),
-                     "Tab did not stage the first practice reference")
+                     "Shift+Enter did not stage the first practice reference")
                 type_text("darwin")
                 def grouped(root):
                     return any("Darwin" in plain(node.name) and "Shannon" in plain(node.name)
@@ -1239,13 +1311,13 @@ def x11_paste(binary):
                      "the next citation did not start with an empty, focused Search")
                 type_text("Synthetic signals")
                 wait(lambda: named(frame, "Paste into the previous app", pyatspi.ROLE_PUSH_BUTTON),
-                     "automatic paste was missing before Alt+Enter")
-                key("alt+Return")
-                wait(lambda: clipboard() == expected.encode(), "Alt+Enter did not copy the citation")
-                assert editor_text() == expected, "Alt+Enter also pasted into the editor"
-                print("Alt+Enter copied while the writing field stayed as it was.")
+                     "automatic paste was missing before Ctrl+C")
+                key("ctrl+c")
+                wait(lambda: clipboard() == expected.encode(), "Ctrl+C did not copy the citation")
+                assert editor_text() == expected, "Ctrl+C also pasted into the editor"
+                print("Ctrl+C copied while the writing field stayed as it was.")
                 # A copy puts the picker away, as on the Mac.
-                wait(lambda: not frame.getState().contains(pyatspi.STATE_SHOWING), "Alt+Enter's copy left the picker open")
+                wait(lambda: not frame.getState().contains(pyatspi.STATE_SHOWING), "Ctrl+C's copy left the picker open")
                 output("xdotool", "windowactivate", "--sync", editor_window)
                 subprocess.run([binary], env=environment, check=True, timeout=5)
                 time.sleep(1)
@@ -1454,12 +1526,13 @@ if __name__ == "__main__":
                 exercise(build, "website/sample.bib", verify_citations, "app.quit")
                 exercise(build, "website/sample.bib", delayed_adds, "app.quit")
                 with tempfile.TemporaryDirectory() as folder:
-                    library = Path(folder) / "menu.bib"
-                    library.write_text("".join(
+                    menu = Path(folder) / "menu.bib"
+                    menu.write_text("".join(
                         f"@book{{{citekey}, title = {{{title}}}, author = {{Taylor, Avery}}, year = {{2026}}}}\n"
                         for title, citekey in MENU_TITLES.items()
                     ))
-                    exercise(build, library, row_menu_keys, "app.quit", text_scale=2)
+                    exercise(build, menu, row_menu_keys, "app.quit", text_scale=2)
+                exercise(build, "website/sample.bib", enter_keys, "app.quit")
                 exercise(build, "website/sample.bib", details_and_headings, "app.quit")
                 exercise(build, "website/sample.bib", repeated_page, "app.quit")
                 if os.environ.get("IBIS_PDFIUM") or build.with_name("libpdfium.so").is_file():

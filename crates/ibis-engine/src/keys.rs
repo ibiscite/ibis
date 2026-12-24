@@ -190,10 +190,6 @@ pub enum Target {
     Command(PickerActionId),
 }
 
-/// Tab adds the pending references and clears the search on every system
-/// and in the Word pane. With nothing typed, Tab moves on.
-pub const TYPED_ADD: &str = "Tab";
-
 /// Preview keys are scoped to the PDF window or its Peek. The same chord
 /// can keep its existing meaning in the picker's search field. Return cites
 /// while the page has the keyboard, and only once however long it is held. The
@@ -597,7 +593,9 @@ mod tests {
                 assert!(available(id, system) || chords.is_empty() && !rebindable(id, system));
                 for chord in &chords {
                     assert!(chord.modifiers.is_sorted() && (chord.key == "+" || !chord.key.contains('+')));
-                    assert!(!reserved(&Binding::from(chord), system), "{system:?} {chord:?}");
+                    // Copy is what the system's own key for copying means here.
+                    let copies = id == PickerActionId::Copy;
+                    assert_eq!(copies, reserved(&Binding::from(chord), system), "{system:?} {chord:?}");
                 }
             }
         }

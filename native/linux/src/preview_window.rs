@@ -470,19 +470,6 @@ async fn read_keys(client: &Client) -> (Vec<Shortcut>, Vec<Command>) {
     (shortcuts, commands)
 }
 
-pub fn install_picker_key(app: &adw::Application) {
-    let app = app.downgrade();
-    glib::spawn_future_local(async move {
-        let (shortcuts, _) = read_keys(&Client::standalone()).await;
-        if let Some(app) = app.upgrade()
-            && let Some(shortcut) = shortcuts.iter().find(|shortcut| shortcut.id == "open-preview")
-            && let Some(accelerator) = crate::keys::accelerator(&shortcut.key)
-        {
-            app.set_accels_for_action("app.open-preview", &[&accelerator]);
-        }
-    });
-}
-
 pub fn append_shortcuts(dialog: &adw::ShortcutsDialog) {
     let dialog = dialog.downgrade();
     glib::spawn_future_local(async move {
