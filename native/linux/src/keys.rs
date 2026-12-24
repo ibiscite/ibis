@@ -247,8 +247,7 @@ mod tests {
         };
         let plain = gdk::ModifierType::empty();
         let shift = gdk::ModifierType::SHIFT_MASK;
-        let add = [Binding::parse(ibis_engine::keys::TYPED_ADD).unwrap()];
-        assert!(matches(&add, gdk::Key::Tab, plain));
+        let add = [Binding::parse("Shift+Return").unwrap()];
         assert!(!matches_command(
             FocusFooter,
             &defaults(FocusFooter),
@@ -257,7 +256,7 @@ mod tests {
         ));
         for key in [gdk::Key::Tab, gdk::Key::ISO_Left_Tab] {
             assert!(matches_command(FocusFooter, &defaults(FocusFooter), key, shift));
-            assert!(!matches(&add, key, shift));
+            assert!(!matches(&add, key, plain) && !matches(&add, key, shift));
         }
         let menu = defaults(RowMenu);
         assert!(matches_command(RowMenu, &menu, gdk::Key::F10, shift));

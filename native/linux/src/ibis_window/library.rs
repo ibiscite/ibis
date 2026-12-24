@@ -742,7 +742,7 @@ impl Home {
         let matches = dim(&view.matches);
         matches.set_hexpand(true);
         w.found.append(&matches);
-        let flat = |label: &str, run: Box<dyn Fn(&Rc<Home>)>| {
+        let flat = |label: &str, run: Run| {
             let button = button(label, false);
             button.add_css_class("flat");
             self.on_click(&button, run);
