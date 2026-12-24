@@ -1491,6 +1491,9 @@ review-offline = このデバイス内でのみ確認しました。doi.orgとCr
 review-not-checked = { $count ->
    *[other] { $count } 件の文献をオンラインで確認できませんでした。あとで再試行してください。
 }
+review-held-back = { $count ->
+   *[other] { $count } 件のタイトルはファイルのパスのように見えるため、送信しませんでした。
+}
 home-check-link-dead = リンク切れ：{ $url }
 home-check-link-unavailable = リンクを確認できませんでした：{ $url }
 home-check-link-refused = オンラインでのリンク確認のルールにより、このリンクは確認できません。

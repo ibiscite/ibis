@@ -10647,6 +10647,12 @@
           "diff": {
             "type": "string"
           },
+          "held_back": {
+            "description": "Works whose title looks like the path of a file, which is never sent.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
           "issues": {
             "items": {
               "$ref": "#/$defs/IdentifierIssue"
@@ -10669,7 +10675,8 @@
           "issues",
           "diff",
           "online",
-          "not_checked"
+          "not_checked",
+          "held_back"
         ],
         "title": "Suggestions",
         "type": "object"
@@ -10977,6 +10984,12 @@
           "diff": {
             "type": "string"
           },
+          "held_back": {
+            "description": "Works whose title looks like the path of a file, which is never sent.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
           "issues": {
             "items": {
               "$ref": "#/$defs/IdentifierIssue"
@@ -10999,7 +11012,8 @@
           "issues",
           "diff",
           "online",
-          "not_checked"
+          "not_checked",
+          "held_back"
         ],
         "title": "Suggestions",
         "type": "object"
@@ -41248,6 +41262,12 @@
               "diff": {
                 "type": "string"
               },
+              "held_back": {
+                "description": "Works whose title looks like the path of a file, which is never sent.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
               "issues": {
                 "items": {
                   "$ref": "#/$defs/IdentifierIssue"
@@ -41270,7 +41290,8 @@
               "issues",
               "diff",
               "online",
-              "not_checked"
+              "not_checked",
+              "held_back"
             ],
             "type": "object"
           },

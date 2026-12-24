@@ -30,33 +30,53 @@ fn within(text: &str) -> bool {
         placed(word)
             || word.starts_with('/') && word.matches('/').count() > 1
             || word.starts_with('~') && word.contains('/')
+            || !address(word) && names_a_file(word)
     }) || backslashes(text)
-        || names_a_file(text)
+        // A folder or a file can have spaces in its name.
+        || !text.contains("://") && !address(unquoted(text)) && names_a_file(text)
 }
 
 fn unquoted(text: &str) -> &str {
     text.trim_start_matches(['"', '\'', '“', '‘', '<', '(', '[', '{'])
 }
 
-/// With a drive, a server or `file:` in front.
+/// With a drive, a server or `file:` in front, and a name behind it: a title
+/// can speak of the `C:\` prompt.
 fn placed(text: &str) -> bool {
-    let drive = matches!(text.as_bytes(), [letter, b':', b'/' | b'\\', ..] if letter.is_ascii_alphabetic());
-    let file = text.get(..5).is_some_and(|start| start.eq_ignore_ascii_case("file:"));
-    drive || file && text[5..].starts_with(['/', '\\']) || text.starts_with(r"\\")
+    let named = |rest: &str| {
+        let word = rest.split_whitespace().next().unwrap_or_default();
+        !rest.starts_with(char::is_whitespace) && word.contains(|c: char| c == '_' || c.is_alphanumeric())
+    };
+    match text.as_bytes() {
+        [letter, b':', b'/' | b'\\', ..] if letter.is_ascii_alphabetic() => named(&text[3..]),
+        [b'\\', b'\\', ..] => named(&text[2..]),
+        _ => {
+            let file = text.get(..5).is_some_and(|start| start.eq_ignore_ascii_case("file:"));
+            file && text[5..].starts_with(['/', '\\'])
+        }
+    }
+}
+
+/// A web address or a DOI, which can end as a file does.
+fn address(word: &str) -> bool {
+    word.contains("://") || word.contains("doi.org/") || word.starts_with("10.") || word.starts_with("www.")
 }
 
 fn names_a_file(text: &str) -> bool {
-    let name = text.trim().trim_end_matches(['"', '\'', '”', '’', '>']);
-    let Some((_, kind)) = name.rsplit_once('.') else {
+    let end = ['"', '\'', '”', '’', '>', ')', ']', '}', '.', ',', ';', ':', '?', '!'];
+    let name = text.trim().trim_end_matches(end);
+    let Some((name, kind)) = name.rsplit_once('.') else {
         return false;
     };
     let kind = kind.to_ascii_lowercase();
-    let address = text.contains("://") || unquoted(text).starts_with("10.");
-    kind == "cff" && !address || name.contains('/') && !address && FILES.contains(&kind.as_str())
+    // `.bib/.tex` names two kinds of file and no file.
+    let named = !name.ends_with('/') && !name.ends_with(char::is_whitespace);
+    kind == "cff" || named && name.contains('/') && FILES.contains(&kind.as_str())
 }
 
 /// A backslash that TeX does not account for: an accent, an escaped sign, a
-/// command with braces, a letter such as `\ss`, or anything between `$`.
+/// command with braces, a letter such as `\ss`, a word that is one command, as
+/// `\LaTeX` is, a drive on its own, or anything between `$`.
 fn backslashes(text: &str) -> bool {
     let mut rest = text;
     while let Some(at) = rest.find(['\\', '$']) {
@@ -67,8 +87,19 @@ fn backslashes(text: &str) -> bool {
         }
         let letters = after.bytes().take_while(u8::is_ascii_alphabetic).count();
         let (command, next) = after.split_at(letters);
+        let before = &text[..text.len() - after.len() - 1];
+        let before = unquoted(before.rsplit(char::is_whitespace).next().unwrap_or_default());
+        let first = before.is_empty();
+        // The backslash that keeps a space behind a command ends the word.
+        let word = after.split(char::is_whitespace).next().unwrap_or_default();
+        let word = word.strip_suffix('\\').unwrap_or(word);
         rest = if command.is_empty() && next.starts_with(['"', '\'', '^', '`', '&', '%', '{', '}']) {
             &next[1..]
+        } else if !command.is_empty() && first && !word.contains('\\') {
+            next.strip_prefix('\\').unwrap_or(next)
+        } else if matches!(before.as_bytes(), [letter, b':'] if letter.is_ascii_alphabetic()) {
+            // A drive with no name behind it, or `placed` had found it.
+            next
         } else if !command.is_empty() && next.starts_with('{')
             || LETTERS.contains(&command) && !next.starts_with(|c: char| c == '\\' || c.is_alphanumeric())
         {
@@ -106,6 +137,11 @@ mod tests {
             "thesis/private.txt",
             "my thesis/secret plan.pdf",
             "CITATION.cff",
+            "Read drafts/Ada/private.pdf tomorrow",
+            "Moss (2024), drafts/Ada/private.pdf, Vale",
+            r"C:\.keys and more",
+            r"thesis\ plan now",
+            r"\server\private",
         ] {
             assert!(may_leave(path).is_err(), "{path}");
         }
@@ -123,6 +159,13 @@ mod tests {
             r"\textit{Lanterns} \& tides at 5\%",
             r"The limit $\alpha\to\infty$ of lanterns",
             "Lanterns for $5 or $6",
+            r"The use of \LaTeX in publishing",
+            r"\LaTeX\ and (\TeX) for lanterns",
+            r"The C:\ prompt",
+            r"C:\ and other prompts",
+            "The .bib/.tex formats of old",
+            "See https://example.org/lanterns.pdf, 1931",
+            "Lanterns. doi.org/10.1234/tides.pdf 2020",
         ] {
             assert!(may_leave(title).is_ok(), "{title}");
         }
