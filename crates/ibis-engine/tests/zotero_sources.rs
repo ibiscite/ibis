@@ -870,6 +870,7 @@ mod picker {
                 inner: inner.unwrap(),
                 changes,
                 deliveries: 0,
+                said: String::new(),
             })
         }
     }
@@ -878,6 +879,7 @@ mod picker {
         pub inner: connection::Connection<'s>,
         pub changes: std::sync::mpsc::Receiver<connection::LibraryCompletion>,
         deliveries: u64,
+        pub said: String,
     }
 
     impl Picker<'_> {
@@ -947,6 +949,7 @@ mod picker {
 
         /// What the Library window shows: when it asks again, whether its rows
         /// may have changed, why Zotero can't be read, and the titles.
+        /// What it says over its rows is kept in `said`.
         pub fn window(&mut self, again: bool) -> (bool, bool, Option<String>, Vec<String>) {
             while let Ok(completion) = self.changes.try_recv() {
                 assert!(self.inner.complete_library(completion).is_none());
@@ -961,6 +964,7 @@ mod picker {
                     .iter()
                     .all(|source| { source["problem"] == overview["problem"] })
             );
+            self.said = view["matches"].as_str().unwrap().to_owned();
             let titles = view["rows"].as_array().unwrap().iter();
             (
                 overview["read_again_ms"].is_u64(),
@@ -1106,6 +1110,21 @@ fn a_picker_opening_never_waits_for_a_read_to_be_taken_up() {
         busy.execute_batch("COMMIT").unwrap();
         picker.inner.finish_check();
         assert_eq!(picker.search("harbour"), ["Invented harbour charts"]);
+    });
+}
+
+#[test]
+fn the_library_window_says_that_a_first_read_is_going_on() {
+    let shared = picker::Shared::new();
+    *shared.server.added.lock().unwrap() = Some(harbour());
+    shared.server.pause.store(true, Ordering::SeqCst);
+    shared.connect(|window| {
+        assert_eq!(window.window(false), (true, true, None, vec![]));
+        assert!(window.said.starts_with("Opening "), "{}", window.said);
+        shared.server.pause.store(false, Ordering::SeqCst);
+        let (changed, problem, titles) = window.settled_window();
+        assert!(changed && problem.is_none() && titles.contains(&"Invented atlas".to_owned()));
+        assert!(window.said.ends_with("references"), "{}", window.said);
     });
 }
 

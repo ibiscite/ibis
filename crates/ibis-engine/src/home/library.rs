@@ -624,6 +624,11 @@ impl Browse {
             problem
         } else if missing {
             words.get("home-local-unavailable-filter")
+        } else if count == 0 && reading && !query.trash {
+            // Nothing is known yet, which is not an empty library.
+            let zotero = words.get("picker-native-zotero");
+            let opening = words.with("picker-native-library-loading", &[("name", &zotero)]);
+            format!("{opening} {}", words.get("picker-native-library-loading-hint"))
         } else if count == 0 {
             words.get(
                 if !query.query.is_empty()
