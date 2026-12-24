@@ -204,6 +204,83 @@ fn no_tool_tells_which_references_exist_after_search_is_turned_off() {
     );
 }
 
+/// The scope decides, however a target is written, and a target Ibis can't read is refused.
+#[test]
+fn with_search_off_an_online_check_takes_only_a_value_the_app_sends() {
+    let home = Home::new();
+    let settings = home.home.config_dir().join(ibis_engine::settings::PROFILE);
+    std::fs::create_dir_all(&settings).unwrap();
+    let saved = json!({"schema_version":2, "ai_search_denied":["codex"], "online_actions":true, "online_services":[]});
+    std::fs::write(settings.join("settings.json"), saved.to_string()).unwrap();
+    let codex = ["mcp", "--file", "refs.bib", "--settings-client", "codex"];
+    let bib = home.home.path().join("refs.bib");
+    let code = |name: &str, target: &Value| {
+        let call =
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":{"target":target}}});
+        home.mcp(&codex, &[call])[1]["result"]["structuredContent"]["error"]["code"].clone()
+    };
+    let checks: Vec<_> = home.mcp(&codex, &[list(1)])[1]["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|tool| !tool["inputSchema"]["properties"]["target"].is_null())
+        .map(|tool| tool["name"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(checks.len(), 5, "{checks:?}");
+    for name in &checks {
+        for target in [
+            json!({"scope":"library"}),
+            json!({"scope":"library","library":null}),
+            json!(["library", null]),
+            json!({"scope":"bib","path":bib}),
+            json!(["bib", bib]),
+            json!({"scope":"manuscript","document":bib}),
+            json!(["manuscript", bib]),
+        ] {
+            assert_eq!(code(name, &target), "invalid-search-disabled", "{name} {target}");
+        }
+        for target in [
+            json!("library"),
+            json!(["library"]),
+            json!([]),
+            json!({}),
+            json!({"library":null}),
+            json!({"scope":["library"]}),
+            json!([["library", null]]),
+            Value::Null,
+        ] {
+            assert_eq!(code(name, &target), "invalid-arguments", "{name} {target}");
+        }
+        let one = json!({"scope":"one","value":"10.5555/invented"});
+        assert_ne!(code(name, &one), "invalid-search-disabled", "{name}");
+    }
+}
+
+/// A tool that works without search takes only text and one target. A new kind
+/// of argument belongs here once it can't name something of the person's.
+#[test]
+fn a_tool_offered_without_search_names_no_file_or_reference() {
+    let home = Home::new();
+    let settings = home.home.config_dir().join(ibis_engine::settings::PROFILE);
+    std::fs::create_dir_all(&settings).unwrap();
+    let saved = json!({"schema_version":2, "ai_search_denied":["codex"], "online_actions":true});
+    std::fs::write(settings.join("settings.json"), saved.to_string()).unwrap();
+    let replies = home.mcp(&["mcp", "--file", "refs.bib", "--settings-client", "codex"], &[list(1)]);
+    for tool in replies[1]["result"]["tools"].as_array().unwrap() {
+        for name in tool["inputSchema"]["properties"]
+            .as_object()
+            .into_iter()
+            .flat_map(|fields| fields.keys())
+        {
+            assert!(
+                ["identifier", "style", "target", "url"].contains(&name.as_str()),
+                "{} takes {name}",
+                tool["name"]
+            );
+        }
+    }
+}
+
 #[test]
 fn mcp_keeps_the_choose_library_recovery_until_a_library_is_named() {
     let home = Home::new();
