@@ -2463,8 +2463,10 @@ struct HomeLibraryWords: Codable, Hashable, Sendable {
     let author: String
     let back: String
     let cancel: String
+    let checkResults: String
     let cite: String
     let clearFilters: String
+    let details: String
     let documents: String
     let empty: String
     let export: String
@@ -2494,8 +2496,10 @@ struct HomeLibraryWords: Codable, Hashable, Sendable {
         case author = "author"
         case back = "back"
         case cancel = "cancel"
+        case checkResults = "check_results"
         case cite = "cite"
         case clearFilters = "clear_filters"
+        case details = "details"
         case documents = "documents"
         case empty = "empty"
         case export = "export"

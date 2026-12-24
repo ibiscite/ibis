@@ -717,6 +717,8 @@ fn library_words(words: Words) -> HomeLibraryWords {
         empty: get("home-local-ready"),
         pdf: get("home-local-pdf"),
         attach_pdf: get("home-attach-pdf"),
+        details: get("home-local-details"),
+        check_results: get("home-check-results"),
         refresh: get("home-refresh"),
     }
 }

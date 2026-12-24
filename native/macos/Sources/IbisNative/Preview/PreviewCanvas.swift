@@ -71,12 +71,25 @@ struct PreviewCanvasTileRequest: Hashable {
     }
 }
 
+/// Marked places on a page, in the color they were given or the usual yellow.
+struct PreviewCanvasMark: Equatable {
+    var color: String?
+    let rect: CGRect
+
+    /// The declared `#rrggbb` as a color, or nil for anything else.
+    static func color(_ value: String?) -> NSColor? {
+        guard let value, value.count == 7, value.first == "#", let rgb = UInt32(value.dropFirst(), radix: 16) else { return nil }
+        return NSColor(srgbRed: CGFloat(rgb >> 16 & 255) / 255, green: CGFloat(rgb >> 8 & 255) / 255,
+                       blue: CGFloat(rgb & 255) / 255, alpha: 1)
+    }
+}
+
 struct PreviewCanvas: NSViewRepresentable {
     let pageCount: Int
     let initialPage: PreviewCanvasPage?
     var jump: PreviewCanvasJump? = nil
     var zoom: PreviewCanvasZoom = .fitWidth
-    var highlights: [Int: [CGRect]] = [:]
+    var highlights: [Int: [PreviewCanvasMark]] = [:]
     var selection: [Int: [CGRect]] = [:]
     var pageLabels: [Int: String] = [:]
     let title: String
@@ -156,7 +169,8 @@ private final class PreviewScrollView: NSScrollView {
 
 private final class PreviewPaperView: NSView {
     private var tiles: [PreviewCanvasTileRequest: CALayer] = [:]
-    private let marks = CAShapeLayer()
+    private let marks = CALayer()
+    private var marksByColor: [String?: CAShapeLayer] = [:]
     private let selected = CAShapeLayer()
     private let failure = NSTextField(wrappingLabelWithString: "")
     private var accessibleLines: [PreviewCanvasLine] = []
@@ -227,7 +241,7 @@ private final class PreviewPaperView: NSView {
         }
     }
 
-    func decorate(highlights: [CGRect], selection: [CGRect]) {
+    func decorate(highlights: [PreviewCanvasMark], selection: [CGRect]) {
         func path(_ rectangles: [CGRect]) -> CGPath {
             let path = CGMutablePath()
             for rectangle in rectangles {
@@ -239,8 +253,21 @@ private final class PreviewPaperView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         marks.frame = bounds
-        marks.path = path(highlights)
-        marks.fillColor = NSColor.systemYellow.withAlphaComponent(0.34).cgColor
+        let colors = Dictionary(grouping: highlights, by: \.color)
+        for color in Array(marksByColor.keys) where colors[color] == nil {
+            marksByColor.removeValue(forKey: color)?.removeFromSuperlayer()
+        }
+        for (color, places) in colors {
+            let shape = marksByColor[color] ?? {
+                let shape = CAShapeLayer()
+                marks.addSublayer(shape)
+                marksByColor[color] = shape
+                return shape
+            }()
+            shape.frame = marks.bounds
+            shape.path = path(places.map(\.rect))
+            shape.fillColor = (PreviewCanvasMark.color(color) ?? .systemYellow).withAlphaComponent(0.34).cgColor
+        }
         selected.frame = bounds
         selected.path = path(selection)
         selected.fillColor = NSColor.controlAccentColor.withAlphaComponent(0.30).cgColor

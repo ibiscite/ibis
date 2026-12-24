@@ -30,7 +30,7 @@ final class PreviewReader: ObservableObject {
     private var filledPages: String?
     /// Goes up when Cite needs something typed there.
     @Published private(set) var pagesWanted = 0
-    @Published private var savedMarks: [PreviewWireSelectionPage] = []
+    @Published private var savedMarks: [PreviewWireHighlight] = []
     @Published private(set) var status: String?
     @Published private(set) var back: [PreviewPlace] = []
     @Published private(set) var forward: [PreviewPlace] = []
@@ -106,9 +106,15 @@ final class PreviewReader: ObservableObject {
     var isReady: Bool { document != nil }
     var canCite: Bool { document?.citeEnabled == true }
     var canRetry: Bool { openFailure?.retry == true }
-    var marks: [Int: [CGRect]] {
-        var result = Dictionary(grouping: matches, by: { Int($0.place.page) }).mapValues { $0.flatMap { $0.rects.map(\.canvas) } }
-        for mark in savedMarks { result[Int(mark.page), default: []].append(contentsOf: mark.rects.map(\.canvas)) }
+    var marks: [Int: [PreviewCanvasMark]] {
+        var result = Dictionary(grouping: matches, by: { Int($0.place.page) })
+            .mapValues { $0.flatMap { $0.rects.map { PreviewCanvasMark(rect: $0.canvas) } } }
+        for mark in savedMarks {
+            for place in mark.places {
+                result[Int(place.page), default: []]
+                    .append(contentsOf: place.rects.map { PreviewCanvasMark(color: mark.color, rect: $0.canvas) })
+            }
+        }
         return result
     }
     var selectionMarks: [Int: [CGRect]] {
@@ -243,7 +249,7 @@ final class PreviewReader: ObservableObject {
         marksTask = Task { [weak self, client] in
             guard let marks = try? await client.highlights(document.doc),
                   !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
-            self.savedMarks = marks.flatMap(\.places)
+            self.savedMarks = marks
         }
     }
 

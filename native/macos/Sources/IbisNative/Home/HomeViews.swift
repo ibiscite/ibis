@@ -4,7 +4,6 @@ import SwiftUI
 /// Library destinations, then open and recent documents.
 struct HomeSidebar: View {
     @ObservedObject var store: HomeStore
-    @ObservedObject var additions: AiAdditionsObserver
 
     enum Item: Hashable {
         case document(URL)
@@ -34,15 +33,6 @@ struct HomeSidebar: View {
                     row(library.title, symbol: icon(.library), selected: store.section == .library,
                         anchor: HomeSection.library.rawValue)
                         .tag(Item.section(.library))
-                }
-                Section {
-                    ForEach(store.model?.sections.filter { $0.section == .cited || $0.section == .addedByAi } ?? [],
-                            id: \.section) { item in
-                        row(item.title, symbol: icon(item.section), selected: store.section == item.section,
-                            anchor: item.section.rawValue)
-                            .badge(item.section == .addedByAi ? additions.count : 0)
-                            .tag(Item.section(item.section))
-                    }
                 }
                 Section {
                     ForEach(store.sidebarDocuments, id: \.self) { url in
@@ -87,20 +77,7 @@ struct HomeSidebar: View {
         switch section {
         case .library: "books.vertical"
         case .thisDocument: "doc.text"
-        case .cited: "clock"
-        case .addedByAi: "sparkles"
         }
-    }
-}
-
-/// The AI additions count for the sidebar badge, read from the one observer.
-@MainActor
-final class AiAdditionsObserver: ObservableObject {
-    @Published private(set) var count = 0
-    private var observation: Any?
-
-    init(_ additions: AiAdditions?) {
-        observation = additions?.$state.sink { [weak self] state in self?.count = Int(state?.count ?? 0) }
     }
 }
 
@@ -115,17 +92,6 @@ struct HomeContent: View {
                 case .library:
                     HomeLibraryBrowser(store: store, homeWords: model.words)
                 case .thisDocument: HomeDocumentView(store: store, words: model.words)
-                case .cited: HomeCitedView(store: store, words: model.words)
-                case .addedByAi:
-                    if let additions = store.aiAdditions {
-                        Form {
-                            if let message = store.messages[.addedByAi] {
-                                Label(message, systemImage: "exclamationmark.triangle")
-                            }
-                            AiAdditionsSettings(additions: additions)
-                        }
-                            .formStyle(.grouped)
-                    }
                 }
             } else if let message = store.messages[store.section] {
                 ContentUnavailableView {
@@ -162,71 +128,6 @@ struct HomeContent: View {
                     .onPreferenceChange(AnchorFrames.self) { store.reviewSheet = $0 }
             }
         }
-    }
-}
-
-/// The Library stays reachable alongside the open document.
-struct HomeLibraryTools: View {
-    @ObservedObject var store: HomeStore
-    let words: HomeWords
-
-    var body: some View {
-        Form {
-            HomeStatusRows(store: store, words: words)
-            Section(words.library) {
-                if let overview = store.overview {
-                    LabeledContent {
-                        if let references = overview.references { Text(references) }
-                    } label: {
-                        Text(overview.name)
-                        if !overview.kind.isEmpty {
-                            Text(overview.path ?? overview.kind).truncationMode(.middle).lineLimit(1)
-                        }
-                    }
-                    .help(overview.path ?? overview.kind)
-                    if let problem = overview.problem {
-                        Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
-                    } else {
-                        LabeledContent {
-                            HStack {
-                                HomeActionList(store: store, actions: overview.actions)
-                            }
-                        } label: {
-                            Text(overview.checked)
-                        }
-                    }
-                } else {
-                    ProgressView().controlSize(.small)
-                }
-                if let review = store.inlineReview() {
-                    ReviewChangesView(store: store, review: review, words: ReviewChangesWords(words)).id(review.id)
-                }
-            }
-            if let findings = store.reports[.library]?.findings, !findings.isEmpty {
-                Section(words.needsAttention) {
-                    ForEach(Array(findings.enumerated()), id: \.offset) { index, finding in
-                        HomeFindingRow(store: store, index: index, finding: finding, words: words)
-                    }
-                }
-            }
-            Section {
-                ForEach(store.sidebarDocuments, id: \.self) { url in
-                    Button {
-                        _ = store.open(url)
-                    } label: {
-                        Label(url.lastPathComponent, systemImage: "doc.text")
-                    }
-                    .buttonStyle(.plain)
-                    .help(url.path)
-                }
-                Button(words.chooseDocument, action: store.chooseDocument)
-            } header: {
-                Text(words.documents)
-            } footer: {
-                Text(words.dropDocument).macTextStyle(.caption).foregroundStyle(supportingInk)
-            }
-        }
-        .formStyle(.grouped)
     }
 }
 
@@ -444,109 +345,6 @@ private struct HomeBibliographySection: View {
                 }
             }
         }
-    }
-}
-
-private struct HomeCitedView: View {
-    @ObservedObject var store: HomeStore
-    let words: HomeWords
-    private var hasLibraryActions: Bool { store.overview?.actions.isEmpty == false }
-
-    var body: some View {
-        Form {
-            HomeStatusRows(store: store, words: words,
-                           showsMessage: !store.groups.isEmpty || hasLibraryActions)
-            Section {
-                Picker(words.history, selection: Binding(get: { store.citedSinceOpening }, set: store.showCited)) {
-                    Text(words.historyAll).tag(false)
-                    Text(words.historySinceOpening).tag(true)
-                }
-                .pickerStyle(.menu)
-                .disabled(store.busy)
-                if let overview = store.overview, !overview.actions.isEmpty {
-                    LabeledContent {
-                        HStack {
-                            HomeActionList(store: store, actions: overview.actions)
-                        }
-                    } label: {
-                        Label(overview.name, systemImage: "books.vertical")
-                    }
-                }
-                if let review = store.inlineReview() {
-                    ReviewChangesView(store: store, review: review, words: ReviewChangesWords(words)).id(review.id)
-                }
-            }
-            if let report = store.reports[.cited] {
-                Section {
-                    Text(report.message).textSelection(.enabled)
-                    ForEach(Array(report.findings.enumerated()), id: \.offset) { index, finding in
-                        HomeFindingRow(store: store, index: index, finding: finding, words: words)
-                    }
-                    if let note = report.note {
-                        Text(note).macTextStyle(.caption).foregroundStyle(supportingInk)
-                    }
-                }
-            }
-            if store.scopes.count > 1 {
-                Picker(words.bibliography, selection: Binding(get: { store.scope }, set: store.selectScope)) {
-                    ForEach(store.scopes.indices, id: \.self) { i in Text(store.scopes[i].title).tag(i) }
-                }.disabled(store.busy)
-                Menu(words.exportReferences) { exportButtons(store.citedItems) }
-                    .disabled(store.busy)
-            }
-            ForEach(Array(store.groups.enumerated()), id: \.offset) { _, group in
-                Section {
-                    ForEach(group.references, id: \.item) { reference in
-                        referenceRow(reference.item, title: reference.title, app: group.app)
-                    }
-                } header: {
-                    HStack {
-                        Text(group.title)
-                        Spacer()
-                        Menu(words.exportReferences) {
-                            Button(words.share) { store.share(group.references) }
-                            exportButtons(group.references.map(\.item))
-                        }
-                            .menuStyle(.button).buttonStyle(.borderless).fixedSize()
-                    }
-                }
-            }
-            HomeBibliographySection(store: store, words: words)
-        }
-        .formStyle(.grouped)
-        .overlay {
-            if !hasLibraryActions, store.groups.isEmpty, !store.busy,
-               let message = store.messages[.cited] {
-                ContentUnavailableView(message, systemImage: "clock")
-            }
-        }
-    }
-
-    private func referenceRow(_ item: ItemRef, title: String, app: String?) -> some View {
-        LabeledContent {
-            HStack {
-                Button(words.recopy) { store.copy([item], app: app) }.disabled(store.busy)
-                Menu {
-                    Button(words.openReference) { store.openReference(item) }
-                    Button(PickerWords.text(.previewOpen)) { store.openPreview?(item) }
-                    Button(words.share) { store.share([HomeReference(item: item, title: title)]) }
-                    exportButtons([item])
-                } label: {
-                    Label(PickerWords.text(.actionsTitle), systemImage: "ellipsis.circle")
-                }
-                .labelStyle(.iconOnly)
-                .menuStyle(.button)
-                .buttonStyle(.borderless)
-                .menuIndicator(.hidden)
-                .fixedSize()
-            }
-        } label: {
-            Text(title).lineLimit(1)
-        }
-    }
-
-    @ViewBuilder private func exportButtons(_ items: [ItemRef]) -> some View {
-        HomeExportOptions(choices: store.model?.exports ?? []) { store.exportReferences(items, choice: $0) }
     }
 }
 

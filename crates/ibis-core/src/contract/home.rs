@@ -531,6 +531,10 @@ pub struct HomeLibraryWords {
     pub empty: String,
     pub pdf: String,
     pub attach_pdf: String,
+    /// Opens and closes one reference's details.
+    pub details: String,
+    /// Shows again what the last Check Library found.
+    pub check_results: String,
     pub refresh: String,
 }
 
@@ -1004,10 +1008,4 @@ pub enum HomeFindingKind {
     Identifier,
     Name,
     FreeCopy,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct HomeReference {
-    pub item: ItemRef,
-    pub title: String,
 }

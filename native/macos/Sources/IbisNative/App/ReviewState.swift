@@ -451,16 +451,11 @@ enum ReviewState: String, CaseIterable {
             }
             if self == .homeReviewChanges || self == .homeCheckLibrary {
                 if self == .homeCheckLibrary {
-                    var checkLibrary: (() -> Void)?
-                    store.didShowAction = { action, perform in
-                        if case .checkLibrary = action.target { checkLibrary = perform }
-                    }
-                    defer { store.didShowAction = nil }
-                    store.select(.cited)
-                    await waitFor("Check Library in Cited") { checkLibrary != nil && !store.busy }
-                    checkLibrary?()
+                    let check = { store.overview?.actions.first { $0.labelId == "home-check-library" } }
+                    await waitFor("Check Library") { check() != nil && !store.busy }
+                    if let action = check() { store.perform(action) }
                     await waitFor("the library report") {
-                        store.reports[.cited]?.findings.contains { $0.text.contains("not-a-doi") } == true
+                        store.reports[.library]?.findings.contains { $0.text.contains("not-a-doi") } == true
                             && !store.busy && store.inlineReview() != nil
                     }
                     _ = await readyWindows { [window] }
@@ -486,9 +481,9 @@ enum ReviewState: String, CaseIterable {
             if self == .homeBibliography {
                 do { try await recordReviewCitation(using: engine.separateConnection(), file: panel.store.file) }
                 catch { trace("Could not prepare the invented citation: \(pickerError(error))"); exit(1) }
-                store.showCited(sinceOpening: false)
-                await waitFor("the cited references and their bibliography") {
-                    !store.citedItems.isEmpty && !store.busy && store.bibliography != nil
+                store.show(.cited)
+                await waitFor("the cited references") {
+                    store.library?.query.list == .cited && !store.libraryRows.isEmpty && !store.libraryLoading
                 }
             } else {
                 guard let file = Self.inventedFile("Field Notes.md", Self.inventedManuscript) else { exit(1) }

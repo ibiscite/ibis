@@ -1640,7 +1640,7 @@ final class PickerStore: ObservableObject {
 
     private func openHomeWithCitation() {
         guard settled, !citation.isEmpty, let panel, let open = panel.openHome else { return }
-        let references = citation.map { HomeReference(item: $0.row.id, title: $0.row.title) }
+        let references = citation.map { $0.row.id }
         panel.dismiss()
         open(references)
     }
