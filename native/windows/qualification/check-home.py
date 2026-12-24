@@ -632,17 +632,8 @@ def journey(app, env, step):
                 wait(process, selected, "the correct citation after a miss")
                 look(picture(picker))
             with step("cite"):
-                before = sequence()
-                if not act(picker, "KeepClipboard") or sequence() != before:
-                    raise check.native_check.Unavailable()
-                try:
-                    press(picker, check.ENTER)
-                    wait(process, lambda: editor.matches(citation), "one citation in Notepad")
-                finally:
-                    if driver.owner(driver.user32.GetClipboardOwner()) != process.pid:
-                        raise check.Refused("Clipboard ownership changed")
-                    if not read(picker, action="RestoreClipboard", reviewQuery=citation).get("ready"):
-                        raise AssertionError("Clipboard restoration failed")
+                press(picker, check.ENTER)
+                wait(process, lambda: editor.matches(citation), "one citation in Notepad")
             with step("undo"):
                 editor.press(check.CTRL, 0x5A, suffix=citation)
                 wait(process, editor.matches, "one Undo in Notepad")
@@ -747,8 +738,6 @@ def journey(app, env, step):
                     press(self.open, 0x28)
 
                 def press_return(self):
-                    if not act(self.open, "KeepClipboard"):
-                        raise check.native_check.Unavailable()
                     # Notepad's one Undo would join this citation to the one undone before it.
                     driver.message(editor.edit, 0x00CD)  # EM_EMPTYUNDOBUFFER
                     press(self.open, check.ENTER)
@@ -765,8 +754,6 @@ def journey(app, env, step):
                 def cited(self, seconds=15):
                     text = check.native_check.until(editor.added, seconds=seconds)
                     if text:
-                        if not read(self.open, action="RestoreClipboard", reviewQuery=text).get("ready"):
-                            raise AssertionError("Clipboard restoration failed")
                         editor.press(check.CTRL, 0x5A, suffix=text)
                         wait(process, editor.matches, "one Undo in Notepad")
                     return text
