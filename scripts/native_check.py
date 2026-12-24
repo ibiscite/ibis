@@ -7,19 +7,20 @@ import os
 from pathlib import Path
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 from time import monotonic, sleep
 
 ROOT = Path(__file__).resolve().parents[1]
-LIBRARY = ("library-switch", "library-add", "library-edit", "library-import", "reader-text", "library-collection", "library-trash",
-           "library-found", "library-many", "matches", "library-left", "library-undo")
+LIBRARY = ("library-switch", "library-add", "library-edit", "library-typed", "library-import", "reader-text", "library-collection", "library-trash",
+           "library-found", "library-many", "library-large", "matches", "library-left", "library-undo", "picker-drop")
 STEPS = ("welcome", "shortcut", "search", "cite", "undo", "home", *LIBRARY, "settings", "quit")
 # The rows of the testers' table that steps are about. A step proves only part of its row, unless the row is in WHOLE.
 ROWS = {"welcome": "G1", "shortcut": "B1", "search": "B1", "cite": "B1", "undo": "B8", "library-switch": "G1", "library-add": "E1",
-        "library-edit": "E1", "library-found": "E1", "library-import": "E2", "library-collection": "E4",
-        "library-trash": "E5", "library-many": "E5", "matches": "B1", "library-left": "E6", "library-undo": "E6", "settings": "G2"}
+        "library-edit": "E1", "library-typed": "E1", "library-found": "E1", "library-import": "E2", "library-collection": "E4",
+        "library-trash": "E5", "library-many": "E5", "library-large": "E1", "matches": "B1", "library-left": "E6", "library-undo": "E6", "picker-drop": "E6", "settings": "G2"}
 WHOLE = {"E2", "E4", "E5"}
 
 # The words every app reads, so wording changes cannot strand a check.
@@ -148,8 +149,11 @@ def library(app, step):
     delivered in that time, if anything. command(words) runs one of its commands, choose_library(file) answers the dialog,
     offered(*names) says whether one of these buttons is on screen, take(name) presses it, to_library() goes
     back through the picker, and library_again() turns to the Library window that is still open.
-    leave_library() closes that window where the picker would otherwise cite into it. engine_held() keeps every answer back.
+    leave_library() closes that window where the picker would otherwise cite into it. engine_held() keeps every answer back,
+    and library_file() is where Ibis keeps its own library.
     tool(name) runs a command on the library's own file, from the Library.
+    drop(file) drags a file onto the picker, which a system without a way to drag from this check leaves out, and dismiss()
+    is Escape until the picker is gone.
     page_text(title) opens a paper's PDF and its Page Text, can_highlight() says whether Save Highlight can be pressed (None
     while it is not there), select_text() selects the text, and leave_reader() closes both.
     """
@@ -204,6 +208,22 @@ def library(app, step):
         app.row(edited, "Vale", "Hart", "2031")
         app.gone(title)
         look(app.picture)
+    with step("library-typed", alone=True) as look:
+        # Another program has Ibis's library, so the first read fails. The same words then work without typing them again.
+        app.menu(add, say("home-paste-to-add"))
+        app.fill(say("home-reference-input"), "@book{quay, title = {Invented quay logbook}, year = {2033}}")
+        other = sqlite3.connect(app.library_file(), isolation_level=None)
+        try:
+            other.execute("BEGIN EXCLUSIVE")
+            app.press(say("intake-review"))
+            sleep(8)  # Ibis waits five seconds for the other program.
+        finally:
+            other.close()
+        look(app.picture)
+        app.press(say("intake-review"))
+        app.reviewed("Invented quay logbook")
+        app.save(say("home-local-save"))
+        app.row("Invented quay logbook", "2033")
     with step("library-import") as look:
         # A real file has accents written two ways, a key used twice and an entry somebody broke.
         file = app.folder / "Invented import.bib"
@@ -215,6 +235,7 @@ def library(app, step):
                         "@book{broken, title = {Invented gap, year = {2026}\n", encoding="utf-8")
         shutil.copy(ROOT / "fixtures" / "native-macos" / "tidal-notebook.pdf", app.folder / "tide.pdf")
         before = file.read_bytes()
+        app.to_library()
         app.menu(add, say("home-local-import"))
         app.pick(file)
         app.reviewed(tide)
@@ -240,7 +261,6 @@ def library(app, step):
         until(app.can_highlight, "Save Highlight once text is selected")
         app.leave_reader()
     with step("library-collection") as look:
-        app.to_library()
         app.menu(add, say("home-local-new-collection"))
         app.fill(say("home-local-name"), collection)
         app.save()
@@ -301,8 +321,8 @@ def library(app, step):
         app.row(edited)
     with step("library-found") as look:
         file = app.folder / "Invented matches.bib"
-        file.write_text("@book{atlas, title = {Quartzite atlas}, author = {Taylor, Avery}, year = {2026}}\n"
-                        "@book{census, title = {A quartz census}, author = {Vale, Mira}, year = {2020}}\n"
+        file.write_text("@book{atlas, title = {Quartzite atlas}, author = {Taylor, Avery}, year = {2026}, keywords = {mineral}}\n"
+                        "@book{census, title = {A quartz census}, author = {Vale, Mira}, year = {2020}, keywords = {mineral}}\n"
                         "@book{east, title = {Basalt notes, east}, author = {Okoro, Sam}, year = {2021}}\n"
                         "@book{west, title = {Basalt notes, west}, author = {Fen, Oriel}, year = {2021}}\n", encoding="utf-8")
         app.menu(add, say("home-local-import"))
@@ -353,13 +373,32 @@ def library(app, step):
         changed("home-local-move-to-trash", len(parcels) - 2)
         app.search("")
         app.row("A quartz census")
+    with step("library-large", alone=True) as look:
+        # A whole library in one file. The review offers all of it, and all of it is saved.
+        ledgers = [f"Invented ledger {n}" for n in range(1000, 3600)]
+        file = app.folder / "Invented ledgers.bib"
+        file.write_text("".join(f"@book{{l{n}, title = {{{title}}}, year = {{2024}}}}\n" for n, title in enumerate(ledgers)),
+                        encoding="utf-8")
+        app.to_library()
+        app.menu(add, say("home-local-import"))
+        app.pick(file)
+        app.reviewed(ledgers[0])
+        look(app.picture)
+        app.save(say("home-local-save"))
+        app.said(say("intake-saved", count=str(len(ledgers))))
+        app.search(ledgers[-1])
+        app.row(ledgers[-1])
+        app.search("")
     app.leave_library()
-    with step("matches") as look:
+    with step("matches", alone=True) as look:
         matches(app, look)
     with step("library-left", alone=True) as look:
         left_library(app, look, switch_to)
     with step("library-undo", alone=True) as look:
         refused_undo(app, look, switch_to)
+    if hasattr(app, "drop"):
+        with step("picker-drop", alone=True) as look:
+            dropped(app, look, switch_to)
 
 
 def until(condition, description=None, seconds=15):
@@ -395,19 +434,25 @@ def matches(app, look):
             app.chosen(cited[census])
         app.press_return()
         assert app.cited() == cited[census], "Return did not cite the first row shown"
-    # A row the person moved to stays, while they finish the word and add a page.
-    for start, rest in (("quar", ", p. 23"), ("quart", "z, p. 23")):
+    # A row the person moved to stays, while they finish the word and add a page, another work, or both. Then without a pause.
+    for start, rest, pause in (("quar", ", p. 23", True), ("quart", "z, p. 23", True), ("quart", "z, p. 23", False),
+                               ("quart", "z p. 23", False), ("mineral, quart", "z, p. 23", False),
+                               ("quart", "z, p. 23; okoro", False)):
         app.picker()
         app.typed(start)
         _, second = both(atlas, census)
-        app.press_down()
-        app.chosen(cited[second])
-        app.typed(rest)
         paged = cited[second].replace(")", ", p. 23)")
-        app.chosen(paged)
-        look(app.picture)
+        if rest.endswith("okoro"):
+            paged = f"(Okoro, 2021; {paged[1:]}"  # By name, whichever was typed first.
+        app.press_down()
+        if pause:
+            app.chosen(cited[second])
+        app.typed(rest)
+        if pause:
+            app.chosen(paged)
+            look(app.picture)
         app.press_return()
-        assert app.cited() == paged, "Return did not cite the chosen row with its page"
+        assert (text := app.cited()) == paged, f"After {start!r} and {rest!r} Return cited {text}, not the chosen row"
     # Of two works that match equally well, Return right after typing cites the first or shows both, never the second.
     app.picker()
     app.typed("basalt")
@@ -471,6 +516,33 @@ def refused_undo(app, look, switch_to):
     file.write_text(tidied, encoding="utf-8")
     app.press(say("picker-undo"))
     assert holds(untidy), "Undo did not restore the file"
+
+
+def dropped(app, look, switch_to):
+    """A library file dropped on the picker opens. Escape before it has opened takes the drop back."""
+    kept, given = app.folder / "Invented kept shelf.bib", app.folder / "Invented given shelf.bib"
+    kept.write_text("@book{kept, title = {Invented pebble chart}, year = {2025}}\n", encoding="utf-8")
+    given.write_text("@book{given, title = {Invented pebble atlas}, year = {2025}}\n", encoding="utf-8")
+
+    def holds(title):
+        return until(lambda: app.listed("Invented pebble chart", "Invented pebble atlas") == [title])
+
+    switch_to(kept)
+    app.typed("pebble")
+    assert holds("Invented pebble chart"), "The picker did not switch before the drop"
+    app.picker()  # With an empty Search, one Escape closes it.
+    with app.engine_held():
+        app.drop(given)
+        app.dismiss()
+    sleep(3)  # Long enough for a drop that still counts to change the library.
+    app.picker()
+    app.typed("pebble")
+    look(app.picture)
+    assert holds("Invented pebble chart"), "Escape did not take the dropped file back"
+    app.drop(given)
+    app.picker()
+    app.typed("pebble")
+    assert holds("Invented pebble atlas"), "The dropped file did not open"
 
 
 class Try:

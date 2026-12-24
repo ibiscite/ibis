@@ -10,6 +10,10 @@
 //! never written over a `.bib` that Ibis did not write or that someone changed
 //! since. While the picker is used the file is looked at again every minute: a
 //! write that failed is tried again, and a change someone made is noticed.
+//!
+//! The file may be in a synced folder where Ibis on another computer keeps it
+//! too. References read before the file last changed never replace it: Ibis
+//! first looks at their source again.
 use crate::service::bibfile::{ExportBibRequest, Owner, keep_path, owner, plain, replace_exactly};
 use crate::{Cancellation, Engine};
 use ibis_core::contract::change::ChangeSet;
@@ -54,6 +58,8 @@ struct Done {
     due: Instant,
     /// The file as a finished write left it.
     left: Option<Stamp>,
+    /// The file is newer than this look at the source, so a later one decides.
+    outdated: Option<SystemTime>,
 }
 
 type Stamp = (u64, SystemTime);
@@ -64,8 +70,8 @@ fn stamp(file: &Path) -> Option<Stamp> {
 }
 
 impl Done {
-    fn covers(&self, file: &Path, revision: &str, now: Instant) -> bool {
-        self.of(file, revision) && now < self.due
+    fn covers(&self, file: &Path, revision: &str, looked: SystemTime, now: Instant) -> bool {
+        self.of(file, revision) && now < self.due && self.outdated.is_none_or(|outdated| looked <= outdated)
     }
 
     fn of(&self, file: &Path, revision: &str) -> bool {
@@ -77,6 +83,16 @@ struct Job {
     engine: Engine,
     file: PathBuf,
     revision: String,
+    /// When the look at the source that these references come from began.
+    looked: SystemTime,
+}
+
+impl Job {
+    /// Whether something other than this process's last write changed the file
+    /// after the look. A time still to come is a wrong clock and says nothing.
+    fn outdated(&self, left: Option<Stamp>) -> bool {
+        stamp(&self.file).is_some_and(|now| left != Some(now) && now.1 > self.looked && now.1 <= SystemTime::now())
+    }
 }
 
 #[derive(Default)]
@@ -99,21 +115,21 @@ fn lock() -> MutexGuard<'static, Keeper> {
     KEEPER.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Keep `file` current with `engine`'s libraries: a cheap comparison when
-/// nothing changed, otherwise a write in the background.
-pub fn check(engine: &Engine, file: Option<&Path>) {
-    let Some(file) = file else { return };
+/// Keep `file` current with `engine`'s libraries, whose source was last looked
+/// at then: a cheap comparison when nothing changed, otherwise a write in the
+/// background.
+pub(crate) fn check(engine: &Engine, file: &Path, looked: SystemTime) {
     let Ok(snapshot) = engine.snapshot() else { return };
     let revision = snapshot.fingerprints().full.as_str().to_owned();
     let mut keeper = lock();
     if keeper
         .done
         .as_ref()
-        .is_some_and(|done| done.covers(file, &revision, Instant::now()))
+        .is_some_and(|done| done.covers(file, &revision, looked, Instant::now()))
         || keeper
             .waiting
             .as_ref()
-            .is_some_and(|job| job.file == file && job.revision == revision)
+            .is_some_and(|job| job.file == file && job.revision == revision && job.looked >= looked)
     {
         return;
     }
@@ -121,6 +137,7 @@ pub fn check(engine: &Engine, file: Option<&Path>) {
         engine: engine.clone(),
         file: file.to_owned(),
         revision,
+        looked,
     };
     if keeper.running {
         keeper.waiting = Some(job);
@@ -138,19 +155,21 @@ pub fn check(engine: &Engine, file: Option<&Path>) {
 
 fn run(mut job: Job) {
     loop {
-        let left = lock()
+        let (left, same) = lock()
             .done
             .as_ref()
-            .filter(|done| done.of(&job.file, &job.revision))
-            .and_then(|done| done.left);
-        let settled = left.is_some() && left == stamp(&job.file);
-        let fresh = (!settled).then(|| {
+            .filter(|done| done.file == job.file)
+            .map_or((None, false), |done| (done.left, done.revision == job.revision));
+        let settled = same && left.is_some() && left == stamp(&job.file);
+        let outdated = job.outdated(left);
+        let fresh = (!settled && !outdated).then(|| {
             let before = outcome(&job.file).and_then(|outcome| outcome.changed);
             attempt(&job.engine, &job.file, &job.revision, before)
         });
         let left = match &fresh {
             Some(outcome) if outcome.error.is_some() => None,
             Some(_) => stamp(&job.file),
+            None if outdated => None,
             None => left,
         };
         let mut keeper = lock();
@@ -159,6 +178,7 @@ fn run(mut job: Job) {
             revision: job.revision,
             due: Instant::now() + AGAIN,
             left,
+            outdated: outdated.then_some(job.looked),
         });
         if let Some(outcome) = fresh {
             keeper.outcomes.insert(job.file, outcome);
@@ -381,16 +401,25 @@ mod tests {
             )
             .unwrap();
         let file = accepts(&folder.path().join("kept.bib")).unwrap();
-        let look = || {
+        let look_from = |looked| {
             run(Job {
                 engine: engine.clone(),
                 file: file.clone(),
                 revision: "one".into(),
+                looked,
             });
             outcome(&file).unwrap()
         };
+        let look = || look_from(SystemTime::now());
         assert_eq!(look().references, 2);
         let ours = std::fs::read_to_string(&file).unwrap();
+        // Ibis on another computer writes it after this one last read its library.
+        let earlier = SystemTime::now() - Duration::from_secs(5);
+        std::fs::write(&file, "").unwrap();
+        look_from(earlier);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "");
+        assert_eq!(look().references, 2);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), ours);
         let theirs = format!(
             "{}\n@book{{lake,\n  title = {{Invented Lake}}\n}}\n% a note to myself\n",
             ours.replace("Invented Delta", "Corrected Delta")

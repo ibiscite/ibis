@@ -16,6 +16,10 @@ export function paneRequest(server, method, params, signal) {
 export function resultKey(event) {
   if (event.isComposing || event.keyCode === 229) return null;
   if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) return "commands";
+  // Word would take these for a page or column break, so a view swallows them all.
+  if (event.key === "Enter" && !event.altKey && (event.ctrlKey || event.metaKey)) {
+    return event.repeat || event.shiftKey ? "nothing" : "open";
+  }
   if (event.key === "Enter" && !event.repeat && !event.altKey && !event.shiftKey) return "choose";
   if (event.key === "Escape") return "clear";
   if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return null;
@@ -74,6 +78,51 @@ export function addsReference(event, screen) {
   const held = new Set(chord.modifiers);
   return event.ctrlKey === held.has("control") && event.altKey === held.has("alt")
     && event.shiftKey === held.has("shift") && event.metaKey === held.has("command");
+}
+
+const glance = 400;
+
+/**
+ * Whether Return cites the card of a passage just highlighted in Zotero, not
+ * the first reference below it. A new card leads until the person chooses
+ * something else, and only a card they had time to see is cited.
+ */
+export function cardLead(now = () => performance.now()) {
+  let card = null, name = null, seen = null, leads = false, chose = false, since = 0;
+  return {
+    show({ query, suggestion, citation }) {
+      card = query ? null : suggestion ?? null;
+      name = card && JSON.stringify([card.item, card.page, card.excerpt]);
+      const leading = Boolean(card) && !chose && name !== seen && !citation.some(({ added }) => added);
+      if (leading && !leads) since = now();
+      leads = leading;
+      return leads;
+    },
+    /** The person typed, moved or picked a reference. */
+    end() {
+      chose = true;
+      seen = name ?? seen;
+      leads = false;
+    },
+    /** The citation went in, or the person came back to the pane. */
+    renew() {
+      chose = false;
+    },
+    /** The card that a press now is for, if any. It leads once. */
+    take() {
+      const taken = leads && now() - since >= glance ? card : null;
+      this.end();
+      return taken;
+    },
+  };
+}
+
+/** Whether the citation holds just what the card on screen showed. */
+export function citesCard({ citation }, card) {
+  const [first] = citation.filter(({ added }) => added);
+  const page = first?.details.locator?.value;
+  return JSON.stringify(first?.row.id) === JSON.stringify(card.item)
+    && (card.page ? Boolean(page) && card.page.endsWith(` ${page}`) : !page);
 }
 
 /**

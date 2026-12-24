@@ -1161,10 +1161,17 @@ class LibraryPage:
     def select_all(self):
         self.menu(say("picker-more"), say("home-local-select-all"))
 
+    def running(self, name):
+        """What the running app was started with."""
+        return re.search(rf"\0{name}=([^\0]+)", Path(f"/proc/{self.app.pid}/environ").read_text())[1]
+
+    def library_file(self):
+        return next(Path(self.running("IBIS_CONFIG_DIR")).rglob("library.sqlite"))
+
     @contextmanager
     def engine_held(self):
         """Nothing the Library asks for is answered until this ends."""
-        engine = daemon_pid(re.search(r"\0XDG_RUNTIME_DIR=([^\0]+)", Path(f"/proc/{self.app.pid}/environ").read_text())[1])
+        engine = daemon_pid(self.running("XDG_RUNTIME_DIR"))
         os.kill(engine, signal.SIGSTOP)
         try:
             yield
@@ -1270,6 +1277,25 @@ class LibraryPage:
 
     def take(self, name):
         click(self.frame, name)
+
+    def drop(self, file):
+        picker = wait(lambda: output("xdotool", "getactivewindow"), "the picker was not in front")
+        with subprocess.Popen([sys.executable, "-W", "ignore", ROOT / "native/linux/drag-file.py", file], stdout=subprocess.PIPE, text=True) as source:
+            try:
+                assert source.stdout.readline() == "ready\n", "there was nothing to drag"
+                output("xdotool", "mousemove", "20", "20", "mousedown", "1")
+                for step in ("200", "240", "280"):  # A few moves, because one jump is not a drag.
+                    output("xdotool", "mousemove", "--window", picker, step, step, "sleep", "0.2")
+                output("xdotool", "mouseup", "1")
+                assert source.stdout.readline() == "taken\n", "the picker did not take the file"
+            finally:
+                source.terminate()
+
+    def dismiss(self):
+        picker = output("xdotool", "getactivewindow")
+        key("Escape")
+        wait(lambda: subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^Ibis$"], capture_output=True,
+                                    text=True).stdout.split().count(picker) == 0, "Escape did not hide the picker")
 
     def typed(self, text):
         type_text(text)

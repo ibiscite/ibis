@@ -85,10 +85,13 @@ func strings(_ windows: [AXUIElement]) -> [String: Any] {
 
 /// What VoiceOver can call a control: its own words, or those of the label beside it.
 func names(_ element: AXUIElement) -> [String] {
-    let own = [kAXDescriptionAttribute, kAXTitleAttribute, kAXPlaceholderValueAttribute].map { string(element, $0) }
-    guard let beside = attribute(element, kAXTitleUIElementAttribute) else { return own }
-    let label = beside as! AXUIElement
-    return own + [string(label, kAXValueAttribute), string(label, kAXTitleAttribute)]
+    var names = [kAXDescriptionAttribute, kAXTitleAttribute, kAXPlaceholderValueAttribute].map { string(element, $0) }
+    if let beside = attribute(element, kAXTitleUIElementAttribute) {
+        let label = beside as! AXUIElement
+        names += [string(label, kAXValueAttribute), string(label, kAXTitleAttribute)]
+    }
+    // A word inside another text comes wrapped in marks that keep its direction.
+    return names.map { $0.filter { !("\u{2066}"..."\u{2069}").contains($0) } }
 }
 
 /// Everything under these elements that has one of the roles and the name, in reading order.
@@ -258,7 +261,15 @@ case "menu":
             usleep(100_000)
             item = controls(opened.map { [$0] } ?? [button] + pages(app), [kAXMenuItemRole], entry).first
         }
-        guard let item, press(item) else { fail("no-menu-item") }
+        guard let item, press(item) else {
+            let offered = controls(opened.map { [$0] } ?? [button], [kAXMenuItemRole]).map(label).filter { !$0.isEmpty }
+            if offered.isEmpty {  // The window was still drawing: close the menu, and the caller tries again.
+                for menu in controls([button], [kAXMenuRole]) { AXUIElementPerformAction(menu, kAXCancelAction as CFString) }
+                out(["done": false])
+                exit(0)
+            }
+            fail("no menu item \(entry) among \(offered.joined(separator: ", "))")
+        }
         opened = item
     }
     out(["done": true])

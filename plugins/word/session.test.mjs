@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deadlineMs } from "./deadlines.generated.mjs";
 import { replacesAdjacentPickerInput } from "./picker-inputs.generated.mjs";
-import { copyText, resultKey, watchQuery, paneRequest, addsReference, pickerSession } from "./session.mjs";
+import { cardLead, citesCard, copyText, resultKey, watchQuery, paneRequest, addsReference, pickerSession } from "./session.mjs";
 
 test("Shift+Return adds, and Tab and Return keep their own jobs", () => {
   const screen = { add_key: { key: "Return", modifiers: ["shift"] } };
@@ -250,6 +250,72 @@ test("result navigation leaves composition, native Copy and Office Undo alone", 
     [{ key: "z", metaKey: true }, null], [{ key: "z", ctrlKey: true }, null],
     [{ key: "c", ctrlKey: true }, null], [{ key: "c", metaKey: true }, null],
   ]) assert.deepEqual(resultKey(event), action);
+});
+
+test("Command and Ctrl with Return open the paper once and never reach Word", () => {
+  for (const [held, action] of [
+    [{ ctrlKey: true }, "open"], [{ metaKey: true }, "open"],
+    [{ ctrlKey: true, repeat: true }, "nothing"], [{ metaKey: true, repeat: true }, "nothing"],
+    [{ ctrlKey: true, shiftKey: true }, "nothing"], [{ ctrlKey: true, altKey: true }, null],
+    [{ ctrlKey: true, isComposing: true }, null],
+  ]) assert.equal(resultKey({ key: "Enter", ...held }), action, JSON.stringify(held));
+});
+
+test("a passage just highlighted in Zotero is what Return cites until the person chooses something else", () => {
+  let time = 0;
+  const vale = { item: { key: "vale" }, page: "p. 42", excerpt: "An invented passage" };
+  const fen = { ...vale, item: { key: "fen" } };
+  const state = { query: "", citation: [{ added: false }], suggestion: vale };
+  const look = (card, change) => {
+    const leads = card.show({ ...state, ...change });
+    time += 1000;
+    return leads;
+  };
+
+  const lead = cardLead(() => time);
+  assert.equal(look(lead, { suggestion: null }), false);
+  assert.equal(look(lead), true);
+  assert.equal(lead.take(), vale);
+  assert.equal(lead.take(), null, "one press cites it once");
+  lead.renew();
+  assert.equal(look(lead), false, "the same card does not come back to the top");
+  assert.equal(look(lead, { suggestion: fen }), true);
+
+  // An arrow, typing or a click on a row.
+  lead.end();
+  assert.equal(look(lead, { suggestion: fen }), false);
+  assert.equal(lead.take(), null);
+  assert.equal(look(lead, { suggestion: vale }), false, "a later card leaves a chosen row chosen");
+
+  for (const change of [{ query: "fen" }, { citation: [{ added: true }] }, { suggestion: null }]) {
+    const other = cardLead(() => time);
+    assert.equal(look(other), true);
+    assert.equal(look(other, change), false, JSON.stringify(change));
+    assert.equal(other.take(), null);
+  }
+});
+
+test("Return never cites a card that came up as it was pressed", () => {
+  let time = 1000;
+  const card = { item: { key: "vale" }, page: "p. 42", excerpt: "An invented passage" };
+  const state = { query: "", citation: [], suggestion: null };
+  const lead = cardLead(() => time);
+  lead.show(state);
+  time += 5000;
+  assert.equal(lead.show({ ...state, suggestion: card }), true);
+  time += 100;
+  assert.equal(lead.take(), null);
+
+  // The engine may hold a newer card than the one on screen.
+  const cites = (key, value) => citesCard({ citation: [
+    { added: false, row: { id: card.item }, details: {} },
+    { added: true, row: { id: { key } }, details: value ? { locator: { term: "page", value } } : {} },
+  ] }, card);
+  assert.equal(cites("vale", "42"), true);
+  assert.equal(cites("vale", "2"), false);
+  assert.equal(cites("vale", null), false);
+  assert.equal(cites("fen", "42"), false);
+  assert.equal(citesCard({ citation: [] }, card), false);
 });
 
 test("search only receives the committed IME text in either WebView event order", () => {

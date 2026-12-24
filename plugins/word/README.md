@@ -135,9 +135,10 @@ Office versions that share the pane's runtime (Word 16.88 or 2408 and later).
 In **Cite**, search for a reference and use the arrow keys or click to
 highlight it. Add a page, chapter, section or other locator if needed, or type it
 after the search, like `see Vale 2024 ch. 3`. Press Enter or choose **Insert
-Citation**. For a citation of several references, choose **Add** (Command+Enter
-or Ctrl+Enter) for each one before the last; **More** adds text before or after
-a reference and can omit its author. The style menu shows the document's style. Choose another style,
+Citation**. For a citation of several references, choose **Add** (Shift+Enter)
+for each one before the last; **More** adds text before or after a reference and
+can omit its author. Command+Enter or Ctrl+Enter opens the highlighted
+reference's PDF. The style menu shows the document's style. Choose another style,
 or type a CSL style ID, to restyle the whole document; a new document takes
 the chosen style with its first citation.
 

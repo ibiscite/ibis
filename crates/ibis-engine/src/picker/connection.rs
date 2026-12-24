@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// What every connection of one engine process shares.
 pub struct Services<'a> {
@@ -146,7 +146,10 @@ pub(crate) struct Publication {
 impl LibrarySession {
     fn load(self, engine: Engine, reload: bool, stop: &Cancellation) -> Result<Loaded, EngineError> {
         let Some(library) = self.selection else {
-            return Ok(Loaded { engine, reused: false });
+            return Ok(Loaded {
+                engine,
+                looked: Some(SystemTime::now()),
+            });
         };
         let mut engine = library.configure(engine);
         let cache = self.checks.zotero;
@@ -155,10 +158,14 @@ impl LibrarySession {
         #[cfg(test)]
         let fixture = self.checks.read_fixture;
         let operation = crate::catalogue::carried(move || {
+            let started = SystemTime::now();
             #[cfg(test)]
             if let Some(read) = fixture {
                 read(&engine, reload)?;
-                return Ok(Loaded { engine, reused: false });
+                return Ok(Loaded {
+                    engine,
+                    looked: Some(started),
+                });
             }
             let mut open = || match &library.source {
                 settings::LibrarySetting::Zotero(libraries) => cache.open(
@@ -175,7 +182,10 @@ impl LibrarySession {
                 Err(failure) if failure.code == ErrorCode::Cancelled && !worker_cancel.is_cancelled() => open(),
                 opened => opened,
             };
-            opened.map(|reused| Loaded { engine, reused })
+            opened.map(|reused| Loaded {
+                engine,
+                looked: (!reused).then_some(started),
+            })
         });
         self.checks
             .reads
@@ -266,7 +276,8 @@ pub struct LibraryCompletion {
 
 struct Loaded {
     engine: Engine,
-    reused: bool,
+    /// When this read of the source began, or None for an earlier read's copy.
+    looked: Option<SystemTime>,
 }
 
 /// What an opening asked for that waits for its library.
@@ -282,6 +293,7 @@ struct Opening {
 
 /// What a check found, waiting for a search or opening boundary.
 enum Found {
+    /// With when the next full check may start.
     Zotero(crate::service::sources::picker::Check, Instant),
     File(PreparedFileReload),
     Healthy,
@@ -569,6 +581,9 @@ pub struct Connection<'a> {
     changes: Option<Arc<crate::events::Subscription>>,
     engine: Engine,
     selection: Option<Selection>,
+    /// When the last look at the open source that succeeded began. None while
+    /// only an earlier read's copy is open.
+    looked: Option<SystemTime>,
     retained_failure: Option<EngineError>,
     /// For Settings: the last library read apart from the one open here, as
     /// a reference count or the reason the read failed. A failed open or a
@@ -610,8 +625,8 @@ pub struct Connection<'a> {
     check: Option<(Cancellation, JoinHandle<()>)>,
     /// When a check may next read this whole Zotero selection again.
     next_full: Option<Instant>,
-    /// What the last check found, not yet taken up.
-    found: Arc<Mutex<Option<Found>>>,
+    /// What the last check found and when it began, not yet taken up.
+    found: Arc<Mutex<Option<(SystemTime, Found)>>>,
     /// The library an opening still waits for.
     loading: Option<Loading>,
     editors: Arc<Editors>,
@@ -650,6 +665,7 @@ impl<'a> Connection<'a> {
             memory_only_draft: false,
             settings,
             selection: None,
+            looked: None,
             retained_failure: None,
             checked: None,
             target: None,
@@ -843,6 +859,34 @@ impl<'a> Connection<'a> {
         self.selection.as_ref().map(|selection| &selection.source)
     }
 
+    /// How current the open references are: when Ibis last looked at their
+    /// source and could read it. None while they are only an earlier read's.
+    fn looked_at_source(&self) -> Option<SystemTime> {
+        let Some(source) = self.source() else {
+            // Ibis's own library, read from disk each time.
+            return Some(SystemTime::now());
+        };
+        let open = self.engine.libraries().ok()?.libraries;
+        match source {
+            settings::LibrarySetting::Zotero(_) => self.looked,
+            settings::LibrarySetting::ZoteroWeb(_) => open
+                .iter()
+                .filter(|info| info.zotero_web.is_some())
+                .map(|info| {
+                    let synced = SystemTime::UNIX_EPOCH + Duration::from_millis(info.updated_at_ms);
+                    info.refresh_error.is_none().then_some(synced)
+                })
+                .min()
+                .flatten(),
+            // A watched file is read again as soon as it changes.
+            settings::LibrarySetting::Bibtex(_) => open
+                .iter()
+                .all(|info| info.watch_warning.is_none() && info.refresh_error.is_none())
+                .then(SystemTime::now)
+                .or(self.looked),
+        }
+    }
+
     /// Give obsolete workers a slot the connection no longer reads.
     fn stop_check(&mut self) {
         if let Some((cancel, _)) = self.check.take() {
@@ -906,6 +950,7 @@ impl<'a> Connection<'a> {
         let spawned = std::thread::Builder::new()
             .name("ibis-picker-check".into())
             .spawn(move || {
+                let started = SystemTime::now();
                 let result = match reads.run(&source, &stop, Admission::Optional, check) {
                     Ok(Ok(read)) => read,
                     Ok(Err(failure)) if failure.code != ErrorCode::Cancelled => Found::Failed(failure),
@@ -914,7 +959,7 @@ impl<'a> Connection<'a> {
                     }
                     _ => return,
                 };
-                *found.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(result);
+                *found.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((started, result));
             });
         if let Ok(thread) = spawned {
             self.check = Some((cancel, thread));
@@ -930,7 +975,7 @@ impl<'a> Connection<'a> {
         }
         let found = {
             let mut slot = self.found.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            if !whole && matches!(&*slot, Some(Found::Zotero(check, _)) if check.full && check.healthy) {
+            if !whole && matches!(&*slot, Some((_, Found::Zotero(check, _))) if check.full && check.healthy) {
                 return false;
             }
             slot.take()
@@ -939,7 +984,7 @@ impl<'a> Connection<'a> {
             self.check = None;
         }
         match found {
-            Some(Found::Zotero(check, at)) => {
+            Some((started, Found::Zotero(check, at))) => {
                 if check.full {
                     self.next_full = Some(at);
                 }
@@ -949,11 +994,15 @@ impl<'a> Connection<'a> {
                 {
                     return false;
                 }
+                if check.healthy && check.observed {
+                    self.looked = Some(started);
+                }
                 let recovered = check.healthy && self.retained_failure.take().is_some();
                 changed || recovered
             }
-            Some(Found::File(read)) => match self.engine.accept_file_reload(read) {
+            Some((started, Found::File(read))) => match self.engine.accept_file_reload(read) {
                 Ok(()) => {
+                    self.looked = Some(started);
                     self.retained_failure = None;
                     true
                 }
@@ -963,8 +1012,8 @@ impl<'a> Connection<'a> {
                     true
                 }
             },
-            Some(Found::Healthy) => self.retained_failure.take().is_some() || web_changed,
-            Some(Found::Failed(failure)) => {
+            Some((_, Found::Healthy)) => self.retained_failure.take().is_some() || web_changed,
+            Some((_, Found::Failed(failure))) => {
                 self.retained_failure = Some(failure);
                 true
             }
@@ -1532,8 +1581,12 @@ impl<'a> Connection<'a> {
             Some(selection) => !selection.explicit,
             None => self.checked.is_none() && self.session.has_library(),
         };
-        if whole && self.retained_failure.is_none() {
-            crate::kept::check(&self.engine, self.owner().view().settings.device.kept_bib.as_deref());
+        if whole
+            && self.retained_failure.is_none()
+            && let Some(file) = self.owner().view().settings.device.kept_bib.as_deref()
+            && let Some(looked) = self.looked_at_source()
+        {
+            crate::kept::check(&self.engine, file, looked);
         }
         Ok(Turned::Reply(result.map_err(|error| self.refusal(error))))
     }
@@ -1879,6 +1932,7 @@ impl<'a> Connection<'a> {
             self.stop_loading();
             self.engine = selection.configure((self.services.engine)()?.with_online_settings(self.settings.clone()));
             self.selection = None;
+            self.looked = None;
             self.checked = None;
             self.retained_failure = None;
             self.last_known = Some(selection.clone());
@@ -1937,6 +1991,7 @@ impl<'a> Connection<'a> {
                 engine
             };
             self.selection = None;
+            self.looked = None;
             self.checked = None;
             self.retained_failure = None;
             if let Some(selection) = selection
@@ -2057,9 +2112,10 @@ impl<'a> Connection<'a> {
         });
         self.retained_failure = None;
         match read {
-            Ok(Loaded { engine, reused }) => {
+            Ok(Loaded { engine, looked }) => {
                 self.engine = engine;
-                if reused {
+                self.looked = looked;
+                if looked.is_none() {
                     self.start_check(&selection.source, whole);
                 }
                 self.selection = Some(selection);

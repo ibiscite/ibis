@@ -2534,6 +2534,10 @@ mod tests {
             assert!(cite(engine).unwrap().contains("North Wind"));
             let engine = choose(&bib, &tide("North Wind", ":far.pdf:PDF;:notes.pdf:PDF"));
             assert_eq!(cite(engine).unwrap_err().reason, Some(ErrorReason::FileChanging));
+            // Another file of its name took its place, in a folder that can't be reached.
+            std::os::unix::fs::symlink("new", root.path().join("new")).unwrap();
+            let engine = choose(&bib, &tide("North Wind", ":new/sea.pdf:PDF"));
+            assert_eq!(cite(engine).unwrap_err().reason, Some(ErrorReason::FileChanging));
         }
         // The entry no longer has this PDF, so its pages say nothing here.
         let engine = choose(&bib, &tide("North Wind", ":notes.pdf:PDF"));
