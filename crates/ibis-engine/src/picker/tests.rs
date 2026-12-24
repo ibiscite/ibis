@@ -4200,6 +4200,27 @@ fn a_match_shown_for_fewer_letters_gives_way_to_a_better_one() {
 }
 
 #[test]
+fn a_second_return_cites_the_first_of_a_tie_the_first_one_left_open() {
+    let book = |id: &str, title: &str| json!({"id":id, "title":title, "type":"book"});
+    let (_dir, engine) = library(vec![
+        book("bridges", "Imaginary bridges"),
+        book("lanterns", "Imaginary lanterns"),
+    ]);
+    let mut picker = session(&engine, "apa");
+    let before = typed(&mut picker, &engine, "imag");
+    typed(&mut picker, &engine, "imaginary");
+    // As every app sends it: the screen the press was made on, and no row.
+    let enter = |shown: u64| json!({"intent":"enter","shown":shown,"run_action":true});
+    let open = act(&mut picker, &engine, enter(before.revision));
+    assert!(open.deliver.is_none(), "nobody saw these rows yet");
+    assert_eq!(titles(&open).len(), 2);
+    assert_eq!(selected(&open), titles(&open)[0].1);
+    let state = act(&mut picker, &engine, enter(open.revision));
+    assert!(state.deliver.is_some(), "now the row was on screen");
+    assert_eq!(state.citation[0].row.id, titles(&open)[0].0);
+}
+
+#[test]
 fn a_row_moved_to_stays_while_it_is_listed() {
     let (_dir, engine) = keepers();
     let mut picker = session(&engine, "apa");
