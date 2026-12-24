@@ -78,8 +78,7 @@ final class PreviewLinkState: ObservableObject, Identifiable {
                         finish(reply)
                         return
                     case .empty where command == .cancel: return
-                    case .started, .cancelled, .failure, .empty, .effect, .open, .page, .tile,
-                         .outline, .hits, .goTo, .text, .selection, .keys, .words:
+                    default:
                         throw CocoaError(.fileReadCorruptFile)
                     }
                 } catch {
