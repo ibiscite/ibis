@@ -221,19 +221,17 @@ fn a_project_follows_its_link_again_only_when_its_file_is_chosen_again() {
     std::fs::write(&real, "").unwrap();
     let mut settings = Settings::default();
     let format = |name: &str| OutputSpec::Preset { name: name.into() };
-    let kept = Some(link.clone());
-    writings::create(&mut settings, "Atlas".into(), format("pandoc"), kept.clone()).unwrap();
+    writings::create(&mut settings, "Atlas".into(), format("pandoc"), Some(link.clone())).unwrap();
     // The saved place became a link.
     symlink(&real, &link).unwrap();
-    let mut save = |name: &str, append| {
-        writings::update(&mut settings, "Atlas", format(name), kept.clone(), append)
+    let mut save = |bibliography| {
+        writings::update(&mut settings, "Atlas", format("pandoc"), bibliography, None)
             .unwrap()
             .bibliography
             .unwrap()
     };
-    assert_eq!(save("apa", None), link);
-    assert_eq!(save("apa", Some(true)), link);
-    assert_eq!(save("apa", None), real);
+    assert_eq!(save(writings::Bibliography::Keep), link);
+    assert_eq!(save(writings::Bibliography::Choose(link.clone())), real);
 }
 
 #[test]
@@ -281,7 +279,7 @@ fn a_project_saved_through_a_link_by_an_older_ibis_keeps_working() {
     };
     let said = ibis_engine::catalogue::problem(&problem, ibis_engine::catalogue::Audience::App);
     assert!(said.contains("Choose it again"), "{said}");
-    let again = Some(real.join("refs.bib"));
+    let again = writings::Bibliography::Choose(real.join("refs.bib"));
     let chosen = settings::Owner::open(path.clone()).change(|settings| {
         let format = writings::find(settings, "Atlas")?.format.clone();
         writings::update(settings, "Atlas", format, again, None)
