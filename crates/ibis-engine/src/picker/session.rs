@@ -1386,13 +1386,16 @@ impl PickerSession {
         self.picked
             .as_ref()
             .filter(|picked| self.chosen.as_ref() == Some(&picked.item) && self.chosen == self.highlight)
-            .map(|picked| picked.typed.as_str())
-            .filter(|typed| {
-                self.query
-                    .trim_start()
-                    .strip_prefix(typed)
-                    .and_then(|rest| rest.trim_start().strip_prefix(','))
-                    .is_some_and(ibis_core::locator::is_unfinished)
+            .and_then(|picked| {
+                let rest = self.query.trim_start().strip_prefix(picked.typed.as_str())?;
+                let tail = rest.trim_start().strip_prefix(',')?;
+                match ibis_core::locator::settled(tail)? {
+                    "" => Some(picked.typed.as_str()),
+                    whole => {
+                        let unread = tail.len() - whole.len();
+                        Some(&self.query[..self.query.len() - unread])
+                    }
+                }
             })
             .unwrap_or(&self.query)
     }

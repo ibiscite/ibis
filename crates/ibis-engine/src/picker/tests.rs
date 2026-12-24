@@ -4178,6 +4178,28 @@ fn new_words_select_their_first_match() {
 }
 
 #[test]
+fn a_match_shown_for_fewer_letters_gives_way_to_a_better_one() {
+    let (_dir, engine) = library(vec![
+        json!({"id":"fish", "title":"Lanternfish atlas", "type":"book", "issued":{"date-parts":[[2026]]}}),
+        json!({"id":"census", "title":"A lantern census", "type":"book", "issued":{"date-parts":[[2020]]}}),
+    ]);
+    let mut picker = session(&engine, "apa");
+    let early = typed(&mut picker, &engine, "lant");
+    assert_eq!(selected(&early), titles(&early)[0].1);
+    let state = typed(&mut picker, &engine, "lantern");
+    assert_eq!(titles(&state)[0].1, "A lantern census");
+    assert_eq!(selected(&state), "A lantern census");
+    let seen = state.highlight;
+    let state = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"enter","seen":seen,"run_action":false}),
+    );
+    assert!(state.deliver.is_some());
+    assert_eq!(state.citation[0].row.title, "A lantern census");
+}
+
+#[test]
 fn a_row_moved_to_stays_while_it_is_listed() {
     let (_dir, engine) = keepers();
     let mut picker = session(&engine, "apa");
@@ -4188,7 +4210,15 @@ fn a_row_moved_to_stays_while_it_is_listed() {
         assert_eq!(selected(&typed(&mut picker, &engine, "lantern")), title);
         // The page is no search word, not even while it is half typed.
         for query in letters("lantern", "lantern, p. 23-25") {
-            assert_eq!(selected(&typed(&mut picker, &engine, query)), title, "{query:?}");
+            let state = typed(&mut picker, &engine, query);
+            assert_eq!(selected(&state), title, "{query:?}");
+            let page = state.citation[0]
+                .details
+                .locator
+                .as_ref()
+                .map(|page| page.value.as_str());
+            let read = query.strip_prefix("lantern, p. ").filter(|page| !page.is_empty());
+            assert_eq!(page, read.map(|page| page.trim_end_matches('-')), "{query:?}");
         }
         // A prefix typed before the words settles on the same row.
         for text in ["s lantern", "se lantern"] {
