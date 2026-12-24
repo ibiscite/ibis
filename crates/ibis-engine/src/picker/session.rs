@@ -54,6 +54,8 @@ struct Added {
     occurrence: u64,
     row: PickerRow,
     details: PickerDetails,
+    /// The page Ibis read from a highlight, when nobody typed one.
+    proposed: Option<Locator>,
 }
 
 enum PickerUndo {
@@ -844,6 +846,7 @@ impl PickerSession {
         let card = self.suggestion_read.as_ref()?.take()?;
         self.suggestion_read = None;
         self.suggestion_card = card;
+        self.note_suggestion();
         Some((
             self.revision,
             self.suggestion_card.as_ref().map(|card| card.shown.clone()),
@@ -1277,14 +1280,17 @@ impl PickerSession {
                         if self.added_index(&card.shown.item, None).is_none() {
                             self.save_undo();
                             for (row, details) in card.entries {
-                                self.stage(row, details);
+                                self.stage_proposed(row, details);
                             }
                         }
                     } else {
                         let entries = card.entries;
                         let held = card.format.map(|format| self.held.replace(format));
                         self.save_selection_undo(held);
-                        self.replace_added(entries);
+                        self.added.clear();
+                        for (row, details) in entries {
+                            self.stage_proposed(row, details);
+                        }
                         self.keep_order = false;
                     }
                 }
@@ -1709,7 +1715,17 @@ impl PickerSession {
             occurrence: self.next_occurrence,
             row,
             details,
+            proposed: None,
         });
+    }
+
+    /// Stage a citation whose page Ibis proposed: Return still checks that it was seen.
+    fn stage_proposed(&mut self, row: PickerRow, details: PickerDetails) {
+        let proposed = details.locator.clone();
+        self.stage(row, details);
+        if let Some(added) = self.added.last_mut() {
+            added.proposed = proposed;
+        }
     }
 
     fn replace_added(&mut self, entries: impl IntoIterator<Item = (PickerRow, PickerDetails)>) {
@@ -1732,7 +1748,16 @@ impl PickerSession {
                 return;
             };
             self.save_undo();
-            let details = self.typed_details(&row.id);
+            self.stage_row(row);
+        }
+    }
+
+    /// Stage a row with what was typed for it, or with the page its highlight gives.
+    fn stage_row(&mut self, row: PickerRow) {
+        let details = self.cited_details(&row.id);
+        if self.proposed_page(&row.id).is_some() {
+            self.stage_proposed(row, details);
+        } else {
             self.stage(row, details);
         }
     }
@@ -1771,7 +1796,11 @@ impl PickerSession {
             self.save_undo();
         }
         for (row, details) in pending {
-            self.stage(row, details);
+            if details.locator.is_some() && details.locator.as_ref() == self.proposed_page(&row.id) {
+                self.stage_proposed(row, details);
+            } else {
+                self.stage(row, details);
+            }
         }
         if keep_search {
             Ok(())
@@ -1848,6 +1877,50 @@ impl PickerSession {
             prefix: current.and_then(|segment| segment.prefix.clone()),
             ..PickerDetails::default()
         }
+    }
+
+    /// The page the row's highlight gives, unless a page was typed for it.
+    fn proposed_page(&self, item: &ItemRef) -> Option<&Locator> {
+        self.found
+            .as_ref()?
+            .pages
+            .get(item)
+            .filter(|_| self.typed_details(item).locator.is_none())
+    }
+
+    fn cited_details(&self, item: &ItemRef) -> PickerDetails {
+        let mut details = self.typed_details(item);
+        if details.locator.is_none() {
+            details.locator = self.proposed_page(item).cloned();
+        }
+        details
+    }
+
+    /// Each page Ibis proposes on this screen: in the citation, or beside a row outside it.
+    /// Pages the person typed are not here.
+    fn proposed_pages(&self, citation: &[PickerEntry]) -> Vec<(ItemRef, Locator)> {
+        let cited = |item: &ItemRef| citation.iter().any(|entry| &entry.row.id == item);
+        let beside = self.rows().map(|row| &row.id).filter(|item| !cited(item));
+        citation
+            .iter()
+            .filter_map(|entry| Some((&entry.row.id, self.proposed_in(entry)?)))
+            .chain(beside.filter_map(|item| Some((item, self.proposed_page(item)?))))
+            .map(|(item, page)| (item.clone(), page.clone()))
+            .collect()
+    }
+
+    /// The page of a citation entry, when Ibis proposed it and nobody changed it since.
+    fn proposed_in<'a>(&'a self, entry: &'a PickerEntry) -> Option<&'a Locator> {
+        let proposed = if entry.added {
+            self.added
+                .iter()
+                .find(|added| Some(added.occurrence) == entry.edit_target.occurrence)?
+                .proposed
+                .as_ref()
+        } else {
+            self.proposed_page(&entry.row.id)
+        };
+        entry.details.locator.as_ref().filter(|page| Some(*page) == proposed)
     }
 
     fn current_target(&self, target: &PickerEditTarget) -> bool {
@@ -1942,7 +2015,7 @@ impl PickerSession {
                 .filter(|segment| !segment.complete)
                 .and_then(|segment| segment.row.as_ref());
             decided = self.chosen.as_ref() == Some(&row.id) || best.is_some_and(|best| best.id == row.id);
-            entries.push(proposed(entries.len(), row, self.typed_details(&row.id)));
+            entries.push(proposed(entries.len(), row, self.cited_details(&row.id)));
         }
         (entries, decided)
     }
