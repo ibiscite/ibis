@@ -92,6 +92,11 @@ struct Slot {
     reusable: bool,
 }
 impl Registry {
+    /// What the open files held when they were read.
+    pub(super) fn read_from(&self) -> impl Iterator<Item = &Fingerprint> {
+        self.slots.values().map(|slot| slot.revision.digest())
+    }
+
     /// Where a file library was read from; other sources have no file.
     pub(super) fn file_path(&self, library: &LibraryId) -> Option<PathBuf> {
         self.slots

@@ -268,10 +268,8 @@ impl PreviewSession {
             Err(mpsc::RecvTimeoutError::Timeout) => Err(RenderError::Timeout.into()),
             Err(mpsc::RecvTimeoutError::Disconnected) => Err(RenderError::Damaged.into()),
             Ok(result) => result.and_then(|done| match done {
-                Completion::Opened(doc) => {
-                    if !doc.info.attachment_current(&doc.engine)? {
-                        return Err(PreviewError::Stale);
-                    }
+                Completion::Opened(mut doc) => {
+                    doc.info = doc.info.current(&doc.engine).map_err(|_| PreviewError::Stale)?;
                     let result = PreviewResult::Opened(doc.info.clone());
                     view.document = Some(doc);
                     Ok(result)

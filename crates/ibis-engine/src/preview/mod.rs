@@ -104,11 +104,15 @@ pub(super) fn pages_shown<'a>(shown: &'a [Option<String>], printed: &str) -> imp
 }
 
 impl PreviewDocument {
-    fn attachment_current(&self, engine: &Engine) -> Result<bool, EngineError> {
-        let (Some(_), Some(item)) = (&self.source.selected, &self.source.reference) else {
-            return Ok(true);
-        };
-        Ok(self.source.library_revision.as_ref() == Some(&engine.reader_generation(&item.library)?))
+    /// This document with what its reference says now. It looks again only
+    /// after the library changed.
+    fn current(self: &Arc<Self>, engine: &Engine) -> Result<Arc<Self>, EngineError> {
+        if self.source.selected.is_some() && self.source.library_revision != Some(engine.reader_revision()?) {
+            let mut next = Self::clone(self);
+            next.source = engine.current_source(&self.source)?;
+            return Ok(Arc::new(next));
+        }
+        Ok(self.clone())
     }
 }
 
