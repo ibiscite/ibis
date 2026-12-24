@@ -6410,6 +6410,8 @@ struct SettingsAiApp: Codable, Hashable, Sendable {
     let addingEnabled: Bool
     let config: String?
     let connected: Bool
+    let highlightsEnabled: Bool
+    let highlightsGrant: SettingsGrantAttribution?
     let id: String
     let libraries: [SettingsAiLibrary]
     let managed: Bool
@@ -6427,6 +6429,8 @@ struct SettingsAiApp: Codable, Hashable, Sendable {
         case addingEnabled = "adding_enabled"
         case config = "config"
         case connected = "connected"
+        case highlightsEnabled = "highlights_enabled"
+        case highlightsGrant = "highlights_grant"
         case id = "id"
         case libraries = "libraries"
         case managed = "managed"
@@ -6479,6 +6483,7 @@ struct SettingsAiResult: Codable, Hashable, Sendable {
     let libraries: [SettingsAiLibrary]
     let logQueries: Bool
     let manualAdding: Bool
+    let manualHighlights: Bool
     let off: String
     let online: String
     let outcome: String?
@@ -6499,6 +6504,7 @@ struct SettingsAiResult: Codable, Hashable, Sendable {
         case libraries = "libraries"
         case logQueries = "log_queries"
         case manualAdding = "manual_adding"
+        case manualHighlights = "manual_highlights"
         case off = "off"
         case online = "online"
         case outcome = "outcome"
@@ -6601,6 +6607,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case pauseAi(paused: Bool)
     case setAiSearch(app: String, enabled: Bool)
     case setAiOutputs(app: String, enabled: Bool)
+    case setAiHighlights(app: String, enabled: Bool)
     case setAiAdding(app: String, enabled: Bool)
     case setProjectAppend(enabled: Bool, name: String)
     case setAttachmentText(app: String?, grant: SettingsAttachmentGrant?, library: LibraryId)
@@ -6694,6 +6701,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "pause-ai": self = .pauseAi(paused: try container.decode(Bool.self, forKey: .paused))
         case "set-ai-search": self = .setAiSearch(app: try container.decode(String.self, forKey: .app), enabled: try container.decode(Bool.self, forKey: .enabled))
         case "set-ai-outputs": self = .setAiOutputs(app: try container.decode(String.self, forKey: .app), enabled: try container.decode(Bool.self, forKey: .enabled))
+        case "set-ai-highlights": self = .setAiHighlights(app: try container.decode(String.self, forKey: .app), enabled: try container.decode(Bool.self, forKey: .enabled))
         case "set-ai-adding": self = .setAiAdding(app: try container.decode(String.self, forKey: .app), enabled: try container.decode(Bool.self, forKey: .enabled))
         case "set-project-append": self = .setProjectAppend(enabled: try container.decode(Bool.self, forKey: .enabled), name: try container.decode(String.self, forKey: .name))
         case "set-attachment-text": self = .setAttachmentText(app: try container.decodeIfPresent(String.self, forKey: .app), grant: try container.decodeIfPresent(SettingsAttachmentGrant.self, forKey: .grant), library: try container.decode(LibraryId.self, forKey: .library))
@@ -6792,6 +6800,10 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
             try container.encode(enabled, forKey: .enabled)
         case let .setAiOutputs(app, enabled):
             try container.encode("set-ai-outputs", forKey: .operation)
+            try container.encode(app, forKey: .app)
+            try container.encode(enabled, forKey: .enabled)
+        case let .setAiHighlights(app, enabled):
+            try container.encode("set-ai-highlights", forKey: .operation)
             try container.encode(app, forKey: .app)
             try container.encode(enabled, forKey: .enabled)
         case let .setAiAdding(app, enabled):
