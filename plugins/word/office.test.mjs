@@ -1440,6 +1440,12 @@ test("a refused refresh names the citation that stopped it", async () => {
   await run("edit", { field: "b2", original: damaged, key: "vale2024" }, doc, ibis);
   assert.equal((await citations(doc))[1].text, "(Vale, 2024)");
   assert.deepEqual((await ask()).kept, []);
+  // Two at once: either can go first, and the answer names the one still to do.
+  for (const field of fields) field.code = `${field.code.slice(0, 120)} `;
+  const swap = async (at) => run("edit", { field: `b${at + 1}`, original: (await citations(doc))[at], key: "fen2023" }, doc, ibis);
+  assert.equal((await swap(1)).damaged, fields[0].result.text);
+  assert.equal((await swap(0)).damaged, undefined);
+  assert.deepEqual((await citations(doc)).map(({ text }) => text), ["(Fen, 2023)", "(Fen, 2023)"]);
 });
 
 test("a caret in a footnote is not called a document that changed", async () => {

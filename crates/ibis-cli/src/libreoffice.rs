@@ -14,7 +14,7 @@ use crate::{Defaults, Failure};
 use clap::{Arg, ArgMatches, Command};
 use ibis_core::contract::{EngineError, ErrorCode, ExitCode};
 use ibis_engine::libreoffice::{State, Status, status};
-use ibis_engine::{CitationPlace, Engine, FieldsApp, MoveStep, libreoffice, protocol};
+use ibis_engine::{CitationPlace, Engine, FieldsApp, MoveStep, WordInsertion, citation_space, libreoffice, protocol};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::io::{BufRead, Write};
@@ -287,15 +287,28 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
         Ok(Snapshot::new("writer".to_owned(), pieces, fields))
     }
 
-    fn placeholder(&mut self, code: &str, footnote: bool, heading: Option<&str>) -> Result<String, Problem> {
-        let name = code.trim().trim_start_matches("ADDIN ");
-        let placed = self.ask(json!({
-            "action": "placeholder",
-            "name": name,
-            "bibliography": name.starts_with("ZOTERO_BIBL"),
-            "footnote": footnote,
-            "heading": heading,
-        }))?;
+    fn placeholder(&mut self, insert: WordInsertion) -> Result<String, Problem> {
+        let name = |code: &str| code.trim().trim_start_matches("ADDIN ").to_owned();
+        let placed = match insert {
+            WordInsertion::Bibliography { code, heading } => json!({
+                "action": "placeholder",
+                "name": name(&code),
+                "bibliography": true,
+                "footnote": false,
+                "heading": heading,
+            }),
+            WordInsertion::Citation { code, footnote, raised } => {
+                let before = self.ask(json!({ "action": "preceding" }))?;
+                json!({
+                    "action": "placeholder",
+                    "name": name(&code),
+                    "bibliography": false,
+                    "footnote": footnote,
+                    "space": citation_space(before.as_str().unwrap_or_default(), raised),
+                })
+            }
+        };
+        let placed = self.ask(placed)?;
         let id = placed.as_str().ok_or(Problem::Word(None))?.to_owned();
         self.placed = Some(id.clone());
         Ok(id)

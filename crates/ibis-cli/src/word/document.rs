@@ -8,7 +8,7 @@ use ibis_core::contract::picker::{WordInsertion, WordRefusal};
 use ibis_core::contract::{DisplayRun, Script};
 use ibis_engine::{
     CitationPlace, Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRequest,
-    FieldsResult, KeptReason, MoveStep,
+    FieldsResult, KeptReason, MoveStep, WordInsertion as Insertion,
 };
 use serde::Serialize;
 
@@ -336,11 +336,10 @@ pub(crate) trait Document {
     fn capture_placement(&mut self, _bibliography: bool) -> Result<(), Problem> {
         Ok(())
     }
-    /// Adds an empty field with `code` at the end of the selection, in a new
-    /// footnote when `footnote`, and returns its id. A bibliography with a
-    /// `heading` gets its own paragraph under that heading, unless one the
-    /// person wrote is just above.
-    fn placeholder(&mut self, code: &str, footnote: bool, heading: Option<&str>) -> Result<String, Problem>;
+    /// Adds an empty field with `insert`'s code at the end of the selection and
+    /// returns its id. A bibliography with a heading gets its own paragraph
+    /// under it, unless one the person wrote is just above.
+    fn placeholder(&mut self, insert: Insertion) -> Result<String, Problem>;
     /// Removes the placeholder `id`, only while it is still empty.
     fn remove(&mut self, id: &str, code: &str) -> Result<(), Problem>;
     /// Writes each edit into a field that still has the code and text it was
@@ -471,7 +470,7 @@ fn run_steps(
                     .collect(),
             };
             match fields(&request)? {
-                FieldsResult::Refreshed(answer) => Ok(answer),
+                FieldsResult::Refreshed(answer) => Ok(*answer),
                 FieldsResult::Refused(refusal) => Err(Problem::Refused(
                     serde_json::to_value(&refusal)
                         .ok()
@@ -537,7 +536,8 @@ fn run_steps(
         FieldsApp::Word => code,
         FieldsApp::Libreoffice | FieldsApp::GoogleDocs => code.trim().trim_start_matches("ADDIN "),
     };
-    let notes = if matches!(set, FieldSet::Citation(_) | FieldSet::ResolvedCitation(_)) {
+    let code = code.to_owned();
+    let insert = if matches!(set, FieldSet::Citation(_) | FieldSet::ResolvedCitation(_)) {
         // Resolve the new references before Word can change the selection or
         // add a space. The final formatting still uses the field's actual
         // position because it can change what the citation style prints.
@@ -547,30 +547,34 @@ fn run_steps(
             id: id.into(),
             at: i64::MAX,
             note: 0,
-            code: code.into(),
+            code: code.clone(),
             text: String::new(),
         });
-        match ask(&projected, Some((id, set.clone())), false) {
-            Ok(answer) => answer.notes,
+        let answer = match ask(&projected, Some((id, set.clone())), false) {
+            Ok(answer) => answer,
             Err(Problem::Refused(reason))
                 if matches!(
                     reason.as_str(),
                     "citation" | "locator-not-printed" | "style-cannot-write"
                 ) =>
             {
-                ask(&snapshot, None, false)?.notes
+                ask(&snapshot, None, false)?
             }
             Err(problem) => return Err(problem),
+        };
+        Insertion::Citation {
+            code: code.clone(),
+            footnote: answer.notes,
+            raised: answer.raised,
         }
     } else {
-        false
+        // A new bibliography goes under a heading of its own, as the style names its list.
+        Insertion::Bibliography {
+            code: code.clone(),
+            heading: ask(&snapshot, None, false)?.bibliography_heading,
+        }
     };
-    // A new bibliography goes under a heading of its own, as the style names its list.
-    let heading = match set {
-        FieldSet::Bibliography => Some(ask(&snapshot, None, false)?.bibliography_heading),
-        _ => None,
-    };
-    let id = document.placeholder(code, notes, heading.as_deref())?;
+    let id = document.placeholder(insert)?;
     let written = (|| {
         let next = document.read()?;
         let existing: Vec<_> = next.fields.iter().filter(|field| field.id != id).collect();
@@ -593,7 +597,7 @@ fn run_steps(
     if written
         .as_ref()
         .is_err_and(|error| *error != Problem::ChangeUnconfirmed)
-        && document.remove(&id, code).is_err()
+        && document.remove(&id, &code).is_err()
     {
         return Err(Problem::ChangeUnconfirmed);
     }
