@@ -52,6 +52,8 @@ pub enum WriteProblem {
     StringConflict,
     /// Better BibTeX rewrites this `.bib` from Zotero, so an added entry would be lost.
     KeptByBetterBibtex,
+    /// The file the person chose is now reached through a link, or leads elsewhere.
+    LinkMoved,
     /// None of the free PDFs a change would save could be downloaded.
     NotDownloaded,
 }
@@ -86,6 +88,7 @@ impl WriteProblem {
             | Self::NotOpen
             | Self::NoFreeKey
             | Self::ZoteroReadOnly
+            | Self::LinkMoved
             | Self::KeptByBetterBibtex => R::ChooseLibrary,
             Self::UnknownReference | Self::AlreadyInLibrary => R::SearchReferences,
             Self::Damaged | Self::Repeated | Self::Unreadable | Self::StringConflict => R::ReviewLibrary,
@@ -123,6 +126,7 @@ impl WriteProblem {
             | Self::NoTarget
             | Self::LibraryKind
             | Self::AlreadyInLibrary
+            | Self::LinkMoved
             | Self::KeptByBetterBibtex => ErrorCode::BadInput,
             _ => ErrorCode::SourceUnavailable,
         }

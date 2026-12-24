@@ -592,13 +592,18 @@ impl Work {
         } else {
             None
         };
-        let result = self.execute(request, target)?;
+        let result = self.execute(request, target, opened.clone())?;
         crate::wire::serialized_size(&(&result, opened), crate::protocol::MAX_RESULT_BYTES - 8192)
             .map_err(|_| self.words.error(ErrorCode::ResourceLimit.into()))?;
         Ok(result)
     }
 
-    fn execute(&self, request: HomeStartRequest, target: Option<Target>) -> Result<HomeResult, String> {
+    fn execute(
+        &self,
+        request: HomeStartRequest,
+        target: Option<Target>,
+        opened: Option<HomeDocument>,
+    ) -> Result<HomeResult, String> {
         use HomeWork::*;
         let loaded = settings::load(&self.settings);
         if matches!(request.work, Cited {} | CitedSinceOpening {})
@@ -643,8 +648,10 @@ impl Work {
                 Some(Target::Archive { url }) => self.archive(url),
                 _ => Err(self.words.get("home-report-changed")),
             },
-            CheckDocument { path } => self.check(path, true),
-            CheckDocumentLocal { path } | OpenDocument { path } => self.check(path, false),
+            CheckDocument { path } => self.check(self.document(path)?, true),
+            CheckDocumentLocal { path } | OpenDocument { path } => {
+                self.check(opened.map_or_else(|| self.document(path), Ok)?, false)
+            }
             UndoRename { path, token } => self.undo_rename(path, &token),
             ExportDocument {
                 path,

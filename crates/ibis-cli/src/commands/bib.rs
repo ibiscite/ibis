@@ -200,15 +200,12 @@ pub(super) fn bib<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         method,
         ..
     } = run;
-    let absolute = |path: &PathBuf| std::path::absolute(path).map_err(|_| EngineError::new(ErrorCode::BadInput));
     let (action, args) = args
         .subcommand()
         .map(|(action, args)| (if action == "export" { "extract" } else { action }, args))
         .ok_or(EngineError::new(ErrorCode::Usage))?;
-    let path = absolute(
-        args.get_one::<PathBuf>(if action == "extract" { "from" } else { "bib" })
-            .ok_or(EngineError::new(ErrorCode::Usage))?,
-    )?;
+    let path =
+        chosen(args, if action == "extract" { "from" } else { "bib" })?.ok_or(EngineError::new(ErrorCode::Usage))?;
     let other = args.try_get_one::<String>("other").ok().flatten();
     let documents = args
         .try_get_many::<PathBuf>("document")
@@ -216,7 +213,7 @@ pub(super) fn bib<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         .flatten()
         .into_iter()
         .flatten()
-        .map(absolute)
+        .map(|path| real(path))
         .collect::<Result<Vec<_>, _>>()?;
     // Name the option a bib action is missing.
     let needs = |option: &str| {
@@ -261,14 +258,14 @@ pub(super) fn bib<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
             params["entries"] = json!(entries);
         }
         "merge" => {
-            params["other"] = json!(absolute(&PathBuf::from(other.ok_or_else(|| needs("OTHER.bib"))?))?);
+            params["other"] = json!(real(Path::new(other.ok_or_else(|| needs("OTHER.bib"))?))?);
         }
         "extract" => {
             let [document] = documents.as_slice() else {
                 return Err(needs("--document"));
             };
             params["document"] = json!(document);
-            params["to"] = json!(absolute(args.get_one::<PathBuf>("to").ok_or_else(|| needs("--to"))?)?);
+            params["to"] = json!(chosen(args, "to")?.ok_or_else(|| needs("--to"))?);
         }
         "undo" => params["token"] = json!(other.ok_or_else(|| needs("TOKEN"))?),
         _ => {}
@@ -350,10 +347,7 @@ pub(super) fn export_bib<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         .map(std::path::absolute)
         .transpose()
         .map_err(|_| EngineError::because(ErrorCode::BadInput, ErrorReason::DestinationUnwritable))?;
-    let document = args
-        .get_one::<PathBuf>("document")
-        .map(std::path::absolute)
-        .transpose()
+    let document = chosen(args, "document")
         .map_err(|_| EngineError::because(ErrorCode::BadInput, ErrorReason::DocumentCitations))?;
     let mut params = json!({"destination": destination, "dialect": bib_dialect(args)});
     if args.try_get_one::<bool>("ibis-entries").ok().flatten() == Some(&true) {

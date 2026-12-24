@@ -642,6 +642,10 @@
               "type": "string"
             },
             {
+              "const": "link-refused",
+              "type": "string"
+            },
+            {
               "const": "app-missing",
               "type": "string"
             },
@@ -2568,6 +2572,10 @@
             },
             {
               "const": "file-permission",
+              "type": "string"
+            },
+            {
+              "const": "link-refused",
               "type": "string"
             },
             {
