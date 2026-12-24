@@ -1509,7 +1509,6 @@ impl Home {
     }
 
     fn library_page(self: &Rc<Self>, model: &HomeModel) {
-        let words = &model.words;
         self.library_section(model);
         if self.library.detail.get() {
             return;
@@ -2003,7 +2002,7 @@ mod tests {
             Hooks {
                 preview_reference: Box::new(|_, _| unreachable!()),
                 open_picker: Box::new(|| unreachable!()),
-                look_up_reference: Box::new(|_, _| unreachable!()),
+                look_up: Box::new(|_, _| unreachable!()),
                 use_library: Box::new(|_| unreachable!()),
             },
         )

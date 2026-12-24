@@ -11,7 +11,7 @@ impl Home {
             row.set_widget_name(&action.label_id);
             row.set_tooltip_text(Some(&action.help));
             row.upcast_ref::<gtk::Widget>().update_property(&[
-                gtk::accessible::Property::Label(&action.accessible_name),
+                gtk::accessible::Property::Label(&action.label),
                 gtk::accessible::Property::Description(&action.help),
             ]);
             group.add(&row);
