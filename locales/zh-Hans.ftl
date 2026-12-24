@@ -411,6 +411,7 @@ picker-word-refused =
         [citation] 未插入。文稿的引用样式无法格式化此引用。
         [locator] 未插入。文稿的引用样式无法显示你输入的页码或章节。
         [style] 未插入。Ibis 无法使用此文稿的引用样式。请为文稿选择其他样式。
+        [too-large] 未插入。{ word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
 picker-word-inserted-changed =
@@ -1482,6 +1483,8 @@ word-pane-refusal-reference = Ibis 在你的文献库中找不到某条参考文
 word-pane-refusal-citation = 此引用样式无法按要求格式化其中一条参考文献。
 word-pane-refusal-locator-not-printed = 此引用样式无法显示你输入的页码或章节。
 word-pane-refusal-style-cannot-write = 此引用样式无法格式化文稿中的引用。
+word-pane-refusal-stalled = 写入引用连续 30 秒没有进展，Ibis 已停止。请检查文稿后重试。
+word-pane-refusal-too-large = 此文稿中的引用数量超过了 Ibis 一次可写入的上限。
 word-pane-clues-ready = { $total } 个中有 { $count } 个已就绪
 word-pane-clues-cited = { $count ->
    *[other] 已引用 { $count } 个占位符。
@@ -2482,7 +2485,7 @@ libreoffice-addon-no-ibis = Ibis 尚未安装，或此扩展找不到它。请�
 libreoffice-addon-no-picker = 无法打开 Ibis 选取器。请打开 Ibis，然后按下快捷键。
 libreoffice-addon-failed = Ibis 未能完成操作。未做任何更改。
 libreoffice-addon-selection = 请将光标放在正文或脚注中，然后重试。
-libreoffice-addon-word-plain = Ibis 未能让引用保持可更新状态，因此 Word 文件中的引用是纯文本。请在关闭文稿前重新保存。
+libreoffice-addon-word-plain = Ibis 未能让引用保持可更新状态，因此 Word 文件中的引用是纯文本。请在关闭文稿前重新保存。如果仍然不行，请将文稿存为 .odt，它能让引用保持可更新。
 libreoffice-addon-format-plain = 此文件格式无法保存可更新的引用，因此文件中的引用是纯文本。要让引用保持可更新，请将文稿另存一份 .odt 或 .docx。
 libreoffice-addon-on-clipboard = 引用已拷贝到剪贴板，你可以改为粘贴引用。
 

@@ -179,7 +179,7 @@ fn handle(
             Ok(Value::Null)
         }
         (Some("POST"), Some("/pair")) => {
-            if json_body(reader, &request)? != json!({}) {
+            if json_body(reader, &request, protocol::MAX_REQUEST_BYTES)? != json!({}) {
                 return Err(denied());
             }
             let token = pairing
@@ -204,7 +204,7 @@ fn handle(
             if !pairing.accepts(origin, authorization).map_err(unreadable)? {
                 return Err(refuse("401 Unauthorized", "token"));
             }
-            let call = json_body(reader, &request)?;
+            let call = json_body(reader, &request, super::MAX_DOCUMENT_BYTES)?;
             // Reading the body can outlive a grant. Recheck before dispatch.
             if !pairing.accepts(origin, authorization).map_err(unreadable)? {
                 return Err(refuse("401 Unauthorized", "token"));

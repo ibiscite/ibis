@@ -844,7 +844,7 @@ rows! {
         /// A Word or LibreOffice document's citation fields, in Zotero's format: what to write in each to insert, change or refresh its citations and bibliography.
         Fields "fields": FieldsRequest => FieldsResult {
             action: Fields Direct,
-            deadline: Change,
+            deadline: Document,
             answer: answers::fields,
             reply: Reply::Fields,
             needs: Nothing,
@@ -1065,6 +1065,7 @@ pub enum Deadline {
     Delivery,
     HeldWrite,
     Watch,
+    Document,
     Install,
 }
 
@@ -1079,6 +1080,8 @@ impl Deadline {
             Self::Delivery => ibis_core::destination::PASTE_DEADLINE_MS + 500,
             Self::HeldWrite => 30_000,
             Self::Watch => 30_000,
+            // The formatter itself stops a document that stands still.
+            Self::Document => 15 * 60_000,
             Self::Install => 30 * 60_000,
         }
     }

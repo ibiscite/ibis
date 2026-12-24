@@ -1661,6 +1661,7 @@ picker-word-refused =
         [citation] Not inserted. The document’s citation style can’t format this citation.
         [locator] Not inserted. The document’s citation style can’t show the page or section you entered.
         [style] Not inserted. Ibis can’t use this document’s citation style. Choose another style for the document.
+        [too-large] Not inserted. { word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
 # $count: citations elsewhere in the document whose text changed while Ibis worked.
@@ -3144,7 +3145,7 @@ libreoffice-addon-no-ibis = Ibis isn’t installed, or this add-on can’t find 
 libreoffice-addon-no-picker = Ibis couldn’t open its picker. Open Ibis, then press its shortcut.
 libreoffice-addon-failed = Ibis couldn’t finish. Nothing was changed.
 libreoffice-addon-selection = Put the cursor in the main text or a footnote, then try again.
-libreoffice-addon-word-plain = The citations in the Word file are plain text, because Ibis couldn’t keep them live. Save the document again before you close it.
+libreoffice-addon-word-plain = The citations in the Word file are plain text, because Ibis couldn’t keep them live. Save the document again before you close it. If that doesn’t help, save it as .odt, which keeps them live.
 libreoffice-addon-format-plain = This file format can’t hold live citations, so the file has them as plain text. To keep them live, also save the document as .odt or .docx.
 libreoffice-addon-on-clipboard = The citation is on the clipboard, so you can paste it instead.
 
@@ -3683,6 +3684,8 @@ word-pane-refusal-reference = Ibis couldn’t find a reference in your library.
 word-pane-refusal-citation = This citation style can’t format one of the references as requested.
 word-pane-refusal-locator-not-printed = This citation style can’t show the page or section you entered.
 word-pane-refusal-style-cannot-write = This citation style can’t format the document’s citations.
+word-pane-refusal-stalled = Ibis stopped, because writing the citations got no further for 30 seconds. Check the document, then try again.
+word-pane-refusal-too-large = This document has more citations than Ibis can write at once.
 # After a work's authors in the results, when the document cites it more than once.
 word-pane-cited-times =
     { $count ->

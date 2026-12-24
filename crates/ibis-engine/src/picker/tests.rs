@@ -2987,7 +2987,7 @@ fn a_word_receipt_gives_words_own_reason_and_never_advises_fixed_text() {
     use WordRefusal::*;
     let reasons = [
         Automation, NotInFront, NoDocument, Changed, Selection, Zotero, Unreadable, Reference, Citation, Locator,
-        Style, Failed,
+        Style, TooLarge, Failed,
     ];
     for language in Language::ALL {
         let mut said = std::collections::BTreeSet::new();

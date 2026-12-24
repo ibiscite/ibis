@@ -190,6 +190,9 @@ fn writer(home: &Home, prefs: &str, fields: &Value) -> (Value, Value) {
     let mut written = json!([]);
     loop {
         let asked = read_response_frame(&mut output).unwrap().unwrap();
+        if asked.get("moved").is_some() {
+            continue;
+        }
         let result = match asked["action"].as_str() {
             Some("read") => json!({"properties": properties, "fields": fields}),
             Some("write") => {
@@ -198,6 +201,8 @@ fn writer(home: &Home, prefs: &str, fields: &Value) -> (Value, Value) {
             }
             Some(other) => panic!("unexpected {other}"),
             None => {
+                // Ibis waits for no answer now, or the test fails here instead of hanging.
+                drop(input);
                 child.wait().unwrap();
                 return (asked, written);
             }
