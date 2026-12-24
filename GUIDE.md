@@ -33,7 +33,8 @@ Release notes come from the titles.
    a setting or action in `crates/ibis-engine/src/settings/declaration.rs`, words
    in `locales/en-US.ftl`.
 2. `node scripts/gen.mjs` regenerates the Swift, C# and Rust bindings, the CLI
-   reference and the settings pages.
+   reference and the settings pages. Or push: when they are stale, the scripts
+   check fails and attaches the right ones as `generated-files`.
 3. Build each app: the compiler names every place that must handle the new case.
    Keep platform code to what only that system can do ([patterns](docs/patterns.md)).
 4. `scripts/dev.sh verify` checks what the change touches and lists what still
@@ -60,12 +61,13 @@ CI, the scripts and test fixtures set `IBIS_TEST_PROFILE=1` for offline tests.
 Set `0` to try real lookups. `scripts/dev.sh shots` uses the real defaults offline.
 
 Quick check runs Rust and script tests on Linux. A pull request also builds
-Windows and GNOME, and runs the Mac tests when it changes the Mac app. GitHub may
-have no free Mac: `Checks` then passes with a warning, and main tests the Mac app
-after the merge. Main checks one merge at a time and then the newest, so a merge in
-between is cancelled: not tested, not passed. Fix a red main before anything else.
-On Mac, Windows and Ubuntu, open the picker, search, cite in a text editor and Word,
-and open Settings.
+Windows and GNOME, and runs the Mac tests when it changes the Mac app or the core.
+GitHub may have no free Mac: `Checks` then passes with a warning. The "Mac" status
+on main's last commit stays yellow until one has passed it; GitHub asks for one
+twice an hour, or run `scripts/dev.sh check main` on a Mac. Main checks one merge at a
+time and then the newest, so a merge in between is cancelled: not tested, not passed.
+Fix a red main before anything else. On Mac, Windows and Ubuntu, open the picker,
+search, cite in a text editor and Word, and open Settings.
 Compare the same screens side by side.
 
 ## Sharing one machine
