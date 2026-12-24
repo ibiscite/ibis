@@ -165,6 +165,8 @@ pub(super) enum Reverse {
 }
 #[derive(Serialize, Deserialize)]
 pub(super) struct Batch {
+    /// Two changes that do the same are still two: an old window's Undo names one of them.
+    id: String,
     pub action: String,
     count: usize,
     guards: Vec<HomeLibraryItem>,
@@ -237,7 +239,8 @@ impl Work {
                 }
             }
             ReadIntake { .. } | LookUpIntake { .. } => unreachable!(),
-            SaveIntake { .. } => "home-add-reference",
+            // Named by what was saved, below.
+            SaveIntake { .. } => "",
             PreferPdf { .. } => "intake-prefer",
             UnlinkPdf { .. } => "intake-unlink",
             Trash { .. } => "home-local-move-to-trash",
@@ -263,6 +266,7 @@ impl Work {
                 self.words.counted("home-local-changed", &[("count", count)])
             )
         };
+        let mut undone = action;
         let mut local = LocalLibrary::connect(&crate::settings::library_root(&self.settings)?)?;
         let tx = local
             .db
@@ -591,6 +595,7 @@ impl Work {
                 reverse = saved.reverse;
                 selected = saved.item;
                 count = saved.count;
+                undone = saved.action;
                 reviewed = Some(pending);
             }
         }
@@ -613,7 +618,8 @@ impl Work {
                 })
                 .collect::<Result<_, EngineError>>()?;
             let batch = Batch {
-                action: action.into(),
+                id: random_id()?,
+                action: undone.into(),
                 count,
                 guards,
                 reverse,

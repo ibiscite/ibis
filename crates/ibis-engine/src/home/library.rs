@@ -665,7 +665,11 @@ impl Browse {
             selection,
             total: count,
             undo: undo(&read, &revisions)?.map(|(change, batch)| HomeLibraryUndo {
-                label: words.with("home-local-undo", &[("action", &words.get(&batch.action))]),
+                // "Attach PDF…" opened a window; taking it back does not.
+                label: words.with(
+                    "home-local-undo",
+                    &[("action", words.get(&batch.action).trim_end_matches('…'))],
+                ),
                 change,
             }),
             selected,

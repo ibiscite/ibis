@@ -74,6 +74,16 @@ fn undo_takes_back_the_change_it_names_and_no_newer_one() {
     trash(shown.selection.clone());
     let first = read(&w, Default::default()).undo.unwrap();
     assert!(first.label.contains("Move to Trash"));
+    // The same change made again is another one.
+    take_back(&w);
+    trash(read(&w, Default::default()).selection);
+    assert!(
+        w.change_library(Undo {
+            change: first.change.clone()
+        })
+        .is_err()
+    );
+    let first = read(&w, Default::default()).undo.unwrap();
     // Another window makes a change before Undo is pressed here.
     let bin = HomeLibraryQuery {
         trash: true,
@@ -1458,7 +1468,9 @@ fn intake_mixes_sources_compares_without_writing_and_undoes_once() {
     );
     assert!(more.rows[0].state == IntakeState::Selected && more.rows[0].choices[0].choice == IntakeChoice::Fill);
     work.change_library(ticked(&more)).unwrap();
-    assert_eq!(read(&work, Default::default()).total, 5);
+    let page = read(&work, Default::default());
+    assert_eq!(page.total, 5);
+    assert!(page.undo.unwrap().label.contains("Add Missing Details and Files"));
     take_back(&work);
     assert_eq!(read(&work, Default::default()).total, 5);
 
