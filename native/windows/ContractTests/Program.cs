@@ -505,7 +505,7 @@ static void CheckPreviewReplies()
     {
         try
         {
-            JsonSerializer.Deserialize(malformed, EngineMethods.PreviewTile.Reply);
+            PickerEngine.Read(JsonDocument.Parse(malformed).RootElement, EngineMethods.PreviewTile.Reply);
         }
         catch (JsonException)
         {
