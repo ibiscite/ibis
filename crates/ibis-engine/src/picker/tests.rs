@@ -4585,7 +4585,7 @@ fn typing_during_a_reload_keeps_every_choice() {
 /// A list sorted by year can offer a book that the best matches leave out.
 #[test]
 fn a_row_chosen_far_down_the_matches_stays() {
-    let mut books: Vec<_> = (0..60)
+    let mut books: Vec<_> = (0..1100)
         .map(|number| json!({"id":format!("q{number}"), "title":format!("Quartz {number}"), "type":"book", "issued":{"date-parts":[[1990]]}}))
         .collect();
     books.push(json!({"id":"part", "title":"Quartzite", "type":"book", "issued":{"date-parts":[[2041]]}}));
@@ -4608,6 +4608,28 @@ fn a_row_chosen_far_down_the_matches_stays() {
     assert_eq!(selected(&state), "Harbour walls");
     let state = typed(&mut picker, &engine, "quartz; tide");
     assert!(state.citation.iter().all(|entry| entry.row.title != "Quartzite"));
+}
+
+/// Another match never takes the place of a chosen reference that left the library.
+#[test]
+fn a_chosen_row_that_left_the_library_is_asked_for_again() {
+    let (dir, engine) = keepers();
+    let mut picker = session(&engine, "apa");
+    let state = typed(&mut picker, &engine, "lantern");
+    choose(&mut picker, &engine, &state, "Lantern Papers");
+    typed(&mut picker, &engine, "lantern; marsh");
+    let path = dir.path().join("invented.csljson");
+    let mut records: Vec<serde_json::Value> = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    records.retain(|record| record["id"] != "papers");
+    std::fs::write(&path, serde_json::to_vec(&records).unwrap()).unwrap();
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
+    let state = picker.refresh(&engine);
+    assert!(state.citation.is_empty(), "no other match is cited");
+    assert!(
+        state.status.iter().any(|said| said.text.contains("lantern")),
+        "it says which one to choose again"
+    );
+    assert!(picker.blocked(), "nothing is cited until it is settled");
 }
 
 /// A choice inside a pasted list never hides that another key is missing.
