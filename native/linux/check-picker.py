@@ -1155,6 +1155,10 @@ class LibraryPage:
                 output("xdotool", "keyup", "ctrl")
             wait(lambda: row.getState().contains(pyatspi.STATE_SELECTED), f"{title} was not selected")
 
+    def select_all(self, count):
+        self.menu(say("picker-more"), say("home-local-select-all"))
+        wait(lambda: self.shown(str(count)), f"Select All did not take {count} references")
+
     def edit(self, title):
         self.click_row(title, times=2)
         self.press(say("home-local-edit"))

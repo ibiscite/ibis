@@ -197,6 +197,11 @@ class LibraryPage:
             self.wait(lambda: self.read("HomeLibraryRow", title=title, select=title == titles[0],
                                         add=title != titles[0]).get("selected"), f"{title} selected")
 
+    def select_all(self, count):
+        self.act(say("home-local-select-all"))
+        self.wait(lambda: (self.read("HomeReviewControl", id="LibrarySummary").get("name") or "").endswith(f" · {count}"),
+                  f"Select All to take {count} references")
+
     def edit(self, title):
         self.choose(title)
         self.focus(self.home, "LibraryEdit")

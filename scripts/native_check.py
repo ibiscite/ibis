@@ -13,12 +13,12 @@ import tempfile
 from time import monotonic, sleep
 
 ROOT = Path(__file__).resolve().parents[1]
-LIBRARY = ("library-add", "library-edit", "library-import", "library-collection", "library-trash", "library-found", "matches")
+LIBRARY = ("library-add", "library-edit", "library-import", "library-collection", "library-trash", "library-found", "library-many", "matches")
 STEPS = ("welcome", "shortcut", "search", "cite", "undo", "home", *LIBRARY, "settings", "quit")
 # The rows of the testers' table that steps are about. A step proves only part of its row, unless the row is in WHOLE.
 ROWS = {"welcome": "G1", "shortcut": "B1", "search": "B1", "cite": "B1", "undo": "B8", "library-add": "E1",
         "library-edit": "E1", "library-found": "E1", "library-import": "E2", "library-collection": "E4",
-        "library-trash": "E5", "matches": "B1", "settings": "G2"}
+        "library-trash": "E5", "library-many": "E5", "matches": "B1", "settings": "G2"}
 WHOLE = {"E2", "E4", "E5"}
 
 # The words every app reads, so wording changes cannot strand a check.
@@ -134,7 +134,7 @@ def library(app, step):
     menu(button, *entries), filter(shown, *entries) and act(*entries), a command on the chosen reference;
     press(button), typing(field), type(text), fill(field, text, nth) and save(button), or Return, until the form closes;
     pick(file), reviewed(title) and noted(message) in the review; search(words), sort(by), keep_search(name);
-    row(title, *details), gone(title), order(*titles), choose(*titles), edit(title), back() to the list;
+    row(title, *details), gone(title), order(*titles), choose(*titles), select_all(count), edit(title), back() to the list;
     merge(keep, other), restore(), undo(button), said(message), found(words, title) in the picker, and picture(path) of its own window;
     then in the picker: picker() opens it with an empty Search, typed(text), press_down() and press_return(), listed(*titles)
     says which of them are shown, in order, chosen(citation) waits for that row's preview, and cited(seconds) is what Return
@@ -146,8 +146,8 @@ def library(app, step):
     everything, trash, any_filter = say("home-local-all"), say("home-local-trash"), say("home-local-filter")
     titles, family, given = say("home-local-title"), say("record-family"), say("record-given")
 
-    def changed(action):
-        app.said(f"{say(action)} · {say('home-local-changed', count='1')}")
+    def changed(action, count=1):
+        app.said(f"{say(action)} · {say('home-local-changed', count=str(count))}")
 
     with step("library-add") as look:
         app.menu(add, say("home-add-reference"))
@@ -271,6 +271,32 @@ def library(app, step):
         app.row("A quartz census", "Vale", "2020")
         app.found("lantern census", edited)
         look(app.picture)
+    with step("library-many") as look:
+        # The list first draws 300 references. Select All takes the ones below them too, so a click must let go of those.
+        parcels = [f"Invented parcel {n}" for n in range(1000, 1320)]
+        file = app.folder / "Invented parcels.bib"
+        file.write_text("".join(f"@book{{p{n}, title = {{{title}}}, year = {{2025}}}}\n" for n, title in enumerate(parcels)),
+                        encoding="utf-8")
+        app.menu(add, say("home-local-import"))
+        app.pick(file)
+        app.reviewed(parcels[0])
+        app.save(say("home-local-save"))
+        app.search("parcel")
+        app.gone(edited)
+        app.sort(titles)
+        app.row(parcels[1])
+        app.select_all(len(parcels))
+        app.choose(parcels[1])
+        app.act(say("home-local-move-to-trash"))
+        changed("home-local-move-to-trash")
+        app.gone(parcels[1])
+        app.row(parcels[0])
+        look(app.picture)
+        app.select_all(len(parcels) - 1)
+        app.act(say("home-local-move-to-trash"))
+        changed("home-local-move-to-trash", len(parcels) - 1)
+        app.search("")
+        app.row("A quartz census")
     with step("matches") as look:
         matches(app, look)
 
