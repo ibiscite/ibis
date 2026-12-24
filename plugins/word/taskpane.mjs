@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { bibliographyEditor, engineCall, TimedOut, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
-import { cardLead, citationValues, citesCard, copyText, showPickerActions, reviewCitations, watchQuery, paneRequest, resultKey, addsReference, pickerSession as engineSession } from "./session.mjs";
+import { NothingAdded, cardLead, citationValues, citesCard, copyText, showPickerActions, reviewCitations, watchQuery, paneRequest, resultKey, addsReference, pickerSession as engineSession } from "./session.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
 // The pane's words in the app's interface language, from the catalogue:
@@ -377,6 +377,7 @@ export function mountPane(page, office, word, host, platform) {
 
   function errorMessage(error) {
     if (error?.unconfirmed) return words.picker.unconfirmed;
+    if (error instanceof NothingAdded) return words.nothingAdded;
     if (!(error instanceof WordActionError)) return error?.message || words.wordError;
     if (error.word === "emptyLeft") return words.emptyLeft(errorMessage(error.cause));
     if (error.word === "actionFieldsRefused") {

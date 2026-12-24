@@ -218,9 +218,49 @@ test("the grant and held write each spend one deadline, including their final fr
     clock += deadlineMs["picker/delivery-receipt"];
     beginWrite();
     writes += 1;
-  }), { code: "timed-out" });
+  }), { code: "nothing-added" });
   assert.equal(writes, 1);
   assert.equal(budgets["picker/delivery-receipt"], undefined);
+});
+
+test("a citation that takes too long writes nothing, says so and stays in the picker", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let clock = 0;
+  const opened = [];
+  const receipts = [];
+  const call = async (_, { session, frame, acknowledge }) => {
+    if (acknowledge) return null;
+    if (frame.method === "library/open") opened.push(session);
+    if (frame.method === "picker/delivery-receipt") receipts.push(frame.params.effect);
+    return { jsonrpc: "2.0", id: frame.id, result: frame.method === "library/open" ? opening("ready", 1) : { word: {} } };
+  };
+  const session = pickerSession(() => ({ language: "en-US" }), call, "unavailable", { now: () => clock });
+  let formatted;
+  let late;
+  const started = Promise.withResolvers();
+  const sent = session.deliver({ delivery: "e".repeat(32) }, async (_, beginWrite) => {
+    started.resolve();
+    await new Promise((resolve) => { formatted = resolve; });
+    try {
+      beginWrite();
+      late = "written";
+    } catch (error) {
+      late = error.code;
+      throw error;
+    }
+  });
+  const refused = assert.rejects(sent, { code: "nothing-added" });
+  await started.promise;
+  // The timer can fire a moment before the clock agrees that the time is over.
+  t.mock.timers.tick(deadlineMs["picker/delivery-receipt"]);
+  await refused;
+  assert.deepEqual(receipts, [{ outcome: "write-failed" }]);
+  formatted();
+  await new Promise(setImmediate);
+  assert.equal(late, "timed-out");
+  // The next try goes to the same session, which still holds the citation.
+  await session.act({ intent: "enter" });
+  assert.equal(opened.length, 1);
 });
 
 test("RPC and the change stream cannot follow redirects or leave the pane origin", (t) => {

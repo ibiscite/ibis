@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { bibliographyEditor, survey, documentOptions, documentStyle, engineCall, run, TimedOut } from "../word/client.mjs";
-import { citationValues, pickerSession, addsReference, resultKey, reviewCitations, showPickerActions, watchQuery } from "../word/session.mjs";
+import { NothingAdded, citationValues, pickerSession, addsReference, resultKey, reviewCitations, showPickerActions, watchQuery } from "../word/session.mjs";
 import { googleDocument } from "./gdocs.mjs";
 
 // The build supplies catalogue. All document and library text stays text.
@@ -50,6 +50,7 @@ function disconnect() {
 
 function failed(error) {
   if (error.unconfirmed) return tell(picker.unconfirmed);
+  if (error instanceof NothingAdded) return tell(words.nothingAdded);
   const key = error.message?.replace(/^.*Error: /, "");
   const reason = error.values?.reason?.replace(/(^|-)([a-z])/g, (_, dash, ch) => ch.toUpperCase());
   // The local service's word for a request past its limit.
