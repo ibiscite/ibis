@@ -1763,6 +1763,7 @@ obsidian-in-use = قيد الاستخدام
 obsidian-style-set = Ibis: تستخدم هذه الملاحظة الآن نمط { $style } للاستشهاد.
 obsidian-copy-note = انسخ الملاحظة باستشهاداتها المنسّقة
 obsidian-note-copied = Ibis: نُسخت الملاحظة باستشهاداتها ومراجعها بنمط { $style }.
+obsidian-left-out = Ibis: لا يمكن لصيغة الاستشهاد هذه إظهار الصفحة أو الكلمات المحيطة بالاستشهاد، لذا حُذفت.
 obsidian-references-heading = المراجع
 obsidian-read-on-computer = افتح هذه الملاحظة مرةً على حاسوب عليه Ibis لتظهر مراجعها هنا أيضًا.
 obsidian-no-library-chosen = Ibis: لم تُختر مكتبة بعد. اختر مكتبة في تطبيق Ibis، أو حدّد ملف مكتبة أو فعّل Zotero في إعدادات هذا المكوّن الإضافي.

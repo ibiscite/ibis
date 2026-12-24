@@ -2443,6 +2443,7 @@ obsidian-in-use = en uso
 obsidian-style-set = Ibis: esta nota ahora usa el estilo { $style }.
 obsidian-copy-note = Copiar nota con las citas formateadas
 obsidian-note-copied = Ibis: se ha copiado la nota con las citas y las referencias en el estilo { $style }.
+obsidian-left-out = Ibis: este formato de cita no puede mostrar la página ni las palabras que acompañan a la cita, así que se han omitido.
 obsidian-references-heading = Referencias
 obsidian-read-on-computer = Abre esta nota una vez en un ordenador con Ibis para ver aquí sus referencias.
 obsidian-no-library-chosen = Ibis: aún no has elegido una biblioteca. Elige una en la aplicación Ibis, o indica un archivo de biblioteca o activa Zotero en los ajustes de este complemento.

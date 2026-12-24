@@ -2384,6 +2384,7 @@ obsidian-in-use = 使用中
 obsidian-style-set = Ibis：このノートの引用スタイルを { $style } に変更しました。
 obsidian-copy-note = 引用を整形してノートをコピー
 obsidian-note-copied = Ibis：引用と参考文献を { $style } で整形してノートをコピーしました。
+obsidian-left-out = Ibis：この引用形式ではページや引用の前後の語句を表せないため、省かれました。
 obsidian-references-heading = 参考文献
 obsidian-read-on-computer = Ibisが入ったコンピューターでこのノートを一度開くと、ここでも参考文献を表示できます。
 obsidian-no-library-chosen = Ibis：ライブラリがまだ選択されていません。Ibisアプリで選ぶか、このプラグインの設定でライブラリファイルを指定するか、Zoteroをオンにしてください。

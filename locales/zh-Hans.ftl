@@ -1631,6 +1631,7 @@ obsidian-in-use = 正在使用
 obsidian-style-set = Ibis：此笔记现在使用 { $style } 样式引用。
 obsidian-copy-note = 复制笔记及格式化后的引文
 obsidian-note-copied = Ibis：已复制笔记，其中的引文和参考文献均采用 { $style } 样式。
+obsidian-left-out = Ibis：此引文格式无法显示页码或引文前后的文字，因此已将其省略。
 obsidian-references-heading = 参考文献
 obsidian-read-on-computer = 在安装了 Ibis 的电脑上打开一次此笔记，此处也会显示参考文献。
 obsidian-no-library-chosen = Ibis：尚未选择文献库。请在 Ibis 应用中选择，或在此插件的设置中指定文献库文件或启用 Zotero。

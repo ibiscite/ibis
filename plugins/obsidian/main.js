@@ -117,6 +117,7 @@ const WORDS = {
     "keyOpen": "افتح الورقة",
     "keyUpdate": "حدّث",
     "languagePreview": "نسخة تجريبية مترجمة آليًا.",
+    "leftOut": "\u200fIbis: لا يمكن لصيغة الاستشهاد هذه إظهار الصفحة أو الكلمات المحيطة بالاستشهاد، لذا حُذفت.",
     "libraryFiles": "ملفات المكتبة",
     "libraryFilesAbout": "ملف \u200e.bib أو CSL-JSON أو RIS للبحث فيه، مسار واحد في كل سطر: مسار كامل، أو مسار يبدأ بـ ~/، أو ملف في هذا المخزن مثل References/library.bib. اتركه فارغًا لاستخدام المكتبات المختارة في تطبيق Ibis.",
     "libraryGone": "\u200fIbis: لم يُعثر على أحد ملفات المكتبة. راجع «ملفات المكتبة» في إعدادات هذه الإضافة.",
@@ -428,6 +429,7 @@ const WORDS = {
     "keyOpen": "open the paper",
     "keyUpdate": "update",
     "languagePreview": "",
+    "leftOut": "Ibis: this citation format can’t show the page or the words around the citation, so they were left out.",
     "libraryFiles": "Library files",
     "libraryFilesAbout": "A .bib, CSL-JSON or RIS file to search, one path per line: a full path, one starting with ~/, or one in this vault, such as References/library.bib. Leave empty to use the libraries chosen in the Ibis app.",
     "libraryGone": "Ibis: a library file wasn’t found. Check Library files in this plugin’s settings.",
@@ -731,6 +733,7 @@ const WORDS = {
     "keyOpen": "abrir el artículo",
     "keyUpdate": "actualizar",
     "languagePreview": "Versión preliminar con traducción automática.",
+    "leftOut": "Ibis: este formato de cita no puede mostrar la página ni las palabras que acompañan a la cita, así que se han omitido.",
     "libraryFiles": "Archivos de biblioteca",
     "libraryFilesAbout": "Indica una ruta por línea para cada archivo .bib, CSL-JSON o RIS en el que quieras buscar. Usa una ruta absoluta, una que empiece por ~/ o una relativa a esta bóveda, como References/library.bib. Deja el campo vacío para usar las bibliotecas elegidas en Ibis.",
     "libraryGone": "Ibis: no se ha encontrado un archivo de biblioteca. Revisa «Archivos de biblioteca» en los ajustes del complemento.",
@@ -1032,6 +1035,7 @@ const WORDS = {
     "keyOpen": "論文を開く",
     "keyUpdate": "更新",
     "languagePreview": "機械翻訳によるプレビュー版です。",
+    "leftOut": "Ibis：この引用形式ではページや引用の前後の語句を表せないため、省かれました。",
     "libraryFiles": "ライブラリファイル",
     "libraryFilesAbout": "検索する .bib、CSL-JSON、RISファイルを1行に1パスずつ指定します。絶対パス、~/ から始まるパス、この保管庫内のパス（例：References/library.bib）が使えます。空欄の場合は、Ibisアプリで選んだライブラリを使います。",
     "libraryGone": "Ibis：ライブラリファイルが見つかりませんでした。このプラグインの設定で「ライブラリファイル」を確認してください。",
@@ -1331,6 +1335,7 @@ const WORDS = {
     "keyOpen": "打开论文",
     "keyUpdate": "更新",
     "languagePreview": "此预览版采用机器翻译。",
+    "leftOut": "Ibis：此引文格式无法显示页码或引文前后的文字，因此已将其省略。",
     "libraryFiles": "文献库文件",
     "libraryFilesAbout": "要搜索的 .bib、CSL-JSON 或 RIS 文件，每行一个路径：完整路径、以 ~/ 开头的路径，或此仓库中的文件，例如 References/library.bib。留空则使用 Ibis 应用中选择的文献库。",
     "libraryGone": "Ibis：有一个文献库文件未找到。请检查此插件设置中的“文献库文件”。",
@@ -1947,8 +1952,11 @@ async function search(plugin, query, ticket, limit = 20) {
   return answer.hits.map((hit) => reference(hit, answer.shorthand));
 }
 
-/** The citation for the chosen references, in order, in Obsidian's format. */
-async function cite(plugin, picks) {
+/**
+ * The citation for the chosen references, in order, in Obsidian's format.
+ * `lost` hears what that format cannot show, such as a page in a wiki link.
+ */
+async function cite(plugin, picks, lost = () => {}) {
   const items = picks.map((pick) => {
     const item = { item: pick.id, expected_cite: pick.fingerprint };
     if (pick.locator) item.locator = pick.locator;
@@ -1961,7 +1969,10 @@ async function cite(plugin, picks) {
   const { stdout, stderr } = await run(plugin, ["cite", "--request", "--for-app", APP_ID, ...libraries(plugin)], JSON.stringify({ items }));
   const text = stdout.trim();
   if (!text) throw new Error(firstLine(stderr) ? word("failed", { reason: firstLine(stderr) }) : word("noCitation"));
-  return text;
+  // The command line's English for a loss: `cli-loss-left-out` in the catalogue.
+  if (/ can’t show .+ left out\.$/mu.test(stderr)) lost(word("leftOut"));
+  // Words around a citation are the note's own Markdown: *see* stays as typed.
+  return text.replace(/\\([*_])((?:(?!\\\1)[^\n])+)\\\1/gu, "$1$2$1");
 }
 
 /** The locator's label and value in the citation picker. */
@@ -2658,7 +2669,7 @@ class CiteModal extends SuggestModal {
       return;
     }
     this.picks = picks;
-    if (await this.write(() => cite(this.plugin, picks))) {
+    if (await this.write(() => cite(this.plugin, picks, (lost) => new Notice(lost)))) {
       remember(this.plugin, picks).catch(() => {});
     }
   }
@@ -2910,7 +2921,7 @@ class KeySuggest extends EditorSuggest {
     const adding = this.pressed === "Shift";
     const differently = this.pressed === "Alt";
     const end = { ...context.end };
-    let text = `@${item.key}`;
+    let text = `@${bracedKey(item.key)}`;
     const open = openCitation(editor.getLine(start.line), start.ch, end.ch);
     if (adding) {
       // What the citation already holds after the cursor stays before the next one.
@@ -2954,6 +2965,12 @@ function keyAt(line, at) {
     if (at >= from && at <= to) return { key, from, to };
   }
   return null;
+}
+
+/** `key` as Pandoc writes it after `@`: in braces when it would end early. */
+function bracedKey(key) {
+  const plain = /^[\p{L}\p{N}_](?:[\p{L}\p{N}_]|[:.#$%&\-+?<>~/](?=[\p{L}\p{N}_]))*$/u.test(key);
+  return plain ? key : `{${key}}`;
 }
 
 /**
@@ -3054,11 +3071,13 @@ async function keyPlaces(plugin, text, key) {
       const first = line === place.line ? unitsBefore(written, place.column) : 0;
       const last = line === end.line ? unitsBefore(written, end.column) : written.length;
       for (let at = written.indexOf("@", first); at >= 0 && at < last; at = written.indexOf("@", at + 1)) {
+        // An escaped @ is plain text, as in [literal \@{key} or @{key}].
+        if (/(?:^|[^\\])(?:\\\\)*\\$/u.test(written.slice(0, at))) continue;
         const braced = written.startsWith(`{${key}}`, at + 1);
         const found = braced ? null : keyAt(written, at);
         if (!braced && (found?.from !== at || found.key !== key)) continue;
         const from = at + (braced ? 2 : 1);
-        places.push({ line: line - 1, from, to: from + key.length });
+        places.push({ line: line - 1, from, to: from + key.length, braced });
       }
     }
   }
@@ -3075,15 +3094,15 @@ async function changeKey(plugin, editor, from, to) {
   const places = await keyPlaces(plugin, text, from);
   if (editor.getValue() !== text) throw new Error(word("noteChanged"));
   if (!places.length) return;
-  editor.transaction({ changes: places.map(({ line, from: ch, to: end }) => ({ from: { line, ch }, to: { line, ch: end }, text: to })) });
+  const put = places.map(({ braced }) => (braced ? to : bracedKey(to)));
+  editor.transaction({ changes: places.map(({ line, from: ch, to: end }, index) => ({ from: { line, ch }, to: { line, ch: end }, text: put[index] })) });
   const after = editor.getValue();
   undoNotice(word("keyChanged", { old: `@${from}`, new: `@${to}` }), () => {
     if (editor.getValue() !== after) return;
     // Each place moved by what the earlier changes on its line added.
-    const shift = to.length - from.length;
     const back = places.map(({ line, from: ch }, index) => {
-      const before = places.slice(0, index).filter((one) => one.line === line).length * shift;
-      return { from: { line, ch: ch + before }, to: { line, ch: ch + before + to.length }, text: from };
+      const before = places.slice(0, index).reduce((moved, one, earlier) => moved + (one.line === line ? put[earlier].length - from.length : 0), 0);
+      return { from: { line, ch: ch + before }, to: { line, ch: ch + before + put[index].length }, text: from };
     });
     editor.transaction({ changes: back });
   });
@@ -3312,7 +3331,7 @@ function written(plugin, text, path, chosen = false, want = null) {
     // For a key no library holds: the keys a letter or two away and the references its words name.
     const help = {};
     for (const finding of checked.findings || []) if (finding.problem === "missing" && finding.key && finding.help) help[finding.key] = finding.help;
-    return { citations, notes, entries: checked.written.entries || [], help };
+    return { style, citations, notes, entries: checked.written.entries || [], help };
   });
   // A style or language the note names that Ibis does not have: the chosen style.
   const named = !chosen && (asked.style !== (plugin.settings.style || DEFAULT_STYLE) || asked.locale);
@@ -4286,7 +4305,7 @@ class QuoteModal extends SuggestModal {
       if (passage.pdf_page) request.pdf_page = passage.pdf_page;
       const quoted = await this.plugin.engine.call("quote", request);
       const page = quoted.cite_page;
-      const citation = await cite(this.plugin, [{ ...this.item, locator: page ? { term: "page", value: page } : undefined }]);
+      const citation = await cite(this.plugin, [{ ...this.item, locator: page ? { term: "page", value: page } : undefined }], (lost) => new Notice(lost));
       const text = `${noteWord("quoted", { quote: quoted.quote })} ${citation}`;
       this.target.check();
       const { to } = this.target;
@@ -4367,6 +4386,11 @@ function chooseNoteStyle(plugin, file, text) {
  * library has stays as written.
  */
 async function finished(plugin, text, path) {
+  return (await finish(plugin, text, path)).text;
+}
+
+/** The finished document, and the style it is written in. */
+async function finish(plugin, text, path) {
   const found = await written(plugin, text, path);
   const lines = text.split("\n");
   const notes = [];
@@ -4378,29 +4402,46 @@ async function finished(plugin, text, path) {
     let from = unitsBefore(line, one.cited.place.column);
     const to = unitsBefore(line, one.cited.end.column);
     // A raised number or a note's mark sits against the word before it.
-    if (raised(one) && from > 0 && line[from - 1] === " ") from -= 1;
+    const before = line.slice(0, from);
+    // In a footnote of the note's own, a citation is part of its text.
+    const within = /^\[\^[^\]]+\]:/u.test(line) || before.lastIndexOf("^[") > before.lastIndexOf("]");
+    const mark = one.note && !within;
+    if ((mark || (!one.note && raised(one))) && before.endsWith(" ")) from -= 1;
     // Footnotes the note has already keep their labels.
     const label = text.includes("[^") ? `ibis-${one.note}` : one.note;
-    const put = one.note ? `[^${label}]` : markdown(one.runs);
-    if (one.note) notes.unshift(`[^${label}]: ${markdown(one.runs)}`);
+    const note = markdown(one.runs);
+    // A note's own full stop ends its sentence only where nothing follows.
+    const put = mark ? `[^${label}]` : one.note && line.slice(to).trim() ? note.replace(/\.$/u, "") : note;
+    if (mark) notes.unshift(`[^${label}]: ${note}`);
     lines[index] = line.slice(0, from) + put + line.slice(to);
   }
   let body = lines.join("\n").replace(/^---\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/, "");
-  const list = found.entries.map((entry) => markdown(entryRuns(entry))).join("\n\n");
-  const block = new RegExp("^```" + BLOCK + "[^\\n]*\\n[\\s\\S]*?^```[ \\t]*$", "m");
-  if (block.test(body)) body = body.replace(block, () => list);
-  else if (list) body = `${body.trimEnd()}\n\n## ${noteWord("referencesHeading")}\n\n${list}`;
+  const listed = ({ entries }) => entries.map((entry) => markdown(entryRuns(entry))).join("\n\n");
+  const list = listed(found);
+  const block = new RegExp("^```" + BLOCK + "[^\\n]*\\n([\\s\\S]*?)^```[ \\t]*$", "gm");
+  const blocks = [...body.matchAll(block)];
+  if (blocks.length) {
+    const lists = [];
+    for (const [, source] of blocks) {
+      // A list with its own notes, style or language reads as it does in the note.
+      const options = blockOptions(source);
+      const read = options.from.length ? await blockText(plugin, options, path) : { text };
+      const own = options.from.length || options.style || options.locale;
+      lists.push(own ? listed(await written(plugin, read.text, path, false, options)) : list);
+    }
+    body = body.replace(block, () => lists.shift());
+  } else if (list) body = `${body.trimEnd()}\n\n## ${noteWord("referencesHeading")}\n\n${list}`;
   if (notes.length) body = `${body.trimEnd()}\n\n${notes.join("\n")}`;
-  return `${body.trim()}\n`;
+  return { text: `${body.trim()}\n`, style: found.style };
 }
 
 /** Copies the note as `finished` writes it: Markdown, and the same drawn as rich text. */
 async function copyFinished(plugin, view) {
   const path = view.file?.path;
   const text = view.editor.getValue();
-  let done;
+  let done, style;
   try {
-    done = await finished(plugin, text, path);
+    ({ text: done, style } = await finish(plugin, text, path));
   } catch (error) {
     return new Notice(error.message);
   }
@@ -4425,7 +4466,7 @@ async function copyFinished(plugin, view) {
   } catch {
     await navigator.clipboard.writeText(done);
   }
-  new Notice(word("noteCopied", { style: noteStyle(plugin, path, text).style }));
+  new Notice(word("noteCopied", { style }));
 }
 
 class IbisSettings extends PluginSettingTab {

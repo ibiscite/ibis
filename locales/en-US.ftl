@@ -3514,6 +3514,7 @@ obsidian-in-use = in use
 obsidian-style-set = Ibis: this note now cites in { $style }.
 obsidian-copy-note = Copy note with formatted citations
 obsidian-note-copied = Ibis: note copied with its citations and references in { $style }.
+obsidian-left-out = Ibis: this citation format can’t show the page or the words around the citation, so they were left out.
 obsidian-references-heading = References
 obsidian-read-on-computer = Open this note once on a computer with Ibis, and its references show here too.
 # Ibis runs, but neither its app nor this plugin names a library to read.
