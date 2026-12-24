@@ -217,6 +217,21 @@ final class PreviewReaderTests: XCTestCase {
         XCTAssertNil(recent.peek)
     }
 
+    @MainActor
+    func testSavingAHighlightWaitsForSelectedWords() {
+        let editor = NSTextView()
+        editor.string = "An invented bridge"
+        editor.setSelectedRange(NSRange(location: 0, length: 0))
+        let save = NSButton()
+        let selection = PreviewReader.keep(save, on: editor)
+        defer { NotificationCenter.default.removeObserver(selection) }
+        XCTAssertFalse(save.isEnabled)
+        editor.setSelectedRange(NSRange(location: 3, length: 8))
+        XCTAssertTrue(save.isEnabled)
+        editor.setSelectedRange(NSRange(location: 3, length: 0))
+        XCTAssertFalse(save.isEnabled)
+    }
+
     func testPreviewZoomOutNeverEnlargesAWidePage() {
         XCTAssertEqual(PreviewCanvasZoom.fitWidth.stepped(by: 0.8, fit: 0.1), .fitWidth)
         XCTAssertEqual(PreviewCanvasZoom.scale(4).stepped(by: 1.2, fit: 0.1), .scale(4))

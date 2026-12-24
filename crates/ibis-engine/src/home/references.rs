@@ -202,8 +202,12 @@ impl Work {
         };
         self.cancel.check().map_err(|error| self.words.error(error))?;
         match uri {
-            // Only a PDF on this computer has a file link.
-            Some(uri) if uri.starts_with("file:") => Ok(HomeResult::Read { item }),
+            Some(uri) if uri.starts_with("zotero:") => Ok(HomeResult::Open { uri }),
+            // Only a PDF on this computer has a file link. When a PDF the library
+            // names is not there, the Reader says so and offers the web page.
+            uri if uri.as_ref().is_some_and(|uri| uri.starts_with("file:")) || self.engine.names_pdf(&item) => {
+                Ok(HomeResult::Read { item })
+            }
             Some(uri) => Ok(HomeResult::Open { uri }),
             None => Err(self.words.get("home-no-reference-link")),
         }

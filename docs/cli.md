@@ -1081,10 +1081,11 @@ footnotes, where a client puts a new citation. `ibis schema fields` lists the
 fields.
 
 `move_fields` names the citations a change between note and in-text styles
-moves. The client measures the text before each one and what else its note
-says, asks `placement` with `"kind":"move"`, and carries out the steps in
-order. A note that says anything else keeps its citations. The client then
-reads the document and calls `fields` again.
+moves. Before it writes anything, the client measures the text and footnotes
+before each one and what else its note says, and calls `fields` again with
+those `places`. That answer is the whole change: `steps` to carry out in order,
+and then edits for the document as the steps leave it. A note that says
+anything else keeps its citations.
 
 The [Word runners and Office add-in](../plugins/word/README.md) drive Word through
 Apple Events, COM or Office.js. The [LibreOffice Writer runner](../plugins/libreoffice/README.md)
@@ -1362,8 +1363,8 @@ cites. Entries are sorted by citation key and keep the key their library gives
 them, so the same references always give the same bytes. Run it again after
 any change: a file that is already current is left untouched, so Overleaf's
 Git or Dropbox sync sees no edit, and a changed file is replaced all at once.
-Ibis replaces only a file it wrote (its first line says so); it refuses a
-`.bib` you wrote by hand. References without a usable key are left out and
+Ibis replaces only a file it wrote and nobody changed since: a line at the top
+holds a check of the rest. It refuses a `.bib` you wrote or edited by hand. References without a usable key are left out and
 reported. Without `--to`, the BibTeX is printed for pasting into Overleaf.
 
 The file follows the project. It is biblatex, with `journaltitle` and `date`
@@ -1886,6 +1887,11 @@ it stays on this computer and is not part of a settings backup. The modern
 reflects the current choice. A call to a disabled attachment tool points to
 the permission in Ibis settings. The `ibis attachments`,
 `ibis read`, `ibis find` and `ibis quote` commands do not need this choice.
+
+Search is the door to the library. With it off, an app keeps only the tools
+that work on what it sends itself, such as `lookup`, and `index_status`. It
+can't add, propose, or read a PDF or highlights either, because those answers would tell which
+references exist.
 
 `highlights` is listed only when the person has also turned on "Read your
 highlights and comments" for the app that is asking, or for manually

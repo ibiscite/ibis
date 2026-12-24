@@ -106,8 +106,8 @@ final class PickerStore: ObservableObject {
     @Published private(set) var numbers = false
     @Published private var resultsOffset: CGFloat = 0
     @Published private(set) var isKey = false
-    /// While Option is held, Return copies; the delivery button says so.
-    @Published private(set) var optionHeld = false
+    /// The search's selection is one Ibis made, so typing replaces it.
+    var searchSelectionIsSeeded = false
     @Published private(set) var pasteDecision: IbisDelivery?
     /// Requests a scroll when keyboard navigation or a resumed draft needs to reveal a row.
     @Published private(set) var revealRequest: CGFloat?
@@ -366,14 +366,14 @@ final class PickerStore: ObservableObject {
 
     var deliveryTitle: String {
         if choosingForHome { return PickerWords.text(.useReferences) }
-        return (optionHeld ? action(.copy)?.label : screen?.deliveryPlan.title) ?? ""
+        return screen?.deliveryPlan.title ?? ""
     }
 
     var deliveryShortTitle: String {
-        action(optionHeld ? .copy : .deliver)?.shortLabel ?? ""
+        action(.deliver)?.shortLabel ?? ""
     }
 
-    var deliveryKey: String? { key(for: optionHeld ? .copy : .deliver)?.glyph }
+    var deliveryKey: String? { key(for: .deliver)?.glyph }
 
     var resultSections: [PickerSection] { sections.filter { $0.kind != .chosen } }
     var showsList: Bool {
@@ -858,7 +858,6 @@ final class PickerStore: ObservableObject {
         setPeek(nil)
         showNumbers(false)
         resetResultsScroll()
-        setOptionHeld(false)
         noticeExpiry?.cancel()
         noticeExpiry = nil
         formatMode = nil
@@ -1096,6 +1095,7 @@ final class PickerStore: ObservableObject {
         if isOpening { editedDuringOpen = true }
         highlightHidden = true
         self.selectionSeed = selectionSeed
+        searchSelectionIsSeeded = selectionSeed
         query = text
         pendingReturn = nil
         failure = nil
@@ -1418,15 +1418,18 @@ final class PickerStore: ObservableObject {
         selectSearch()
     }
 
-    func toggleHighlighted() {
-        guard !isSearchingScreen, !practicing, editing == nil, !inPalette else { return }
-        send(.toggleHighlighted)
-        selectSearch()
+    /// Keeps what was found, or what the open details say, and goes on searching.
+    func addAndSearch() {
+        let kept = editingTarget.flatMap(entry)?.added == true
+        closeEditing(refocus: false)
+        closeCitationDetails()
+        if kept { focusSearch(caretAtEnd: true) } else { add() }
     }
 
     private func selectSearch() {
         focusSearch(caretAtEnd: false)
         searchField?.currentEditor()?.selectAll(nil)
+        searchSelectionIsSeeded = true
     }
 
     func toggle(_ item: ItemRef) {
@@ -1464,11 +1467,6 @@ final class PickerStore: ObservableObject {
 
     func interactWithNotice(_ id: UInt64, paused: Bool) {
         send(.noticeInteraction(id: id, paused: paused))
-    }
-
-    func setOptionHeld(_ held: Bool) {
-        guard optionHeld != held else { return }
-        optionHeld = held
     }
 
     func reorder(_ target: CitationTarget, by step: Int) {
@@ -1645,9 +1643,8 @@ final class PickerStore: ObservableObject {
 
     /// Return, the main button, a delivery command or a chosen row. The engine
     /// knows what each screen showed and decides whether this delivers, now or
-    /// once the library is read. Option copies instead of pasting.
+    /// once the library is read.
     func deliver(_ variant: DeliveryVariant = .primary, copy: Bool = false, clicked: ItemRef? = nil, runAction: Bool = false) {
-        let copy = copy || optionHeld
         guard opening != nil, !isDelivering, !isSearchingScreen, !composingText else { return }
         if choosingForHome, clicked == nil, screen?.enterAction == .deliver {
             openHomeWithCitation()
@@ -2151,7 +2148,7 @@ private extension PickerIntent {
 
     var canChangeDraft: Bool {
         switch self {
-        case .add, .toggle, .toggleHighlighted, .remove, .repeat, .reorder, .undo, .redo, .details,
+        case .add, .toggle, .remove, .repeat, .reorder, .undo, .redo, .details,
              .useFormat, .reopenLast, .enter, .clearDraft: true
         default: false
         }

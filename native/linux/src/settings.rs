@@ -228,6 +228,7 @@ impl Settings {
             .height_request(crate::layout_tokens::SETTINGS_MIN_HEIGHT as i32)
             .build();
         window.set_application(parent.application().as_ref());
+        crate::keys::close_on_escape(&window);
 
         let select_preference: Rc<dyn Fn(Preference, PreferenceValue)> = Rc::new(select_preference);
         let select = Rc::new(select);
@@ -1280,7 +1281,7 @@ impl KeyRows {
         let pressed = gtk::EventControllerKey::new();
         pressed.set_propagation_phase(gtk::PropagationPhase::Capture);
         let weak = Rc::downgrade(&keys);
-        pressed.connect_key_pressed(move |_, key, _, state| {
+        pressed.connect_key_pressed(move |_, key, code, state| {
             let Some(keys) = weak.upgrade() else {
                 return glib::Propagation::Proceed;
             };
@@ -1294,6 +1295,7 @@ impl KeyRows {
             if key == gdk::Key::Escape && modifiers.is_empty() {
                 keys.record(None);
             } else {
+                let key = crate::keys::latin(key, code, modifiers);
                 keys.change(command, Some(crate::keys::binding(key, modifiers)));
             }
             glib::Propagation::Stop

@@ -142,7 +142,8 @@ fn resolves_the_exact_attachment_without_extraction_and_refuses_replacements() {
     )
     .unwrap();
     engine.open_file_id(&path, &cancel).unwrap();
-    assert_eq!(read_other().unwrap_err(), PreviewError::Stale);
+    // An open window's name for a PDF still finds it, wherever it is listed.
+    assert_eq!(read_other().unwrap().0.path, new.path);
     let (reordered, reordered_revision, bytes) = engine.preview_snapshot(target(None), &cancel).unwrap();
     assert_eq!(reordered.identity, new.identity);
     assert_eq!(reordered_revision, revision);
@@ -170,6 +171,12 @@ fn library_reach_and_standalone_local_file_checks_are_preserved() {
         engine.preview_snapshot(target(None), &cancel).unwrap_err(),
         PreviewError::File(TextAvailability::OutsideLibrary)
     );
+    // Ibis may not read it, and the person may still open it.
+    let tried = Mutex::default();
+    engine
+        .preview_snapshot_noting(target(None), &tried, &cancel)
+        .unwrap_err();
+    assert_eq!(tried.into_inner().unwrap().file, Some(external.canonicalize().unwrap()));
     let link = library.join("link.pdf");
     std::os::unix::fs::symlink(&external, &link).unwrap();
     assert!(engine.preview_snapshot(PreviewTarget::File(link), &cancel).is_err());

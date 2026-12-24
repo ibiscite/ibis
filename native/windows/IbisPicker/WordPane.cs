@@ -128,25 +128,21 @@ internal static class WordPane
     /// goes in as a live field after delivery.</summary>
     internal const uint Held = PickerEngine.WordHeld;
 
-    /// <summary>Only an explicit refusal permits a text fallback.</summary>
-    internal static async Task<DeliveryEffect?> InsertAsync(PickerWordCitation citation, nint window, CancellationToken cancellation)
+    /// <summary>What the helper answered. Without an answer Word may or may not have written it.</summary>
+    internal static async Task<WordInsertion> InsertAsync(PickerWordCitation citation, nint window, CancellationToken cancellation)
     {
         string input = JsonSerializer.Serialize(citation, EngineContractJson.Default.PickerWordCitation);
         // Word's COM property exposes the HWND as a signed 32-bit integer.
         string hwnd = unchecked((int)window).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var (status, output, _) = await RunAsync(input, cancellation, "word", "insert", "--with-app", "--window-handle", hwnd);
+        var (_, output, _) = await RunAsync(input, cancellation, "word", "insert", "--with-app", "--window-handle", hwnd);
         try
         {
-            using var outcome = JsonDocument.Parse(output);
-            if (outcome.RootElement.ValueKind == JsonValueKind.Object &&
-                outcome.RootElement.TryGetProperty("outcome", out var value) && value.ValueKind == JsonValueKind.String)
-            {
-                if (status == 0 && value.GetString() == "written") return new DeliveryEffectWordInserted();
-                if (value.GetString() == "refused") return null;
-            }
+            return JsonSerializer.Deserialize(output, EngineContractJson.Default.WordInsertion) ?? new WordInsertionUnconfirmed();
         }
-        catch (JsonException) { }
-        return new DeliveryEffectUnknown(PasteUncertainty.WordField);
+        catch (JsonException)
+        {
+            return new WordInsertionUnconfirmed();
+        }
     }
 
     /// <summary>A picker command on the front Word document. A bibliography in a document with no style yet, and a

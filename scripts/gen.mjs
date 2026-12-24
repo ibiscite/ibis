@@ -81,7 +81,6 @@ const WINDOWS_INSETS = {
   SettingsHeadingInset: ["GapPage", "GapSection", "GapPage", "GapGroup"],
   SettingsStatusInset: ["GapPage", null, "GapPage", "GapRelated"],
   PreviewFindInset: ["GapSection", "GapTight", "GapSection", "GapRelated"],
-  WelcomeChoiceInset: ["GapRelated", null, "GapRelated", null],
   WelcomeFooterInset: ["GapPage", "GapGroup", "GapPage", "GapGroup"],
   WelcomePageInset: ["GapPage", "GapRelated", "GapPage", "GapRelated"],
 };
@@ -354,6 +353,8 @@ function run(check, target) {
     });
     const files = derived(folder, undefined, target);
     const stale = [];
+    // What an earlier check left would look current.
+    if (check) rmSync(join(root, "target/generated"), { recursive: true, force: true });
     for (const [path, made] of Object.entries(files)) {
       const text = escapeDirectionMarks(path, made);
       let current = null;

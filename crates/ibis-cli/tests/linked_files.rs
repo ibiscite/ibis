@@ -5,9 +5,10 @@
 
 use ibis_engine::test_support::TestHome;
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::io::Write;
 use std::os::unix::fs::symlink;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 const BIB: &str = "@book{zeta2026,\n  title = {Invented Tides},\n  year = {2026}\n}\n";
@@ -95,9 +96,39 @@ fn a_typed_path_reads_and_changes_the_real_file_and_leaves_the_link() {
     }
 }
 
+/// The tools an AI app names a file to, under `path` or in a `target`.
+const LOCAL: [&str; 2] = ["check", "bib_check"];
+const ONLINE: [&str; 5] = [
+    "retraction_check",
+    "dead_link_check",
+    "open_access",
+    "check_identifiers",
+    "suggest_names",
+];
+
+/// `tool` asked about the file at `path`.
+fn about(tool: &str, path: &Path) -> Value {
+    if LOCAL.contains(&tool) {
+        json!({"path": path})
+    } else if path.extension().is_some_and(|kind| kind == "bib") {
+        json!({"target": {"scope": "bib", "path": path}})
+    } else {
+        json!({"target": {"scope": "manuscript", "document": path}})
+    }
+}
+
 /// What an AI app is told of each `(tool, path)`, with `library` open:
 /// whether Ibis read the file.
 fn asked(files: &Files, library: &str, calls: &[(&str, &str)]) -> Vec<bool> {
+    // The invented files name no DOI, address or author, so nothing is sent.
+    let settings = files.home.config_dir().join(ibis_engine::settings::PROFILE);
+    std::fs::create_dir_all(&settings).unwrap();
+    let online = json!({
+        "online_actions": true,
+        "online_services": ["crossref", "websites", "unpaywall", "orcid"],
+        "unpaywall_email": "reader@example.org"
+    });
+    std::fs::write(settings.join("settings.json"), online.to_string()).unwrap();
     let mut child = files
         .home
         .command(env!("CARGO_BIN_EXE_ibis"))
@@ -122,7 +153,7 @@ fn asked(files: &Files, library: &str, calls: &[(&str, &str)]) -> Vec<bool> {
             input,
             "{}",
             json!({"jsonrpc": "2.0", "id": id + 1, "method": "tools/call", "params": {
-                "name": tool, "arguments": {"path": files.root.join(path)}
+                "name": tool, "arguments": about(tool, &files.root.join(path))
             }})
         )
         .unwrap();
@@ -130,14 +161,19 @@ fn asked(files: &Files, library: &str, calls: &[(&str, &str)]) -> Vec<bool> {
     drop(input);
     let answers = String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap();
     (1..=calls.len())
-        .map(|id| {
+        .zip(calls)
+        .map(|(id, (tool, _))| {
             let answer: Value = answers
                 .lines()
                 .map(|line| serde_json::from_str::<Value>(line).unwrap())
                 .find(|answer| answer["id"] == id)
                 .unwrap_or_else(|| panic!("{answers}"));
-            let answer = &answer["result"]["structuredContent"];
-            answer["findings"].is_array()
+            let answer = &answer["result"];
+            if LOCAL.contains(tool) {
+                answer["structuredContent"]["findings"].is_array()
+            } else {
+                answer["isError"] == false
+            }
         })
         .collect()
 }
@@ -174,6 +210,106 @@ fn an_ai_app_reaches_a_link_only_into_the_folder_of_a_file_the_person_chose() {
     apart[2..5].fill(false);
     apart[5..10].fill(true);
     assert_eq!(asked(&files, "apart/notes.bib", &calls), apart);
+}
+
+#[test]
+fn the_online_tools_follow_an_ai_apps_path_no_further() {
+    let files = Files::new();
+    let apart = files.root.join("apart");
+    std::fs::create_dir(&apart).unwrap();
+    std::fs::write(apart.join("notes.md"), "A claim [@zeta2026].\n").unwrap();
+    std::fs::write(apart.join("notes.bib"), BIB).unwrap();
+    symlink("apart", files.root.join("aside")).unwrap();
+    let paths = [
+        ("real/draft.md", true),
+        ("via/draft.md", true),
+        ("via/l-refs.bib", true),
+        ("apart/notes.bib", true),
+        ("aside/notes.md", false),
+        ("aside/notes.bib", false),
+        ("via/../aside/notes.bib", false),
+    ];
+    // Corrections are for a `.bib` alone, so those two read no manuscript.
+    let corrects = |tool| ["check_identifiers", "suggest_names"].contains(&tool);
+    let (calls, read): (Vec<_>, Vec<_>) = ONLINE
+        .iter()
+        .flat_map(|tool| {
+            let taken = |path: &str| path.ends_with(".bib") || !corrects(*tool);
+            paths
+                .iter()
+                .map(move |(path, read)| ((*tool, *path), *read && taken(path)))
+        })
+        .unzip();
+    assert_eq!(asked(&files, "real/refs.bib", &calls), read);
+}
+
+/// The free text an input takes, by property name.
+fn texts(root: &Value, node: &Value, name: &str, into: &mut BTreeSet<String>) {
+    if let Some(at) = node["$ref"].as_str() {
+        return texts(root, root.pointer(&at[1..]).unwrap(), name, into);
+    }
+    let kind = node["type"].as_str();
+    let open = kind == Some("object") && node.get("properties").is_none();
+    if open || kind == Some("string") && node.get("enum").is_none() && node.get("const").is_none() {
+        into.insert(name.to_owned());
+    }
+    for (name, node) in node["properties"].as_object().into_iter().flatten() {
+        texts(root, node, name, into);
+    }
+    let either = ["anyOf", "oneOf", "allOf"]
+        .iter()
+        .filter_map(|key| node[key].as_array());
+    for node in either.flatten().chain(node.get("items")) {
+        texts(root, node, name, into);
+    }
+}
+
+#[test]
+fn every_file_an_ai_app_can_name_is_one_the_link_tests_try() {
+    // What is never a path. A new name fails here until it is known to be one
+    // of these, or its tool reads the file with the engine's one guard and is
+    // tried above.
+    let words = [
+        "attachment",
+        "collection",
+        "fields",
+        "for_app",
+        "identifier",
+        "library",
+        "locale",
+        "locator",
+        "page",
+        "prefix",
+        "project",
+        "query",
+        "quote",
+        "records",
+        "ref",
+        "refs",
+        "set",
+        "style",
+        "suffix",
+        "tag",
+        "text",
+        "url",
+        "value",
+    ];
+    let tools: Vec<Value> = serde_json::from_str(include_str!("../../../fixtures/mcp-tools.json")).unwrap();
+    let mut named = BTreeSet::new();
+    for tool in &tools {
+        let schema = &tool["inputSchema"];
+        let mut found = BTreeSet::new();
+        texts(schema, schema, "", &mut found);
+        found.retain(|name| !name.is_empty() && !words.contains(&name.as_str()));
+        let tool = tool["name"].as_str().unwrap();
+        named.extend(found.into_iter().map(|name| (tool.to_owned(), name)));
+    }
+    let tried = LOCAL
+        .iter()
+        .map(|tool| (*tool, "path"))
+        .chain(ONLINE.iter().flat_map(|tool| [(*tool, "document"), (*tool, "path")]))
+        .map(|(tool, name)| (tool.to_owned(), name.to_owned()));
+    assert_eq!(named, tried.collect());
 }
 
 #[test]

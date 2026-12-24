@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { bibliographyEditor, survey, documentOptions, documentStyle, engineCall, run, TimedOut } from "../word/client.mjs";
-import { citationValues, pickerSession, pickerEdit, resultKey, reviewCitations, showPickerActions, watchQuery } from "../word/session.mjs";
+import { citationValues, pickerSession, addsReference, resultKey, reviewCitations, showPickerActions, watchQuery } from "../word/session.mjs";
 import { googleDocument } from "./gdocs.mjs";
 
 // The build supplies catalogue. All document and library text stays text.
@@ -228,19 +228,16 @@ const composing = watchQuery(query, () => {
   return owner?.type(query.value).then(next => owner === session && render(next), failed);
 });
 query.onkeydown = event => {
+  // Command+Enter and Ctrl+Enter open the paper elsewhere in Ibis. They never add here.
+  if (["open", "nothing"].includes(resultKey(event))) return event.preventDefault();
   if (busy || !session || composing() || event.isComposing || event.keyCode === 229 || (event.key === "Enter" && event.repeat)) return;
-  const edit = pickerEdit(event, state?.screen, query.value, state?.query);
   const key = resultKey(event);
   let work;
-  if (edit) {
+  if (addsReference(event, state?.screen)) {
     event.preventDefault();
-    if (edit === "disabled" || event.repeat) return;
-    if (edit === "add") work = add;
-    else {
-      query.select();
-      work = () => act({ intent: edit });
-    }
-  } else if (key === "choose") work = event.ctrlKey || event.metaKey ? add : insert;
+    if (event.repeat || get("add").disabled) return;
+    work = add;
+  } else if (key === "choose") work = insert;
   else if (key?.intent === "move") work = () => act(key);
   else if (key === "clear" && query.value) work = () => { query.value = ""; return act({ intent: "clear-search" }); };
   if (work) { event.preventDefault(); return perform(work); }

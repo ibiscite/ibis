@@ -638,6 +638,10 @@
               "type": "string"
             },
             {
+              "const": "highlight-changed",
+              "type": "string"
+            },
+            {
               "const": "file-permission",
               "type": "string"
             },
@@ -775,6 +779,10 @@
             },
             {
               "const": "destination-exists",
+              "type": "string"
+            },
+            {
+              "const": "destination-changed",
               "type": "string"
             },
             {
@@ -2574,6 +2582,10 @@
               "type": "string"
             },
             {
+              "const": "highlight-changed",
+              "type": "string"
+            },
+            {
               "const": "file-permission",
               "type": "string"
             },
@@ -2711,6 +2723,10 @@
             },
             {
               "const": "destination-exists",
+              "type": "string"
+            },
+            {
+              "const": "destination-changed",
               "type": "string"
             },
             {

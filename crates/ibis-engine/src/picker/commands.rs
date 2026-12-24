@@ -31,7 +31,6 @@ pub(crate) enum Target {
 
 #[derive(Clone, Copy)]
 pub(crate) enum Link {
-    Reference,
     Page,
     Zotero,
 }

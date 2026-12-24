@@ -210,6 +210,8 @@ sweep() {
   local path=$1 head=$2 branch=$3 locked=$4 why wait size extra
   # The main checkout holds its own .git folder. Its path is written in two ways on Windows.
   [ -d "$path/.git" ] || [ ! -d "$path" ] && return
+  # `dev.sh check main` keeps this one, so the next commit builds only what changed.
+  [[ $path == */.worktrees/check-main ]] && return
   if [ -n "$locked" ] && live_lock "$locked"; then return; fi
   why=$(finished "$branch" "$head") || return
   wait=${why%% *} why=${why#* }
