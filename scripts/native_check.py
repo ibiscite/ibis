@@ -321,8 +321,8 @@ def library(app, step):
         app.row(edited)
     with step("library-found") as look:
         file = app.folder / "Invented matches.bib"
-        file.write_text("@book{atlas, title = {Quartzite atlas}, author = {Taylor, Avery}, year = {2026}}\n"
-                        "@book{census, title = {A quartz census}, author = {Vale, Mira}, year = {2020}}\n"
+        file.write_text("@book{atlas, title = {Quartzite atlas}, author = {Taylor, Avery}, year = {2026}, keywords = {mineral}}\n"
+                        "@book{census, title = {A quartz census}, author = {Vale, Mira}, year = {2020}, keywords = {mineral}}\n"
                         "@book{east, title = {Basalt notes, east}, author = {Okoro, Sam}, year = {2021}}\n"
                         "@book{west, title = {Basalt notes, west}, author = {Fen, Oriel}, year = {2021}}\n", encoding="utf-8")
         app.menu(add, say("home-local-import"))
@@ -390,7 +390,7 @@ def library(app, step):
         app.row(ledgers[-1])
         app.search("")
     app.leave_library()
-    with step("matches") as look:
+    with step("matches", alone=True) as look:
         matches(app, look)
     with step("library-left", alone=True) as look:
         left_library(app, look, switch_to)
@@ -434,12 +434,16 @@ def matches(app, look):
             app.chosen(cited[census])
         app.press_return()
         assert app.cited() == cited[census], "Return did not cite the first row shown"
-    # A row the person moved to stays, while they finish the word and add a page. The last time, without a pause.
-    for start, rest, pause in (("quar", ", p. 23", True), ("quart", "z, p. 23", True), ("quart", "z, p. 23", False)):
+    # A row the person moved to stays, while they finish the word and add a page, another work, or both. Then without a pause.
+    for start, rest, pause in (("quar", ", p. 23", True), ("quart", "z, p. 23", True), ("quart", "z, p. 23", False),
+                               ("quart", "z p. 23", False), ("mineral, quart", "z, p. 23", False),
+                               ("quart", "z, p. 23; okoro", False)):
         app.picker()
         app.typed(start)
         _, second = both(atlas, census)
         paged = cited[second].replace(")", ", p. 23)")
+        if rest.endswith("okoro"):
+            paged = f"(Okoro, 2021; {paged[1:]}"  # By name, whichever was typed first.
         app.press_down()
         if pause:
             app.chosen(cited[second])
@@ -448,7 +452,7 @@ def matches(app, look):
             app.chosen(paged)
             look(app.picture)
         app.press_return()
-        assert app.cited() == paged, "Return did not cite the chosen row with its page"
+        assert (text := app.cited()) == paged, f"After {start!r} and {rest!r} Return cited {text}, not the chosen row"
     # Of two works that match equally well, Return right after typing cites the first or shows both, never the second.
     app.picker()
     app.typed("basalt")
