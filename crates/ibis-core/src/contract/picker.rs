@@ -820,6 +820,8 @@ pub enum WordRefusal {
     Changed,
     /// The cursor is not in the main text.
     Selection,
+    /// The document is read-only or protected against editing.
+    Protected,
     /// The document's citations are Zotero's.
     Zotero,
     /// A citation or the preferences in the document could not be read.

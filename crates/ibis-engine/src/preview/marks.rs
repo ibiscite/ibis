@@ -129,6 +129,7 @@ pub(super) fn change(settings: &Path, paper: &Paper<'_>, change: Change) -> Resu
             let (id, seen) = (random_id()?, mark.note.clone());
             let owner = paper.reference.map(|item| owner(&tx, item)).transpose()?;
             let (library, item) = owner.unzip();
+            still_kept(&tx, library.as_deref(), item.as_deref())?;
             tx.execute(
                 "INSERT INTO highlights VALUES (?1,?2,?3,?4,?5)",
                 params![id, library, item, paper.slot.as_str(), encoded(&mark)?],
@@ -194,6 +195,7 @@ pub(super) fn change(settings: &Path, paper: &Paper<'_>, change: Change) -> Resu
                 None => None,
             }
             .unzip();
+            still_kept(&tx, library.as_deref(), item.as_deref())?;
             tx.execute(
                 "INSERT INTO highlights VALUES (?1,?2,?3,?4,?5)",
                 params![old.id, library, item, old.slot, old.data],
@@ -238,6 +240,23 @@ fn owner(db: &Connection, item: &ItemRef) -> Result<(String, String), EngineErro
         .optional()
         .map_err(store::unavailable)?;
     Ok(linked.unwrap_or_else(|| (item.library.as_str().to_owned(), item.key.clone())))
+}
+
+/// Refuses a highlight for a reference of Ibis's own library that was deleted
+/// for good: nobody could find it. Asked in the step that writes it, so no
+/// deletion comes between. What another library holds is not known here.
+fn still_kept(db: &Connection, library: Option<&str>, item: Option<&str>) -> Result<(), EngineError> {
+    let gone = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM library WHERE id=?1) AND NOT EXISTS(SELECT 1 FROM objects WHERE id=?2)",
+            params![library, item],
+            |row| row.get(0),
+        )
+        .map_err(store::unavailable)?;
+    if gone {
+        return Err(ErrorCode::NotFound.into());
+    }
+    Ok(())
 }
 
 fn list(db: &Connection, paper: &Paper<'_>) -> Result<Vec<Highlight>, EngineError> {
@@ -434,9 +453,26 @@ mod tests {
         }
         assert_eq!(quotes(&kept), "book");
 
-        // Deleting the reference for good takes its highlights with it.
+        // Deleting the reference for good takes its highlights with it, and
+        // neither Undo nor a window still open on it brings one back.
+        let highlight = read(&settings, &theirs).unwrap().remove(0);
+        let delete = Change::Delete {
+            id: highlight.id.clone(),
+            seen: String::new(),
+        };
+        let undo = change(&settings, &theirs, delete).unwrap().unwrap();
         let db = LocalLibrary::open_in(dir.path()).unwrap().db;
         db.execute("DELETE FROM objects WHERE id=?1", [&chapter.key]).unwrap();
+        let again = Change::Add {
+            mark: highlight.mark,
+            anchor: highlight.anchor.unwrap(),
+        };
+        for late in [undo, again] {
+            assert_eq!(
+                change(&settings, &theirs, late).err().unwrap().code,
+                ErrorCode::NotFound
+            );
+        }
         assert_eq!(quotes(&theirs), "");
         let places = "SELECT count(*) FROM anchors";
         assert_eq!(db.query_row(places, [], |row| row.get::<_, u32>(0)), Ok(2));

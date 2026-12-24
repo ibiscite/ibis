@@ -9,6 +9,12 @@ fn word() {
 }
 
 #[test]
+#[ignore = "needs Chromium, and PLAYWRIGHT set to playwright-core's folder"]
+fn word_pane() {
+    node_tests("word", "taskpane.browser.mjs", false);
+}
+
+#[test]
 fn google_docs() {
     node_tests("google-docs", "*.test.mjs", false);
 }

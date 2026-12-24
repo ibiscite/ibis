@@ -776,8 +776,8 @@ pub enum SettingsError {
 }
 
 impl From<SettingsError> for ibis_core::contract::EngineError {
-    /// The code, and for a file that doesn't read, the reason that sends the
-    /// person to Settings rather than "The input isn't valid".
+    /// The code, and the reason, which names the settings: the code alone says
+    /// that the input isn't valid or that a library couldn't be read.
     fn from(error: SettingsError) -> Self {
         let code = error.code();
         match error {
@@ -785,7 +785,10 @@ impl From<SettingsError> for ibis_core::contract::EngineError {
                 Self::because(code, ibis_core::contract::ErrorReason::SettingsInvalid)
             }
             SettingsError::Backup(inner) => (*inner).into(),
-            _ => code.into(),
+            SettingsError::Busy | SettingsError::Changed | SettingsError::Unreadable(_) => {
+                Self::because(code, ibis_core::contract::ErrorReason::SettingsUnavailable)
+            }
+            SettingsError::NewerVersion(_) => code.into(),
         }
     }
 }
@@ -1594,6 +1597,23 @@ mod tests {
             Some(false)
         );
         Ok(())
+    }
+
+    #[test]
+    fn a_save_waits_for_the_save_of_another_process() {
+        let directory = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let path = directory.path().join("settings.json");
+        // A second handle stands in for the other process: the system keeps them apart too.
+        let other = open_private(&path.with_extension("json.lock")).unwrap_or_else(|error| panic!("{error}"));
+        other.try_lock().unwrap_or_else(|error| panic!("{error}"));
+        let held = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            drop(other);
+        });
+        update(&path, |settings| settings.portable.text_size = Some(TextSize::Larger))
+            .unwrap_or_else(|error| panic!("{error}"));
+        held.join().unwrap_or_else(|_| panic!("the other save"));
+        assert_eq!(load(&path).settings.portable.text_size, Some(TextSize::Larger));
     }
 
     #[test]

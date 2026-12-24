@@ -1044,9 +1044,9 @@ fn pane_call(libraries: &Libraries<'_>, call: &Value) -> Result<Value, Refusal> 
             serde_json::to_value(libraries.fields(&request, &mut |_, _| ())?).map_err(|_| refuse(BAD, "reply"))?
         }
         Some("field-review") => {
-            let fields: Vec<ibis_engine::Field> =
+            let request: ibis_engine::ReviewRequest =
                 serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;
-            json!(fields.iter().map(ibis_engine::Field::review).collect::<Vec<_>>())
+            json!(request.answer())
         }
         Some("placement") => {
             let request = serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;

@@ -1730,6 +1730,70 @@ fn verification_has_room_for_a_bibliography_and_reports_the_cutoff() {
 }
 
 #[test]
+fn a_check_of_identifiers_says_which_titles_it_held_back_and_which_failed() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let path = folder.path().join("refs.bib");
+    std::fs::write(
+        &path,
+        "@book{a, year=2024, title={drafts/Ada/private.pdf}}\n@book{b, year=2024, title={Invented pause}}",
+    )
+    .unwrap();
+    let target = json!({"target":{"scope":"bib","path":path}});
+    let reply = engine
+        .dispatch(Method::CheckIdentifiers, &target, &Cancellation::default())
+        .unwrap();
+    assert_eq!(
+        (&reply.data["held_back"], &reply.data["not_checked"]),
+        (&json!(1), &json!(1))
+    );
+    let last = reply.text.unwrap().lines().last().unwrap().to_owned();
+    assert!(
+        last.starts_with("One work ") && last.contains("One title wasn’t sent"),
+        "{last}"
+    );
+}
+
+#[test]
+fn a_title_that_looks_like_a_path_is_not_sent_and_says_why() {
+    use crate::service::verification::{VerificationProblem as Problem, VerificationStatus as Status};
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let request = crate::VerifyRequest {
+        text: r"Moss, T. (2024). thesis\Ada\private.".into(),
+        online: true,
+        search: true,
+        related: None,
+    };
+    let rows = engine
+        .verify(&request, &Cancellation::default())
+        .unwrap()
+        .value
+        .citations;
+    assert_eq!(rows[0].problems, [Problem::LooksLikePath]);
+    assert_eq!(rows[0].status, Status::NotChecked);
+    assert!(rows[0].checked.is_empty());
+    // The author and year around it hide none.
+    let spaced = crate::VerifyRequest {
+        text: "Moss, T. (2024). my drafts/secret plan.pdf.\nMoss, T. (2023). drafts/Ada/private.pdf.\nMoss, T. (2022). drafts/Ada/private.pdf tomorrow. Invented Press.".into(),
+        ..request
+    };
+    let rows = engine.verify(&spaced, &Cancellation::default()).unwrap().value;
+    assert_eq!(rows.citations.len(), 3);
+    for row in rows.citations {
+        assert_eq!(row.problems, [Problem::LooksLikePath], "{}", row.citation);
+    }
+    // Nor does any other question put to a catalogue.
+    let http = engine.online_http(&Cancellation::default()).unwrap();
+    let mut url = http.endpoint("https://api.crossref.org/works").unwrap();
+    url.query_pairs_mut().append_pair("query.title", r"thesis\Ada\private");
+    assert_eq!(http.get(&url, "*/*").unwrap_err(), super::path());
+    assert!(server.requests.lock().unwrap().is_empty());
+}
+
+#[test]
 fn verify_searches_titles_only_when_asked_and_flags_retractions() {
     use crate::service::verification::{VerificationProblem as Problem, VerificationSource as Source};
     let server = Server::new();
