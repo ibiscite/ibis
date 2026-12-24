@@ -53,7 +53,7 @@ pub(super) enum Kept {
 
 /// Every table in the library. Nothing else creates one, so a new table has to
 /// say here whether a backup keeps it.
-pub(super) const TABLES: [(&str, Kept, &str); 14] = [
+pub(super) const TABLES: [(&str, Kept, &str); 15] = [
     (
         "library",
         Kept::History,
@@ -93,6 +93,12 @@ pub(super) const TABLES: [(&str, Kept, &str); 14] = [
         "source_items",
         Kept::Here,
         "item TEXT PRIMARY KEY NOT NULL REFERENCES objects(id) ON DELETE CASCADE, gone INTEGER NOT NULL",
+    ),
+    // The one source whose references show beside the person's own.
+    (
+        "connected",
+        Kept::Here,
+        "singleton INTEGER PRIMARY KEY CHECK(singleton=1), source TEXT NOT NULL",
     ),
     (
         "zotero_writers",
