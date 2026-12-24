@@ -76,8 +76,11 @@ public sealed partial class IbisWindow
         var query = view.Query with { Offset = (ulong)entries.Count };
         var page = await client.HomeBrowseAsync(new(client.InterfaceLanguage, query), closing.Token);
         closing.Token.ThrowIfCancellationRequested();
-        foreach (var row in page.Rows) entries.Add(new(row, view));
-        return page.Rows.Length > 0;
+        // A reference added meanwhile moves the last row shown onto this page.
+        var known = entries.Select(entry => entry.Row.Item).ToHashSet();
+        var added = page.Rows.Where(row => !known.Contains(row.Item)).ToArray();
+        foreach (var row in added) entries.Add(new(row, view));
+        return added.Length > 0;
     }
 
     private async void LibraryRowChanging(ListViewBase sender, ContainerContentChangingEventArgs args)

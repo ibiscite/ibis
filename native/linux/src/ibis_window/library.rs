@@ -949,12 +949,27 @@ impl Home {
                 |h, i| {
                     let items = h.library.items();
                     let state = h.library.view.borrow();
-                    let (Some(i), Some(words)) = (i, state.as_ref().map(|v| &v.words)) else {
+                    let (Some(i), Some(view)) = (i, state.as_ref()) else {
                         return;
                     };
+                    let described = |i: usize| {
+                        view.rows.iter().find(|r| r.item == items[i].item).map_or_else(
+                            || items[i].item.key.clone(),
+                            |r| {
+                                let parts = [&r.title, &r.author, &r.year, &r.key];
+                                let shown: Vec<_> = parts
+                                    .into_iter()
+                                    .map(|part| part.as_str())
+                                    .filter(|part| !part.is_empty())
+                                    .collect();
+                                shown.join(" · ")
+                            },
+                        )
+                    };
+                    let body = format!("{}\n\n{}\n→ {}", view.words.keep, described(1 - i), described(i));
                     h.confirm_library(
-                        &words.keep,
-                        &words.merge,
+                        &body,
+                        &view.words.merge,
                         Merge {
                             keep: items[i].clone(),
                             retire: items[1 - i].clone(),
