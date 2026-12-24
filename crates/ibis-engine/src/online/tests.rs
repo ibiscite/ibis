@@ -2144,7 +2144,10 @@ fn an_addition_to_no_named_library_goes_to_the_one_open_library_that_takes_addit
     });
     let preview = dispatch(&engine, Method::AddLookup, add.clone());
     let place = preview["preview"]["changes"]["file"].as_str().unwrap();
-    assert_eq!(std::path::Path::new(place), made.canonicalize().unwrap());
+    assert_eq!(
+        std::path::Path::new(place),
+        ibis_sources::plain_disk(&made.canonicalize().unwrap())
+    );
     let mut confirmed = add.clone();
     confirmed["confirm"] = preview["preview"]["changes"]["confirm"].clone();
     let added = dispatch(&engine, Method::AddLookup, confirmed);

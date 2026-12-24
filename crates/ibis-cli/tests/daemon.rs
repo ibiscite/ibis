@@ -60,6 +60,7 @@ impl Home {
         command
             .env_remove("IBIS_CONFIG_DIR")
             .env("HOME", root)
+            // Windows finds no folder of its own in here: Ibis uses the two below.
             .env("USERPROFILE", root)
             .env("APPDATA", root.join("config"))
             .env("LOCALAPPDATA", root.join("cache"))
@@ -6161,8 +6162,7 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
     desktop.close();
     assert_eq!(pending["state"]["confirmation"]["id"], id);
     let explanation = pending["state"]["confirmation"]["explanation"].as_str().unwrap();
-    let place = Path::new("real").join("kept.bib");
-    for text in ["Invented project", place.to_str().unwrap()] {
+    for text in ["Invented project", "~/real/kept.bib"] {
         assert!(explanation.contains(text), "{explanation}");
     }
     let listed = |status: &str| {
@@ -6296,7 +6296,8 @@ fn an_app_that_reads_files_reads_highlights_only_after_its_own_switch() {
         .find(|option| option["id"] == "remember")
         .unwrap();
     press(&mut shell, &remember["action"]);
-    assert_eq!(tool("attachments")["isError"], false);
+    let read = tool("attachments");
+    assert_eq!(read["isError"], false, "{read}");
     let rows = page(&mut shell);
     assert_eq!(toggle(&rows)["on"], false);
     assert!(!listed());
