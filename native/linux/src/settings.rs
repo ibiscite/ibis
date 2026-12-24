@@ -228,6 +228,7 @@ impl Settings {
             .height_request(crate::layout_tokens::SETTINGS_MIN_HEIGHT as i32)
             .build();
         window.set_application(parent.application().as_ref());
+        crate::keys::close_on_escape(&window);
 
         let select_preference: Rc<dyn Fn(Preference, PreferenceValue)> = Rc::new(select_preference);
         let select = Rc::new(select);
