@@ -2784,15 +2784,14 @@ impl<'a> Connection<'a> {
         if let Some(settings::LibrarySetting::Bibtex(path)) = &saved.portable.library
             && let Ok(absolute) = std::path::absolute(path)
             && let Some(id) = ibis_sources::inspect_io(move || ibis_sources::named_library_id(&absolute))
+            && !result.libraries.iter().any(|library| library.id == id)
         {
-            if !result.libraries.iter().any(|library| library.id == id) {
-                let name = path
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .unwrap_or_default()
-                    .to_owned();
-                result.libraries.push(library_grant(id, name, None));
-            }
+            let name = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or_default()
+                .to_owned();
+            result.libraries.push(library_grant(id, name, None));
         }
         result.manual_adding = settings::agent_access::adding_enabled(saved, settings::agent_access::MANUAL);
         result.manual_highlights = settings::agent_access::highlights_enabled(saved, None);
