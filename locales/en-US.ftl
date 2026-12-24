@@ -1899,6 +1899,7 @@ home-local-check = Checked offline. Turn on Online actions to check links and DO
 home-incomplete-check = Part of the document couldn’t be checked.
 home-check-marker = Unreadable citation marker
 home-check-missing = { $key } isn’t in your library
+home-check-hint = { $finding }. { $hint }
 home-check-near = Did you mean { $keys }?
 home-check-candidate = Perhaps { $work }.
 home-fix-add = Add to { $file }

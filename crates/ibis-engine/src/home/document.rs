@@ -854,16 +854,17 @@ impl Words {
 
     /// A missing key's finding, with the likely typo and the work its words name.
     pub(crate) fn missing_help(self, finding: String, help: &crate::MissingHelp) -> String {
-        let mut text = finding;
+        let mut hints = Vec::new();
         if !help.near_keys.is_empty() {
-            text.push(' ');
-            text.push_str(&self.with("home-check-near", &[("keys", &help.near_keys.join(", "))]));
+            hints.push(self.with("home-check-near", &[("keys", &help.near_keys.join(", "))]));
         }
         if let Some(candidate) = help.candidates.first() {
-            text.push(' ');
-            text.push_str(&self.with("home-check-candidate", &[("work", &crate::missing_work(candidate))]));
+            hints.push(self.with("home-check-candidate", &[("work", &crate::missing_work(candidate))]));
         }
-        text
+        if hints.is_empty() {
+            return finding;
+        }
+        self.with("home-check-hint", &[("finding", &finding), ("hint", &hints.join(" "))])
     }
 
     fn link(self, check: &online::LinkCheck) -> Option<String> {
