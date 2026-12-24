@@ -12,7 +12,6 @@ use ibis_engine::{
 };
 use serde::Serialize;
 
-
 /// The code of a citation field before the engine fills it in.
 pub(super) const PLACEHOLDER: &str = " ADDIN ZOTERO_ITEM CSL_CITATION {} ";
 pub(super) const BIBLIOGRAPHY: &str =
