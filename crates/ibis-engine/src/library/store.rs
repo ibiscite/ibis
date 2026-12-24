@@ -147,13 +147,7 @@ impl LocalLibrary {
     }
 
     pub(crate) fn data_root() -> Result<PathBuf> {
-        Ok(match std::env::var_os("IBIS_CONFIG_DIR") {
-            Some(path) => PathBuf::from(path),
-            None => directories::BaseDirs::new()
-                .ok_or(ErrorCode::SourceUnavailable)?
-                .data_local_dir()
-                .to_owned(),
-        })
+        paths::data_dir().ok_or_else(|| ErrorCode::SourceUnavailable.into())
     }
 
     /// Welcome only needs to know whether this profile already holds a record.

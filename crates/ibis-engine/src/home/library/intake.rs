@@ -12,7 +12,11 @@ use ibis_sources::{
     zotero_local::closed::resident_folder,
 };
 use rusqlite::Connection;
-use std::{collections::HashMap, path::PathBuf, sync::Mutex};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    sync::Mutex,
+};
 
 const MAX_FILES: usize = 128;
 /// Works in one review, enough for the library of a whole career.
@@ -42,17 +46,22 @@ pub(super) struct Inputs {
     found: BTreeMap<String, Record>,
 }
 
-/// What a row came from that can be looked up.
+/// What a row came from that can be looked up. A file is its bytes: one that
+/// changed holds something the person was not shown.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Lead {
     Line(String),
-    /// With what it held, so another file at its place is not taken for it.
-    File(PathBuf, Fingerprint),
+    File(Fingerprint),
 }
 
 impl Inputs {
     fn may_send(&self, lead: &Lead) -> bool {
         self.ticked.as_ref().is_none_or(|ticked| ticked.contains(lead))
+    }
+    /// Only reading again: nobody asked for a lookup.
+    pub fn send_nothing(&mut self) {
+        self.online = false;
+        self.ticked = Some(BTreeSet::new());
     }
 }
 
@@ -122,8 +131,23 @@ struct Decided {
     record: Record,
     same: Identity,
     leads: Vec<Lead>,
+    files: Vec<PathBuf>,
+    origin: Origin,
     pick: Option<IntakePick>,
     /// Left out with the row for the works not listed.
+    unlisted: bool,
+}
+impl Decided {
+    fn kept(&self) -> Kept {
+        Kept {
+            pick: self.pick.clone(),
+            unlisted: self.unlisted,
+        }
+    }
+}
+/// What of it a row takes on when the inputs are read again.
+struct Kept {
+    pick: Option<IntakePick>,
     unlisted: bool,
 }
 #[derive(Default)]
@@ -161,10 +185,7 @@ impl Candidate {
     }
     /// Everything it came from that can be looked up.
     fn leads(&self) -> impl Iterator<Item = Lead> + '_ {
-        let files = self
-            .files
-            .iter()
-            .map(|file| Lead::File(file.path.clone(), file.hash.clone()));
+        let files = self.files.iter().map(|file| Lead::File(file.hash.clone()));
         files.chain(self.lines.iter().cloned().map(Lead::Line))
     }
 }
@@ -314,6 +335,15 @@ impl<'a> Saved<'a> {
             active,
         }
     }
+    /// For a PDF, the only reference shown that already has this very file.
+    fn holder(&self, c: &Candidate, held: &Held) -> Option<&'a Record> {
+        let (Origin::Pdf, [file]) = (c.origin, c.files.as_slice()) else {
+            return None;
+        };
+        let records = self.shown.works.iter().map(|(_, record)| *record);
+        let mut holders = records.filter(|record| held.has(&record.id, &file.hash));
+        holders.next().filter(|_| holders.next().is_none())
+    }
     fn target(&self, c: &Candidate, held: &Held, review: &merge::Review) -> Result<Option<Target>> {
         // The same identifier in the Trash says more than the same title here.
         let exact = |record: &&Record| {
@@ -321,8 +351,9 @@ impl<'a> Saved<'a> {
             other.shares_identifier(&c.same) && !other.contradicts(&c.same)
         };
         let shown = self.shown.matching(&c.same);
+        let holder = shown.is_none().then(|| self.holder(c, held)).flatten();
         let gone = || self.trashed.returning(c, &self.keys, &self.active);
-        let (record, trashed) = match (shown, shown.filter(exact)) {
+        let (record, trashed) = match (shown.or(holder), shown.filter(exact).or(holder)) {
             (_, Some(record)) => (record, false),
             (Some(record), None) => gone().filter(exact).map_or((record, false), |gone| (gone, true)),
             (None, None) => match gone() {
@@ -429,6 +460,7 @@ impl Work {
         };
         read.inputs()?;
         self.cancel.check()?;
+        let changed = changed || read.lost_a_ticked_file();
         let root = crate::settings::library_root(&self.settings)?;
         let mut rows = if let Some(db) = LocalLibrary::existing(&root)? {
             let db = db.unchecked_transaction().map_err(unavailable)?;
@@ -477,6 +509,13 @@ impl Work {
 }
 
 impl Read<'_> {
+    /// Whether a file the person ticked now holds something else.
+    fn lost_a_ticked_file(&self) -> bool {
+        let files = self.proposal.candidates.iter().flat_map(|c| &c.files);
+        let held: HashSet<_> = files.map(|file| &file.hash).collect();
+        let mut ticked = self.proposal.inputs.ticked.iter().flatten();
+        ticked.any(|lead| matches!(lead, Lead::File(hash) if !held.contains(hash)))
+    }
     fn full(&mut self) -> bool {
         self.limited |= self.proposal.candidates.len() >= MAX_WORKS || self.bytes > MAX_BYTES;
         self.limited
@@ -514,10 +553,6 @@ impl Read<'_> {
         if self.full() {
             return;
         }
-        if summary(&record).0.trim().is_empty() {
-            self.reject(source.map(label).unwrap_or(record.id.key), "intake-no-title");
-            return;
-        }
         if field(&record, "type").is_empty() {
             record.csl.insert("type".into(), json!(fields::DEFAULT_TYPE));
         }
@@ -525,6 +560,15 @@ impl Read<'_> {
             record.csl.remove(key);
         }
         let same = Identity::of(&record);
+        if summary(&record).0.trim().is_empty() {
+            let Some(file) = files.first().filter(|_| origin == Origin::Pdf) else {
+                self.reject(source.map(label).unwrap_or(record.id.key), "intake-no-title");
+                return;
+            };
+            // Only to be shown: a file's name says nothing about which paper it is.
+            let name = file.path.file_stem().unwrap_or_default().to_string_lossy();
+            record.csl.insert("title".into(), json!(name));
+        }
         let mut found = Candidate {
             record,
             same,
@@ -560,8 +604,11 @@ impl Read<'_> {
                     one.order = found.order;
                 }
                 fill(&mut one.record, &found.record);
-                one.same = Identity::of(&one.record);
-                self.known.add(i, &one.same);
+                // Two copies of one PDF say the same; its title may be its name.
+                if one.origin != Origin::Pdf {
+                    one.same = Identity::of(&one.record);
+                    self.known.add(i, &one.same);
+                }
                 for file in found.files {
                     self.pdfs.entry(file.hash.clone()).or_insert(i);
                     if !one.files.iter().any(|f| f.hash == file.hash) {
@@ -854,7 +901,7 @@ impl Read<'_> {
         }
         let mut note = String::new();
         let online = self.work.engine.online_actions_enabled();
-        let lead = Lead::File(path.to_owned(), file.hash.clone());
+        let lead = Lead::File(file.hash.clone());
         let send = self.proposal.inputs.online && self.proposal.inputs.may_send(&lead);
         // A file being attached needs no details of its own.
         let known = stated.is_some() || !printed.is_empty();
@@ -893,9 +940,6 @@ impl Read<'_> {
                 fields.entry(k).or_insert_with(|| v.clone());
             }
         }
-        fields
-            .entry("title")
-            .or_insert_with(|| json!(path.file_stem().unwrap_or_default().to_string_lossy()));
         self.offer(local_record(fields.into()), None, vec![file], Origin::Pdf, note);
     }
     /// `None` when it was not found before and may not be sent, or when only a
@@ -1019,6 +1063,7 @@ impl Read<'_> {
         let decided_before = Earlier::new(decided.works).take(found.iter().map(|(_, c)| c));
         let mut rows = vec![];
         let mut unlisted = vec![];
+        let mut filled_by = BTreeSet::new();
         for ((need, c), before) in found.iter_mut().zip(decided_before) {
             self.work.cancel.check()?;
             c.repeat |=
@@ -1063,8 +1108,10 @@ impl Read<'_> {
                     (false, true) => Need::Details,
                     (false, false) => Need::Nothing,
                 };
+                // Two rows for one reference aren't the same work: a person says which is.
+                let second = !filled_by.insert(&target.id);
                 // With another identifier it is likely another paper.
-                if !adds && !target.trashed || c.same.contradicts(&Identity::of(prior)) {
+                if second || !adds && !target.trashed || c.same.contradicts(&Identity::of(prior)) {
                     row.state = IntakeState::Available;
                 }
                 reasons.push(words.get(target.reason(differs)));
@@ -1192,59 +1239,102 @@ impl Target {
 
 /// The decisions of a review that is read again.
 struct Earlier {
-    works: Vec<Option<Decided>>,
+    works: Vec<Decided>,
+    taken: Vec<bool>,
     known: Known,
-    leads: BTreeMap<Lead, usize>,
-    exact: HashMap<String, usize>,
+    exact: HashMap<String, Vec<usize>>,
+    leads: HashMap<Lead, Vec<usize>>,
+    files: HashMap<PathBuf, Vec<usize>>,
 }
 impl Earlier {
     fn new(works: Vec<Decided>) -> Self {
-        let (mut known, mut leads, mut exact) = (Known::default(), BTreeMap::new(), HashMap::new());
+        let mut all = Self {
+            taken: vec![false; works.len()],
+            works: vec![],
+            known: Known::default(),
+            exact: HashMap::new(),
+            leads: HashMap::new(),
+            files: HashMap::new(),
+        };
         for (place, one) in works.iter().enumerate() {
-            known.add(place, &one.same);
-            exact.entry(json!(one.record).to_string()).or_insert(place);
-            leads.extend(one.leads.iter().map(|lead| (lead.clone(), place)));
+            // Only an entry of a file is known by what it says. A row that came
+            // from a line or a PDF never gives its tick to another of its title.
+            if one.origin == Origin::Entry {
+                all.known.add(place, &one.same);
+            }
+            all.exact.entry(json!(one.record).to_string()).or_default().push(place);
+            for lead in &one.leads {
+                all.leads.entry(lead.clone()).or_default().push(place);
+            }
+            for file in &one.files {
+                all.files.entry(file.clone()).or_default().push(place);
+            }
         }
-        let works = works.into_iter().map(Some).collect();
-        Self {
-            works,
-            known,
-            leads,
-            exact,
+        all.works = works;
+        all
+    }
+    /// The rows that came from what `c` came from: the same bytes or line, or
+    /// else a file at the same place.
+    fn origins(&self, c: &Candidate) -> Vec<usize> {
+        let gather = |places: &mut dyn Iterator<Item = &Vec<usize>>| -> Vec<usize> {
+            places.flatten().copied().collect::<BTreeSet<_>>().into_iter().collect()
+        };
+        let by_lead = gather(&mut c.leads().filter_map(|lead| self.leads.get(&lead)));
+        if by_lead.is_empty() {
+            gather(&mut c.files.iter().filter_map(|file| self.files.get(&file.path)))
+        } else {
+            by_lead
         }
     }
-    /// For each work the decision about this very work, then about what it came
-    /// from, then about the only one it can be. A closer claim goes first, so no
-    /// other work takes a decision before the one it was made for.
-    fn take<'a>(mut self, found: impl Iterator<Item = &'a Candidate>) -> Vec<Option<Decided>> {
+    fn free(&self, places: &[usize], wanted: impl Fn(&Decided) -> bool) -> Option<usize> {
+        let mut places = places.iter().copied();
+        places.find(|&place| !self.taken[place] && wanted(&self.works[place]))
+    }
+    /// For each work the decision about this very work, then about the same work
+    /// from the same place, then about the only entry it can be. A closer claim
+    /// goes first, so no other work takes a decision before the one it was made
+    /// for. What is left follows what it came from, and stays unticked if any of
+    /// that was.
+    fn take<'a>(mut self, found: impl Iterator<Item = &'a Candidate>) -> Vec<Option<Kept>> {
         let found: Vec<_> = found.collect();
-        let mut taken: Vec<Option<Decided>> = found.iter().map(|_| None).collect();
         if self.works.is_empty() {
-            return taken;
+            return found.iter().map(|_| None).collect();
         }
-        let claims: [fn(&Self, &Candidate) -> Option<usize>; 3] = [
-            |all, c| all.exact.get(&json!(c.record).to_string()).copied(),
-            |all, c| {
-                let mut places = c.leads().filter_map(|lead| all.leads.get(&lead));
-                places.find(|place| all.works[**place].is_some()).copied()
+        let origins: Vec<_> = found.iter().map(|c| self.origins(c)).collect();
+        let claims: [fn(&Self, &Candidate, &[usize]) -> Option<usize>; 3] = [
+            |all, c, from| {
+                let said = all.exact.get(&json!(c.record).to_string())?;
+                let both: Vec<_> = said.iter().copied().filter(|place| from.contains(place)).collect();
+                let entry = |one: &Decided| c.origin == Origin::Entry && one.origin == Origin::Entry;
+                all.free(&both, |_| true).or_else(|| all.free(said, entry))
             },
-            |all, c| {
-                let left = |place: usize| all.works[place].as_ref().map(|one| &one.same);
+            |all, c, from| all.free(from, |one| one.same.matches(&c.same)),
+            |all, c, from| {
+                if c.origin != Origin::Entry || !from.is_empty() {
+                    return None;
+                }
+                let left = |place: usize| (!all.taken[place]).then_some(&all.works[place].same);
                 let place = all.known.find(&c.same, left)?;
                 let other = all.known.find(&c.same, |next| left(next).filter(|_| next != place));
                 other.is_none().then_some(place)
             },
         ];
+        let mut decisions: Vec<Option<Kept>> = found.iter().map(|_| None).collect();
         for claim in claims {
-            for (c, one) in found.iter().zip(&mut taken) {
+            for ((c, from), one) in found.iter().zip(&origins).zip(&mut decisions) {
                 if one.is_none()
-                    && let Some(place) = claim(&self, c)
+                    && let Some(place) = claim(&self, c, from)
                 {
-                    *one = self.works[place].take();
+                    self.taken[place] = true;
+                    *one = Some(self.works[place].kept());
                 }
             }
         }
-        taken
+        for (from, one) in origins.iter().zip(&mut decisions).filter(|(_, one)| one.is_none()) {
+            let unticked = from.iter().find(|&&place| self.works[place].pick.is_none());
+            *one = unticked.or(from.first()).map(|&place| self.works[place].kept());
+        }
+        decisions
     }
 }
 
@@ -1311,8 +1401,10 @@ impl Proposal {
             let c = &self.candidates[index];
             Decided {
                 record: c.record.clone(),
-                same: Identity::of(&c.record),
+                same: c.same.clone(),
                 leads: c.leads().collect(),
+                files: c.files.iter().map(|file| file.path.clone()).collect(),
+                origin: c.origin,
                 pick: picks.remove(&index).cloned(),
                 unlisted,
             }

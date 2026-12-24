@@ -222,7 +222,7 @@ finally
     for (int attempt = 0; ; attempt++)
     {
         try { home.Delete(recursive: true); break; }
-        catch (IOException) when (attempt < 20) { await Task.Delay(50); }
+        catch (IOException) when (attempt < 200) { await Task.Delay(50); }
     }
 }
 

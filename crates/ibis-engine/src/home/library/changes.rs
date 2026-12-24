@@ -585,8 +585,7 @@ impl Work {
                     Ok(saved) => saved,
                     Err(error) if error.reason == Some(ErrorReason::AdditionChanged) => {
                         let (mut inputs, decided) = proposal.again(revision, &picks)?;
-                        // Nobody agreed to send what a changed file holds now.
-                        inputs.online = false;
+                        inputs.send_nothing();
                         drop(pending);
                         drop(tx);
                         return self.read_intake(inputs, true, decided);

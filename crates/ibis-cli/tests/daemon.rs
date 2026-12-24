@@ -60,6 +60,7 @@ impl Home {
         command
             .env_remove("IBIS_CONFIG_DIR")
             .env("HOME", root)
+            // Windows finds no folder of its own in here: Ibis uses the two below.
             .env("USERPROFILE", root)
             .env("APPDATA", root.join("config"))
             .env("LOCALAPPDATA", root.join("cache"))
@@ -2447,6 +2448,36 @@ fn intake_ignores_the_doi_of_a_cited_work_and_never_attaches_a_paper_twice() {
         ["selected", "selected"],
         "{review}"
     );
+
+    // The name of a PDF that states no title is shown, but says nothing about
+    // which paper it is. The same file again is known by its contents.
+    let unnamed = home.0.path().join("Invented harbors.pdf");
+    let pdf = ibis_sources::pdf::invented::invented_pdf_with_details(&["Another text"], &[], None);
+    std::fs::write(&unnamed, pdf).unwrap();
+    let review = run(&mut engine, read(json!([unnamed]), ""));
+    let row = &review["review"]["rows"][0];
+    assert_eq!(row["title"], "Invented harbors", "{review}");
+    assert_eq!(row["state"], "selected", "{review}");
+    assert_eq!(row["choices"], json!([]), "{review}");
+    run(&mut engine, save(&review, json!({"index":0})));
+    let review = run(&mut engine, read(json!([unnamed]), ""));
+    assert_eq!(review["review"]["rows"][0]["state"], "available", "{review}");
+    let both = save(&review, json!({"index":0,"choice":"both"}));
+    assert_eq!(run(&mut engine, both)["review"], Value::Null, "saved, not asked again");
+
+    // Two papers that fit one saved reference: only the first is offered for it.
+    let vague = "@article{vague,title={Invented tides},author={Reed, Ana},year={2026}}";
+    let review = run(&mut engine, read(json!([]), vague));
+    run(&mut engine, save(&review, json!({"index":0})));
+    let two = "@article{a,title={Invented tides},author={Reed, Ana},year={2026},doi={10.5555/tides.one}}\n\
+               @article{b,title={Invented tides},author={Reed, Ana},year={2026},doi={10.5555/tides.two}}";
+    let review = run(&mut engine, read(json!([]), two));
+    let states = review["review"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| &row["state"]);
+    assert_eq!(states.collect::<Vec<_>>(), ["selected", "available"], "{review}");
 
     let bytes = std::fs::read(&paper).unwrap();
     std::fs::remove_file(&paper).unwrap();
@@ -6194,8 +6225,7 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
     desktop.close();
     assert_eq!(pending["state"]["confirmation"]["id"], id);
     let explanation = pending["state"]["confirmation"]["explanation"].as_str().unwrap();
-    let place = Path::new("real").join("kept.bib");
-    for text in ["Invented project", place.to_str().unwrap()] {
+    for text in ["Invented project", "~/real/kept.bib"] {
         assert!(explanation.contains(text), "{explanation}");
     }
     let listed = |status: &str| {
@@ -6365,7 +6395,8 @@ fn an_app_that_reads_files_reads_highlights_only_after_its_own_switch() {
         .find(|option| option["id"] == "remember")
         .unwrap();
     press(&mut shell, &remember["action"]);
-    assert_eq!(tool("attachments")["isError"], false);
+    let read = tool("attachments");
+    assert_eq!(read["isError"], false, "{read}");
     let rows = page(&mut shell);
     assert_eq!(toggle(&rows)["on"], false);
     assert!(!listed());

@@ -1053,7 +1053,7 @@ fn restore_checks_the_work_even_when_the_key_survives() {
 
 #[test]
 fn restoring_a_link_compares_dois_only_when_both_are_present() {
-    let f = Fixture::new("@book{a,title={Invented Tides},author={Vale, Ada},year={2026},doi={10.5555/first}}");
+    let f = Fixture::new("@book{a,title={Invented Tides},author={Vale, Ada},year={2026},doi={10.5555/tides}}");
     let mut view = f.view();
     f.begin(&mut view);
     f.confirm(&mut view);
@@ -1061,7 +1061,7 @@ fn restoring_a_link_compares_dois_only_when_both_are_present() {
     for (record, same) in [
         ("title={Invented Tides}", true),
         (
-            "title={Another Book},author={Tern, Kai},year={2025},doi={10.5555/FIRST}",
+            "title={Another Book},author={Tern, Kai},year={2025},doi={10.5555/TIDES}",
             true,
         ),
         (
