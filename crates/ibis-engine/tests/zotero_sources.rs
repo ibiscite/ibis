@@ -932,6 +932,11 @@ mod picker {
             serde_json::from_value(self.call(ShellMethod::Act, serde_json::to_value(intent).unwrap())).unwrap()
         }
 
+        /// What the engine kept after it refused an intent, as every shell reads it.
+        pub fn kept(&mut self) -> PickerState {
+            serde_json::from_value(self.call(ShellMethod::Format, json!({}))).unwrap()
+        }
+
         /// The titles a search shows.
         pub fn search(&mut self, query: &str) -> Vec<String> {
             let state = self.act(PickerIntent::Type { query: query.into() });
@@ -1169,6 +1174,13 @@ fn a_check_never_changes_the_rows_a_turn_acts_on() {
             ),
             Ok(ibis_engine::picker::connection::Turned::Reply(Err(_)))
         ));
+        let kept = picker.kept();
+        let rows = kept.screen.sections.iter().flat_map(|section| &section.rows);
+        assert_eq!(
+            rows.map(|row| &row.id).collect::<Vec<_>>(),
+            [&shown[0].id],
+            "the same rows"
+        );
         let added = picker.act(PickerIntent::Add);
         assert_eq!(added.citation.len(), 1);
         assert!(added.citation[0].row.id == shown[0].id);
