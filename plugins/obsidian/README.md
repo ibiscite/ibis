@@ -149,12 +149,14 @@ Settings › Community plugins.
 
 - Type a page or a signal with the search: `see vale lanterns p 12` inserts
   `[see @vale2024lanterns, p. 12]`. A `-` first leaves out the author.
-- The details of a chosen reference hold its page, wording and how the author
-  shows, such as `@vale2024lanterns` for the author in the sentence. Enter in
-  a field inserts the citation. Shift+Enter keeps the change and goes on
-  searching. **Link to its note instead** writes `[[vale2024lanterns]]`. Click
-  a reference above the search, or Tab to it and press Enter, to open its
-  details. Use **Move Earlier** and **Move Later** to change citation order.
+- The details of a reference take the place of the search. They hold its page,
+  the words before and after it, and where the author shows: in brackets, in
+  the sentence (`@vale2024lanterns`) or left out. The citation below follows as
+  you type. Enter inserts it, Shift+Enter keeps the change and goes on
+  searching, and Esc goes back. **Link to Its Note** writes
+  `[[vale2024lanterns]]`.
+- Click a reference above the search, or Tab to it and press Enter, to open its
+  details. Its arrows change the order.
 - An empty search lists the works this note cites, then those you cite most.
 - A DOI, arXiv ID or ISBN no library has gets a **Look up … online** row. Ibis
   shows the entry and, on **Apply**, adds it to your first `.bib` file or
