@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
-import { call, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, fields, findClues, run, survey, unlink, workKey } from "./client.mjs";
+import { call, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, fields, findClues, run, survey, unlink, workKey } from "./client.mjs";
 import { document as wordDocument, otherManagers, spaceAfter, textDocument } from "./office.mjs";
 
 const executable = process.env.IBIS;
@@ -445,7 +445,8 @@ test("Find Placeholders previews matches and Cite All writes the confirmed field
   assert.equal(found.matches[2].references[0].candidates.length, 0);
   const result = await citeClues(doc, found.scan, confirm(found, [0, 3]), async (request) => {
     assert.equal(request.app, "word");
-    if (request.fields.length) assert.deepEqual(request.fields.map(({ id }) => id), ["clue-0", "b1", "clue-3"]);
+    const writes = request.fields.some(({ set }) => set);
+    assert.deepEqual(request.fields.map(({ id }) => id), writes ? ["clue-0", "b1", "clue-3"] : ["b1"]);
     return ibis(request);
   }, "apa");
   assert.deepEqual(result.changed, []);
@@ -779,6 +780,12 @@ test("a citation takes the font around it only where that differs from the parag
 });
 
 // Undo in Word restores the citations and leaves the properties.
+// The style Ibis writes the document in now, whatever its properties say.
+async function settledStyle(word) {
+  const { prefs, fields } = await document(word.context).read();
+  return documentStyle(await ibis({ app: "word", prefs, fields }));
+}
+
 test("undoing a style change in Word brings its style back for the next edit, and redo the new one", async () => {
   const word = new Word();
   const state = () => word.main.filter((item) => item instanceof Field).map((field) => [field.code, field.result.text]);
@@ -786,7 +793,7 @@ test("undoing a style change in Word brings its style back for the next edit, an
     field.code = saved[at][0];
     field.result.insertText(saved[at][1], "Replace");
   });
-  const styleOf = async () => /<style id="([^"]*)"/.exec((await document(word.context).read()).prefs)[1];
+  const styleOf = () => settledStyle(word);
   await apa(word, "insert", { key: "vale2024" });
   word.caret = word.main.length;
   await apa(word, "insert", { key: "fen2023" });
@@ -828,14 +835,14 @@ test("undoing a style change in Word brings its style back for the next edit, an
 
 test("two undone style changes give the first style, and a citation kept by hand never brings one back", async () => {
   const word = new Word();
-  const prefs = async () => (await document(word.context).read()).prefs;
+  const prefs = () => settledStyle(word);
   await apa(word, "insert", { key: "vale2024" });
   const { code, result: { text } } = word.main[0];
   await run("refresh", { style: "ieee" }, document(word.context), ibis);
   await run("refresh", { style: "nature" }, document(word.context), ibis);
   word.main[0].code = code;
   word.main[0].result.insertText(text, "Replace");
-  assert.match(await prefs(), /styles\/apa/);
+  assert.equal(await prefs(), "apa");
 
   word.main[0].result.insertText("(Vale, by hand)", "Replace");
   await run("refresh", { style: "apa" }, document(word.context), ibis);
@@ -844,28 +851,7 @@ test("two undone style changes give the first style, and a citation kept by hand
   await run("insert", { key: "fen2023" }, document(word.context), ibis);
   await run("refresh", { style: "nature" }, document(word.context), ibis);
   word.main.splice(1);
-  assert.match(await prefs(), /styles\/nature/);
-});
-
-test("a style change stays written when the read after it fails or finds Zotero's preferences", async () => {
-  for (const zotero of [false, true]) {
-    const word = new Word();
-    await apa(word, "insert", { key: "vale2024" });
-    let after = false;
-    word.context.sync = async () => {
-      if (after) {
-        after = false;
-        if (!zotero) throw new Error("Word is busy");
-        word.properties.splice(1);
-        word.properties[0].value = '<data><style id="http://www.zotero.org/styles/nature"/></data>';
-      } else if (word.properties.some(({ value }) => value.includes("styles/ieee"))) after = !word.read;
-      word.read ||= after;
-    };
-    await run("refresh", { style: "ieee" }, document(word.context), ibis);
-    assert.ok(word.read);
-    word.context.sync = async () => {};
-    assert.match((await document(word.context).read()).prefs, zotero ? /styles\/nature/ : /styles\/ieee/);
-  }
+  assert.equal(await prefs(), "nature");
 });
 
 test("deleting the citations keeps the style chosen last", async () => {
@@ -912,10 +898,10 @@ test("the citation language is kept in the document's preferences and back to th
   assert.match(word.texts()[0], /p\. 7\)$/);
   await run("language", { locale: "de-DE" }, doc, ibis);
   assert.match(word.texts()[0], /S\. 7\)$/);
-  assert.equal(await documentLanguage(doc), "de-DE");
+  assert.equal(documentLanguage(await doc.read()), "de-DE");
   await run("language", { locale: null }, doc, ibis);
   assert.match(word.texts()[0], /p\. 7\)$/);
-  assert.equal(await documentLanguage(doc), null);
+  assert.equal(documentLanguage(await doc.read()), null);
 });
 
 test("the Document tab's reference options persist in Word and refresh the bibliography", async () => {
@@ -926,9 +912,9 @@ test("the Document tab's reference options persist in Word and refresh the bibli
   const word = new Word();
   const doc = document(word.context);
   const set = (option, checked) => run("document-options", { style: "apa", [option]: checked }, doc, ibis);
-  assert.deepEqual(await documentOptions(doc), { [delay]: false, [url]: false, [journal]: false });
+  assert.deepEqual(documentOptions(await doc.read()), { [delay]: false, [url]: false, [journal]: false });
   await set(delay, true);
-  assert.equal((await documentOptions(doc)).delayUpdates, true);
+  assert.equal((documentOptions(await doc.read())).delayUpdates, true);
   await set(delay, false);
   await set(url, true); // A new document can choose this before inserting a citation.
   await apa(word, "insert", { key: "fen2023" });
@@ -937,20 +923,20 @@ test("the Document tab's reference options persist in Word and refresh the bibli
   const bib = () => word.texts().at(-1);
   assert.match(bib(), /https:\/\/example\.org\/clouds/);
   assert.match(bib(), /Journal of Made-up Weather/);
-  assert.deepEqual(await documentOptions(doc), { [delay]: false, [url]: true, [journal]: false });
+  assert.deepEqual(documentOptions(await doc.read()), { [delay]: false, [url]: true, [journal]: false });
 
   await set(journal, true);
   assert.match(bib(), /J Made-up Weather/);
   assert.match(bib(), /https:\/\/example\.org\/clouds/);
-  assert.deepEqual(await documentOptions(doc), { [delay]: false, [url]: true, [journal]: true });
+  assert.deepEqual(documentOptions(await doc.read()), { [delay]: false, [url]: true, [journal]: true });
   await set(url, false);
   assert.doesNotMatch(bib(), /https:\/\/example\.org\/clouds/);
   assert.match(bib(), /J Made-up Weather/);
-  assert.deepEqual(await documentOptions(doc), { [delay]: false, [url]: false, [journal]: true });
+  assert.deepEqual(documentOptions(await doc.read()), { [delay]: false, [url]: false, [journal]: true });
   await set(journal, false);
   assert.match(bib(), /Journal of Made-up Weather/);
-  assert.deepEqual(await documentOptions(doc), { [delay]: false, [url]: false, [journal]: false });
-  assert.equal(await documentLanguage(doc), "de-DE");
+  assert.deepEqual(documentOptions(await doc.read()), { [delay]: false, [url]: false, [journal]: false });
+  assert.equal(documentLanguage(await doc.read()), "de-DE");
   assert.match((await doc.read()).prefs, /<style\b[^>]*id="http:\/\/www\.zotero\.org\/styles\/apa"/);
 });
 
@@ -1334,4 +1320,35 @@ test("bibliography edits use the reviewed field and reject a changed document", 
   await run("edit-bibliography", values, doc, ibis);
   assert.equal(word.texts().at(-1), values.text);
   await assert.rejects(run("edit-bibliography", values, doc, ibis), /document changed/i);
+});
+
+test("undoing Unlink Citations brings the citation language back too", async () => {
+  const word = new Word();
+  const doc = document(word.context);
+  await apa(word, "insert", { key: "vale2024", page: "7" });
+  await run("language", { locale: "de-DE" }, doc, ibis);
+  const linked = [...word.main];
+  await unlink(doc);
+  // Word's Undo brings back the fields, never the document properties.
+  word.main.splice(0, word.main.length, ...linked);
+  word.caret = word.main.length;
+  assert.match(word.texts()[0], /S\. 7\)$/);
+  await run("insert", { style: "apa", defaultStyle: true, key: "fen2023" }, doc, ibis);
+  assert.match(word.texts()[0], /S\. 7\)$/);
+});
+
+test("a style change undone, saved and reopened does not come back with the next citation", async () => {
+  const word = new Word();
+  await apa(word, "insert", { key: "vale2024" });
+  const { code, result: { text } } = word.main[0];
+  await run("refresh", { style: "ieee" }, document(word.context), ibis);
+  // Word's Undo brings back the field and leaves the properties.
+  word.main[0].code = code;
+  word.main[0].result.insertText(text, "Replace");
+  // A pane opened later, or the desktop picker, has none of this pane's memory.
+  const later = await import("./office.mjs?reopened");
+  const doc = later.document(word.context, (request) => call(executable, [], "placement", request));
+  word.caret = word.main.length;
+  await run("insert", { style: "apa", defaultStyle: true, key: "fen2023" }, doc, ibis);
+  assert.equal(word.texts()[0], text);
 });

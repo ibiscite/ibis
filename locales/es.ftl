@@ -2584,7 +2584,6 @@ word-pane-action-halfway = Word se detuvo sin completar el cambio. Elige Deshace
 word-pane-action-citation-changed = La cita seleccionada cambió. Vuelve a leer las citas.
 word-pane-action-placeholder-changed = El documento cambió después de insertar el campo nuevo. Repite la acción.
 word-pane-action-style-placement = Elige un estilo que mantenga las citas en el mismo lugar, en el texto o en las notas.
-word-pane-action-choose-language = Elige un idioma de la lista.
 word-pane-action-clues-changed = El documento cambió. Vuelve a buscar los marcadores de posición.
 word-pane-action-field-missing = Word no conservó el campo nuevo.
 word-pane-action-clues-not-formatted = Ibis no pudo dar formato a todos los marcadores de posición seleccionados.

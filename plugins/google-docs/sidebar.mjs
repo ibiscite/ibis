@@ -148,19 +148,20 @@ async function listDocument(result) {
   const snapshot = await doc.read();
   get("import-word").disabled = !!snapshot.prefs;
   get("return-word").hidden = !snapshot.source;
-  currentStyle = await documentStyle(doc);
-  get("delay-updates").checked = (await documentOptions(doc)).delayUpdates;
+  const surveyed = await survey(doc);
+  const { citations: listed, bibliography } = surveyed;
+  const settings = await reviewCitations("google-docs", surveyed, rpc);
+  currentStyle = documentStyle(settings);
+  get("delay-updates").checked = documentOptions(settings).delayUpdates;
   if (currentStyle && ![...styles.options].some(o => o.value === currentStyle)) styles.add(new Option(currentStyle, currentStyle));
   styles.value = currentStyle || styles.value || words.defaultStyle;
-  const { citations: listed, bibliography } = await survey(doc);
   get("edit-bibliography").hidden = !bibliography;
-  const review = await reviewCitations(listed, rpc);
   const rows = get("citations");
   rows.replaceChildren();
   if (!listed.length) rows.append(element("small", words.nothingCited));
   for (const [at, original] of listed.entries()) {
     rows.append(element("strong", original.text));
-    const { issues, actions } = review[at];
+    const { issues, actions } = settings.fields[at];
     if (issues.length) rows.append(element("small", issues.map(id => words[id]).join(" · ")));
     for (const action of actions) {
       const choice = element("button", words[action]);

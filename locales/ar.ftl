@@ -1552,7 +1552,6 @@ word-pane-action-halfway = توقف Word قبل إكمال التغيير. اخ�
 word-pane-action-citation-changed = تغيّر الاستشهاد المحدد. أعد قراءة الاستشهادات.
 word-pane-action-placeholder-changed = تغيّر المستند بعد إدراج الحقل الجديد. أعد المحاولة.
 word-pane-action-style-placement = اختر نمطًا يبقي الاستشهادات في موضعها، سواء في المتن أو في الحواشي.
-word-pane-action-choose-language = اختر لغة من القائمة.
 word-pane-action-clues-changed = تغيّر المستند. ابحث عن العناصر النائبة مرة أخرى.
 word-pane-action-field-missing = لم يحتفظ Word بالحقل الجديد.
 word-pane-action-clues-not-formatted = تعذّر على Ibis تنسيق جميع العناصر النائبة المحددة.

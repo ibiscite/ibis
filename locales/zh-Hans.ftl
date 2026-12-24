@@ -1471,7 +1471,6 @@ word-pane-action-halfway = Word 在更改过程中停止。请反复选择“撤
 word-pane-action-citation-changed = 选定的引用已更改。请重新读取引用。
 word-pane-action-placeholder-changed = 插入新域后文档发生了更改。请重试。
 word-pane-action-style-placement = 请选择保留引用原有位置的样式，使其仍位于正文或注释中。
-word-pane-action-choose-language = 请从列表中选择一种语言。
 word-pane-action-clues-changed = 文档已更改。请重新查找占位符。
 word-pane-action-field-missing = Word 未保留新域。
 word-pane-action-clues-not-formatted = Ibis 未能为所有选定的占位符设置格式。

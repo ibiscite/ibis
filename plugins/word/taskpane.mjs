@@ -758,8 +758,8 @@ export function mountPane(page, office, word, host, platform) {
     // on the Document tab can beat; the field then shows the selected option.
     if (style.control) style.control.value = option.text;
   }
-  async function readStyle() {
-    showStyle(await withWord(documentStyle));
+  function readStyle(settings) {
+    showStyle(documentStyle(settings));
     formatIn(shownStyle ?? newStyle());
   }
   style.addEventListener("change", () => {
@@ -1356,7 +1356,7 @@ export function mountPane(page, office, word, host, platform) {
     const surveyed = await withWord(survey);
     const { caret, citations: listed, bibliography: shownBibliography, others } = surveyed;
     const lost = await citationsLost(surveyed, fields).catch(() => false);
-    const review = await reviewCitations(listed, rpc);
+    const settings = await reviewCitations("word", surveyed, rpc);
     if (revision !== listingRevision) return;
     showBibliography(shownBibliography, listed.length);
     // Another manager's citations stay as they are: only that app can update them.
@@ -1367,9 +1367,9 @@ export function mountPane(page, office, word, host, platform) {
     // Long documents read best under their own headings.
     const { headings, under } = listed.length ? await withWord((doc) => doc.sections()) : { headings: [] };
     showCited(listed);
-    await readStyle();
-    await readLanguage();
-    await readDocumentOptions();
+    readStyle(settings);
+    showLanguage(documentLanguage(settings) ?? "");
+    readDocumentOptions(settings);
     await settled();
     if (revision !== listingRevision || (atCaret && closeEditor)) return;
     unlinkArea.hidden = !listed.length;
@@ -1400,7 +1400,7 @@ export function mountPane(page, office, word, host, platform) {
       if (titles.length) copy.append(element("span", "row-meta", titles.join(" · ")));
       toggle.append(copy);
       row.append(toggle);
-      const { issues, actions } = review[index];
+      const { issues, actions } = settings.fields[index];
       if (issues.length) {
         const caution = element("div", "caution");
         const note = statusNote(issues.map(id => words[id]).join(" · "));
@@ -1459,8 +1459,8 @@ export function mountPane(page, office, word, host, platform) {
   // Zotero keeps the citation language with the style in the document.
   const language = get("language");
   let shownLanguage = "";
-  async function readLanguage() {
-    shownLanguage = (await withWord(documentLanguage)) ?? "";
+  function showLanguage(locale) {
+    shownLanguage = locale;
     for (const option of language.options) option.selected = option.value === shownLanguage;
   }
   language.addEventListener("change", () => {
@@ -1470,13 +1470,13 @@ export function mountPane(page, office, word, host, platform) {
       const result = await withWord((doc) => run("language", { style: newStyle(), locale: locale || null }, doc, fields));
       await listCitations();
       report(result);
-    }) : readLanguage());
+    }) : showLanguage(shownLanguage));
   });
 
   const optionControls = page.querySelectorAll("[data-document-option]");
   let shownOptions = {};
-  async function readDocumentOptions() {
-    shownOptions = await withWord(documentOptions);
+  function readDocumentOptions(settings) {
+    shownOptions = documentOptions(settings);
     for (const checkbox of optionControls) checkbox.checked = shownOptions[checkbox.dataset.documentOption];
   }
   for (const checkbox of optionControls) {

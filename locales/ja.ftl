@@ -2525,7 +2525,6 @@ word-pane-action-halfway = 変更の途中でWordが停止しました。文書�
 word-pane-action-citation-changed = 選択した引用が変更されました。引用を読み込み直してください。
 word-pane-action-placeholder-changed = 新しいフィールドを挿入した後に文書が変更されました。もう一度実行してください。
 word-pane-action-style-placement = 引用の位置が本文内または注のまま変わらないスタイルを選んでください。
-word-pane-action-choose-language = 一覧から言語を選んでください。
 word-pane-action-clues-changed = 文書が変更されました。仮の引用を検索し直してください。
 word-pane-action-field-missing = Wordに新しいフィールドが保持されませんでした。
 word-pane-action-clues-not-formatted = Ibisで選択した仮の引用すべての書式を設定できませんでした。

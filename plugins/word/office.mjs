@@ -87,26 +87,6 @@ const precedes = (place) => place.value === "Before" || place.value === "Adjacen
 const follows = (place) => place.value === "After" || place.value === "AdjacentAfter";
 const order = (a, b) => a.key[0] - b.key[0] || a.key[1] - b.key[1] || a.key[2] - b.key[2] || a.key[3] - b.key[3];
 
-/**
- * Word's Undo and Redo change the citations but not the properties that hold
- * the style. So Ibis remembers the citations on both sides of each change it
- * made to the preferences, with the preferences they had. When one side is
- * back, its preferences count until Ibis next stores them. Properties written
- * by anything else, as Zotero, are always taken as they are.
- */
-const styled = { stored: null, prefs: null, sides: new Map() };
-
-function currentPrefs(stored, state, cited) {
-  if (stored !== styled.stored) Object.assign(styled, { stored, prefs: stored, sides: new Map() });
-  else if (cited) styled.prefs = styled.sides.get(state) ?? styled.prefs;
-  return styled.prefs;
-}
-
-async function stateOf(fields) {
-  const text = JSON.stringify(fields.map(({ field, result }) => [field.code, result.text]));
-  return String(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))));
-}
-
 function writePrefs(found, prefs) {
   for (const item of found.properties.items) if (item.key.startsWith(PREF)) item.delete();
   for (const [key, value] of prefPieces(prefs)) found.properties.add(key, value);
@@ -155,16 +135,11 @@ async function locate(context, selection) {
   const caret = places?.findIndex(({ value }) => ["Contains", "ContainsStart", "ContainsEnd", "Equal"].includes(value));
   const selected = found[caret]?.id ?? null;
   found.sort(order);
-  const stored = joinPrefs(props.items.map((item) => [item.key, item.value]));
-  const zotero = found.filter(({ field }) => isZotero(field));
-  const state = await stateOf(zotero);
   return {
     caret: selected,
-    stored,
-    state,
-    prefs: currentPrefs(stored, state, zotero.length > 0),
+    prefs: joinPrefs(props.items.map((item) => [item.key, item.value])),
     properties: props,
-    fields: zotero,
+    fields: found.filter(({ field }) => isZotero(field)),
     all: found,
     body,
     notes: notes.map(({ kind, index, note, body }, at) => ({
@@ -333,11 +308,9 @@ async function writeAll(context, found, snapshot, answer, replacements) {
     if (edit.code_only) continue;
     write(entry.field, edit);
   }
-  // Last, because Undo does not bring the preferences back.
-  if (answer.prefs !== found.stored) writePrefs(found, answer.prefs);
+  // Word's Undo does not bring the preferences back, so each citation says what it is written in.
+  if (answer.prefs !== found.prefs) writePrefs(found, answer.prefs);
   await context.sync();
-  Object.assign(styled, { stored: answer.prefs, prefs: answer.prefs });
-  if (snapshot.fields.length && answer.prefs !== snapshot.prefs) await rememberSides(context, found.state, snapshot.prefs, answer.prefs);
   return { written: answer.edits.length - changed.length, changed, kept: answer.kept };
 }
 
@@ -363,21 +336,6 @@ function plan(found, clues, selected, notes) {
     return { ...value, note: value.note + offset };
   });
   return { fields, prefs: original.prefs, original: original.fields, replacements };
-}
-
-/** Read now: by the next action the change may already be undone. What is written stays written if this fails. */
-async function rememberSides(context, before, old, prefs) {
-  const { sides } = styled;
-  try {
-    const { stored, state } = await locate(context);
-    if (stored !== prefs) return;
-    styled.prefs = prefs;
-    // Citations that look the same in both styles cannot tell which one is back.
-    if (state === before) sides.clear();
-    else sides.set(before, old).set(state, prefs);
-  } catch {
-    sides.clear();
-  }
 }
 
 /**

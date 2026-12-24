@@ -435,7 +435,6 @@ fn run_steps(
     if !command.refreshes() && !matches!(command, Command::Revise(..)) {
         document.capture_placement(matches!(command, Command::Bibliography))?;
     }
-    let style = style.filter(|_| restyle || snapshot.prefs.is_none());
     let mut ask_with =
         |snapshot: &Snapshot, set: Option<(&str, FieldSet)>, adopt_zotero, places| -> Result<FieldsAnswer, Problem> {
             let request = FieldsRequest {
@@ -444,6 +443,8 @@ fn run_steps(
                 app,
                 prefs: snapshot.prefs.clone(),
                 style: style.map(str::to_owned),
+                default_style: !restyle,
+                locale: None,
                 places,
                 fields: snapshot
                     .fields()

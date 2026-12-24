@@ -31366,6 +31366,10 @@
             "description": "Explicitly resolve the manuscript against the open library. Ordinary\nrefreshes and delivery grants use only the records they carry.",
             "type": "boolean"
           },
+          "default_style": {
+            "description": "`style` is only for a document that has none yet.",
+            "type": "boolean"
+          },
           "fields": {
             "description": "Every Zotero field, a note's where its reference mark is.",
             "items": {
@@ -31373,6 +31377,13 @@
             },
             "maxItems": 10000,
             "type": "array"
+          },
+          "locale": {
+            "description": "A language tag to write the citations in; empty, the style's own.\nAbsent, the document keeps the language it has.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "places": {
             "description": "Where the citations an answer named in `move_fields` stand in this same\ndocument, in document order. The answer then holds the `steps` that move\nthem, and its edits are for the document as those leave it: nothing is\nleft to ask once the document has begun to change.",
@@ -31394,7 +31405,7 @@
           },
           "style": {
             "default": null,
-            "description": "A CSL style id from `styles` to write the document in. Needed when the\ndocument has no preferences; otherwise it changes the document's style.",
+            "description": "A CSL style id from `styles` to write the document in. Needed when the\ndocument has none yet; otherwise it changes the document's style.",
             "type": [
               "string",
               "null"

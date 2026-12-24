@@ -152,10 +152,10 @@ fn change(
                 })
                 .collect();
             // The list starts on the document's own style, so Apply alone changes nothing.
-            let current = writer.read()?.prefs.map(|prefs| {
-                let current = ibis_engine::Field::document_style(&prefs, FieldsApp::Libreoffice);
-                choices.iter().position(|(_, style)| Some(style) == current.as_ref())
-            });
+            let snapshot = writer.read()?;
+            let codes = snapshot.fields.iter().map(|field| field.code.as_str());
+            let current = ibis_engine::Field::document_style(FieldsApp::Libreoffice, snapshot.prefs.as_deref(), codes)
+                .map(|current| choices.iter().position(|(_, style)| *style == current));
             let index = writer.choose(
                 "step-restyle",
                 "style",

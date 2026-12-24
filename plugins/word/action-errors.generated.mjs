@@ -3,7 +3,6 @@
 export default {
   "actionAutomationCode": "Word couldn’t finish this action (error {code}).",
   "actionAutomationFailed": "Word couldn’t finish this action.",
-  "actionChooseLanguage": "Choose a language from the list.",
   "actionCitationChanged": "The selected citation changed. Read the citations again.",
   "actionCluesChanged": "The document changed. Find Placeholders again.",
   "actionCluesNotFormatted": "Ibis didn’t format every selected placeholder.",

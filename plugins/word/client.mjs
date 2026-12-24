@@ -269,9 +269,8 @@ function page(value) {
   return value?.trim() ? { term: "page", value: value.trim() } : null;
 }
 
-/** The CSL style ID the document's Zotero preferences name, or null for a document without one. */
-export async function documentStyle(doc) {
-  const { prefs } = await doc.read();
+/** The CSL style ID a document's preferences name, or null for a document without one. */
+export function documentStyle({ prefs }) {
   const id = /<style\s[^>]*\bid="([^"]+)"/.exec(prefs ?? "")?.[1];
   return id ? id.replace(/^https?:\/\/www\.zotero\.org\/styles\//, "") : null;
 }
@@ -375,7 +374,7 @@ function request(app, snapshot, style, set = {}) {
   return {
     app,
     prefs: snapshot.prefs,
-    ...(style ? { style } : {}),
+    ...style,
     fields: snapshot.fields.map(({ id, code, text, note }) => ({
       id, code, text, note, ...(/^e\d+\./.test(id) ? { endnote: true } : {}), ...(set[id] ? { set: set[id] } : {}),
     })),
@@ -481,7 +480,7 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
   const target = inserting ? await doc.captureInsertion?.(command === "bibliography") : undefined;
   let snapshot = await doc.read();
   let set = {};
-  const style = values.defaultStyle && snapshot.prefs ? undefined : values.style;
+  const style = values.style ? { style: values.style, ...(values.defaultStyle ? { default_style: true } : {}) } : {};
   if (values.original && !snapshot.fields.some((field) =>
     field.id === values.original.id && field.code === values.original.code && field.text === values.original.text
   )) {
@@ -548,10 +547,7 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
     checkUnchanged(snapshot, values.snapshot);
     set = { [values.field]: { "edit-bibliography": { [values.uri]: values.text } } };
   } else if (command === "language") {
-    // Zotero keeps the citation language in the document's preferences.
-    const prefs = snapshot.prefs ?? (await ask(ibis, request(app, snapshot, style))).prefs;
-    const answer = await ask(ibis, request(app, { ...snapshot, prefs: withLocale(prefs, values.locale) }));
-    return store(doc, snapshot, answer);
+    return store(doc, snapshot, await ask(ibis, request(app, snapshot, { ...style, locale: values.locale ?? "" })));
   } else if (command === "document-options") {
     const prefs = snapshot.prefs ?? (await ask(ibis, request(app, snapshot, style))).prefs;
     const answer = await ask(ibis, request(app, { ...snapshot, prefs: withDocumentOptions(prefs, values) }));
@@ -595,21 +591,9 @@ export async function unlink(doc) {
   return doc.unlink(await doc.read());
 }
 
-const LOCALE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/;
-
-/** The document's citation language, or null for the style's own. */
-export async function documentLanguage(doc) {
-  const { prefs } = await doc.read();
+/** A document's citation language, or null for the style's own. */
+export function documentLanguage({ prefs }) {
   return prefs?.match(/<style\b[^>]*\slocale="([^"]*)"/)?.[1] || null;
-}
-
-/** The preferences with `locale` as the citation language; null leaves it to the style. */
-export function withLocale(prefs, locale) {
-  if (locale && !LOCALE.test(locale)) throw new WordActionError("actionChooseLanguage");
-  return prefs.replace(/<style\b[^>]*>/, (element) => {
-    const bare = element.replace(/\slocale="[^"]*"/, "");
-    return locale ? bare.replace(/^<style\b/, `<style locale="${locale}"`) : bare;
-  });
 }
 
 const DOCUMENT_OPTIONS = {
@@ -625,9 +609,8 @@ function prefAttribute(element, name) {
   return element.match(new RegExp(`\\s${name}\\s*=\\s*(["'])(.*?)\\1`))?.[2];
 }
 
-/** The document's rendering options. Absent preferences are off. */
-export async function documentOptions(doc) {
-  const { prefs } = await doc.read();
+/** A document's rendering options. Absent preferences are off. */
+export function documentOptions({ prefs }) {
   const body = prefs?.match(PREFS_ELEMENT)?.[2] ?? "";
   const values = new Map([...body.matchAll(PREF_ELEMENTS)].map(([element]) => [
     prefAttribute(element, "name"), prefAttribute(element, "value"),
@@ -667,8 +650,8 @@ export async function findClues(doc, lookup) {
 export async function citeClues(doc, scan, selected, ibis, newStyle) {
   const app = doc.app ?? "word";
   const snapshot = await doc.read();
-  const style = snapshot.prefs ? undefined : newStyle;
-  const { notes } = await ask(ibis, request(app, { prefs: snapshot.prefs, fields: [] }, style));
+  const style = newStyle ? { style: newStyle, default_style: true } : {};
+  const { notes } = await ask(ibis, request(app, snapshot, style));
   return doc.replaceClues(scan, selected, notes, (ordered) => {
     if (!unchanged(snapshot, { prefs: ordered.prefs, fields: ordered.original })) {
       throw new WordActionError("actionCluesChanged");

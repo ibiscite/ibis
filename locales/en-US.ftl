@@ -3667,7 +3667,6 @@ word-pane-action-halfway = Word stopped partway through the change. Choose Undo 
 word-pane-action-citation-changed = The selected citation changed. Read the citations again.
 word-pane-action-placeholder-changed = The document changed after placing the new field. Run it again.
 word-pane-action-style-placement = Choose a style that keeps citations in the same place, in the text or in notes.
-word-pane-action-choose-language = Choose a language from the list.
 word-pane-action-clues-changed = The document changed. Find Placeholders again.
 word-pane-action-field-missing = Word didn’t keep the new field.
 word-pane-action-clues-not-formatted = Ibis didn’t format every selected placeholder.
