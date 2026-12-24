@@ -1059,6 +1059,12 @@ impl Identity {
         self.ids.iter().any(|id| other.ids.contains(id))
     }
 
+    /// Two that match have one of these in common.
+    pub(crate) fn handles(&self) -> impl Iterator<Item = String> + '_ {
+        let ids = self.ids.iter().map(|id| format!("{}:{}", id.kind, id.value));
+        ids.chain((!self.title.is_empty()).then(|| format!("title {}", self.title)))
+    }
+
     pub(crate) fn matches(&self, other: &Self) -> bool {
         let title = !self.title.is_empty() && self.title == other.title;
         self.ids.iter().any(|id| {

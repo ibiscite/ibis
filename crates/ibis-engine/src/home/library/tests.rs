@@ -1464,6 +1464,44 @@ fn titles(review: &IntakeReview) -> Vec<&str> {
     review.rows.iter().map(|row| row.title.as_str()).collect()
 }
 
+/// The window lists a thousand works. One more row stands for the others.
+#[test]
+fn intake_saves_a_whole_library_and_knows_it_the_second_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = window(dir.path());
+    let path = dir.path().join("whole.bib");
+    let mut text: String = (0..1200)
+        .map(|i| format!("@book{{k{i},title={{Invented volume {i}}},year=1999}}\n"))
+        .collect();
+    // Another work under a key the file already used is a row like any other.
+    text += "@book{k7,title={Invented appendix},year=2001}";
+    std::fs::write(&path, text).unwrap();
+    let whole = || ReadIntake {
+        target: None,
+        paths: vec![path.display().to_string()],
+        text: String::new(),
+    };
+    let open = review(&work, whole());
+    assert_eq!(open.rows.len(), 1001);
+    let summary = work
+        .words
+        .counted("intake-summary", &[("new", 1201), ("held", 0), ("unread", 0)]);
+    assert_eq!(open.message.as_deref(), Some(summary.as_str()));
+    let rest = open.rows.last().unwrap();
+    assert_eq!(rest.title, work.words.counted("intake-rest", &[("count", 201)]));
+    work.change_library(ticked(&open)).unwrap();
+    assert_eq!(read(&work, Default::default()).total, 1201);
+
+    let again = review(&work, whole());
+    assert!(again.rows.iter().all(|row| row.state != IntakeState::Selected));
+    // Only what the person ticks is saved.
+    let one = "@book{k9999,title={Invented last volume},year=1999}";
+    std::fs::write(&path, std::fs::read_to_string(&path).unwrap() + one).unwrap();
+    let grown = review(&work, whole());
+    work.change_library(ticked(&grown)).unwrap();
+    assert_eq!(read(&work, Default::default()).total, 1202);
+}
+
 #[test]
 fn own_references_are_exported_while_another_file_is_open() {
     let dir = tempfile::tempdir().unwrap();
@@ -1505,17 +1543,20 @@ fn intake_takes_a_work_back_out_of_the_trash_with_its_key() {
     };
     work.change_library(ticked(&pasted(&work, entry))).unwrap();
     let first = read(&work, Default::default()).rows[0].item.clone();
-    work.change_library(Undo {}).unwrap();
+    take_back(&work);
     assert_eq!(read(&work, Default::default()).total, 0);
 
-    let again = pasted(&work, "@book{own2020,title={Invented delta},year=2020,publisher={Reed}}");
+    let again = pasted(
+        &work,
+        "@book{own2020,title={Invented delta},year=2020,publisher={Reed}}",
+    );
     assert!(again.rows[0].reason.contains(&work.words.get("intake-trashed")));
     work.change_library(ticked(&again)).unwrap();
     assert_eq!(keys(&work), ["own2020"]);
     assert_eq!(read(&work, Default::default()).rows[0].item, first);
 
     // Undo puts it back as it was, and another paper never takes its key.
-    work.change_library(Undo {}).unwrap();
+    take_back(&work);
     assert_eq!(read(&work, Default::default()).total, 0);
     let other = pasted(&work, "@book{own2020,title={Invented mountain},year=2020}");
     assert!(!other.rows[0].reason.contains(&work.words.get("intake-trashed")));

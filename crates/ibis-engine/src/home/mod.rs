@@ -18,7 +18,7 @@ pub(crate) use references::clear_old_packs;
 
 use crate::catalogue::{self, Audience};
 use crate::events::Subscription;
-use crate::library::LocalLibrary;
+use crate::library::store::LocalLibrary;
 use crate::write::WriteProblem;
 use crate::{Cancellation, Engine, LibraryView, settings};
 use ibis_core::contract::home::*;

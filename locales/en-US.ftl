@@ -3949,6 +3949,11 @@ intake-existing = Already in your Library
 intake-fill = Add Missing Details and Files
 intake-both = Save as a New Reference
 intake-new = New reference
+intake-rest = { $count ->
+    [one] { $count } more reference
+   *[other] { $count } more references
+ }
+intake-rest-reason = Saved with their usual choices. Copies are left out
 intake-trashed = In the Trash. Saving takes it back out
 intake-saved = References saved: { $count }
 intake-attach = Attach PDF…
