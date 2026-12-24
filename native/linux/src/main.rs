@@ -3135,7 +3135,7 @@ impl Picker {
         });
         view.present(shortcut, status);
         self.leave_practice();
-        self.enqueue(Input::ReadSettings);
+        self.enqueue(Input::Discover);
         if self.process.borrow().is_none() {
             self.start(false);
         }

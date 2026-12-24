@@ -65,9 +65,6 @@ public sealed partial class PickerWindow
         }
     }
 
-    /// <summary>Settings at the zotero.org page: the key, its libraries and sync.</summary>
-    private void ShowZoteroWeb() => ShowLibraryDetail(new SettingsDetailTargetZoteroWeb());
-
     internal void ShowSyncSettings() => ShowLibraryDetail(new SettingsDetailTargetLibrarySync(null));
 
     private void ShowLibraryDetail(SettingsDetailTarget target)

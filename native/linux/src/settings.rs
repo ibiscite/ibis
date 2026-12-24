@@ -321,6 +321,7 @@ impl Settings {
                                 move |path| select(path)
                             });
                             let rendered = view.row.clone();
+                            inline_pages.push(view.found.clone());
                             library = Some(view);
                             rendered
                         }
@@ -1043,10 +1044,7 @@ impl LibraryRow {
                 row.set_activatable_widget(Some(&using));
                 let select = Rc::clone(&self.select);
                 let file = library.file.clone();
-                using.connect_clicked(move |using| {
-                    using.set_sensitive(false);
-                    select(LibraryChoice::File(file.clone()));
-                });
+                using.connect_clicked(move |_| select(LibraryChoice::File(file.clone())));
                 self.found.add(&row);
                 self.found_rows.borrow_mut().push((library.file.clone(), row));
             }
@@ -1082,9 +1080,7 @@ impl LibraryRow {
         }
         self.row.set_tooltip_text(file);
         self.problem.set_visible(false);
-        if self.welcome_file.get().is_some() {
-            self.show_found(state);
-        }
+        self.show_found(state);
     }
 
     /// The engine refused the chosen library, in its own words.

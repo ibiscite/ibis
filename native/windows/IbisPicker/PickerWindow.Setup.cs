@@ -141,11 +141,13 @@ public sealed partial class PickerWindow
         window.Closed += (_, _) =>
         {
             welcomeWindow = null;
+            UpdateLibraryWatch();
             // Skipping the practice page must not leave the shortcut off.
             if (!closing.IsCancellationRequested)
                 EnableWelcomeShortcut();
         };
         UpdateSettingsRows(discovered: libraryDiscovery is not null);
+        UpdateLibraryWatch();
         BringForward(window, fromShortcut);
     }
 
@@ -213,7 +215,7 @@ public sealed partial class PickerWindow
     private void UpdateLibraryWatch()
     {
         bool discover = !closing.IsCancellationRequested &&
-            settingsWindow?.ShowsLibrarySetup == true;
+            (welcomeWindow is not null || settingsWindow?.ShowsLibrarySetup == true);
         if (discover && libraryWatch is null)
         {
             var watch = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
@@ -280,7 +282,7 @@ public sealed partial class PickerWindow
     }
 
     // Discovery also observes paths outside the selected library. Keep that
-    // watch only while its Libraries page is actually visible.
+    // watch only while Welcome or the Libraries page is actually visible.
     private async Task WatchLibrarySetup(CancellationTokenSource watch)
     {
         using (watch)
