@@ -4127,6 +4127,7 @@ enum PickerEscapeStep: String, Codable, Hashable, Sendable {
     case palette = "palette"
     case query = "query"
     case dismiss = "dismiss"
+    case search = "search"
 }
 
 struct PickerFilter: Codable, Hashable, Sendable {

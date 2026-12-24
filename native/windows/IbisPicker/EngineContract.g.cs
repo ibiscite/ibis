@@ -4130,7 +4130,7 @@ public sealed partial record PickerEntry(
     [property: JsonPropertyName("note")] string? Note = null);
 
 [JsonConverter(typeof(PickerEscapeStepConverter))]
-public enum PickerEscapeStep { Popover, Details, Peek, Palette, Query, Dismiss }
+public enum PickerEscapeStep { Popover, Details, Peek, Palette, Query, Dismiss, Search }
 
 internal sealed class PickerEscapeStepConverter : JsonConverter<PickerEscapeStep>
 {
@@ -4142,6 +4142,7 @@ internal sealed class PickerEscapeStepConverter : JsonConverter<PickerEscapeStep
         "palette" => PickerEscapeStep.Palette,
         "query" => PickerEscapeStep.Query,
         "dismiss" => PickerEscapeStep.Dismiss,
+        "search" => PickerEscapeStep.Search,
         _ => null,
     };
 
@@ -4153,6 +4154,7 @@ internal sealed class PickerEscapeStepConverter : JsonConverter<PickerEscapeStep
         PickerEscapeStep.Palette => "palette",
         PickerEscapeStep.Query => "query",
         PickerEscapeStep.Dismiss => "dismiss",
+        PickerEscapeStep.Search => "search",
         _ => throw new JsonException($"Unknown PickerEscapeStep {value}"),
     };
 
