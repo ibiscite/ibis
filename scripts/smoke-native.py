@@ -326,7 +326,7 @@ class LibraryPage:
 
     def act(self, *entries):
         # The toolbar menu is named by how many references are chosen.
-        self.menu(str(self.chosen), *entries)
+        self.menu(str(self.selected), *entries)
 
     def typing(self, field):
         wait_for(lambda: self.control(self.fields, field).get("focused"), f"the keyboard starts in {field}")
@@ -397,7 +397,7 @@ class LibraryPage:
     def choose(self, *titles):
         wait_for(lambda: self.native.helper("select-rows", self.native.app.pid, *titles)["done"],
                  f"{', '.join(titles)} selected")
-        self.chosen = len(titles)
+        self.selected = len(titles)
 
     def select_all(self):
         # Some references can still be chosen from before.
@@ -406,7 +406,7 @@ class LibraryPage:
 
     def counted(self, number):
         wait_for(lambda: self.control("AXMenuButton,AXPopUpButton", str(number))["found"], f"the commands are for {number} references")
-        self.chosen = number
+        self.selected = number
 
     def edit(self, title):
         self.choose(title)
@@ -432,6 +432,10 @@ class LibraryPage:
                  f"the picker finds {title}")
 
     def picker(self):
+        # Left open while the person worked in the Library, it is no longer the one with the keyboard.
+        if self.native.picker_onscreen() and not self.native.ibis_focused():
+            self.native.app.toggle()
+            time.sleep(1)
         if not self.native.picker_onscreen():
             self.native.app.toggle()
         wait_for(self.native.ibis_focused, "the picker has the keyboard")
@@ -708,6 +712,8 @@ def journey_main(args):
         attempt.end(error)
         report["reason"] = str(error) if isinstance(error, (AssertionError, RuntimeError)) else type(error).__name__
         if native:
+            with suppress(RuntimeError, subprocess.SubprocessError, OSError):
+                native.picture(args.output.parent / "mac" / "stopped.png")
             report["last_picker"] = native.last_picker  # Booleans and a role name only.
             report["last_shown"] = native.last_shown
             report["app_running"] = bool(app) and app.poll() is None
