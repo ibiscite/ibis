@@ -2449,6 +2449,36 @@ fn intake_ignores_the_doi_of_a_cited_work_and_never_attaches_a_paper_twice() {
         "{review}"
     );
 
+    // The name of a PDF that states no title is shown, but says nothing about
+    // which paper it is. The same file again is known by its contents.
+    let unnamed = home.0.path().join("Invented harbors.pdf");
+    let pdf = ibis_sources::pdf::invented::invented_pdf_with_details(&["Another text"], &[], None);
+    std::fs::write(&unnamed, pdf).unwrap();
+    let review = run(&mut engine, read(json!([unnamed]), ""));
+    let row = &review["review"]["rows"][0];
+    assert_eq!(row["title"], "Invented harbors", "{review}");
+    assert_eq!(row["state"], "selected", "{review}");
+    assert_eq!(row["choices"], json!([]), "{review}");
+    run(&mut engine, save(&review, json!({"index":0})));
+    let review = run(&mut engine, read(json!([unnamed]), ""));
+    assert_eq!(review["review"]["rows"][0]["state"], "available", "{review}");
+    let both = save(&review, json!({"index":0,"choice":"both"}));
+    assert_eq!(run(&mut engine, both)["review"], Value::Null, "saved, not asked again");
+
+    // Two papers that fit one saved reference: only the first is offered for it.
+    let vague = "@article{vague,title={Invented tides},author={Reed, Ana},year={2026}}";
+    let review = run(&mut engine, read(json!([]), vague));
+    run(&mut engine, save(&review, json!({"index":0})));
+    let two = "@article{a,title={Invented tides},author={Reed, Ana},year={2026},doi={10.5555/tides.one}}\n\
+               @article{b,title={Invented tides},author={Reed, Ana},year={2026},doi={10.5555/tides.two}}";
+    let review = run(&mut engine, read(json!([]), two));
+    let states = review["review"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| &row["state"]);
+    assert_eq!(states.collect::<Vec<_>>(), ["selected", "available"], "{review}");
+
     let bytes = std::fs::read(&paper).unwrap();
     std::fs::remove_file(&paper).unwrap();
     assert_eq!(opened(&home, &mut engine, &item), bytes);
