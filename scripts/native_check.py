@@ -133,7 +133,7 @@ def library(app, step):
     `app` is that system's hands. Each verb waits, uses the real control and fails if it cannot:
     menu(button, *entries), filter(shown, *entries) and act(*entries), a command on the chosen reference;
     press(button), typing(field), type(text), fill(field, text, nth) and save(button), or Return, until the form closes;
-    pick(file), reviewed(title) and unread(message) in the review; search(words), sort(by), keep_search(name);
+    pick(file), reviewed(title) and noted(message) in the review; search(words), sort(by), keep_search(name);
     row(title, *details), gone(title), order(*titles), choose(*titles), edit(title), back() to the list;
     merge(keep, other), restore(), undo(), said(message), found(words, title) in the picker, and picture(path) of its own window.
     """
@@ -184,11 +184,15 @@ def library(app, step):
         app.pick(file)
         app.reviewed(tide)
         app.reviewed(cafe)
-        app.unread(say("intake-unreadable"))
-        app.unread(say("record-duplicate-key"))
+        for twin in ("Invented first twin", "Invented second twin"):
+            app.reviewed(twin)
+        app.noted(" · ".join((say("intake-new"), say("intake-key"), file.name)))
+        app.noted(say("intake-unreadable"))
         app.save(say("home-local-save"))
         app.row(tide, "Okoro", "2030")
         app.row(cafe, "Ångström", "2029")
+        app.row("Invented first twin", "2028")
+        app.row("Invented second twin", "2027")
         app.gone("Invented gap")
         assert file.read_bytes() == before, "The import changed the person's file"
         look(app.picture)

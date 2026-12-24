@@ -354,7 +354,7 @@ class LibraryPage:
     def reviewed(self, title):
         wait_for(lambda: self.control("AXCheckBox", title).get("value") == "1", f"the review offers {title}")
 
-    def unread(self, message):
+    def noted(self, message):
         wait_for(lambda: message in self.native.ibis_strings(), f"the review says {message}")
 
     def search(self, words):

@@ -155,7 +155,7 @@ class LibraryPage:
     def reviewed(self, title):
         self.wait(lambda: self.read("HomeReviewControl", name=title).get("checked") == "On", f"{title} in the review")
 
-    def unread(self, message):
+    def noted(self, message):
         self.wait(lambda: self.read("HomeReviewControl", name=message).get("name"), f"{message} in the review")
 
     def search(self, words):

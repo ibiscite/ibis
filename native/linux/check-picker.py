@@ -1017,7 +1017,7 @@ class LibraryPage:
         wait(lambda: any(node.getState().contains(pyatspi.STATE_CHECKED)
                          for node in self.shown(title, pyatspi.ROLE_CHECK_BOX)), f"the review did not offer {title}")
 
-    def unread(self, message):
+    def noted(self, message):
         wait(lambda: self.shown(message), f"the review did not say {message}")
 
     def search(self, words):
