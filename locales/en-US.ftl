@@ -2793,6 +2793,7 @@ picker-native-resumed-other-app = Your draft is open in a different app.
 picker-chosen-references = Chosen references
 picker-chosen-count = { $count } chosen
 picker-keyboard-help = Keyboard Shortcuts
+picker-native-main-menu = Main Menu
 picker-key-move = Move Highlight
 picker-key-run-action = Run Action
 picker-key-next-control = Next Control

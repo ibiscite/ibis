@@ -380,6 +380,20 @@ impl Home {
             let items = home.draft.borrow().clone();
             home.share_options(HomePackSource::Draft { items }, None);
         });
+        let menu = gio::Menu::new();
+        for (id, action) in [
+            ("shortcuts-command-settings", "app.settings"),
+            ("picker-keyboard-help", "app.shortcuts"),
+            ("onboarding-title", "app.welcome"),
+            ("settings-about", "app.about"),
+        ] {
+            menu.append(Some(&word(id)), Some(action));
+        }
+        header.pack_end(&library::menu_button(
+            "open-menu-symbolic",
+            &word("picker-native-main-menu"),
+            &menu,
+        ));
         header.pack_end(&share);
         header.pack_end(&self.refresh);
         let body = gtk::Box::builder()
@@ -722,10 +736,7 @@ impl Home {
             return;
         }
         let (prompt, extensions) = model;
-        let filter = gtk::FileFilter::new();
-        for extension in &extensions {
-            filter.add_suffix(extension);
-        }
+        let filter = crate::settings::files_named(&extensions);
         let filters = gio::ListStore::new::<gtk::FileFilter>();
         filters.append(&filter);
         let dialog = gtk::FileDialog::builder()

@@ -1417,7 +1417,10 @@ impl PreferenceRow {
                 style: ChoiceStyle::Segmented,
                 ..
             } => {
-                let group = adw::ToggleGroup::builder().valign(gtk::Align::Center).build();
+                let group = adw::ToggleGroup::builder()
+                    .valign(gtk::Align::Center)
+                    .can_shrink(false)
+                    .build();
                 for option in options {
                     group.add(
                         adw::Toggle::builder()
@@ -1593,6 +1596,20 @@ pub enum FileChoice {
     Unavailable,
 }
 
+/// The files a dialog offers. GNOME shows the filter's name.
+pub fn files_named(extensions: &[impl AsRef<str>]) -> gtk::FileFilter {
+    let filter = gtk::FileFilter::new();
+    for extension in extensions {
+        filter.add_suffix(extension.as_ref());
+    }
+    let names: Vec<_> = extensions
+        .iter()
+        .map(|extension| format!("*.{}", extension.as_ref()))
+        .collect();
+    filter.set_name(Some(&names.join(", ")));
+    filter
+}
+
 pub fn choose_file(
     parent: &impl IsA<gtk::Window>,
     extensions: &[String],
@@ -1605,11 +1622,7 @@ pub fn choose_file(
         .build();
     dialog.set_initial_folder(folder);
     if !extensions.is_empty() {
-        let filter = gtk::FileFilter::new();
-        filter.set_name(Some(&word("app-tray-library")));
-        for extension in extensions {
-            filter.add_suffix(extension);
-        }
+        let filter = files_named(extensions);
         let filters = gio::ListStore::new::<gtk::FileFilter>();
         filters.append(&filter);
         dialog.set_filters(Some(&filters));

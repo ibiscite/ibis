@@ -511,9 +511,12 @@ impl PickerApplication {
 
         let settings = gio::SimpleAction::new("settings", None);
         settings.connect_activate(glib::clone!(
+            #[weak]
+            app,
             #[weak(rename_to = state)]
             self,
             move |_, _| {
+                state.with_picker(&app);
                 if let Some(window) = state.window.borrow().as_ref() {
                     window
                         .picker
@@ -533,9 +536,6 @@ impl PickerApplication {
             #[weak]
             app,
             move |_, _| {
-                if state.window.borrow().is_none() {
-                    state.show(&app, None, None, false);
-                }
                 app.activate_action("settings", None);
                 if let Some(window) = state.window.borrow().as_ref()
                     && let Some(view) = window.picker.settings.get()
@@ -551,9 +551,12 @@ impl PickerApplication {
 
         let welcome = gio::SimpleAction::new("welcome", None);
         welcome.connect_activate(glib::clone!(
+            #[weak]
+            app,
             #[weak(rename_to = state)]
             self,
             move |_, _| {
+                state.with_picker(&app);
                 if let Some(window) = state.window.borrow().as_ref() {
                     window.picker.show_welcome(
                         &window.window,
@@ -672,11 +675,17 @@ impl PickerApplication {
         // Every picker key, grouped as Settings > Shortcuts groups them, on Ctrl+?.
         let shortcuts = gio::SimpleAction::new("shortcuts", None);
         shortcuts.connect_activate(glib::clone!(
+            #[weak]
+            app,
             #[weak(rename_to = state)]
             self,
             move |_, _| {
+                let over = app.active_window();
+                state.with_picker(&app);
                 if let Some(window) = state.window.borrow().as_ref() {
-                    window.picker.show_key_help(&window.window);
+                    window
+                        .picker
+                        .show_key_help(over.as_ref().unwrap_or(window.window.upcast_ref()));
                 }
             }
         ));
@@ -762,6 +771,7 @@ impl PickerApplication {
         app.add_action(&cited);
         app.set_accels_for_action("app.ibis-window", &["<Control><Shift>l"]);
         app.set_accels_for_action("app.shortcuts", &["<Control>question"]);
+        app.set_accels_for_action("app.settings", &["<Control>comma"]);
     }
 
     fn configure_shortcut(self: &Rc<Self>, app: &adw::Application, window: &impl IsA<gtk::Window>) {
@@ -1128,6 +1138,13 @@ impl PickerApplication {
             // Hyprland's binding activates the launcher, including during practice.
             let from_binding = file.is_none() && Compositor::current() == Compositor::Hyprland;
             self.show(app, file, None, from_binding);
+        }
+    }
+
+    /// Settings, Welcome and the list of keys belong to the picker, which can be closed.
+    fn with_picker(self: &Rc<Self>, app: &adw::Application) {
+        if self.window.borrow().is_none() {
+            self.show(app, None, None, false);
         }
     }
 
@@ -5175,7 +5192,7 @@ impl Picker {
     }
 
     /// The keys dialog: the Shortcuts page's groups, each command with its live keys.
-    fn show_key_help(self: &Rc<Self>, window: &adw::ApplicationWindow) {
+    fn show_key_help(self: &Rc<Self>, window: &gtk::Window) {
         use ibis_core::contract::settings::SettingsPageId;
         use ibis_engine::settings::declaration::{Binding, Control};
         let declaration = Rc::clone(self.settings_declaration());
@@ -5197,11 +5214,15 @@ impl Picker {
                 let (Control::Shortcut { .. }, Binding::PickerKey { command }) = (&row.control, &row.binding) else {
                     continue;
                 };
-                let accelerators: Vec<String> = actions
-                    .iter()
-                    .find(|action| action.id == *command)
-                    .map(|action| action.keys.iter().filter_map(keys::accelerator).collect())
-                    .unwrap_or_default();
+                // Before the picker's first answer, its keys are the usual ones.
+                let chords = match actions.iter().find(|action| action.id == *command) {
+                    Some(action) => action.keys.clone(),
+                    None if actions.is_empty() => {
+                        ibis_engine::keys::default_chords(*command, ibis_core::destination::System::Linux)
+                    }
+                    None => Vec::new(),
+                };
+                let accelerators: Vec<String> = chords.iter().filter_map(keys::accelerator).collect();
                 if accelerators.is_empty() {
                     continue;
                 }
