@@ -424,12 +424,14 @@ fn community_install(vault: &Path) -> bool {
 
 fn change_plugin(vault: &Path, on: bool) -> Result<(), Error> {
     // Never through a linked directory outside the vault.
-    let mut ids = enabled_list(vault)?;
+    enabled_list(vault)?;
     if on {
         write_files(vault)?;
     } else {
         remove_files(vault)?;
     }
+    // Obsidian may have written its list while the files were copied.
+    let mut ids = enabled_list(vault)?;
     let had = ids.iter().any(|id| id == ID);
     if had == on {
         return Ok(());
