@@ -1625,6 +1625,39 @@ fn intake_changed_file_rolls_back_previous_rows_then_refreshes() {
 }
 
 #[test]
+#[cfg(unix)]
+fn intake_follows_a_link_once() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let work = window(&root);
+    let (real, other) = (root.join("real.bib"), root.join("other.bib"));
+    std::fs::write(&real, "@book{a,title={Invented reeds}}").unwrap();
+    std::fs::write(&other, "@book{b,title={Invented moss}}").unwrap();
+    std::fs::write(root.join("notes.txt"), "Invented notes").unwrap();
+    let (link, wrong) = (root.join("link.bib"), root.join("wrong.bib"));
+    symlink(&real, &link).unwrap();
+    symlink(root.join("notes.txt"), &wrong).unwrap();
+    let first = review(
+        &work,
+        ReadIntake {
+            target: None,
+            paths: [&link, &wrong].map(|p| p.display().to_string()).into(),
+            text: String::new(),
+        },
+    );
+    assert_eq!(titles(&first), ["Invented reeds", "wrong.bib"]);
+    assert!(first.rows[1].state == IntakeState::Unreadable);
+
+    // The link leads elsewhere now, but the review stays with the first file.
+    std::fs::remove_file(&link).unwrap();
+    symlink(&other, &link).unwrap();
+    std::fs::write(&real, "@book{a,title={Invented reeds again}}").unwrap();
+    let again = review(&work, ticked(&first));
+    assert_eq!(titles(&again), ["Invented reeds again", "wrong.bib"]);
+}
+
+#[test]
 fn intake_keeps_every_decision_when_it_is_read_again() {
     let dir = tempfile::tempdir().unwrap();
     let work = window(dir.path());

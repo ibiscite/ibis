@@ -1153,6 +1153,57 @@ fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
     assert!(job.result.is_none(), "{}", job.status);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_document_and_library_chosen_through_links_change_where_they_really_are() {
+    use std::os::unix::fs::symlink;
+    let mut fixture = Fixture::new();
+    let folder = fixture.library.parent().unwrap().to_owned();
+    fs::create_dir(folder.join("thesis")).unwrap();
+    symlink("thesis", folder.join("current")).unwrap();
+    let real = folder.join("thesis/draft.md");
+    fs::write(&real, "As shown [@lantern2025].\n").unwrap();
+    symlink("draft.md", folder.join("thesis/link.md")).unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal {
+        path: folder.join("current/link.md").to_str().unwrap().into(),
+    });
+    fixture.report(HomeWork::Offered {
+        offer: offer(fix(&report)),
+    });
+    assert_eq!(fs::read_to_string(&real).unwrap(), "As shown [@lantern2026].\n");
+
+    // An offered fix stays with the file it was made for: a link that took
+    // that file's place since, to the same words elsewhere, is not followed.
+    fs::write(&real, "As shown [@lantern2025].\n").unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal {
+        path: real.to_str().unwrap().into(),
+    });
+    let elsewhere = folder.join("elsewhere.md");
+    fs::rename(&real, &elsewhere).unwrap();
+    symlink(&elsewhere, &real).unwrap();
+    let refused = fixture.run(HomeWork::Offered {
+        offer: offer(fix(&report)),
+    });
+    assert!(refused.result.is_none(), "{}", refused.status);
+    assert_eq!(fs::read_to_string(&elsewhere).unwrap(), "As shown [@lantern2025].\n");
+
+    // The library's own file, opened through a link.
+    let library = std::mem::replace(&mut fixture.library, folder.join("linked.bib"));
+    symlink("test.bib", &fixture.library).unwrap();
+    let overview = fixture.overview();
+    assert!(
+        overview
+            .actions
+            .iter()
+            .filter(|action| matches!(action.target, HomeTarget::Change { .. }))
+            .any(|action| matches!(fixture.target(action), Target::TidyFile { path } if path == library)),
+        "{overview:?}"
+    );
+    for link in ["linked.bib", "current", "thesis/link.md"] {
+        assert!(fs::symlink_metadata(folder.join(link)).unwrap().is_symlink(), "{link}");
+    }
+}
+
 #[test]
 fn a_check_names_a_trial_number_of_the_wrong_length_where_it_is() {
     let mut fixture = Fixture::new();

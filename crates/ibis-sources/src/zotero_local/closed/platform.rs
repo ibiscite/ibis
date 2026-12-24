@@ -8,7 +8,7 @@ pub(super) fn directory(path: &Path, control: &Control) -> Result<PathBuf, Close
     control.check()?;
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
-        super::mounts::resolved(path, control)
+        super::mounts::resolved(path, super::links::Last::Folder, control)
     }
     #[cfg(windows)]
     {
@@ -18,6 +18,29 @@ pub(super) fn directory(path: &Path, control: &Control) -> Result<PathBuf, Close
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
         let _ = path;
+        Err(ClosedError::UnsafeSource)
+    }
+}
+
+/// Where a file a person chose really is, with every link in its path followed.
+pub(super) fn chosen(path: &Path, control: &Control) -> Result<PathBuf, ClosedError> {
+    use super::links::Last;
+    control.check()?;
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        super::mounts::resolved(path, Last::File, control)
+    }
+    #[cfg(windows)]
+    {
+        let real = super::links::walk(path, Last::File, windows::on_local_drive, |path| {
+            std::fs::symlink_metadata(path)
+        })?;
+        control.check()?;
+        Ok(crate::file::plain_disk(&real))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    {
+        let _ = (path, Last::File);
         Err(ClosedError::UnsafeSource)
     }
 }

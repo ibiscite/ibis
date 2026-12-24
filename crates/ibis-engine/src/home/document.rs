@@ -1,5 +1,6 @@
 use super::references::record_title;
 use super::{Rename, Target, Words, Work};
+use crate::chosen::{self, Chosen};
 use crate::request::{CitedAs, ItemSelector};
 use crate::{
     CheckResult, DocumentProblem, ExportRequest, ExportResult, Finding, FormatIssueKind, FormatRefusal, FormatRequest,
@@ -10,7 +11,7 @@ use ibis_core::contract::home::*;
 use ibis_core::contract::{CitationResult, ErrorCode, Fingerprint, ItemOutcome, LibraryObject, OutputSpec, Place};
 use ibis_core::identifier::public_doi;
 use ibis_sources::document::{Kind, Refusal};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub(crate) const EXTENSIONS: &[&str] = &["docx", "odt", "md", "tex", "qmd", "typ", "rmd"];
 
@@ -56,15 +57,21 @@ pub(super) fn exports(words: Words, document: Option<&Path>) -> Vec<HomeExport> 
 }
 
 impl Work {
+    /// The document the person chose, resolved here once for the whole job.
     pub(super) fn document(&self, path: String) -> Result<HomeDocument, String> {
+        self.supported(Path::new(&path))?;
+        let real = chosen::file(Path::new(&path)).map_err(|error| self.words.error(error))?;
+        self.known(real)
+    }
+
+    /// The document of a report Ibis made: its real place, not looked up again.
+    fn known(&self, document: Chosen) -> Result<HomeDocument, String> {
+        self.supported(&document)?;
+        let path = PathBuf::from(document)
+            .into_os_string()
+            .into_string()
+            .map_err(|_| self.words.get("home-unsupported-document"))?;
         let document = Path::new(&path);
-        let extension = document
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .map(str::to_ascii_lowercase);
-        if !document.is_absolute() || extension.as_deref().is_none_or(|ext| !EXTENSIONS.contains(&ext)) {
-            return Err(self.words.get("home-unsupported-document"));
-        }
         Ok(HomeDocument {
             actions: [
                 Target::CheckDocument { path: path.clone() },
@@ -78,8 +85,24 @@ impl Work {
         })
     }
 
-    pub(super) fn check(&self, path: String, allow_online: bool) -> Result<HomeResult, String> {
-        let document = self.document(path)?;
+    /// Where a new file the person named goes.
+    fn destination(&self, path: &str) -> Result<PathBuf, String> {
+        let real = chosen::destination(absolute(path, self.words)?);
+        real.map(PathBuf::from).map_err(|error| self.words.error(error))
+    }
+
+    fn supported(&self, document: &Path) -> Result<(), String> {
+        let extension = document
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .map(str::to_ascii_lowercase);
+        if !document.is_absolute() || extension.as_deref().is_none_or(|ext| !EXTENSIONS.contains(&ext)) {
+            return Err(self.words.get("home-unsupported-document"));
+        }
+        Ok(())
+    }
+
+    pub(super) fn check(&self, document: HomeDocument, allow_online: bool) -> Result<HomeResult, String> {
         self.phase("home-checking")?;
         let (result, links, cited) = self
             .engine
@@ -308,7 +331,7 @@ impl Work {
 
     /// A finding's rename fix, written with its undo, then the document checked again.
     pub(super) fn rename_key(&self, rename: Rename) -> Result<HomeResult, String> {
-        let document = self.document(rename.path)?;
+        let document = self.known(Chosen::saved(Path::new(&rename.path)))?;
         let token = self
             .engine
             .project_store()
@@ -328,7 +351,7 @@ impl Work {
             .words
             .with("home-fix-renamed", &[("document", &document.name), ("key", &rename.to)]);
         // A failed or cancelled recheck must not lose the receipt for a completed write.
-        let mut result = self.check(document.path.clone(), false).unwrap_or_else(|message| {
+        let mut result = self.check(document.clone(), false).unwrap_or_else(|message| {
             self.targets.take();
             report(message, Vec::new(), None)
         });
@@ -347,14 +370,14 @@ impl Work {
         path: String,
         token: &ibis_core::contract::Fingerprint,
     ) -> Result<HomeResult, String> {
-        let document = self.document(path)?;
+        let document = self.known(Chosen::saved(Path::new(&path)))?;
         self.engine
             .project_store()
             .and_then(|store| crate::write::manuscript::undo(&store, Path::new(&document.path), token, &self.cancel))
             .map_err(|error| self.words.error(error.into()))?;
         // The undo is written, whatever stops the new check.
         Ok(self
-            .check(document.path, false)
+            .check(document, false)
             .unwrap_or_else(|message| report(message, Vec::new(), None)))
     }
 
@@ -376,9 +399,7 @@ impl Work {
                 &ExportRequest {
                     document: document.path.clone().into(),
                     output,
-                    destination: (!list)
-                        .then(|| absolute(&destination, self.words).map(Into::into))
-                        .transpose()?,
+                    destination: (!list).then(|| self.destination(&destination)).transpose()?,
                 },
                 &self.cancel,
             )
@@ -437,7 +458,7 @@ impl Work {
             .format_document(
                 &FormatRequest {
                     document: document.path.clone().into(),
-                    output: absolute(&destination, self.words)?.into(),
+                    output: self.destination(&destination)?,
                     style: selected_style.unwrap_or_else(|| style(saved)),
                     output_locale: saved.portable.citation_locale.clone(),
                 },

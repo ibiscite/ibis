@@ -28,6 +28,7 @@ pub(crate) use key::{ImportKeys, KeyStyle};
 pub(crate) use review::{authorize_zotero, state as review_state};
 pub use store::{MAX_BACKUPS, Proposals};
 
+use crate::chosen::Chosen;
 use crate::settings::{self, agent_access};
 use crate::{Cancellation, Engine};
 use ibis_core::citable::CitableFields;
@@ -61,11 +62,23 @@ pub struct Target {
 }
 
 impl Target {
-    /// The existing file at `path`. Every way of adding to one starts here:
+    /// The existing file the person chose. Every way of adding to one starts
+    /// here: a place now reached through a link is no longer their choice, and
     /// Better BibTeX would replace a change to a file it exports.
-    fn of(path: PathBuf) -> Result<Self, WriteError> {
+    fn of(chosen: Chosen) -> Result<Self, WriteError> {
+        let target = Self::standing(chosen)?;
+        bib::ours(&target.resolved)?;
+        Ok(target)
+    }
+
+    fn standing(chosen: Chosen) -> Result<Self, WriteError> {
+        // Off this computer's disks nothing was looked at, so look before writing.
+        let linked = |place: &Path| place.symlink_metadata().is_ok_and(|seen| seen.is_symlink());
+        if !chosen.stands() || chosen.ancestors().any(linked) {
+            return Err(WriteProblem::LinkMoved.into());
+        }
+        let path = PathBuf::from(chosen);
         let resolved = std::fs::canonicalize(&path).map_err(|_| WriteProblem::Unreadable)?;
-        bib::ours(&resolved)?;
         Ok(Self {
             library: ibis_sources::library_id(&resolved),
             path,
@@ -97,6 +110,21 @@ impl Destination {
             } => project,
             Self::Bibtex { file, .. } => file.path.file_name().and_then(|name| name.to_str()).unwrap_or("BibTeX"),
             Self::Zotero { name, .. } => name,
+        }
+    }
+
+    /// What a review shows the person: for a `.bib` the real file that is
+    /// written, since two can share a name and a link can carry any.
+    fn place(&self) -> String {
+        match self {
+            Self::Bibtex { file, project } => {
+                let place = place(&file.resolved);
+                match project {
+                    Some(project) => format!("{project} ({place})"),
+                    None => place,
+                }
+            }
+            Self::Zotero { name, .. } => name.clone(),
         }
     }
 
@@ -361,10 +389,24 @@ fn project_file(saved: &settings::Settings, name: &str) -> Option<PathBuf> {
         .clone()
 }
 
-fn clean_label(text: &str) -> String {
-    ibis_core::model::strip_markup(text)
-        .chars()
+/// Where a file is, as the person reads it: `~/thesis/refs.bib`.
+fn place(path: &Path) -> String {
+    let real = ibis_sources::plain_path(path);
+    visible(
+        &settings::portable_path(&real, std::env::home_dir().as_deref()).unwrap_or_else(|| real.display().to_string()),
+    )
+}
+
+/// `text` without the characters a person could not see in it.
+fn visible(text: &str) -> String {
+    text.chars()
         .filter(|c| !c.is_control() && !ibis_core::model::is_hidden(*c))
+        .collect()
+}
+
+fn clean_label(text: &str) -> String {
+    visible(&ibis_core::model::strip_markup(text))
+        .chars()
         .take(180)
         .collect::<String>()
         .split_whitespace()
@@ -413,7 +455,7 @@ impl Engine {
                 let path = saved
                     .and_then(|saved| project_file(saved, &project))
                     .ok_or(WriteProblem::NoTarget)?;
-                let file = Target::of(path)?;
+                let file = Target::of(Chosen::saved(&path))?;
                 let snapshot = self.snapshot().map_err(|_| WriteProblem::UnknownReference)?;
                 let record = snapshot
                     .get(&item)
@@ -577,13 +619,12 @@ impl Engine {
             });
         }
         let path = self.proposal_path(&info.id).ok_or(WriteProblem::LibraryKind)?;
-        Ok(Destination::Bibtex {
-            file: Target {
-                library: info.id,
-                ..Target::of(path)?
-            },
-            project: None,
-        })
+        let file = Target::of(Chosen::file(&path).map_err(|_| WriteProblem::LinkMoved)?)?;
+        // The library is known by the real place it was read from.
+        if file.library != info.id {
+            return Err(WriteProblem::LinkMoved.into());
+        }
+        Ok(Destination::Bibtex { file, project: None })
     }
 
     fn plan_add(
@@ -826,7 +867,10 @@ impl Plan {
             (Plan::Bibtex { before, after, .. }, Destination::Bibtex { file, .. }) => {
                 let confirm = bibtools::confirm(&file.resolved, before, after);
                 AddPreview {
-                    changes: bibtools::change_set(target.name(), before, after, &[], confirm),
+                    changes: ChangeSet {
+                        file: target.place(),
+                        ..bibtools::change_set(target.name(), before, after, &[], confirm)
+                    },
                     contents: after[before.len()..].to_owned(),
                 }
             }
