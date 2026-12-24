@@ -457,8 +457,8 @@ fn offered(state: &PickerState, id: PickerActionId) -> Option<&PickerAction> {
 #[test]
 fn start_over_is_offered_only_when_there_is_something_to_start_over() {
     let (_dir, engine) = two_books();
-    let (vale, _) = ids(&engine);
-    let mut picker = with_recent(&engine, vec![vale]);
+    let (vale, okafor) = ids(&engine);
+    let mut picker = with_recent(&engine, vec![vale.clone()]);
     let starts_over = |state: &PickerState| offered(state, PickerActionId::StartOver).unwrap().enabled;
 
     let fresh = picker.state(&engine);
@@ -477,6 +477,12 @@ fn start_over_is_offered_only_when_there_is_something_to_start_over() {
     assert!(cleared.citation.iter().all(|entry| !entry.added) && !starts_over(&cleared));
     assert_eq!(cleared.screen.notice.unwrap().text, "Citation cleared.");
     assert_eq!(cleared.reads_as, None);
+
+    // A row the person moved to is kept by a closed picker too.
+    let mut picker = with_recent(&engine, vec![vale, okafor]);
+    let moved = act(&mut picker, &engine, json!({"intent":"move","step":1}));
+    assert!(starts_over(&moved));
+    assert!(!starts_over(&act(&mut picker, &engine, json!({"intent":"start-over"}))));
 }
 
 #[test]
