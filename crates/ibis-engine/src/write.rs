@@ -966,6 +966,10 @@ pub(crate) struct Identity {
 }
 
 impl Identity {
+    pub(crate) fn of(record: &Record) -> Self {
+        Self::read(|field| record.csl.get(field), identifiers(record))
+    }
+
     fn new(fields: &Map<String, Value>) -> Self {
         let mut value = Value::Object(fields.clone());
         value["id"] = Value::String("addition".into());
@@ -976,10 +980,6 @@ impl Identity {
             .map(identifiers)
             .unwrap_or_default();
         Self::read(|field| fields.get(field), ids)
-    }
-
-    pub(crate) fn of(record: &Record) -> Self {
-        Self::read(|field| record.csl.get(field), identifiers(record))
     }
 
     pub(crate) fn read<'a>(get: impl Fn(&str) -> Option<&'a Value>, ids: Vec<identifier::Identifier>) -> Self {

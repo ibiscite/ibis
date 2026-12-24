@@ -218,7 +218,7 @@ impl ImportKeys {
         self.0.extend(record.lookup_keys().map(str::to_ascii_lowercase));
     }
 
-    fn taken(&self, key: &str) -> bool {
+    pub(crate) fn taken(&self, key: &str) -> bool {
         self.0.contains(&key.to_ascii_lowercase())
     }
 

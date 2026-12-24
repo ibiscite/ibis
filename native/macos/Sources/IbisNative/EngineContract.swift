@@ -2176,7 +2176,11 @@ enum HomeLibraryChange: Codable, Hashable, Sendable {
     case addToCollection(collection: String, items: [HomeLibraryItem])
     case removeFromCollection(collection: String, items: [HomeLibraryItem])
     case saveSearch(name: String, query: HomeLibraryQuery)
-    case importFiles(paths: [String])
+    case preferPdf(file: HomeLibraryItem)
+    case unlinkPdf(file: HomeLibraryItem)
+    case readIntake(paths: [String], target: HomeLibraryItem?, text: String)
+    case lookUpIntake(picks: [IntakePick], revision: UInt64)
+    case saveIntake(picks: [IntakePick], revision: UInt64)
 
     private enum CodingKeys: String, CodingKey {
         case action = "action"
@@ -2190,7 +2194,11 @@ enum HomeLibraryChange: Codable, Hashable, Sendable {
         case collection = "collection"
         case revision = "revision"
         case query = "query"
+        case file = "file"
         case paths = "paths"
+        case target = "target"
+        case text = "text"
+        case picks = "picks"
     }
 
     init(from decoder: Decoder) throws {
@@ -2209,7 +2217,11 @@ enum HomeLibraryChange: Codable, Hashable, Sendable {
         case "add-to-collection": self = .addToCollection(collection: try container.decode(String.self, forKey: .collection), items: try container.decode([HomeLibraryItem].self, forKey: .items))
         case "remove-from-collection": self = .removeFromCollection(collection: try container.decode(String.self, forKey: .collection), items: try container.decode([HomeLibraryItem].self, forKey: .items))
         case "save-search": self = .saveSearch(name: try container.decode(String.self, forKey: .name), query: try container.decode(HomeLibraryQuery.self, forKey: .query))
-        case "import-files": self = .importFiles(paths: try container.decode([String].self, forKey: .paths))
+        case "prefer-pdf": self = .preferPdf(file: try container.decode(HomeLibraryItem.self, forKey: .file))
+        case "unlink-pdf": self = .unlinkPdf(file: try container.decode(HomeLibraryItem.self, forKey: .file))
+        case "read-intake": self = .readIntake(paths: try container.decode([String].self, forKey: .paths), target: try container.decodeIfPresent(HomeLibraryItem.self, forKey: .target), text: try container.decode(String.self, forKey: .text))
+        case "look-up-intake": self = .lookUpIntake(picks: try container.decode([IntakePick].self, forKey: .picks), revision: try container.decode(UInt64.self, forKey: .revision))
+        case "save-intake": self = .saveIntake(picks: try container.decode([IntakePick].self, forKey: .picks), revision: try container.decode(UInt64.self, forKey: .revision))
         default: throw DecodingError.dataCorruptedError(forKey: .action, in: container, debugDescription: "Unknown HomeLibraryChange")
         }
     }
@@ -2264,9 +2276,25 @@ enum HomeLibraryChange: Codable, Hashable, Sendable {
             try container.encode("save-search", forKey: .action)
             try container.encode(name, forKey: .name)
             try container.encode(query, forKey: .query)
-        case let .importFiles(paths):
-            try container.encode("import-files", forKey: .action)
+        case let .preferPdf(file):
+            try container.encode("prefer-pdf", forKey: .action)
+            try container.encode(file, forKey: .file)
+        case let .unlinkPdf(file):
+            try container.encode("unlink-pdf", forKey: .action)
+            try container.encode(file, forKey: .file)
+        case let .readIntake(paths, target, text):
+            try container.encode("read-intake", forKey: .action)
             try container.encode(paths, forKey: .paths)
+            try container.encodeIfPresent(target, forKey: .target)
+            try container.encode(text, forKey: .text)
+        case let .lookUpIntake(picks, revision):
+            try container.encode("look-up-intake", forKey: .action)
+            try container.encode(picks, forKey: .picks)
+            try container.encode(revision, forKey: .revision)
+        case let .saveIntake(picks, revision):
+            try container.encode("save-intake", forKey: .action)
+            try container.encode(picks, forKey: .picks)
+            try container.encode(revision, forKey: .revision)
         }
     }
 }
@@ -2332,6 +2360,7 @@ struct HomeLibraryRow: Codable, Hashable, Sendable {
     let hasPdf: Bool
     let item: ItemRef
     let key: String
+    let pdfActions: [LibraryPdfAction]
     let revision: Fingerprint
     let sources: [String]
     let title: String
@@ -2346,6 +2375,7 @@ struct HomeLibraryRow: Codable, Hashable, Sendable {
         case hasPdf = "has_pdf"
         case item = "item"
         case key = "key"
+        case pdfActions = "pdf_actions"
         case revision = "revision"
         case sources = "sources"
         case title = "title"
@@ -2672,6 +2702,7 @@ enum HomeResult: Codable, Hashable, Sendable {
     case open(uri: String)
     case read(item: ItemRef)
     case library(message: String, path: String)
+    case intake(review: IntakeReview)
     case recordProblems(form: RecordForm)
     case libraryChanged(item: ItemRef?, message: String)
 
@@ -2689,6 +2720,7 @@ enum HomeResult: Codable, Hashable, Sendable {
         case uri = "uri"
         case item = "item"
         case path = "path"
+        case review = "review"
         case form = "form"
     }
 
@@ -2704,6 +2736,7 @@ enum HomeResult: Codable, Hashable, Sendable {
         case "open": self = .open(uri: try container.decode(String.self, forKey: .uri))
         case "read": self = .read(item: try container.decode(ItemRef.self, forKey: .item))
         case "library": self = .library(message: try container.decode(String.self, forKey: .message), path: try container.decode(String.self, forKey: .path))
+        case "intake": self = .intake(review: try container.decode(IntakeReview.self, forKey: .review))
         case "record-problems": self = .recordProblems(form: try container.decode(RecordForm.self, forKey: .form))
         case "library-changed": self = .libraryChanged(item: try container.decodeIfPresent(ItemRef.self, forKey: .item), message: try container.decode(String.self, forKey: .message))
         default: throw DecodingError.dataCorruptedError(forKey: .outcome, in: container, debugDescription: "Unknown HomeResult")
@@ -2748,6 +2781,9 @@ enum HomeResult: Codable, Hashable, Sendable {
             try container.encode("library", forKey: .outcome)
             try container.encode(message, forKey: .message)
             try container.encode(path, forKey: .path)
+        case let .intake(review):
+            try container.encode("intake", forKey: .outcome)
+            try container.encode(review, forKey: .review)
         case let .recordProblems(form):
             try container.encode("record-problems", forKey: .outcome)
             try container.encode(form, forKey: .form)
@@ -2883,6 +2919,7 @@ struct HomeWords: Codable, Hashable, Sendable {
     let changeRemoved: String
     let changeSelection: String
     let chooseDocument: String
+    let chooseFolder: String
     let chooseReferences: String
     let chosenReferences: String
     let citationStyle: String
@@ -2926,6 +2963,7 @@ struct HomeWords: Codable, Hashable, Sendable {
     let refresh: String
     let revealFile: String
     let reviewChanges: String
+    let reviewIntake: String
     let reviewPack: String
     let saveBibliography: String
     let savePack: String
@@ -2950,6 +2988,7 @@ struct HomeWords: Codable, Hashable, Sendable {
         case changeRemoved = "change_removed"
         case changeSelection = "change_selection"
         case chooseDocument = "choose_document"
+        case chooseFolder = "choose_folder"
         case chooseReferences = "choose_references"
         case chosenReferences = "chosen_references"
         case citationStyle = "citation_style"
@@ -2993,6 +3032,7 @@ struct HomeWords: Codable, Hashable, Sendable {
         case refresh = "refresh"
         case revealFile = "reveal_file"
         case reviewChanges = "review_changes"
+        case reviewIntake = "review_intake"
         case reviewPack = "review_pack"
         case saveBibliography = "save_bibliography"
         case savePack = "save_pack"
@@ -3149,6 +3189,51 @@ enum HomeWork: Codable, Hashable, Sendable {
             try container.encode(token, forKey: .token)
         }
     }
+}
+
+enum IntakeChoice: String, Codable, Hashable, Sendable {
+    case fill = "fill"
+    case both = "both"
+}
+
+struct IntakeOption: Codable, Hashable, Sendable {
+    let choice: IntakeChoice
+    let label: String
+}
+
+struct IntakePick: Codable, Hashable, Sendable {
+    let choice: IntakeChoice?
+    let index: UInt64
+}
+
+struct IntakeReview: Codable, Hashable, Sendable {
+    let lookUp: String?
+    let message: String?
+    let revision: UInt64
+    let rows: [IntakeRow]
+    let save: String
+
+    enum CodingKeys: String, CodingKey {
+        case lookUp = "look_up"
+        case message = "message"
+        case revision = "revision"
+        case rows = "rows"
+        case save = "save"
+    }
+}
+
+struct IntakeRow: Codable, Hashable, Sendable {
+    let choices: [IntakeOption]
+    let details: [RecordProperty]
+    let reason: String
+    let state: IntakeState
+    let title: String
+}
+
+enum IntakeState: String, Codable, Hashable, Sendable {
+    case unreadable = "unreadable"
+    case selected = "selected"
+    case available = "available"
 }
 
 enum IntegrationAction: Codable, Hashable, Sendable {
@@ -3338,6 +3423,18 @@ enum LibraryKind: String, Codable, Hashable, Sendable {
     case adapter = "adapter"
     case folder = "folder"
     case zoteroWeb = "zotero-web"
+}
+
+struct LibraryPdfAction: Codable, Hashable, Sendable {
+    let label: String
+    let operation: LibraryPdfOperation
+    let target: HomeLibraryItem
+}
+
+enum LibraryPdfOperation: String, Codable, Hashable, Sendable {
+    case choose = "choose"
+    case prefer = "prefer"
+    case unlink = "unlink"
 }
 
 struct LibraryWatchResult: Codable, Hashable, Sendable {
