@@ -5186,7 +5186,7 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
         assert_eq!(selected["id"], typed["state"]["highlight"]);
         assert!(typed["state"]["screen"]["preview"].is_null());
         let preview = &typed["preview"];
-        assert_eq!(preview["text"], "(Shannon, 1948) [Sample]");
+        assert_eq!(preview["text"], "(Shannon, 1948)");
         assert_eq!(preview.as_object().unwrap().len(), 2);
         let completed = engine.call("picker/practice", json!({"action":"complete"}));
         assert_eq!(completed["completed"], preview["text"]);
@@ -5212,7 +5212,7 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
         let completed = engine.call("picker/practice", json!({"action":"complete"}));
         assert_eq!(completed["completed"], grouped["preview"]["text"]);
         let text = completed["completed"].as_str().unwrap();
-        assert!(text.contains("Shannon") && text.contains("Darwin") && text.ends_with("[Sample]"));
+        assert!(text.contains("Shannon") && text.contains("Darwin"));
         assert!(completed["state"]["screen"]["preview"].is_null());
 
         let mut external = deliver(&normal_preview);

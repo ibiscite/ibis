@@ -6641,6 +6641,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case setAppDelivery(app: String, choice: AppPaste?)
     case chooseFile(file: String)
     case chooseZotero
+    case useMyLibrary
     case keepBib(file: String?)
     case replaceKeptBib(confirm: Fingerprint)
     case restoreNightly
@@ -6667,6 +6668,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case setDefaultFormat(format: String?)
     case setDefaultKeyFormat(format: String?)
     case chooseWritingPlaces(places: [WritingPlace])
+    case useRecommended(login: Bool, on: Bool)
     case setCitationLocale(locale: String?)
     case setAppFormat(app: AppId, format: String?)
     case forgetApp(app: AppId)
@@ -6713,6 +6715,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case style = "style"
         case directory = "directory"
         case places = "places"
+        case login = "login"
         case locale = "locale"
         case profile = "profile"
         case group = "group"
@@ -6737,6 +6740,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "set-app-delivery": self = .setAppDelivery(app: try container.decode(String.self, forKey: .app), choice: try container.decodeIfPresent(AppPaste.self, forKey: .choice))
         case "choose-file": self = .chooseFile(file: try container.decode(String.self, forKey: .file))
         case "choose-zotero": self = .chooseZotero
+        case "use-my-library": self = .useMyLibrary
         case "keep-bib": self = .keepBib(file: try container.decodeIfPresent(String.self, forKey: .file))
         case "replace-kept-bib": self = .replaceKeptBib(confirm: try container.decode(Fingerprint.self, forKey: .confirm))
         case "restore-nightly": self = .restoreNightly
@@ -6763,6 +6767,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "set-default-format": self = .setDefaultFormat(format: try container.decodeIfPresent(String.self, forKey: .format))
         case "set-default-key-format": self = .setDefaultKeyFormat(format: try container.decodeIfPresent(String.self, forKey: .format))
         case "choose-writing-places": self = .chooseWritingPlaces(places: try container.decode([WritingPlace].self, forKey: .places))
+        case "use-recommended": self = .useRecommended(login: try container.decode(Bool.self, forKey: .login), on: try container.decode(Bool.self, forKey: .on))
         case "set-citation-locale": self = .setCitationLocale(locale: try container.decodeIfPresent(String.self, forKey: .locale))
         case "set-app-format": self = .setAppFormat(app: try container.decode(AppId.self, forKey: .app), format: try container.decodeIfPresent(String.self, forKey: .format))
         case "forget-app": self = .forgetApp(app: try container.decode(AppId.self, forKey: .app))
@@ -6820,6 +6825,8 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
             try container.encode(file, forKey: .file)
         case .chooseZotero:
             try container.encode("choose-zotero", forKey: .operation)
+        case .useMyLibrary:
+            try container.encode("use-my-library", forKey: .operation)
         case let .keepBib(file):
             try container.encode("keep-bib", forKey: .operation)
             try container.encodeIfPresent(file, forKey: .file)
@@ -6902,6 +6909,10 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case let .chooseWritingPlaces(places):
             try container.encode("choose-writing-places", forKey: .operation)
             try container.encode(places, forKey: .places)
+        case let .useRecommended(login, on):
+            try container.encode("use-recommended", forKey: .operation)
+            try container.encode(login, forKey: .login)
+            try container.encode(on, forKey: .on)
         case let .setCitationLocale(locale):
             try container.encode("set-citation-locale", forKey: .operation)
             try container.encodeIfPresent(locale, forKey: .locale)
@@ -7409,9 +7420,11 @@ struct SettingsLibrary: Codable, Hashable, Sendable {
 struct SettingsLibrarySource: Codable, Hashable, Sendable {
     let id: SettingsLibrarySourceId
     let label: String
+    let line: String
 }
 
 enum SettingsLibrarySourceId: String, Codable, Hashable, Sendable {
+    case myLibrary = "my-library"
     case previousZotero = "previous-zotero"
     case zotero = "zotero"
     case zoteroWeb = "zotero-web"
@@ -7646,6 +7659,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let previousNightlyZotero: PreviousNightlyZotero?
     let projects: [SettingsProject]?
     let recentCopies: [RecentCopy]?
+    let recommendedLogin: Bool?
     let resetUndo: SettingsUndo?
     let rowStates: [SettingsRowState]?
     let shortcut: String?
@@ -7694,6 +7708,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case previousNightlyZotero = "previous_nightly_zotero"
         case projects = "projects"
         case recentCopies = "recent_copies"
+        case recommendedLogin = "recommended_login"
         case resetUndo = "reset_undo"
         case rowStates = "row_states"
         case shortcut = "shortcut"

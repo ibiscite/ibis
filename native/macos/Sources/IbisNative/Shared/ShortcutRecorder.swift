@@ -15,6 +15,8 @@ struct ShortcutRecorder: View {
         Button(action: record) {
             Text(shown).monospaced(!recording && key != nil)
         }
+        // A warning beside it wraps; the key stays readable.
+        .fixedSize()
         .accessibilityLabel(Text(name))
         .accessibilityValue(Text(shown))
     }

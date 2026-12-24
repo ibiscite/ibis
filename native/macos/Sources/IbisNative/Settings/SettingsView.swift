@@ -465,12 +465,14 @@ struct SettingsRowView: View {
     @ObservedObject var libraries: LibrarySources
     let reloadLibrary: () -> Void
     let focus: FocusState<SettingsRowId?>.Binding
+    /// Welcome sets things up, so it offers no way back to a default.
+    let offersReset: Bool
     @State private var confirmingReset = false
 
     /// Settings and Welcome draw declared rows with this one view.
     init(row: SettingsRow, model: SettingsModel, shortcuts: OpeningShortcuts, loginItem: LoginItem,
          libraries: LibrarySources, reloadLibrary: @escaping () -> Void,
-         focus: FocusState<SettingsRowId?>.Binding) {
+         focus: FocusState<SettingsRowId?>.Binding, offersReset: Bool = true) {
         self.row = row
         self.model = model
         self.shortcuts = shortcuts
@@ -478,6 +480,7 @@ struct SettingsRowView: View {
         self.libraries = libraries
         self.reloadLibrary = reloadLibrary
         self.focus = focus
+        self.offersReset = offersReset
     }
 
     private var title: String { SettingsDeclaration.text(row.label) }
@@ -618,6 +621,7 @@ struct SettingsRowView: View {
 
     /// A changed row offers one click back to how Ibis came; an unchanged row shows nothing.
     private var resetToDefault: (() -> Void)? {
+        guard offersReset else { return nil }
         if row.binding == .native(key: .loginItem) {
             return loginItem.canResetToDefault ? { loginItem.resetToDefault() } : nil
         }
@@ -686,7 +690,7 @@ struct SettingsRowView: View {
                              @ViewBuilder recorder: () -> some View) -> some View {
         LabeledContent {
             HStack(spacing: DesignTokens.gapRelated) {
-                if let restore { SettingsResetButton(action: restore) }
+                if offersReset, let restore { SettingsResetButton(action: restore) }
                 recorder().focused(focus, equals: row.id)
             }
         } label: {

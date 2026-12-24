@@ -129,7 +129,7 @@ final class ContractFixtureTests: XCTestCase {
         let after = try reply(PickerActMethod.self, "picker-deliver.json", turn: 1)
         XCTAssertEqual(after.citation.count, 1)
         let practice = try reply(PickerPracticeMethod.self, "picker-practice.complete.json")
-        XCTAssertEqual(practice.completed, "(Shannon, 1948) [Sample]")
+        XCTAssertEqual(practice.completed, "(Shannon, 1948)")
         XCTAssertEqual(refusal(PickerPracticeMethod.self, "picker-practice.refused.json"), -32602)
         XCTAssertEqual(refusal(PickerActMethod.self, "picker-act.refused-in-practice.json"), -32601)
         XCTAssertEqual(refusal(SettingsChangeMethod.self, "settings-change.refused.json"), -32005)

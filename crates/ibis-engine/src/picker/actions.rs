@@ -287,10 +287,11 @@ impl ScreenInput<'_> {
                 _ if self.practice => (
                     E::PracticeSearch,
                     w("picker-sample-card-title"),
-                    Some(w(if mac {
-                        "picker-sample-card-line-mac"
-                    } else {
-                        "picker-sample-card-line"
+                    Some(w(match (self.entries.is_empty(), mac) {
+                        (true, true) => "picker-sample-card-line-mac",
+                        (true, false) => "picker-sample-card-line",
+                        (false, true) => "picker-sample-card-more-mac",
+                        (false, false) => "picker-sample-card-more",
                     })),
                     Some(ChooseLibrary),
                     None,

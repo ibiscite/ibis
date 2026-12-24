@@ -134,8 +134,8 @@ public sealed partial class PickerWindow
 
         offeredWelcome = true;
         var window = new WelcomeWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, OpeningHost,
-            EnableWelcomeShortcut, WelcomePractice, () => ShowSettingsPage(SettingsPageId.Libraries),
-            () => OpenIbisWindow(), () => ShowPopup(forceForeground: true));
+            EnableWelcomeShortcut, WelcomePractice, () => OpenIbisWindow());
+        window.Rows.ZoteroWeb = () => ShowLibraryDetail(new SettingsDetailTargetZoteroWeb());
         welcomeWindow = window;
         ApplyAppearance(window);
         window.Closed += (_, _) =>
@@ -551,7 +551,7 @@ public sealed partial class PickerWindow
 
     private void SubmitSettingsChange(SettingsRows origin, SettingsChangeRequest request)
     {
-        if (request is (SettingsChangeRequestSet or SettingsChangeRequestChooseWritingPlaces or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetKey or SettingsChangeRequestSetAppDelivery or
+        if (request is (SettingsChangeRequestSet or SettingsChangeRequestUseRecommended or SettingsChangeRequestChooseWritingPlaces or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetKey or SettingsChangeRequestSetAppDelivery or
             SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset or SettingsChangeRequestClearHistory)
             && ReferenceEquals(settingsWindow?.Rows, origin))
             preferencesChanged = true;

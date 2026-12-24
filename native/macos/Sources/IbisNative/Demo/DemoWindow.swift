@@ -456,19 +456,13 @@ private struct DemoPresenterNotes: View {
 private struct DemoDocumentHeader: View {
     let place: WritingPlace
     let scale: CGFloat
-    let presenting: Bool
-    private var text: (String) -> String { SettingsDeclaration.text }
 
     var body: some View {
         if let writing = SettingsDeclaration.onboarding.writing.first(where: { $0.id == place }) {
-            DemoCardHeader(title: text(writing.title), scale: scale) {
+            DemoCardHeader(title: SettingsDeclaration.text(writing.title), scale: scale) {
                 WritingPlaceMark(place: place)
             } trailing: {
-                if let example = writing.example {
-                    Text(example).monospaced().foregroundStyle(supportingInk).lineLimit(1)
-                } else if !presenting, let line = writing.line {
-                    Text(text(line)).foregroundStyle(supportingInk).lineLimit(1)
-                }
+                Text(writing.example).monospaced().foregroundStyle(supportingInk).lineLimit(1)
             }
         }
     }
@@ -485,7 +479,7 @@ private struct DemoEditor: View {
     var body: some View {
         let editor = VStack(spacing: 0) {
             if let place = tab.place {
-                DemoDocumentHeader(place: place, scale: scale, presenting: document.presenting)
+                DemoDocumentHeader(place: place, scale: scale)
                 Divider()
             }
             DemoTextView(scroll: document.editor(for: tab), scale: document.scale).id(tab.id)

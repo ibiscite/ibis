@@ -139,6 +139,7 @@ public sealed partial class PickerWindow
     /// <summary>Welcome's Try it page: the picker opens in practice over sample papers.</summary>
     private void WelcomePractice()
     {
+        welcomeWindow?.PracticeOpened();
         // The practice has its own engine; opening the library first would keep it from starting.
         ShowPopup(forceForeground: true, openLibrary: false);
         if (!Practicing)

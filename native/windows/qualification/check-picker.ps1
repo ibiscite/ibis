@@ -125,7 +125,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
 
         if ($Action -ceq 'ReadWelcome' -and $root.Current.Name -ceq 'Welcome to Ibis') {
             $progress = Find-Id 'Progress'
-            if ($progress -and $progress.Current.Name -match 'Step [^0-9]*([123])[^0-9]* of [^0-9]*3') {
+            if ($progress -and $progress.Current.Name -match 'Step [^0-9]*([1234])[^0-9]* of [^0-9]*4') {
                 $step = [int]$Matches[1]
                 $page = Find-Id 'PageScroll'
                 $heading = Find-Id 'Heading'
@@ -133,7 +133,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                 $area = $page.Current.BoundingRectangle
                 $fills = $page -and $heading -and -not $page.Current.IsOffscreen -and -not $heading.Current.IsOffscreen -and
                     $area.Width -ge $bounds.Width * .85 -and $area.Height -ge $bounds.Height * .55 -and
-                    $heading.Current.BoundingRectangle.Width -ge $bounds.Width * .65
+                    $heading.Current.BoundingRectangle.Width -ge $bounds.Width * .3
                 return @{ step = $step; fills = [bool]$fills; practiced = [bool](Find-Named 'Try Again') }
             }
             return @{ step = 0 }

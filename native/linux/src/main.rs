@@ -562,21 +562,17 @@ impl PickerApplication {
             }
         ));
         app.add_action(&welcome);
-        let configure_shortcut = gio::SimpleAction::new("welcome-shortcut", Some(&bool::static_variant_type()));
+        let configure_shortcut = gio::SimpleAction::new("welcome-shortcut", None);
         configure_shortcut.connect_activate(glib::clone!(
             #[weak]
             app,
             #[weak(rename_to = state)]
             self,
-            move |_, configure| {
+            move |_, _| {
                 if let Some(window) = state.window.borrow().as_ref()
                     && let Some(welcome) = window.picker.welcome.get().filter(|welcome| welcome.is_visible())
                 {
-                    if configure.and_then(glib::Variant::get::<bool>) == Some(true) {
-                        state.configure_shortcut(&app, welcome.window());
-                    } else {
-                        state.start_shortcut(&app, welcome.window());
-                    }
+                    state.configure_shortcut(&app, welcome.window());
                 }
             }
         ));
@@ -1410,6 +1406,7 @@ enum Input {
     SetPreference(Preference, PreferenceValue),
     SetEditorEndpoint(bool),
     ChooseWritingPlaces(Vec<ibis_core::contract::settings::WritingPlace>),
+    UseRecommended(bool, bool),
     SetUnpaywallEmail(Option<String>),
     SetKey(PickerActionId, Option<String>),
     OpenSettingsFile,
@@ -1421,6 +1418,7 @@ enum Input {
     NoticeShown(u64, NoticePrompt),
     ChooseLibrary(String),
     ChooseZotero,
+    UseMyLibrary,
     RestoreNightly,
     Discover,
     Command(PickerActionId),
@@ -3179,36 +3177,19 @@ impl Picker {
                     self,
                     move |action| {
                         use settings::WelcomeAction::*;
-                        match action {
-                            Practice => {
-                                window.present();
-                                picker.enqueue(Input::WelcomePractice);
-                            }
-                            Connect | Library | Finish => {
-                                if let Some(view) = picker.welcome.get() {
-                                    view.window().close();
-                                }
-                                picker.leave_practice();
-                                match action {
-                                    Connect => {
-                                        picker.show_settings(&window, None);
-                                        if let Some(view) = picker.settings.get() {
-                                            view.open_page(ibis_engine::settings::declaration::PageId::Libraries);
-                                        }
-                                    }
-                                    Library => {
-                                        if let Some(app) = window.application() {
-                                            app.activate_action("welcome-library", None);
-                                        }
-                                    }
-                                    Finish => {
-                                        picker.enqueue(Input::Open(None));
-                                        window.present();
-                                        picker.search.grab_focus();
-                                    }
-                                    Practice => unreachable!(),
-                                }
-                            }
+                        if matches!(action, Practice) {
+                            window.present();
+                            picker.enqueue(Input::WelcomePractice);
+                            return;
+                        }
+                        if let Some(view) = picker.welcome.get() {
+                            view.window().close();
+                        }
+                        picker.leave_practice();
+                        if matches!(action, Library)
+                            && let Some(app) = window.application()
+                        {
+                            app.activate_action("welcome-library", None);
                         }
                     }
                 ),
@@ -3222,10 +3203,16 @@ impl Picker {
                     self,
                     move |key, value| picker.set_preference(key, value)
                 ),
+                glib::clone!(
+                    #[weak(rename_to = picker)]
+                    self,
+                    move |on, login| picker.enqueue(Input::UseRecommended(on, login))
+                ),
             )
         });
         view.present(shortcut, status);
         self.leave_practice();
+        // Discovery also finds the libraries already on this computer.
         self.enqueue(Input::Discover);
         if self.process.borrow().is_none() {
             self.start(false);
@@ -3396,6 +3383,7 @@ impl Picker {
             self.choose_library.set_sensitive(false);
             self.enqueue(match choice {
                 settings::LibraryChoice::File(path) => Input::ChooseLibrary(path),
+                settings::LibraryChoice::Mine => Input::UseMyLibrary,
                 settings::LibraryChoice::Zotero => Input::ChooseZotero,
                 settings::LibraryChoice::PreviousZotero => Input::RestoreNightly,
                 settings::LibraryChoice::ZoteroWeb => return,
@@ -3892,6 +3880,7 @@ impl Picker {
                 Input::SetPreference(key, value) => Turn::SetPreference(key, value),
                 Input::SetEditorEndpoint(on) => Turn::SetEditorEndpoint(on),
                 Input::ChooseWritingPlaces(places) => Turn::ChooseWritingPlaces(places),
+                Input::UseRecommended(on, login) => Turn::UseRecommended(on, login),
                 Input::SetUnpaywallEmail(email) => Turn::SetUnpaywallEmail(email),
                 Input::SetKey(command, binding) => Turn::SetKey(command, binding),
                 Input::OpenSettingsFile => Turn::OpenSettingsFile,
@@ -3904,6 +3893,7 @@ impl Picker {
                 Input::NoticeShown(opening, prompt) => Turn::NoticeShown(opening, prompt),
                 Input::ChooseLibrary(path) => Turn::ChooseLibrary(path),
                 Input::ChooseZotero => Turn::ChooseZotero,
+                Input::UseMyLibrary => Turn::UseMyLibrary,
                 Input::RestoreNightly => Turn::RestoreNightly,
                 Input::Discover => Turn::Discover,
                 Input::StartPractice | Input::WelcomePractice => {
@@ -4110,6 +4100,7 @@ impl Picker {
                         | Input::SetPreference(..)
                         | Input::SetEditorEndpoint(_)
                         | Input::ChooseWritingPlaces(_)
+                        | Input::UseRecommended(..)
                         | Input::SetUnpaywallEmail(_)
                         | Input::SetKey(..)
                         | Input::OpenSettingsFile
@@ -4121,6 +4112,10 @@ impl Picker {
                 )
             });
             picker.settings_saved(&saved);
+            // Welcome's choices follow the library in use.
+            if picker.welcome.get().is_some_and(|view| view.is_visible()) {
+                picker.enqueue(Input::Discover);
+            }
         }
         let _ = picker
             .search
@@ -4189,7 +4184,10 @@ impl Picker {
             Turn::Open { editor, .. } => editor.clone(),
             _ => None,
         };
-        let choosing_library = matches!(turn, Turn::ChooseLibrary(_) | Turn::ChooseZotero | Turn::RestoreNightly);
+        let choosing_library = matches!(
+            turn,
+            Turn::ChooseLibrary(_) | Turn::ChooseZotero | Turn::UseMyLibrary | Turn::RestoreNightly
+        );
         let opening_practice = matches!(turn, Turn::PracticeOpen);
         let resolving_enter = matches!(turn, Turn::Edit(PickerIntent::Enter { .. }));
         let picking = matches!(&turn, Turn::Search(_) | Turn::Move(_) | Turn::Highlight(_))
@@ -4228,6 +4226,7 @@ impl Picker {
             Turn::SetPreference(..)
                 | Turn::SetEditorEndpoint(_)
                 | Turn::ChooseWritingPlaces(_)
+                | Turn::UseRecommended(..)
                 | Turn::SetUnpaywallEmail(_)
                 | Turn::SetKey(..)
                 | Turn::OpenSettingsFile
@@ -4730,7 +4729,7 @@ impl Picker {
                     } else if choosing_library {
                         picker.choose_library.set_sensitive(true);
                         if let Some(view) = picker.welcome.get().filter(|view| view.is_visible()) {
-                            view.library.reject(&error.to_string());
+                            view.reject_library(&error.to_string());
                         } else if let Some(view) = picker.settings.get().filter(|view| view.is_visible()) {
                             view.library.reject(&error.to_string());
                         } else {
@@ -6011,6 +6010,7 @@ impl Picker {
                 self,
                 move |source| match source {
                     Id::File => picker.open_file_chooser(None),
+                    Id::MyLibrary => picker.choose_library_source(settings::LibraryChoice::Mine),
                     Id::Zotero => picker.choose_library_source(settings::LibraryChoice::Zotero),
                     Id::PreviousZotero => picker.choose_library_source(settings::LibraryChoice::PreviousZotero),
                     Id::ZoteroWeb => picker.choose_library_source(settings::LibraryChoice::ZoteroWeb),
