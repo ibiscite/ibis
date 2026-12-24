@@ -879,7 +879,6 @@ mod tests {
         DeliveryIntent::Return {
             shown,
             shown_reason: None,
-            refusal: None,
         }
     }
 
@@ -890,6 +889,7 @@ mod tests {
         fields: Option<bool>,
         give_back: Option<bool>,
         intent: DeliveryIntent,
+        refusal: Option<CopyReason>,
     ) -> PickerDeliverResult {
         let (dir, engine) = tests::two_books();
         let settings_path = dir.path().join("settings.json");
@@ -912,6 +912,7 @@ mod tests {
             ticket: preview.ticket,
             content_hash: preview.content_hash,
             intent,
+            refusal,
             delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
         };
         let mut received = None;
@@ -1059,7 +1060,7 @@ mod tests {
             (System::Linux, "gnome-terminal-server", false),
             (System::Web, "docs.google.com", false),
         ] {
-            let grant = desktop_grant(system, id, "apa", None, None, return_to(DeliveryAction::Paste));
+            let grant = desktop_grant(system, id, "apa", None, None, return_to(DeliveryAction::Paste), None);
             assert_eq!(grant.text, "(Vale, 2024)");
             assert_eq!(grant.give_back, system == System::Macos && expected_paste);
             assert_eq!(grant.word.is_some(), id == "WINWORD.EXE", "{id}");
@@ -1083,22 +1084,17 @@ mod tests {
     #[test]
     fn word_delivery_capabilities_match_on_mac_and_windows() {
         let paste = return_to(DeliveryAction::Paste);
-        let moved = DeliveryIntent::Return {
-            shown: DeliveryAction::Paste,
-            shown_reason: None,
-            refusal: Some(CopyReason::TargetChanged),
-        };
         for (system, id) in [(System::Macos, "com.microsoft.Word"), (System::Windows, "WINWORD.EXE")] {
-            for (intent, fields, format, live) in [
-                (paste, None, "apa", true),
-                (paste, Some(true), "apa", true),
-                (paste, Some(false), "apa", false),
-                (DeliveryIntent::Copy {}, None, "apa", false),
-                (return_to(DeliveryAction::Copy), None, "apa", false),
-                (moved, None, "apa", false),
-                (paste, None, "pandoc", false),
+            for (intent, refusal, fields, format, live) in [
+                (paste, None, None, "apa", true),
+                (paste, None, Some(true), "apa", true),
+                (paste, None, Some(false), "apa", false),
+                (DeliveryIntent::Copy {}, None, None, "apa", false),
+                (return_to(DeliveryAction::Copy), None, None, "apa", false),
+                (paste, Some(CopyReason::TargetChanged), None, "apa", false),
+                (paste, None, None, "pandoc", false),
             ] {
-                let grant = desktop_grant(system, id, format, fields, None, intent);
+                let grant = desktop_grant(system, id, format, fields, None, intent, refusal);
                 assert_eq!(
                     grant.word.is_some(),
                     live,
@@ -1127,7 +1123,7 @@ mod tests {
             } else {
                 DeliveryIntent::Copy {}
             };
-            let grant = desktop_grant(System::Macos, "com.apple.TextEdit", "apa", None, setting, intent);
+            let grant = desktop_grant(System::Macos, "com.apple.TextEdit", "apa", None, setting, intent, None);
             assert_eq!(grant.plan.action == DeliveryAction::Paste, paste, "{setting:?}");
             assert_eq!(grant.give_back, expected, "{setting:?}, paste {paste}");
         }
@@ -1153,6 +1149,7 @@ mod tests {
                     ticket: preview.ticket,
                     content_hash: preview.content_hash,
                     intent: return_to(DeliveryAction::Paste),
+                    refusal: None,
                     delivery: id.repeat(32).try_into().unwrap(),
                 },
                 Context {

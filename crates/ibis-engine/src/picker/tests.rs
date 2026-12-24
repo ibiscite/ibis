@@ -602,6 +602,7 @@ fn only_the_cited_file_can_withhold_picker_delivery() {
         ticket: preview.ticket,
         content_hash: preview.content_hash,
         intent: DeliveryIntent::Copy {},
+        refusal: None,
         delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
     };
     let old = act(&mut picker, &engine, json!({"intent":"type","query":"bridge"}));
@@ -1286,6 +1287,7 @@ fn repeated_reference_occurrences_keep_their_pages_through_delivery() {
             ticket: preview.ticket,
             content_hash: preview.content_hash,
             intent: DeliveryIntent::Copy {},
+            refusal: None,
             delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
         },
         Context::default(),
