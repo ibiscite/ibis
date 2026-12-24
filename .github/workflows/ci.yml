@@ -9,8 +9,11 @@ on:
 permissions:
   contents: read
 
+# Main runs one check at a time, and only its newest merge waits for the next, so
+# pull requests get the machines. A merge in between ends as cancelled with no
+# jobs: that means not tested, never passed.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.event.pull_request.number || 'main' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Ibis looks references up online by default; checks never reach a real server.
@@ -87,7 +90,7 @@ jobs:
         if: matrix.part == 'rust'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends pandoc zsh fish \
+          sudo apt-get install -y --no-install-recommends pandoc zsh fish strace \
             libreoffice-writer-nogui libreoffice-uiconfig-writer libreoffice-script-provider-python
           python3 scripts/pdfium.py linux-x64 --output "$RUNNER_TEMP/pdfium"
           echo "IBIS_PDFIUM=$RUNNER_TEMP/pdfium/libpdfium.so" >> "$GITHUB_ENV"

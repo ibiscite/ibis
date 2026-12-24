@@ -6,6 +6,8 @@ mod maintenance_home;
 mod private_home;
 mod readiness;
 mod shell_replies;
+#[cfg(target_os = "linux")]
+mod stopped;
 
 use ibis::daemon::{Connection, Endpoint};
 use ibis_engine::actions::{ActionId, Route};

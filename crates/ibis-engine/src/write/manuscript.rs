@@ -105,7 +105,7 @@ pub(crate) fn undo(
     let target = target(path)?;
     let _lock = store.lock()?;
     let current = bib::read(path)?;
-    let backup = store.latest_backup(&target)?.ok_or(WriteProblem::Changed)?;
+    let backup = store.latest_backup(&target, &current)?.ok_or(WriteProblem::Changed)?;
     let before = bib::read(&backup)?;
     if bib::token(&backup, &before, &current) != *token {
         return Err(WriteProblem::Changed.into());

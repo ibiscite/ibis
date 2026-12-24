@@ -139,8 +139,17 @@ impl Proposals {
         self.dir.with_file_name("library-backups").join(identity.as_str())
     }
 
-    pub(super) fn latest_backup(&self, target: &Target) -> Result<Option<PathBuf>, WriteError> {
-        Ok(backups(&self.backup_directory(target))?.pop().map(|(_, path)| path))
+    /// What the file held before its last change, where it holds `current` now.
+    /// A write that a crash stopped after its backup changed nothing, so that
+    /// backup holds what the file still does, and is not the one to undo to.
+    pub(super) fn latest_backup(&self, target: &Target, current: &str) -> Result<Option<PathBuf>, WriteError> {
+        let backups = backups(&self.backup_directory(target))?;
+        let unfinished = |path: &Path| fs::read(path).is_ok_and(|bytes| bytes == current.as_bytes());
+        Ok(backups
+            .into_iter()
+            .rev()
+            .map(|(_, path)| path)
+            .find(|path| !unfinished(path)))
     }
 
     /// Only called after replacement, while holding the proposal writer lock.
