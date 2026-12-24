@@ -3717,7 +3717,7 @@ impl Picker {
         // Another library starts with an empty Search. What is typed from here on is a search in it.
         if matches!(
             input,
-            Input::ChooseLibrary(_) | Input::ChooseZotero | Input::RestoreNightly
+            Input::ChooseLibrary(_) | Input::ChooseZotero | Input::RestoreNightly | Input::UndoReset(_)
         ) {
             self.search.set_text("");
         }

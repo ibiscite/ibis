@@ -1139,7 +1139,15 @@ class LibraryPage:
              f"the list was not in the order {', '.join(titles)}")
 
     def merge(self, keep, _other):
-        self.act(say("local-merge"), keep)
+        self.act(say("local-merge"))
+        circle = wait(lambda: self.shown(keep, pyatspi.ROLE_RADIO_BUTTON), f"the merge did not offer {keep}")[0]
+        for step in ("Tab", "Tab", "Tab", "Down", "Down"):  # By keyboard: GTK gives this circle no action to press.
+            if any(node.getState().contains(pyatspi.STATE_FOCUSED) for node in self.shown(keep)):
+                break
+            key(step)
+            time.sleep(.2)
+        key("space")
+        wait(lambda: circle.getState().contains(pyatspi.STATE_CHECKED), f"the merge did not take {keep}")
         self.save(say("local-merge"))
 
     def restore(self):
