@@ -481,6 +481,10 @@ if [[ "$mode" == shots ]]; then
             IBIS_CONFIG_DIR="$profile" "$bundle/Contents/MacOS/ibis" settings set online_actions false >/dev/null
             args+=(--file "$profile/check-library.bib")
             ;;
+          reviewChanges)
+            cp "$root/fixtures/review-changes.bib" "$profile/Field Notes.bib"
+            args+=(--file "$profile/Field Notes.bib")
+            ;;
           none) ;;
           missing) args+=(--file "$config/Missing.csljson");;
           unreadable) args+=(--file "$config/Unreadable.csljson");;

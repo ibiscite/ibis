@@ -8,13 +8,13 @@ use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use ibis_core::contract::change::{ChangePresentation, ChangeSet};
 use ibis_core::contract::home::{
-    HomeCitedGroup, HomeCitedScope, HomeDocument, HomeExport, HomeJobState, HomeLibraryOverview, HomeModel,
-    HomePackOptions, HomePackSource, HomeReference, HomeReport, HomeResult, HomeSection, HomeWords, HomeWork,
+    HomeChange, HomeChangeResult, HomeCitedGroup, HomeCitedScope, HomeDocument, HomeExport, HomeJobState,
+    HomeLibraryOverview, HomeModel, HomeOffer, HomePackOptions, HomePackSource, HomeReference, HomeReport, HomeResult,
+    HomeSection, HomeWords, HomeWork,
 };
+use ibis_core::contract::picker::PickerIntent;
 use ibis_core::contract::system_actions::{AiAdditionDecision, AiAdditionState, SystemReferenceChange};
 use ibis_core::contract::{Fingerprint, ItemRef};
-use ibis_engine::request::BibRequest;
-use ibis_engine::write::bibtools::BibResult;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::io;
@@ -33,15 +33,15 @@ mod share;
 pub struct Hooks {
     pub preview_reference: Box<dyn Fn(ItemRef, Option<String>)>,
     pub open_picker: Box<dyn Fn()>,
-    pub look_up_reference: Box<dyn Fn(String, Option<String>)>,
+    pub look_up: Box<dyn Fn(PickerIntent, Option<String>)>,
     pub use_library: Box<dyn Fn(String)>,
 }
 
-/// The reviewed request already holds its fingerprint. Its row number is
+/// `apply` makes exactly the change shown. Its row number is
 /// meaningful only while this report remains on screen.
 struct InlineReview {
     changes: ChangeSet,
-    request: BibRequest,
+    apply: HomeChange,
     finding: Option<usize>,
     recheck: Option<String>,
 }
@@ -58,15 +58,8 @@ struct Bibliography {
 }
 
 enum Undo {
-    Manuscript {
-        path: String,
-        token: Fingerprint,
-    },
-    Bib {
-        path: PathBuf,
-        token: Fingerprint,
-        recheck: Option<String>,
-    },
+    Manuscript { path: String, token: Fingerprint },
+    Bib { undo: HomeChange, recheck: Option<String> },
 }
 
 const SECTIONS: [HomeSection; 4] = [
@@ -202,13 +195,20 @@ fn problem(error: &io::Error) -> String {
     }
 }
 
+/// The file an Undo restores.
+fn changed_file(undo: &HomeChange) -> Option<String> {
+    match undo {
+        HomeChange::Undo { path, .. } => Some(path.clone()),
+        HomeChange::Offered { .. } => None,
+    }
+}
+
 fn document_check(work: &HomeWork) -> bool {
     matches!(
         work,
         HomeWork::OpenDocument { .. }
             | HomeWork::CheckDocument { .. }
             | HomeWork::CheckDocumentLocal { .. }
-            | HomeWork::RenameKey { .. }
             | HomeWork::UndoRename { .. }
     )
 }
@@ -327,6 +327,10 @@ impl IbisWindow {
     /// Cited, filtered to what was cited since Ibis opened, as the picker's Cited Since Opening asks.
     pub fn show_cited_since_opening(&self) {
         self.0.set_since_opening(true);
+    }
+
+    pub fn open_document(&self, path: String) {
+        self.0.open(path);
     }
 
     /// The Library page with Paste to Add open and its box focused, as Add Reference asks.
@@ -514,16 +518,7 @@ impl Home {
             ));
         }
         self.window.add_controller(keys);
-        let drop = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
-        let home = Rc::downgrade(self);
-        drop.connect_drop(move |_, value, _, _| {
-            let (Some(home), Ok(files)) = (home.upgrade(), value.get::<gdk::FileList>()) else {
-                return false;
-            };
-            let paths: Vec<_> = files.files().into_iter().filter_map(library::local_path).collect();
-            home.drop_paths(paths)
-        });
-        self.window.add_controller(drop);
+        self.accept_files();
         self.render();
     }
 
@@ -824,11 +819,21 @@ impl Home {
     }
 
     fn launch_file(self: &Rc<Self>, path: &str) {
-        gtk::FileLauncher::new(Some(&gio::File::for_path(path))).launch(
-            Some(&self.window),
-            gio::Cancellable::NONE,
-            self.launch_result(),
-        );
+        let file = gio::File::for_path(path);
+        let home = self.clone();
+        glib::spawn_future_local(async move {
+            let access = file
+                .query_info_future(
+                    gio::FILE_ATTRIBUTE_ACCESS_CAN_WRITE,
+                    gio::FileQueryInfoFlags::NONE,
+                    glib::Priority::DEFAULT,
+                )
+                .await;
+            let launcher = gtk::FileLauncher::new(Some(&file));
+            // A sandboxed word processor otherwise gets the document read-only, so nothing could be corrected in it.
+            launcher.set_writable(access.is_ok_and(|info| info.boolean(gio::FILE_ATTRIBUTE_ACCESS_CAN_WRITE)));
+            launcher.launch(Some(&home.window), gio::Cancellable::NONE, home.launch_result());
+        });
     }
 
     fn set_document(&self, document: HomeDocument) {
@@ -1025,10 +1030,7 @@ impl Home {
         let say = |text: String| self.messages.borrow_mut()[slot(destination)] = Some(text);
         // A library check contributes one preview for its file.
         let fixes = match &result {
-            HomeResult::Report { report } if !report.fixes.is_empty() => report
-                .fixes_file
-                .clone()
-                .map(|path| (PathBuf::from(path), report.fixes.clone())),
+            HomeResult::Report { report } => report.fixes,
             _ => None,
         };
         let mut bibliography_items = Vec::new();
@@ -1158,43 +1160,16 @@ impl Home {
         {
             self.busy.set(false);
             self.review_bibliography(destination, bibliography_items);
-        } else if let Some((path, set)) = fixes
+        } else if let Some(offer) = fixes
             && self.section.get() == destination
             && self.pending_document.borrow().is_none()
         {
             self.busy.set(false);
             self.job.take();
-            self.preview(None, None, move |apply| BibRequest::Fix {
-                path: path.clone(),
-                keys: None,
-                documents: Vec::new(),
-                journals: false,
-                capitals: false,
-                sort: false,
-                files: false,
-                pdfs: false,
-                set: set.clone(),
-                apply,
-            });
+            self.preview(None, None, offer);
         } else {
             self.end(destination);
         }
-    }
-
-    fn preview_library_tool(self: &Rc<Self>, path: String, tidy: bool, files: bool, pdfs: bool) {
-        let path = PathBuf::from(path);
-        self.preview(None, None, move |apply| BibRequest::Fix {
-            path: path.clone(),
-            keys: None,
-            documents: Vec::new(),
-            journals: tidy,
-            capitals: tidy,
-            sort: false,
-            files,
-            pdfs,
-            set: Vec::new(),
-            apply,
-        });
     }
 
     /// Reserve the connection synchronously, before a second activation
@@ -1206,25 +1181,24 @@ impl Home {
         self.render();
     }
 
-    async fn bib(self: &Rc<Self>, request: BibRequest, destination: HomeSection) -> Option<BibResult> {
+    async fn bib(self: &Rc<Self>, request: HomeChange, destination: HomeSection) -> Option<HomeChangeResult> {
         let answer = self.call(move |stream| stream.bib(&request)).await;
         let failed = match answer {
-            Ok(BibResult::Refused { .. }) => word("picker-native-request-failed"),
+            Ok(HomeChangeResult::Refused { message }) => message,
             Ok(result) => return Some(result),
             Err(error) if error.kind() == io::ErrorKind::Interrupted => return None,
-            Err(error) => problem(&error),
+            Err(error) => {
+                // The library's tools may no longer be on offer: read them again.
+                self.overview_stale.set(true);
+                problem(&error)
+            }
         };
         self.messages.borrow_mut()[slot(destination)] = Some(failed);
         self.end(destination);
         None
     }
 
-    fn preview(
-        self: &Rc<Self>,
-        finding: Option<usize>,
-        recheck: Option<String>,
-        request: impl Fn(Option<Fingerprint>) -> BibRequest + 'static,
-    ) {
+    fn preview(self: &Rc<Self>, finding: Option<usize>, recheck: Option<String>, offer: HomeOffer) {
         if self.busy.get() {
             return;
         }
@@ -1232,23 +1206,22 @@ impl Home {
         self.begin_bib();
         let home = self.clone();
         glib::spawn_future_local(async move {
-            let Some(result) = home.bib(request(None), destination).await else {
+            let Some(result) = home.bib(HomeChange::Offered { offer, apply: None }, destination).await else {
                 return;
             };
             if home.section.get() != destination || home.pending_document.borrow().is_some() {
                 home.end(destination);
                 return;
             }
-            if let BibResult::Preview(preview) = result {
-                let changes = preview.changes;
+            if let HomeChangeResult::Preview { changes, apply } = result {
                 match changes.presentation {
                     ChangePresentation::Unchanged => {
                         home.messages.borrow_mut()[slot(destination)] = Some(changes.summary);
                     }
                     ChangePresentation::Inline | ChangePresentation::Diff => {
                         home.reviewing.replace(Some(Rc::new(InlineReview {
-                            request: request(Some(changes.confirm.clone())),
                             changes,
+                            apply,
                             finding,
                             recheck,
                         })));
@@ -1257,12 +1230,11 @@ impl Home {
                         // Keep the connection available for Apply while the modal dialog is up.
                         home.busy.set(false);
                         home.render();
-                        let confirmed = request(Some(changes.confirm.clone()));
                         let weak = Rc::downgrade(&home);
                         home.words(|words| {
                             crate::review::present(&home.window, &changes, words, move || {
                                 if let Some(home) = weak.upgrade() {
-                                    home.apply(confirmed, recheck);
+                                    home.apply(apply, recheck);
                                 }
                             });
                         });
@@ -1295,45 +1267,42 @@ impl Home {
             }
             home.reviewing.take();
             if apply {
-                home.apply(pending.request.clone(), pending.recheck.clone());
+                home.apply(pending.apply.clone(), pending.recheck.clone());
             } else {
                 home.render();
             }
         }))
     }
 
-    fn apply(self: &Rc<Self>, request: BibRequest, recheck: Option<String>) {
+    fn apply(self: &Rc<Self>, change: HomeChange, recheck: Option<String>) {
         if self.busy.get() {
             return;
         }
-        let path = match &request {
-            BibRequest::Fix { path, .. } | BibRequest::Add { path, .. } => path.clone(),
-            _ => return,
-        };
         let destination = self.section.get();
         self.begin_bib();
         let home = self.clone();
         glib::spawn_future_local(async move {
-            let Some(result) = home.bib(request, destination).await else {
+            let Some(result) = home.bib(change, destination).await else {
                 return;
             };
-            if let BibResult::Applied(change) = result {
-                home.receipt.replace(change.undo.map(|token| Receipt {
-                    text: format!("{} · {}", change.changes.file, change.changes.summary),
+            if let HomeChangeResult::Applied { changes, undo } = result {
+                let shown = || home.overview.borrow().as_ref()?.path.clone();
+                let changed = undo.as_ref().and_then(changed_file).or_else(shown);
+                home.receipt.replace(undo.map(|undo| Receipt {
+                    text: format!("{} · {}", changes.file, changes.summary),
                     undo: Undo::Bib {
-                        path: path.clone(),
-                        token,
+                        undo,
                         recheck: recheck.clone(),
                     },
                 }));
-                home.bib_changed(path, recheck, destination);
+                home.bib_changed(changed, recheck, destination);
             } else {
                 home.end(destination);
             }
         });
     }
 
-    fn bib_changed(self: &Rc<Self>, path: PathBuf, recheck: Option<String>, destination: HomeSection) {
+    fn bib_changed(self: &Rc<Self>, file: Option<String>, recheck: Option<String>, destination: HomeSection) {
         if let Some(path) = recheck {
             self.reports.borrow_mut()[slot(HomeSection::ThisDocument)] = None;
             if self.pending_document.borrow().is_none() {
@@ -1343,7 +1312,10 @@ impl Home {
             }
         } else {
             self.overview_stale.set(true);
-            (self.hooks.use_library)(path.to_string_lossy().into_owned());
+            // The window can show another library by now.
+            if let Some(path) = file {
+                (self.hooks.use_library)(path);
+            }
         }
         self.end(destination);
     }
@@ -1357,18 +1329,15 @@ impl Home {
             Undo::Manuscript { path, token } => {
                 self.run_in(HomeWork::UndoRename { path, token }, HomeSection::ThisDocument);
             }
-            Undo::Bib { path, token, recheck } => {
+            Undo::Bib { undo, recheck } => {
                 let destination = self.section.get();
                 self.begin_bib();
                 let home = self.clone();
+                let changed = changed_file(&undo);
                 glib::spawn_future_local(async move {
-                    let request = BibRequest::Undo {
-                        path: path.clone(),
-                        token,
-                    };
-                    if let Some(result) = home.bib(request, destination).await {
-                        if matches!(result, BibResult::Undone {}) {
-                            home.bib_changed(path, recheck, destination);
+                    if let Some(result) = home.bib(undo, destination).await {
+                        if matches!(result, HomeChangeResult::Undone {}) {
+                            home.bib_changed(changed, recheck, destination);
                         } else {
                             home.end(destination);
                         }
@@ -1756,8 +1725,8 @@ impl Home {
             let lookup = button(&words.add_reference, true);
             lookup.set_sensitive(!self.input_blank.get());
             self.on_click(&lookup, |home| {
-                let input = Self::text(&home.input);
-                (home.hooks.look_up_reference)(input.trim().to_owned(), home.library_file.borrow().clone());
+                let text = Self::text(&home.input).trim().to_owned();
+                (home.hooks.look_up)(PickerIntent::LookupText { text }, home.library_file.borrow().clone());
             });
             let actions = buttons();
             actions.append(&lookup);

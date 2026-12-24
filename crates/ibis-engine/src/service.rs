@@ -174,6 +174,9 @@ pub struct ZoteroGroup {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SearchHit {
     pub item: SnapshotObject,
+    /// The title without formatting marks, for a list that shows plain text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     pub score: u32,
     pub matched: Vec<MatchField>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -190,6 +193,18 @@ pub struct SearchHit {
     /// The record's link was dead at the last recent link check.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dead_link: bool,
+}
+/// One reference with its title as every front end shows it.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Shown {
+    #[serde(flatten)]
+    pub item: SnapshotObject,
+    /// The title without formatting marks, for a card that shows plain text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+pub(crate) fn plain_title(item: &SnapshotObject) -> Option<String> {
+    item.object.as_record()?.summary().title
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SearchDisplay {
@@ -290,7 +305,7 @@ impl<T: Serialize> DispatchResult<T> {
 pub enum Reply {
     Libraries(health::Checked<LibrariesResult>),
     Search(Box<SearchResult>),
-    Show(Box<health::Checked<SnapshotObject>>),
+    Show(Box<health::Checked<Shown>>),
     ZoteroLink(health::Checked<ZoteroLinkResult>),
     Citation(Box<health::Checked<CitationResult>>),
     Project(health::Checked<ProjectResult>),
@@ -1049,6 +1064,7 @@ impl Engine {
                     SearchHit {
                         updates,
                         dead_link,
+                        title: plain_title(hit.item),
                         item: hit.item.clone(),
                         score: hit.score,
                         display: request.display.and_then(|language| {
@@ -1519,7 +1535,7 @@ impl State {
         libraries.retain(|id, _| !replaced.contains(id));
         libraries.extend(entries.into_iter().map(|(info, _)| (info.id.clone(), info)));
         let index = if combined.fingerprints().full == old.index.snapshot().fingerprints().full
-            && combined.same_redirects(old.index.snapshot())
+            && combined.same_held(old.index.snapshot())
         {
             old.index.clone()
         } else {
