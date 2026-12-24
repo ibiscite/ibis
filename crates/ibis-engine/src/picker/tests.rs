@@ -466,7 +466,17 @@ fn start_over_is_offered_only_when_there_is_something_to_start_over() {
     act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
     let added = act(&mut picker, &engine, json!({"intent":"add"}));
     assert!(starts_over(&added));
-    assert!(!starts_over(&act(&mut picker, &engine, json!({"intent":"start-over"}))));
+    // From Commands it says once that the citation is gone, beside Undo.
+    act(&mut picker, &engine, json!({"intent":"open-palette"}));
+    act(&mut picker, &engine, json!({"intent":"type","query":"start over"}));
+    let cleared = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"enter","variant":"primary","run_action":true}),
+    );
+    assert!(cleared.citation.iter().all(|entry| !entry.added) && !starts_over(&cleared));
+    assert_eq!(cleared.screen.notice.unwrap().text, "Citation cleared.");
+    assert_eq!(cleared.reads_as, None);
 }
 
 #[test]
