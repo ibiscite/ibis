@@ -19,6 +19,7 @@
   small { margin: 0; font-weight: 400 }
   .actions, .page, #basket { display: flex; flex-wrap: wrap; gap: .4rem; margin-block: .5rem }
   .page input { flex: 1 1 6rem }
+  .page select { flex: 0 1 8rem }
   #status, #preview { white-space: pre-wrap; margin-block: .5rem }
   #status:not(:empty) { border-inline-start: 3px solid Highlight; padding: .6rem }
   #basket button { font-size: .9rem }
@@ -35,6 +36,19 @@
   <div class="actions">
     <button id="insert" disabled class="primary" data-word="insert"></button>
     <button id="add" disabled data-word="add"></button>
+    <button id="open-pdf" disabled data-word="openPdf"></button>
+    <button id="more" disabled aria-expanded="false" aria-controls="details" data-word="details"></button>
+  </div>
+  <div id="details" hidden>
+    <div class="page">
+      <select id="term"></select>
+      <input id="locator" autocomplete="off">
+    </div>
+    <label for="prefix" data-word="prefix"></label>
+    <input id="prefix" autocomplete="off">
+    <label for="suffix" data-word="suffix"></label>
+    <input id="suffix" autocomplete="off">
+    <label><input type="checkbox" id="omit-author"> <span data-word="omitAuthor"></span></label>
   </div>
   <h2 data-word="document"></h2>
   <label for="style" data-word="style"></label>

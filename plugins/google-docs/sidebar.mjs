@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { bibliographyEditor, survey, documentOptions, documentStyle, engineCall, run, TimedOut } from "../word/client.mjs";
-import { citationValues, pickerSession, addsReference, resultKey, reviewCitations, showPickerActions, watchQuery } from "../word/session.mjs";
+import { citationValues, pickerSession, resultKey, reviewCitations, showPickerActions, watchQuery } from "../word/session.mjs";
 import { googleDocument } from "./gdocs.mjs";
 
 // The build supplies catalogue. All document and library text stays text.
@@ -14,13 +14,15 @@ for (const el of document.querySelectorAll("[data-word]")) el.textContent = word
 query.placeholder = words.searchLibrary;
 query.setAttribute("aria-label", words.searchLibrary);
 get("results").setAttribute("aria-label", words.references);
+get("term").replaceChildren(...catalogue.terms.map(([value, label]) => new Option(label, value)));
+get("term").setAttribute("aria-label", words.locator);
 const tell = message => { get("status").textContent = message; };
 const element = (tag, text) => {
   const el = document.createElement(tag);
   el.textContent = text;
   return el;
 };
-let token, session, state, busy = false, currentStyle;
+let token, session, state, busy = false, currentStyle, typing = Promise.resolve();
 
 // Ibis keeps this connection until someone disconnects it. The key stays in
 // this browser: Apps Script properties would send it to Google. A browser
@@ -37,10 +39,12 @@ function disconnect() {
   token = state = currentStyle = null;
   session?.close();
   session = null;
+  typing = Promise.resolve();
   query.oncompositioncancel();
   query.value = "";
   query.setAttribute("aria-expanded", "false");
   query.removeAttribute("aria-activedescendant");
+  showDetails(false);
   for (const id of ["results", "basket", "preview", "empty", "citations", "entry-editor", "style"]) get(id).replaceChildren();
   get("delay-updates").checked = false;
   main.hidden = true;
@@ -101,6 +105,9 @@ function render(next) {
   state = next;
   const screen = state.screen, list = get("results");
   showPickerActions(screen, get("insert"), get("add"));
+  get("open-pdf").disabled = !opensPdf();
+  get("more").disabled = !detailed();
+  if (!get("details").hidden) fillDetails();
   list.replaceChildren();
   let active = null;
   for (const section of screen.sections) {
@@ -197,7 +204,75 @@ function write(name, options = {}, beginWrite) {
 }
 const command = (name, options) => write(name, options).then(listDocument);
 
+/** Whether Ibis has a PDF of the highlighted paper to open. */
+function opensPdf() {
+  const menu = state.highlight && state.screen.row_menus.find(m => m.items.some(item => same(item, state.highlight)));
+  return !!menu?.groups.some(group => group.commands.some(command => command.id === "open-pdf"));
+}
+/** Opens the PDF on this computer's screen. The sidebar never sees it. */
+async function openPdf() {
+  await typing;
+  if (!state.highlight) return;
+  if (!opensPdf()) return tell(words.noPdf);
+  const { effect } = render(await session.rowAction(state.revision, state.highlight, "open-pdf"));
+  if (effect?.effect !== "open") throw Error("pdfOpenFailed");
+}
+
+// The details belong to the highlighted paper, else to the last one added.
+const detailed = () => state.citation.find(e => same(e.row.id, state.highlight)) ?? state.citation.at(-1);
+const detailFields = ["locator", "term", "prefix", "suffix", "omit-author"].map(get);
+const [locator, term, prefix, suffix, omitAuthor] = detailFields;
+let filled, unsaved = false, saving = null;
+function fillDetails() {
+  const entry = detailed();
+  if (!entry) return showDetails(false);
+  // What the person types stays until another paper is highlighted.
+  if (same(filled, entry.row.id)) return;
+  filled = entry.row.id;
+  const { details } = entry;
+  locator.value = details.locator?.value ?? "";
+  term.value = details.locator?.term ?? "page";
+  prefix.value = details.prefix ?? "";
+  suffix.value = details.suffix ?? "";
+  omitAuthor.checked = details.form === "year-only";
+  locator.setAttribute("aria-label", words.locatorFor.replace("{title}", () => entry.row.title || words.untitled));
+}
+function showDetails(open) {
+  filled = null;
+  get("details").hidden = !open;
+  get("more").setAttribute("aria-expanded", String(open));
+  if (open) fillDetails();
+}
+async function toggleDetails() {
+  await typing;
+  const open = get("details").hidden && !!detailed();
+  await saving;
+  showDetails(open);
+  (open ? locator : query).focus();
+}
+/** Every change shows in the citation at once. One save runs at a time, with the latest text. */
+function saveDetails() {
+  unsaved = true;
+  return saving ??= (async () => {
+    try {
+      while (unsaved) {
+        unsaved = false;
+        const entry = state.citation.find(e => same(e.row.id, filled));
+        if (!entry) return;
+        const value = locator.value.trim();
+        await act({ intent: "details", target: entry.edit_target, details: { ...entry.details,
+          locator: value ? { term: term.value, value } : null,
+          prefix: prefix.value || null, suffix: suffix.value || null,
+          form: omitAuthor.checked ? "year-only" : entry.details.form === "year-only" ? null : entry.details.form,
+        } });
+      }
+    } catch (error) { failed(error); }
+    finally { saving = null; }
+  })();
+}
+
 async function insert(clicked = null) {
+  await saving;
   const seen = clicked ?? (state.query === query.value ? state.highlight : null);
   const next = await act({ intent: "enter", seen, clicked, page: null, run_action: false });
   if (!next.deliver || !next.screen.preview) return;
@@ -211,6 +286,7 @@ async function insert(clicked = null) {
     if (!word) throw Error("refusalCitation");
     result = await write("insert", citationValues(word), beginWrite);
   });
+  showDetails(false);
   // The receipt covers the document write. Reading the sidebar back can fail independently.
   query.value = "";
   query.focus();
@@ -220,28 +296,51 @@ async function insert(clicked = null) {
   query.focus();
 }
 async function add() {
+  await typing;
+  await saving;
+  showDetails(false);
+  if (get("add").disabled) return query.focus();
   query.value = (await act({ intent: "add" })).query || "";
   query.focus();
 }
 const composing = watchQuery(query, () => {
   const owner = session;
-  return owner?.type(query.value).then(next => owner === session && render(next), failed);
+  return typing = owner?.type(query.value).then(next => owner === session && render(next), failed);
 });
+/** The four Enter keys, the same everywhere in Ibis. A held key counts once. */
+function enterKey(event) {
+  event.preventDefault();
+  const held = [event.shiftKey, event.ctrlKey || event.metaKey, event.altKey];
+  if (event.repeat || held.filter(Boolean).length > 1) return;
+  const [adding, opening, details] = held;
+  return perform(adding ? add : opening ? openPdf : details ? toggleDetails : insert);
+}
 query.onkeydown = event => {
-  if (busy || !session || composing() || event.isComposing || event.keyCode === 229 || (event.key === "Enter" && event.repeat)) return;
+  if (busy || !session || composing() || event.isComposing || event.keyCode === 229) return;
+  if (event.key === "Enter") return enterKey(event);
   const key = resultKey(event);
   let work;
-  if (addsReference(event, state?.screen)) {
-    event.preventDefault();
-    if (event.repeat || get("add").disabled) return;
-    work = add;
-  } else if (key === "choose") work = event.ctrlKey || event.metaKey ? add : insert;
-  else if (key?.intent === "move") work = () => act(key);
+  if (key?.intent === "move") work = () => act(key);
   else if (key === "clear" && query.value) work = () => { query.value = ""; return act({ intent: "clear-search" }); };
   if (work) { event.preventDefault(); return perform(work); }
 };
+get("details").onkeydown = event => {
+  if (busy || !session || event.isComposing || event.keyCode === 229) return;
+  // A menu keeps its own Enter.
+  if (event.key === "Enter" && event.target !== term) return enterKey(event);
+  if (event.key === "Escape") {
+    event.preventDefault();
+    return perform(toggleDetails);
+  }
+};
+for (const field of detailFields) field.oninput = saveDetails;
+const mac = /Mac/.test(globalThis.navigator?.platform);
+for (const [id, macKeys, keys] of [["insert", "↩", "Enter"], ["add", "⇧↩", "Shift+Enter"],
+  ["open-pdf", "⌘↩", "Ctrl+Enter"], ["more", "⌥↩", "Alt+Enter"]]) get(id).title = mac ? macKeys : keys;
 get("insert").onclick = () => perform(insert);
 get("add").onclick = () => perform(add);
+get("open-pdf").onclick = () => perform(openPdf);
+get("more").onclick = () => perform(toggleDetails);
 get("edit-bibliography").onclick = () => perform(async () => {
   const review = await write("review-bibliography");
   if (!review.entries.length) return tell(words.noUpdates);

@@ -145,6 +145,8 @@ fn picker_turn(params: &Value) -> bool {
                 "type" | "add" | "move" | "highlight" | "clear-search" | "start-over" | "use-format" | "details"
                 | "remove",
             ) => true,
+            // Opens on this computer's screen. The browser gets no path and no page.
+            Some("row-action") => p["action"] == "open-pdf",
             _ => false,
         },
         _ => false,
@@ -209,7 +211,7 @@ fn handle(
             if !pairing.accepts(origin, authorization).map_err(unreadable)? {
                 return Err(refuse("401 Unauthorized", "token"));
             }
-            // Pairing does not grant PDF or lookup access.
+            // Pairing does not let the browser read a PDF or look anything up.
             match call["method"].as_str() {
                 Some("disconnect") => {
                     // A newer grant may have replaced this one while the body arrived.
@@ -513,5 +515,11 @@ mod tests {
         assert!(picker_turn(
             &json!({"frame":{"method":"picker/act","params":{"intent":"type","query":"Lanterns"}}})
         ));
+        for (action, allowed) in [("open-pdf", true), ("copy-pdf-path", false), ("save-pdf-copy", false)] {
+            assert_eq!(
+                picker_turn(&json!({"frame":{"method":"picker/act","params":{"intent":"row-action","action":action}}})),
+                allowed
+            );
+        }
     }
 }

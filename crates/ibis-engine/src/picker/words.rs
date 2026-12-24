@@ -405,14 +405,16 @@ pub fn obsidian_words(language: Language) -> BTreeMap<String, PluginWord> {
 pub fn google_docs_words(language: Language) -> WordPaneWords {
     let mut pane = word_pane_words(language);
     pane.words.extend(plugin_words("google-docs-", language));
-    pane.words.insert(
-        "disconnect".into(),
-        PluginWord::Text(crate::catalogue::say(language, "ai-apps-disconnect", &[])),
-    );
-    pane.words.insert(
-        "app".into(),
-        PluginWord::Text(crate::catalogue::say(language, "picker-native-app", &[])),
-    );
+    for (name, id) in [
+        ("disconnect", "ai-apps-disconnect"),
+        ("app", "picker-native-app"),
+        ("details", "picker-details"),
+        ("openPdf", "picker-row-open-pdf"),
+        ("noPdf", "picker-row-no-local-pdf-open"),
+    ] {
+        pane.words
+            .insert(name.into(), PluginWord::Text(crate::catalogue::say(language, id, &[])));
+    }
     pane
 }
 

@@ -126,6 +126,7 @@ test("a paired sidebar searches an isolated library and delivers a real field th
       presentation: { word_pane: true }, file: bib,
     } } } },
     { method: "picker", params: { frame: { method: "picker/act", params: { intent: "save-pdf-copy" } } } },
+    { method: "picker", params: { frame: { method: "picker/act", params: { intent: "row-action", action: "copy-pdf-path" } } } },
   ]) {
     const denied = await http("/rpc", { method: "POST", headers: paired, body: JSON.stringify(call) });
     assert.equal(denied.status, 403);
@@ -150,16 +151,44 @@ test("a paired sidebar searches an isolated library and delivers a real field th
   const quiet = traffic.length;
   await pause(325);
   assert.equal(traffic.length, quiet, "idle sidebar sends no refresh requests");
-  const add = { key: "Enter", shiftKey: true, ctrlKey: false, metaKey: false, altKey: false, preventDefault() {} };
-  await query.onkeydown(add);
+  // The four Enter keys, the same everywhere in Ibis.
+  const enter = held => ({ key: "Enter", shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, preventDefault() {}, ...held });
+  await query.onkeydown(enter({ metaKey: true }));
+  assert.equal(status.textContent, "This reference has no local PDF to open.");
+  assert.equal(elements.basket.childElementCount, 0);
+  const asked = traffic.length;
+  await query.onkeydown(enter({ shiftKey: true, repeat: true }));
+  await query.onkeydown(enter({ ctrlKey: true, altKey: true }));
+  assert.equal(traffic.length, asked, "a held key or an unknown chord does nothing");
+  await query.onkeydown(enter({ shiftKey: true }));
   assert.equal(elements.basket.childElementCount, 1, status.textContent);
   assert.equal(query.value, "");
-  await query.onkeydown(add);
+  await query.onkeydown(enter({ shiftKey: true }));
   assert.equal(elements.basket.childElementCount, 1, "Shift+Enter never removes");
   assert.equal(doc.line.value, "");
+  await elements.basket.children[0].onclick();
+  assert.equal(elements.basket.childElementCount, 0, status.textContent);
+  query.value = "Lanterns";
+  await query.oninput();
+  const { details, locator, prefix } = elements;
+  await query.onkeydown(enter({ altKey: true }));
+  assert.equal(details.hidden, false);
+  assert.equal(document.activeElement, locator);
+  locator.value = "12";
+  prefix.value = "see";
+  await locator.oninput();
+  assert.match(elements.preview.textContent, /see Vale, 2024, p\. 12/);
+  await details.onkeydown(enter({ altKey: true }));
+  assert.equal(details.hidden, true);
+  assert.equal(document.activeElement, query);
+  await query.onkeydown(enter({ altKey: true }));
+  assert.equal(locator.value, "12", "the details are kept");
+  locator.value = prefix.value = "";
+  await locator.oninput();
   events.length = 0;
-  await insert.onclick();
+  await details.onkeydown(enter());
   assert.equal(doc.line.value, "(Vale, 2024)", status.textContent);
+  assert.equal(details.hidden, true);
   assert.deepEqual(events, ["held", "readDocument", "applyEdits", "word-inserted", "readDocument"]);
   const [page, save] = citations.children.find(el => el.className === "page").children;
   page.value = "7";

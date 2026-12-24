@@ -94,6 +94,9 @@ and deployment IDs outside the checkout.
    sidebar should connect without asking. A second document should too.
    Disconnect in Settings: both sidebars should show Connect. Pair again.
    Accept an IME candidate with Enter and check that nothing was inserted.
+   Try the four Enter keys from the search and from the details: Enter
+   inserts, Shift+Enter adds and goes on, Command or Ctrl+Enter opens the
+   PDF on this computer, Option or Alt+Enter shows the citation's details.
    Insert two references, edit a page, insert a bibliography at a paragraph
    boundary, refresh, then change from APA to Chicago author-date. After
    each change, undo once and refresh to check that both the visible text
@@ -155,7 +158,9 @@ own storage, and Ibis keeps only its hash and origin in this computer's
 settings. The connection outlives both, until Disconnect in the sidebar or in
 Settings, or a new approval. A denial or timeout changes nothing. POST `/rpc`
 checks that token and exposes only Disconnect, styles, field review,
-shared placement, Google Docs fields and the sidebar's picker turns. The picker opens the app's chosen library without
+shared placement, Google Docs fields and the sidebar's picker turns. Opening
+a paper opens its PDF on this computer's screen and tells the sidebar only
+whether that worked. The picker opens the app's chosen library without
 a native target. It always returns editable citations, even with editable
 Word citations off, and cannot append to a project file. The shared session
 acknowledges a grant, writes once and reports the outcome before reloading
