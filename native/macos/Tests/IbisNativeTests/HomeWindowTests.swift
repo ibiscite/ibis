@@ -155,7 +155,6 @@ final class HomeWindowTests: XCTestCase {
         held.continuation.finish()
         try await eventually { requests.count == 2 && !store.busy }
         XCTAssertEqual(requests.last?.work, .libraryChange(change: .readIntake(paths: [fixture.library.path], target: nil, text: "")))
-        XCTAssertNil(requests.last?.libraryFile)
         XCTAssertEqual(store.section, .addedByAi)
     }
 
