@@ -78,6 +78,8 @@ Keep one worktree per task at `.worktrees/TOPIC` and run
 `bash scripts/sweep.sh --install` once on each computer. Every few hours it
 removes finished worktrees and old build output, keeps all builds together under
 60 GB and logs what it freed in `~/.cache/ibis-sweep.log`.
+On a Mac, `bash scripts/mac-main.sh --install` tests main every hour while nobody
+uses the computer, and `--uninstall` stops it.
 Use the same absolute `CARGO_TARGET_DIR` outside the worktrees for all editing
 worktrees on that machine. For example, add
 `export CARGO_TARGET_DIR="$HOME/ibis-target/dev" CARGO_INCREMENTAL=0` to your
