@@ -50,6 +50,7 @@ jobs:
         shell: bash
         env:
           IBIS_RELEASE_CHANNEL: stable
+          IBIS_TEST_PACKAGE: '1'
         run: |
           set -eu
           for patch in 0 1; do

@@ -1457,6 +1457,7 @@ word-pane-manual = 已手动编辑
 word-pane-list-edited = 参考文献表经过手动编辑，Ibis 不再更新它。“恢复”会替换这些编辑并加入新文献。
 word-pane-missing = 缺少参考文献详细信息
 word-pane-locked = 已在 Zotero 中锁定
+word-pane-held = 含有待接受或拒绝的修订
 word-pane-keep = 保留
 word-pane-restore = 恢复
 word-pane-citation-copied = 已复制引文。
@@ -1535,6 +1536,7 @@ word-pane-updates-made = { $count ->
 }
 word-pane-no-updates = 无需更新。
 word-pane-kept-edited = { $count } 处保留了手动编辑。
+word-pane-kept-held = { $count } 处含有修订，已保持原样。请接受或拒绝修订，然后刷新。
 word-pane-unprinted = 此样式不显示你输入的页码。Ibis 会保留它们，供能显示页码的样式使用。
 word-pane-copied = { $count ->
    *[other] 已将 { $count } 部作品拷贝为 { $format }。
@@ -3042,6 +3044,7 @@ mcp-error-citation-format = 此格式导出记录或 Zotero 标记。请选择�
 mcp-proposed-output = 提案正在 Ibis 选取器中等待用户审阅。
 mcp-error-paused = AI 访问已暂停。请在 Ibis 设置中恢复。
 mcp-error-search-disabled = 此助手的“搜索和引用”已关闭。
+mcp-error-outputs-disabled = 在 Ibis 设置中，此 AI 应用的“提议插入和导出”已关闭。
 mcp-error-keep-order = keep_order 必须为 true 或 false。
 mcp-error-quotation = quotation 必须为 true 或 false。
 mcp-error-omit-author = omit_author 必须为 true 或 false。

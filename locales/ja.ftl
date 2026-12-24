@@ -2509,6 +2509,7 @@ word-pane-manual = 手動で編集済み
 word-pane-list-edited = 文献リストが手動で編集されたため、Ibis は更新を止めています。「復元」を選ぶと、その編集が置き換えられ、新しい文献が追加されます。
 word-pane-missing = 文献情報が不足
 word-pane-locked = Zoteroでロック中
+word-pane-held = 承諾または元に戻す必要がある変更を含んでいます
 word-pane-keep = 保持
 word-pane-restore = 復元
 word-pane-citation-copied = 引用をコピーしました。
@@ -2600,6 +2601,7 @@ word-pane-updates-made =
 word-pane-no-updates = 更新は不要です。
 # Citations whose text the writer edited by hand, which a refresh left alone.
 word-pane-kept-edited = 手動で編集した{ $count }件の引用はそのまま残しました。
+word-pane-kept-held = 変更履歴を含む{ $count }件はそのままにしました。変更を承諾または元に戻してから更新してください。
 word-pane-unprinted = このスタイルでは、入力したページは表示されません。表示するスタイルに変えたときのために保存されています。
 
 ## Each language's name in that language, for Settings' Language menu.
@@ -3219,6 +3221,7 @@ mcp-error-citation-format = この形式はレコードかZoteroマーカーを�
 mcp-proposed-output = 提案はIbisピッカーでユーザーの確認を待っています。
 mcp-error-paused = AIアクセスは一時停止中です。Ibisの設定で再開してください。
 mcp-error-search-disabled = このアシスタントの検索と引用はオフです。
+mcp-error-outputs-disabled = このAIアプリの「引用の挿入や書き出しを提案」はIbisの設定でオフになっています。
 mcp-error-keep-order = keep_orderにはtrueまたはfalseを指定してください。
 mcp-error-quotation = quotationにはtrueまたはfalseを指定してください。
 mcp-error-omit-author = omit_authorにはtrueまたはfalseを指定してください。

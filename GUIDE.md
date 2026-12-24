@@ -63,6 +63,11 @@ every step by a crash, a full disk and a lost drive.
 After a large change, `node scripts/leftovers.mjs` lists core code only
 tests reach.
 
+A build that no release run or package manager made refuses the real Ibis folder of
+the person at the computer. Tests, `cargo run` and `scripts/dev.sh` use a profile inside the
+checkout. For anything else, name one with `IBIS_CONFIG_DIR=/full/path`.
+`IBIS_OWN_LIBRARY=1` opens the real one; only the person it belongs to sets that.
+
 CI, the scripts and test fixtures set `IBIS_TEST_PROFILE=1` for offline tests.
 Set `0` to try real lookups. `scripts/dev.sh shots` uses the real defaults offline.
 
@@ -102,7 +107,8 @@ The wrapper uses Python 3's `flock` on macOS and Linux.
 
 ## Release
 
-Build and check a local Nightly with `scripts/dev.sh package` in Bash.
+Build and check a local Nightly with `IBIS_TEST_PACKAGE=1 scripts/dev.sh package` in
+Bash. It opens test profiles only. A distributor sets `IBIS_PACKAGER=NAME` instead.
 It uses the workspace version, the UTC time and the current commit. Packages
 and checksums go in `dist-local/VERSION/`. Install `cargo-about` 0.9.3 for
 licence notices, or pass a notices directory from the same checkout with

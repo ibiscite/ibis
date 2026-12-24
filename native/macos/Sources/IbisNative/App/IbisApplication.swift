@@ -22,6 +22,15 @@ struct IbisApplication {
                 // Finder can still copy the app from the image.
             }
         }
+        var refusal = [UInt8](repeating: 0, count: 512)
+        let length = ibis_native_refusal(&refusal, refusal.count)
+        if length > 0 {
+            NSApplication.shared.setActivationPolicy(.regular)
+            let alert = NSAlert()
+            alert.messageText = String(decoding: refusal.prefix(length), as: UTF8.self)
+            alert.runModal()
+            exit(EXIT_FAILURE)
+        }
         PickerWords.useDirection()
         let application = NSApplication.shared
         let delegate = PickerApp()

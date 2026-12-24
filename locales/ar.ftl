@@ -1565,6 +1565,7 @@ word-pane-manual = معدّل يدويًا
 word-pane-list-edited = حُرّرت قائمة المراجع يدويًا، لذا لم يعد Ibis يحدّثها. يستبدل «استعد» تلك التعديلات ويضيف الأعمال الجديدة.
 word-pane-missing = تفاصيل المرجع مفقودة
 word-pane-locked = مقفل في Zotero
+word-pane-held = يحتوي على تغيير متعقَّب ينتظر القبول أو الرفض
 word-pane-keep = احتفظ
 word-pane-restore = استعد
 word-pane-citation-copied = نُسخ الاستشهاد.
@@ -1657,6 +1658,7 @@ word-pane-updates-made =
 word-pane-no-updates = لا حاجة إلى تحديثات.
 # Citations whose text the writer edited by hand, which a refresh left alone.
 word-pane-kept-edited = { $count } أُبقيت كما عُدّلت.
+word-pane-kept-held = تُرك { $count } كما هو لوجود تغيير متعقَّب بداخله. اقبله أو ارفضه، ثم حدّث.
 word-pane-unprinted = لا يعرض هذا النمط الصفحات التي أدخلتها. يحتفظ بها Ibis لنمط يعرضها.
 
 word-pane-copied =
@@ -3373,6 +3375,7 @@ mcp-error-citation-format = يصدّر هذا التنسيق سجلات أو ع�
 mcp-proposed-output = ينتظر الاقتراح المراجعة في منتقي Ibis.
 mcp-error-paused = وصول الذكاء الاصطناعي متوقف مؤقتًا. استأنفه في إعدادات Ibis.
 mcp-error-search-disabled = البحث والاستشهاد معطّلان لهذا المساعد.
+mcp-error-outputs-disabled = «اقتراح الإدراجات والتصديرات» معطّل لتطبيق الذكاء الاصطناعي هذا في إعدادات Ibis.
 mcp-error-keep-order = يجب أن تكون قيمة keep_order إما true أو false.
 mcp-error-quotation = يجب أن تكون قيمة quotation إما true أو false.
 mcp-error-omit-author = يجب أن تكون قيمة omit_author إما true أو false.

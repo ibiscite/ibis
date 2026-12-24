@@ -2580,6 +2580,7 @@ word-pane-manual = Editada a mano
 word-pane-list-edited = La bibliografía se editó a mano, así que Ibis ya no la actualiza. Restaurar reemplaza esos cambios y añade las obras nuevas.
 word-pane-missing = Faltan datos de la referencia
 word-pane-locked = Vinculada a Zotero
+word-pane-held = Contiene un cambio pendiente de aceptar o rechazar
 word-pane-keep = Conservar
 word-pane-restore = Restaurar
 word-pane-citation-copied = Cita copiada.
@@ -2679,6 +2680,7 @@ word-pane-updates-made =
 word-pane-no-updates = No se necesitan actualizaciones.
 # Citations whose text the writer edited by hand, which a refresh left alone.
 word-pane-kept-edited = Citas que conservan tus cambios manuales: { $count }.
+word-pane-kept-held = { $count } sin modificar, con un cambio pendiente dentro. Acéptalo o recházalo y luego actualiza.
 word-pane-unprinted = Este estilo no muestra las páginas que introdujiste. Ibis las conserva para un estilo que sí las muestre.
 
 ## Each language's name in that language, for Settings' Language menu.
@@ -3318,6 +3320,7 @@ mcp-error-citation-format = Este formato exporta registros o marcadores de Zoter
 mcp-proposed-output = La propuesta espera revisión en el selector de Ibis.
 mcp-error-paused = El acceso de IA está en pausa. Reanúdalo en los ajustes de Ibis.
 mcp-error-search-disabled = La búsqueda y las citas están desactivadas para este asistente.
+mcp-error-outputs-disabled = «Proponer inserciones y exportaciones» está desactivado para esta app de IA en los ajustes de Ibis.
 mcp-error-keep-order = keep_order debe ser true o false.
 mcp-error-quotation = quotation debe ser true o false.
 mcp-error-omit-author = omit_author debe ser true o false.

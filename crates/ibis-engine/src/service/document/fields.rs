@@ -235,7 +235,7 @@ impl Field {
 
     /// Whether the person changed its text by hand, which `Restore` takes back.
     pub fn corrected(&self) -> bool {
-        !self.held && self.review().issues.contains(&"manual")
+        self.review().issues.contains(&"manual")
     }
 
     fn damaged(&self) -> bool {
@@ -261,7 +261,9 @@ impl Field {
         let json = match Read::parse(&self.code) {
             Some(Read::Citation { json, .. }) => json,
             Some(Read::Bibliography { json, .. }) => {
-                if bibliography_kept(&json, &self.text) == Some(KeptReason::Edited) {
+                if self.held {
+                    review.issues.push("held");
+                } else if bibliography_kept(&json, &self.text) == Some(KeptReason::Edited) {
                     review.issues.push("manual");
                     review.actions.push(FieldSet::Restore);
                 }
@@ -278,7 +280,9 @@ impl Field {
                     .iter()
                     .any(|item| first_uri(item).is_none() || !item["itemData"].is_object())
         });
-        if let Some(reason) = json.get("properties").and_then(|props| kept_reason(props, &self.text)) {
+        if self.held {
+            review.issues.push("held");
+        } else if let Some(reason) = json.get("properties").and_then(|props| kept_reason(props, &self.text)) {
             review.issues.push(if reason == KeptReason::Edited {
                 "manual"
             } else {

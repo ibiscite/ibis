@@ -178,6 +178,8 @@ struct Candidate {
     offered: Vec<Option<IntakeChoice>>,
     /// Its place in what was read. The first to state a key keeps it.
     order: usize,
+    /// What the one `.bib` entry it came from says in all its fields.
+    said: Option<Fingerprint>,
 }
 impl Candidate {
     fn key_taken(&self, keys: &crate::write::ImportKeys) -> bool {
@@ -213,6 +215,8 @@ struct Read<'a> {
     attached: BTreeSet<PathBuf>,
     /// The first work with each PDF.
     pdfs: HashMap<Fingerprint, usize>,
+    /// `LoadedLibrary::entries` of the library being read.
+    entries: HashMap<String, Fingerprint>,
 }
 
 /// Where to find a work among many without comparing it with each.
@@ -453,6 +457,7 @@ impl Work {
             look_up: false,
             attached: Default::default(),
             pdfs: HashMap::new(),
+            entries: HashMap::new(),
             known: Known::default(),
             proposal: Proposal {
                 revision: self.revision,
@@ -558,6 +563,11 @@ impl Read<'_> {
         if self.full() {
             return;
         }
+        let said = self
+            .entries
+            .get(&record.id.key)
+            .filter(|_| origin == Origin::Entry)
+            .cloned();
         if field(&record, "type").is_empty() {
             record.csl.insert("type".into(), json!(fields::DEFAULT_TYPE));
         }
@@ -587,6 +597,7 @@ impl Read<'_> {
             key_taken: false,
             offered: vec![],
             order: self.proposal.candidates.len(),
+            said,
         };
         let works = &mut self.proposal.candidates;
         // One PDF can hold several works, so entries that name it stay apart.
@@ -621,6 +632,7 @@ impl Read<'_> {
                     }
                 }
                 one.lines.append(&mut found.lines);
+                one.said = one.said.take().or(found.said);
                 return;
             }
             found.repeat = true;
@@ -774,6 +786,7 @@ impl Read<'_> {
         // A later entry under a used key is another paper to a person who adds
         // it; saving gives it a key of its own.
         let repeated = !library.repeats.is_empty();
+        self.entries = library.entries;
         let repeats = library.repeats.into_iter().map(LibraryObject::Record).collect();
         let Ok(repeats) = Snapshot::new(repeats) else {
             self.reject(name(), "intake-unreadable");
@@ -1539,6 +1552,10 @@ impl Proposal {
                 keys.assign_shared(&mut record, &c.record)?;
                 let object = LibraryObject::Record(record);
                 merge::save(tx, &object)?;
+                if let Some(said) = &c.said {
+                    tx.execute("INSERT INTO imported VALUES (?1, ?2)", params![id.key, said.as_str()])
+                        .map_err(unavailable)?;
+                }
                 places.insert(id.clone(), objects.len());
                 objects.push(object);
                 reverse.push(Reverse::Trash(id.clone(), true));

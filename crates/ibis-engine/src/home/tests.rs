@@ -768,6 +768,63 @@ fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_re
     assert_eq!(report.note.unwrap(), words.get("review-offline"));
 }
 
+/// The file gives the key to another paper after the check, before the change is
+/// shown or after.
+#[test]
+fn a_fix_from_a_check_is_never_written_to_another_paper() {
+    let lantern = "@book{k,title={Lantern},doi={https://doi.org/10.5555/lantern}}\n";
+    let other = "@book{k,title={Other Lamp},doi={10.5555/lamp}}\n";
+    let more = "@book{moss,title={Moss}}\n";
+    for named in [false, true] {
+        let mut fixture = Fixture::new();
+        let file = fixture.library.clone();
+        let source = crate::settings::LibrarySetting::Bibtex(file.clone());
+        let saved = serde_json::json!({"online_actions": false, "library": source});
+        fs::write(&fixture.settings, saved.to_string()).unwrap();
+        fs::write(&file, lantern).unwrap();
+        let job = fixture.run_from(named.then(|| file.to_str().unwrap().into()), HomeWork::CheckLibrary {});
+        let Some(HomeResult::Report { report }) = job.result else {
+            panic!("{}", job.status)
+        };
+        let offer = report.fixes.unwrap();
+        let engine = Fixture::engine()
+            .unwrap()
+            .with_online_settings(fixture.settings.clone());
+        let ask = |apply| {
+            let request = fixture
+                .jobs
+                .change(HomeChange::Offered { offer, apply })
+                .unwrap()
+                .request;
+            engine.bib(&request, &Cancellation::default()).unwrap()
+        };
+        let changed = |result| {
+            matches!(
+                result,
+                BibResult::Refused {
+                    refusal: WriteProblem::Changed,
+                    ..
+                }
+            )
+        };
+        // Another entry in the file is no reason to refuse.
+        fs::write(&file, format!("{lantern}{more}")).unwrap();
+        let BibResult::Preview(shown) = ask(None) else {
+            panic!("expected the change")
+        };
+        fs::write(&file, format!("{other}{more}")).unwrap();
+        assert!(changed(ask(None)));
+        assert!(changed(ask(Some(shown.changes.confirm.clone()))));
+        fs::write(&file, more).unwrap();
+        assert!(changed(ask(None)));
+        assert_eq!(fs::read_to_string(&file).unwrap(), more);
+        fs::write(&file, format!("{lantern}{more}")).unwrap();
+        let made = ask(Some(shown.changes.confirm));
+        assert!(matches!(made, BibResult::Applied(_)), "{made:?}");
+        assert!(fs::read_to_string(&file).unwrap().contains("doi={10.5555/lantern}"));
+    }
+}
+
 #[test]
 fn check_library_names_a_key_that_cited_another_work_in_the_last_source() {
     let mut fixture = Fixture::new();
