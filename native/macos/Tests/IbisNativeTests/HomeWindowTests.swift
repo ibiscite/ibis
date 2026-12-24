@@ -127,28 +127,6 @@ final class HomeWindowTests: XCTestCase {
     }
 
     @MainActor
-    func testWindowFollowsTheLibraryTheOthersChose() async throws {
-        let fixture = try Fixture()
-        _ = try fixture.identifyDaemon()
-        let old = fixture.root.appendingPathComponent("Old harbor.bib")
-        try "@book{o, title = {Invented harbor}, year = {2025}}\n".write(to: old, atomically: true, encoding: .utf8)
-        let store = HomeStore(engine: fixture.client(), libraryFile: old, openPicker: {},
-                              useLibrary: { _ in }, dropPDF: { _ in })
-        defer { store.close() }
-        await store.load()
-        store.select(.library)
-        store.readOverview()
-        try await eventually { store.overview?.path == old.path }
-
-        store.libraryChanged(to: old.path)
-        XCTAssertEqual(store.overview?.path, old.path)
-        store.libraryChanged(to: nil)
-        XCTAssertNil(store.overview)
-        try await eventually { store.overview != nil }
-        XCTAssertNotEqual(store.overview?.path, old.path)
-    }
-
-    @MainActor
     func testLibraryDropWaitsForRunningJobAndKeepsItsDestination() async throws {
         let fixture = try Fixture()
         _ = try fixture.identifyDaemon()

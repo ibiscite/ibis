@@ -255,7 +255,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private lazy var libraries = LibrarySources(sessionFile: launch.file)
     private lazy var menuState = StatusItemMenu.State(libraries: libraries)
     private var menuCatalog: AnyCancellable?
-    private var usedLibrary: AnyCancellable?
     private var reloadingLibrary = false
     private lazy var statusMenu = StatusItemMenu(snapshot: { [unowned self] in
         .init(shortcut: shortcuts.active, shortcutIssue: shortcuts.registrationIssue, secureInput: PermissionHelper.shared.secureInputEnabled,
@@ -290,10 +289,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
         ibis_native_watch_own_copies()
         AccessibilityWindow.warmUp()
-        // Every way to choose a library ends in `libraries`, so an open window never keeps an earlier one.
-        usedLibrary = libraries.$sessionFile.combineLatest(libraries.$saved) { [$0?.path ?? $1?.file, $1?.name] }
-            .debounce(for: .zero, scheduler: RunLoop.main).removeDuplicates().dropFirst()
-            .sink { [weak self] used in self?.homeWindow?.store.libraryChanged(to: used[0]) }
         let loginItem = PickerOpening.launchedAsLoginItem(NSAppleEventManager.shared().currentAppleEvent)
         let afterUpdate = UpdateRelaunch.consume()
         // Packs copied in an earlier session are no longer on the clipboard as files.
