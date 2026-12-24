@@ -3264,6 +3264,119 @@ fn a_files_key_finds_what_its_entry_was_merged_into() {
     assert_eq!(alone.unique_key_owner("k"), Some(&it.item("Lamp").item));
 }
 
+/// The link to a merged entry ends once the entry under its key says anything
+/// else, whether the works came from the file or were imported first.
+#[test]
+fn a_merged_entry_that_changes_stands_for_itself() {
+    let shore = "@book{s,title={The Reef},doi={https://doi.org/10.5555/reef}}";
+    let file = |entries: &str| format!("{entries}\n{shore}");
+    let start = file("@book{r,title={Reef}}");
+    let renamed = file("@book{k,title={Reef}}");
+    let took = file("@book{k,title={Reef}}\n@book{r,title={Moss}}");
+    for imported in [false, true] {
+        for (text, keys, found) in [
+            // Its new key goes to another paper, and it is gone.
+            (
+                file("@book{k,title={Moss}}"),
+                ["k", "s"],
+                "Moss, The Reef | k: Moss, s: The Reef",
+            ),
+            // It keeps its new key, and its old one goes to another paper.
+            (took.clone(), ["k", "r"], "Moss, The Reef | k: The Reef, r: Moss"),
+            // It is corrected, or was all along another paper.
+            (
+                file("@book{k,title={Reef Fish}}"),
+                ["k", "s"],
+                "Reef Fish, The Reef | k: Reef Fish, s: The Reef",
+            ),
+        ] {
+            let it = if imported {
+                Chosen::imported(&start)
+            } else {
+                Chosen::new()
+            };
+            it.choose(&start, &["r", "s"]);
+            let (keep, retire) = (it.item("The Reef"), it.item("Reef"));
+            it.w.change_library(Merge { keep, retire }).unwrap();
+            let both = "The Reef | r: The Reef, s: The Reef";
+            assert_eq!(it.choose(&start, &["r", "s"]), both);
+            let both = "The Reef | k: The Reef, s: The Reef";
+            assert_eq!(it.choose(&renamed, &["k", "s"]), both);
+            for _ in 0..2 {
+                assert_eq!(it.choose(&text, &keys), found, "{imported}");
+            }
+        }
+    }
+}
+
+/// Check Library corrects an entry only from the reference it is linked to: here
+/// the merged one had the key that the file gives to another paper now.
+#[test]
+fn a_check_corrects_only_the_entry_a_reference_came_from() {
+    let reef = "@book{k,title={Reef},doi={https://doi.org/10.5555/reef}}";
+    let fixed = |it: &Chosen, text: &str| {
+        it.choose(text, &[]);
+        let source = LibrarySetting::Bibtex(it.file(text));
+        let work = window(it.dir.path());
+        work.engine
+            .open_chosen(
+                &it.w.settings,
+                Some(&source),
+                None,
+                LibraryView::App,
+                &Default::default(),
+            )
+            .unwrap();
+        work.check_library(Some(&it.dir.path().join("refs.bib"))).unwrap();
+        let fixes: Vec<_> = work
+            .targets
+            .borrow()
+            .iter()
+            .flat_map(|target| match target {
+                Target::Correct { set, .. } => set
+                    .iter()
+                    .map(|entry| format!("{} {:?}", entry.key, entry.doi))
+                    .collect(),
+                _ => vec![],
+            })
+            .collect();
+        fixes.join(", ")
+    };
+    for imported in [false, true] {
+        let start = format!("{reef}\n@book{{s,title={{Shoal}}}}");
+        let it = if imported {
+            Chosen::imported(&start)
+        } else {
+            Chosen::new()
+        };
+        assert_eq!(fixed(&it, &start), r#"k Some("10.5555/reef")"#);
+        let (keep, retire) = (it.item("Reef"), it.item("Shoal"));
+        it.w.change_library(Merge { keep, retire }).unwrap();
+        assert_eq!(fixed(&it, &start), r#"k Some("10.5555/reef")"#);
+        assert_eq!(fixed(&it, &start.replace("{k,", "{z,")), r#"z Some("10.5555/reef")"#);
+        for moss in ["@book{k,title={Moss}}", "@book{k,title={Moss}}\n@book{s,title={Shoal}}"] {
+            assert_eq!(fixed(&it, moss), "", "{imported}");
+        }
+    }
+    // The person's own *Reef* has the key in Ibis, and the file's was merged
+    // into it.
+    let it = Chosen::imported(reef);
+    let shoal = "@book{r,title={Shoal}}";
+    it.choose(shoal, &["r"]);
+    let (keep, retire) = (it.item("Reef"), it.item("Shoal"));
+    it.w.change_library(Merge { keep, retire }).unwrap();
+    let renamed = shoal.replace("{r,", "{k,");
+    assert_eq!(it.choose(&renamed, &["k", "r"]), "Reef | k: Reef, r: Reef");
+    assert_eq!(fixed(&it, &renamed), "");
+    let lamp = "@book{k,title={Lamp},doi={10.5555/lamp}}";
+    assert_eq!(it.choose(lamp, &["k", "r"]), "Lamp, Reef | k: Lamp, r: Reef");
+    assert_eq!(fixed(&it, lamp), "");
+    // Called something else in Ibis.
+    let it = Chosen::imported(reef);
+    it.correct("Reef", "citation-key", "mine");
+    assert_eq!(fixed(&it, reef), r#"k Some("10.5555/reef")"#);
+}
+
 /// Two that say the same: neither is taken for the entry.
 #[test]
 fn an_entry_that_fits_two_references_is_neither() {

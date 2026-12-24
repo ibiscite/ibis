@@ -660,6 +660,16 @@ fn here(db: &Connection, source: Option<&str>) -> Result<BTreeMap<String, String
     rows.and_then(Iterator::collect).map_err(unavailable)
 }
 
+/// The key in the connected file of each reference that has an entry there.
+pub(crate) fn entries(db: &Connection, id: &LibraryId) -> Result<BTreeMap<ItemRef, String>> {
+    let found = here(db, connected(db)?.as_deref())?.into_iter();
+    let local = |key| ItemRef {
+        library: id.clone(),
+        key,
+    };
+    Ok(found.map(|(key, name)| (local(key), name)).collect())
+}
+
 /// A person claimed it, so no source takes it away. Whether it was gone from
 /// its source comes back, for [`disown`], or `None` when it was theirs already.
 pub(crate) fn own(db: &Connection, item: &str) -> Result<Option<bool>> {

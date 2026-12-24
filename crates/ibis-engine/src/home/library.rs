@@ -150,10 +150,14 @@ impl Work {
         let mut findings = Vec::new();
         let mut notes = Vec::new();
         let mut suggested: Vec<SuggestedChange> = Vec::new();
-        let reused = crate::settings::library_root(&self.settings)
+        let (reused, entries) = crate::settings::library_root(&self.settings)
             .and_then(|root| LocalLibrary::connect(&root))
-            .and_then(|local| crate::library::merge::reused_keys(&local.db, &local.id))
+            .and_then(|local| {
+                let reused = crate::library::merge::reused_keys(&local.db, &local.id)?;
+                Ok((reused, crate::library::merge::entries(&local.db, &local.id)?))
+            })
             .map_err(|error| self.words.error(error))?;
+        let entries = bib.map(|_| &entries);
         findings.extend(reused.iter().map(|reused| {
             let title = |record: &Record| {
                 record
@@ -202,7 +206,7 @@ impl Work {
                 notes.push(self.words.counted(id, &[("count", count)]));
             }
         }
-        suggested.extend(self.reviewed(review, HomeFindingKind::Identifier, bib, &mut findings));
+        suggested.extend(self.reviewed(review, HomeFindingKind::Identifier, entries, &mut findings));
 
         // The local review already explains the global switch. Keep service-specific failures.
         let mut service_error = |error: EngineError| {
@@ -216,7 +220,7 @@ impl Work {
         };
         self.phase("home-checking-names")?;
         match self.engine.call::<SuggestNames>(all(), &self.cancel) {
-            Ok(names) => suggested.extend(self.reviewed(names.data, HomeFindingKind::Name, bib, &mut findings)),
+            Ok(names) => suggested.extend(self.reviewed(names.data, HomeFindingKind::Name, entries, &mut findings)),
             Err(error) if error.code == ErrorCode::Cancelled => return Err(self.words.error(error)),
             Err(error) => service_error(error),
         }
@@ -265,25 +269,28 @@ impl Work {
         Ok(result)
     }
 
-    /// A review's suggestions: kept as fixes for a `.bib`, or reported as
-    /// findings for a library Ibis does not write to.
+    /// A review's suggestions: kept as fixes for the `.bib` entry that each
+    /// reference is linked to, or reported as findings for one that has none.
     fn reviewed(
         &self,
         review: Suggestions,
         kind: HomeFindingKind,
-        bib: Option<&Path>,
+        entries: Option<&BTreeMap<ItemRef, String>>,
         findings: &mut Vec<HomeFinding>,
     ) -> Vec<SuggestedChange> {
-        if bib.is_some() {
-            return review.changes;
+        let mut fixes = Vec::new();
+        for mut change in review.changes {
+            // The file's own rows are named by their entry.
+            let own = || change.item.key.strip_prefix("record:").map(str::to_owned);
+            let entry = entries.and_then(|entries| entries.get(&change.item).cloned().or_else(own));
+            if let Some(key) = entry {
+                change.entry.key = key;
+                fixes.push(change);
+            } else {
+                findings.push(self.library_finding(kind, change.reason, None));
+            }
         }
-        findings.extend(
-            review
-                .changes
-                .into_iter()
-                .map(|change| self.library_finding(kind, change.reason, None)),
-        );
-        Vec::new()
+        fixes
     }
 
     /// Each record's title by its DOI, lowercased, to name a free copy.

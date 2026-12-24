@@ -406,20 +406,25 @@ impl LocalLibrary {
                 // A person's own reference is the entry only while that says what
                 // it said when it was added. Where Ibis never knew that, or has
                 // lost it, the entry must show that it is the same work.
+                // A merged one is the entry only while that says the very same.
                 let still = |index: usize| {
-                    if !mine[index] {
+                    let merged = !private && review.redirects.contains_key(objects[index].id());
+                    if !mine[index] && !merged {
                         return true;
                     }
                     if let Some(before) = added.get(&index) {
                         return entry.said.is_some_and(|said| said.as_str() == before);
                     }
-                    bases.get(&index) == Some(&entry.encoded)
-                        || matches!(way, Recognized::Renamed | Recognized::Moved)
-                        || objects[index].as_record().is_some_and(|record| {
-                            entry.incoming.is(record)
-                                || doi(record).is_some_and(|own| Some(own) == doi(entry.observed))
-                                    && !Description::of(&record.csl).contradicts(&Description::of(&entry.observed.csl))
-                        })
+                    let exact = bases.get(&index) == Some(&entry.encoded)
+                        || matches!(way, Recognized::Renamed | Recognized::Moved);
+                    exact
+                        || !merged
+                            && objects[index].as_record().is_some_and(|record| {
+                                entry.incoming.is(record)
+                                    || doi(record).is_some_and(|own| Some(own) == doi(entry.observed))
+                                        && !Description::of(&record.csl)
+                                            .contradicts(&Description::of(&entry.observed.csl))
+                            })
                 };
                 if let Some(index) = found.filter(|index| !linked.contains_key(index) && still(*index)) {
                     linked.insert(index, id.clone());
@@ -717,15 +722,19 @@ impl CommandView {
             .map(|key| key.value.to_ascii_lowercase())
             .collect();
         for row in local.objects() {
-            let ours = !refs.contains_key(row.object.id());
+            let entry = refs.get(row.object.id());
+            let ours = entry.is_none();
             if view == LibraryView::Granted && ours {
                 continue;
             }
             let mut object = translate(row.object.clone(), |id| Some(refs.get(id).unwrap_or(id).clone()));
+            // Also one from the file, by a key that this gives to another entry
+            // now. In Zotero two items can share one.
+            let name = entry.map(|entry| entry.key.strip_prefix("record:"));
             if let LibraryObject::Record(record) = &mut object
-                && ours
+                && name != Some(None)
             {
-                let free = |key: &str| !stated.contains(&key.to_ascii_lowercase());
+                let free = |key: &str| name == Some(Some(key)) || !stated.contains(&key.to_ascii_lowercase());
                 record.citation_keys.retain(|key| free(&key.value));
                 record.aliases.retain(|key| free(key));
             }
