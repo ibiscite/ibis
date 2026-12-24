@@ -22,6 +22,15 @@ fn read(work: &Work, query: HomeLibraryQuery) -> HomeLibraryView {
         )
         .unwrap()
 }
+/// Also of a library too large for Select All.
+fn total(work: &Work) -> usize {
+    let request = HomeBrowseRequest {
+        query: Default::default(),
+        select_all: None,
+        language: Language::English,
+    };
+    Browse::default().read(request, &work.settings).unwrap().total
+}
 fn draft(original: Option<HomeLibraryItem>, values: &[(&str, &str)]) -> RecordDraft {
     RecordDraft {
         original,
@@ -1557,7 +1566,7 @@ fn intake_saves_a_whole_library_and_knows_it_the_second_time() {
     let rest = open.rows.last().unwrap();
     assert_eq!(rest.title, work.words.counted("intake-rest", &[("count", 201)]));
     work.change_library(ticked(&open)).unwrap();
-    assert_eq!(read(&work, Default::default()).total, 1201);
+    assert_eq!(total(&work), 1201);
 
     let again = review(&work, whole());
     assert!(again.rows.iter().all(|row| row.state != IntakeState::Selected));
@@ -1566,7 +1575,7 @@ fn intake_saves_a_whole_library_and_knows_it_the_second_time() {
     std::fs::write(&path, std::fs::read_to_string(&path).unwrap() + one).unwrap();
     let grown = review(&work, whole());
     work.change_library(ticked(&grown)).unwrap();
-    assert_eq!(read(&work, Default::default()).total, 1202);
+    assert_eq!(total(&work), 1202);
 
     // What differs from the library needs a decision, so none is saved unseen.
     let changed = std::fs::read_to_string(&path).unwrap();
