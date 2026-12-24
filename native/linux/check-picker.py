@@ -1538,11 +1538,40 @@ def zotero_first(binary, look):
 SENTENCE = ("An invented claim ", ".")
 
 
+NOTICES = """<node><interface name="org.freedesktop.Notifications">
+<method name="Notify"><arg type="s"/><arg type="u"/><arg type="s"/><arg type="s"/><arg type="s"/><arg type="as"/>
+<arg type="a{sv}"/><arg type="i"/><arg type="u" direction="out"/></method>
+<method name="GetServerInformation"><arg type="s" direction="out"/><arg type="s" direction="out"/>
+<arg type="s" direction="out"/><arg type="s" direction="out"/></method></interface></node>"""
+
+
+def keep_notices(kept):
+    """Stand in for the desktop's notices, which a bare X server does not show."""
+    from gi.repository import Gio
+
+    def called(_bus, _sender, _path, _interface, method, given, reply):
+        if method == "Notify":
+            with kept.open("a") as file:
+                file.write(plain(given.unpack()[4]) + "\n")
+            reply.return_value(GLib.Variant("(u)", (1,)))
+        else:
+            reply.return_value(GLib.Variant("(ssss)", ("check", "check", "1", "1.2")))
+
+    interface = Gio.DBusNodeInfo.new_for_xml(NOTICES).interfaces[0]
+    Gio.bus_own_name(
+        Gio.BusType.SESSION, interface.name, Gio.BusNameOwnerFlags.NONE,
+        lambda bus, _name: bus.register_object("/org/freedesktop/Notifications", interface, called, None, None),
+        None, None,
+    )
+
+
 def editor():
     import gi
     gi.require_version("Gtk", "4.0")
     from gi.repository import Gtk
 
+    if kept := os.environ.get("IBIS_CHECK_NOTICES"):
+        keep_notices(Path(kept))
     app = Gtk.Application()
     def open_window(app):
         window = Gtk.ApplicationWindow(application=app, title="Invented editor", default_width=520)
@@ -1565,12 +1594,16 @@ def after_editor(writer, command, environment):
     return subprocess.Popen(command, env=environment)
 
 
-def x11_paste(binary):
+def x11_paste(binary, wm):
     with tempfile.TemporaryDirectory(prefix="ibis-gtk-paste-") as profile:
         environment = isolated_environment(profile)
         written = Path(profile) / "editor.txt"
         environment["IBIS_CHECK_EDITOR_TEXT"] = str(written)
         editor_text = lambda: written.read_text() if written.exists() else ""
+        kept = Path(profile) / "notices.txt"
+        environment["IBIS_CHECK_NOTICES"] = str(kept)
+        notices = lambda: kept.read_text().splitlines() if kept.exists() else []
+        too_late = lambda before: any("The target app or window changed." in notice for notice in notices()[before:])
         library = ROOT / "fixtures/formatted/citation-review.bib"
         expected = "(Taylor, 2026)"
         cited = expected.join(SENTENCE)
@@ -1616,6 +1649,8 @@ def x11_paste(binary):
                 time.sleep(1.6)  # Beyond the 1.5 s paste deadline.
                 assert clipboard() == replacement, "Ibis overwrote a newer copy"
                 assert not editor_text(), "Ctrl+V pasted the replacement instead of refusing"
+                wait(lambda: notices() == [say("picker-delivery-clipboard-changed")],
+                     "Ibis did not say that the clipboard changed")
                 print("A different clipboard owner during handoff left the editor empty.")
 
                 with ATTEMPT.step("search") as look:
@@ -1645,7 +1680,7 @@ def x11_paste(binary):
                     assert not frame.getState().contains(pyatspi.STATE_SHOWING)
                     look()
                     # Somebody who knows the name types it and presses Return before the match shows.
-                    for count, missed in ((2, False), (3, True)):
+                    def cite_at_once(missed, before_return=lambda: None):
                         output("xdotool", "windowactivate", "--sync", editor_window)
                         subprocess.run([binary], env=environment, check=True, timeout=5)
                         output("xdotool", "windowactivate", "--sync", window)
@@ -1658,19 +1693,38 @@ def x11_paste(binary):
                                  "the picker did not say that nothing matched")
                             key("ctrl+a")
                         type_text("Synthetic signals")
+                        before_return()
+                        said = len(notices())
                         key("Return")
+                        return frame, said
+
+                    # A desktop that is too late in giving the editor its keyboard back: Ibis only copies, and says so.
+                    try:
+                        _, said = cite_at_once(False, lambda: wm.send_signal(signal.SIGSTOP))
+                        wait(lambda: too_late(said), "Ibis did not say that the citation was only copied")
+                    finally:
+                        wm.send_signal(signal.SIGCONT)
+                    assert editor_text() == cited, f"A citation that came too late left {editor_text()!r}"
+                    for count, missed in ((2, False), (3, True)):
                         cited = (expected * count).join(SENTENCE)
-                        try:
-                            wait(lambda: editor_text() == cited, "")
-                        except AssertionError:
-                            # Copied only, cited twice and still open each have another cause.
-                            shown = frame.getState().contains(pyatspi.STATE_SHOWING)
-                            words = {node.name for node in walk(frame)
-                                     if node.name and node.getState().contains(pyatspi.STATE_SHOWING)} if shown else ()
-                            raise AssertionError(
-                                f"Return right after typing{' over a miss' if missed else ''} did not paste: the editor "
-                                f"has {editor_text()!r}, the clipboard {clipboard()!r}, the picker shows {sorted(words)}"
-                            ) from None
+                        for _ in range(3):
+                            frame, said = cite_at_once(missed)
+                            try:
+                                wait(lambda: editor_text() == cited or too_late(said), "")
+                            except AssertionError:
+                                # Copied only, cited twice and still open each have another cause.
+                                shown = frame.getState().contains(pyatspi.STATE_SHOWING)
+                                words = {node.name for node in walk(frame)
+                                         if node.name and node.getState().contains(pyatspi.STATE_SHOWING)} if shown else ()
+                                raise AssertionError(
+                                    f"Return right after typing{' over a miss' if missed else ''} did not paste: "
+                                    f"the editor has {editor_text()!r}, the clipboard {clipboard()!r}, "
+                                    f"the picker shows {sorted(words)}, Ibis said {notices()[said:]}"
+                                ) from None
+                            # A busy computer can be this late by itself, so try again. It must still paste once.
+                            if not too_late(said):
+                                break
+                        assert editor_text() == cited, f"Ibis came too late three times and left {editor_text()!r}"
                 print(f"X11 Return hid the picker and pasted into the invented editor: {expected}")
                 subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"before Alt+Enter",
                                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
@@ -1869,7 +1923,7 @@ def x11_check(build, paste, first_citation):
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5,
             )
             if paste:
-                x11_paste(build)
+                x11_paste(build, wm)
                 return
             if not first_citation:
                 exercise(build, "formatted/citation-review.bib", single_result, "Alt+F4", restart=True)
