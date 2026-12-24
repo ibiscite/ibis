@@ -644,7 +644,8 @@ public sealed partial class PickerWindow
         if (!CanChooseLibraryFile || savedSettings is not { LibraryExtensions.Length: > 0 } state)
             return;
 
-        QueueLibraryChoice(() => LibraryFilePicker.Pick(owner, state.LibraryExtensions, missing), origin);
+        QueueLibraryChoice(() => LibraryFilePicker.Pick(owner, state.LibraryExtensions, missing) is { } file
+            ? new SettingsChangeRequestChooseFile(file) : null, origin);
     }
 
     private bool CanChooseLibraryFile => !choosingLibraryFile && !opening && engine is not null &&
@@ -686,7 +687,7 @@ public sealed partial class PickerWindow
             switch (dropped)
             {
                 case DroppedFilesOpenLibrary library:
-                    QueueLibraryChoice(() => library.Path);
+                    QueueLibraryChoice(() => new SettingsChangeRequestChooseFile(library.Path));
                     break;
                 case DroppedFilesLookUpPdf pdf:
                     LookUp(new PickerIntentLookupPdf(pdf.Path));
@@ -701,7 +702,7 @@ public sealed partial class PickerWindow
         });
     }
 
-    private void QueueLibraryChoice(Func<string?> selectFile, SettingsRows? origin = null)
+    private void QueueLibraryChoice(Func<SettingsChangeRequest?> choose, SettingsRows? origin = null)
     {
         CancelScreenSearch();
         choosingLibraryFile = true;
@@ -716,9 +717,8 @@ public sealed partial class PickerWindow
                 if (closing.IsCancellationRequested || origin?.IsClosed == true)
                     return;
 
-                string? file = selectFile();
-                if (file is not null && !closing.IsCancellationRequested && origin?.IsClosed != true)
-                    problem = await ApplySettingsChange(client, new SettingsChangeRequestChooseFile(file), showPicker: origin is null);
+                if (choose() is { } request && !closing.IsCancellationRequested && origin?.IsClosed != true)
+                    problem = await ApplySettingsChange(client, request, showPicker: origin is null);
             }
             catch (Exception error) when (error is COMException or UnauthorizedAccessException)
             {

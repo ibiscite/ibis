@@ -781,7 +781,7 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && store.anchors[.citation] != nil && store.isAdded(added) }
         try send("\u{7f}", key: 51, to: panel)
         try await eventually { store.settled && store.added.isEmpty }
-        XCTAssertEqual(store.engineNotice?.kind, .removal, "The notice says what left and how to undo it.")
+        XCTAssertEqual(store.engineNotice?.kind, .undo, "The notice says what left and how to undo it.")
         try await eventually { store.anchors[.status] != nil }
         sampler.cancel()
         XCTAssertFalse(frames.isEmpty)

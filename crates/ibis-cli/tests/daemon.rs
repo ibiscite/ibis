@@ -3517,7 +3517,7 @@ fn picker_announcements_name_citation_edits_once_per_occurrence() {
         json!({"intent":"remove","item":item,"occurrence":repeated["citation"][1]["edit_target"]["occurrence"]});
     let removed = act(remove);
     let notice = &removed["screen"]["notice"];
-    assert_eq!(notice["kind"], "removal");
+    assert_eq!(notice["kind"], "undo");
     assert_eq!(removed["announcement"]["notice"], notice["text"]);
     assert_eq!(removed["announcement"]["citation"], json!([]));
     assert!(act(json!({"intent":"refresh-notice"})).get("announcement").is_none());

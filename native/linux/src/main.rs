@@ -1405,6 +1405,8 @@ enum Input {
     /// A summon of the open window: opens again on the same connection.
     Open(Option<String>),
     Reload,
+    /// Undo switched the library back.
+    ReopenLibrary,
     LibraryChanged(Box<PickerOpenResult>),
     ResyncChanges,
     Worker(Box<ibis_core::contract::events::Change>),
@@ -1543,7 +1545,6 @@ struct Picker {
     empty_icon: gtk::Image,
     empty_card: gtk::Box,
     empty_actions: adw::WrapBox,
-    toasts: adw::ToastOverlay,
     /// The settings change Undo was last offered for.
     undo_offered: Cell<u64>,
     /// The library button finds a missing file rather than choosing another.
@@ -2017,9 +2018,7 @@ impl Picker {
             .propagate_natural_height(true)
             .child(&content)
             .build();
-        let toasts = adw::ToastOverlay::new();
-        toasts.set_child(Some(&body));
-        toolbar.set_content(Some(&toasts));
+        toolbar.set_content(Some(&body));
         let window = adw::ApplicationWindow::builder()
             .application(app)
             .title(if cfg!(feature = "nightly") {
@@ -2132,7 +2131,6 @@ impl Picker {
             empty_icon,
             empty_card,
             empty_actions,
-            toasts,
             undo_offered: Cell::default(),
             locating: Cell::new(false),
             library_file: RefCell::default(),
@@ -3281,12 +3279,14 @@ impl Picker {
         }
     }
 
-    /// Offers Undo once, in the window the person made the change in.
+    /// Offers Undo once in Settings. The picker has the engine's own notice for its library.
     fn offer_undo(self: &Rc<Self>, undo: Option<&ibis_core::contract::settings::SettingsUndo>) {
+        let Some(settings) = self.settings.get().filter(|view| view.is_visible()) else {
+            return;
+        };
         let Some(undo) = undo.filter(|undo| self.undo_offered.replace(undo.token) != undo.token) else {
             return;
         };
-        let settings = self.settings.get().filter(|view| view.is_visible());
         let toast = adw::Toast::builder()
             .title(undo.text.as_str())
             .button_label(undo.label.as_str())
@@ -3298,7 +3298,7 @@ impl Picker {
             self,
             move |_| picker.enqueue(Input::UndoReset(token))
         ));
-        let toasts = settings.map_or(&self.toasts, |view| view.toasts());
+        let toasts = settings.toasts();
         toasts.dismiss_all();
         toasts.add_toast(toast);
     }
@@ -3857,7 +3857,7 @@ impl Picker {
             };
             let mut return_started = None;
             let turn = match input {
-                Input::Open(_) | Input::Reload => Turn::Open {
+                Input::Open(_) | Input::Reload | Input::ReopenLibrary => Turn::Open {
                     editor: match input {
                         Input::Open(ref editor) => editor.clone(),
                         _ => self.editor.borrow().clone(),
@@ -4159,7 +4159,9 @@ impl Picker {
             });
             picker.settings_saved(&saved);
         }
-        let _ = picker.search.activate_action("app.library-changed", Some(&completing.to_variant()));
+        let _ = picker
+            .search
+            .activate_action("app.library-changed", Some(&completing.to_variant()));
         picker.search.set_sensitive(true);
         picker.library_extensions.replace(opened.library_extensions);
         picker.locators.replace(opened.locators);
@@ -4535,7 +4537,10 @@ impl Picker {
                         picker.search_revision.get() == submitted_revision && picker.presentation.get() == presentation;
                     // A command waits for the search it ran in; a chosen link or copy still happens.
                     let current_press = !resolving_enter || picker.input_revision.get() == input_revision;
-                    if !current_press || !current && matches!(state.effect, Some(PickerEffect::Run { .. })) {
+                    // An undone library switch is reopened whatever was typed since.
+                    if !matches!(state.effect, Some(PickerEffect::ReopenLibrary {}))
+                        && (!current_press || !current && matches!(state.effect, Some(PickerEffect::Run { .. })))
+                    {
                         state.effect = None;
                     }
                     picker.take_delivery(&mut state);
@@ -5452,6 +5457,14 @@ impl Picker {
         let done = match effect {
             PickerEffect::Run { action } => {
                 self.run_effect_command(action);
+                true
+            }
+            PickerEffect::ReopenLibrary {} => {
+                // What was typed since Undo is a search in the library that comes back.
+                if !self.search_queued() {
+                    self.search.set_text("");
+                }
+                self.pending.borrow_mut().push_front(Input::ReopenLibrary);
                 true
             }
             PickerEffect::CopyCitation { content } => {

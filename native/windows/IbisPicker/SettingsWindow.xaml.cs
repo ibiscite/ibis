@@ -488,12 +488,6 @@ public sealed partial class SettingsWindow : Window
 
     private void FocusPage() => (Navigation.SelectedItem as Control)?.Focus(FocusState.Programmatic);
 
-    internal void ChooseLibraryWhenReady()
-    {
-        ShowPage(SettingsPageId.Libraries);
-        Rows.ChooseLibraryWhenReady();
-    }
-
     /// <summary>A page from the notification area's Help: the window lays out first.</summary>
     internal void ShowPageWhenReady(SettingsPageId page)
     {

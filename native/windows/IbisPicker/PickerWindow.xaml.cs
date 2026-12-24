@@ -353,7 +353,8 @@ public sealed partial class PickerWindow : Window
                 return;
             ConfirmOpening(opened);
             Search.IsEnabled = openedLibrary?.Condition == PickerLibraryCondition.Ready;
-            if (opened.State.Query == inputQuery)
+            // A search typed meanwhile brings its own reply. An empty Search has none coming, and would stay blank.
+            if (inputQuery.Length == 0 || opened.State.Query == inputQuery)
                 ApplyReply(opened.State, source, inputRevision);
             UpdateSettingsRows();
             if (welcomeWindow is not null || settingsWindow is not null)
@@ -936,6 +937,9 @@ public sealed partial class PickerWindow : Window
         // The library's arrival can answer a press after a later reply is already drawn.
         if (Practicing || shownState is not { } shown || state.Revision >= shown.Revision)
             DrawReply(state, source, input, restoreQuery);
+        // Undo took a library switch back. Typing since then changes nothing about that.
+        if (state.Effect is PickerEffectReopenLibrary && AppWindow.IsVisible)
+            OpenForTarget(summoned: false);
         // The first turn after this reply, so nothing queued behind it changes what was shown.
         if (state.Deliver is { } press)
             Enqueue(client => Deliver(client, source, press), next: true);
@@ -1140,8 +1144,8 @@ public sealed partial class PickerWindow : Window
             _ => InfoBarSeverity.Informational,
         };
         string? title = subject is not null && message?.Contains(subject, StringComparison.CurrentCulture) == false ? subject : null;
-        // A library screen's body owns its message; the bar would only repeat it.
-        var visibleMessage = LibraryScreen ? null : message;
+        // A library screen's body owns its message; the bar would only repeat it. Undo is still offered there.
+        var visibleMessage = LibraryScreen && notice?.Kind != PickerNoticeKind.Undo ? null : message;
         SetNoticeBar(visibleMessage, severity, action, title, announceReplacement: false);
         // A tip is a "Did you know?", not news: a neutral bulb instead of the accent-filled info badge.
         if (notice?.Kind == PickerNoticeKind.Tip)

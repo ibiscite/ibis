@@ -206,7 +206,16 @@ impl FolderSeen {
     }
 }
 
-pub(super) const LIBRARY_SWITCHED: &str = "settings-library-switched";
+pub(crate) const LIBRARY_SWITCHED: &str = "settings-library-switched";
+
+/// The picker's share of a library change's receipt.
+#[derive(Clone, Copy)]
+pub(crate) struct LibraryUndo {
+    pub token: u64,
+    pub shown_until: std::time::Instant,
+    /// The Undo key works past the receipt, as for any receipt.
+    pub until: std::time::Instant,
+}
 
 #[derive(PartialEq)]
 struct LibraryChoice {
@@ -714,7 +723,7 @@ impl Owner {
         })
     }
 
-    pub(super) fn undo_reset(&self, token: u64) -> Result<Settings, SettingsError> {
+    pub(crate) fn undo_reset(&self, token: u64) -> Result<Settings, SettingsError> {
         self.in_turn(|path| {
             let mut pending = self.reset.recover_lock();
             let reset = pending
@@ -804,6 +813,18 @@ impl Owner {
         .map_err(|error| match error {
             super::backup::BackupError::Settings(problem) => super::backup::BackupError::Current(problem),
             other => other,
+        })
+    }
+
+    /// The library change Undo can still take back, while its receipt shows.
+    pub(crate) fn library_undo(&self, settings: &Settings) -> Option<LibraryUndo> {
+        self.pending_edit_undo(settings)?;
+        let pending = self.reset.recover_lock();
+        let pending = pending.as_ref()?;
+        matches!(pending.change, UndoableSettings::Library { .. }).then_some(LibraryUndo {
+            token: pending.token,
+            shown_until: pending.shown_until,
+            until: pending.until,
         })
     }
 

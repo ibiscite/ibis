@@ -593,14 +593,13 @@ public sealed partial class PickerWindow
                 SearchFromScreen(previous);
                 break;
             case NotificationArea.Command.ChooseLibrary:
+                ShowPopup(forceForeground: true);
+                Execute(PickerActionId.ChooseLibrary);
+                break;
             case NotificationArea.Command.Settings:
                 OpenSettings();
                 if (settingsWindow is { } settings)
-                {
                     SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(settings));
-                    if (command == NotificationArea.Command.ChooseLibrary)
-                        settings.ChooseLibraryWhenReady();
-                }
                 break;
             case NotificationArea.Command.ChoosePreviewFile:
                 ChoosePreviewFile();

@@ -529,7 +529,7 @@ fn undoing_removed_reference_preserves_newer_locator_edits() {
         let removed = act(&mut picker, &engine, json!({"intent":remove,"item":first}));
         assert_eq!(removed.citation.len(), 1);
         assert!(removed.can_undo);
-        assert!(matches!(removed.screen.notice.unwrap().kind, PickerNoticeKind::Removal));
+        assert!(matches!(removed.screen.notice.unwrap().kind, PickerNoticeKind::Undo));
         let edited = act(
             &mut picker,
             &engine,
@@ -537,7 +537,7 @@ fn undoing_removed_reference_preserves_newer_locator_edits() {
                 "locator":{"term":"page","value":"28"}, "prefix":"compare",
             }}),
         );
-        assert!(matches!(edited.screen.notice.unwrap().kind, PickerNoticeKind::Removal));
+        assert!(matches!(edited.screen.notice.unwrap().kind, PickerNoticeKind::Undo));
         let restored = act(&mut picker, &engine, json!({"intent":"undo"}));
         assert!(restored.screen.notice.is_none());
         assert_eq!(restored.citation.len(), 2);
@@ -615,7 +615,7 @@ fn undoing_removed_reference_retires_its_notice_when_replaced() {
     );
     // Undo is the notice's own button, so a long name never pushes it out of view.
     let notice = removed.screen.notice.unwrap();
-    assert!(matches!(notice.kind, PickerNoticeKind::Removal));
+    assert!(matches!(notice.kind, PickerNoticeKind::Undo));
     assert_eq!(notice.command, Some(PickerActionId::Undo));
     assert_eq!(notice.action_label.as_deref(), Some("Undo"));
     assert!(
@@ -1737,7 +1737,7 @@ fn redo_repeats_the_last_citation_edit_and_a_new_edit_replaces_it() {
     assert!(removed_again.can_undo && !removed_again.can_redo);
     assert!(matches!(
         removed_again.screen.notice.unwrap().kind,
-        PickerNoticeKind::Removal
+        PickerNoticeKind::Undo
     ));
     let restored = act(&mut picker, &engine, json!({"intent":"undo"}));
     let edited = act(

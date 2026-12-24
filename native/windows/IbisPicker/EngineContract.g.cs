@@ -3992,6 +3992,7 @@ public sealed partial record PickerEditorDelivery(
 [JsonDerivedType(typeof(PickerEffectQuickLook), "quick-look")]
 [JsonDerivedType(typeof(PickerEffectReveal), "reveal")]
 [JsonDerivedType(typeof(PickerEffectSaveCopy), "save-copy")]
+[JsonDerivedType(typeof(PickerEffectReopenLibrary), "reopen-library")]
 public abstract partial record PickerEffect;
 public sealed partial record PickerEffectRun(
     [property: JsonPropertyName("action"), JsonRequired] PickerActionId Action) : PickerEffect;
@@ -4012,6 +4013,7 @@ public sealed partial record PickerEffectReveal(
 public sealed partial record PickerEffectSaveCopy(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
     [property: JsonPropertyName("name"), JsonRequired] string Name) : PickerEffect;
+public sealed partial record PickerEffectReopenLibrary : PickerEffect;
 
 public sealed partial record PickerEmpty(
     [property: JsonPropertyName("kind"), JsonRequired] PickerEmptyKind Kind,
@@ -4525,7 +4527,7 @@ internal sealed class PickerNoticeActionConverter : JsonConverter<PickerNoticeAc
 }
 
 [JsonConverter(typeof(PickerNoticeKindConverter))]
-public enum PickerNoticeKind { OnlineResult, Problem, Removal, Copy, ResumedDraft, Offer, Tip, Remark }
+public enum PickerNoticeKind { OnlineResult, Problem, Copy, ResumedDraft, Offer, Tip, Remark, Undo }
 
 internal sealed class PickerNoticeKindConverter : JsonConverter<PickerNoticeKind>
 {
@@ -4533,12 +4535,12 @@ internal sealed class PickerNoticeKindConverter : JsonConverter<PickerNoticeKind
     {
         "online-result" => PickerNoticeKind.OnlineResult,
         "problem" => PickerNoticeKind.Problem,
-        "removal" => PickerNoticeKind.Removal,
         "copy" => PickerNoticeKind.Copy,
         "resumed-draft" => PickerNoticeKind.ResumedDraft,
         "offer" => PickerNoticeKind.Offer,
         "tip" => PickerNoticeKind.Tip,
         "remark" => PickerNoticeKind.Remark,
+        "undo" => PickerNoticeKind.Undo,
         _ => null,
     };
 
@@ -4546,12 +4548,12 @@ internal sealed class PickerNoticeKindConverter : JsonConverter<PickerNoticeKind
     {
         PickerNoticeKind.OnlineResult => "online-result",
         PickerNoticeKind.Problem => "problem",
-        PickerNoticeKind.Removal => "removal",
         PickerNoticeKind.Copy => "copy",
         PickerNoticeKind.ResumedDraft => "resumed-draft",
         PickerNoticeKind.Offer => "offer",
         PickerNoticeKind.Tip => "tip",
         PickerNoticeKind.Remark => "remark",
+        PickerNoticeKind.Undo => "undo",
         _ => throw new JsonException($"Unknown PickerNoticeKind {value}"),
     };
 

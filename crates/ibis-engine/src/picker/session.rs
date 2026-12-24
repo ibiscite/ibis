@@ -4,6 +4,7 @@
 use super::{DRAFT_KEPT_FOR, PickerDraft, PickerResume, PickerSearchResult, preview, problem_status, search};
 use crate::catalogue;
 use crate::citations::SessionId;
+use crate::settings::LibraryUndo;
 use crate::{Cancellation, Engine, outputs};
 use ibis_core::contract::picker::*;
 use ibis_core::contract::*;
@@ -175,6 +176,8 @@ pub struct PickerSession {
     notice_generation: u64,
     notice_prompt: Option<NoticePrompt>,
     notices: notice::Notices,
+    /// Undo took this library switch back; the connection owns the settings.
+    pub(super) undone_library: Option<u64>,
     pub(super) assistant_notice: Option<PickerNotice>,
     choices: PickerChoices,
     surface: surface::Surface,
@@ -442,6 +445,13 @@ impl PickerSession {
         )
     }
 
+    /// Another library starts with an empty search.
+    pub(super) fn forget_search(&mut self) {
+        self.query.clear();
+        self.palette_source_query.clear();
+        self.last_search.clear();
+    }
+
     pub(super) fn last_search(&self) -> Option<&str> {
         (!self.last_search.trim().is_empty()).then_some(&self.last_search)
     }
@@ -486,6 +496,20 @@ impl PickerSession {
 
     pub(super) fn set_remark(&mut self, text: String) {
         self.notices.set_remark(text, Instant::now());
+    }
+
+    /// Says that the library was switched, and has Undo switch it back.
+    pub(super) fn set_library_undo(&mut self, undo: LibraryUndo) {
+        let text = crate::catalogue::say(self.language, crate::settings::LIBRARY_SWITCHED, &[]);
+        self.notices.set_library_undo(text, undo, Instant::now());
+    }
+
+    pub(super) fn undoes_library(&self) -> bool {
+        self.notices.library_undo(Instant::now()).is_some()
+    }
+
+    fn can_undo(&self) -> bool {
+        self.undo.is_some() || self.undoes_library()
     }
 
     pub(super) fn delivery_closed(&mut self) {
@@ -1220,8 +1244,11 @@ impl PickerSession {
                 }
             }
             Undo => {
-                self.notices.clear_removal();
-                if let Some(undo) = self.undo.take() {
+                self.undone_library = self.notices.library_undo(Instant::now());
+                self.notices.clear_undo();
+                if self.undone_library.is_none()
+                    && let Some(undo) = self.undo.take()
+                {
                     self.redo = self.apply_edit(undo);
                 }
             }
@@ -1601,7 +1628,7 @@ impl PickerSession {
     }
 
     fn save_selection_undo(&mut self, restore_format: Option<Option<String>>) {
-        self.notices.clear_removal();
+        self.notices.clear_undo();
         self.redo = None;
         self.undo = Some(PickerUndo::Selection {
             added: self.added.clone(),
@@ -2267,11 +2294,9 @@ impl PickerSession {
                 reload,
                 screen_problem: self.screen_problem.clone().map(notice::problem),
                 online: input.is_none().then(|| self.online.notice(language, &online)).flatten(),
+                undo: self.notices.undo(now),
                 ordinary: NoticeCandidates {
-                    problem: problem
-                        .clone()
-                        .map(notice::problem)
-                        .or_else(|| self.notices.removal(now)),
+                    problem: problem.clone().map(notice::problem),
                     copy: copy.or_else(|| self.notices.receipt(now)),
                     resumed: self.notices.resumed(now),
                     remark: self.notices.remark(now),
@@ -2346,7 +2371,7 @@ impl PickerSession {
                 .map(|entry| &entry.edit_target),
             entries: &entries,
             can_keep_order: self.can_keep_order(),
-            can_undo: self.undo.is_some(),
+            can_undo: self.can_undo(),
             can_redo: self.redo.is_some(),
             has_draft: self.resumed.is_some() || !entries.is_empty() || !self.query.is_empty(),
             has_last_citation: self.has_last_citation,
@@ -2555,7 +2580,7 @@ impl PickerSession {
             deliver: None,
             keep_order,
             can_keep_order: self.can_keep_order(),
-            can_undo: self.undo.is_some(),
+            can_undo: self.can_undo(),
             can_redo: self.redo.is_some(),
             format_scope: self.scope.clone(),
             format,

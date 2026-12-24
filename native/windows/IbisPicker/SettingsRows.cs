@@ -40,14 +40,12 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     private readonly List<(string File, SettingsCard Card, Button Use)> foundRows = [];
     private bool editable;
     private bool connected;
-    private bool checkedSources;
     private bool applying;
     private bool choosing;
     private bool libraryRequestPending;
     private bool clearingHistory;
     private bool chooseFileAfterMenu;
     private bool closed;
-    private bool chooseWhenReady;
     private int pendingPreferences;
     private PickerActionId? recording;
     private PickerActionId? pendingKey;
@@ -745,24 +743,6 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         submit(this, request);
     }
 
-    internal void ChooseLibraryWhenReady()
-    {
-        chooseWhenReady = true;
-        OfferRequestedChoice();
-    }
-
-    private void OfferRequestedChoice()
-    {
-        if (!chooseWhenReady || !checkedSources || !editable || libraryCard is not { IsEnabled: true } button)
-            return;
-        chooseWhenReady = false;
-        window.DispatcherQueue.TryEnqueue(() =>
-        {
-            if (!closed && editable && button.IsEnabled)
-                ChooseLibrary();
-        });
-    }
-
     internal void FinishLibraryChoice(string? problem)
     {
         choosing = libraryRequestPending = false;
@@ -799,7 +779,6 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         }
         if (discovered)
         {
-            checkedSources = true;
             if (state?.LibrarySources is { } declared)
                 ShowSources(declared);
         }
@@ -821,7 +800,6 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         OnSaved?.Invoke();
         foreach (var button in fileActions)
             button.IsEnabled = connected;
-        OfferRequestedChoice();
     }
 
     private void UpdateLibrary()

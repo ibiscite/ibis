@@ -1836,6 +1836,12 @@ impl<'a> Connection<'a> {
             .as_ref()
             .is_some_and(|presentation| presentation.word_pane);
         let fresh = editor.is_none() && request.summoned.unwrap_or(!request.resume);
+        let before = self.loading.as_ref().map(|loading| &loading.selection);
+        if let Some(before) = before.or(self.selection.as_ref())
+            && selection.as_ref().is_some_and(|now| now.source != before.source)
+        {
+            self.session.forget_search();
+        }
         // The session owns the latest query. A pending draft follows a
         // continuing opening and is verified against the library it receives.
         let pending = self
@@ -2272,6 +2278,15 @@ impl<'a> Connection<'a> {
         if let Some(revision) = completing {
             result.revision = revision;
         }
+        // Wherever the library was switched, the picker that opens on it says so and can undo it.
+        if completing.is_none()
+            && !self.session.word_pane()
+            && let Ok(saved) = saved.cites()
+            && saved.portable.library.as_ref() == source
+            && let Some(undo) = self.owner().library_undo(saved)
+        {
+            self.session.set_library_undo(undo);
+        }
         let ready = result
             .libraries
             .iter()
@@ -2280,7 +2295,7 @@ impl<'a> Connection<'a> {
         // fresh as its opening; one still loading leaves the file alone.
         self.saved = (!ready).then(|| (PickerDraft::default(), Instant::now()));
         if ready {
-            if opening.reload && degraded.is_none() {
+            if opening.reload && degraded.is_none() && !self.session.undoes_library() {
                 self.session.set_remark(crate::catalogue::say(
                     self.language,
                     "library-reloaded",
@@ -2295,7 +2310,7 @@ impl<'a> Connection<'a> {
             self.keep();
         }
         self.session.assistant_notice = self.assistant_notice();
-        if self.session.has_remark() || self.session.assistant_notice.is_some() {
+        if self.session.has_remark() || self.session.undoes_library() || self.session.assistant_notice.is_some() {
             let mut refreshed = self.session.state(&self.engine);
             refreshed.deliver = result.state.deliver.take();
             result.state = refreshed;
@@ -2534,7 +2549,11 @@ impl<'a> Connection<'a> {
         };
         // A refused intent leaves nothing deferred for the next reply.
         self.session.defer_preview(false);
-        let state = state?;
+        let mut state = state?;
+        if let Some(token) = self.session.undone_library.take() {
+            self.owner().undo_reset(token)?;
+            state.effect = Some(PickerEffect::ReopenLibrary {});
+        }
         if let Some(id) = format_choice {
             self.history().record_format(&id);
         }
@@ -3261,5 +3280,124 @@ mod tests {
                 Ok(PreviewReply::Empty {})
             })
             .unwrap();
+    }
+
+    #[test]
+    fn a_library_switch_is_undone_by_the_picker_notice_that_says_it() {
+        use ibis_core::contract::settings::{SettingsChangeRequest, SettingsResult};
+        let home = crate::test_support::TestHome::new().unwrap();
+        let settings = home.path().join("settings.json");
+        let file = |name: &str, text: &str| {
+            let path = home.path().join(name);
+            std::fs::write(&path, text).unwrap();
+            path.to_str().unwrap().to_owned()
+        };
+        let first = file("harbour.bib", "@book{atlas,title={Island Atlas},author={Vale, Ann}}");
+        let second = file("river.bib", "@book{delta,title={River Delta},author={Fen, Bo}}");
+        let empty = file("empty.bib", "");
+        std::fs::write(&settings, json!({"library":{"bibtex":first}}).to_string()).unwrap();
+        let owner = Arc::new(Owner::open(settings.clone()));
+        let (send, loaded) = std::sync::mpsc::channel();
+        let services = Services {
+            engine: &|| Ok(Engine::new()?.without_file_watches()),
+            settings: &|_| owner.clone(),
+            histories: &Histories::default(),
+            problems: &Problems::default(),
+            checks: &Checks::default(),
+            wake_changes: Arc::new(|| {}),
+            library_changed: Arc::new(move |completion| send.send(completion).unwrap()),
+        };
+        let mut picker = Connection::new(services, Access::Private { paste: false }, settings).unwrap();
+        let call = |picker: &mut Connection, method, args| match picker
+            .answer(method, &args, Instant::now(), |_| unreachable!())
+            .unwrap()
+        {
+            Turned::Reply(result) => result.unwrap(),
+            _ => unreachable!(),
+        };
+        // As each app opens it, while loading and when read.
+        let open = |picker: &mut Connection, reload: bool| -> (PickerState, PickerOpenResult) {
+            let request = json!({"language":"en-US","resume":true,"summoned":!reload,"reload":reload});
+            let reply = call(picker, ShellMethod::Open, request);
+            let opening: PickerOpenResult = serde_json::from_value(reply.clone()).unwrap();
+            let opened = if opening.libraries[0].condition == PickerLibraryCondition::Loading {
+                let read = loaded.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+                picker.complete_library(read).unwrap()
+            } else {
+                serde_json::from_value(reply).unwrap()
+            };
+            (opening.state, opened)
+        };
+        let act = |picker: &mut Connection, intent: PickerIntent| -> PickerState {
+            serde_json::from_value(call(picker, ShellMethod::Act, json!(intent))).unwrap()
+        };
+        let choose = |picker: &mut Connection, file: &str| -> SettingsResult {
+            let request = SettingsChangeRequest::ChooseFile { file: file.to_owned() };
+            serde_json::from_value(call(picker, ShellMethod::SettingsChange, json!(request))).unwrap()
+        };
+        let undoes = |state: &PickerState| {
+            let notice = state.screen.notice.as_ref().expect("the switch is not said");
+            assert_eq!(notice.text, "Library switched.");
+            assert_eq!(notice.action_label.as_deref(), Some("Undo"));
+            assert_eq!(notice.command, Some(PickerActionId::Undo));
+            assert!(notice.remaining_ms.is_some_and(|left| left <= 6_000));
+            assert!(state.can_undo);
+        };
+        let reopens = |state: &PickerState| assert_eq!(state.effect, Some(PickerEffect::ReopenLibrary {}));
+        let settled = |state: &PickerState| {
+            assert!(!state.can_undo);
+            let notice = state.screen.notice.as_ref();
+            assert!(notice.is_none_or(|notice| notice.kind != PickerNoticeKind::Undo));
+        };
+        settled(&open(&mut picker, false).1.state);
+
+        // An empty library: the picker offers to open it, and Undo beside that, also when summoned again.
+        // The search from before stays with the library it was made in.
+        act(&mut picker, PickerIntent::Type { query: "atlas".into() });
+        choose(&mut picker, &empty);
+        for reload in [true, false] {
+            let (opening, opened) = open(&mut picker, reload);
+            undoes(&opening);
+            undoes(&opened.state);
+            let screen = opened.state.screen.empty.expect("an empty library says so");
+            assert_eq!(screen.primary.unwrap().id, PickerActionId::OpenSource);
+        }
+        let undone = act(&mut picker, PickerIntent::Undo);
+        reopens(&undone);
+        settled(&undone);
+        let (_, back) = open(&mut picker, false);
+        assert_eq!(back.libraries[0].file.as_deref(), Some(first.as_str()));
+        settled(&back.state);
+
+        // The newest change is the one Undo takes back, so the citation's own Undo never competes.
+        choose(&mut picker, &second);
+        undoes(&open(&mut picker, false).1.state);
+        // Undone in the middle of a search, the library from before starts with an empty one.
+        act(&mut picker, PickerIntent::Type { query: "delta".into() });
+        reopens(&act(&mut picker, PickerIntent::Undo));
+        let (_, back) = open(&mut picker, false);
+        assert_eq!(back.libraries[0].file.as_deref(), Some(first.as_str()));
+        assert_eq!(back.state.query, "");
+        choose(&mut picker, &second);
+        open(&mut picker, false);
+        act(&mut picker, PickerIntent::Type { query: "delta".into() });
+        let added = act(&mut picker, PickerIntent::Add);
+        assert!(added.screen.notice.is_none() && added.can_undo);
+        let removed = act(&mut picker, PickerIntent::Undo);
+        assert!(removed.effect.is_none() && removed.citation.iter().all(|entry| !entry.added));
+        assert_eq!(
+            open(&mut picker, true).1.libraries[0].file.as_deref(),
+            Some(second.as_str())
+        );
+
+        // The command in the palette is the same Undo.
+        act(&mut picker, PickerIntent::Type { query: ">undo".into() });
+        let press = json!({"intent":"enter","run_action":true});
+        let ran: PickerState = serde_json::from_value(call(&mut picker, ShellMethod::Act, press)).unwrap();
+        reopens(&ran);
+        assert_eq!(
+            open(&mut picker, false).1.libraries[0].file.as_deref(),
+            Some(first.as_str())
+        );
     }
 }
