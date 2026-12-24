@@ -197,8 +197,8 @@ public sealed partial class PickerWindow
                 case PreviewWireEffectAdded:
                     RefreshPreviewCitation(origin);
                     break;
-                case PreviewWireEffectAsk:
-                    OpenPreviewFor(item, cite: true, handoff: opened.Anchor, peek: shown.Revision);
+                case PreviewWireEffectPage:
+                    OpenPreviewFor(item, asksPage: true, handoff: opened.Anchor, peek: shown.Revision);
                     break;
                 case PreviewWireEffectUri link:
                     if (!await LaunchAsync(link.Uri, action == "open" ? physical : null))

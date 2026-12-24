@@ -123,6 +123,28 @@ pub struct PreviewSelectRequest {
     pub mode: PreviewSelectionMode,
 }
 
+/// What the page field says, and what it was filled with. The core decides what that means.
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWirePageField")]
+pub struct PreviewPageField {
+    pub text: String,
+    /// Left out until the page has loaded.
+    pub filled: Option<String>,
+}
+
+impl PreviewPageField {
+    /// What a person asked for: `None` is whatever number the page has, and empty is no page.
+    pub(crate) fn typed(&self) -> Option<&str> {
+        let text = self.text.trim();
+        let untouched = match self.filled.as_deref() {
+            None => text.is_empty(),
+            Some(filled) => !text.is_empty() && text == filled,
+        };
+        (!untouched).then_some(text)
+    }
+}
+
 #[derive(Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "PreviewWireActRequest")]
@@ -131,8 +153,8 @@ pub struct PreviewActRequest {
     pub action: PreviewAction,
     pub page: Option<u32>,
     pub print_pages: Option<Vec<u32>>,
-    /// The answer for `answer-page`.
-    pub printed: Option<String>,
+    /// The page field beside Cite, as it stands. A window without one leaves it out.
+    pub pages: Option<PreviewPageField>,
     pub selection: Option<u64>,
     pub note: Option<String>,
     pub review: Option<PreviewReview>,
@@ -166,7 +188,7 @@ impl PreviewActRequest {
             doc,
             action,
             page: None,
-            printed: None,
+            pages: None,
             print_pages: None,
             selection: None,
             note: None,

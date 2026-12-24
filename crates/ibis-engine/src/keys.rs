@@ -221,7 +221,7 @@ pub(crate) fn preview_shortcuts_for(system: System) -> Vec<crate::preview::contr
         ("zoom-in", "preview-zoom-in", format!("{main}++")),
         ("zoom-out", "preview-zoom-out", format!("{main}+-")),
         ("zoom-reset", "preview-zoom-reset", format!("{main}+0")),
-        ("cite-page", "preview-cite-page", format!("{main}+Return")),
+        ("cite-page", "preview-cite", format!("{main}+Return")),
         (
             "cite-through-page",
             "preview-cite-through-page",
