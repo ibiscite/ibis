@@ -303,6 +303,9 @@ pub struct LoadedLibrary {
     /// so a lookup can say why the key selects nothing. Warnings themselves
     /// carry no source text beyond duplicate keys; this never serializes.
     pub damaged_keys: BTreeMap<String, SourceWarning>,
+    /// Later entries under a key an earlier one has. The library never shows
+    /// them, but a person can add one, and then it gets a key of its own.
+    pub repeats: Vec<Record>,
 }
 impl LoadedLibrary {
     /// A library read in full with nothing to report, such as one built in memory.
@@ -321,6 +324,7 @@ impl LoadedLibrary {
             cut_short: false,
             duplicate_keys: BTreeMap::new(),
             damaged_keys: BTreeMap::new(),
+            repeats: vec![],
         }
     }
 }
@@ -345,6 +349,9 @@ struct ParsedLibrary {
     duplicate_keys: BTreeMap<String, Vec<SourceWarning>>,
     /// `LoadedLibrary::damaged_keys`.
     damaged_keys: BTreeMap<String, SourceWarning>,
+    /// `LoadedLibrary::repeats`, and what their file fields name.
+    repeats: Vec<Record>,
+    repeat_files: Vec<(ItemRef, String, Option<usize>)>,
 }
 
 impl ParsedLibrary {

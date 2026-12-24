@@ -1547,6 +1547,48 @@ fn intake_keeps_a_review_when_something_else_changes_and_names_a_taken_key() {
 }
 
 #[test]
+fn intake_offers_both_papers_under_one_key_and_gives_the_second_its_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = window(dir.path());
+    let path = dir.path().join("refs.bib");
+    let text = "@book{reed,title={Invented reeds},year=2024} @book{reed,title={Invented sedges},year=2025}\n\
+                @book{reed,title={Invented reeds},year=2024}\n@book{reed,title={Invented";
+    std::fs::write(&path, text).unwrap();
+    let open = review(
+        &work,
+        ReadIntake {
+            target: None,
+            paths: vec![path.display().to_string()],
+            text: String::new(),
+        },
+    );
+    let offered: Vec<_> = open
+        .rows
+        .iter()
+        .filter(|row| row.state == IntakeState::Selected)
+        .collect();
+    assert_eq!(
+        offered.iter().map(|row| row.title.as_str()).collect::<Vec<_>>(),
+        ["Invented reeds", "Invented sedges"]
+    );
+    let new_key = work.words.get("intake-key");
+    assert!(!offered[0].reason.contains(&new_key) && offered[1].reason.contains(&new_key));
+    work.change_library(ticked(&open)).unwrap();
+    let library = LocalLibrary::open_in(&crate::settings::library_root(&work.settings).unwrap()).unwrap();
+    let snapshot = library.engine().snapshot().unwrap();
+    let keys: std::collections::BTreeMap<_, _> = read(&work, Default::default())
+        .rows
+        .iter()
+        .map(|row| {
+            let record = snapshot.get(&row.item).unwrap().object.as_record().unwrap();
+            (row.title.clone(), record.citation_key().unwrap().unwrap().to_owned())
+        })
+        .collect();
+    assert_eq!(keys["Invented reeds"], "reed");
+    assert_ne!(keys["Invented sedges"], "reed");
+}
+
+#[test]
 fn intake_changed_file_rolls_back_previous_rows_then_refreshes() {
     let dir = tempfile::tempdir().unwrap();
     let work = window(dir.path());

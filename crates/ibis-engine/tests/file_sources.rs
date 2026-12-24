@@ -261,7 +261,10 @@ fn a_repeated_key_is_named_and_selects_the_first_entry() {
         assert_eq!(lines, (3..2 + copies).collect::<Vec<_>>(), "{copies} copies");
         let shown = serde_json::to_value(show(&key).unwrap()).unwrap().to_string();
         assert!(shown.contains("Synthetic copy 0"));
-        assert_eq!(cite(&key).unwrap().copy_content(1).unwrap().text, format!("[@{key}]"));
+        assert_eq!(
+            cite(&key).unwrap().value.copy_content(1).unwrap().text,
+            format!("[@{key}]")
+        );
         assert!(show("kept").is_ok());
         // A key nobody wrote is still simply missing.
         assert_eq!(show("absent").unwrap_err(), EngineError::new(ErrorCode::NotFound));

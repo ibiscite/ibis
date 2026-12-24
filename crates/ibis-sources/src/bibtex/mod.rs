@@ -34,7 +34,7 @@ use ibis_core::contract::{LibraryId, Record, Snapshot};
 use ibis_os::panic_guard;
 use lexer::{Block, RawEntry, header_key, parse_entry, parse_string, split_blocks};
 use resolve::Resolver;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Why an entry was skipped or one of its fields needs checking: a fixed
 /// cause and the field's name, never the entry's own text.
@@ -254,7 +254,8 @@ pub(crate) fn load_with_budget(
     let mut entries: Vec<RawEntry<'_>> = Vec::new();
     let mut raw_texts: Vec<&str> = Vec::new();
     let mut repeats = Vec::new();
-    keep_first(&mut blocks, &mut result.duplicate_keys, &mut repeats);
+    let later = drop_copies(&mut blocks, &mut result.duplicate_keys, &mut repeats);
+    let later = |text: &str| later.contains(&text.as_ptr());
     for block in &blocks {
         let warn = |code| SourceWarning::at(code, Some(block.line));
         let skip = |problem: Problem| warn(WarningCode::Syntax).because(problem.cause, problem.field);
@@ -283,6 +284,9 @@ pub(crate) fn load_with_budget(
             }
             _ => {}
         }
+        if !block.complete && later(block.text) {
+            continue;
+        }
         if !block.complete {
             result.skip(
                 header_key(block.body),
@@ -291,6 +295,7 @@ pub(crate) fn load_with_budget(
             continue;
         }
         match parse_entry(block) {
+            Err(_) if later(block.text) => {}
             Err(problem) => result.skip(header_key(block.body), skip(problem)),
             Ok(mut entry) => {
                 entry.macro_epoch = macros.len();
@@ -330,6 +335,17 @@ pub(crate) fn load_with_budget(
                 .push(SourceWarning::at(WarningCode::WorkLimit, Some(entry.line)));
             result.cut_short = true;
             break;
+        }
+        if later(raw_texts[i]) {
+            if let Ok(Ok(LoadedEntry { mut record, file, .. })) = outcome {
+                // No key holds a comma, so this names no reference in the file.
+                record.id.key.push_str(&format!(",{i}"));
+                result
+                    .repeat_files
+                    .extend(file.map(|file| (record.id.clone(), file, Some(entry.line))));
+                result.repeats.push(record);
+            }
+            continue;
         }
         match outcome {
             Ok(Ok(LoadedEntry {
@@ -378,13 +394,16 @@ pub(crate) fn load_with_budget(
 }
 
 /// BibTeX and Biber both use the first entry under a key and skip the rest. A
-/// word-for-word copy costs nothing, so only a different one is named.
-fn keep_first(
+/// word-for-word copy costs nothing and goes. A different one is named, and
+/// kept beside the library for a person who adds from the file: the answer says
+/// where each of those starts.
+fn drop_copies(
     blocks: &mut Vec<Block<'_>>,
     keys: &mut BTreeMap<String, Vec<SourceWarning>>,
     repeats: &mut Vec<SourceWarning>,
-) {
+) -> HashSet<*const u8> {
     let mut first = HashMap::new();
+    let mut later = HashSet::new();
     blocks.retain(|block| {
         let entry = !matches!(block.kind.as_str(), "comment" | "preamble" | "string");
         let Some(key) = entry.then(|| header_key(block.body)).flatten() else {
@@ -394,16 +413,19 @@ fn keep_first(
             first.insert(key.to_owned(), block.text);
             return true;
         };
-        if !block.text.split_whitespace().eq(kept.split_whitespace()) {
-            let warning = SourceWarning {
-                key: Some(crate::diagnostic_label(key)),
-                ..SourceWarning::at(WarningCode::RepeatedKey, Some(block.line))
-            };
-            keys.entry(key.to_owned()).or_default().push(warning.clone());
-            repeats.push(warning);
+        if block.text.split_whitespace().eq(kept.split_whitespace()) {
+            return false;
         }
-        false
+        let warning = SourceWarning {
+            key: Some(crate::diagnostic_label(key)),
+            ..SourceWarning::at(WarningCode::RepeatedKey, Some(block.line))
+        };
+        keys.entry(key.to_owned()).or_default().push(warning.clone());
+        repeats.push(warning);
+        later.insert(block.text.as_ptr());
+        true
     });
+    later
 }
 
 struct LoadedEntry {

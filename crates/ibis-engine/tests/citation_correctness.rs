@@ -257,7 +257,7 @@ fn a_repeated_bibtex_key_cites_the_first_entry_as_latex_does() {
         },
         &Cancellation::default(),
     );
-    assert_eq!(result.unwrap().text, "(First Imagined River, 2026)");
+    assert_eq!(result.unwrap().value.text, "(First Imagined River, 2026)");
 }
 
 #[test]

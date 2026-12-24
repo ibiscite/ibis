@@ -444,20 +444,21 @@ impl Read<'_> {
         };
         let mut empty = true;
         let stop = || self.work.cancel.is_cancelled();
-        let parents: Vec<_> = library
-            .snapshot
-            .objects()
-            .iter()
+        // A later entry under a used key is another paper to a person who adds
+        // it; saving gives it a key of its own.
+        let repeats = library.repeats.into_iter().map(LibraryObject::Record).collect();
+        let Ok(repeats) = Snapshot::new(repeats) else {
+            self.reject(name(), "intake-unreadable");
+            return;
+        };
+        let objects = || library.snapshot.objects().iter().chain(repeats.objects());
+        let parents: Vec<_> = objects()
             .filter_map(|row| Some((&row.object.as_record()?.id, &row.fingerprints.full)))
             .take(MAX_ROWS + 1)
             .collect();
-        let has_files = library
-            .snapshot
-            .objects()
-            .iter()
-            .any(|o| matches!(o.object, LibraryObject::Attachment(_)));
+        let has_files = objects().any(|o| matches!(o.object, LibraryObject::Attachment(_)));
         let mut locations = if let Some(path) = path
-            && has_files
+            && (has_files || !repeats.objects().is_empty())
         {
             match ibis_sources::attachment_files(path, &parents, false, &stop) {
                 Ok(found) => found.into_iter(),
@@ -486,7 +487,7 @@ impl Read<'_> {
             self.reject(title, reason);
             empty = false;
         }
-        for record in library.snapshot.objects().iter().filter_map(|o| o.object.as_record()) {
+        for record in objects().filter_map(|o| o.object.as_record()) {
             if self.full() || self.work.cancel.is_cancelled() {
                 return;
             }
