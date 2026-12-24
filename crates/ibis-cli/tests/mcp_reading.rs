@@ -81,7 +81,7 @@ fn quote_returns_the_match_and_cites_a_confirmed_printed_page_with_permission() 
     assert_eq!(data["pdf_page"], 2);
     assert_eq!(
         data["notice"],
-        "Found on PDF page 2. Check the printed page before citing."
+        "Found on PDF page 2. The PDF doesn’t say which printed page that is, so add it by hand."
     );
     assert!(data["text"].is_null());
 

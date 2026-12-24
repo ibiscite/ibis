@@ -1710,7 +1710,7 @@ settings-error-backup-newer = settings.json.bak は新しいバージョンのIb
 settings-error-backup-invalid = settings.json.bak が無効です。
 settings-error-backup-unreadable = settings.json.bak を読み込めませんでした。
 quote-found-printed-page = PDFの{ $page }ページ目（印刷ページ番号{ $label }）に一致する箇所が見つかりました。
-quote-found-unknown-page = PDFの{ $page }ページ目で見つかりました。引用する前に、印刷ページ番号を確認してください。
+quote-found-unknown-page = PDFの{ $page }ページ目で見つかりました。このPDFには印刷ページ番号の情報がないため、手動で追加してください。
 quote-found-supplied-page = PDFの{ $page }ページ目で見つかりました。印刷ページ番号が不明なため、指定された{ $label }ページとして引用します。
 quote-found-across-pages = PDFの{ $page }ページ目と{ $next }ページ目（印刷ページ番号{ $label }）にまたがって見つかりました。
 # Settings and ibis agents share these app connections.

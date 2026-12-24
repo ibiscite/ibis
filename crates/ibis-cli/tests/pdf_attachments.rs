@@ -302,13 +302,13 @@ fn quote_uses_a_verified_printed_label_or_a_page_supplied_by_the_reader() {
     assert!(unknown["data"]["text"].is_null());
     assert_eq!(
         unknown["data"]["notice"],
-        "Found on PDF page 2. Check the printed page before citing."
+        "Found on PDF page 2. The PDF doesn’t say which printed page that is, so add it by hand."
     );
     let (status, stdout, stderr) = library.run(&["quote", &id, words]);
     assert_eq!(status, 0, "{stderr}");
     assert_eq!(stdout, "“A brass lantern”\n");
     assert!(
-        stderr.contains("Found on PDF page 2. Check the printed page before citing."),
+        stderr.contains("Found on PDF page 2. The PDF doesn’t say which printed page that is, so add it by hand."),
         "{stderr}"
     );
     let (status, stdout, stderr) = library.run(&["quote", &id, words, "--page", "419"]);

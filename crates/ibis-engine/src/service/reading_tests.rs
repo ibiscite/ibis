@@ -574,7 +574,7 @@ fn a_quotation_across_pages_the_reader_numbers_cites_the_first_page_without_both
     assert_eq!(unnumbered.text, None);
     assert_eq!(
         unnumbered.notice,
-        "Found on PDF page 2. Check the printed page before citing."
+        "Found on PDF page 2. The PDF doesn’t say which printed page that is, so add it by hand."
     );
 }
 
