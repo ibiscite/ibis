@@ -19,6 +19,7 @@ final class HomeStore: ObservableObject {
     @Published private(set) var libraryLoading = false
     @Published var showingLibraryDetail = false
     private var libraryTask: Task<Void, Never>?
+    private var selectingAll = false
     private var pendingLibraryFiles: [String] = []
 
     /// The configured library's file tools, also available from Cited.
@@ -498,6 +499,12 @@ final class HomeStore: ObservableObject {
     }
 
     func selectLibraryItems(_ selection: Set<ItemRef>) {
+        // A click is newer than a Select All still on its way.
+        if selectingAll {
+            libraryTask?.cancel()
+            selectingAll = false
+            libraryLoading = false
+        }
         guard selection != Set(chosen.keys) else { return }
         var next = chosen.filter { selection.contains($0.key) }
         for row in libraryRows where selection.contains(row.item) && next[row.item] == nil {
@@ -527,15 +534,11 @@ final class HomeStore: ObservableObject {
         let selected = librarySelection
         let query = filters.request(savedSearch: saved, selected: selected, offset: more ? UInt64(loaded) : 0)
         libraryLoading = true
+        selectingAll = all
         libraryTask = Task { [weak self, engine] in
             do {
                 let result = try await engine.requestHomeBrowse(.init(language: PickerWords.language, query: query, selectAll: all))
                 try Task.checkCancellation()
-                if all, let self {
-                    chosen = Dictionary(uniqueKeysWithValues: result.selection.map { ($0.item, $0) })
-                    libraryLoading = false
-                    return
-                }
                 var rows = more ? (self?.libraryRows ?? []) + result.rows : result.rows
                 while !more && rows.count < loaded && rows.count < result.total {
                     let next = filters.request(savedSearch: saved, selected: selected, offset: UInt64(rows.count))
@@ -547,12 +550,15 @@ final class HomeStore: ObservableObject {
                 guard let self else { return }
                 libraryRows = rows
                 library = result
+                if all { chosen = Dictionary(uniqueKeysWithValues: result.selection.map { ($0.item, $0) }) }
                 libraryReadError = nil
                 libraryLoading = false
+                selectingAll = false
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 libraryReadError = problem(error)
                 libraryLoading = false
+                selectingAll = false
             }
         }
     }
