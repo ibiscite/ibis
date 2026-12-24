@@ -350,15 +350,25 @@ export async function apply(context, original, answer) {
   return writeAll(context, found, original, answer, []);
 }
 
-/** New citations are the person's own change, tracked if they track; the rest is not. */
+/**
+ * What the person decides is tracked if they track: new citations, and the
+ * field `answer.own` whose reference, page or text they chose. The rest only
+ * follows from it.
+ */
 async function writeAll(context, found, snapshot, answer, replacements) {
-  const changed = await untracked(context, found.tracking, (track) => writeEdits(context, found, snapshot, answer, replacements, track));
+  const tracked = found.tracking !== "Off";
+  const own = tracked && found.fields.find(({ id }) => id === answer.own);
+  // Within the person's own tracked insertion, a change is a part of it.
+  const decided = own && !(await missingFrom(context, "Original", [own.result]))[0]
+    ? { id: own.id, font: (await ownFonts(context, [own.result]))[0] } : null;
+  const changed = await untracked(context, found.tracking,
+    (track) => writeEdits(context, found, snapshot, answer, replacements, decided, track));
   Object.assign(styled, { stored: answer.prefs, prefs: answer.prefs });
   if (snapshot.fields.length && answer.prefs !== snapshot.prefs) await rememberSides(context, found.state, snapshot.prefs, answer.prefs);
-  return { written: answer.edits.length - changed.length, changed, kept: answer.kept };
+  return { written: answer.edits.length - changed.length, changed, kept: answer.kept, ...(tracked ? { tracked } : {}) };
 }
 
-async function writeEdits(context, found, snapshot, answer, replacements, track) {
+async function writeEdits(context, found, snapshot, answer, replacements, decided, track) {
   const byId = new Map(found.fields.map((entry) => [entry.id, entry]));
   const newById = new Map(replacements.map((entry) => [entry.id, entry]));
   const texts = new Map(snapshot.fields.map((field) => [field.id, field.text]));
@@ -384,6 +394,15 @@ async function writeEdits(context, found, snapshot, answer, replacements, track)
     const entry = byId.get(edit.id);
     if (!entry || entry.field.code !== edit.expect || entry.result.text !== texts.get(edit.id)) {
       changed.push(edit.id);
+      continue;
+    }
+    // Written in place, the old code and text would stay beside the new. So
+    // a new field takes the old one's place, and a reviewer can pick either.
+    if (edit.id === decided?.id && !edit.code_only) {
+      track(true);
+      entry.field.select("End");
+      write(newField(context.document.getSelection(), "End", edit.code, decided.font), edit, decided.font);
+      entry.field.delete();
       continue;
     }
     entry.field.code = edit.code;
@@ -843,6 +862,11 @@ export function document(context, placement) {
     },
     convert: (steps, original) => convert(context, steps, measured, original),
     sections: () => sections(context),
+    async tracking() {
+      context.document.load("changeTrackingMode");
+      await context.sync();
+      return (context.document.changeTrackingMode ?? "Off") !== "Off";
+    },
     // Text typed at the cursor, as a quotation before its citation; never over a selection.
     async type(text, beginWrite = () => {}) {
       const target = await captureInsertion(context, false);

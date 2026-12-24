@@ -429,6 +429,7 @@ fn edit(
                 changed,
                 unresolved,
                 outdated,
+                tracked,
                 ..
             } => {
                 let done = match name {
@@ -447,6 +448,9 @@ fn edit(
                             output,
                             "Kept the document's details for {unresolved} citation(s) missing from the library."
                         )?;
+                    }
+                    if restyle && tracked {
+                        writeln!(output, "Track Changes doesn't show this.")?;
                     }
                     if kept + changed == 0 {
                         return Ok(());

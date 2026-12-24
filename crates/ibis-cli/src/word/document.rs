@@ -43,6 +43,9 @@ pub(crate) struct Snapshot {
     /// Every footnote and endnote, with or without a citation.
     #[serde(skip)]
     pub notes: usize,
+    /// Whether Track Changes is on.
+    #[serde(skip)]
+    pub tracked: bool,
 }
 
 /// Whether a field is a citation or a bibliography, not another that only
@@ -69,6 +72,7 @@ impl Snapshot {
             prefs: (!prefs.is_empty()).then_some(prefs),
             fields,
             notes: 0,
+            tracked: false,
         }
     }
 
@@ -384,6 +388,9 @@ pub(crate) enum Outcome {
         /// The library could not be read, so the document kept its own details.
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         outdated: bool,
+        /// Track Changes is on, and does not show what Ibis rewrote.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        tracked: bool,
     },
 }
 
@@ -618,6 +625,7 @@ pub(crate) fn carry(document: &mut dyn Document, app: FieldsApp) -> Result<Outco
         edited: 0,
         unresolved: 0,
         outdated: false,
+        tracked: snapshot.tracked,
     })
 }
 
@@ -677,6 +685,7 @@ fn store(
         changed: changed.len(),
         unresolved: answer.unresolved.len(),
         outdated: answer.outdated,
+        tracked: snapshot.tracked,
     })
 }
 

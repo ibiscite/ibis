@@ -466,7 +466,7 @@ async function revise(doc, snapshot, ibis, style, id, revisions) {
     };
   }
   const writes = snapshot.fields.flatMap(({ id }) => edits.has(id) ? [edits.get(id)] : []);
-  return store(doc, snapshot, { ...answer, edits: writes });
+  return store(doc, snapshot, { ...answer, edits: writes, own: id });
 }
 
 /**
@@ -481,6 +481,8 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
   const target = inserting ? await doc.captureInsertion?.(command === "bibliography") : undefined;
   let snapshot = await doc.read();
   let set = {};
+  // The field whose content the person decides here, unlike what follows from it.
+  let own;
   const style = values.defaultStyle && snapshot.prefs ? undefined : values.style;
   if (values.original && !snapshot.fields.some((field) =>
     field.id === values.original.id && field.code === values.original.code && field.text === values.original.text
@@ -540,13 +542,16 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
       throw new WordActionError("actionNeedField");
     }
     set = { [values.field]: { citation: cite(values) } };
+    own = values.field;
   } else if (command === "revise") {
     return revise(doc, snapshot, ibis, style, values.field, values.revisions ?? [values]);
   } else if (command === "keep" || command === "restore") {
     set = { [values.field]: command };
+    if (command === "restore") own = values.field;
   } else if (command === "edit-bibliography") {
     checkUnchanged(snapshot, values.snapshot);
     set = { [values.field]: { "edit-bibliography": { [values.uri]: values.text } } };
+    own = values.field;
   } else if (command === "language") {
     // Zotero keeps the citation language in the document's preferences.
     const prefs = snapshot.prefs ?? (await ask(ibis, request(app, snapshot, style))).prefs;
@@ -575,7 +580,7 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
     const adopted = await ask(ibis, { ...request(app, snapshot, style), adopt_zotero: true });
     return store(doc, snapshot, adopted);
   }
-  if (command !== "refresh" || !answer.move_fields?.length) return store(doc, snapshot, answer);
+  if (command !== "refresh" || !answer.move_fields?.length) return store(doc, snapshot, { ...answer, own });
   // A restyle between note and in-text styles moves the citations, as Zotero
   // does. The second answer is whole: the moves, and every field as they leave
   // the document. Nothing is left to ask once the document starts to change.

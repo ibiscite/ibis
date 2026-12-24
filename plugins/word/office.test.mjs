@@ -86,7 +86,7 @@ class Result {
     // Each paragraph's [left, first line] indent. A paragraph break copies
     // the format of the paragraph it splits, as in Word.
     this.indents = [[0, 0]];
-    this.font = { set: (font) => { for (const run of this.runs) Object.assign(run.font, font); } };
+    this.font = { load() {}, set: (font) => { for (const run of this.runs) Object.assign(run.font, font); } };
   }
   get text() {
     return this.runs.map((run) => run.text).join("").replaceAll("\n", "\r");
@@ -120,6 +120,8 @@ class Result {
   }
   get paragraphs() {
     const paragraph = (indent) => ({
+      load() {},
+      style: "Normal",
       set leftIndent(value) { indent[0] = value; },
       set firstLineIndent(value) { indent[1] = value; },
     });
@@ -156,10 +158,11 @@ class Field {
   unlink() {
     this.story.splice(this.story.indexOf(this), 1, new TextRange(this.story, this.result.text, (index) => this.story.word.noteAt(index)));
   }
-  // Only fields of the main text are selected.
   select(mode) {
     assert.ok(mode === "Start" || mode === "End", mode);
-    this.story.word.caret = this.story.indexOf(this) + (mode === "End" ? 1 : 0);
+    const { word } = this.story;
+    word.inNote = this.story === word.main ? null : this;
+    if (!word.inNote) word.caret = this.story.indexOf(this) + (mode === "End" ? 1 : 0);
   }
 }
 
@@ -316,7 +319,13 @@ class Word {
         // As in Word, a field or note made at the selection leaves the caret
         // in front of it until Ibis selects past it.
         getSelection: () => {
-          const caret = this.caret;
+          const { caret, inNote } = this;
+          if (inNote) return { insertOoxml: (xml, where) => {
+            assert.equal(where, "End");
+            const field = made(inNote.story, xml);
+            inNote.story.splice(inNote.story.indexOf(inNote) + 1, 0, field);
+            return inserted(field);
+          } };
           const selection = {
           font: here().font,
           owner: { caret: caret - 0.5 },
@@ -1054,6 +1063,62 @@ test("under Track Changes a deleted citation stays deleted, and an inserted one 
   assert.deepEqual(word.main.filter((item) => item.notes).map((note) => [note.inserted, note.notes[0].inserted]), [[true, true]]);
   await restyle(word, "apa");
   assert.deepEqual(citedFields(word).map((field) => [Boolean(field.deleted), field.inserted]), [[true, false], [false, true], [false, false]]);
+});
+
+test("under Track Changes, what the person decides about a citation or the bibliography can be accepted or rejected", async () => {
+  // What a reviewer does in Word with every tracked change.
+  const review = (word, drop) => {
+    for (const field of citedFields(word)) {
+      if (field[drop]) field.story.splice(field.story.indexOf(field), 1);
+      field.inserted = field.deleted = false;
+    }
+  };
+  const texts = (word) => citedFields(word).map(({ result }) => result.text);
+  const first = async (word) => (await document(word.context).read()).fields[0];
+  const decisions = {
+    page: async (word) => {
+      const original = await first(word);
+      await run("revise", { field: original.id, original, index: 0, page: "41" }, document(word.context), ibis);
+    },
+    restore: async (word) => {
+      citedFields(word)[0].result.runs = [{ text: "(Fen, by hand)", font: {} }];
+      const original = await first(word);
+      await run("restore", { field: original.id, original }, document(word.context), ibis);
+    },
+    bibliography: async (word) => {
+      const { snapshot, field, entries } = await run("review-bibliography", {}, document(word.context), ibis);
+      await run("edit-bibliography", { snapshot, field, uri: entries[0][0], text: "" }, document(word.context), ibis);
+    },
+  };
+  for (const style of ["apa", "chicago-notes-bibliography"]) {
+    for (const [name, decide] of Object.entries(decisions)) {
+      for (const drop of ["deleted", "inserted"]) {
+        const word = await trackedPaper();
+        await restyle(word, style);
+        const before = texts(word);
+        if (name === "restore") before[0] = "(Fen, by hand)";
+        await decide(word);
+        const changed = citedFields(word).filter((field) => field.inserted || field.deleted);
+        assert.deepEqual(changed.map((field) => [Boolean(field.deleted), field.inserted]), [[true, false], [false, true]], `${style} ${name}`);
+        const [old, now] = changed.map(({ result }) => result.text);
+        assert.equal(old, before.find((text) => !texts(word).filter((_, at) => !citedFields(word)[at].deleted).includes(text)));
+        assert.notEqual(now, old);
+        // The one that went no longer counts, and the document has one of each.
+        assert.equal((await document(word.context).read()).fields.length, 3);
+        assert.equal(word.context.document.changeTrackingMode, "TrackAll");
+        review(word, drop);
+        assert.equal(texts(word).length, 3);
+        assert.equal(texts(word).includes(drop === "deleted" ? now : old), true);
+        if (drop === "inserted") assert.deepEqual(texts(word), before);
+      }
+      // Another style before the review loses neither of the two.
+      const word = await trackedPaper();
+      await restyle(word, style);
+      await decide(word);
+      await restyle(word, style === "apa" ? "chicago-notes-bibliography" : "apa");
+      assert.deepEqual(["deleted", "inserted"].map((state) => citedFields(word).filter((field) => field[state]).length), [1, 1], `${style} ${name}`);
+    }
+  }
 });
 
 test("Track Changes goes on again when Word stops a change", async () => {

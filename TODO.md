@@ -59,13 +59,11 @@ development and [Later](docs/later.md) for deferred work.
   Keep a .bib of Your Libraries and a missing citation's Add to refs.bib.
   Compare the Library start page, report findings and Review Changes across
   the three shells.
-- [ ] In the Word pane under Track Changes, track what a person decides:
-  another source, page, prefix or suffix, and an entry added to or left out of
-  the bibliography. They are written untracked now, like Ibis's own updates.
-  Tracking a rewrite in place leaves the old code and text beside the new, so
-  put a new field after the old one, tracked, and delete the old one, tracked.
-  A note that leaves for the text must take its deleted citation along. Try it
-  in the pane in real Word first, with accept and reject.
+- [ ] In the Word pane in real Word with Track Changes on, in the text and in a
+  note, change a citation's source and its page, restore an edited citation, and
+  leave an entry out of the bibliography. Each is one tracked deletion and one
+  tracked insertion. Accept some, reject others, then Refresh: each citation is
+  there once and right.
 - [ ] Run the Google Docs [sidebar](plugins/google-docs/README.md) connectivity
   trial in Chrome with a throwaway account and an invented document. Check
   the Settings link, pairing, edits, bibliography, refresh, restyle, Undo,

@@ -103,7 +103,7 @@ function Read-Document($doc, $pref) {
     }
   })
   $notes = $doc.Footnotes.Count + $doc.Endnotes.Count
-  @{ name = $doc.Name; identity = $doc.FullName; pieces = $pieces; fields = $fields; notes = $notes }
+  @{ name = $doc.Name; identity = $doc.FullName; pieces = $pieces; fields = $fields; notes = $notes; tracked = [bool]$doc.TrackRevisions }
 }
 
 function Find-Field($doc, $id) {

@@ -37,6 +37,7 @@ const words = {
   terms: Object.fromEntries(servedTerms),
   picker: pickerWords,
   restyled: (title) => fill("restyled", { title }),
+  restyledTracked: (title) => fill("restyledTracked", { title }),
   addTip: (key) => fill("addTip", { key }),
   remove: (title) => fill("remove", { title }),
   clueLocator: ({ term, value }) => term === "page" ? fill("printedPage", { page: value }) : `${(words.terms[term] ?? term).toLowerCase()} ${value}`,
@@ -772,7 +773,7 @@ export function mountPane(page, office, word, host, platform) {
       shownStyle = chosen;
       formatIn(chosen);
       report(result);
-      if (!result.changed.length) tell(words.restyled(style.control.value), "info");
+      if (!result.changed.length) tell((result.tracked ? words.restyledTracked : words.restyled)(style.control.value), "info");
     });
   });
 
@@ -1499,7 +1500,13 @@ export function mountPane(page, office, word, host, platform) {
   const unlinkButton = get("unlink");
   const unlinkArea = get("unlink-area");
   const unlinkDialog = get("unlink-dialog");
-  unlinkButton.addEventListener("click", () => unlinkDialog.show());
+  unlinkButton.addEventListener("click", () => {
+    // Nobody can review it afterwards, so the person hears that first.
+    void withWord((doc) => doc.tracking?.()).catch(() => false).then((tracked) => {
+      get("unlink-tracked").hidden = !tracked;
+      unlinkDialog.show();
+    });
+  });
   get("unlink-cancel").addEventListener("click", () => unlinkDialog.hide());
   get("unlink-confirm").addEventListener("click", () => {
     unlinkDialog.hide();

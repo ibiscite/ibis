@@ -447,7 +447,7 @@ on run argv
     set d to active document
     my checkBoundDocument(d, expectedPath)
     if expectedTitle is not "" and name of active window is not expectedTitle then error number -128
-    set out to out & "D" & unitSep & (name of d) & unitSep & (id of active window) & unitSep & ((count of footnotes of d) + (count of endnotes of d)) & recordSep
+    set out to out & "D" & unitSep & (name of d) & unitSep & (id of active window) & unitSep & ((count of footnotes of d) + (count of endnotes of d)) & unitSep & (track revisions of d) & recordSep
     set anyTracked to false
     try
       set anyTracked to (count of revisions of d) > 0
@@ -923,6 +923,7 @@ on applyFields(d, argv)
         fn read(&mut self) -> Result<Snapshot, Problem> {
             let mut name = String::new();
             let mut notes = 0;
+            let mut tracked = false;
             let mut pieces = Vec::new();
             let mut fields = Vec::new();
             let reply = osascript(
@@ -941,6 +942,7 @@ on applyFields(d, argv)
                         }
                         self.window = Some(window.to_owned());
                         notes = parts.next().and_then(|count| count.parse().ok()).unwrap_or_default();
+                        tracked = parts.next() == Some("true");
                     }
                     Some("F") => {
                         let rest: Vec<&str> = parts.collect();
@@ -969,6 +971,7 @@ on applyFields(d, argv)
             }
             Ok(Snapshot {
                 notes,
+                tracked,
                 ..Snapshot::new(name, pieces, fields)
             })
         }
@@ -1384,6 +1387,7 @@ mod windows {
                 .collect();
             Ok(Snapshot {
                 notes: data["notes"].as_u64().unwrap_or_default() as usize,
+                tracked: data["tracked"].as_bool().unwrap_or_default(),
                 ..Snapshot::new(text(&data["name"]), pieces, fields)
             })
         }
