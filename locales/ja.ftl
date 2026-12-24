@@ -1819,6 +1819,10 @@ picker-native-format-value = 形式：{ $format }
 picker-native-search-hint = 著者名やタイトルなど、ライブラリ内の情報で検索できます。
 picker-type-for-actions = 「>」を入力してアクションを検索
 picker-native-resumed-other-app = 作成中の引用は別のアプリで開いています。
+picker-citation-missing =
+    { $count ->
+       *[other] { $count } 件の論文は、開いているライブラリにありません。
+    }
 picker-chosen-references = 選択した参考文献
 picker-chosen-count = { $count } 件を選択中
 picker-keyboard-help = キーボードショートカット

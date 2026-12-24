@@ -169,7 +169,7 @@ fn escape_keeps_the_citation_and_start_over_can_be_undone() {
 }
 
 #[test]
-fn a_reference_the_library_no_longer_has_is_left_out() {
+fn a_reference_the_open_library_lacks_stays_in_the_draft_and_the_picker_says_so() {
     let (_library, engine) = two_books();
     let mut picker = session(&engine, "apa");
     act(&mut picker, &engine, json!({"intent":"type","query":"fen"}));
@@ -178,6 +178,7 @@ fn a_reference_the_library_no_longer_has_is_left_out() {
     let mut gone = draft.items[0].0.clone();
     gone.key = "not-in-this-library".into();
     draft.items.insert(0, (gone, PickerDetails::default()));
+    let items = draft.items.clone();
     draft.held = Some("not-a-format".into());
 
     let mut restarted = session(&engine, "apa");
@@ -191,6 +192,53 @@ fn a_reference_the_library_no_longer_has_is_left_out() {
     );
     assert_eq!(state.citation.len(), 1);
     assert_eq!(restarted.draft().held, None, "a format Ibis does not offer is dropped");
+    assert_eq!(restarted.draft().items, items);
+    let said = |state: &ibis_core::contract::picker::PickerState| state.screen.notice.as_ref().map(|n| n.text.clone());
+    assert_eq!(said(&state).as_deref(), Some("1 paper isn’t in the open library."));
+    let cleared = act(&mut restarted, &engine, json!({"intent":"start-over"}));
+    assert!(restarted.draft().is_empty() && said(&cleared).as_deref() == Some("Citation cleared."));
+    act(&mut restarted, &engine, json!({"intent":"undo"}));
+    assert_eq!(restarted.draft().items, items);
+}
+
+#[test]
+fn a_merged_reference_is_followed_to_where_it_went_and_cited_once() {
+    let (_library, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    for query in ["vale", "fen"] {
+        act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        act(&mut picker, &engine, json!({"intent":"add"}));
+    }
+    let draft = picker.draft();
+    let [vale, fen] = [0, 1].map(|at| draft.items[at].0.clone());
+    let kept = engine
+        .snapshot()
+        .unwrap()
+        .objects()
+        .iter()
+        .filter(|row| row.object.id() != &vale)
+        .map(|row| row.object.clone())
+        .collect();
+    let merged = ibis_core::contract::Snapshot::new(kept)
+        .unwrap()
+        .with_redirects([(vale.clone(), fen.clone())]);
+    let later = Engine::new().unwrap();
+    later.publish_committed(&vale.library, &merged, None, None).unwrap();
+
+    let mut restarted = session(&later, "apa");
+    let state = restarted.open(
+        &later,
+        ready_library(),
+        scope("apa"),
+        Vec::new(),
+        ibis_core::contract::Language::English,
+        Some(draft.into()),
+    );
+    assert_eq!(
+        state.citation.iter().map(|entry| &entry.row.id).collect::<Vec<_>>(),
+        [&fen]
+    );
+    assert_eq!(restarted.draft().items.len(), 1);
 }
 
 #[test]

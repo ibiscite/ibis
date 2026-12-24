@@ -3390,9 +3390,6 @@ impl Picker {
             return;
         }
         for step in steps {
-            if matches!(step, PickerEscapeStep::Query | PickerEscapeStep::Dismiss) && self.restore_search_focus() {
-                return;
-            }
             let handled = match step {
                 PickerEscapeStep::Popover => self.format.dismiss(),
                 PickerEscapeStep::Details => self.close_details(),
@@ -3402,6 +3399,7 @@ impl Picker {
                     self.search.grab_focus_without_selecting();
                     true
                 }
+                PickerEscapeStep::Search => self.restore_search_focus(),
                 PickerEscapeStep::Query if !self.practice.get() && !self.search.text().is_empty() => {
                     self.clear_search();
                     true

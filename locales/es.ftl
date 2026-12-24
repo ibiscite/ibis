@@ -1862,6 +1862,12 @@ picker-native-format-value = Formato, { $format }
 picker-native-search-hint = Busca en tu biblioteca por cualquier dato de la referencia.
 picker-type-for-actions = Escribe > para buscar acciones
 picker-native-resumed-other-app = Tu borrador está abierto en una app diferente.
+picker-citation-missing =
+    { $count ->
+        [one] 1 artículo no está en la biblioteca abierta.
+        [many] { $count } artículos no están en la biblioteca abierta.
+       *[other] { $count } artículos no están en la biblioteca abierta.
+    }
 picker-chosen-references = Referencias elegidas
 picker-chosen-count = Selección: { $count }
 picker-keyboard-help = Atajos de teclado

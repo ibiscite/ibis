@@ -3095,8 +3095,8 @@ impl<'a> Connection<'a> {
             *saved == draft && (draft.is_empty() || at.elapsed() < super::DRAFT_KEPT_FOR / 2)
         });
         if !current {
-            let _ = self.drafts.save(&draft);
-            self.saved = Some((draft, Instant::now()));
+            // A citation that wasn't written is tried again at the next turn.
+            self.saved = self.drafts.save(&draft).is_ok().then(|| (draft, Instant::now()));
         }
     }
 }

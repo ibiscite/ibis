@@ -5734,6 +5734,25 @@ fn an_unavailable_library_does_not_discard_a_saved_picker_draft_on_retry() {
 }
 
 #[test]
+fn a_citation_that_could_not_be_saved_is_saved_at_the_next_turn() {
+    let home = Home::new();
+    let library = home.library();
+    let draft = home.config().join(PICKER_PROFILE).join("picker-draft.json");
+    let mut picker = PrivateEngine::start(&home);
+    picker.call(
+        "library/open",
+        json!({"file":library,"language":"en-US","resume":true,"summoned":true}),
+    );
+    std::fs::create_dir_all(draft.join("in-the-way")).unwrap();
+    picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
+    picker.call("picker/act", json!({"intent":"add"}));
+    std::fs::remove_dir_all(&draft).unwrap();
+    picker.call("picker/act", json!({"intent":"refresh-notice"}));
+    assert!(draft.is_file());
+    picker.close();
+}
+
+#[test]
 fn word_pane_drafts_stay_in_their_own_sessions() {
     let home = Home::new();
     let library = home.library();

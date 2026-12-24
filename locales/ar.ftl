@@ -547,6 +547,15 @@ picker-native-format-value = التنسيق، { $format }
 picker-native-search-hint = ابحث بأي شيء في مكتبتك.
 picker-type-for-actions = اكتب > للإجراءات
 picker-native-resumed-other-app = مسودتك مفتوحة في تطبيق آخر.
+picker-citation-missing =
+    { $count ->
+        [zero] لا توجد مراجع غائبة عن المكتبة المفتوحة.
+        [one] مرجع واحد غير موجود في المكتبة المفتوحة.
+        [two] مرجعان غير موجودين في المكتبة المفتوحة.
+        [few] { $count } مراجع غير موجودة في المكتبة المفتوحة.
+        [many] { $count } مرجعًا غير موجود في المكتبة المفتوحة.
+       *[other] { $count } مرجع غير موجود في المكتبة المفتوحة.
+    }
 picker-chosen-references = المراجع المختارة
 picker-keyboard-help = اختصارات لوحة المفاتيح
 picker-key-move = حرّك التمييز

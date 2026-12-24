@@ -500,6 +500,10 @@ picker-native-format-value = 格式，{ $format }
 picker-native-search-hint = 可按文献库中的任何内容搜索。
 picker-type-for-actions = 输入 > 查看操作
 picker-native-resumed-other-app = 你的草稿在另一个应用中打开。
+picker-citation-missing =
+    { $count ->
+       *[other] { $count } 篇论文不在打开的文献库中。
+    }
 picker-chosen-references = 已选参考文献
 picker-keyboard-help = 键盘快捷键
 picker-key-move = 移动高亮

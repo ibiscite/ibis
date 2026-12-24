@@ -91,6 +91,7 @@ fn escape_and_click_away_use_one_order_and_keep_the_warm_pin() {
             PickerEscapeStep::Details,
             PickerEscapeStep::Peek,
             PickerEscapeStep::Palette,
+            PickerEscapeStep::Search,
             PickerEscapeStep::Query,
             PickerEscapeStep::Dismiss,
         ]

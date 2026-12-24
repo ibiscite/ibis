@@ -944,6 +944,8 @@ pub enum PickerEscapeStep {
     Details,
     Peek,
     Palette,
+    /// The keyboard goes back to the search, when it is elsewhere in the picker.
+    Search,
     Query,
     Dismiss,
 }

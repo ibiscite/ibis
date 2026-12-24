@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Instant, SystemTime};
 
 use super::actions::ScreenInput;
+use super::draft::Missing;
 use super::{Bibliography, PickerChoices, PickerOpening, RenderedPreview};
 
 mod drag;
@@ -57,6 +58,7 @@ struct Added {
 enum PickerUndo {
     Selection {
         added: Vec<Added>,
+        missing: Vec<Missing>,
         keep_order: bool,
         restore_format: Option<Option<String>>,
     },
@@ -143,6 +145,8 @@ pub struct PickerSession {
     /// including one that promotes a suggestion to an added occurrence.
     editing: Option<(PickerEditTarget, u64)>,
     keep_order: bool,
+    /// Kept references that the open library doesn't have.
+    missing: Vec<Missing>,
     undo: Option<PickerUndo>,
     redo: Option<PickerUndo>,
     rendered: Option<CachedPreview>,
@@ -584,13 +588,21 @@ impl PickerSession {
             .highlight
             .as_ref()
             .is_some_and(|highlight| self.rows().next().is_some_and(|first| &first.id != highlight));
-        if !self.query.is_empty() || !self.added.is_empty() || self.held.is_some() || moved_highlight {
+        if !self.query.is_empty() || self.has_citation() || self.held.is_some() || moved_highlight {
             self.dismissed_at.get_or_insert(now);
         }
     }
 
     pub(super) fn added(&self) -> impl Iterator<Item = (&PickerRow, &PickerDetails)> {
         self.added.iter().map(|entry| (&entry.row, &entry.details))
+    }
+
+    pub(super) fn missing(&self) -> &[Missing] {
+        &self.missing
+    }
+
+    fn has_citation(&self) -> bool {
+        !self.added.is_empty() || !self.missing.is_empty()
     }
 
     pub(super) fn keeps_order(&self) -> bool {
@@ -617,8 +629,12 @@ impl PickerSession {
         if self.is_editor() || self.practice || !self.opening.ready() {
             return Err(ErrorCode::Usage.into());
         }
-        let snapshot = engine.snapshot()?;
-        if draft.items.iter().any(|(item, _)| snapshot.get(item).is_none()) {
+        engine.snapshot()?;
+        if draft
+            .items
+            .iter()
+            .any(|(item, _)| super::draft::located(engine, item).is_none())
+        {
             return Err(ErrorCode::NotFound.into());
         }
         self.delivered();
@@ -631,7 +647,14 @@ impl PickerSession {
     }
 
     /// A saved citation comes back: only formats Ibis offers, and forms that format has.
-    pub(super) fn restored(&mut self, added: Vec<(PickerRow, PickerDetails)>, keep_order: bool, held: Option<String>) {
+    pub(super) fn restored(
+        &mut self,
+        added: Vec<(PickerRow, PickerDetails)>,
+        missing: Vec<Missing>,
+        keep_order: bool,
+        held: Option<String>,
+    ) {
+        self.missing = missing;
         self.held = held.filter(|id| outputs::find(id).is_some_and(|output| !output.zotero_items));
         self.replace_added(added);
         self.retain_supported_forms();
@@ -652,6 +675,7 @@ impl PickerSession {
         self.peeks = peek::Peeks::default();
         self.clear_suggestion();
         self.added.clear();
+        self.missing.clear();
         self.undo = None;
         self.redo = None;
         self.rendered = None;
@@ -1279,8 +1303,9 @@ impl PickerSession {
                 self.dismiss_at(SystemTime::now());
             }
             StartOver => {
-                let discarded = (!self.added.is_empty() || self.held.is_some()).then(|| PickerUndo::Selection {
+                let discarded = (self.has_citation() || self.held.is_some()).then(|| PickerUndo::Selection {
                     added: self.added.clone(),
+                    missing: self.missing.clone(),
                     keep_order: self.keep_order,
                     restore_format: Some(self.held.clone()),
                 });
@@ -1599,6 +1624,7 @@ impl PickerSession {
         self.redo = None;
         self.undo = Some(PickerUndo::Selection {
             added: self.added.clone(),
+            missing: self.missing.clone(),
             keep_order: self.keep_order,
             restore_format,
         });
@@ -1608,10 +1634,12 @@ impl PickerSession {
         let inverse = match edit {
             PickerUndo::Selection {
                 added,
+                missing,
                 keep_order,
                 restore_format,
             } => PickerUndo::Selection {
                 added: std::mem::replace(&mut self.added, added),
+                missing: std::mem::replace(&mut self.missing, missing),
                 keep_order: std::mem::replace(&mut self.keep_order, keep_order),
                 restore_format: restore_format.map(|held| std::mem::replace(&mut self.held, held)),
             },
@@ -2269,7 +2297,11 @@ impl PickerSession {
                         .or_else(|| self.notices.removal(now)),
                     copy: copy.or_else(|| self.notices.receipt(now)),
                     resumed: self.notices.resumed(now),
-                    remark: self.notices.remark(now),
+                    remark: self.notices.remark(now).or_else(|| {
+                        // It stands as long as it is true: these won't be in what Return inserts.
+                        let count = (!self.missing.is_empty()).then_some(self.missing.len())?;
+                        catalogue::count_in(language, "picker-citation-missing", count).map(notice::remark)
+                    }),
                     assistant,
                     offers,
                     tip,
@@ -2343,7 +2375,7 @@ impl PickerSession {
             can_keep_order: self.can_keep_order(),
             can_undo: self.undo.is_some(),
             can_redo: self.redo.is_some(),
-            has_draft: self.resumed.is_some() || !entries.is_empty() || !self.query.is_empty(),
+            has_draft: self.resumed.is_some() || self.has_citation() || !entries.is_empty() || !self.query.is_empty(),
             has_last_citation: self.has_last_citation,
             scope: self.scope.as_ref(),
             format: format.as_deref(),

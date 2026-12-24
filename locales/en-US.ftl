@@ -2796,6 +2796,11 @@ picker-native-format-value = Format, { $format }
 picker-native-search-hint = Search by anything in your library.
 picker-type-for-actions = Type > for actions
 picker-native-resumed-other-app = Your draft is open in a different app.
+picker-citation-missing =
+    { $count ->
+        [one] 1 paper isn’t in the open library.
+       *[other] { $count } papers aren’t in the open library.
+    }
 picker-chosen-references = Chosen references
 picker-chosen-count = { $count } chosen
 picker-keyboard-help = Keyboard Shortcuts

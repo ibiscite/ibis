@@ -4,9 +4,9 @@ use ibis_core::contract::{
 };
 
 /// Escape steps back and closes. It never discards what a person built; only Start Over does.
-const ESCAPE: [PickerEscapeStep; 6] = {
+const ESCAPE: [PickerEscapeStep; 7] = {
     use PickerEscapeStep::*;
-    [Popover, Details, Peek, Palette, Query, Dismiss]
+    [Popover, Details, Peek, Palette, Search, Query, Dismiss]
 };
 
 const STAY: [PickerStayRule; 5] = {

@@ -1533,8 +1533,9 @@ final class PickerStore: ObservableObject {
             case .palette:
                 if escapeClientProblem() { return true }
                 if inPalette { send(.closePalette); focusSearch(); return true }
-            case .query:
+            case .search:
                 if returningToSearch, searchVisible, searchField != nil { focusSearch(); return true }
+            case .query:
                 if !practicing, !query.isEmpty { clearSearch(); return true }
             case .dismiss:
                 return false

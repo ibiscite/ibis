@@ -551,6 +551,10 @@ public sealed partial class PickerWindow
                         return;
                     }
                     break;
+                case PickerEscapeStep.Search:
+                    if (Search.IsEnabled && Search.FocusState == FocusState.Unfocused && Search.Focus(FocusState.Programmatic))
+                        return;
+                    break;
                 case PickerEscapeStep.Query:
                     if (Search.IsEnabled && Search.Text.Length > 0)
                     {
