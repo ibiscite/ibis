@@ -595,7 +595,9 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
   const places = await doc.places(answer.notes, answer.move_fields, snapshot);
   answer = await update(snapshot, { places });
   if (!answer.steps?.length) return store(doc, snapshot, answer);
-  await whole(doc, snapshot, () => doc.convert(answer.steps, snapshot));
+  // What Ibis leaves as the person wrote it moves with its look.
+  const kept = new Set(answer.kept?.map(({ id }) => id));
+  await whole(doc, snapshot, () => doc.convert(answer.steps, snapshot, kept));
   return whole(doc, snapshot, async () => {
     const moved = await doc.read();
     return store(doc, moved, follow(answer, snapshot, moved));

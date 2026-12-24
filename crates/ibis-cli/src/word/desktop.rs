@@ -658,7 +658,7 @@ on moveToNote(d, n, gapText, said)
     set placed to my insertField(d, code, "1")
     set AppleScript's text item delimiters to "."
     set j to (text 2 thru -1 of (text item 1 of placed)) as integer
-    set content of result range of field 1 of text object of footnote j of d to shown
+    my showAs(result range of field 1 of text object of footnote j of d, result range of field n of d, shown)
     delete field n of d
     if gapText is not "" then
       set gap to create range d start (p - (length of gapText)) end p
@@ -666,6 +666,16 @@ on moveToNote(d, n, gapText, said)
     end if
   end tell
 end moveToNote
+
+-- A citation the person edited keeps its look where it moves.
+on showAs(target, source, shown)
+  tell application "Microsoft Word"
+    try
+      set formatted text of target to formatted text of source
+    end try
+    if my shownText(content of target) is not shown then set content of target to shown
+  end tell
+end showAs
 
 on checkUnchanged(nowText, said)
   considering case, diacriticals, hyphens, punctuation and white space
@@ -688,7 +698,7 @@ on moveToText(d, kind, j, said, citations)
       select (create range d start p end p)
       if gapText is not "" then type text selection text gapText
       set placed to my insertField(d, code, "0")
-      set content of result range of field ((text 2 thru -1 of placed) as integer) of d to shown
+      my showAs(result range of field ((text 2 thru -1 of placed) as integer) of d, result range of field n of text object of my noteOf(d, kind, j), shown)
       set holder to my noteOf(d, kind, j)
     end repeat
     set p to start of content of note reference of holder

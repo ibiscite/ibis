@@ -92,6 +92,11 @@ class Result {
     return this.runs.map((run) => run.text).join("").replaceAll("\n", "\r");
   }
   load() {}
+  // As Word answers: a whole package, its styles before its text.
+  getOoxml() {
+    const run = ({ text, font }) => `<w:r w:rsidR="00A1"><w:rPr>${font.italic ? "<w:i/><w:iCs/>" : ""}${font.bold ? "<w:b/>" : '<w:b w:val="0"/>'}${font.superscript ? '<w:vertAlign w:val="superscript"/>' : ""}</w:rPr><w:t xml:space="preserve">${text.replaceAll("&", "&amp;").replaceAll("<", "&lt;")}</w:t></w:r>`;
+    return { value: `<pkg:package><w:styles><w:r><w:t>Normal</w:t></w:r></w:styles><w:document><w:body><w:p>${this.runs.map(run).join("")}</w:p></w:body></w:document></pkg:package>` };
+  }
   compareLocationWith(range) {
     return relation(this.owner.story, this.owner, range.owner);
   }
@@ -1446,4 +1451,18 @@ test("a caret in a footnote is not called a document that changed", async () => 
   };
   await assert.rejects(run("insert", { style: "chicago-notes-bibliography", key: "vale2024" }, document(word.context), ibis),
     { word: "actionSelection" });
+});
+
+test("a kept citation moved into a note keeps the person's italics", async () => {
+  const word = new Word();
+  await apa(word, "insert", { key: "vale2024" });
+  const { result } = word.main[0];
+  result.insertText("see ", "Replace");
+  result.insertText("Lanterns & <Co>", "End").font.set({ italic: true });
+  await run("refresh", { style: "chicago-notes-bibliography" }, document(word.context), ibis);
+  const [moved] = word.main.find((item) => item.notes).notes;
+  const looks = ({ runs }) => runs.map(({ text, font }) => [text, Boolean(font.italic)]);
+  assert.deepEqual(looks(moved.result), [["see ", false], ["Lanterns & <Co>", true]]);
+  await run("refresh", { style: "apa" }, document(word.context), ibis);
+  assert.deepEqual(looks(word.main.find((item) => item.code).result), [["see ", false], ["Lanterns & <Co>", true]]);
 });

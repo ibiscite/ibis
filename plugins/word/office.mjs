@@ -602,7 +602,36 @@ async function measure(context, notes, ids, original) {
 }
 
 /** Carry out the engine's steps for the places as they were measured. */
-async function convert(context, steps, measured, original) {
+const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+const PLACEHOLDERS = { tab: "\t", noBreakHyphen: "\u001e", softHyphen: "\u001f", br: "\v" };
+
+/** The visible runs of a range's Open XML, each with its own look. */
+export function styledRuns(xml) {
+  const body = xml.match(/<w:body>([\s\S]*)<\/w:body>/)?.[1] ?? "";
+  return [...body.matchAll(/<w:r(?:\s[^>]*)?>([\s\S]*?)<\/w:r>/g)].flatMap(([, run]) => {
+    const look = run.match(/<w:rPr>([\s\S]*?)<\/w:rPr>/)?.[1] ?? "";
+    const value = (name) => look.match(new RegExp(`<w:${name}(?:\\s+w:val="([^"]*)")?[^>]*>`));
+    const on = (name) => {
+      const found = value(name);
+      return Boolean(found) && !["0", "false", "off", "none"].includes(found[1]);
+    };
+    const text = [...run.replace(/<w:rPr>[\s\S]*?<\/w:rPr>/, "")
+      .matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>|<w:(tab|noBreakHyphen|softHyphen|br)\b[^>]*>/g)]
+      .map(([, words, mark]) => (mark ? PLACEHOLDERS[mark] : words.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi,
+        (whole, decimal, hex, name) => (name ? ENTITIES[name] ?? whole : String.fromCodePoint(decimal ? Number(decimal) : parseInt(hex, 16))))))
+      .join("");
+    return text ? [{
+      text,
+      italic: on("i"),
+      bold: on("b"),
+      underline: on("u"),
+      small_caps: on("smallCaps"),
+      script: value("vertAlign")?.[1],
+    }] : [];
+  });
+}
+
+async function convert(context, steps, measured, original, kept) {
   const ids = measured.items.flatMap(({ entries }) => entries.map(({ id }) => id));
   const items = await measure(context, measured.notes, ids, original);
   const places = (list) => JSON.stringify(list.map(({ place }) => place));
@@ -612,6 +641,15 @@ async function convert(context, steps, measured, original) {
   const adjoins = (step, next) => {
     const [{ place, entry }, other] = [step, next].map((one) => byId.get(one?.citations[0].id));
     return other && place.before.endsWith("\u0002") && entry.key[0] === other.entry.key[0] + 1;
+  };
+  const looks = new Map([...kept].filter((id) => byId.has(id))
+    .map((id) => [id, byId.get(id).entry.result.getOoxml()]));
+  if (looks.size) await context.sync();
+  const show = (target, id, { text }) => {
+    const runs = styledRuns(looks.get(id)?.value ?? "");
+    // Only the text the check above saw goes in.
+    if (runs.map((run) => run.text).join("") !== text) target.insertText(text, "Replace");
+    else runs.forEach((run, index) => style(target.insertText(run.text, index ? "End" : "Replace"), run));
   };
   let owed = "";
   for (const [index, step] of steps.entries()) {
@@ -625,7 +663,7 @@ async function convert(context, steps, measured, original) {
       await context.sync();
       field.select("End");
       const note = context.document.getSelection().insertFootnote("");
-      newField(note.body.getRange("Start"), "Start", code).result.insertText(result.text, "Replace");
+      show(newField(note.body.getRange("Start"), "Start", code).result, step.id, result);
       field.delete();
       gaps?.items.at(-1).delete();
     } else {
@@ -643,7 +681,7 @@ async function convert(context, steps, measured, original) {
           [at, where] = [at.insertText(citation.before, where), "After"];
         }
         const { placed, field } = placeField(at, where, code);
-        field.result.insertText(result.text, "Replace");
+        show(field.result, citation.id, result);
         [at, where] = [placed, "After"];
       }
       if (owed) at.insertText(owed, where);
@@ -726,7 +764,7 @@ export function document(context, placement) {
       measured = { notes, items: await measure(context, notes, ids, original) };
       return measured.items.map(({ place }) => place);
     },
-    convert: (steps, original) => convert(context, steps, measured, original),
+    convert: (steps, original, kept) => convert(context, steps, measured, original, kept),
     sections: () => sections(context),
     // A bulk rewrite can show as tracked changes.
     async tracking() {
