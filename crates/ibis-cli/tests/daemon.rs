@@ -2186,6 +2186,30 @@ fn what_was_collected_for_an_editor_comes_along_to_another_app() {
         assert_eq!(cited(&again), collected);
     }
 
+    // Another request in between and a new engine lose neither of the two.
+    picker.call("picker/act", json!({"intent":"clear-draft"}));
+    let waiting = cited(&add(&mut picker, "lantern p. 3"));
+    let mut collected = Vec::new();
+    for query in ["bridge p. 5", ""] {
+        let socket = editor_http(port, "format=pandoc", "");
+        let mut request = desktop_event(&mut wait, "editor");
+        while request["request"].is_null() {
+            request = desktop_event(&mut wait, "editor");
+        }
+        picker.call("library/open", json!({"language":"en-US","editor":request["request"]}));
+        if !query.is_empty() {
+            collected = cited(&add(&mut picker, query));
+        }
+        picker.call("picker/act", json!({"intent":"dismiss"}));
+        assert!(http_reply(socket).ends_with("\r\n\r\n"));
+    }
+    picker.close();
+    let mut picker = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    let opened = picker.call("library/open", json!({"language":"en-US","resume":true}));
+    assert_eq!(cited(&opened["state"]), collected);
+    let undone = picker.call("picker/act", json!({"intent":"undo"}));
+    assert_eq!(cited(&undone), waiting);
+
     // What the editor has got is never offered again, also when Ibis can't record it.
     picker.call("picker/act", json!({"intent":"clear-draft"}));
     let socket = editor_http(port, "format=pandoc", "");
