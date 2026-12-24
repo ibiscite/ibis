@@ -38,8 +38,6 @@ public sealed partial class PickerWindow
         {
             if (notice is { } shown && CanActOnNotice(shown))
                 ActOnNotice(shown);
-            else if (notice is null)
-                LocatePickerLibrary();
         };
         NoticeBar.PointerEntered += (_, _) =>
         {
