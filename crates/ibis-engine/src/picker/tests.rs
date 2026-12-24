@@ -4132,9 +4132,13 @@ fn a_citation_being_built_keeps_its_reference_when_the_library_switches() {
         serde_json::from_value(call(picker, ShellMethod::Act, json!(intent))).unwrap()
     };
     let open = |picker: &mut Connection| {
-        call(picker, ShellMethod::Open, json!({"language":"en-US","resume":true}));
-        while let Ok(read) = loaded.recv_timeout(Duration::from_millis(500)) {
+        let opened = call(picker, ShellMethod::Open, json!({"language":"en-US","resume":true}));
+        // A busy computer can take longer than half a second to read even this library.
+        let loading = opened["libraries"][0]["condition"] == "loading";
+        let mut wait = Duration::from_millis(if loading { 30_000 } else { 500 });
+        while let Ok(read) = loaded.recv_timeout(wait) {
             picker.complete_library(read).unwrap();
+            wait = Duration::from_millis(500);
         }
     };
     let found = |picker: &mut Connection| {
