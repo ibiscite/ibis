@@ -481,7 +481,7 @@ def matches(app, look):
     assert (text := app.cited()) == paged, f"With its page corrected Return cited {text}, not the chosen row"
     for order in ("picker-sort-by-year", "picker-sort-by-relevance"):  # The second time puts back what was there.
         app.picker()
-        app.typed("quart")
+        app.typed("mineral")
         _, second = both(atlas, census)
         app.press_down()
         app.take(say("picker-commands"))
