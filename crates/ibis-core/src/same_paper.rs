@@ -4,46 +4,66 @@
 use crate::contract::Csl;
 use serde_json::Value;
 
-/// What a record says of its paper, in words that can be compared.
-#[derive(Debug, Clone, Default)]
+/// Facts whose text says which part of a work, or which form of it, is meant.
+const PARTS: [&str; 8] = [
+    "volume",
+    "issue",
+    "number",
+    "chapter-number",
+    "part",
+    "part-number",
+    "supplement-number",
+    "version",
+];
+
+/// What a record says of its paper, in words that can be compared. An empty
+/// one says nothing.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Description {
     doi: Option<String>,
     title: Vec<String>,
-    author: Option<Vec<String>>,
+    authors: Vec<Name>,
     year: Option<String>,
-    edition: Option<String>,
-    volume: Option<String>,
-    issue: Option<String>,
+    edition: Vec<String>,
+    kind: String,
+    language: String,
+    container: Vec<String>,
+    pages: Vec<String>,
+    parts: [Vec<String>; PARTS.len()],
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Name {
+    family: Vec<String>,
+    given: Vec<String>,
 }
 
 impl Description {
     pub fn of(csl: &Csl) -> Self {
-        let text = |field| {
-            let text = match csl.get(field)? {
-                Value::String(text) => text.clone(),
-                Value::Number(number) => number.to_string(),
-                _ => return None,
-            };
-            Some(words(&text).join(" ")).filter(|text| !text.is_empty())
+        let text = |field: &str| match csl.get(field) {
+            Some(Value::String(text)) => text.trim().to_owned(),
+            Some(Value::Number(number)) => number.to_string(),
+            _ => String::new(),
         };
+        let names = csl
+            .get("author")
+            .or_else(|| csl.get("editor"))
+            .and_then(Value::as_array);
         Self {
             doi: crate::identifier::csl_doi(csl).map(|doi| doi.to_lowercase()),
-            title: csl.get("title").and_then(Value::as_str).map(words).unwrap_or_default(),
-            author: csl
-                .get("author")
-                .or_else(|| csl.get("editor"))
-                .and_then(|names| names.get(0))
-                .and_then(|name| name.get("family").or_else(|| name.get("literal")))
-                .and_then(Value::as_str)
-                .map(words),
+            title: words(&text("title")),
+            authors: names.into_iter().flatten().map(Name::of).collect(),
             year: csl.get("issued").and_then(year),
-            edition: text("edition").map(|edition| {
-                // 2, 2nd and 2nd ed. are one edition.
-                let number: String = edition.chars().take_while(char::is_ascii_digit).collect();
-                if number.is_empty() { edition } else { number }
-            }),
-            volume: text("volume"),
-            issue: text("issue"),
+            edition: edition(&text("edition")),
+            // A document is what a source calls anything it has no name for.
+            kind: Some(text("type")).filter(|kind| kind != "document").unwrap_or_default(),
+            language: language(&text("language")),
+            container: words(&text("container-title"))
+                .into_iter()
+                .filter(|word| !SMALL.contains(&word.as_str()))
+                .collect(),
+            pages: pages(&text("page")),
+            parts: PARTS.map(|field| words(&text(field)).iter().map(|word| unpadded(word)).collect()),
         }
     }
 
@@ -52,27 +72,47 @@ impl Description {
         &self.title
     }
 
-    pub fn year(&self) -> Option<&str> {
-        self.year.as_deref()
-    }
-
-    /// Whether something said by both makes them different papers. What only
-    /// one of them says does not, nor does a subtitle only one of them has.
-    pub fn contradicts(&self, other: &Self) -> bool {
-        fn differ<T: PartialEq>(one: Option<&T>, other: Option<&T>) -> bool {
-            one.zip(other).is_some_and(|(one, other)| one != other)
-        }
-        differ(self.doi.as_ref(), other.doi.as_ref())
-            || differ(self.author.as_ref(), other.author.as_ref())
-            || differ(self.year.as_ref(), other.year.as_ref())
-            || differ(self.edition.as_ref(), other.edition.as_ref())
-            || differ(self.volume.as_ref(), other.volume.as_ref())
-            || differ(self.issue.as_ref(), other.issue.as_ref())
+    /// Whether they name different works, even under one key and one DOI:
+    /// another title, year, edition or author. A subtitle or names that only
+    /// one of them gives say nothing.
+    pub fn another_work(&self, other: &Self) -> bool {
+        differ(self.year.as_slice(), other.year.as_slice())
+            || differ(&self.edition, &other.edition)
+            || self
+                .authors
+                .iter()
+                .zip(&other.authors)
+                .any(|(one, other)| !one.fits(other))
             || !self.title.starts_with(&other.title) && !other.title.starts_with(&self.title)
     }
 
+    /// Whether anything both of them say speaks against one paper. A book and
+    /// its chapter, a preprint and its article, or the notes of one issue can
+    /// share a DOI.
+    pub fn contradicts(&self, other: &Self) -> bool {
+        self.another_work(other)
+            || differ(self.doi.as_slice(), other.doi.as_slice())
+            || differ(self.kind.as_bytes(), other.kind.as_bytes())
+            || differ(self.language.as_bytes(), other.language.as_bytes())
+            || self.pages.iter().zip(&other.pages).any(|(one, other)| one != other)
+            || self
+                .parts
+                .iter()
+                .zip(&other.parts)
+                .any(|(one, other)| differ(one, other))
+            || !self.container.is_empty()
+                && !other.container.is_empty()
+                && !(self.container.len() == other.container.len()
+                    && self
+                        .container
+                        .iter()
+                        .zip(&other.container)
+                        .all(|(one, other)| shortens(one, other)))
+    }
+
     /// Whether they are sure to be one paper: one DOI under one title, in one
-    /// year and edition, and nothing against it.
+    /// year and edition, by the same people, and nothing against it. A paper
+    /// without an author, such as an editorial, is known by its pages.
     pub fn same(&self, other: &Self) -> bool {
         self.doi.is_some()
             && self.doi == other.doi
@@ -80,8 +120,120 @@ impl Description {
             && self.title == other.title
             && self.year == other.year
             && self.edition == other.edition
+            && self.authors.len() == other.authors.len()
+            && !(self.authors.is_empty() && (self.pages.is_empty() || other.pages.is_empty()))
             && !self.contradicts(other)
     }
+}
+
+/// Words that a journal's short name leaves out.
+const SMALL: [&str; 14] = [
+    "a", "and", "de", "der", "des", "di", "du", "et", "for", "la", "of", "on", "the", "und",
+];
+
+fn differ<T: PartialEq>(one: &[T], other: &[T]) -> bool {
+    !one.is_empty() && !other.is_empty() && one != other
+}
+
+/// Whether one word is the other or a short form of it, as `natl` is of
+/// `national`.
+fn shortens(one: &str, other: &str) -> bool {
+    let (short, long) = if one.len() < other.len() {
+        (one, other)
+    } else {
+        (other, one)
+    };
+    let mut rest = long.chars();
+    short.chars().next() == long.chars().next() && short.chars().all(|letter| rest.any(|other| other == letter))
+}
+
+impl Name {
+    fn of(name: &Value) -> Self {
+        let text = |field: &str| name.get(field).and_then(Value::as_str).unwrap_or_default();
+        let family = ["dropping-particle", "non-dropping-particle", "family", "literal"]
+            .map(text)
+            .join(" ");
+        let given = text("given")
+            .split(|c: char| c.is_whitespace() || matches!(c, '.' | '-' | '‐' | '‑'))
+            .flat_map(|part| {
+                // AB is A. B., unlike Ab.
+                let letters = part.chars().count();
+                if (2..=3).contains(&letters) && part.chars().all(char::is_uppercase) {
+                    part.chars().map(String::from).collect()
+                } else {
+                    vec![part.to_owned()]
+                }
+            })
+            .flat_map(|part| words(&part))
+            .collect();
+        Self {
+            family: words(&family),
+            given,
+        }
+    }
+
+    /// Whether they can be one person: `A. Fen` is `Ada Fen`, not `Ben Fen`.
+    fn fits(&self, other: &Self) -> bool {
+        self.family == other.family
+            && self.given.iter().zip(&other.given).all(|(one, other)| {
+                let initial = |short: &str, long: &str| short.chars().count() == 1 && long.starts_with(short);
+                one == other || initial(one, other) || initial(other, one)
+            })
+    }
+}
+
+fn unpadded(word: &str) -> String {
+    let number = word.trim_start_matches('0');
+    if number.is_empty() { word } else { number }.to_owned()
+}
+
+/// 2, 2nd ed. and Second Edition are one edition; 2.1 is another.
+fn edition(text: &str) -> Vec<String> {
+    let mut edition = words(text);
+    if edition.len() > 1
+        && edition
+            .last()
+            .is_some_and(|word| ["ed", "edn", "edition"].contains(&word.as_str()))
+    {
+        edition.pop();
+    }
+    if let [word] = edition.as_mut_slice() {
+        const ORDINALS: [&str; 10] = [
+            "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth",
+        ];
+        if let Some(number) = ORDINALS.iter().position(|ordinal| ordinal == word) {
+            *word = (number + 1).to_string();
+        } else if let Some(number) = ["st", "nd", "rd", "th"].iter().find_map(|end| word.strip_suffix(end))
+            && !number.is_empty()
+            && number.bytes().all(|byte| byte.is_ascii_digit())
+        {
+            *word = number.to_owned();
+        }
+    }
+    edition
+}
+
+/// The language of a tag such as `en-GB`. A name such as `English` can't be compared.
+fn language(text: &str) -> String {
+    let tag = text.split(['-', '_']).next().unwrap_or_default().to_lowercase();
+    if tag.len() == 2 { tag } else { String::new() }
+}
+
+/// The page numbers in order, a range's short end in full: 117–25 is 117, 125.
+fn pages(text: &str) -> Vec<String> {
+    let mut pages: Vec<String> = Vec::new();
+    for word in words(text) {
+        if pages.is_empty() && ["p", "pp"].contains(&word.as_str()) {
+            continue;
+        }
+        let digits = |word: &str| word.bytes().all(|byte| byte.is_ascii_digit());
+        let whole = pages
+            .last()
+            .filter(|start| digits(start) && digits(&word) && word.len() < start.len())
+            .map(|start| format!("{}{word}", &start[..start.len() - word.len()]));
+        pages.push(whole.unwrap_or(word));
+    }
+    pages
 }
 
 /// The words of a text without markup, case, accents or punctuation.
@@ -112,10 +264,12 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn description(change: Value) -> Description {
+    fn description(change: &Value) -> Description {
         let mut csl = json!({
             "type": "article-journal", "title": "Signals from <i>invented</i> shores", "DOI": "10.5555/Shores",
-            "author": [{"family": "Møller", "given": "M."}], "issued": {"date-parts": [[2024]]}, "volume": "3"
+            "author": [{"family": "Møller", "given": "Mia Kim"}, {"family": "Fen", "given": "Ada"}],
+            "issued": {"date-parts": [[2024]]}, "volume": "3", "page": "117-125",
+            "container-title": "Journal of the National Shores"
         });
         for (field, value) in change.as_object().unwrap() {
             if value.is_null() {
@@ -131,47 +285,74 @@ mod tests {
     /// cannot be. Neither means that nobody can tell.
     #[test]
     fn pairs_have_one_answer_in_both_directions() {
+        const SAME: (bool, bool) = (true, false);
+        const DOUBT: (bool, bool) = (false, false);
+        const APART: (bool, bool) = (false, true);
         let paper = json!({});
-        for (one, other, same, apart) in [
-            (&paper, json!({}), true, false),
+        let authors = |first: &str, second: &str| json!({"author": [{"family": "Møller", "given": first}, {"family": "Fen", "given": second}]});
+        let editorial = |page: Value| json!({"title": "Editorial", "author": null, "page": page});
+        for (one, other, expected) in [
+            // Another way to write the same.
+            (&paper, json!({}), SAME),
             (
                 &paper,
                 json!({"DOI": "https://doi.org/10.5555/shores", "title": "Signals from Invented Shores."}),
-                true,
-                false,
+                SAME,
             ),
+            (&paper, authors("M. K.", "A."), SAME),
+            (&paper, authors("MK", "Ada B."), SAME),
+            (&paper, json!({"issued": {"date-parts": [["2024", 5]]}}), SAME),
+            (&paper, json!({"page": "117–125"}), SAME),
+            (&paper, json!({"page": "pp. 117--25"}), SAME),
+            (&paper, json!({"page": "117"}), SAME),
+            (&paper, json!({"container-title": "J. Natl. Shores"}), SAME),
+            (&paper, json!({"volume": 3, "language": "en-GB"}), SAME),
+            (&json!({"language": "en"}), json!({"language": "en-GB"}), SAME),
+            (&json!({"edition": "2nd ed."}), json!({"edition": 2}), SAME),
+            (&json!({"edition": "Second edition"}), json!({"edition": "2"}), SAME),
+            (&editorial(json!("5-6")), editorial(json!("5–6")), SAME),
+            // What one of them does not say.
             (
                 &paper,
-                json!({"author": [{"family": "Moller"}], "issued": {"date-parts": [["2024", 5]]}}),
-                true,
-                false,
+                json!({"volume": null, "page": null, "container-title": null, "abstract": "Exported"}),
+                SAME,
             ),
-            (&paper, json!({"volume": null, "abstract": "Exported"}), true, false),
             (
                 &paper,
                 json!({"title": "Signals from invented shores: a review"}),
-                false,
-                false,
+                DOUBT,
             ),
-            (&paper, json!({"DOI": null}), false, false),
-            (&paper, json!({"issued": null}), false, false),
-            (&paper, json!({"edition": "2"}), false, false),
-            (&paper, json!({"issued": {"date-parts": [[2012]]}}), false, true),
-            (&paper, json!({"DOI": "10.5555/preprint"}), false, true),
-            (&paper, json!({"title": "Rivers release carbon"}), false, true),
-            (&paper, json!({"author": [{"family": "Reed"}]}), false, true),
-            (&paper, json!({"volume": 4}), false, true),
-            (&json!({"edition": "2nd ed."}), json!({"edition": 2}), true, false),
-            (&json!({"edition": "1"}), json!({"edition": "2"}), false, true),
-            (&json!({"title": null}), json!({"title": null}), false, false),
+            (&paper, json!({"DOI": null}), DOUBT),
+            (&paper, json!({"issued": null}), DOUBT),
+            (&paper, json!({"edition": "2"}), DOUBT),
+            (&paper, json!({"author": [{"family": "Møller", "given": "M."}]}), DOUBT),
+            (&editorial(json!("5-6")), editorial(Value::Null), DOUBT),
+            (&editorial(Value::Null), editorial(Value::Null), DOUBT),
+            (&json!({"title": null}), json!({"title": null}), DOUBT),
+            // Two works, most of them under one DOI.
+            (&paper, json!({"issued": {"date-parts": [[2012]]}}), APART),
+            (&paper, json!({"DOI": "10.5555/preprint"}), APART),
+            (&paper, json!({"title": "Rivers release carbon"}), APART),
+            (&paper, authors("Mia Kim", "Ben"), APART),
+            (&paper, authors("Lea", "Ada"), APART),
+            (&paper, json!({"volume": 4}), APART),
+            (&paper, json!({"page": "117-119"}), APART),
+            (
+                &paper,
+                json!({"container-title": "Annals of the National Shores"}),
+                APART,
+            ),
+            (&paper, json!({"type": "article"}), APART),
+            (&editorial(json!("5-6")), editorial(json!("7-8")), APART),
+            (&json!({"type": "book"}), json!({"type": "chapter"}), APART),
+            (&json!({"edition": "2.1"}), json!({"edition": "2.3"}), APART),
+            (&json!({"part-number": "1"}), json!({"part-number": "2"}), APART),
+            (&json!({"version": "1.0"}), json!({"version": "2.0"}), APART),
+            (&json!({"language": "en"}), json!({"language": "de"}), APART),
         ] {
-            let (left, right) = (description(one.clone()), description(other.clone()));
+            let (left, right) = (description(one), description(&other));
             for (left, right) in [(&left, &right), (&right, &left)] {
-                assert_eq!(
-                    (left.same(right), left.contradicts(right)),
-                    (same, apart),
-                    "{one} {other}"
-                );
+                assert_eq!((left.same(right), left.contradicts(right)), expected, "{one} {other}");
             }
         }
     }

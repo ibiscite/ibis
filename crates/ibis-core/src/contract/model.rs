@@ -212,7 +212,7 @@ impl Record {
             && crate::identifier::record_doi(self)
                 .zip(crate::identifier::record_doi(other))
                 .is_some_and(|(left, right)| left == right)
-            && !Description::of(&self.csl).contradicts(&Description::of(&other.csl))
+            && !Description::of(&self.csl).another_work(&Description::of(&other.csl))
     }
 
     /// All current claims and retained aliases reserve a name when saving.

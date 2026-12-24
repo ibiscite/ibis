@@ -1729,3 +1729,48 @@ fn a_key_that_names_different_papers_in_two_libraries_is_asked_about() {
         }
     }
 }
+
+#[test]
+fn a_record_with_a_gap_never_ties_two_works_together_in_any_order() {
+    let entry = |key: &str, volume: &str| {
+        format!(
+            "@article{{{key}, author = {{Reed, Robin}}, title = {{Signals from invented shores}}, year = {{2025}}, doi = {{10.5555/shores}}{volume}}}\n"
+        )
+    };
+    let library = [
+        entry("one", ", volume = {1}"),
+        entry("again", ", volume = {1}"),
+        entry("gap", ""),
+        entry("three", ", volume = {3}"),
+    ];
+    let (engine, _folder) = open(Some(&library.concat()));
+    // Whichever comes first, the gap fits two works and so none of them.
+    for cites in [
+        ["one", "gap", "three", "again"],
+        ["gap", "again", "three", "one"],
+        ["three", "gap", "one", "again"],
+        ["again", "one", "three", "gap"],
+    ] {
+        let request = numbered(&engine, &cites);
+        let texts = texts(&request);
+        let number = |key: &str| texts[cites.iter().position(|cite| *cite == key).unwrap()];
+        assert_eq!(number("one"), number("again"), "{texts:?}");
+        assert_eq!(
+            texts[4].lines().flat_map(|line| line.split('\r')).count(),
+            3,
+            "{texts:?}"
+        );
+        for (field, key) in request.fields.iter().zip(cites) {
+            let volume = &code_json(&field.code)["citationItems"][0]["itemData"]["volume"];
+            let expected = match key {
+                "gap" => Value::Null,
+                "three" => json!("3"),
+                _ => json!("1"),
+            };
+            assert_eq!(*volume, expected, "{key} in {cites:?}");
+        }
+    }
+    // Where nothing speaks against it, a gap is no reason to list a paper twice.
+    let request = numbered(&engine, &["gap", "one", "again"]);
+    assert_eq!(texts(&request)[..3], ["[1]", "[1]", "[1]"]);
+}

@@ -3,7 +3,7 @@
 
 use ibis_core::same_paper::Description;
 use serde_json::{Map, Value};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// What a record says that no reference list prints, and that another source
 /// of the same work says differently or leaves out.
@@ -17,26 +17,36 @@ const UNPRINTED: [&str; 7] = [
     "source",
 ];
 
-struct Work {
-    description: Description,
-    /// Everything it prints, when that is enough to know it by.
-    printed: Option<BTreeMap<String, Value>>,
+/// One address a document cites, with the record it cites there.
+struct Cited {
+    uri: String,
+    data: Map<String, Value>,
+    /// Whether the record is the library's, read for this request.
+    fresh: bool,
+    /// What each record kept under the address says.
+    facts: Vec<Facts>,
     /// The words the person gave its entry.
     words: Option<String>,
 }
 
+#[derive(PartialEq)]
+struct Facts {
+    description: Description,
+    /// Everything it prints, when that is enough to know it by.
+    printed: Option<BTreeMap<String, Value>>,
+}
+
 #[derive(Default)]
 pub(super) struct Works {
-    records: Vec<Value>,
-    works: Vec<Work>,
+    cited: Vec<Cited>,
     by_uri: BTreeMap<String, usize>,
-    /// The addresses citations are kept under, not only name beside their own.
-    own: HashSet<String>,
-    by_title: HashMap<Vec<String>, Vec<usize>>,
+    /// The addresses that citations name beside their own, and which name them.
+    beside: BTreeMap<String, BTreeSet<usize>>,
     /// Entries the person worded, by the address they are filed under.
     words: BTreeMap<String, String>,
-    /// The library's record of a work cited in this request.
-    fresh: BTreeMap<usize, Value>,
+    /// The work of each `cited`, once they are joined.
+    works: Vec<usize>,
+    records: Vec<Value>,
 }
 
 impl Works {
@@ -48,123 +58,186 @@ impl Works {
         }
     }
 
-    /// The records, each with its place as its id.
-    pub(super) fn records(&self) -> &[Value] {
-        &self.records
-    }
-
-    /// The work `entry` cites under `uri`, its first. A library is known by
-    /// where it is, so the same file on another computer, a renamed key or a
-    /// citation Zotero made gives a work a second URI. It stays one work when
-    /// a citation names both and nothing speaks against it, or when its
-    /// records leave no doubt.
+    /// Takes in what `entry` cites under `uri`, its first; `join` turns the
+    /// number that comes back into a work.
     pub(super) fn cited(
         &mut self,
         uri: &str,
         entry: &Map<String, Value>,
         fresh: &BTreeMap<String, Value>,
     ) -> Option<usize> {
-        let known = self.by_uri.get(uri).copied().filter(|_| self.own.contains(uri));
         let new = fresh.get(uri);
+        let known = self.by_uri.get(uri).copied();
         let Some(Value::Object(data)) = new.or_else(|| entry.get("itemData")) else {
-            return known.or_else(|| self.by_uri.get(uri).copied());
+            return known.or_else(|| self.beside.get(uri)?.first().copied());
         };
-        let named = entry.get("uris").and_then(Value::as_array).into_iter().flatten();
-        let uris: Vec<_> = std::iter::once(uri).chain(named.filter_map(Value::as_str)).collect();
-        let found = Work {
+        let facts = Facts {
             description: Description::of(&data.clone().into()),
             printed: printed(data),
-            words: uris.iter().find_map(|uri| self.words.get(*uri)).cloned(),
         };
-        let known = known
-            .or_else(|| self.linked(&uris, &found))
-            .or_else(|| self.alike(&found));
-        let work = known.unwrap_or(self.records.len());
-        if known.is_none() || new.is_some() {
-            let mut data = data.clone();
-            data.insert("id".into(), Value::String(format!("w{work}")));
-            let data = Value::Object(data);
-            let title = self.by_title.entry(found.description.title().to_vec()).or_default();
-            if !title.contains(&work) {
-                title.push(work);
-            }
-            if known.is_some() {
-                self.records[work] = data;
-                self.works[work] = Work {
-                    words: found.words.or_else(|| self.works[work].words.take()),
-                    ..found
-                };
-            } else {
-                self.records.push(data);
-                self.works.push(found);
+        let index = known.unwrap_or(self.cited.len());
+        if known.is_none() {
+            self.by_uri.insert(uri.to_owned(), index);
+            self.cited.push(Cited {
+                uri: uri.to_owned(),
+                data: data.clone(),
+                fresh: new.is_some(),
+                facts: vec![facts],
+                words: None,
+            });
+        } else if !self.cited[index].facts.contains(&facts) {
+            self.cited[index].facts.push(facts);
+        }
+        let named = entry.get("uris").and_then(Value::as_array).into_iter().flatten();
+        for uri in std::iter::once(uri).chain(named.filter_map(Value::as_str)) {
+            self.beside.entry(uri.to_owned()).or_default().insert(index);
+            if self.cited[index].words.is_none() {
+                self.cited[index].words = self.words.get(uri).cloned();
             }
         }
-        if let Some(new) = new {
-            self.fresh.insert(work, new.clone());
-        }
-        self.own.insert(uri.to_owned());
-        self.by_uri.insert(uri.to_owned(), work);
-        for uri in &uris[1..] {
-            self.by_uri.entry((*uri).to_owned()).or_insert(work);
-        }
-        Some(work)
+        Some(index)
     }
 
-    /// The work another of the citation's addresses names.
-    fn linked(&self, uris: &[&str], found: &Work) -> Option<usize> {
-        uris.iter()
-            .filter_map(|uri| self.by_uri.get(*uri).copied())
-            .find(|work| {
-                let work = &self.works[*work];
-                work.agrees(found) && !work.description.contradicts(&found.description)
+    /// Joins what is one work. A library is known by where it is, so the same
+    /// file on another computer, a renamed key or a citation Zotero made gives
+    /// a work a second address. They are one work when a citation names both
+    /// addresses, or when their records leave no doubt, and nothing any of
+    /// them says speaks against another. A record that would tie together two
+    /// that contradict each other stays alone. The order they are cited in
+    /// decides only which record stands for the work.
+    pub(super) fn join(&mut self) -> &[usize] {
+        let mut near = vec![BTreeSet::new(); self.cited.len()];
+        let mut by_title: HashMap<&[String], BTreeSet<usize>> = HashMap::new();
+        for (index, cited) in self.cited.iter().enumerate() {
+            for facts in &cited.facts {
+                by_title.entry(facts.description.title()).or_default().insert(index);
+            }
+        }
+        let named = self.beside.iter().map(|(uri, naming)| {
+            let own = self.by_uri.get(uri).copied();
+            (naming.iter().copied().chain(own).collect::<BTreeSet<_>>(), true)
+        });
+        for (group, linked) in named.chain(by_title.into_values().map(|group| (group, false))) {
+            let group: Vec<_> = group.into_iter().collect();
+            for (at, &one) in group.iter().enumerate() {
+                for &other in &group[at + 1..] {
+                    let (left, right) = (&self.cited[one], &self.cited[other]);
+                    if (linked || left.alike(right)) && !left.contradicts(right) {
+                        near[one].insert(other);
+                        near[other].insert(one);
+                    }
+                }
+            }
+        }
+        let clash = |group: &BTreeSet<usize>| {
+            group.iter().any(|one| {
+                group
+                    .iter()
+                    .any(|other| one < other && self.cited[*one].contradicts(&self.cited[*other]))
             })
-    }
-
-    /// The one work whose record leaves no doubt. Several leave some.
-    fn alike(&self, found: &Work) -> Option<usize> {
-        let mut alike = self
-            .by_title
-            .get(found.description.title())
+        };
+        let torn: BTreeSet<usize> = (0..near.len()).filter(|index| clash(&near[*index])).collect();
+        let mut works = vec![usize::MAX; near.len()];
+        let mut count = 0;
+        for first in 0..near.len() {
+            if works[first] != usize::MAX {
+                continue;
+            }
+            let mut group = BTreeSet::from([first]);
+            let mut next = vec![first];
+            while let Some(index) = next.pop() {
+                if !torn.contains(&index) {
+                    next.extend(
+                        near[index]
+                            .iter()
+                            .filter(|other| !torn.contains(other) && group.insert(**other)),
+                    );
+                }
+            }
+            if clash(&group) {
+                group = BTreeSet::from([first]);
+            }
+            for index in group {
+                works[index] = count;
+            }
+            count += 1;
+        }
+        let mut stands: Vec<Option<&Cited>> = vec![None; count];
+        for (cited, work) in self.cited.iter().zip(&works) {
+            if stands[*work].is_none_or(|stood| cited.fresh && !stood.fresh) {
+                stands[*work] = Some(cited);
+            }
+        }
+        self.records = stands
             .into_iter()
             .flatten()
-            .copied()
-            .filter(|work| {
-                let work = &self.works[*work];
-                work.agrees(found)
-                    && (work.description.same(&found.description)
-                        || found.printed.is_some() && work.printed == found.printed)
-            });
-        alike.next().filter(|_| alike.next().is_none())
+            .enumerate()
+            .map(|(work, cited)| {
+                let mut data = cited.data.clone();
+                data.insert("id".into(), Value::String(format!("w{work}")));
+                Value::Object(data)
+            })
+            .collect();
+        self.works = works;
+        &self.works
     }
 
-    /// Give every URI of a newly cited work the library's record of it, each
-    /// under its own name.
+    /// The records of the joined works, each with its place as its id.
+    pub(super) fn records(&self) -> &[Value] {
+        &self.records
+    }
+
+    /// Every address of the work cited as `uri`. One that a citation only
+    /// names beside its own is its work's unless it is cited itself.
+    pub(super) fn uris<'a>(&'a self, uri: &str) -> impl Iterator<Item = &'a String> {
+        let work = self.by_uri.get(uri).map(|index| self.works[*index]);
+        self.beside
+            .iter()
+            .filter(move |(uri, naming)| {
+                let index = self.by_uri.get(*uri).or_else(|| naming.first());
+                index.map(|index| self.works[*index]) == work
+            })
+            .map(|(uri, _)| uri)
+    }
+
+    /// Give every address of a newly cited work the library's record of it,
+    /// each under its own name.
     pub(super) fn settle(&self, fresh: &mut BTreeMap<String, Value>) {
-        for (uri, work) in &self.by_uri {
-            if let Some(data) = self.fresh.get(work)
-                && !fresh.contains_key(uri)
-            {
-                let mut data = data.clone();
-                data["id"] = Value::String(uri.clone());
-                fresh.insert(uri.clone(), data);
+        let mut settled = BTreeSet::new();
+        for (cited, work) in self.cited.iter().zip(&self.works) {
+            if !cited.fresh || !settled.insert(work) {
+                continue;
+            }
+            for uri in self.uris(&cited.uri) {
+                if !fresh.contains_key(uri) {
+                    let mut data = cited.data.clone();
+                    data.insert("id".into(), Value::String(uri.clone()));
+                    fresh.insert(uri.clone(), Value::Object(data));
+                }
             }
         }
-    }
-
-    /// Every URI the work cited as `uri` goes by.
-    pub(super) fn uris<'a>(&'a self, uri: &str) -> impl Iterator<Item = &'a String> {
-        let work = self.by_uri.get(uri).copied();
-        self.by_uri
-            .iter()
-            .filter(move |(_, other)| Some(**other) == work)
-            .map(|(uri, _)| uri)
     }
 }
 
-impl Work {
-    /// Two entries the person worded differently are two.
-    fn agrees(&self, other: &Self) -> bool {
-        self.words.is_none() || other.words.is_none() || self.words == other.words
+impl Cited {
+    fn alike(&self, other: &Self) -> bool {
+        self.pairs(other).any(|(one, other)| {
+            one.description.same(&other.description) || one.printed.is_some() && one.printed == other.printed
+        })
+    }
+
+    /// Two entries the person worded differently are two works as well.
+    fn contradicts(&self, other: &Self) -> bool {
+        self.words.is_some() && other.words.is_some() && self.words != other.words
+            || self
+                .pairs(other)
+                .any(|(one, other)| one.description.contradicts(&other.description))
+    }
+
+    fn pairs<'a>(&'a self, other: &'a Self) -> impl Iterator<Item = (&'a Facts, &'a Facts)> {
+        self.facts
+            .iter()
+            .flat_map(|one| other.facts.iter().map(move |other| (one, other)))
     }
 }
 

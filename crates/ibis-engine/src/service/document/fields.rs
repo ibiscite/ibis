@@ -527,6 +527,7 @@ fn refresh(
             .collect(),
     );
     let mut item_uris = Vec::with_capacity(wanted);
+    let mut item_works = Vec::with_capacity(wanted);
     let mut items = Vec::new();
     let mut clusters = Vec::new();
     let mut cited: Vec<Option<usize>> = Vec::with_capacity(reads.len());
@@ -608,15 +609,20 @@ fn refresh(
                     unresolved.entry(field.id.clone()).or_default().push(index);
                 }
             }
-            let Some(cite) = read_cite(entry, &uri, &library, &mut works, &fresh) else {
+            let Some((cite, work)) = read_cite(entry, &uri, &library, &mut works, &fresh) else {
                 return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
             };
             item_uris.push(uri);
+            item_works.push(work);
             cluster.items.push(items.len());
             items.push(cite);
         }
         cited.push(Some(clusters.len()));
         clusters.push(cluster);
+    }
+    let joined = works.join();
+    for (item, cited) in items.iter_mut().zip(&item_works) {
+        item.item.key = format!("record:w{}", joined[*cited]);
     }
     works.settle(&mut fresh);
 
@@ -1248,23 +1254,24 @@ impl Field {
     }
 }
 
-/// One citation item as the formatter reads it, its work recorded once.
+/// One citation item as the formatter reads it, and its number in `works`,
+/// which names its record once every citation is read.
 fn read_cite(
     entry: &Value,
     uri: &str,
     library: &LibraryId,
     works: &mut Works,
     fresh: &BTreeMap<String, Value>,
-) -> Option<CitationItem> {
+) -> Option<(CitationItem, usize)> {
     let entry = entry.as_object()?;
     let work = works.cited(uri, entry, fresh)?;
     let text = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or_default();
     let flag = |key: &str| entry.get(key).and_then(Value::as_bool).unwrap_or(false);
     let locator = read_locator(entry)?;
-    Some(CitationItem {
+    let item = CitationItem {
         item: ibis_core::contract::ItemRef {
             library: library.clone(),
-            key: format!("record:w{work}"),
+            key: String::new(),
         },
         expected_cite: None,
         form: flag("author-only").then_some(CitationForm::AuthorOnly),
@@ -1274,7 +1281,8 @@ fn read_cite(
         suppress_author: flag("suppress-author"),
         annotation: None,
         expected_annotation_cite: None,
-    })
+    };
+    Some((item, work))
 }
 
 /// Letters and digits, as Zotero's own ids are.
