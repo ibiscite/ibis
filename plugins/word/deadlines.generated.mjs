@@ -26,6 +26,7 @@ export const deadlineMs = {
   "outputs": 10000,
   "pack": 20000,
   "page-image": 20000,
+  "placement": 10000,
   "project": 20000,
   "quote": 10000,
   "read": 10000,

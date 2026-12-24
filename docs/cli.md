@@ -324,6 +324,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `pack` | — |
 | `export-bib` | — |
 | `fields` | — |
+| `placement` | — |
 | `clues` | — |
 | `styles` | `styles` |
 | `outputs` | — |
@@ -1078,6 +1079,12 @@ has that code. A citation whose text was changed by hand, or that Zotero marked
 not to update, is kept as it is and named. `notes` says that the style writes
 footnotes, where a client puts a new citation. `ibis schema fields` lists the
 fields.
+
+`move_fields` names the citations a change between note and in-text styles
+moves. The client measures the text before each one and what else its note
+says, asks `placement` with `"kind":"move"`, and carries out the steps in
+order. A note that says anything else keeps its citations. The client then
+reads the document and calls `fields` again.
 
 The [Word runners and Office add-in](../plugins/word/README.md) drive Word through
 Apple Events, COM or Office.js. The [LibreOffice Writer runner](../plugins/libreoffice/README.md)

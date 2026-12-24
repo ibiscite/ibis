@@ -892,7 +892,7 @@ pub(super) fn key_format(entry: &outputs::OutputInfo) -> bool {
 }
 
 fn zotero_profiles() -> Result<Vec<String>, EngineError> {
-    discovery::zotero_profile_choices(false, &Cancellation::default()).map(|(profiles, _)| profiles)
+    discovery::zotero_profile_choices(&Cancellation::default())
 }
 
 pub(super) fn format_option(entry: &outputs::OutputInfo) -> SettingsCatalogueOption {

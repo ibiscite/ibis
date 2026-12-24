@@ -565,6 +565,32 @@ fn an_unsorted_citation_keeps_its_order() {
 }
 
 #[test]
+fn a_citation_leaves_its_note_only_with_a_note_style() {
+    let (engine, _folder) = open(None);
+    let mut request = word_fixture("apa");
+    let noted: Vec<_> = request
+        .fields
+        .iter()
+        .filter(|f| f.note != 0)
+        .map(|f| f.id.clone())
+        .collect();
+    assert_eq!(noted, ["c2"]);
+    // An explanatory footnote is an ordinary place to cite in an in-text style.
+    assert!(answer(&engine, &request).move_fields.is_empty());
+    request.style = Some("chicago-author-date".into());
+    assert!(answer(&engine, &request).move_fields.is_empty());
+    request.style = Some("chicago-notes-bibliography".into());
+    request.prefs = Some(answer(&engine, &request).prefs);
+    request.style = Some("apa".into());
+    assert_eq!(answer(&engine, &request).move_fields, noted);
+    // A note style Ibis does not carry is known by the document's own mark.
+    request.prefs = request
+        .prefs
+        .map(|prefs| prefs.replace("chicago-notes-bibliography", "invented-notes"));
+    assert_eq!(answer(&engine, &request).move_fields, noted);
+}
+
+#[test]
 fn a_restyle_between_text_and_notes_says_where_citations_go_and_prefs_must_be_zoteros() {
     let (engine, _folder) = open(None);
     let mut request = word_fixture("apa");

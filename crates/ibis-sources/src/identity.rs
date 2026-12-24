@@ -30,8 +30,7 @@ pub fn config_dir() -> Option<PathBuf> {
     ibis_os::paths::config_dir()
 }
 
-/// Per-user cache shared by the desktop and CLI, including closed Zotero reads.
-/// Keep platform paths here; the reader receives only the resolved cache parent.
+/// Per-user cache shared by the desktop and CLI.
 /// A profile kept elsewhere, as every test's is, keeps its cache with it.
 pub fn cache_dir() -> Option<PathBuf> {
     let var = |name: &str| {
