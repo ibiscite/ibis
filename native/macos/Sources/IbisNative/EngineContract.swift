@@ -1398,12 +1398,11 @@ typealias DeliveryId = String
 enum DeliveryIntent: Codable, Hashable, Sendable {
     case copy
     case copyBibliography
-    case `return`(refusal: CopyReason?, shown: DeliveryAction, shownReason: CopyReason?)
-    case returnBibliography(refusal: CopyReason?, shown: DeliveryAction, shownReason: CopyReason?)
+    case `return`(shown: DeliveryAction, shownReason: CopyReason?)
+    case returnBibliography(shown: DeliveryAction, shownReason: CopyReason?)
 
     private enum CodingKeys: String, CodingKey {
         case action = "action"
-        case refusal = "refusal"
         case shown = "shown"
         case shownReason = "shown_reason"
     }
@@ -1413,8 +1412,8 @@ enum DeliveryIntent: Codable, Hashable, Sendable {
         switch try container.decode(String.self, forKey: .action) {
         case "copy": self = .copy
         case "copy-bibliography": self = .copyBibliography
-        case "return": self = .`return`(refusal: try container.decodeIfPresent(CopyReason.self, forKey: .refusal), shown: try container.decode(DeliveryAction.self, forKey: .shown), shownReason: try container.decodeIfPresent(CopyReason.self, forKey: .shownReason))
-        case "return-bibliography": self = .returnBibliography(refusal: try container.decodeIfPresent(CopyReason.self, forKey: .refusal), shown: try container.decode(DeliveryAction.self, forKey: .shown), shownReason: try container.decodeIfPresent(CopyReason.self, forKey: .shownReason))
+        case "return": self = .`return`(shown: try container.decode(DeliveryAction.self, forKey: .shown), shownReason: try container.decodeIfPresent(CopyReason.self, forKey: .shownReason))
+        case "return-bibliography": self = .returnBibliography(shown: try container.decode(DeliveryAction.self, forKey: .shown), shownReason: try container.decodeIfPresent(CopyReason.self, forKey: .shownReason))
         default: throw DecodingError.dataCorruptedError(forKey: .action, in: container, debugDescription: "Unknown DeliveryIntent")
         }
     }
@@ -1426,14 +1425,12 @@ enum DeliveryIntent: Codable, Hashable, Sendable {
             try container.encode("copy", forKey: .action)
         case .copyBibliography:
             try container.encode("copy-bibliography", forKey: .action)
-        case let .`return`(refusal, shown, shownReason):
+        case let .`return`(shown, shownReason):
             try container.encode("return", forKey: .action)
-            try container.encodeIfPresent(refusal, forKey: .refusal)
             try container.encode(shown, forKey: .shown)
             try container.encodeIfPresent(shownReason, forKey: .shownReason)
-        case let .returnBibliography(refusal, shown, shownReason):
+        case let .returnBibliography(shown, shownReason):
             try container.encode("return-bibliography", forKey: .action)
-            try container.encodeIfPresent(refusal, forKey: .refusal)
             try container.encode(shown, forKey: .shown)
             try container.encodeIfPresent(shownReason, forKey: .shownReason)
         }
@@ -1493,6 +1490,13 @@ struct DeliveryReceipt: Codable, Hashable, Sendable {
         case show = "show"
         case text = "text"
     }
+}
+
+enum DeliveryVariant: String, Codable, Hashable, Sendable {
+    case copy = "copy"
+    case bibliography = "bibliography"
+    case primary = "primary"
+    case referenceList = "reference-list"
 }
 
 enum Density: String, Codable, Hashable, Sendable {
@@ -3653,6 +3657,7 @@ struct PickerAction: Codable, Hashable, Sendable {
     let accessibleName: String
     let checked: Bool?
     let citationMenu: Bool
+    let deliver: DeliveryVariant?
     let description: String
     let editTarget: PickerEditTarget?
     let enabled: Bool
@@ -3670,6 +3675,7 @@ struct PickerAction: Codable, Hashable, Sendable {
         case accessibleName = "accessible_name"
         case checked = "checked"
         case citationMenu = "citation_menu"
+        case deliver = "deliver"
         case description = "description"
         case editTarget = "edit_target"
         case enabled = "enabled"
@@ -3883,12 +3889,14 @@ struct PickerDeliverRequest: Codable, Hashable, Sendable {
     let contentHash: String
     let delivery: DeliveryId
     let intent: DeliveryIntent
+    let refusal: CopyReason?
     let ticket: String
 
     enum CodingKeys: String, CodingKey {
         case contentHash = "content_hash"
         case delivery = "delivery"
         case intent = "intent"
+        case refusal = "refusal"
         case ticket = "ticket"
     }
 }
@@ -3900,6 +3908,7 @@ struct PickerDeliverResult: Codable, Hashable, Sendable {
     let html: String?
     let plan: DeliveryPlan
     let projectAppend: ProjectAppendUndo?
+    let reopen: Bool?
     let rtf: String?
     let text: String
     let word: PickerWordCitation?
@@ -3911,9 +3920,24 @@ struct PickerDeliverResult: Codable, Hashable, Sendable {
         case html = "html"
         case plan = "plan"
         case projectAppend = "project_append"
+        case reopen = "reopen"
         case rtf = "rtf"
         case text = "text"
         case word = "word"
+    }
+}
+
+struct PickerDelivery: Codable, Hashable, Sendable {
+    let contentHash: String
+    let intent: DeliveryIntent
+    let press: UInt64
+    let ticket: String
+
+    enum CodingKeys: String, CodingKey {
+        case contentHash = "content_hash"
+        case intent = "intent"
+        case press = "press"
+        case ticket = "ticket"
     }
 }
 
@@ -4271,7 +4295,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case highlight(item: ItemRef)
     case move(step: Int64)
     case preview
-    case enter(clicked: ItemRef?, page: PickerEnterPage?, runAction: Bool, seen: ItemRef?)
+    case enter(clicked: ItemRef?, copy: Bool?, page: PickerEnterPage?, press: UInt64?, runAction: Bool, seen: ItemRef?, shown: UInt64?, variant: DeliveryVariant?)
     case add
     case reopenLast
     case rowAction(action: PickerRowAction, item: ItemRef)
@@ -4301,8 +4325,6 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case toggleLargerPicker
     case refreshNotice
     case noticeInteraction(id: UInt64, paused: Bool)
-    case referenceList
-    case runPalette(item: ItemRef?)
     case noticeContext(completedDeliveries: UInt64?, crashReport: UInt64?, offers: [NoticePrompt])
     case inputUsed(action: PickerActionId?, mouse: Bool)
     case presentation(presentation: PickerPresentation)
@@ -4325,9 +4347,13 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case item = "item"
         case step = "step"
         case clicked = "clicked"
+        case copy = "copy"
         case page = "page"
+        case press = "press"
         case runAction = "run_action"
         case seen = "seen"
+        case shown = "shown"
+        case variant = "variant"
         case action = "action"
         case occurrence = "occurrence"
         case details = "details"
@@ -4366,7 +4392,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "highlight": self = .highlight(item: try container.decode(ItemRef.self, forKey: .item))
         case "move": self = .move(step: try container.decode(Int64.self, forKey: .step))
         case "preview": self = .preview
-        case "enter": self = .enter(clicked: try container.decodeIfPresent(ItemRef.self, forKey: .clicked), page: try container.decodeIfPresent(PickerEnterPage.self, forKey: .page), runAction: try container.decode(Bool.self, forKey: .runAction), seen: try container.decodeIfPresent(ItemRef.self, forKey: .seen))
+        case "enter": self = .enter(clicked: try container.decodeIfPresent(ItemRef.self, forKey: .clicked), copy: try container.decodeIfPresent(Bool.self, forKey: .copy), page: try container.decodeIfPresent(PickerEnterPage.self, forKey: .page), press: try container.decodeIfPresent(UInt64.self, forKey: .press), runAction: try container.decode(Bool.self, forKey: .runAction), seen: try container.decodeIfPresent(ItemRef.self, forKey: .seen), shown: try container.decodeIfPresent(UInt64.self, forKey: .shown), variant: try container.decodeIfPresent(DeliveryVariant.self, forKey: .variant))
         case "add": self = .add
         case "reopen-last": self = .reopenLast
         case "row-action": self = .rowAction(action: try container.decode(PickerRowAction.self, forKey: .action), item: try container.decode(ItemRef.self, forKey: .item))
@@ -4396,8 +4422,6 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "toggle-larger-picker": self = .toggleLargerPicker
         case "refresh-notice": self = .refreshNotice
         case "notice-interaction": self = .noticeInteraction(id: try container.decode(UInt64.self, forKey: .id), paused: try container.decode(Bool.self, forKey: .paused))
-        case "reference-list": self = .referenceList
-        case "run-palette": self = .runPalette(item: try container.decodeIfPresent(ItemRef.self, forKey: .item))
         case "notice-context": self = .noticeContext(completedDeliveries: try container.decodeIfPresent(UInt64.self, forKey: .completedDeliveries), crashReport: try container.decodeIfPresent(UInt64.self, forKey: .crashReport), offers: try container.decode([NoticePrompt].self, forKey: .offers))
         case "input-used": self = .inputUsed(action: try container.decodeIfPresent(PickerActionId.self, forKey: .action), mouse: try container.decode(Bool.self, forKey: .mouse))
         case "presentation": self = .presentation(presentation: try container.decode(PickerPresentation.self, forKey: .presentation))
@@ -4448,12 +4472,16 @@ enum PickerIntent: Codable, Hashable, Sendable {
             try container.encode(step, forKey: .step)
         case .preview:
             try container.encode("preview", forKey: .intent)
-        case let .enter(clicked, page, runAction, seen):
+        case let .enter(clicked, copy, page, press, runAction, seen, shown, variant):
             try container.encode("enter", forKey: .intent)
             try container.encodeIfPresent(clicked, forKey: .clicked)
+            try container.encodeIfPresent(copy, forKey: .copy)
             try container.encodeIfPresent(page, forKey: .page)
+            try container.encodeIfPresent(press, forKey: .press)
             try container.encode(runAction, forKey: .runAction)
             try container.encodeIfPresent(seen, forKey: .seen)
+            try container.encodeIfPresent(shown, forKey: .shown)
+            try container.encodeIfPresent(variant, forKey: .variant)
         case .add:
             try container.encode("add", forKey: .intent)
         case .reopenLast:
@@ -4535,11 +4563,6 @@ enum PickerIntent: Codable, Hashable, Sendable {
             try container.encode("notice-interaction", forKey: .intent)
             try container.encode(id, forKey: .id)
             try container.encode(paused, forKey: .paused)
-        case .referenceList:
-            try container.encode("reference-list", forKey: .intent)
-        case let .runPalette(item):
-            try container.encode("run-palette", forKey: .intent)
-            try container.encodeIfPresent(item, forKey: .item)
         case let .noticeContext(completedDeliveries, crashReport, offers):
             try container.encode("notice-context", forKey: .intent)
             try container.encodeIfPresent(completedDeliveries, forKey: .completedDeliveries)
@@ -5205,13 +5228,12 @@ struct PickerState: Codable, Hashable, Sendable {
     let citation: [PickerEntry]
     let citationDecided: Bool
     let countLabel: String?
-    let deliver: Bool
+    let deliver: PickerDelivery?
     let effect: PickerEffect?
     let format: String?
     let formatHeld: Bool
     let formatScope: PickerFormatScope?
     let forms: [CitationForm]
-    let heldReturn: UInt64?
     let highlight: ItemRef?
     let keepOrder: Bool
     let palette: PickerPalette?
@@ -5239,7 +5261,6 @@ struct PickerState: Codable, Hashable, Sendable {
         case formatHeld = "format_held"
         case formatScope = "format_scope"
         case forms = "forms"
-        case heldReturn = "held_return"
         case highlight = "highlight"
         case keepOrder = "keep_order"
         case palette = "palette"

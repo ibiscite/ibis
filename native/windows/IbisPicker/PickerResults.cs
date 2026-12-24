@@ -281,12 +281,7 @@ public sealed partial class PickerWindow
         var chosen = visible[number - 1].Row.Id;
         if (shownState?.Highlight != chosen)
             SubmitAct(new PickerIntentHighlight(chosen));
-        long input = inputRevision;
-        long source = libraryRevision;
-        string query = inputQuery;
-        var shownPlan = shownState?.Screen.DeliveryPlan;
-        long? started = PickerEngine.TimingStart();
-        Enqueue(engine => Copy(engine, source, input, query, copyOnly: false, chosen, shownPlan, clicked: chosen, started: started));
+        Press(clicked: chosen, runAction: true);
         return true;
     }
     /// <summary>The reference rows wholly in view, top to bottom: the rows Alt+1 to 9 reach.</summary>

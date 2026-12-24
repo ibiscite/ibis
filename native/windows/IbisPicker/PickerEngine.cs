@@ -371,24 +371,20 @@ internal sealed class PickerEngine : IDisposable
         }
     }
 
-    public async Task<bool> CopyAsync(PickerPreviewResult preview, Func<string, bool> write, CancellationToken cancellation) =>
-        (await DeliverAsync(preview, new DeliveryIntentCopy(), grant => write(grant.Text) ? 1u : 0u,
-            _ => throw new InvalidOperationException("A copy cannot run a paste."), cancellation))?.Effect is DeliveryEffectCopied;
-
     /// <summary>
     /// Ask the engine for the citation, let the shell write it (<paramref name="write"/> returns a receipt, 0 when
     /// nothing was written), and run a granted paste before the acknowledgement: the engine and the relay hold the
     /// delivery until then. Return the engine's receipt for a native delivery.
     /// </summary>
     /// <remarks>Held frees the RPC turn while the relay keeps the restart fence until the receipt.</remarks>
-    public async Task<DeliveryReceipt?> DeliverAsync(PickerPreviewResult preview, DeliveryIntent intent, Func<PickerDeliverResult, uint> write,
+    public async Task<DeliveryReceipt?> DeliverAsync(PickerDelivery press, CopyReason? refusal, Func<PickerDeliverResult, uint> write,
         Func<uint, Task<DeliveryEffect>> pasteWritten, CancellationToken cancellation,
         Func<PickerDeliverResult, CancellationToken, Task<DeliveryEffect>>? wordHeld = null, long? started = null)
     {
         started ??= TimingStart();
         await GreetAsync(cancellation);
-        var request = new PickerDeliverRequest(ContentHash: preview.ContentHash, Delivery: Guid.NewGuid().ToString("N"),
-            Intent: intent, Ticket: preview.Ticket);
+        var request = new PickerDeliverRequest(ContentHash: press.ContentHash, Delivery: Guid.NewGuid().ToString("N"),
+            Intent: press.Intent, Refusal: refusal, Ticket: press.Ticket);
         var lookup = new WriteLookup(request.Delivery, session);
         async Task<DeliveryReceipt?> RecoverAsync()
         {
@@ -412,8 +408,8 @@ internal sealed class PickerEngine : IDisposable
             bool pasting = result.Plan.Action == DeliveryAction.Paste;
             uint receipt = 0;
             token.ThrowIfCancellationRequested();
-            if ((!pasting || intent is DeliveryIntentReturn { Shown: DeliveryAction.Paste, Refusal: null }
-                    or DeliveryIntentReturnBibliography { Shown: DeliveryAction.Paste, Refusal: null }) &&
+            if ((!pasting || (refusal is null && press.Intent is DeliveryIntentReturn { Shown: DeliveryAction.Paste }
+                    or DeliveryIntentReturnBibliography { Shown: DeliveryAction.Paste })) &&
                 !string.IsNullOrEmpty(result.Text) && !result.Text.Contains('\0'))
                 receipt = write(result);
 

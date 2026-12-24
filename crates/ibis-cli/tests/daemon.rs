@@ -2659,7 +2659,7 @@ fn shell_replies_are_captured_for_the_shells() {
     transcripts.push(("picker-act.suggestions", suggestions));
     let mut palette = shell_turn(engine, "picker/act", json!({"intent":"type","query":">clear search"}));
     assert_eq!(reply(&palette)["result"]["palette"]["action"], "clear-search");
-    let run = shell_turn(engine, "picker/act", json!({"intent":"run-palette"}));
+    let run = shell_turn(engine, "picker/act", json!({"intent":"enter","run_action":true}));
     assert_eq!(reply(&run)["result"]["query"], "");
     assert_eq!(reply(&run)["result"]["reads_as"], "Search cleared.");
     palette.extend(run);
@@ -3322,11 +3322,11 @@ fn picker_announcements_follow_the_visible_reply_and_cancel_stale_results() {
     let replacement = &empty["announcement"]["results"];
     assert_eq!(replacement["keep_count"], false);
     assert!(replacement["selection"].is_null());
-    let refused = act(json!({"intent":"enter","run_action":true}));
+    let refused = act(json!({"intent":"enter","shown":empty["revision"],"run_action":true}));
     assert_eq!(refused["announcement"]["hint"], refused["screen"]["empty"]["title"]);
 
     act(json!({"intent":"type","query":">clear search"}));
-    let command = act(json!({"intent":"run-palette"}));
+    let command = act(json!({"intent":"enter","run_action":true}));
     assert_eq!(command["announcement"]["hint"], "Search cleared.");
     assert!(act(json!({"intent":"preview"})).get("announcement").is_none());
     engine.close();
@@ -3388,7 +3388,7 @@ fn a_pending_citation_follows_the_rows_and_never_an_older_search() {
         "picker/act",
         json!({"intent":"enter","seen":rows["highlight"],"run_action":false}),
     );
-    assert_eq!(entered["deliver"], true);
+    assert!(entered["deliver"].is_object());
     assert_eq!(entered["screen"]["preview"]["text"], stale["text"]);
     assert_ne!(entered["screen"]["preview"]["ticket"], stale["ticket"]);
     std::thread::sleep(Duration::from_millis(100));
@@ -3405,6 +3405,29 @@ fn a_pending_citation_follows_the_rows_and_never_an_older_search() {
         }
     }
     engine.close();
+}
+
+#[test]
+fn a_return_typed_ahead_of_a_refused_search_delivers_nothing() {
+    let home = Home::new();
+    let mut picker = PrivateEngine::start(&home);
+    picker.call("library/open", json!({"file":home.library(),"language":"en-US"}));
+    let shown = picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
+    let enter = |revision: &Value| json!({"intent":"enter","press":1,"shown":revision,"run_action":true});
+    let too_long = json!({"intent":"type","query":"lantern ".repeat(8193)});
+    assert!(picker.reply("picker/act", too_long)["error"].is_object());
+    assert!(
+        picker.reply("picker/act", enter(&shown["revision"]))["error"].is_object(),
+        "typed ahead of the refusal"
+    );
+    let kept = picker.call("picker/format", json!({}));
+    assert_eq!(kept["query"], "lantern");
+    assert!(
+        picker.call("picker/act", enter(&shown["revision"]))["deliver"].is_null(),
+        "pressed before the kept search was on screen"
+    );
+    assert!(picker.call("picker/act", enter(&kept["revision"]))["deliver"].is_object());
+    picker.close();
 }
 
 #[test]
@@ -4749,7 +4772,10 @@ fn reference_list_uses_acknowledged_citations_in_this_app_run() {
             act(&mut client, json!({"intent":"type","query":"vale"}))["screen"]["reference_list"]["detail"].is_null()
         );
         act(&mut client, json!({"intent":"keep-order","on":true}));
-        let state = act(&mut client, json!({"intent":"reference-list"}));
+        let state = act(
+            &mut client,
+            json!({"intent":"enter","variant":"reference-list","run_action":false}),
+        );
         assert_eq!(state["query"], "");
         let preview = &state["screen"]["preview"];
         assert_eq!(preview["text"], expected);
@@ -4761,7 +4787,10 @@ fn reference_list_uses_acknowledged_citations_in_this_app_run() {
     // Citation keys get the BibTeX of what was cited, for the project's .bib.
     open(&mut client, editor, '1');
     act(&mut client, json!({"intent":"use-format","id":"pandoc"}));
-    let state = act(&mut client, json!({"intent":"reference-list"}));
+    let state = act(
+        &mut client,
+        json!({"intent":"enter","variant":"reference-list","run_action":false}),
+    );
     let text = state["screen"]["preview"]["text"].as_str().unwrap();
     assert!(text.starts_with("@book{quill"), "{text}");
     assert!(!text.contains("vale"), "{text}");
@@ -4783,7 +4812,13 @@ fn reference_list_uses_acknowledged_citations_in_this_app_run() {
                 .any(|section| section["kind"] == "cited-here")
         );
         assert!(action_label(&act(&mut relaunched, json!({"intent":"use-format","id":"apa"}))).is_null());
-        assert!(relaunched.reply("picker/act", json!({"intent":"reference-list"}))["error"].is_object());
+        assert!(
+            relaunched.reply(
+                "picker/act",
+                json!({"intent":"enter","variant":"reference-list","run_action":false})
+            )["error"]
+                .is_object()
+        );
     }
     open(&mut relaunched, writer, '2');
     act(&mut relaunched, json!({"intent":"use-format","id":"apa"}));
@@ -4791,7 +4826,11 @@ fn reference_list_uses_acknowledged_citations_in_this_app_run() {
     grant(&mut relaunched, &preview, 'a');
     ack(&mut relaunched, true);
     act(&mut relaunched, json!({"intent":"use-format","id":"apa"}));
-    let stale = act(&mut relaunched, json!({"intent":"reference-list"}))["screen"]["preview"].clone();
+    let stale = act(
+        &mut relaunched,
+        json!({"intent":"enter","variant":"reference-list","run_action":false}),
+    )["screen"]["preview"]
+        .clone();
     relaunched.call("settings/change", json!({"operation":"clear-history"}));
     assert!(relaunched.reply("picker/deliver", deliver(&stale, 'b'))["error"].is_object());
     assert!(action_label(&act(&mut relaunched, json!({"intent":"clear-search"}))).is_null());
@@ -4809,7 +4848,13 @@ fn reference_list_uses_acknowledged_citations_in_this_app_run() {
         json!({"operation":"set","key":"recent_citations","value":false}),
     );
     assert!(action_label(&act(&mut relaunched, json!({"intent":"clear-search"}))).is_null());
-    assert!(relaunched.reply("picker/act", json!({"intent":"reference-list"}))["error"].is_object());
+    assert!(
+        relaunched.reply(
+            "picker/act",
+            json!({"intent":"enter","variant":"reference-list","run_action":false})
+        )["error"]
+            .is_object()
+    );
     let preview = prepare(&mut relaunched, "oro");
     grant(&mut relaunched, &preview, 'd');
     ack(&mut relaunched, true);
@@ -4891,8 +4936,8 @@ fn an_open_picker_updates_why_it_copies_when_paste_is_enabled() {
         json!({
             "ticket":preview["ticket"],"content_hash":preview["content_hash"],
             "delivery":"0123456789abcdef0123456789abcdef",
-            "intent":{"action":"return","shown":shown["action"],"shown_reason":shown["reason"],
-                      "refusal":"paste-unavailable"}
+            "intent":{"action":"return","shown":shown["action"],"shown_reason":shown["reason"]},
+            "refusal":"paste-unavailable"
         }),
     );
     assert_eq!(grant["plan"]["action"], "copy");
@@ -6426,7 +6471,7 @@ fn writer_takes_a_citation_without_permission_to_paste() {
             "picker/deliver",
             json!({
                 "ticket":screen["preview"]["ticket"], "content_hash":screen["preview"]["content_hash"],
-                "intent":{"action":"return","shown":shown,"refusal":"paste-unavailable"},
+                "intent":{"action":"return","shown":shown}, "refusal":"paste-unavailable",
                 "delivery":"0123456789abcdef0123456789abcdef"
             }),
         );

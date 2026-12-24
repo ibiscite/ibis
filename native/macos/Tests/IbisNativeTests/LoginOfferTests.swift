@@ -62,7 +62,7 @@ final class LoginOfferTests: XCTestCase {
             store.type("lantern")
             try await eventually { store.settled && store.canRun(.deliver) }
             let previousWrites = writes
-            store.deliver(copyOnly: true)
+            store.deliver(.copy)
             try await eventually { writes > previousWrites && !store.isDelivering }
         }
 

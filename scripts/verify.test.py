@@ -22,7 +22,7 @@ class Selection(unittest.TestCase):
         self.assertFalse(ran(pane, "plugins::libreoffice"))
         self.assertNotIn(") - (", verify.tests(["Cargo.lock"], quick=False))
 
-    def test_a_push_runs_the_tests_beside_the_change(self):
+    def test_quick_runs_the_tests_beside_the_change(self):
         quick = verify.tests(["crates/ibis-engine/src/write/bib.rs", "crates/ibis-cli/tests/records.rs"], quick=True)
         self.assertIn("(package(=ibis-engine) & test(/^write(::|_tests::)/))", quick)
         self.assertIn("(package(=ibis) & test(/^records(::|_tests::)/))", quick)

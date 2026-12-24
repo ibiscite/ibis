@@ -37,13 +37,13 @@ use ibis_core::contract::citation::{DisplayTree, Script};
 use ibis_core::contract::diagnostics::ShellFacts;
 use ibis_core::contract::home::{HomeReference, HomeSection};
 use ibis_core::contract::picker::{
-    DeliveryAction, DeliveryEffect, DeliveryIntent, NoticeFeedback, NoticePrompt, PasteUncertainty, PickerAction,
-    PickerActionId, PickerAdditionReview, PickerAnnouncement, PickerChangeFormatRequest, PickerDeliveryReceiptRequest,
-    PickerDragRequest, PickerEditTarget, PickerEffect, PickerEmptyKind, PickerEnterAction, PickerEntry,
-    PickerEscapeStep, PickerForm, PickerFormsRequest, PickerIntent, PickerLibraryCondition, PickerLocator,
-    PickerNotice, PickerNoticeKind, PickerOpenResult, PickerPalette, PickerPeek, PickerPeekRequest,
-    PickerPracticeRequest, PickerResultAnnouncement, PickerRowMenu, PickerSection, PickerSectionKind, PickerShelf,
-    PickerState, PickerStayRule, PickerSuggestionKind, TrayLibraryCommand,
+    DeliveryAction, DeliveryEffect, DeliveryVariant, NoticeFeedback, NoticePrompt, PasteUncertainty, PickerAction,
+    PickerActionId, PickerAdditionReview, PickerAnnouncement, PickerChangeFormatRequest, PickerDelivery,
+    PickerDeliveryReceiptRequest, PickerDragRequest, PickerEditTarget, PickerEffect, PickerEmptyKind,
+    PickerEnterAction, PickerEntry, PickerEscapeStep, PickerForm, PickerFormsRequest, PickerIntent,
+    PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerOpenResult, PickerPalette, PickerPeek,
+    PickerPeekRequest, PickerPracticeRequest, PickerResultAnnouncement, PickerRowMenu, PickerSection,
+    PickerSectionKind, PickerShelf, PickerState, PickerStayRule, PickerSuggestionKind, TrayLibraryCommand,
 };
 use ibis_core::contract::settings::{
     Accent, Appearance, Density, PickerSize, Preference, PreferenceValue, SearchIcon, SettingsResult, TextSize,
@@ -618,7 +618,7 @@ impl PickerApplication {
                 if let Some(window) = state.window.borrow().as_ref()
                     && window.picker.copy.is_sensitive()
                 {
-                    window.picker.submit(None, true);
+                    window.picker.submit(None, DeliveryVariant::Copy);
                 }
             }
         ));
@@ -1441,34 +1441,6 @@ impl PickerWindow {
     }
 }
 
-#[derive(Clone, Copy)]
-struct ReturnTarget {
-    copy_only: bool,
-    shown: Option<(DeliveryAction, Option<CopyReason>)>,
-    started: Option<Instant>,
-    press: Option<u64>,
-}
-
-/// Consume the native target on completion, including a refusal. An opening
-/// replay must never enqueue a second paste.
-fn finish_held_return(
-    returning: &Cell<Option<ReturnTarget>>,
-    answer: Option<u64>,
-    deliver: bool,
-    same_query: bool,
-    ticket: Option<&str>,
-) -> Option<Input> {
-    let target = returning.take()?;
-    let ticket = ticket?;
-    ibis_core::contract::picker::matches_held_return(
-        target.press.unwrap_or_default(),
-        answer.unwrap_or_default(),
-        deliver,
-        same_query,
-    )
-    .then(|| Input::Deliver(target, ticket.to_owned()))
-}
-
 /// A system window is open for the picker, which stays until this is dropped.
 struct Outside(std::rc::Weak<Picker>);
 
@@ -1535,51 +1507,12 @@ enum Input {
     Diagnostics(bool),
     ChangeFormat(PickerChangeFormatRequest),
     CopyOnlineResult,
-    /// Return or row activation, resolved after queued search and navigation.
-    Submit {
-        seen: Option<ItemRef>,
-        activated_row: bool,
-        copy_only: bool,
-        shown: Option<(DeliveryAction, Option<CopyReason>)>,
-        started: Option<Instant>,
-    },
-    Deliver(ReturnTarget, String),
-    DeliverBibliography {
-        ticket: String,
-        shown: Option<(DeliveryAction, Option<CopyReason>)>,
-    },
-}
-
-impl Input {
-    fn is_ordinary_return(&self) -> bool {
-        matches!(
-            self,
-            Self::Submit {
-                activated_row: false,
-                copy_only: false,
-                ..
-            }
-        )
-    }
-}
-
-/// A refusal leaves the engine on the previous result. Only a new search
-/// can establish the selection for the next queued add or toggle.
-fn discard_refused_selection(pending: &mut VecDeque<Input>) {
-    let mut before_search = true;
-    pending.retain(|input| {
-        if matches!(input, Input::Edit(PickerIntent::Type { .. })) {
-            before_search = false;
-        }
-        !before_search
-            || !matches!(
-                input,
-                Input::Edit(PickerIntent::Move { .. })
-                    | Input::Edit(PickerIntent::Highlight { .. })
-                    | Input::ShowRowMenu(_)
-                    | Input::Edit(PickerIntent::Add | PickerIntent::ToggleHighlighted)
-            )
-    });
+    /// Return, the main button or a chosen row: the input it was made at, and what the engine is asked.
+    Press(u64, PickerIntent),
+    /// The engine answered a press with a delivery.
+    Deliver(Box<PickerDelivery>),
+    /// Show what the engine kept after it refused an input, with its words.
+    Recover(String),
 }
 
 type FirstOpen = Box<dyn FnOnce(bool)>;
@@ -1677,7 +1610,8 @@ struct Picker {
     ordering: Cell<Option<bool>>,
     repeat_reference: RefCell<Option<String>>,
     delivery: delivery::Delivery,
-    delivery_shown: Cell<Option<(DeliveryAction, Option<CopyReason>)>>,
+    /// Return pastes, so Copy is worth a button of its own.
+    pastes: Cell<bool>,
     copy_keys: RefCell<Vec<Binding>>,
     /// The engine's Tab-to-add key, present only while it adds.
     typed_add_keys: RefCell<Vec<Binding>>,
@@ -1739,8 +1673,6 @@ struct Picker {
     pending: RefCell<VecDeque<Input>>,
     search_revision: Cell<u64>,
     /// A refused search leaves the engine and the search field on different input.
-    refused_search: Cell<Option<u64>>,
-    return_delivering: Cell<Option<u64>>,
     search_started: Cell<Option<Instant>>,
     loading: Cell<Option<u64>>,
     ticket: RefCell<Option<Preview>>,
@@ -1749,7 +1681,8 @@ struct Picker {
     online_result: RefCell<Option<String>>,
     reviewing_addition: Cell<bool>,
     accept_row_input: Cell<bool>,
-    returning: Cell<Option<ReturnTarget>>,
+    /// When the last press was made, to time its delivery.
+    pressed: Cell<Option<Instant>>,
     input_revision: Cell<u64>,
     closed: Cell<bool>,
     /// A lost connection was started again and has not opened yet.
@@ -2252,7 +2185,7 @@ impl Picker {
             ordering: Cell::default(),
             repeat_reference: RefCell::default(),
             delivery: delivery::Delivery::default(),
-            delivery_shown: Cell::default(),
+            pastes: Cell::default(),
             copy_keys: RefCell::default(),
             typed_add_keys: RefCell::default(),
             pending_typed_add: RefCell::default(),
@@ -2288,8 +2221,6 @@ impl Picker {
             rows: RefCell::new(Vec::new()),
             pending: RefCell::new(VecDeque::new()),
             search_revision: Cell::new(0),
-            refused_search: Cell::default(),
-            return_delivering: Cell::default(),
             search_started: Cell::new(None),
             loading: Cell::new(None),
             ticket: RefCell::new(None),
@@ -2298,7 +2229,7 @@ impl Picker {
             online_result: RefCell::new(None),
             reviewing_addition: Cell::new(false),
             accept_row_input: Cell::new(false),
-            returning: Cell::default(),
+            pressed: Cell::default(),
             input_revision: Cell::default(),
             closed: Cell::new(false),
             row_actions: RefCell::default(),
@@ -2451,7 +2382,7 @@ impl Picker {
                     // After the practice citation, the bar's next step is your own library.
                     picker.choose_library.emit_clicked();
                 } else if picker.practice.get() {
-                    picker.submit(None, false);
+                    picker.submit(None, DeliveryVariant::Primary);
                 } else {
                     picker.enqueue(Input::StartPractice);
                 }
@@ -2462,7 +2393,7 @@ impl Picker {
             self,
             move |_| {
                 if picker.practice.get() {
-                    picker.submit(None, false);
+                    picker.submit(None, DeliveryVariant::Primary);
                 } else {
                     picker.enqueue(Input::StartPractice);
                 }
@@ -2661,7 +2592,7 @@ impl Picker {
         self.details_copy.connect_clicked(glib::clone!(
             #[weak(rename_to = picker)]
             self,
-            move |_| picker.submit(None, true)
+            move |_| picker.submit(None, DeliveryVariant::Copy)
         ));
         for (command, button) in &self.search_tools {
             let command = *command;
@@ -2716,13 +2647,23 @@ impl Picker {
                     picker.format.use_once();
                     return;
                 }
-                picker.submit(None, false);
+                picker.submit(None, DeliveryVariant::Primary);
             }
         ));
         self.copy.connect_clicked(glib::clone!(
             #[weak(rename_to = picker)]
             self,
-            move |_| picker.submit(None, false)
+            move |button| {
+                // A click with the modifiers that make Return copy also copies.
+                let held = button
+                    .display()
+                    .default_seat()
+                    .and_then(|seat| seat.keyboard())
+                    .map_or(gdk::ModifierType::empty(), |keyboard| keyboard.modifier_state());
+                let held = held & gtk::accelerator_get_default_mod_mask();
+                let copies = keys::matches(&picker.copy_keys.borrow(), gdk::Key::Return, held);
+                picker.press(None, DeliveryVariant::Primary, copies, false);
+            }
         ));
         if let Some(view) = self.results.adjustment() {
             view.connect_value_changed(glib::clone!(
@@ -2753,7 +2694,7 @@ impl Picker {
                     && let Some(item) = picker.row_id(row)
                 {
                     picker.enqueue(Input::Edit(PickerIntent::Highlight { item: item.clone() }));
-                    picker.submit(Some(item), false);
+                    picker.submit(Some(item), DeliveryVariant::Primary);
                 }
             }
         ));
@@ -2909,7 +2850,7 @@ impl Picker {
                 }
                 if keys::matches(&picker.copy_keys.borrow(), key, modifiers) {
                     held_submit.set(Some(code));
-                    picker.submit(None, true);
+                    picker.submit(None, DeliveryVariant::Copy);
                     return glib::Propagation::Stop;
                 }
                 let command = picker
@@ -2938,7 +2879,7 @@ impl Picker {
                 }
                 if keys::matches(&picker.submit_keys.borrow(), key, modifiers) {
                     held_submit.set(Some(code));
-                    picker.submit(None, false);
+                    picker.submit(None, DeliveryVariant::Primary);
                     return glib::Propagation::Stop;
                 }
                 // Alt+1 to 9 deliver that visible row, as Command+number does on the Mac.
@@ -3206,7 +3147,6 @@ impl Picker {
             self.delivery.wanted.set(value == PreferenceValue::Switch(true));
             if value == PreferenceValue::Switch(false) {
                 self.delivery.stop_paste();
-                self.delivery_shown.set(None);
             }
         }
         self.enqueue(Input::SetPreference(key, value));
@@ -3467,7 +3407,7 @@ impl Picker {
             return false;
         };
         self.enqueue(Input::Edit(PickerIntent::Highlight { item: item.clone() }));
-        self.submit(Some(item), false);
+        self.submit(Some(item), DeliveryVariant::Primary);
         true
     }
 
@@ -3583,13 +3523,6 @@ impl Picker {
 
     fn cancel_return(&self) {
         self.input_revision.set(self.input_revision.get().wrapping_add(1));
-        self.returning.take();
-        self.pending.borrow_mut().retain(|input| {
-            !matches!(
-                input,
-                Input::Submit { .. } | Input::Deliver(..) | Input::DeliverBibliography { .. }
-            )
-        });
     }
 
     fn enqueue(self: &Rc<Self>, input: Input) {
@@ -3669,53 +3602,40 @@ impl Picker {
         self.next();
     }
 
-    fn submit(self: &Rc<Self>, row: Option<ItemRef>, copy_only: bool) {
-        if self.composing.get() || self.returning.get().is_some() {
+    /// The engine knows what each screen showed. It decides whether this
+    /// delivers, now or once the library is read.
+    fn submit(self: &Rc<Self>, clicked: Option<ItemRef>, variant: DeliveryVariant) {
+        self.press(clicked, variant, false, variant == DeliveryVariant::Primary);
+    }
+
+    fn press(self: &Rc<Self>, clicked: Option<ItemRef>, variant: DeliveryVariant, copy: bool, run_action: bool) {
+        if self.composing.get() {
             return;
         }
-        let activated_row = row.is_some();
-        if !copy_only
-            && !activated_row
-            && ((!self.practice.get() && self.refused_search.get() == Some(self.search_revision.get()))
-                || self.return_delivering.get() == Some(self.presentation.get())
-                || self.pending.borrow().iter().any(Input::is_ordinary_return))
+        let press = self.input_revision.get();
+        self.pressed.set(timing_start());
+        self.enqueue(Input::Press(
+            press,
+            PickerIntent::Enter {
+                press: Some(press),
+                shown: Some(self.revision.get()),
+                variant,
+                copy,
+                seen: None,
+                clicked,
+                page: None,
+                run_action,
+            },
+        ));
+    }
+
+    /// The one rule for a reply that answers a press: whatever the person did since then retires it.
+    fn take_delivery(&self, state: &mut PickerState) {
+        if let Some(press) = state.deliver.take()
+            && press.press == self.input_revision.get()
+            && !self.composing.get()
         {
-            return;
-        }
-        let seen = row.or_else(|| self.selected_item());
-        self.enqueue(Input::Submit {
-            seen,
-            activated_row,
-            copy_only,
-            shown: self.delivery_shown.get(),
-            started: timing_start(),
-        });
-    }
-
-    fn bibliography_submission(&self) -> Option<Input> {
-        let preview = self.ticket.borrow();
-        let preview = preview.as_ref().filter(|preview| preview.entry.is_some())?;
-        Some(Input::DeliverBibliography {
-            ticket: preview.ticket.clone(),
-            shown: self.delivery_shown.get(),
-        })
-    }
-
-    fn return_intent(&self, shown: Option<(DeliveryAction, Option<CopyReason>)>, bibliography: bool) -> DeliveryIntent {
-        let (shown, shown_reason) = shown.unwrap_or((DeliveryAction::Copy, None));
-        let refusal = (!self.paste_ready()).then_some(CopyReason::PasteUnavailable);
-        if bibliography {
-            DeliveryIntent::ReturnBibliography {
-                shown,
-                shown_reason,
-                refusal,
-            }
-        } else {
-            DeliveryIntent::Return {
-                shown,
-                shown_reason,
-                refusal,
-            }
+            self.pending.borrow_mut().push_front(Input::Deliver(Box::new(press)));
         }
     }
 
@@ -3943,82 +3863,24 @@ impl Picker {
                     self.copy_online_result();
                     continue;
                 }
-                Input::Submit {
-                    seen,
-                    activated_row,
-                    copy_only,
-                    shown,
-                    started,
-                } => {
-                    if self.search_queued() {
+                Input::Press(press, _) if press != self.input_revision.get() || self.composing.get() => continue,
+                Input::Press(..) if self.practice.get() => {
+                    if !self.practice_can_complete.get() {
                         continue;
                     }
-                    let ordinary_return = !copy_only && !activated_row;
-                    if self.practice.get() {
-                        if !copy_only && self.practice_can_complete.get() {
-                            if ordinary_return {
-                                self.return_delivering.set(Some(self.presentation.get()));
-                            }
-                            self.request(Turn::Practice(PickerPracticeRequest::Complete), stream);
-                            return;
-                        }
-                        continue;
-                    }
-                    if ordinary_return && self.refused_search.get() == Some(self.search_revision.get()) {
-                        continue;
-                    }
-                    // A summon's reply can replace the rows a double-click chose from.
-                    let seen_now = seen.is_some() && self.selected_item() == seen;
-                    if activated_row && !seen_now {
-                        continue;
-                    }
-                    if activated_row && self.palette.borrow().is_some() {
-                        self.request(Turn::RunPalette(seen), stream);
-                        return;
-                    }
-                    self.returning.set(Some(ReturnTarget {
-                        copy_only,
-                        shown,
-                        started,
-                        press: None,
-                    }));
-                    Turn::Edit(PickerIntent::Enter {
-                        clicked: seen.clone().filter(|_| activated_row),
-                        seen,
-                        page: None,
-                        run_action: ordinary_return,
-                    })
+                    Turn::Practice(PickerPracticeRequest::Complete)
                 }
-                Input::Deliver(target, expected) => {
-                    let Some(ticket) = self.ticket.take().filter(|ticket| ticket.ticket == expected) else {
-                        continue;
-                    };
-                    let intent = if target.copy_only {
-                        DeliveryIntent::Copy {}
-                    } else {
-                        self.return_delivering.set(Some(self.presentation.get()));
-                        self.return_intent(target.shown, false)
-                    };
-                    return_started = target.started;
-                    Turn::Copy(ticket, glib::uuid_string_random().replace('-', ""), intent)
-                }
-                Input::DeliverBibliography { ticket, shown } => {
-                    let current = self
-                        .ticket
-                        .borrow()
-                        .as_ref()
-                        .is_some_and(|preview| preview.ticket == ticket);
-                    // Bibliography delivery uses the shown preview directly. Only ordinary Return
-                    // runs Enter first and sets the resulting state's `deliver` flag.
-                    if !current || self.practice.get() {
+                Input::Press(_, intent) => Turn::Edit(intent),
+                Input::Recover(words) => Turn::Recover(words),
+                Input::Deliver(press) => {
+                    if press.press != self.input_revision.get() || self.composing.get() {
                         continue;
                     }
-                    let Some(preview) = self.ticket.take() else { continue };
-                    Turn::Copy(
-                        preview,
-                        glib::uuid_string_random().replace('-', ""),
-                        self.return_intent(shown, true),
-                    )
+                    // A second Return waiting behind this one was meant for the same screen.
+                    self.cancel_return();
+                    return_started = self.pressed.take();
+                    let refusal = (!self.paste_ready()).then_some(CopyReason::PasteUnavailable);
+                    Turn::Deliver(press, glib::uuid_string_random().replace('-', ""), refusal)
                 }
             };
             self.request_timed(turn, stream, return_started);
@@ -4028,7 +3890,7 @@ impl Picker {
 
     fn opened(
         self: &Rc<Self>,
-        opened: Box<PickerOpenResult>,
+        mut opened: Box<PickerOpenResult>,
         saved: Option<Box<SettingsResult>>,
         summoning: bool,
         choosing_library: bool,
@@ -4117,29 +3979,11 @@ impl Picker {
         if let Some(first_open) = picker.first_open.take() {
             first_open(opened.first_run);
         }
-        if completing
-            && let Some(input) = finish_held_return(
-                &picker.returning,
-                opened.state.held_return,
-                opened.state.deliver,
-                picker.format.reference_query() == opened.state.query,
-                opened
-                    .state
-                    .screen
-                    .preview
-                    .as_ref()
-                    .map(|preview| preview.ticket.as_str()),
-            )
-        {
-            picker.pending.borrow_mut().push_front(input);
-        }
+        picker.take_delivery(&mut opened.state);
         if completing && picker.revision.get() > opened.state.revision {
             picker.stream.set(Some(stream));
             picker.next();
         } else {
-            if picker.format.reference_query() == opened.state.query {
-                picker.refused_search.take();
-            }
             picker.present_reply(opened.state, stream, None);
         }
         if focus_picker {
@@ -4179,9 +4023,9 @@ impl Picker {
         let choosing_library = matches!(turn, Turn::ChooseLibrary(_) | Turn::ChooseZotero | Turn::RestoreNightly);
         let opening_practice = matches!(turn, Turn::PracticeOpen);
         let resolving_enter = matches!(turn, Turn::Edit(PickerIntent::Enter { .. }));
-        let searching = matches!(turn, Turn::Search(_));
-        let navigating = matches!(turn, Turn::Move(_) | Turn::Highlight(_));
-        let sets_query = matches!(turn, Turn::RunPalette(_) | Turn::Edit(_))
+        let picking = matches!(&turn, Turn::Search(_) | Turn::Move(_) | Turn::Highlight(_))
+            || matches!(&turn, Turn::Edit(intent) if !intent.is_passive());
+        let sets_query = matches!(turn, Turn::Edit(_))
             && !matches!(
                 turn,
                 Turn::Edit(
@@ -4245,7 +4089,6 @@ impl Picker {
                 return;
             };
             let Ok((mut stream, reply)) = reply else {
-                picker.return_delivering.take();
                 picker.connection_lost(summoning);
                 return;
             };
@@ -4254,13 +4097,11 @@ impl Picker {
             {
                 view.writing_finished(matches!(reply, Ok(Reply::Settings(_))).then_some(places));
             }
-            if !matches!(reply, Ok(Reply::Copy(..))) {
-                picker.return_delivering.take();
-            }
             match reply {
                 Ok(Reply::Copy(grant, delivery)) => {
                     timing_end("return-to-grant", return_started);
                     let to_editor = grant.editor.is_some();
+                    let reopen = grant.reopen;
                     picker.editor_delivering.set(to_editor);
                     let pasting = grant.plan.action == DeliveryAction::Paste;
                     let text = grant.text;
@@ -4362,7 +4203,6 @@ impl Picker {
                         (stream, receipt)
                     })
                     .await;
-                    picker.return_delivering.take();
                     if ack.as_ref().is_ok_and(|(_, receipt)| receipt.is_ok()) {
                         timing_end("effect-to-receipt", effect_finished);
                     }
@@ -4385,7 +4225,6 @@ impl Picker {
                                 {
                                     picker.hide();
                                     window.set_visible(false);
-                                    picker.reopen_pinned();
                                 }
                                 picker.stream.set(Some(stream));
                                 picker.next();
@@ -4424,7 +4263,7 @@ impl Picker {
                     }
                     let same_presentation = same_presentation && picker.presentation.get() == receipt_presentation;
                     if let Ok(Some(receipt)) = receipt {
-                        if same_presentation && hid && (accepted || sent) {
+                        if same_presentation && hid && reopen {
                             picker.reopen_pinned();
                         }
                         if same_presentation && receipt.show {
@@ -4487,33 +4326,27 @@ impl Picker {
                 Ok(Reply::State(mut state)) => {
                     let current =
                         picker.search_revision.get() == submitted_revision && picker.presentation.get() == presentation;
-                    if searching && current {
-                        picker.refused_search.take();
-                    }
                     // A command waits for the search it ran in; a chosen link or copy still happens.
-                    if resolving_enter {
-                        if let Some(mut target) = picker.returning.take().filter(|_| current) {
-                            if state.held_return.is_some() {
-                                target.press = state.held_return;
-                                picker.returning.set(Some(target));
-                            } else if state.deliver
-                                && let Some(preview) = &state.screen.preview
-                            {
-                                picker
-                                    .pending
-                                    .borrow_mut()
-                                    .push_front(Input::Deliver(target, preview.ticket.clone()));
-                            }
-                        } else {
-                            state.effect = None;
-                        }
-                    } else if !current && matches!(state.effect, Some(PickerEffect::Run { .. })) {
+                    let current_press = !resolving_enter || picker.input_revision.get() == input_revision;
+                    if !current_press || !current && matches!(state.effect, Some(PickerEffect::Run { .. })) {
                         state.effect = None;
                     }
+                    picker.take_delivery(&mut state);
                     if sets_query && current {
                         picker.apply_reply_query(&state.query);
                     }
                     picker.present_reply(*state, stream, rows_started.filter(|_| current));
+                }
+                Ok(Reply::Recovered(state, words)) => {
+                    let current =
+                        picker.input_revision.get() == input_revision && picker.presentation.get() == presentation;
+                    if current {
+                        picker.apply_reply_query(&state.query);
+                    }
+                    picker.present_reply(*state, stream, None);
+                    if current {
+                        picker.set_status(&words);
+                    }
                 }
                 Ok(Reply::Practice(result)) => {
                     if !picker.practice.get() {
@@ -4678,20 +4511,18 @@ impl Picker {
                         }
                         return;
                     }
-                    if resolving_enter {
-                        picker.returning.take();
-                    }
-                    if searching || navigating {
-                        discard_refused_selection(&mut picker.pending.borrow_mut());
-                    }
-                    if (searching || navigating)
-                        && picker.search_revision.get() == submitted_revision
+                    // What was typed ahead waits on the refusal too, until nothing newer is on its way.
+                    if picking
+                        && picker.input_revision.get() == input_revision
                         && picker.presentation.get() == presentation
                     {
-                        if searching {
-                            picker.refused_search.set(Some(submitted_revision));
-                        }
                         picker.cancel_return();
+                        picker
+                            .pending
+                            .borrow_mut()
+                            .push_front(Input::Recover(error.to_string()));
+                        picker.next();
+                        return;
                     }
                     if let Some(index) = editing {
                         if picker.search_revision.get() == submitted_revision
@@ -4794,10 +4625,8 @@ impl Picker {
             self.details_order_check.set_active(on);
         }
         self.details_order.set_visible(self.ordering.get().is_some());
-        self.delivery_shown.set(Some((
-            state.screen.delivery_plan.action,
-            state.screen.delivery_plan.reason,
-        )));
+        self.pastes
+            .set(state.screen.delivery_plan.action == DeliveryAction::Paste);
         let empty = state.screen.empty.as_ref();
         let primary = empty.and_then(|empty| empty.primary.as_ref()).map(|action| action.id);
         let recovery = primary.filter(|_| matches!(state.screen.enter_action, Some(PickerEnterAction::Recovery)));
@@ -5135,13 +4964,7 @@ impl Picker {
         self.format.button.set_visible(!in_details && !practice);
         self.commands.set_visible(!in_details && !practice);
         self.add_reference.set_visible(in_details);
-        self.details_copy.set_visible(
-            in_details
-                && self
-                    .delivery_shown
-                    .get()
-                    .is_some_and(|(action, _)| action == DeliveryAction::Paste),
-        );
+        self.details_copy.set_visible(in_details && self.pastes.get());
     }
 
     fn update_search_header(&self) {
@@ -5494,18 +5317,6 @@ impl Picker {
     fn run_effect_command(self: &Rc<Self>, action: PickerActionId) {
         use PickerActionId::*;
         match action {
-            Copy | Deliver => self.pending.borrow_mut().push_front(Input::Submit {
-                seen: self.selected_item(),
-                activated_row: false,
-                copy_only: action == Copy,
-                shown: self.delivery_shown.get(),
-                started: timing_start(),
-            }),
-            DeliverBibliography => {
-                if let Some(input) = self.bibliography_submission() {
-                    self.pending.borrow_mut().push_front(input);
-                }
-            }
             CopyOnlineResult => self.copy_online_result(),
             Settings => {
                 if let Some(app) = gio::Application::default() {
@@ -5697,12 +5508,7 @@ impl Picker {
     }
 
     fn reopen_pinned(self: &Rc<Self>) {
-        let Some(window) = self
-            .search
-            .root()
-            .and_downcast::<gtk::Window>()
-            .filter(|_| self.keep_open.get())
-        else {
+        let Some(window) = self.search.root().and_downcast::<gtk::Window>() else {
             return;
         };
         // Map without requesting activation or recapturing the writing app.
@@ -5786,11 +5592,6 @@ impl Picker {
                     self.enqueue(Input::Edit(PickerIntent::ToggleHighlighted));
                     self.search.grab_focus_without_selecting();
                     self.search.select_region(0, -1);
-                }
-            }
-            DeliverBibliography => {
-                if let Some(input) = self.bibliography_submission() {
-                    self.enqueue(input);
                 }
             }
             Peek => self.toggle_peek(),
@@ -5883,7 +5684,6 @@ impl Picker {
                 }
             }
             Actions => self.toggle_commands(false),
-            Copy | Deliver => self.submit(None, command == Copy),
             FocusFooter => {
                 if !self.copy.is_mapped() || !self.copy.grab_focus() {
                     self.commands.grab_focus();
@@ -5905,7 +5705,18 @@ impl Picker {
                 self.cancel_speech();
                 verification::show(&self.search, self.file.borrow().clone());
             }
-            _ => self.enqueue(Input::Command(command)),
+            _ => {
+                let variant = self
+                    .row_actions
+                    .borrow()
+                    .iter()
+                    .find(|action| action.id == command)
+                    .and_then(|action| action.deliver);
+                match variant {
+                    Some(variant) => self.submit(None, variant),
+                    None => self.enqueue(Input::Command(command)),
+                }
+            }
         }
     }
 
@@ -6599,9 +6410,7 @@ impl Picker {
     fn disconnected(&self) {
         self.offering_sources.set(false);
         self.has_draft.set(false);
-        self.refused_search.take();
-        self.returning.take();
-        self.return_delivering.take();
+        self.cancel_return();
         self.cancel_notice_timer();
         self.cancel_speech();
         self.notice_paused.take();
@@ -7020,23 +6829,6 @@ mod tests {
     }
 
     #[test]
-    fn held_return_consumes_the_target_on_the_first_library_completion() {
-        let target = ReturnTarget {
-            copy_only: false,
-            shown: None,
-            started: None,
-            press: Some(42),
-        };
-        let pending = Cell::new(Some(target));
-        let complete = |unchanged| finish_held_return(&pending, Some(42), true, unchanged, Some("new"));
-        assert!(matches!(complete(true), Some(Input::Deliver(_, ticket)) if ticket == "new"));
-        assert!(complete(true).is_none());
-        pending.set(Some(target));
-        assert!(complete(false).is_none());
-        assert!(complete(true).is_none());
-    }
-
-    #[test]
     fn rich_preview_marks_styled_runs_and_escapes_text() {
         let run = |text: &str, italic| DisplayRun {
             text: text.to_owned(),
@@ -7089,23 +6881,6 @@ mod tests {
             "match_reasons": [],
         }))
         .unwrap()
-    }
-
-    #[test]
-    fn refusal_discards_only_edits_before_the_next_query() {
-        let mut pending = VecDeque::from([
-            Input::Edit(PickerIntent::Move { step: 1 }),
-            Input::Edit(PickerIntent::Add),
-            Input::ShowRowMenu(None),
-            Input::Edit(PickerIntent::Type {
-                query: "lantern".into(),
-            }),
-            Input::Edit(PickerIntent::ToggleHighlighted),
-        ]);
-        discard_refused_selection(&mut pending);
-        assert!(matches!(pending.make_contiguous(), [
-            Input::Edit(PickerIntent::Type { query }), Input::Edit(PickerIntent::ToggleHighlighted)
-        ] if query == "lantern"));
     }
 
     #[test]

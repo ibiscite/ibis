@@ -22,7 +22,7 @@ public sealed partial class PickerWindow
             Search.Select(Search.Text.Length, 0);
         };
         DetailsCopy.Content = SettingsDeclaration.Text("editCopy");
-        DetailsCopy.Click += (_, _) => SubmitCopy(copyOnly: true);
+        DetailsCopy.Click += (_, _) => Press(DeliveryVariant.Copy);
         AutomationProperties.SetName(CitationOptions, SettingsDeclaration.Text("settings-more"));
         CitationOptions.Flyout = citationMenu;
         TrackFlyout(citationMenu);

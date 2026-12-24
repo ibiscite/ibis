@@ -128,9 +128,8 @@ final class PickerNoticeTests: XCTestCase {
 
         store.setOptionHeld(true)
         XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
-        store.deliver(copyOnly: store.optionHeld)
-        XCTAssertTrue(store.isDelivering)
-        XCTAssertFalse(store.returnPending)
+        store.deliver()
+        XCTAssertTrue(store.returnPending)
 
         try await eventually(details: "Copy must finish while the shown-notice reply is pending.") {
             grants == [false] && waitingForReply && !store.isDelivering

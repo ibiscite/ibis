@@ -227,7 +227,7 @@ final class UpdateRestartTests: XCTestCase {
             let preview = try XCTUnwrap(typed.screen.preview)
             let delivery = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
             let request = PickerDeliverRequest(contentHash: preview.contentHash, delivery: delivery,
-                                               intent: .copy, ticket: preview.ticket)
+                                               intent: .copy, refusal: nil, ticket: preview.ticket)
             let result = try await engine.deliver(request) { _ in 1 }
             XCTAssertEqual(result?.effect, .copied(reason: nil))
         }

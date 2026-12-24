@@ -44,7 +44,7 @@ struct Installed {
 }
 
 enum Completion {
-    Opened(Installed),
+    Opened(Box<Installed>),
     PageWork(PreviewResult),
 }
 
@@ -222,11 +222,11 @@ impl PreviewSession {
                                 shared.open(&engine, target, printed.as_deref(), quote.as_deref(), &cancel, deadline)
                             })
                             .map(|(document, opened)| {
-                                Completion::Opened(Installed {
+                                Completion::Opened(Box::new(Installed {
                                     document,
                                     engine: engine.clone(),
                                     info: Arc::new(opened),
-                                })
+                                }))
                             })
                     }
                     _ => document
@@ -273,7 +273,7 @@ impl PreviewSession {
                         return Err(PreviewError::Stale);
                     }
                     let result = PreviewResult::Opened(doc.info.clone());
-                    view.document = Some(doc);
+                    view.document = Some(*doc);
                     Ok(result)
                 }
                 Completion::PageWork(result) => Ok(result),

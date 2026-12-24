@@ -63,7 +63,7 @@ impl Announcements {
         });
         // A refused Return can be the only way to hear why nothing happened.
         if change == Change::Enter
-            && !state.deliver
+            && state.deliver.is_none()
             && state.effect.is_none()
             && state.screen.enter_action.is_none()
             && notice.is_none()

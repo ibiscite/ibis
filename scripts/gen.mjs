@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 // Regenerate bindings, schemas and documentation:
 //   node scripts/gen.mjs           # write them
-//   node scripts/gen.mjs --check   # fail, naming each one, if any is stale
+//   node scripts/gen.mjs --check   # fail, naming each one, if any is stale; the
+//                                  # current ones go to target/generated
 //   node scripts/gen.mjs --native  # write the native shell bindings
 // Each crate writes its own files from an ignored test into one temporary
 // folder. This script places them and builds the client bindings and Settings
 // declarations from those files.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { gtkRequests, checkActions, contractShapes, pickerAdjacentInputs, wordPickerInputs } from "./gen-contract.mjs";
@@ -361,7 +362,9 @@ function run(check, target) {
       } catch {}
       if (current === text) continue;
       stale.push(path);
-      if (!check) writeFileSync(join(root, path), text);
+      const place = join(root, check ? "target/generated" : "", path);
+      mkdirSync(dirname(place), { recursive: true });
+      writeFileSync(place, text);
     }
     if (check && stale.length) {
       const flag = target === "all" ? "" : ` --${target}`;

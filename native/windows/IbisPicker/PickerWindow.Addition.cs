@@ -47,7 +47,7 @@ public sealed partial class PickerWindow
             if (choice != ContentDialogResult.Primary)
                 SubmitAct(new PickerIntentCancelLookupPreview());
             else if (screen?.EnterAction == PickerEnterAction.ConfirmAddition)
-                SubmitReturn(null);
+                Press(runAction: true);
             else
                 SubmitAct(new PickerIntentConfirmLookup(review.Confirm));
         }
