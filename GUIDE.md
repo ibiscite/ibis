@@ -20,6 +20,11 @@ Release notes come from the titles.
 - Any machine: `scripts/dev.sh build`, `scripts/dev.sh run`, and
   `scripts/dev.sh shots OUT [ID...]` for the shared review screens in light and dark;
   `scripts/dev.sh compare` puts each system's shots side by side in one page for review.
+- Real apps: `scripts/dev.sh try` cites and uses the Library as a person would, and
+  `scripts/dev.sh try ROW pass|fail [NOTE]` records what you checked by hand, with the
+  commit. Copy the other machines' `.local/try/` here, and `compare` shows one row for each
+  check, with a column for each system: pass, part, fail or untried. A step of `try` passes
+  a row only when it does all of it; `scripts/native_check.py` says which.
 - CLI: `cargo run -p ibis -- --help`.
 - Mac: `bash scripts/native-macos.sh build` or `bash scripts/native-macos.sh test`.
 - Windows: `dotnet build native/windows/IbisPicker/IbisPicker.csproj -p:Platform=x64`.
@@ -60,15 +65,16 @@ tests reach.
 CI, the scripts and test fixtures set `IBIS_TEST_PROFILE=1` for offline tests.
 Set `0` to try real lookups. `scripts/dev.sh shots` uses the real defaults offline.
 
-Quick check runs Rust and script tests on Linux. A pull request also builds
-Windows and GNOME, and runs the Mac tests when it changes the Mac app or the core.
-GitHub may have no free Mac: `Checks` then passes with a warning. The "Mac" status
-on main's last commit stays yellow until one has passed it; GitHub asks for one
-twice an hour, or run `scripts/dev.sh check main` on a Mac. Main checks one merge at a
-time and then the newest, so a merge in between is cancelled: not tested, not passed.
-Fix a red main before anything else. On Mac, Windows and Ubuntu, open the picker,
-search, cite in a text editor and Word, and open Settings.
-Compare the same screens side by side.
+Quick check runs the Rust tests on Linux. A pull request also builds Windows and
+GNOME, and runs the Mac tests when it changes the Mac app or the core. A draft runs
+only Quick check, and its `Checks` stays red until it is marked ready and all has
+run. GitHub may have no free Mac: `Checks` then passes with a warning. A cancelled
+Mac fails it. The "Mac" status on main's last commit stays yellow until one has
+passed it; GitHub asks for one twice an hour, or run `scripts/dev.sh check main` on
+a Mac. Main checks one merge at a time and then the newest, so a merge in between is
+cancelled: not tested, not passed. Fix a red main before anything else. On Mac,
+Windows and Ubuntu, open the picker, search, cite in a text editor and Word, and
+open Settings. Compare the same screens side by side.
 
 ## Sharing one machine
 
