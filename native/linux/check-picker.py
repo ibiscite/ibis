@@ -1083,8 +1083,8 @@ class LibraryPage:
         type_text(text) if text else key("BackSpace")
         wait(lambda: field.queryText().getText(0, -1) == text, f"{name} did not take the typed text")
 
-    def pick(self, file):
-        dialog = wait(lambda: output("xdotool", "search", "--onlyvisible", "--name", f"^{say('home-local-import')}$"),
+    def pick(self, file, title=say("home-local-import")):
+        dialog = wait(lambda: output("xdotool", "search", "--onlyvisible", "--name", f"^{title}$"),
                       "the file dialog did not open")
         output("xdotool", "windowactivate", "--sync", dialog)
 
@@ -1092,7 +1092,7 @@ class LibraryPage:
             # A slash opens the dialog's location field, but only once the dialog takes the keyboard.
             type_text("/")
             time.sleep(0.3)
-            return next((node for frame in walk(self.desktop) if frame.name == say("home-local-import")
+            return next((node for frame in walk(self.desktop) if frame.name == title
                          for node in walk(frame) if node.getRole() in (pyatspi.ROLE_TEXT, pyatspi.ROLE_ENTRY)
                          and node.getState().contains(pyatspi.STATE_FOCUSED)), None)
 
@@ -1196,6 +1196,28 @@ class LibraryPage:
         wait(lambda: named(self.frame, say("picker-search-label")).queryText().getText(0, -1) == "", "Search was not empty")
         subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"before the citation", check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+
+    def to_library(self):
+        key("Escape")
+        output("xdotool", "windowactivate", "--sync", self.xid)
+
+    def command(self, words):
+        type_text(f">{words.lower()}")
+        wait(lambda: selected(self.frame, words), f"{words} was not selected in Commands")
+        key("Return")
+
+    def choose_library(self, file):
+        self.pick(file, say("picker-open-library"))
+
+    def offered(self, *names):
+        try:
+            return any(plain(node.name) in names and node.getRole() == pyatspi.ROLE_PUSH_BUTTON
+                       and node.getState().contains(pyatspi.STATE_SHOWING) for node in walk(self.frame))
+        except GLib.Error:
+            return False
+
+    def take(self, name):
+        click(self.frame, name)
 
     def typed(self, text):
         type_text(text)
@@ -1710,4 +1732,4 @@ if __name__ == "__main__":
     except (Exception, KeyboardInterrupt) as error:
         ATTEMPT.end(error)
         raise
-    ATTEMPT.end()
+    raise SystemExit(ATTEMPT.end())

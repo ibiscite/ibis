@@ -13,10 +13,11 @@ import tempfile
 from time import monotonic, sleep
 
 ROOT = Path(__file__).resolve().parents[1]
-LIBRARY = ("library-add", "library-edit", "library-import", "library-collection", "library-trash", "library-found", "library-many", "matches")
+LIBRARY = ("library-switch", "library-add", "library-edit", "library-import", "library-collection", "library-trash",
+           "library-found", "library-many", "matches")
 STEPS = ("welcome", "shortcut", "search", "cite", "undo", "home", *LIBRARY, "settings", "quit")
 # The rows of the testers' table that steps are about. A step proves only part of its row, unless the row is in WHOLE.
-ROWS = {"welcome": "G1", "shortcut": "B1", "search": "B1", "cite": "B1", "undo": "B8", "library-add": "E1",
+ROWS = {"welcome": "G1", "shortcut": "B1", "search": "B1", "cite": "B1", "undo": "B8", "library-switch": "G1", "library-add": "E1",
         "library-edit": "E1", "library-found": "E1", "library-import": "E2", "library-collection": "E4",
         "library-trash": "E5", "library-many": "E5", "matches": "B1", "settings": "G2"}
 WHOLE = {"E2", "E4", "E5"}
@@ -139,7 +140,8 @@ def library(app, step):
     merge(keep, other), restore(), undo(button), said(message), found(words, title) in the picker, and picture(path) of its own window;
     then in the picker: picker() opens it with an empty Search, typed(text), press_down() and press_return(), listed(*titles)
     says which of them are shown, in order, chosen(citation) waits for that row's preview, and cited(seconds) is what Return
-    delivered in that time, if anything.
+    delivered in that time, if anything. command(words) runs one of its commands, choose_library(file) answers the dialog,
+    offered(*names) says whether one of these buttons is on screen, take(name) presses it, and to_library() goes back.
     """
     title, edited, collection = "Invented lamp survey", "Invented lantern census", "Invented shelf"
     tide, cafe, saved = "Invented tide tables", "Invented café ledger", "Invented harbour search"
@@ -150,7 +152,23 @@ def library(app, step):
     def changed(action, count=1):
         app.said(f"{say(action)} · {say('home-local-changed', count=str(count))}")
 
+    with step("library-switch", alone=True) as look:
+        # Nothing is saved in Ibis yet, so another file without references leaves the picker empty.
+        shelf = app.folder / "Invented empty shelf.bib"
+        shelf.write_text("", encoding="utf-8")
+        switch, undo_switch = say("picker-choose-library-menu"), say("picker-undo")
+        opens = say("picker-native-open-library"), say("picker-open-named-source", name=shelf.stem)
+        app.picker()
+        app.command(switch)
+        app.take(say("choice-library-file"))
+        app.choose_library(shelf)
+        until(lambda: app.offered(*opens), "Open Library in the empty picker")
+        look(app.picture)
+        until(lambda: app.offered(undo_switch), "Undo in the picker after switching the library")
+        app.take(undo_switch)
+        until(lambda: not app.offered(*opens), "the library from before")
     with step("library-add") as look:
+        app.to_library()
         app.menu(add, say("home-add-reference"))
         app.typing(titles)  # Nothing is clicked first: the keyboard must already be there.
         app.type(title)
@@ -272,9 +290,10 @@ def library(app, step):
         app.row("A quartz census", "Vale", "2020")
         app.found("lantern census", edited)
         look(app.picture)
-    with step("library-many") as look:
+    with step("library-many", alone=True) as look:
         # The list first draws 300 references. Select All takes the ones below them too, so a click must let go of those.
         parcels = [f"Invented parcel {n}" for n in range(1000, 1320)]
+        app.to_library()
         file = app.folder / "Invented parcels.bib"
         file.write_text("".join(f"@book{{p{n}, title = {{{title}}}, year = {{2025}}}}\n" for n, title in enumerate(parcels)),
                         encoding="utf-8")
@@ -399,8 +418,8 @@ class Try:
         os.replace(file.name, self.output)
 
     @contextmanager
-    def step(self, name):
-        """One step. It gives `look(take)`, for the moment worth seeing. On a person's desktop `take(path)` saves
+    def step(self, name, *, alone=False):
+        """One step. If the ones after it do not need it, it is `alone`: they still run after it failed. It gives `look(take)`, for the moment worth seeing. On a person's desktop `take(path)` saves
         Ibis's own window alone. A step passes without its picture too."""
         row = dict(id=name, result="fail", reason="interrupted")
         self.steps.append(row)
@@ -421,6 +440,11 @@ class Try:
             yield look
             row.update(result="pass")
             del row["reason"]
+        except AssertionError as error:
+            if not alone:
+                raise
+            row["reason"] = "check-failed"
+            print(f"{self.report['system']} {name}: {error}", file=sys.stderr)
         finally:
             row["seconds"] = round(monotonic() - then, 3)
             if self.screen and row["result"] != "pass":
@@ -435,7 +459,9 @@ class Try:
 
     def end(self, error=None):
         """Record how it ended, and return the exit code."""
-        if error is None:
+        if error is None and any(step["result"] != "pass" for step in self.steps):
+            self.report["reason"] = "check-failed"
+        elif error is None:
             self.report["result"] = "pass"
             self.report.pop("reason", None)
         else:
@@ -456,10 +482,10 @@ def run(system, backend, artifacts, journey, *, output=None, build=None):
     attempt = Try(system, backend, output=output)
     report, steps = attempt.report, attempt.steps
 
-    def step(name):
+    def step(name, **options):
         if len(steps) >= len(STEPS) or name != STEPS[len(steps)]:
             raise ValueError("Missing or out-of-order step")
-        return attempt.step(name)
+        return attempt.step(name, **options)
 
     try:
         with desktop_lock():
@@ -479,7 +505,7 @@ def run(system, backend, artifacts, journey, *, output=None, build=None):
                 if [row["id"] for row in steps] != list(STEPS):
                     raise ValueError("Incomplete journey")
                 code = attempt.end()
-                print(f"{system} {backend} passed in {report['seconds']}s")
+                print(f"{system} {backend}: {report['result']} in {report['seconds']}s")
                 return code
             except (Exception, KeyboardInterrupt) as error:
                 return attempt.end(error)
