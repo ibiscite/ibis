@@ -226,6 +226,60 @@ fn a_reference_the_open_library_lacks_stays_in_the_draft_and_the_picker_says_so(
 }
 
 #[test]
+fn a_paper_repeated_on_purpose_comes_back_twice() {
+    let (_library, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    act(&mut picker, &engine, json!({"intent":"type","query":"vale"}));
+    let state = act(&mut picker, &engine, json!({"intent":"add"}));
+    let occurrence = state.citation[0].edit_target.occurrence;
+    act(&mut picker, &engine, json!({"intent":"repeat","occurrence":occurrence}));
+    let draft = picker.draft();
+    assert_eq!(draft.items.len(), 2);
+    assert_eq!(draft.items[0], draft.items[1]);
+
+    let mut reopened = session(&engine, "apa");
+    let state = reopened.open(
+        &engine,
+        ready_library(),
+        scope("apa"),
+        Vec::new(),
+        ibis_core::contract::Language::English,
+        Some(draft.clone().into()),
+    );
+    assert_eq!(state.citation.iter().filter(|entry| entry.added).count(), 2);
+    assert_eq!(reopened.draft(), draft);
+}
+
+#[test]
+fn two_pickers_saving_at_once_keep_the_citations_of_both_libraries() {
+    let (_library, engine) = two_books();
+    let item = engine.snapshot().unwrap().objects()[0].object.id().clone();
+    let directory = tempfile::tempdir().unwrap();
+    let libraries = ["harbour.bib", "river.bib"].map(|name| LibrarySetting::Bibtex(name.into()));
+    for round in 0..40 {
+        let draft = PickerDraft {
+            items: vec![(item.clone(), PickerDetails::default())],
+            keep_order: false,
+            held: Some(round.to_string()),
+        };
+        let together = std::sync::Barrier::new(libraries.len());
+        std::thread::scope(|scope| {
+            for library in &libraries {
+                scope.spawn(|| {
+                    let drafts = drafts_in(&directory);
+                    together.wait();
+                    drafts.save(Some(library), &draft).unwrap();
+                });
+            }
+        });
+        for library in &libraries {
+            let saved = drafts_in(&directory).load(Some(library)).map(|(saved, _)| saved);
+            assert_eq!(saved.as_ref(), Some(&draft), "round {round}, {library:?}");
+        }
+    }
+}
+
+#[test]
 fn a_merged_reference_is_followed_to_where_it_went_and_cited_once() {
     let (_library, engine) = two_books();
     let mut picker = session(&engine, "apa");

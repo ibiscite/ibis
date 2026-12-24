@@ -8,7 +8,7 @@
 //! once it is delivered or emptied, and ignored when older than [`KEPT_FOR`].
 
 use super::session::PickerSession;
-use crate::settings::LibrarySetting;
+use crate::settings::{LibrarySetting, writer_lock};
 use crate::{Engine, request};
 use ibis_core::contract::picker::{PickerDetails, PickerRow};
 use ibis_core::contract::{ItemRef, PICKER_DRAFT_RETENTION_SECONDS};
@@ -75,9 +75,14 @@ impl Drafts {
     }
 
     /// Save the citation collected in `library`, or forget it when it is empty.
-    /// Only one picker is open at a time, so the last engine to write wins.
+    /// Pickers of several engines share the file, so one lock covers reading and
+    /// writing it, and the citations of other libraries stay as they are.
     pub fn save(&self, library: Option<&LibrarySetting>, draft: &PickerDraft) -> io::Result<()> {
-        let mut drafts = self.read();
+        if draft.is_empty() && !self.is_file() {
+            return Ok(());
+        }
+        let _writer = writer_lock(&self.path).map_err(io::Error::other)?;
+        let mut drafts = self.read()?;
         drafts.retain(|saved| saved.library.as_ref() != library);
         if !draft.is_empty() {
             drafts.push(Saved {
@@ -87,7 +92,7 @@ impl Drafts {
             });
         }
         if drafts.is_empty() {
-            return self.clear();
+            return self.remove();
         }
         let json = serde_json::to_vec(&File {
             version: VERSION,
@@ -96,14 +101,19 @@ impl Drafts {
         if json.len() as u64 > MAX_BYTES {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        if let Some(directory) = self.path.parent().filter(|directory| !directory.as_os_str().is_empty()) {
-            fs::create_dir_all(directory)?;
-        }
         AtomicFile::new(&self.path, &json)?.replace()
     }
 
     /// Forget every library's citation.
     pub fn clear(&self) -> io::Result<()> {
+        if !self.is_file() {
+            return Ok(());
+        }
+        let _writer = writer_lock(&self.path).map_err(io::Error::other)?;
+        self.remove()
+    }
+
+    fn remove(&self) -> io::Result<()> {
         match fs::remove_file(&self.path) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
             _ => Ok(()),
@@ -112,30 +122,33 @@ impl Drafts {
 
     /// The citation saved for `library`, when there is a recent one Ibis wrote.
     pub fn load(&self, library: Option<&LibrarySetting>) -> Option<(PickerDraft, Duration)> {
-        let saved = self
-            .read()
-            .into_iter()
-            .find(|saved| saved.library.as_ref() == library)?;
+        let mut drafts = self.read().ok()?.into_iter();
+        let saved = drafts.find(|saved| saved.library.as_ref() == library)?;
         let age = saved.age()?;
         Some((saved.draft, age))
     }
 
-    fn read(&self) -> Vec<Saved> {
-        self.read_file().unwrap_or_default()
+    fn is_file(&self) -> bool {
+        fs::symlink_metadata(&self.path).is_ok_and(|found| found.is_file())
     }
 
-    fn read_file(&self) -> Option<Vec<Saved>> {
-        if !fs::symlink_metadata(&self.path).ok()?.is_file() {
-            return None;
+    /// The recent citations in the file, none when Ibis did not write it. One that
+    /// cannot be read just now is an error, so that no save replaces it.
+    fn read(&self) -> io::Result<Vec<Saved>> {
+        if !self.is_file() {
+            return Ok(Vec::new());
         }
         let mut bytes = Vec::new();
-        fs::File::open(&self.path)
-            .ok()?
+        fs::File::open(&self.path)?
             .take(MAX_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .ok()?;
-        let file: File = serde_json::from_slice(&bytes).ok()?;
-        (file.version == VERSION).then(|| file.drafts.into_iter().filter(|saved| saved.age().is_some()).collect())
+            .read_to_end(&mut bytes)?;
+        let file = serde_json::from_slice::<File>(&bytes).ok();
+        let drafts = file.filter(|file| file.version == VERSION).map(|file| file.drafts);
+        Ok(drafts
+            .into_iter()
+            .flatten()
+            .filter(|saved| saved.age().is_some())
+            .collect())
     }
 }
 
@@ -204,7 +217,7 @@ impl PickerSession {
     /// read afresh, a merged one where it went. One the open library doesn't
     /// have stays in the draft, and the picker says so.
     pub(super) fn restore_citation(&mut self, engine: &Engine, draft: PickerDraft) {
-        let (mut found, mut missing) = (Vec::<(PickerRow, PickerDetails)>::new(), Vec::new());
+        let (mut found, mut missing) = (Vec::<(ItemRef, PickerRow, PickerDetails)>::new(), Vec::new());
         for (place, (item, details)) in draft.items.into_iter().enumerate() {
             let row = located(engine, &item)
                 .and_then(|item| {
@@ -213,12 +226,16 @@ impl PickerSession {
                 })
                 .and_then(|item| super::row(&item, self.language(), self.choices().details));
             match row {
-                // Two that became one are cited once.
-                Some(row) if found.iter().any(|(kept, with)| kept.id == row.id && *with == details) => {}
-                Some(row) => found.push((row, details)),
+                // Two that became one are cited once. One repeated on purpose stays.
+                Some(row)
+                    if found
+                        .iter()
+                        .any(|(was, kept, with)| *was != item && kept.id == row.id && *with == details) => {}
+                Some(row) => found.push((item, row, details)),
                 None => missing.push(Missing { place, item, details }),
             }
         }
+        let found = found.into_iter().map(|(_, row, details)| (row, details)).collect();
         self.restored(found, missing, draft.keep_order, draft.held);
     }
 }
