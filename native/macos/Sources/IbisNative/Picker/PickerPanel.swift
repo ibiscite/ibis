@@ -279,6 +279,23 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         }
     }
 
+    /// The opening shortcut. A picker standing behind another app opens anew for the window in front;
+    /// one with the keyboard closes.
+    func shortcutPressed(overAnotherApp: Bool = ibis_native_press_takes_target()) {
+        if !pickerIsOpen {
+            summon()
+        } else if overAnotherApp, shown, !choosingLibrary {
+            // A paper under review stays, and Return only copies.
+            guard store.screen?.addition == nil else { return focusSearch() }
+            dismiss()
+            summon()
+        } else if store.keepOpen, !isKeyWindow {
+            focusSearch()
+        } else {
+            dismiss()
+        }
+    }
+
     func summon(takeFocus: Bool = true) {
         guard opening == nil else { return }
         if let pinned {

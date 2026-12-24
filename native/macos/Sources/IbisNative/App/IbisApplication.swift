@@ -1071,10 +1071,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             demoWindow.togglePicker()
             return
         }
-        if panel.pickerIsOpen {
-            if store.keepOpen, !panel.isKeyWindow { panel.focusSearch() }
-            else { panel.dismiss() }
-        } else { summonPicker() }
+        panel.shortcutPressed()
     }
 
     private func chooseLibrary(missing: URL?, in window: NSWindow? = nil, fromPicker: Bool = false) {
