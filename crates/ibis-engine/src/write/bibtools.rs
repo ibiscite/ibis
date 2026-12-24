@@ -9,7 +9,7 @@
 pub use super::files::RenamedFile;
 pub use super::saved::FreePdf;
 use super::{KeyStyle, Proposals, Target, WriteError, WriteProblem, bib, files, saved};
-use crate::chosen::{Chosen, NamedByApp};
+use crate::chosen::Chosen;
 use crate::request::{BibRequest, EntryFields, KeyPattern, PersonName};
 use crate::{Cancellation, Engine};
 use ibis_core::citable::CitableFields;
@@ -599,12 +599,11 @@ fn readable<'t>(path: &Path, text: &'t str, skipped: &mut Vec<Skipped>) -> std::
 }
 
 impl Engine {
-    /// [`BibRequest::Check`] for a path an AI app names, by the rule of
-    /// [`Engine::named_by_app`].
-    pub fn check_named_bib(&self, path: &NamedByApp, cancel: &Cancellation) -> Result<Vec<Finding>, EngineError> {
+    /// The bytes of the `.bib` a request names, and where they were read.
+    pub(crate) fn asked_bib(&self, path: &Path, cancel: &Cancellation) -> Result<(PathBuf, Vec<u8>), EngineError> {
         cancel.check()?;
-        bib_path(path.as_named())?;
-        let (path, chosen) = self.named_by_app(path);
+        let (path, chosen) = self.asked(path)?;
+        let path = bib_path(&path)?;
         let bytes = if chosen {
             read_bytes(&path)?
         } else {
@@ -622,7 +621,7 @@ impl Engine {
             })?
         };
         cancel.check()?;
-        Ok(findings(&path, &bytes))
+        Ok((path, bytes))
     }
 
     /// Answer one [`BibRequest`].
@@ -630,9 +629,9 @@ impl Engine {
         cancel.check()?;
         match request {
             BibRequest::Check { path } => {
-                let path = bib_path(path)?;
+                let (path, bytes) = self.asked_bib(path, cancel)?;
                 Ok(BibResult::Checked {
-                    findings: findings(&path, &read_bytes(&path)?),
+                    findings: findings(&path, &bytes),
                 })
             }
             BibRequest::Undo { path, token } => {

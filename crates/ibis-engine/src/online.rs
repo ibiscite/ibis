@@ -170,8 +170,10 @@ pub enum CheckScope {
 }
 
 /// A `.bib` file's records, read once without opening it.
-fn bib_snapshot(path: &std::path::Path) -> Result<Snapshot, EngineError> {
-    let (path, text) = integrate::bibliography(path)?;
+fn bib_snapshot(engine: &Engine, path: &std::path::Path, cancel: &Cancellation) -> Result<Snapshot, EngineError> {
+    let (path, bytes) = engine.asked_bib(path, cancel)?;
+    let text =
+        String::from_utf8(bytes).map_err(|_| EngineError::because(ErrorCode::BadInput, ErrorReason::OnlineBib))?;
     let loaded = ibis_sources::load_text(ibis_sources::library_id(&path), "reference.bib", &text)
         .map_err(|_| EngineError::because(ErrorCode::BadInput, ErrorReason::OnlineBib))?;
     Ok(loaded.snapshot)
@@ -822,7 +824,14 @@ fn inputs(
             Ok((manuscript_inputs(&document, kind, cancel)?, document.unresolved))
         }
         CheckScope::Bib { path } => Ok((
-            record_inputs(&bib_snapshot(&path)?, None, None, kind, BTreeSet::new(), cancel)?,
+            record_inputs(
+                &bib_snapshot(engine, &path, cancel)?,
+                None,
+                None,
+                kind,
+                BTreeSet::new(),
+                cancel,
+            )?,
             0,
         )),
     }

@@ -475,6 +475,8 @@ pub struct Engine {
     attachment_text_outside_library: bool,
     online_settings: Option<std::path::PathBuf>,
     zotero_better_bibtex: Option<bool>,
+    /// Every path in a request is one an AI app named; see [`Engine::asked`].
+    for_ai_app: bool,
     #[cfg(test)]
     pub(crate) online_test_http: Option<Arc<crate::online::http::Http>>,
 }
@@ -534,6 +536,14 @@ impl Engine {
     pub fn with_zotero_better_bibtex(mut self, enabled: bool) -> Self {
         self.zotero_better_bibtex = Some(enabled);
         self
+    }
+
+    /// The same engine, answering an AI app.
+    pub fn for_ai_app(&self) -> Self {
+        Self {
+            for_ai_app: true,
+            ..self.clone()
+        }
     }
 
     pub(crate) fn settings_path(&self) -> Option<&std::path::Path> {
@@ -683,6 +693,7 @@ impl Engine {
             attachment_text_outside_library: false,
             online_settings: None,
             zotero_better_bibtex: None,
+            for_ai_app: false,
             #[cfg(test)]
             online_test_http: None,
         }

@@ -955,6 +955,85 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
 }
 
 #[test]
+fn a_manuscript_the_person_opened_offers_additions_to_the_bib_it_names_wherever_that_is() {
+    let mut fixture = Fixture::new();
+    let folder = fixture.library.parent().unwrap().to_owned();
+    fs::write(
+        &fixture.library,
+        format!("{LIBRARY}@book{{bridges2024, author={{Fen, Tavi}}, title={{Invented Bridges}}, year={{2024}}}}\n"),
+    )
+    .unwrap();
+    fs::create_dir(folder.join("paper")).unwrap();
+    fs::write(folder.join("refs.bib"), "").unwrap();
+    let path = fixture.path("paper/draft.tex");
+    let mut names = vec!["../refs"];
+    if cfg!(unix) {
+        // One library linked into each paper's folder.
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("../refs.bib", folder.join("paper/linked.bib")).unwrap();
+        names.push("linked");
+    }
+    for name in names {
+        let text = format!("\\cite{{vale2026lantern,fen2024bridges}}\n\\bibliography{{{name}}}\n");
+        fs::write(&path, text).unwrap();
+        fs::write(folder.join("refs.bib"), "").unwrap();
+        let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+        let offered = offer(&report.batch.unwrap());
+        let ask = |apply| {
+            let change = fixture
+                .jobs
+                .change(HomeChange::Offered { offer: offered, apply })
+                .unwrap();
+            change
+                .engine
+                .unwrap()
+                .bib(&change.request, &Cancellation::default())
+                .unwrap()
+        };
+        let BibResult::Preview(preview) = ask(None) else {
+            panic!("{name}")
+        };
+        // The review names the real file, and nothing is written before it.
+        let shown = Path::new(&preview.changes.file);
+        assert!(
+            shown.ends_with(folder.join("refs.bib").strip_prefix(folder.parent().unwrap()).unwrap()),
+            "{shown:?}"
+        );
+        assert_eq!(fs::read_to_string(folder.join("refs.bib")).unwrap(), "");
+        assert!(
+            matches!(ask(Some(preview.changes.confirm)), BibResult::Applied(_)),
+            "{name}"
+        );
+        let written = fs::read_to_string(folder.join("refs.bib")).unwrap();
+        assert!(written.contains("fen2024bridges"), "{written}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_document_swapped_for_a_link_since_it_was_checked_is_not_exported() {
+    use std::os::unix::fs::symlink;
+    let mut fixture = Fixture::new();
+    let path = fixture.path("draft.md");
+    let other = fixture.path("other.md");
+    fs::write(&path, "As shown [@lantern2026].\n").unwrap();
+    fs::write(&other, "Someone else's words [@lantern2026].\n").unwrap();
+    fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    fs::remove_file(&path).unwrap();
+    symlink(&other, &path).unwrap();
+    let destination = fixture.path("cited.bib");
+    let refused = fixture.run(HomeWork::ExportDocument {
+        path,
+        format: HomeExportFormat::Bibtex,
+        style: None,
+        destination: destination.clone(),
+    });
+    assert!(refused.result.is_none(), "{}", refused.status);
+    assert!(refused.status.contains("Choose it again"), "{}", refused.status);
+    assert!(!Path::new(&destination).exists());
+}
+
+#[test]
 fn multiple_missing_keys_offer_one_batch_for_the_manuscripts_file() {
     use ibis_core::contract::change::ChangePresentation;
 

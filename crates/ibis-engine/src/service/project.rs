@@ -465,12 +465,10 @@ impl Engine {
         Ok(registry.file_path(library))
     }
 
-    /// Where a path an AI app named is read, and whether it is the person's
-    /// own choice: an open library file or a project's `.bib`. The choices and
-    /// their folders are the real places seen when the person made them, so a
-    /// link pointed elsewhere since then carries nothing along. Any other path
-    /// comes back as named, for a reader that refuses every link.
-    pub fn named_by_app(&self, named: &NamedByApp) -> (PathBuf, bool) {
+    /// The files the person chose: every open library file and each project's
+    /// `.bib`, at the real place seen when they chose it, so a link pointed
+    /// elsewhere since then carries nothing along.
+    fn chosen_files(&self) -> Vec<Chosen> {
         let open = self.shared.sources.recover_lock().file_paths();
         let mut chosen: Vec<Chosen> = open
             .into_iter()
@@ -494,13 +492,27 @@ impl Engine {
                     .filter(Chosen::stands),
             );
         }
-        match named.beside(&chosen) {
+        chosen
+    }
+
+    /// Where a path in a request is read, and whether it is the person's own
+    /// choice. Every request that takes a path asks here. One an AI app named
+    /// is the person's choice only when it leads to a file they chose. In that
+    /// file's folder it is read where it leads. Anywhere else it comes back as
+    /// named, for a reader that refuses every link.
+    pub(crate) fn asked(&self, path: &Path) -> Result<(PathBuf, bool), EngineError> {
+        if !self.for_ai_app {
+            return Ok((path.to_owned(), true));
+        }
+        let named = NamedByApp::new(path).ok_or_else(|| error(ErrorCode::BadInput))?;
+        let chosen = self.chosen_files();
+        Ok(match named.beside(&chosen) {
             Some(real) => {
                 let own = chosen.iter().any(|file| **file == *real);
                 (real, own)
             }
-            None => (named.as_named().to_owned(), false),
-        }
+            None => (path.to_owned(), false),
+        })
     }
 
     pub(crate) fn proposal_path(&self, library: &LibraryId) -> Option<PathBuf> {

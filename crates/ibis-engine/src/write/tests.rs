@@ -121,6 +121,30 @@ fn a_library_reached_through_a_linked_folder_takes_additions() {
 }
 
 #[test]
+#[cfg(unix)]
+fn a_folder_swapped_after_the_last_look_gets_no_write() {
+    let work = Fixture::new();
+    let root = work.settings.parent().unwrap().canonicalize().unwrap();
+    let (folder, away, other) = (root.join("thesis"), root.join("away"), root.join("other"));
+    for place in [&folder, &other] {
+        fs::create_dir(place).unwrap();
+        fs::write(place.join("refs.bib"), BIB).unwrap();
+    }
+    let target = Target::standing(Chosen::file(&folder.join("refs.bib")).unwrap()).unwrap();
+    let store = Proposals::beside(&work.settings);
+    // The new text waits in the first folder, so it can't reach the second.
+    let swapped = store.replace_library(&target, BIB.as_bytes(), b"@book{b,title={Invented}}", || {
+        fs::rename(&folder, &away).unwrap();
+        std::os::unix::fs::symlink(&other, &folder).unwrap();
+        Ok(())
+    });
+    assert_eq!(swapped.unwrap_err(), WriteProblem::NotWritten.into());
+    for place in [away, other] {
+        assert_eq!(fs::read_to_string(place.join("refs.bib")).unwrap(), BIB);
+    }
+}
+
+#[test]
 fn unverified_ai_addition_confirms_once_and_undo_preserves_crlf_and_later_entries() {
     use AiAdditionDecision::*;
     let fixture = Fixture::new();

@@ -370,6 +370,7 @@ impl Engine {
             attachment_text_outside_library: self.attachment_text_outside_library,
             online_settings: self.online_settings.clone(),
             zotero_better_bibtex: self.zotero_better_bibtex,
+            for_ai_app: self.for_ai_app,
             #[cfg(test)]
             online_test_http: self.online_test_http.clone(),
         }

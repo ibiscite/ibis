@@ -579,6 +579,8 @@ impl Engine {
         let Some(reader) = &self.documents else {
             return Ok(Err(Refusal::Unavailable));
         };
+        let (document, _) = self.asked(document)?;
+        let document = document.as_path();
         if let Some(kind) = TextKind::of(document) {
             let text = match ibis_sources::document::read_text(document, MAX_TEXT_BYTES as u64, stop(cancel)) {
                 Ok(text) => text,
