@@ -5,9 +5,37 @@ pub(super) struct Shown {
     revision: u64,
     query: String,
     highlight: Option<ItemRef>,
-    plan: Plan,
+    /// What the delivery button said it does, where there was one.
+    plan: Option<Plan>,
     /// What the reference list row said it does.
     list: Option<Plan>,
+    offer: Option<Offer>,
+}
+
+/// What Return does on a screen.
+#[derive(Clone, PartialEq)]
+enum Offer {
+    Deliver,
+    Confirm(Fingerprint),
+    Recover(PickerActionId),
+}
+
+impl Offer {
+    fn of(state: &PickerState) -> Option<Self> {
+        let screen = &state.screen;
+        match screen.enter_action? {
+            PickerEnterAction::Deliver => Some(Self::Deliver),
+            PickerEnterAction::ConfirmAddition => {
+                let review = screen.addition.as_ref()?.review.as_ref()?;
+                Some(Self::Confirm(review.confirm.clone()))
+            }
+            PickerEnterAction::Recovery => {
+                let primary = screen.empty.as_ref()?.primary.as_ref()?;
+                Some(Self::Recover(primary.id))
+            }
+            PickerEnterAction::RunPalette => None,
+        }
+    }
 }
 
 type Plan = (DeliveryAction, Option<CopyReason>);
@@ -20,6 +48,7 @@ pub(super) struct Press {
     seen: Option<ItemRef>,
     plan: Option<Plan>,
     list: Option<Plan>,
+    offer: Option<Offer>,
 }
 
 impl Press {
@@ -27,13 +56,15 @@ impl Press {
         Self { variant, seen, ..self }
     }
 
-    /// What the screen said this delivery does. One it did not show copies.
+    /// What the screen said this delivery does. A press made before the screen
+    /// said anything asks for a paste: the person's own setting then decides, as
+    /// for any paste.
     fn said(&self) -> Plan {
         match self.variant {
             DeliveryVariant::ReferenceList => self.list,
             _ => self.plan,
         }
-        .unwrap_or((DeliveryAction::Copy, None))
+        .unwrap_or((DeliveryAction::Paste, None))
     }
 }
 
@@ -49,13 +80,26 @@ impl PickerSession {
             revision: state.revision,
             query: state.query.clone(),
             highlight: state.highlight.clone(),
-            plan: (state.screen.delivery_plan.action, state.screen.delivery_plan.reason),
+            plan: state
+                .screen
+                .actions
+                .iter()
+                .any(|action| action.id == PickerActionId::Deliver && action.enabled)
+                .then_some((state.screen.delivery_plan.action, state.screen.delivery_plan.reason)),
             list: state
                 .screen
                 .reference_list
                 .as_ref()
                 .map(|list| (list.plan.action, list.plan.reason)),
+            offer: Offer::of(state),
         });
+    }
+
+    /// The picker closed. Its screens say nothing about the next opening, where
+    /// an app can still name the last one it drew.
+    pub(super) fn forget_shown(&mut self) {
+        self.shown.clear();
+        self.closed_at = self.revision;
     }
 
     /// `state` replaced what was on screen without the person asking to see it: a
@@ -65,8 +109,9 @@ impl PickerSession {
         self.presses_from = state.revision;
     }
 
-    /// A screen the engine no longer knows showed nothing: the press copies,
-    /// and only what the engine is sure of. `None` for a press on a retired screen.
+    /// A screen of this opening that the engine no longer knows can have said
+    /// anything: the press copies, and only what the engine is sure of. `None`
+    /// for a press on a retired screen.
     pub(super) fn press(
         &self,
         id: Option<u64>,
@@ -79,6 +124,8 @@ impl PickerSession {
             return None;
         }
         let screen = shown.and_then(|revision| self.shown.iter().rfind(|screen| screen.revision == revision));
+        let lost = screen.is_none() && shown.is_some_and(|revision| revision > self.closed_at);
+        let copies = lost.then_some((DeliveryAction::Copy, None));
         Some(Press {
             id,
             variant,
@@ -89,8 +136,11 @@ impl PickerSession {
                     .filter(|screen| screen.query == self.query)
                     .and_then(|screen| screen.highlight.clone()),
             },
-            plan: screen.map(|screen| screen.plan),
-            list: screen.and_then(|screen| screen.list),
+            plan: screen.and_then(|screen| screen.plan).or(copies),
+            list: screen.and_then(|screen| screen.list).or(copies),
+            offer: screen
+                .filter(|screen| screen.query == self.query)
+                .and_then(|screen| screen.offer.clone()),
         })
     }
 
@@ -122,30 +172,24 @@ impl PickerSession {
         let mut state = self.state(engine);
         // A clicked reference delivers itself; only Return follows what the screen offers next.
         if run_action && clicked.is_none() {
-            match state.screen.enter_action {
-                Some(PickerEnterAction::ConfirmAddition) => {
-                    let review = state
-                        .screen
-                        .addition
-                        .and_then(|addition| addition.review)
-                        .ok_or_else(crate::online::input)?;
-                    self.confirm_lookup(engine, review.confirm)?;
+            // A review or a recovery that arrived since the press is shown first,
+            // and the next Return decides.
+            let offer =
+                Offer::of(&state).filter(|offer| *offer == Offer::Deliver || press.offer.as_ref() == Some(offer));
+            match offer {
+                Some(Offer::Deliver) => {}
+                Some(Offer::Confirm(confirm)) => {
+                    self.confirm_lookup(engine, confirm)?;
                     let state = self.state(engine);
                     self.retire_presses(&state);
                     return Ok(state);
                 }
-                Some(PickerEnterAction::Recovery) => {
-                    state.effect = state
-                        .screen
-                        .empty
-                        .as_ref()
-                        .and_then(|empty| empty.primary.as_ref())
-                        .map(|primary| PickerEffect::Run { action: primary.id });
+                Some(Offer::Recover(action)) => {
+                    state.effect = Some(PickerEffect::Run { action });
                     self.retire_presses(&state);
                     return Ok(state);
                 }
-                Some(PickerEnterAction::Deliver) => {}
-                Some(PickerEnterAction::RunPalette) | None => return Ok(state),
+                None => return Ok(state),
             }
         }
         let clicked_is_current = clicked.is_none() || clicked == state.highlight;

@@ -3316,7 +3316,7 @@ fn picker_announcements_follow_the_visible_reply_and_cancel_stale_results() {
     let replacement = &empty["announcement"]["results"];
     assert_eq!(replacement["keep_count"], false);
     assert!(replacement["selection"].is_null());
-    let refused = act(json!({"intent":"enter","run_action":true}));
+    let refused = act(json!({"intent":"enter","shown":empty["revision"],"run_action":true}));
     assert_eq!(refused["announcement"]["hint"], refused["screen"]["empty"]["title"]);
 
     act(json!({"intent":"type","query":">clear search"}));

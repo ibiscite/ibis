@@ -91,6 +91,8 @@ pub struct PickerSession {
     held_return: Option<enter::Press>,
     /// Presses made on screens before this revision mean nothing any more.
     presses_from: u64,
+    /// The last screen before the picker last closed.
+    closed_at: u64,
     /// Why the last search or move was refused. What was typed ahead of the
     /// answer meant other rows, so it is refused too until the shell shows these.
     pub(super) refused: Option<EngineError>,
@@ -274,6 +276,9 @@ impl PickerSession {
             surface,
             notices,
             next_occurrence: self.next_occurrence,
+            // A reload keeps what is on screen; closing has emptied this.
+            shown: std::mem::take(&mut self.shown),
+            closed_at: self.closed_at,
             ..Self::default()
         };
         if ready {
@@ -464,6 +469,9 @@ impl PickerSession {
     }
 
     pub(super) fn delivery_closed(&mut self) {
+        if !self.surface.keep_open {
+            self.forget_shown();
+        }
         self.surface.close();
         self.announcements = Default::default();
         self.delivered();
@@ -550,7 +558,7 @@ impl PickerSession {
     pub(super) fn dismiss_at(&mut self, now: SystemTime) {
         self.held_return = None;
         self.refused = None;
-        self.shown.clear();
+        self.forget_shown();
         self.surface.close();
         self.notices.shown(None, Instant::now());
         self.clear_suggestion();

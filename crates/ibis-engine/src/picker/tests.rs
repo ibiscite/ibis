@@ -299,6 +299,82 @@ fn a_press_delivers_only_what_the_screen_it_names_showed() {
 }
 
 #[test]
+fn a_return_before_a_button_showed_follows_the_paste_setting() {
+    let (_dir, engine) = two_books();
+    let over_an_app = |paste_ready| {
+        let mut opening = ready_library();
+        opening.presentation.paste_ready = paste_ready;
+        opening
+    };
+    let mut picker = PickerSession::default();
+    let open = |picker: &mut PickerSession, paste_ready| {
+        picker.open(
+            &engine,
+            over_an_app(paste_ready),
+            scope("pandoc"),
+            vec![],
+            Language::English,
+            None,
+        )
+    };
+    let search = |picker: &mut PickerSession, query: &str| act(picker, &engine, json!({"intent":"type","query":query}));
+    let press = |picker: &mut PickerSession, shown: Option<u64>| {
+        let enter = json!({"intent":"enter","press":1,"shown":shown,"run_action":true});
+        act(picker, &engine, enter).deliver.unwrap().intent
+    };
+    let returns = |shown| DeliveryIntent::Return {
+        shown,
+        shown_reason: None,
+    };
+
+    // Nothing drawn yet: an app names no screen, or none it ever had.
+    for shown in [None, Some(0)] {
+        open(&mut picker, true);
+        search(&mut picker, "lanterns");
+        assert_eq!(press(&mut picker, shown), returns(DeliveryAction::Paste), "{shown:?}");
+    }
+    // A search without a match had no button either.
+    let missed = search(&mut picker, "qqqqq");
+    assert!(missed.screen.preview.is_none());
+    search(&mut picker, "lanterns");
+    assert_eq!(
+        press(&mut picker, Some(missed.revision)),
+        returns(DeliveryAction::Paste)
+    );
+
+    // A button that said Copy is taken at its word, whatever was searched since.
+    open(&mut picker, false);
+    let copies = search(&mut picker, "lanterns");
+    assert_eq!(copies.screen.delivery_plan.action, DeliveryAction::Copy);
+    search(&mut picker, "bridges");
+    assert_eq!(press(&mut picker, Some(copies.revision)), returns(DeliveryAction::Copy));
+    // The next opening owes it nothing, although an app may still name its screen.
+    act(&mut picker, &engine, json!({"intent":"dismiss"}));
+    open(&mut picker, true);
+    search(&mut picker, "lanterns");
+    assert_eq!(
+        press(&mut picker, Some(copies.revision)),
+        returns(DeliveryAction::Paste)
+    );
+}
+
+#[test]
+fn a_return_does_nothing_but_cite_until_the_screen_offers_more() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "pandoc");
+    let found = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let missed = act(&mut picker, &engine, json!({"intent":"type","query":"qqqqq"}));
+    assert!(matches!(missed.screen.enter_action, Some(PickerEnterAction::Recovery)));
+    let enter = |shown: Option<u64>| json!({"intent":"enter","press":1,"shown":shown,"run_action":true});
+    for shown in [None, Some(found.revision)] {
+        let early = act(&mut picker, &engine, enter(shown));
+        assert!(early.effect.is_none() && early.deliver.is_none(), "{shown:?}");
+        assert!(matches!(early.screen.enter_action, Some(PickerEnterAction::Recovery)));
+    }
+    assert!(act(&mut picker, &engine, enter(Some(missed.revision))).effect.is_some());
+}
+
+#[test]
 fn a_second_press_does_nothing_on_the_screen_the_first_one_opened() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "pandoc");
@@ -325,9 +401,9 @@ fn a_second_press_does_nothing_on_the_screen_the_first_one_opened() {
 fn ordinary_return_resolves_recovery_and_survives_passive_notices() {
     let (_dir, engine) = two_books();
     let mut picker = PickerSession::default();
-    let enter = || PickerIntent::Enter {
+    let enter = |shown| PickerIntent::Enter {
         press: None,
-        shown: None,
+        shown: Some(shown),
         variant: Default::default(),
         copy: false,
         seen: None,
@@ -335,9 +411,9 @@ fn ordinary_return_resolves_recovery_and_survives_passive_notices() {
         page: None,
         run_action: true,
     };
-    let screen = picker.state(&engine).screen;
-    let recovery = screen.empty.unwrap().primary.unwrap().id;
-    let state = picker.act(&engine, enter()).unwrap();
+    let shown = picker.state(&engine);
+    let recovery = shown.screen.empty.unwrap().primary.unwrap().id;
+    let state = picker.act(&engine, enter(shown.revision)).unwrap();
     assert!(matches!(state.effect, Some(PickerEffect::Run { action }) if action == recovery));
 
     let mut picker = session(&engine, "pandoc");
@@ -349,7 +425,7 @@ fn ordinary_return_resolves_recovery_and_survives_passive_notices() {
             },
         )
         .unwrap();
-    picker
+    let shown = picker
         .act(
             &engine,
             PickerIntent::NoticeContext {
@@ -358,11 +434,12 @@ fn ordinary_return_resolves_recovery_and_survives_passive_notices() {
                 crash_report: None,
             },
         )
-        .unwrap();
-    let decided = picker.act(&engine, enter()).unwrap();
+        .unwrap()
+        .revision;
+    let decided = picker.act(&engine, enter(shown)).unwrap();
     assert!(decided.deliver.is_some());
     picker.delivery_closed();
-    assert!(picker.act(&engine, enter()).unwrap().deliver.is_none());
+    assert!(picker.act(&engine, enter(shown)).unwrap().deliver.is_none());
 }
 
 #[test]
