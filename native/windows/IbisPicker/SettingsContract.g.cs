@@ -118,7 +118,7 @@ internal sealed record SettingsRecommended(string AllOn, string Except, Settings
 internal sealed record SettingsRow(SettingsBinding Binding, SettingsCapability Capability, SettingsControl Control, SettingsCondition? EnabledWhen, string Help, string HelpLine, SettingsRowId Id, string Label, string[] SearchWords, string? SettingsKey, SettingsPageId? Target);
 internal sealed record SettingsStatusAction(SettingsAction Id, string Label);
 internal sealed record SettingsStatusState(SettingsStatusAction? Action, string Id, string Text);
-internal enum StatusCommand { Quit, Open, SearchFromScreen, IbisWindow, OpenPreview, AddReference, RecentCitations, Library, ReviewAiAdditions, UndoProjectAppend, PasteAccess, AiAccess, Settings, Update, Help }
+internal enum StatusCommand { Quit, Open, SearchFromScreen, IbisWindow, OpenPreview, AddReference, RecentCitations, Library, ReviewAiAdditions, UndoProjectAppend, OpenProjectReferences, PasteAccess, AiAccess, Settings, Update, Help }
 internal sealed record StatusItem(StatusCommand Command, bool GroupStart);
 internal enum WritingApp { Word, Obsidian, LibreOffice, GoogleDocs }
 internal sealed record SettingsPage(string ChangedMarker, SettingsGroup[] Groups, SettingsPageId Id, string Reset, string Symbol, string Title);
@@ -2703,6 +2703,7 @@ internal static partial class SettingsDeclaration {
         new StatusItem(StatusCommand.Library, true),
         new StatusItem(StatusCommand.ReviewAiAdditions, true),
         new StatusItem(StatusCommand.UndoProjectAppend, false),
+        new StatusItem(StatusCommand.OpenProjectReferences, false),
         new StatusItem(StatusCommand.PasteAccess, true),
         new StatusItem(StatusCommand.AiAccess, false),
         new StatusItem(StatusCommand.Settings, true),
@@ -2932,7 +2933,7 @@ internal static partial class SettingsDeclaration {
             ["picker-online-retraction"] = "تحقّق من سحب أو تصحيح",
             ["picker-online-save"] = "اطلب لقطة عامة في Wayback",
             ["picker-reload-library"] = "أعد تحميل المكتبة",
-            ["picker-reopen-last"] = "غيّر آخر استشهاد",
+            ["picker-reopen-last"] = "أعد استخدام آخر استشهاد",
             ["picker-row-quick-look-pdf"] = "نظرة سريعة على PDF",
             ["picker-search-placeholder"] = "ابحث في المراجع…",
             ["picker-sort-by-date-added"] = "رتّب حسب تاريخ الإضافة",
@@ -3802,7 +3803,7 @@ internal static partial class SettingsDeclaration {
             ["picker-online-retraction"] = "Check for Retraction or Correction",
             ["picker-online-save"] = "Request a Public Wayback Snapshot",
             ["picker-reload-library"] = "Reload Library",
-            ["picker-reopen-last"] = "Change Last Citation",
+            ["picker-reopen-last"] = "Reuse Last Citation",
             ["picker-row-quick-look-pdf"] = "Quick Look PDF",
             ["picker-search-placeholder"] = "Search references…",
             ["picker-sort-by-date-added"] = "Sort by Date Added",
@@ -4672,7 +4673,7 @@ internal static partial class SettingsDeclaration {
             ["picker-online-retraction"] = "Comprobar si ha habido una retractación o corrección",
             ["picker-online-save"] = "Solicitar una copia pública en Wayback Machine",
             ["picker-reload-library"] = "Volver a cargar la biblioteca",
-            ["picker-reopen-last"] = "Cambiar la última cita",
+            ["picker-reopen-last"] = "Reutilizar la última cita",
             ["picker-row-quick-look-pdf"] = "Ver PDF en Vista rápida",
             ["picker-search-placeholder"] = "Buscar referencias…",
             ["picker-sort-by-date-added"] = "Ordenar por fecha de adición",
@@ -5542,7 +5543,7 @@ internal static partial class SettingsDeclaration {
             ["picker-online-retraction"] = "撤回や訂正を確認",
             ["picker-online-save"] = "Wayback Machineに公開スナップショットを作成するよう依頼",
             ["picker-reload-library"] = "ライブラリを再読み込み",
-            ["picker-reopen-last"] = "最後の引用を変更",
+            ["picker-reopen-last"] = "最後の引用を再利用",
             ["picker-row-quick-look-pdf"] = "PDFをクイックルック",
             ["picker-search-placeholder"] = "参考文献を検索…",
             ["picker-sort-by-date-added"] = "追加日順に並べ替え",
@@ -6412,7 +6413,7 @@ internal static partial class SettingsDeclaration {
             ["picker-online-retraction"] = "检查撤稿或更正",
             ["picker-online-save"] = "请求公开的 Wayback 快照",
             ["picker-reload-library"] = "重新载入文献库",
-            ["picker-reopen-last"] = "更改上一条引用",
+            ["picker-reopen-last"] = "重复使用上一条引用",
             ["picker-row-quick-look-pdf"] = "快速查看 PDF",
             ["picker-search-placeholder"] = "搜索参考文献…",
             ["picker-sort-by-date-added"] = "按添加日期排序",

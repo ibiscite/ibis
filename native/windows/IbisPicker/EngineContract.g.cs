@@ -18,7 +18,7 @@ internal sealed class EngineMethod<TParams, TReply>(string name, bool resend, in
 }
 
 [JsonConverter(typeof(ActionIdConverter))]
-public enum ActionId { Libraries, Search, Show, ZoteroLink, Cite, Lookup, Add, Undo, RetractionCheck, DeadLinkCheck, ArchiveLink, OpenAccess, CheckIdentifiers, SuggestNames, Records, Project, Bib, Authorities, Trials, Check, Verify, ImportPreview, Format, ReferenceSet, Entry, Attachments, Read, Find, Index, IndexStatus, Quote, Highlights, PageImage, Pack, ExportBib, Fields, Placement, Clues, Styles, Outputs, LibraryOpen, PickerPracticeOpen, PickerPractice, PickerFormat, PickerFormatMenu, PickerFormatPreview, PickerWhyFormat, PickerPeek, PickerDrag, PreviewOpen, PreviewPage, PreviewOutline, PreviewText, PreviewFind, PreviewGoTo, PreviewSelect, PreviewAct, PreviewPlace, PreviewHighlights, PreviewClose, PickerChangeFormat, PickerForms, PickerDeliver, BibRun, PickerProjectUndo, SettingsRead, SettingsChange, SettingsAi, SettingsAiChange, SystemAction, SystemReferenceChange, SystemSpotlightChange, SystemIntegration, SystemMaintenance, SettingsSearch, SettingsDetail, SettingsFile, AppUpdates, SettingsLicences, SettingsImport, SettingsExport, WelcomeLookup, DiagnosticsReport, AppFeedback, HomeModel, HomeRecord, HomeBrowse, HomeOverview, HomeStart }
+public enum ActionId { Libraries, Search, Show, ZoteroLink, Cite, Lookup, Add, Undo, RetractionCheck, DeadLinkCheck, ArchiveLink, OpenAccess, CheckIdentifiers, SuggestNames, Records, Project, Bib, Authorities, Trials, Check, Verify, ImportPreview, Format, ReferenceSet, Entry, Attachments, Read, Find, Index, IndexStatus, Quote, Highlights, PageImage, Pack, ExportBib, Fields, Placement, Clues, Styles, Outputs, LibraryOpen, PickerPracticeOpen, PickerPractice, PickerFormat, PickerFormatMenu, PickerFormatPreview, PickerWhyFormat, PickerPeek, PickerDrag, PreviewOpen, PreviewPage, PreviewOutline, PreviewText, PreviewFind, PreviewGoTo, PreviewSelect, PreviewAct, PreviewPlace, PreviewHighlights, PreviewClose, PickerChangeFormat, PickerForms, PickerDeliver, BibRun, PickerProjectUndo, PickerProjectDecide, SettingsRead, SettingsChange, SettingsAi, SettingsAiChange, SystemAction, SystemReferenceChange, SystemSpotlightChange, SystemIntegration, SystemMaintenance, SettingsSearch, SettingsDetail, SettingsFile, AppUpdates, SettingsLicences, SettingsImport, SettingsExport, WelcomeLookup, DiagnosticsReport, AppFeedback, HomeModel, HomeRecord, HomeBrowse, HomeOverview, HomeStart }
 
 internal sealed class ActionIdConverter : JsonConverter<ActionId>
 {
@@ -89,6 +89,7 @@ internal sealed class ActionIdConverter : JsonConverter<ActionId>
         "picker/deliver" => ActionId.PickerDeliver,
         "bib/run" => ActionId.BibRun,
         "picker/project-undo" => ActionId.PickerProjectUndo,
+        "picker/project-decide" => ActionId.PickerProjectDecide,
         "settings/read" => ActionId.SettingsRead,
         "settings/change" => ActionId.SettingsChange,
         "settings/ai" => ActionId.SettingsAi,
@@ -183,6 +184,7 @@ internal sealed class ActionIdConverter : JsonConverter<ActionId>
         ActionId.PickerDeliver => "picker/deliver",
         ActionId.BibRun => "bib/run",
         ActionId.PickerProjectUndo => "picker/project-undo",
+        ActionId.PickerProjectDecide => "picker/project-decide",
         ActionId.SettingsRead => "settings/read",
         ActionId.SettingsChange => "settings/change",
         ActionId.SettingsAi => "settings/ai",
@@ -333,6 +335,9 @@ internal static class EngineMethods
     /// <summary>Undo the latest unchanged append to a saved project's bibliography.</summary>
     internal static EngineMethod<ProjectUndoRequest, ProjectUndoResult> PickerProjectUndo { get; } =
         new(ActionIdConverter.Wire(ActionId.PickerProjectUndo), false, 20000, EngineContractJson.Default.ProjectUndoRequest, EngineContractJson.Default.ProjectUndoResult);
+    /// <summary>Add what a project's bibliography is missing after all.</summary>
+    internal static EngineMethod<ProjectDecideRequest, ProjectDecideResult> PickerProjectDecide { get; } =
+        new(ActionIdConverter.Wire(ActionId.PickerProjectDecide), false, 20000, EngineContractJson.Default.ProjectDecideRequest, EngineContractJson.Default.ProjectDecideResult);
     /// <summary>The settings, or the libraries Ibis can find.</summary>
     internal static EngineMethod<SettingsReadRequest, SettingsResult> SettingsRead { get; } =
         new(ActionIdConverter.Wire(ActionId.SettingsRead), true, 10000, EngineContractJson.Default.SettingsReadRequest, EngineContractJson.Default.SettingsResult);
@@ -415,7 +420,7 @@ internal static class EngineMethods
     internal static EngineMethod<HomeJobRequest, HomeJobState> HomeCancel { get; } =
         new("home/cancel", false, 20000, EngineContractJson.Default.HomeJobRequest, EngineContractJson.Default.HomeJobState);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/go-to", "preview/select", "preview/act", "preview/link", "preview/place", "preview/highlights", "preview/close", "preview/cancel", "preview/keys", "preview/words", "picker/change-format", "picker/forms", "picker/deliver", "write/lookup", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/record", "home/browse", "home/overview", "home/start", "home/cancel"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/go-to", "preview/select", "preview/act", "preview/link", "preview/place", "preview/highlights", "preview/close", "preview/cancel", "preview/keys", "preview/words", "picker/change-format", "picker/forms", "picker/deliver", "write/lookup", "picker/delivery-receipt", "bib/run", "picker/project-undo", "picker/project-decide", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/record", "home/browse", "home/overview", "home/start", "home/cancel"];
 }
 
 /// <summary>How long a shell waits for a command that is no picker method, in milliseconds.</summary>
@@ -507,6 +512,8 @@ internal static class EngineRequests
         client.CallAsync(EngineMethods.BibRun, request, cancellation);
     internal static Task<ProjectUndoResult> PickerProjectUndoAsync(this PickerEngine client, ProjectUndoRequest request, CancellationToken cancellation) =>
         client.CallAsync(EngineMethods.PickerProjectUndo, request, cancellation);
+    internal static Task<ProjectDecideResult> PickerProjectDecideAsync(this PickerEngine client, ProjectDecideRequest request, CancellationToken cancellation) =>
+        client.CallAsync(EngineMethods.PickerProjectDecide, request, cancellation);
     internal static Task<SettingsResult> SettingsReadAsync(this PickerEngine client, SettingsReadRequest request, CancellationToken cancellation) =>
         client.CallAsync(EngineMethods.SettingsRead, request, cancellation);
     internal static Task<SettingsWatchResult> SettingsWatchAsync(this PickerEngine client, WatchRequest request, CancellationToken cancellation) =>
@@ -697,6 +704,8 @@ public sealed partial record DeliveryReceipt
 [JsonSerializable(typeof(PreviewWireReply))]
 [JsonSerializable(typeof(PreviewWireSelectRequest))]
 [JsonSerializable(typeof(PreviewWireTileRequest))]
+[JsonSerializable(typeof(ProjectDecideRequest))]
+[JsonSerializable(typeof(ProjectDecideResult))]
 [JsonSerializable(typeof(ProjectUndoRequest))]
 [JsonSerializable(typeof(ProjectUndoResult))]
 [JsonSerializable(typeof(RecordForm))]
@@ -1989,6 +1998,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 [JsonDerivedType(typeof(EventAiAdditions), "ai-additions")]
 [JsonDerivedType(typeof(EventUpdate), "update")]
 [JsonDerivedType(typeof(EventSyncAttention), "sync-attention")]
+[JsonDerivedType(typeof(EventProjectAdditions), "project-additions")]
 [JsonDerivedType(typeof(EventWordSuggestion), "word-suggestion")]
 [JsonDerivedType(typeof(EventJob), "job")]
 [JsonDerivedType(typeof(EventDelivery), "delivery")]
@@ -2016,6 +2026,10 @@ public sealed partial record EventUpdate(
     [property: JsonPropertyName("result"), JsonRequired] UpdatesResult Result) : Event;
 public sealed partial record EventSyncAttention(
     [property: JsonPropertyName("needed"), JsonRequired] bool Needed) : Event;
+public sealed partial record EventProjectAdditions(
+    [property: JsonPropertyName("open"), JsonRequired] ProjectOpenReference[] Open,
+    [property: JsonPropertyName("notice")] ProjectNotice? Notice = null,
+    [property: JsonPropertyName("undo")] ProjectAppendUndo? Undo = null) : Event;
 public sealed partial record EventWordSuggestion(
     [property: JsonPropertyName("opening"), JsonRequired] ulong Opening) : Event;
 public sealed partial record EventJob(
@@ -2690,7 +2704,6 @@ public sealed partial record HomeReport(
     [property: JsonPropertyName("fixes")] HomeOffer? Fixes = null,
     [property: JsonPropertyName("link")] string? Link = null,
     [property: JsonPropertyName("note")] string? Note = null,
-    [property: JsonPropertyName("project_append")] ProjectAppendUndo? ProjectAppend = null,
     [property: JsonPropertyName("saved")] string? Saved = null,
     [property: JsonPropertyName("tools")] HomeDocumentTools? Tools = null,
     [property: JsonPropertyName("undo")] HomeUndo? Undo = null);
@@ -3506,7 +3519,7 @@ internal sealed class NoticeFeedbackConverter : JsonConverter<NoticeFeedback>
 }
 
 [JsonConverter(typeof(NoticePromptConverter))]
-public enum NoticePrompt { OpenAtLogin, RestartToUpdate, ShorthandTip, PageTip, AddTip, ActionsTip, CommandsTip, PeekTip, LookupTip, DragTip, DetailsTip, BibliographyTip, VerifyTip, FieldTip, CrashReport }
+public enum NoticePrompt { OpenAtLogin, RestartToUpdate, ShorthandTip, PageTip, AddTip, ActionsTip, CommandsTip, PeekTip, LookupTip, DragTip, DetailsTip, BibliographyTip, VerifyTip, FieldTip, CrashReport, ProjectReference }
 
 internal sealed class NoticePromptConverter : JsonConverter<NoticePrompt>
 {
@@ -3527,6 +3540,7 @@ internal sealed class NoticePromptConverter : JsonConverter<NoticePrompt>
         "verify-tip" => NoticePrompt.VerifyTip,
         "field-tip" => NoticePrompt.FieldTip,
         "crash-report" => NoticePrompt.CrashReport,
+        "project-reference" => NoticePrompt.ProjectReference,
         _ => null,
     };
 
@@ -3547,6 +3561,7 @@ internal sealed class NoticePromptConverter : JsonConverter<NoticePrompt>
         NoticePrompt.VerifyTip => "verify-tip",
         NoticePrompt.FieldTip => "field-tip",
         NoticePrompt.CrashReport => "crash-report",
+        NoticePrompt.ProjectReference => "project-reference",
         _ => throw new JsonException($"Unknown NoticePrompt {value}"),
     };
 
@@ -3959,7 +3974,6 @@ public sealed partial record PickerDeliverResult(
     [property: JsonPropertyName("destination_send")] DestinationSend? DestinationSend = null,
     [property: JsonPropertyName("editor")] PickerEditorDelivery? Editor = null,
     [property: JsonPropertyName("html")] string? Html = null,
-    [property: JsonPropertyName("project_append")] ProjectAppendUndo? ProjectAppend = null,
     [property: JsonPropertyName("reopen")] bool? Reopen = null,
     [property: JsonPropertyName("rtf")] string? Rtf = null,
     [property: JsonPropertyName("word")] PickerWordCitation? Word = null);
@@ -4008,6 +4022,7 @@ public sealed partial record PickerEditorDelivery(
 [JsonDerivedType(typeof(PickerEffectQuickLook), "quick-look")]
 [JsonDerivedType(typeof(PickerEffectReveal), "reveal")]
 [JsonDerivedType(typeof(PickerEffectSaveCopy), "save-copy")]
+[JsonDerivedType(typeof(PickerEffectReopenLibrary), "reopen-library")]
 public abstract partial record PickerEffect;
 public sealed partial record PickerEffectRun(
     [property: JsonPropertyName("action"), JsonRequired] PickerActionId Action) : PickerEffect;
@@ -4028,6 +4043,7 @@ public sealed partial record PickerEffectReveal(
 public sealed partial record PickerEffectSaveCopy(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
     [property: JsonPropertyName("name"), JsonRequired] string Name) : PickerEffect;
+public sealed partial record PickerEffectReopenLibrary : PickerEffect;
 
 public sealed partial record PickerEmpty(
     [property: JsonPropertyName("kind"), JsonRequired] PickerEmptyKind Kind,
@@ -4542,7 +4558,7 @@ internal sealed class PickerNoticeActionConverter : JsonConverter<PickerNoticeAc
 }
 
 [JsonConverter(typeof(PickerNoticeKindConverter))]
-public enum PickerNoticeKind { OnlineResult, Problem, Removal, Copy, ResumedDraft, Offer, Tip, Remark }
+public enum PickerNoticeKind { OnlineResult, Problem, Copy, ResumedDraft, Offer, Tip, Remark, Undo }
 
 internal sealed class PickerNoticeKindConverter : JsonConverter<PickerNoticeKind>
 {
@@ -4550,12 +4566,12 @@ internal sealed class PickerNoticeKindConverter : JsonConverter<PickerNoticeKind
     {
         "online-result" => PickerNoticeKind.OnlineResult,
         "problem" => PickerNoticeKind.Problem,
-        "removal" => PickerNoticeKind.Removal,
         "copy" => PickerNoticeKind.Copy,
         "resumed-draft" => PickerNoticeKind.ResumedDraft,
         "offer" => PickerNoticeKind.Offer,
         "tip" => PickerNoticeKind.Tip,
         "remark" => PickerNoticeKind.Remark,
+        "undo" => PickerNoticeKind.Undo,
         _ => null,
     };
 
@@ -4563,12 +4579,12 @@ internal sealed class PickerNoticeKindConverter : JsonConverter<PickerNoticeKind
     {
         PickerNoticeKind.OnlineResult => "online-result",
         PickerNoticeKind.Problem => "problem",
-        PickerNoticeKind.Removal => "removal",
         PickerNoticeKind.Copy => "copy",
         PickerNoticeKind.ResumedDraft => "resumed-draft",
         PickerNoticeKind.Offer => "offer",
         PickerNoticeKind.Tip => "tip",
         PickerNoticeKind.Remark => "remark",
+        PickerNoticeKind.Undo => "undo",
         _ => throw new JsonException($"Unknown PickerNoticeKind {value}"),
     };
 
@@ -5931,6 +5947,57 @@ public sealed partial record ProjectAppendUndo(
     [property: JsonPropertyName("project"), JsonRequired] string Project,
     [property: JsonPropertyName("title"), JsonRequired] string Title,
     [property: JsonPropertyName("token"), JsonRequired] string Token);
+
+public sealed partial record ProjectDecideRequest(
+    [property: JsonPropertyName("decision"), JsonRequired] ProjectReferenceDecision Decision,
+    [property: JsonPropertyName("id"), JsonRequired] string Id);
+
+public sealed partial record ProjectDecideResult(
+    [property: JsonPropertyName("query")] string? Query = null);
+
+public sealed partial record ProjectNotice(
+    [property: JsonPropertyName("id"), JsonRequired] ulong Id,
+    [property: JsonPropertyName("text"), JsonRequired] string Text);
+
+public sealed partial record ProjectOpenReference(
+    [property: JsonPropertyName("actions"), JsonRequired] ProjectReferenceAction[] Actions,
+    [property: JsonPropertyName("id"), JsonRequired] string Id,
+    [property: JsonPropertyName("text"), JsonRequired] string Text,
+    [property: JsonPropertyName("title"), JsonRequired] string Title);
+
+public sealed partial record ProjectReferenceAction(
+    [property: JsonPropertyName("decision"), JsonRequired] ProjectReferenceDecision Decision,
+    [property: JsonPropertyName("label"), JsonRequired] string Label);
+
+[JsonConverter(typeof(ProjectReferenceDecisionConverter))]
+public enum ProjectReferenceDecision { TryAgain, Add, Dismiss, OpenReference }
+
+internal sealed class ProjectReferenceDecisionConverter : JsonConverter<ProjectReferenceDecision>
+{
+    internal static ProjectReferenceDecision? Parse(string? wire) => wire switch
+    {
+        "try-again" => ProjectReferenceDecision.TryAgain,
+        "add" => ProjectReferenceDecision.Add,
+        "dismiss" => ProjectReferenceDecision.Dismiss,
+        "open-reference" => ProjectReferenceDecision.OpenReference,
+        _ => null,
+    };
+
+    internal static string Wire(ProjectReferenceDecision value) => value switch
+    {
+        ProjectReferenceDecision.TryAgain => "try-again",
+        ProjectReferenceDecision.Add => "add",
+        ProjectReferenceDecision.Dismiss => "dismiss",
+        ProjectReferenceDecision.OpenReference => "open-reference",
+        _ => throw new JsonException($"Unknown ProjectReferenceDecision {value}"),
+    };
+
+    public override ProjectReferenceDecision Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown ProjectReferenceDecision");
+
+    public override void Write(Utf8JsonWriter writer, ProjectReferenceDecision value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
 
 public sealed partial record ProjectUndoRequest(
     [property: JsonPropertyName("append"), JsonRequired] ProjectAppendUndo Append,

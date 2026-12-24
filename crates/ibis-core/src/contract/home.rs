@@ -912,8 +912,6 @@ pub struct HomeReport {
     pub findings: Vec<HomeFinding>,
     pub files: Vec<String>,
     pub saved: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub project_append: Option<Box<super::picker::ProjectAppendUndo>>,
     /// A checked document's citations, in document order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub citations: Vec<HomeCitation>,

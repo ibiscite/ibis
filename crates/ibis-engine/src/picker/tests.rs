@@ -580,7 +580,7 @@ fn undoing_removed_reference_preserves_newer_locator_edits() {
         let removed = act(&mut picker, &engine, json!({"intent":remove,"item":first}));
         assert_eq!(removed.citation.len(), 1);
         assert!(removed.can_undo);
-        assert!(matches!(removed.screen.notice.unwrap().kind, PickerNoticeKind::Removal));
+        assert!(matches!(removed.screen.notice.unwrap().kind, PickerNoticeKind::Undo));
         let edited = act(
             &mut picker,
             &engine,
@@ -588,7 +588,7 @@ fn undoing_removed_reference_preserves_newer_locator_edits() {
                 "locator":{"term":"page","value":"28"}, "prefix":"compare",
             }}),
         );
-        assert!(matches!(edited.screen.notice.unwrap().kind, PickerNoticeKind::Removal));
+        assert!(matches!(edited.screen.notice.unwrap().kind, PickerNoticeKind::Undo));
         let restored = act(&mut picker, &engine, json!({"intent":"undo"}));
         assert!(restored.screen.notice.is_none());
         assert_eq!(restored.citation.len(), 2);
@@ -666,7 +666,7 @@ fn undoing_removed_reference_retires_its_notice_when_replaced() {
     );
     // Undo is the notice's own button, so a long name never pushes it out of view.
     let notice = removed.screen.notice.unwrap();
-    assert!(matches!(notice.kind, PickerNoticeKind::Removal));
+    assert!(matches!(notice.kind, PickerNoticeKind::Undo));
     assert_eq!(notice.command, Some(PickerActionId::Undo));
     assert_eq!(notice.action_label.as_deref(), Some("Undo"));
     assert!(
@@ -693,7 +693,7 @@ fn the_word_pane_is_granted_the_citation_as_word_fields_hold_it() {
         let state = act(&mut picker, &engine, json!({"intent":"type","query":"taylor p12"}));
         let preview = state.screen.preview.unwrap();
         let mut word = None;
-        let (acknowledged, _) = deliver(
+        let acknowledged = deliver(
             &engine,
             &dir.path().join("settings.json"),
             PickerDeliverRequest {
@@ -716,7 +716,8 @@ fn the_word_pane_is_granted_the_citation_as_word_fields_hold_it() {
                 Ok(DeliveryAck::Written)
             },
         )
-        .unwrap();
+        .unwrap()
+        .ack;
         assert_eq!(acknowledged.unwrap(), DeliveryAck::Written);
         (word, state.citation[0].row.id.clone())
     };
@@ -774,10 +775,10 @@ fn only_the_cited_file_can_withhold_picker_delivery() {
         |_| true,
         |_| panic!("missing file must withhold the grant"),
     );
-    assert_eq!(denied.unwrap_err(), SessionError::SnapshotChanged);
+    assert_eq!(denied.map(drop).unwrap_err(), SessionError::SnapshotChanged);
 
     let current = act(&mut picker, &engine, json!({"intent":"type","query":"lantern"}));
-    let (acknowledged, _) = deliver(
+    let acknowledged = deliver(
         &engine,
         &settings,
         request(current.screen.preview.unwrap()),
@@ -788,7 +789,8 @@ fn only_the_cited_file_can_withhold_picker_delivery() {
             Ok(DeliveryAck::Written)
         },
     )
-    .unwrap();
+    .unwrap()
+    .ack;
     assert_eq!(acknowledged.unwrap(), DeliveryAck::Written);
 }
 
@@ -1441,7 +1443,7 @@ fn repeated_reference_occurrences_keep_their_pages_through_delivery() {
     assert_eq!(ids(&stale_remove), ids(&resumed));
     let preview = stale_remove.screen.preview.unwrap();
     assert_eq!(preview.text, reversed);
-    let (acknowledged, _) = deliver(
+    let acknowledged = deliver(
         &engine,
         &dir.path().join("settings.json"),
         PickerDeliverRequest {
@@ -1458,7 +1460,8 @@ fn repeated_reference_occurrences_keep_their_pages_through_delivery() {
             Ok(DeliveryAck::Written)
         },
     )
-    .unwrap();
+    .unwrap()
+    .ack;
     assert_eq!(acknowledged.unwrap(), DeliveryAck::Written);
 
     let mut entries_only = session(&engine, "ieee");
@@ -1788,7 +1791,7 @@ fn redo_repeats_the_last_citation_edit_and_a_new_edit_replaces_it() {
     assert!(removed_again.can_undo && !removed_again.can_redo);
     assert!(matches!(
         removed_again.screen.notice.unwrap().kind,
-        PickerNoticeKind::Removal
+        PickerNoticeKind::Undo
     ));
     let restored = act(&mut picker, &engine, json!({"intent":"undo"}));
     let edited = act(
@@ -2930,7 +2933,7 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
         "Copied. Ibis doesn’t paste into password fields. Press ⌘V to paste."
     );
     assert_eq!(copied(System::Linux, None, None), "Copied. Press Ctrl+V to paste.");
-    let mut sent = receipt(
+    let sent = receipt(
         System::Windows,
         ReceiptFacts {
             effect: DeliveryEffect::PasteSent {},
@@ -2946,14 +2949,6 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
     assert_eq!(crate::catalogue::unmarked(&sent.text), "Paste sent to Word.");
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "apa");
-    sent.show = false;
-    picker.set_receipt(&mut sent, Some("Invented project refusal".into()));
-    assert!(sent.show && sent.needs_attention && sent.say_outside);
-    act(&mut picker, &engine, json!({"intent":"set-keep-open","on":true}));
-    picker.set_receipt(&mut sent, None);
-    assert!(!sent.say_outside, "a kept-open picker comes back and says it itself");
-    act(&mut picker, &engine, json!({"intent":"set-keep-open","on":false}));
-    assert_eq!(sent.text, "Invented project refusal");
     let mut uncertain = receipt(
         System::Windows,
         ReceiptFacts {
@@ -2969,7 +2964,15 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
         &preferences,
         None,
     );
-    picker.set_receipt(&mut uncertain, None);
+    act(&mut picker, &engine, json!({"intent":"set-keep-open","on":true}));
+    picker.set_receipt(&mut uncertain);
+    assert!(
+        !uncertain.say_outside,
+        "a kept-open picker comes back and says it itself"
+    );
+    act(&mut picker, &engine, json!({"intent":"set-keep-open","on":false}));
+    picker.set_receipt(&mut uncertain);
+    assert!(uncertain.say_outside);
     let shown = act(&mut picker, &engine, json!({"intent":"refresh-notice"}));
     let notice = shown.screen.notice.unwrap();
     assert_eq!(notice.text, uncertain.text);
@@ -4252,7 +4255,76 @@ fn an_edit_saved_in_the_library_is_what_an_open_picker_finds_and_the_file_keeps_
 }
 
 #[test]
-fn a_citation_being_built_keeps_its_reference_when_the_library_switches() {
+fn an_older_window_on_ibis_own_library_never_writes_the_kept_bib() {
+    use crate::library::store::LocalLibrary;
+    use crate::picker::connection::{Access, Checks, Connection, Histories, Services};
+    use crate::{method::ShellMethod, settings};
+    use std::{sync::Arc, time::Duration};
+
+    let home = crate::test_support::TestHome::new().unwrap();
+    let path = home.path().join("settings.json");
+    let owner = Arc::new(settings::Owner::open(path.clone()));
+    let kept = crate::kept::accepts(&home.path().join("kept.bib")).unwrap();
+    owner
+        .change(|saved| {
+            saved.device.kept_bib = Some(kept.clone());
+            Ok::<_, settings::SettingsError>(())
+        })
+        .unwrap();
+    let mut library = LocalLibrary::open_in(home.path()).unwrap();
+    let mut add = |key: &str| {
+        let fields = json!({"type":"book","title":format!("Invented {key}")});
+        let saved = library.add(serde_json::from_value(fields).unwrap(), Some(key), None);
+        saved.unwrap().published.unwrap();
+    };
+    let (engine, histories) = (|| Ok(Engine::new()?.without_file_watches()), Histories::default());
+    let (problems, checks) = (crate::diagnostics::Problems::default(), Checks::default());
+    let settings = |_| owner.clone();
+    let window = || {
+        let services = Services {
+            engine: &engine,
+            settings: &settings,
+            histories: &histories,
+            problems: &problems,
+            checks: &checks,
+            wake_changes: Arc::new(|| {}),
+            library_changed: Arc::new(|_| {}),
+        };
+        Connection::new(services, Access::Private { paste: false }, path.clone()).unwrap()
+    };
+    let call = |window: &mut Connection, method, args| {
+        let turned = window.answer(method, &args, std::time::Instant::now(), |_| unreachable!());
+        assert!(turned.is_ok(), "{method:?}");
+    };
+    let read = || std::fs::read_to_string(&kept).unwrap_or_default();
+    let holds = |key: &str| {
+        let start = std::time::Instant::now();
+        while !read().contains(key) {
+            assert!(start.elapsed() < Duration::from_secs(5), "no {key}: {}", read());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let open = |window: &mut Connection| call(window, ShellMethod::Open, json!({"language":"en-US"}));
+
+    add("tides");
+    let mut older = window();
+    open(&mut older);
+    holds("tides");
+    add("harbour");
+    open(&mut window());
+    holds("harbour");
+    let typed = json!(PickerIntent::Type { query: "tides".into() });
+    call(&mut older, ShellMethod::Act, typed);
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(read().contains("harbour"), "{}", read());
+    // Opened again it shows the newest save, and the file follows.
+    add("lantern");
+    open(&mut older);
+    holds("lantern");
+}
+
+#[test]
+fn a_citation_being_built_never_takes_the_same_key_from_another_library() {
     use crate::picker::connection::{Access, Checks, Connection, Histories, Services, Turned};
     use crate::{method::ShellMethod, settings};
     use std::{
@@ -4329,21 +4401,17 @@ fn a_citation_being_built_keeps_its_reference_when_the_library_switches() {
     open(&mut picker);
     assert_eq!(found(&mut picker), ["Lamp Tides"]);
     let state = act(&mut picker, PickerIntent::Type { query: String::new() });
-    let added: Vec<_> = state.citation.iter().filter(|row| row.added).collect();
-    assert_eq!(added.len(), 1);
+    assert!(
+        state.citation.iter().all(|row| !row.added),
+        "another library has a citation of its own"
+    );
+
+    choose(&first);
+    open(&mut picker);
     let state = act(&mut picker, PickerIntent::Preview);
+    assert_eq!(state.citation.iter().filter(|row| row.added).count(), 1);
     let shown = json!(state.screen.preview).to_string();
     assert!(shown.contains("Vale") && !shown.contains("Marlowe"), "{shown}");
-    // Its key now names the other book, so where keys are written it waits.
-    call(
-        &mut picker,
-        ShellMethod::Open,
-        json!({"language":"en-US","resume":true,"app":"code"}),
-    );
-    let state = act(&mut picker, PickerIntent::Preview);
-    assert!(state.screen.preview.is_none());
-    let shown = json!(state).to_string();
-    assert!(shown.contains("pandoc") && !shown.contains("@tide"));
 }
 
 /// Two references that tie on their last word, and one that `lantern, p` finds too.

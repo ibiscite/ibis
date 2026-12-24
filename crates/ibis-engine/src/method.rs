@@ -995,6 +995,8 @@ rows! {
         Bib "bib/run": HomeChange => HomeChangeResult { action: RunBib Review, turn: Change, deadline: Change }
         /// Undo the latest unchanged append to a saved project's bibliography.
         ProjectUndo "picker/project-undo": ProjectUndoRequest => ProjectUndoResult { action: ProjectUndo Direct, turn: Change, deadline: Change }
+        /// Add what a project's bibliography is missing after all.
+        ProjectDecide "picker/project-decide": ProjectDecideRequest => ProjectDecideResult { action: ProjectDecide Direct, turn: Change, deadline: Change }
         /// The settings, or the libraries Ibis can find.
         SettingsRead "settings/read": SettingsReadRequest => SettingsResult { action: SettingsRead Direct, turn: Read, deadline: Read }
         /// Wait for new settings.

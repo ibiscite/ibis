@@ -38,8 +38,6 @@ public sealed partial class PickerWindow
         {
             if (notice is { } shown && CanActOnNotice(shown))
                 ActOnNotice(shown);
-            else if (notice is null)
-                LocatePickerLibrary();
         };
         NoticeBar.PointerEntered += (_, _) =>
         {
@@ -667,11 +665,48 @@ public sealed partial class PickerWindow
         Enqueue(engine => Act(engine, new PickerIntentInputUsed(Mouse: mouse, Action: action), source, input));
     }
 
-    private void ChooseLibrary(Control? origin)
+    /// <summary>The engine's ways to choose a library, in its order and words, in a menu on the picker.</summary>
+    private void ChooseLibrary(Control? origin) => Enqueue(async client =>
     {
-        OpenSettings(origin ?? ActionsButton);
-        settingsWindow?.ChooseLibraryWhenReady();
-    }
+        SettingsLibrarySources? offered;
+        try
+        {
+            offered = (await client.SettingsReadAsync(new SettingsReadRequestDiscover(), closing.Token)).LibrarySources;
+        }
+        catch (PickerRequestException refusal)
+        {
+            SetStatus(refusal.Error.Text);
+            return;
+        }
+        if (offered is null || !AppWindow.IsVisible || !CanChooseLibraryFile)
+            return;
+
+        System.Action? chosen = null;
+        var menu = new MenuFlyout();
+        TrackFlyout(menu);
+        foreach (var source in offered.Sources)
+        {
+            System.Action choose = source.Id switch
+            {
+                SettingsLibrarySourceId.MyLibrary => () => QueueLibraryChoice(() => new SettingsChangeRequestUseMyLibrary()),
+                SettingsLibrarySourceId.PreviousZotero => () => QueueLibraryChoice(() => new SettingsChangeRequestRestoreNightly()),
+                SettingsLibrarySourceId.Zotero => () => QueueLibraryChoice(() => new SettingsChangeRequestChooseZotero()),
+                SettingsLibrarySourceId.ZoteroWeb => () => ShowLibraryDetail(new SettingsDetailTargetZoteroWeb()),
+                SettingsLibrarySourceId.File => () => ChooseLibraryFile(this),
+            };
+            var item = new MenuFlyoutItem { Text = source.Label };
+            item.Click += (_, _) => chosen = choose;
+            menu.Items.Add(item);
+        }
+        // The file dialog opens over the picker once the menu has gone.
+        menu.Closed += (_, _) =>
+        {
+            if (chosen is { } choose)
+                dispatcher.TryEnqueue(() => choose());
+        };
+        // A button that was pressed still has the keyboard, unless its screen has gone.
+        menu.ShowAt(origin is { FocusState: not FocusState.Unfocused } ? origin : LibraryScreen ? EmptyPrimary : Search);
+    });
 
     private void ClearSearch()
     {

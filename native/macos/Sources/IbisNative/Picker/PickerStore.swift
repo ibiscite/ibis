@@ -93,7 +93,6 @@ final class PickerStore: ObservableObject {
     }
     private var promotedEditingOccurrence: UInt64?
     var editing: ItemRef? { editingTarget?.item }
-    @Published private(set) var libraryUndo: SettingsUndo?
     @Published private(set) var explainingFormat: FormatExplanation?
     private var explanationTask: Task<Void, Never>?
     @Published private(set) var peek: ItemRef?
@@ -177,7 +176,6 @@ final class PickerStore: ObservableObject {
     /// Only the engine's announcement leaves the picker. Clipboard content stays private.
     var didReceiveDelivery: ((String, DeliveryEffect) -> Void)?
     private(set) var copyConfirmation: String?
-    var didAppendProject: ((ProjectAppendUndo) -> Void)?
     /// Settings the picker saved itself, such as a text size from ⌘+.
     var didSaveSettings: ((SettingsResult) -> Void)?
     /// Review shots name an invented app instead of the one in front.
@@ -660,29 +658,6 @@ final class PickerStore: ObservableObject {
     }
 
     func reportLibraryChoice(_ libraries: LibrarySources) { failure = .libraryChoice(libraries) }
-
-    func showLibraryUndo(_ receipt: SettingsUndo?) {
-        libraryUndo = receipt
-        guard let receipt else { return }
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(receipt.seconds))
-            if self?.libraryUndo?.token == receipt.token { self?.libraryUndo = nil }
-        }
-    }
-
-    func undoLibraryChoice() {
-        guard let receipt = libraryUndo, !isDelivering, !choosingLibrary else { return }
-        libraryUndo = nil
-        choosingLibrary = true
-        Task {
-            defer { choosingLibrary = false }
-            do {
-                let saved = try await engine.changeSettings(.undoReset(token: receipt.token))
-                didSaveSettings?(saved)
-                useSavedLibrary()
-            } catch { failure = .operation(error) }
-        }
-    }
 
     private func open(_ request: PickerOpenRequest) {
         suggestionChange = nil
@@ -1252,6 +1227,13 @@ final class PickerStore: ObservableObject {
                     next = try await engine.act(intent)
                 }
                 guard !Task.isCancelled else { return }
+                // Undo took a library switch back. What was typed since then is a search in that library.
+                if case .reopenLibrary? = next.effect, opening != nil {
+                    let typed = state?.query != query
+                    useSavedLibrary()
+                    editedDuringOpen = typed
+                    return
+                }
                 if let press = intent.press, press != inputs { continue }
                 // A reply to the newest details sent for a reference ends its wait.
                 if let target = intent.detailsTarget, !outbox.contains(where: { $0.intent.detailsTarget == target }) {
@@ -1351,6 +1333,8 @@ final class PickerStore: ObservableObject {
         if query == previous?.query, next.query != query {
             switch intent {
             case .selected?, .add?, .openPalette?, .closePalette?, .clearSearch?, .removeFilter?, .reopenLast?, .lookupPdf?, .lookupText?,
+                 // The answer about a cited reference can be a search for it.
+                 .noticeFeedback(.answered, _, .projectReference)?,
                  // A command that closes Commands restores its search, and a reference list replaces it.
                  .enter? where previous?.palette != nil && next.palette == nil,
                  .enter(_, _, _, _, _, _, _, .referenceList)?:
@@ -1685,9 +1669,6 @@ final class PickerStore: ObservableObject {
                             receipt = writeCitation?(grant) ?? 0
                         }
                         if receipt != 0 || grant.destinationSend != nil { self.panel?.dismiss(forDelivery: true) }
-                    }
-                    if receipt != 0 || grant.destinationSend != nil {
-                        if let append = grant.projectAppend { self.didAppendProject?(append) }
                     }
                     return receipt
                 })

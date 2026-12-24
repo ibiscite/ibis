@@ -17,7 +17,6 @@ public sealed partial class IbisWindow : Window
     private readonly CancellationTokenSource closing = new();
     private PickerEngine? engine;
     private HomeModel? model;
-    internal Action<ProjectAppendUndo?>? DidAppendProject { get; set; }
     private Func<PickerEngine, HomeWords, Task>? pendingCommand;
     internal Action<ItemRef, string?>? OpenReferencePreview { get; set; }
     internal Action<string>? LookUpPdf { get; set; }
@@ -736,8 +735,6 @@ public sealed partial class IbisWindow : Window
         Draw(job);
         if (job.Result is null)
             ShowProblem(job.Status);
-        if (job.Result is HomeResultReport { Report.ProjectAppend: { } append })
-            DidAppendProject?.Invoke(append);
         // The new report takes the place of the one its action came from.
         if (work is HomeWorkOffered && job.Result is HomeResultReport) ClearFindings();
         if (job.Result is HomeResultReport { Report.Tools: { } checkedTools })

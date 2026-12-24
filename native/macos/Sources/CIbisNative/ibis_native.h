@@ -60,6 +60,8 @@ typedef enum IbisCaptureChoice {
 } IbisCaptureChoice;
 size_t ibis_native_capture_identity(int32_t expected_pid, uint8_t *out, size_t capacity);
 uint32_t ibis_native_opening_focus(int32_t expected_pid);
+// Main thread: the shortcut came while the picker is open, and another app has the keyboard.
+bool ibis_native_press_takes_target(void);
 IbisUtf8 ibis_native_capture(intptr_t window_number, int32_t expected_pid, uint32_t opening,
                             IbisUtf8 app_id, IbisUtf8 identity, IbisCaptureChoice choice);
 // Main thread, once after a capture: the selection (0) or browser identifier (1),

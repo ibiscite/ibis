@@ -128,21 +128,25 @@ public sealed partial class PickerWindow
         DwmSetWindowAttribute(Handle, ImmersiveDarkMode, in dark, sizeof(uint));
     }
 
-    private void ShowPopup(bool forceForeground = false, bool openLibrary = true)
+    private void ShowPopup(bool forceForeground = false, bool openLibrary = true, nint? pressedIn = null)
     {
         if (closing.IsCancellationRequested)
             return;
 
+        // Every press takes the window in front, so a picker left behind another app closes and opens for it.
+        if (pressedIn is not null && AppWindow.IsVisible && NativePaste.PressTakesTarget())
+        {
+            // A paper under review stays; ReviewAddition reopens for this window. Until then Return only copies.
+            if (reviewingAddition)
+                TakeTarget(targetWindow = GetForegroundWindow(), pressedIn);
+            else
+                HidePopup();
+        }
         if (!AppWindow.IsVisible)
         {
             editorRequest = null;
             nint foreground = GetForegroundWindow();
-            // Before showing: the app in front is where Return pastes.
-            capture = NativePaste.Capture(Handle);
-            if (capture is not null && previewWindows.FirstOrDefault(reader =>
-                WinRT.Interop.WindowNative.GetWindowHandle(reader) == foreground)?.ActiveTitle is { } title)
-                capture = capture with { Clue = new PickerIntentSuggest(PickerSuggestionKind.Pdf, title) };
-            captureSuperseded = false;
+            TakeTarget(foreground, pressedIn);
             PresentPopup(foreground, openLibrary: openLibrary);
         }
         else
@@ -152,6 +156,22 @@ public sealed partial class PickerWindow
             SetForegroundWindow(Handle);
         if (Search.IsEnabled)
             Search.Focus(FocusState.Programmatic);
+    }
+
+    /// <summary>Before the picker shows: the app in front is where Return pastes.</summary>
+    /// <param name="pressedIn">The window the opening shortcut was pressed in. If the person has moved on to
+    /// another one since, Return only copies.</param>
+    private void TakeTarget(nint foreground, nint? pressedIn)
+    {
+        capture = NativePaste.Capture(Handle);
+        if (capture is not null && previewWindows.FirstOrDefault(reader =>
+            WinRT.Interop.WindowNative.GetWindowHandle(reader) == foreground)?.ActiveTitle is { } title)
+            capture = capture with { Clue = new PickerIntentSuggest(PickerSuggestionKind.Pdf, title) };
+        // Pressed in Ibis itself, the earlier target stays.
+        if (pressedIn is { } window && !OwnWindowActive(window) &&
+            capture is { Target: not null } taken && MainWindow(taken.Window) != window)
+            capture = taken with { Target = null };
+        captureSuperseded = false;
     }
 
     private void PresentPopup(nint foreground, string[]? screenLines = null, bool openLibrary = true)
@@ -366,6 +386,9 @@ public sealed partial class PickerWindow
         return owner != 0 && owner == (uint)Environment.ProcessId;
     }
 
+    /// <summary>The window a menu or dialog belongs to, or the window itself.</summary>
+    private static nint MainWindow(nint window) => GetAncestor(window, 3); // GA_ROOTOWNER
+
     private void ApplyPin(bool keepOpen)
     {
         if (AppWindow.Presenter is OverlappedPresenter presenter && presenter.IsAlwaysOnTop != keepOpen)
@@ -539,12 +562,6 @@ public sealed partial class PickerWindow
         return DefSubclassProc(hwnd, message, key, data);
     }
 
-    private void RememberAppend(ProjectAppendUndo? append)
-    {
-        if (append is not null && notificationArea is { } tray)
-            tray.ProjectAppend = append;
-    }
-
     private async Task RefreshTrayAsync(PickerEngine client, NotificationArea tray)
     {
         var token = closing.Token;
@@ -594,14 +611,13 @@ public sealed partial class PickerWindow
                 SearchFromScreen(previous);
                 break;
             case NotificationArea.Command.ChooseLibrary:
+                ShowPopup(forceForeground: true);
+                Execute(PickerActionId.ChooseLibrary);
+                break;
             case NotificationArea.Command.Settings:
                 OpenSettings();
                 if (settingsWindow is { } settings)
-                {
                     SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(settings));
-                    if (command == NotificationArea.Command.ChooseLibrary)
-                        settings.ChooseLibraryWhenReady();
-                }
                 break;
             case NotificationArea.Command.ChoosePreviewFile:
                 ChoosePreviewFile();
@@ -626,13 +642,16 @@ public sealed partial class PickerWindow
                 break;
             case NotificationArea.Command.UndoProjectAppend:
                 if (selection.Append is { } append && notificationArea?.ProjectAppend == append)
-                    RunTrayChange(async client =>
-                    {
-                        var result = await client.UndoProjectAppendAsync(append, closing.Token);
-                        if (result.Undone && notificationArea?.ProjectAppend == append)
-                            notificationArea.ProjectAppend = null;
-                        return result.Message;
-                    });
+                    RunTrayChange(async client => (await client.UndoProjectAppendAsync(append, closing.Token)).Message);
+                break;
+            case NotificationArea.Command.DecideProject when selection.Decide is { } decide:
+                // Adding answers with a notice of its own.
+                RunTrayChange(async client =>
+                {
+                    if ((await client.PickerProjectDecideAsync(decide, closing.Token)).Query is { } query)
+                        await ShowReference(client, query);
+                    return null;
+                });
                 break;
             case NotificationArea.Command.PausePaste:
             case NotificationArea.Command.ResumePaste:
@@ -693,6 +712,9 @@ public sealed partial class PickerWindow
 
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern uint GetWindowThreadProcessId(nint hwnd, out uint process);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern nint GetAncestor(nint hwnd, uint flags);
 
     [DllImport("user32.dll", ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

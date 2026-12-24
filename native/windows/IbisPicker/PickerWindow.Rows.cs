@@ -199,7 +199,6 @@ public sealed partial class PickerWindow
         ibisWindow = window;
         ApplyAppearance(window);
         window.Closed += (_, _) => ibisWindow = null;
-        window.DidAppendProject = RememberAppend;
         BringForward(window, true);
         return window;
     }

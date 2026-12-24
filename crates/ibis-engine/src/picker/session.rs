@@ -4,6 +4,7 @@
 use super::{DRAFT_KEPT_FOR, PickerDraft, PickerResume, PickerSearchResult, preview, problem_status, search};
 use crate::catalogue;
 use crate::citations::SessionId;
+use crate::settings::LibraryUndo;
 use crate::{Cancellation, Engine, outputs};
 use ibis_core::contract::picker::*;
 use ibis_core::contract::*;
@@ -97,6 +98,10 @@ pub struct PickerSession {
     opening: PickerOpening,
     /// An editor opening never replaces the ordinary draft, even after delivery.
     opened_for_editor: bool,
+    /// The editor got this citation, or may have. It is never offered again.
+    editor_has_it: bool,
+    /// The citation that was waiting when an editor asked, for as long as Undo brings it back.
+    waiting: Option<PickerDraft>,
     practice: bool,
     presentation: PickerPresentation,
     prepared_reference_list: Option<std::sync::Arc<()>>,
@@ -183,7 +188,10 @@ pub struct PickerSession {
     notice_generation: u64,
     notice_prompt: Option<NoticePrompt>,
     notices: notice::Notices,
+    /// Undo took this library switch back; the connection owns the settings.
+    pub(super) undone_library: Option<u64>,
     pub(super) assistant_notice: Option<PickerNotice>,
+    pub(super) project_reference: Option<ibis_core::contract::picker::ProjectOpenReference>,
     choices: PickerChoices,
     surface: surface::Surface,
     online: online::Online,
@@ -353,7 +361,7 @@ impl PickerSession {
         state
     }
 
-    fn resume_citation(&mut self, engine: &Engine, resume: PickerResume) {
+    fn resume_citation(&mut self, engine: &Engine, mut resume: PickerResume) {
         self.resumed = resume.dismissed_for.and_then(|age| match age.as_secs() / 60 {
             0 => Some(crate::catalogue::say(self.language, "picker-native-resumed-now", &[])),
             minutes => catalogue::count_in(self.language, "picker-native-resumed-minutes", minutes as usize),
@@ -369,7 +377,17 @@ impl PickerSession {
                 Instant::now(),
             );
         }
+        let mut undo = None;
+        let waiting = resume.citation.waiting.take();
+        if let Some(waiting) = &waiting {
+            self.restore_citation(engine, (**waiting).clone());
+            undo = self
+                .has_citation()
+                .then(|| self.selection_undo(Some(self.held.clone())));
+        }
         self.restore_citation(engine, resume.citation);
+        self.waiting = waiting.filter(|_| undo.is_some()).map(|waiting| *waiting);
+        self.undo = undo;
     }
 
     /// What settings choose for this picker. Rows already found take other
@@ -452,6 +470,13 @@ impl PickerSession {
         )
     }
 
+    /// Another library starts with an empty search.
+    pub(super) fn forget_search(&mut self) {
+        self.query.clear();
+        self.palette_source_query.clear();
+        self.last_search.clear();
+    }
+
     pub(super) fn last_search(&self) -> Option<&str> {
         (!self.last_search.trim().is_empty()).then_some(&self.last_search)
     }
@@ -498,6 +523,20 @@ impl PickerSession {
         self.notices.set_remark(text, Instant::now());
     }
 
+    /// Says that the library was switched, and has Undo switch it back.
+    pub(super) fn set_library_undo(&mut self, undo: LibraryUndo) {
+        let text = crate::catalogue::say(self.language, crate::settings::LIBRARY_SWITCHED, &[]);
+        self.notices.set_library_undo(text, undo, Instant::now());
+    }
+
+    pub(super) fn undoes_library(&self) -> bool {
+        self.notices.library_undo(Instant::now()).is_some()
+    }
+
+    fn can_undo(&self) -> bool {
+        self.undo.is_some() || self.undoes_library()
+    }
+
     pub(super) fn delivery_closed(&mut self) {
         if !self.surface.keep_open {
             self.forget_shown();
@@ -507,18 +546,7 @@ impl PickerSession {
         self.delivered();
     }
 
-    pub(super) fn set_receipt(&mut self, receipt: &mut DeliveryReceipt, project_notice: Option<String>) {
-        // An append can fail independently of the clipboard or editor write.
-        if let Some(problem) = project_notice {
-            receipt.text = if receipt.show {
-                format!("{}\n{problem}", receipt.text)
-            } else {
-                problem
-            };
-            receipt.show = true;
-            receipt.needs_attention = true;
-            receipt.copied_text = None;
-        }
+    pub(super) fn set_receipt(&mut self, receipt: &mut DeliveryReceipt) {
         // A kept-open picker comes back and says it itself.
         receipt.say_outside = receipt.show && receipt.needs_attention && !self.surface.keep_open;
         self.notices.set_receipt(receipt, Instant::now());
@@ -645,6 +673,7 @@ impl PickerSession {
                 .collect(),
             keep_order: self.keep_order,
             held: self.format(),
+            waiting: None,
         }
     }
 
@@ -690,6 +719,8 @@ impl PickerSession {
 
     /// After a delivery or Start Over, there is no citation left to resume.
     pub fn delivered(&mut self) {
+        self.editor_has_it = false;
+        self.waiting = None;
         self.held_return = None;
         self.prepared_reference_list = None;
         self.passive_since = None;
@@ -866,6 +897,23 @@ impl PickerSession {
 
     pub(super) fn keeps_draft(&self) -> bool {
         !self.opened_for_editor
+    }
+
+    pub(super) fn editor_has_it(&mut self) {
+        self.editor_has_it = true;
+    }
+
+    pub(super) fn has_unsent_editor_citation(&self) -> bool {
+        self.opened_for_editor && !self.editor_has_it && !self.added.is_empty()
+    }
+
+    pub(super) fn waiting(&self) -> Option<&PickerDraft> {
+        self.waiting.as_ref()
+    }
+
+    pub(super) fn keep_editor_citation(&mut self, waiting: Option<PickerDraft>) {
+        self.opened_for_editor = false;
+        self.waiting = waiting;
     }
 
     pub(super) fn answers_editor(&self, request: &super::editors::Request) -> bool {
@@ -1296,8 +1344,12 @@ impl PickerSession {
                 }
             }
             Undo => {
-                self.notices.clear_removal();
-                if let Some(undo) = self.undo.take() {
+                self.undone_library = self.notices.library_undo(Instant::now());
+                self.notices.clear_undo();
+                if self.undone_library.is_none()
+                    && let Some(undo) = self.undo.take()
+                {
+                    self.waiting = None;
                     self.redo = self.apply_edit(undo);
                 }
             }
@@ -1694,14 +1746,19 @@ impl PickerSession {
     }
 
     fn save_selection_undo(&mut self, restore_format: Option<Option<String>>) {
-        self.notices.clear_removal();
+        self.notices.clear_undo();
+        self.waiting = None;
         self.redo = None;
-        self.undo = Some(PickerUndo::Selection {
+        self.undo = Some(self.selection_undo(restore_format));
+    }
+
+    fn selection_undo(&self, restore_format: Option<Option<String>>) -> PickerUndo {
+        PickerUndo::Selection {
             added: self.added.clone(),
             missing: self.missing.clone(),
             keep_order: self.keep_order,
             restore_format,
-        });
+        }
     }
 
     fn apply_edit(&mut self, edit: PickerUndo) -> Option<PickerUndo> {
@@ -1965,6 +2022,7 @@ impl PickerSession {
     }
 
     fn remove_added(&mut self, index: usize) {
+        self.waiting = None;
         self.redo = None;
         self.undo = Some(self.take_added(index));
     }
@@ -2358,6 +2416,8 @@ impl PickerSession {
                     .is_some_and(|output| self.can_review_output(output.kind))
             })
             .cloned();
+        let project_reference = self.project_reference.as_ref().filter(|_| !self.practice);
+        let assistant = project_reference.map(notice::project_reference).or(assistant);
         let mut notice = self.notice_opening.project(
             NoticeProjection {
                 loading: (self.opening.loading() && self.rows().next().is_some())
@@ -2366,11 +2426,9 @@ impl PickerSession {
                 reload,
                 screen_problem: self.screen_problem.clone().map(notice::problem),
                 online: input.is_none().then(|| self.online.notice(language, &online)).flatten(),
+                undo: self.notices.undo(now),
                 ordinary: NoticeCandidates {
-                    problem: problem
-                        .clone()
-                        .map(notice::problem)
-                        .or_else(|| self.notices.removal(now)),
+                    problem: problem.clone().map(notice::problem),
                     copy: copy.or_else(|| self.notices.receipt(now)),
                     // What Return would leave out matters more than where the draft came from.
                     resumed: self.notices.resumed(now).filter(|_| self.missing.is_empty()),
@@ -2450,7 +2508,7 @@ impl PickerSession {
                 .map(|entry| &entry.edit_target),
             entries: &entries,
             can_keep_order: self.can_keep_order(),
-            can_undo: self.undo.is_some(),
+            can_undo: self.can_undo(),
             can_redo: self.redo.is_some(),
             // The highlighted row alone is nothing the person built.
             has_draft: self.has_draft(),
@@ -2659,7 +2717,7 @@ impl PickerSession {
             deliver: None,
             keep_order,
             can_keep_order: self.can_keep_order(),
-            can_undo: self.undo.is_some(),
+            can_undo: self.can_undo(),
             can_redo: self.redo.is_some(),
             format_scope: self.scope.clone(),
             format,

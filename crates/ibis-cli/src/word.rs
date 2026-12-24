@@ -288,6 +288,16 @@ fn refresh_command(matches: &ArgMatches) -> document::Command {
     }
 }
 
+/// What a refresh did. One that wrote nothing says so, and where its details came from.
+#[cfg(any(test, target_os = "macos", windows))]
+fn refreshed(written: usize, restyle: bool, from_library: bool) -> &'static str {
+    match (written > 0 || restyle, from_library) {
+        (true, _) => "Updated the document.",
+        (false, true) => "Nothing changed.",
+        (false, false) => "Nothing changed. Citations keep the details saved in the document.",
+    }
+}
+
 /// Edits the front Word document: a citation or bibliography at the cursor,
 /// or every field brought up to date. The picker runs `insert --with-app`
 /// with the resolved citation it granted.
@@ -355,6 +365,7 @@ fn edit(
         },
     );
     let restyle = name == "refresh" && style.is_some();
+    let from_library = matches!(command, Command::RefreshFromLibrary);
     // A new document takes APA, as the help says; one with a style keeps it.
     let style = style.or_else(|| (name != "refresh").then(|| "apa".to_owned()));
     let libraries = Libraries::new(engine, matches, defaults);
@@ -427,6 +438,7 @@ fn edit(
     } else {
         match outcome {
             Outcome::Written {
+                written,
                 kept,
                 held,
                 changed,
@@ -438,7 +450,7 @@ fn edit(
                 let done = match name {
                     "insert" => "Inserted the citation.",
                     "bibliography" => "Inserted the bibliography.",
-                    _ => "Updated the document.",
+                    _ => refreshed(written, restyle, from_library),
                 };
                 writeln!(output, "{done}").and_then(|()| {
                     if outdated {

@@ -402,7 +402,6 @@ app-library-zotero-try-again = no se pudo leer Zotero en este momento. Inténtal
 # $error is one of the sentences above.
 # $name is the library’s name; $error is one of the sentences above.
 app-library-not-refreshed = No se pudo actualizar la biblioteca. Se conservan las últimas referencias cargadas.
-app-command-snapshot-changed = La biblioteca cambió. Vuelve a buscar.
 app-command-shared-citation-key = la clave de cita `{ $key }` pertenece a más de una referencia
 app-command-citation-too-large = Esta cita tiene demasiado texto. Acorta sus campos o elimina referencias.
 
@@ -1088,6 +1087,37 @@ row-et-al = et al.
 reader-indicator = Pág. { $printed } · Página { $index } de { $count } del PDF
 picker-project-undo = Deshacer la incorporación de referencias a la bibliografía de { $project }
 picker-project-undone = Se restauró la bibliografía de { $project }.
+picker-project-missing =
+    { $count ->
+        [0] «{ $title }» aún no está en la bibliografía de { $project }.
+        [one] «{ $title }» y { $count } referencia más aún no están en la bibliografía de { $project }.
+        [many] «{ $title }» y { $count } de referencias más aún no están en la bibliografía de { $project }.
+       *[other] «{ $title }» y { $count } referencias más aún no están en la bibliografía de { $project }.
+    }
+picker-project-unconfirmed =
+    { $count ->
+        [0] Ibis no pudo saber si la cita llegó, así que «{ $title }» no se añadió a la bibliografía de { $project }.
+        [one] Ibis no pudo saber si la cita llegó, así que «{ $title }» y { $count } referencia más no se añadieron a la bibliografía de { $project }.
+        [many] Ibis no pudo saber si la cita llegó, así que «{ $title }» y { $count } de referencias más no se añadieron a la bibliografía de { $project }.
+       *[other] Ibis no pudo saber si la cita llegó, así que «{ $title }» y { $count } referencias más no se añadieron a la bibliografía de { $project }.
+    }
+picker-project-added =
+    { $count ->
+        [0] Se añadió «{ $title }» a la bibliografía de { $project }.
+        [one] Se añadieron «{ $title }» y { $count } referencia más a la bibliografía de { $project }.
+        [many] Se añadieron «{ $title }» y { $count } de referencias más a la bibliografía de { $project }.
+       *[other] Se añadieron «{ $title }» y { $count } referencias más a la bibliografía de { $project }.
+    }
+picker-project-clash = En tu texto, { $key } ahora se refiere a «{ $other }» en la bibliografía de { $project }, no a «{ $title }». No se añadió nada. Asigna otra clave de cita a «{ $title }» y luego reemplaza la cita en tu texto.
+picker-project-unreadable = Ibis no puede leer { $file }. Comprueba que todavía esté en su lugar y sea legible.
+picker-project-unwritable = Ibis no pudo escribir en { $file }. Comprueba que se pueda escribir en el archivo y que haya espacio libre en el disco.
+picker-project-moved =
+    { $count ->
+        [0] { $project } ya no usa la bibliografía que tenía cuando citaste «{ $title }», así que no se añadió.
+        [one] { $project } ya no usa la bibliografía que tenía cuando citaste «{ $title }» y { $count } referencia más, así que no se añadieron.
+        [many] { $project } ya no usa la bibliografía que tenía cuando citaste «{ $title }» y { $count } de referencias más, así que no se añadieron.
+       *[other] { $project } ya no usa la bibliografía que tenía cuando citaste «{ $title }» y { $count } referencias más, así que no se añadieron.
+    }
 # Why a project bibliography could not be read, after picker-project-failed.
 picker-editor-waiting = Preparando la cita para tu editor en { $format }. Pulsa Esc para cancelar.
 # The header names the format an editor asked for; this line says only who asked.
@@ -1732,9 +1762,6 @@ app-project-error-duplicate-name = Un proyecto ya tiene ese nombre. Elige otro n
 app-project-error-not-found = Ese proyecto ya no está disponible. Elige un proyecto de nuevo.
 app-project-error-too-many = Ibis guarda un máximo de 64 proyectos. Quita uno antes de añadir otro.
 app-project-error-invalid = La definición del proyecto no es válida. Comprueba los ajustes.
-app-project-error-changed = El proyecto o destino cambió. Abre el menú de formato de nuevo.
-app-project-error-editor = El editor ha indicado el formato para esta solicitud. Termínala antes de cambiar de proyecto.
-app-project-error-output = El formato de este proyecto no está disponible en el selector. Elige otro formato.
 app-settings-error-unreadable = No se pudo leer o guardar el archivo de ajustes.
 app-settings-error-invalid = El archivo de ajustes no es válido. Abre Ajustes para revisarlo.
     .settings = settings.json no es válido. Ibis usa los últimos ajustes que pudo leer.
@@ -1887,7 +1914,7 @@ picker-key-close = Borrar la búsqueda o cerrar
 picker-key-remove-last = Eliminar la última referencia
 picker-key-deliver-by-number = Pegar o copiar por número
 picker-key-move-token = Moverse entre fichas
-picker-reopen-last = Cambiar la última cita
+picker-reopen-last = Reutilizar la última cita
 picker-row-menu = Acciones de la referencia
 picker-row-files = Archivos
 picker-peek-named = Mostrar la vista rápida de { $name }

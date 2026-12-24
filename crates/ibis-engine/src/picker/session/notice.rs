@@ -1,8 +1,9 @@
 use super::PickerStatus;
+use crate::settings::LibraryUndo;
 use ibis_core::contract::Language;
 use ibis_core::contract::picker::{
     DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerActionId, PickerFix, PickerNotice, PickerNoticeAction,
-    PickerNoticeKind, PickerProblemKind,
+    PickerNoticeKind, PickerProblemKind, ProjectOpenReference, ProjectReferenceDecision,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -36,7 +37,10 @@ impl Timed {
 pub(super) struct Notices {
     next: u64,
     standing: VecDeque<PickerNotice>,
-    removal: Option<Timed>,
+    /// The newest change Undo takes back: a removed reference, or the library
+    /// switch in `library`. One place, so the notice shown and Undo agree.
+    undo: Option<Timed>,
+    library: Option<LibraryUndo>,
     receipt: Option<Timed>,
     remark: Option<Timed>,
     resumed: Option<Timed>,
@@ -69,12 +73,14 @@ impl Notices {
     }
 
     pub fn clear_draft(&mut self) {
-        self.removal = None;
+        self.clear_undo();
         self.resumed = None;
     }
 
-    pub fn clear_removal(&mut self) {
-        self.removal = None;
+    /// A later change to the citation is what Undo takes back from here.
+    pub fn clear_undo(&mut self) {
+        self.undo = None;
+        self.library = None;
     }
 
     pub fn typed(&mut self) {
@@ -83,7 +89,19 @@ impl Notices {
     }
 
     pub fn set_removal(&mut self, text: String, now: Instant) {
-        self.removal = Some(self.timed(removal(text), now, REMOVAL_LIFETIME));
+        self.library = None;
+        self.undo = Some(self.timed(undoable(text), now, REMOVAL_LIFETIME));
+    }
+
+    pub fn set_library_undo(&mut self, text: String, undo: LibraryUndo, now: Instant) {
+        let left = undo.shown_until.saturating_duration_since(now);
+        self.undo = Some(self.timed(undoable(text), now, left));
+        self.library = Some(undo);
+    }
+
+    /// The library switch Undo takes back now. Like any Undo, it outlasts its notice.
+    pub fn library_undo(&self, now: Instant) -> Option<u64> {
+        self.library.filter(|undo| now < undo.until).map(|undo| undo.token)
     }
 
     pub fn set_receipt(&mut self, receipt: &DeliveryReceipt, now: Instant) {
@@ -121,8 +139,8 @@ impl Notices {
         self.resumed = Some(self.timed(resumed(text), now, REMARK_LIFETIME));
     }
 
-    pub fn removal(&self, now: Instant) -> Option<PickerNotice> {
-        self.removal.as_ref()?.show(now)
+    pub fn undo(&self, now: Instant) -> Option<PickerNotice> {
+        self.undo.as_ref()?.show(now)
     }
 
     pub fn receipt(&self, now: Instant) -> Option<PickerNotice> {
@@ -141,15 +159,10 @@ impl Notices {
         if self.current != Some(id) {
             return;
         }
-        let timed = [
-            &mut self.removal,
-            &mut self.receipt,
-            &mut self.remark,
-            &mut self.resumed,
-        ]
-        .into_iter()
-        .filter_map(Option::as_mut)
-        .find(|timed| timed.notice.id == id);
+        let timed = [&mut self.undo, &mut self.receipt, &mut self.remark, &mut self.resumed]
+            .into_iter()
+            .filter_map(Option::as_mut)
+            .find(|timed| timed.notice.id == id);
         if let Some(timed) = timed {
             if paused && timed.paused.is_none() {
                 timed.paused = timed.until.checked_duration_since(now).filter(|time| !time.is_zero());
@@ -264,12 +277,15 @@ pub(super) fn learned(intent: &ibis_core::contract::picker::PickerIntent) -> Vec
 pub(super) fn is_tip(prompt: NoticePrompt) -> bool {
     !matches!(
         prompt,
-        NoticePrompt::OpenAtLogin | NoticePrompt::RestartToUpdate | NoticePrompt::CrashReport
+        NoticePrompt::OpenAtLogin
+            | NoticePrompt::RestartToUpdate
+            | NoticePrompt::CrashReport
+            | NoticePrompt::ProjectReference
     )
 }
 
 pub(super) fn resolve_action_label(notice: &mut PickerNotice, language: Language) {
-    if notice.assistant_output.is_some() {
+    if notice.assistant_output.is_some() || notice.prompt == Some(NoticePrompt::ProjectReference) {
         return;
     }
     let id = match notice.action {
@@ -338,12 +354,12 @@ pub(super) fn problem(status: PickerStatus) -> PickerNotice {
     }
 }
 
-pub(super) fn removal(text: String) -> PickerNotice {
+pub(super) fn undoable(text: String) -> PickerNotice {
     PickerNotice {
         id: 0,
         remaining_ms: None,
         text,
-        kind: PickerNoticeKind::Removal,
+        kind: PickerNoticeKind::Undo,
         // A button the shell keeps in view however long the reference's name is.
         action: Some(PickerNoticeAction::Undo),
         action_label: None,
@@ -375,6 +391,22 @@ pub(super) fn prompt(text: String, prompt: NoticePrompt) -> PickerNotice {
         prompt: Some(prompt),
         opening: 0,
         assistant_output: None,
+    }
+}
+
+/// A cited reference that is not in its project's `.bib`, until it is solved
+/// or dismissed.
+pub(super) fn project_reference(open: &ProjectOpenReference) -> PickerNotice {
+    let solve = open
+        .actions
+        .first()
+        .filter(|action| action.decision != ProjectReferenceDecision::Dismiss);
+    PickerNotice {
+        kind: PickerNoticeKind::Problem,
+        action: solve.map(|_| PickerNoticeAction::Respond),
+        action_label: solve.map(|action| action.label.clone()),
+        command: solve.map(|_| PickerActionId::RespondToNotice),
+        ..prompt(open.text.clone(), NoticePrompt::ProjectReference)
     }
 }
 
@@ -505,6 +537,7 @@ pub(super) struct NoticeProjection<'a> {
     pub reload: Option<PickerNotice>,
     pub screen_problem: Option<PickerNotice>,
     pub online: Option<PickerNotice>,
+    pub undo: Option<PickerNotice>,
     pub ordinary: NoticeCandidates<PickerNotice>,
     pub warnings: Option<PickerNotice>,
     pub query: &'a str,
@@ -526,17 +559,17 @@ impl<T> Default for NoticeCandidates<T> {
 
 impl NoticeOpening {
     pub fn project(&mut self, projection: NoticeProjection<'_>, memory: &NoticeMemory) -> Option<PickerNotice> {
-        if let Some(loading) = projection.loading {
-            return Some(loading);
+        // A standing status never hides Undo: a library that opens slowly, or not at all, can be switched back.
+        if projection.loading.is_some() || !projection.library_ready {
+            return projection.undo.or(projection.loading).or(projection.online);
         }
-        if !projection.library_ready {
-            return projection.online;
-        }
+        let mut ordinary = projection.ordinary;
+        ordinary.problem = ordinary.problem.or(projection.undo);
         projection
             .reload
             .or(projection.screen_problem)
             .or(projection.online)
-            .or_else(|| self.choose(projection.ordinary, projection.query, memory))
+            .or_else(|| self.choose(ordinary, projection.query, memory))
             .or(projection.warnings)
     }
 
@@ -734,21 +767,21 @@ mod tests {
         let mut notices = Notices::default();
         let started = Instant::now();
         notices.set_removal("Removed Invented bridges".into(), started);
-        let mut notice = notices.removal(started).unwrap();
+        let mut notice = notices.undo(started).unwrap();
         let id = notice.id;
         assert_eq!(notice.remaining_ms, Some(6_000));
         notices.shown(Some(&mut notice), started);
         notices.interact(id, true, started + Duration::from_secs(2));
         let later = started + Duration::from_secs(60);
-        let paused = notices.removal(later).unwrap();
+        let paused = notices.undo(later).unwrap();
         assert_eq!(paused.id, id);
         assert_eq!(paused.remaining_ms, None);
         // A delayed hover from a discarded notice cannot resume this one.
         notices.interact(id + 1, false, later);
-        assert_eq!(notices.removal(later).unwrap().remaining_ms, None);
+        assert_eq!(notices.undo(later).unwrap().remaining_ms, None);
         notices.interact(id, false, later);
-        assert_eq!(notices.removal(later).unwrap().remaining_ms, Some(4_000));
-        assert!(notices.removal(later + Duration::from_secs(4)).is_none());
+        assert_eq!(notices.undo(later).unwrap().remaining_ms, Some(4_000));
+        assert!(notices.undo(later + Duration::from_secs(4)).is_none());
     }
 
     #[test]

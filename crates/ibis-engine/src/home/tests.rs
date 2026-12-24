@@ -302,10 +302,18 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
     let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
     let item = report.citations[0].items[0].clone();
     crate::picker::Drafts::beside(&fixture.settings)
-        .save(&crate::picker::PickerDraft {
-            items: vec![(item.clone(), Default::default())],
-            ..Default::default()
-        })
+        .save(
+            settings::load(&fixture.settings)
+                .cites()
+                .unwrap()
+                .portable
+                .library
+                .as_ref(),
+            &crate::picker::PickerDraft {
+                items: vec![(item.clone(), Default::default())],
+                ..Default::default()
+            },
+        )
         .unwrap();
     let selection = HomePackSource::Selection {
         items: vec![item.clone(), item],

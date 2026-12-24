@@ -301,6 +301,7 @@ enum StatusCommand: String, Hashable, Sendable {
     case library = "library"
     case reviewAiAdditions = "review-ai-additions"
     case undoProjectAppend = "undo-project-append"
+    case openProjectReferences = "open-project-references"
     case pasteAccess = "paste-access"
     case aiAccess = "ai-access"
     case settings = "settings"
@@ -3125,6 +3126,7 @@ enum SettingsDeclaration {
         StatusItem(command: .library, groupStart: true),
         StatusItem(command: .reviewAiAdditions, groupStart: true),
         StatusItem(command: .undoProjectAppend, groupStart: false),
+        StatusItem(command: .openProjectReferences, groupStart: false),
         StatusItem(command: .pasteAccess, groupStart: true),
         StatusItem(command: .aiAccess, groupStart: false),
         StatusItem(command: .settings, groupStart: true),

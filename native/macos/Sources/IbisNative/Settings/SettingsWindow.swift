@@ -456,9 +456,7 @@ final class SettingsModel: ObservableObject {
             open.canChooseDirectories = true
             open.canCreateDirectories = purpose != .installDirectory
         case .importStyle: panel.allowedContentTypes = [styleType]
-        case .keptBib:
-            panel.allowedContentTypes = [UTType(filenameExtension: "bib")].compactMap { $0 }
-            panel.nameFieldStringValue = "Library.bib"
+        case .keptBib: panel.offer("Library.bib", ext: "bib")
         default: panel.allowedContentTypes = [.json]
         }
         if purpose == .exportSettings {

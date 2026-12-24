@@ -55,10 +55,6 @@ extension PickerStore {
 
     @discardableResult
     func run(_ command: PickerCommand, repeating: Bool = false) -> Bool {
-        if command == .undo, libraryUndo != nil {
-            if !repeating { undoLibraryChoice() }
-            return true
-        }
         guard canRun(command) else { return false }
         if repeating && action(command)?.mayRepeat != true { return true }
         if [.page, .toggle, .actions].contains(command), NSApp?.currentEvent?.type == .keyDown {
@@ -159,7 +155,7 @@ extension PickerStore {
             return
         }
         let succeeded = switch effect {
-        case .run, .preview: true
+        case .run, .preview, .reopenLibrary: true
         case .copy(let text): copyText(text)
         case .copyCitation(let content): copyCitation(content)
         case let .open(page, uri): openPickerLink(uri, at: page)

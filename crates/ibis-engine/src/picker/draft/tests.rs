@@ -23,10 +23,10 @@ fn a_citation_saved_by_one_engine_comes_back_in_another() -> io::Result<()> {
     assert!(draft.keep_order);
 
     let directory = tempfile::tempdir()?;
-    drafts_in(&directory).save(&draft)?;
+    drafts_in(&directory).save(None, &draft)?;
     let saved = fs::read_to_string(directory.path().join("picker-draft.json"))?;
     assert!(!saved.contains("vale 12"), "the typed search is never saved");
-    let loaded = drafts_in(&directory).load().map(|(draft, _)| draft);
+    let loaded = drafts_in(&directory).load(None).map(|(draft, _)| draft);
     assert_eq!(loaded.as_ref(), Some(&draft));
 
     let mut restarted = session(&engine, "apa");
@@ -226,6 +226,61 @@ fn a_reference_the_open_library_lacks_stays_in_the_draft_and_the_picker_says_so(
 }
 
 #[test]
+fn a_paper_repeated_on_purpose_comes_back_twice() {
+    let (_library, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    act(&mut picker, &engine, json!({"intent":"type","query":"vale"}));
+    let state = act(&mut picker, &engine, json!({"intent":"add"}));
+    let occurrence = state.citation[0].edit_target.occurrence;
+    act(&mut picker, &engine, json!({"intent":"repeat","occurrence":occurrence}));
+    let draft = picker.draft();
+    assert_eq!(draft.items.len(), 2);
+    assert_eq!(draft.items[0], draft.items[1]);
+
+    let mut reopened = session(&engine, "apa");
+    let state = reopened.open(
+        &engine,
+        ready_library(),
+        scope("apa"),
+        Vec::new(),
+        ibis_core::contract::Language::English,
+        Some(draft.clone().into()),
+    );
+    assert_eq!(state.citation.iter().filter(|entry| entry.added).count(), 2);
+    assert_eq!(reopened.draft(), draft);
+}
+
+#[test]
+fn two_pickers_saving_at_once_keep_the_citations_of_both_libraries() {
+    let (_library, engine) = two_books();
+    let item = engine.snapshot().unwrap().objects()[0].object.id().clone();
+    let directory = tempfile::tempdir().unwrap();
+    let libraries = ["harbour.bib", "river.bib"].map(|name| LibrarySetting::Bibtex(name.into()));
+    for round in 0..40 {
+        let draft = PickerDraft {
+            items: vec![(item.clone(), PickerDetails::default())],
+            keep_order: false,
+            held: Some(round.to_string()),
+            waiting: None,
+        };
+        let together = std::sync::Barrier::new(libraries.len());
+        std::thread::scope(|scope| {
+            for library in &libraries {
+                scope.spawn(|| {
+                    let drafts = drafts_in(&directory);
+                    together.wait();
+                    drafts.save(Some(library), &draft).unwrap();
+                });
+            }
+        });
+        for library in &libraries {
+            let saved = drafts_in(&directory).load(Some(library)).map(|(saved, _)| saved);
+            assert_eq!(saved.as_ref(), Some(&draft), "round {round}, {library:?}");
+        }
+    }
+}
+
+#[test]
 fn a_merged_reference_is_followed_to_where_it_went_and_cited_once() {
     let (_library, engine) = two_books();
     let mut picker = session(&engine, "apa");
@@ -270,17 +325,18 @@ fn an_empty_or_stale_draft_leaves_nothing_behind() -> io::Result<()> {
     let directory = tempfile::tempdir()?;
     let drafts = drafts_in(&directory);
     let path = directory.path().join("picker-draft.json");
-    drafts.save(&PickerDraft::default())?;
+    drafts.save(None, &PickerDraft::default())?;
     assert!(!path.exists());
 
-    let stale = r#"{"version":1,"at_ms":1,"draft":{"items":[],"keep_order":false,"held":null}}"#;
+    let stale =
+        r#"{"version":2,"drafts":[{"library":null,"at_ms":1,"draft":{"items":[],"keep_order":false,"held":null}}]}"#;
     fs::write(&path, stale)?;
-    assert_eq!(drafts.load(), None, "a draft older than ten minutes is ignored");
-    drafts.save(&PickerDraft::default())?;
+    assert_eq!(drafts.load(None), None, "a draft older than ten minutes is ignored");
+    drafts.save(None, &PickerDraft::default())?;
     assert!(!path.exists(), "a delivered or emptied citation removes the file");
 
     fs::write(&path, "not json")?;
-    assert_eq!(drafts.load(), None);
+    assert_eq!(drafts.load(None), None);
     Ok(())
 }
 
@@ -292,10 +348,10 @@ fn turning_recent_citations_off_removes_the_draft() -> io::Result<()> {
     act(&mut picker, &engine, json!({"intent":"add"}));
     let directory = tempfile::tempdir()?;
     let settings = directory.path().join("settings.json");
-    drafts_in(&directory).save(&picker.draft())?;
+    drafts_in(&directory).save(None, &picker.draft())?;
     crate::recents::clear_disabled(&settings)?;
     assert!(
-        drafts_in(&directory).load().is_some(),
+        drafts_in(&directory).load(None).is_some(),
         "Recent citations is on by default"
     );
     fs::write(&settings, r#"{"schema_version":2,"recent_citations":false}"#)?;

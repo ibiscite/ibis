@@ -905,26 +905,69 @@ impl Engine {
 
     /// Take up what the Library saved since a picker read its source, so one
     /// record answers in both. The new publication retires a source read that
-    /// began before it. `seen` is the last save this picker took up.
-    pub(crate) fn refresh_committed(&self, settings: &Path) -> Result<(), EngineError> {
+    /// began before it. Says whether that changed what the engine shows.
+    pub(crate) fn refresh_committed(&self, settings: &Path) -> Result<bool, EngineError> {
         let root = crate::settings::library_root(settings)?;
         let saved = {
             let mut registry = self.shared.sources.recover_lock();
             let saved = registry.watch.current(&root)?;
             if saved.is_none() || saved == registry.refreshed {
-                return Ok(());
+                return Ok(false);
             }
             saved
         };
-        let local = LocalLibrary::connect(&root)?;
-        if let Some(shown) = self.state()?.libraries.get(&local.id) {
-            let snapshot = merge::committed(&local.db, &local.id)?;
-            if shown.revision != snapshot.fingerprints().full {
-                self.publish_committed(&local.id, &snapshot, None, crate::sync::folder::health(&local.db)?)?;
-            }
+        let newer = self.newer_save(&root)?;
+        let published = newer.is_some();
+        if let Some((local, snapshot)) = newer {
+            self.publish_committed(&local.id, &snapshot, None, crate::sync::folder::health(&local.db)?)?;
         }
         self.shared.sources.recover_lock().refreshed = saved;
-        Ok(())
+        Ok(published)
+    }
+
+    /// The Library as last saved, if that isn't what is shown here.
+    fn newer_save(&self, root: &Path) -> Result<Option<(LocalLibrary, Snapshot)>, EngineError> {
+        let local = LocalLibrary::connect(root)?;
+        let state = self.state()?;
+        let Some(shown) = state.libraries.get(&local.id) else {
+            return Ok(None);
+        };
+        let snapshot = merge::committed(&local.db, &local.id)?;
+        Ok((shown.revision != snapshot.fingerprints().full).then_some((local, snapshot)))
+    }
+
+    /// Whether what is shown here is the Library as last saved, with its files
+    /// as they are now. Every source is read into the Library, so its saves
+    /// count what any window or process of Ibis read or changed.
+    pub(crate) fn shows_last_save(&self) -> bool {
+        self.reads_current_files()
+            && self
+                .settings_path()
+                .is_none_or(|settings| self.at_last_save(settings).unwrap_or(false))
+    }
+
+    fn at_last_save(&self, settings: &Path) -> Result<bool, EngineError> {
+        let root = crate::settings::library_root(settings)?;
+        let index = Arc::downgrade(&self.state()?.index);
+        let saved = {
+            let mut registry = self.shared.sources.recover_lock();
+            let saved = registry.watch.current(&root)?;
+            let read = registry.observed.as_ref();
+            if saved.is_none()
+                || saved == registry.refreshed
+                || read.is_some_and(|read| read.stamp.0 == saved && read.index.ptr_eq(&index))
+            {
+                return Ok(true);
+            }
+            let behind = registry.behind.as_ref();
+            if behind.is_some_and(|(at, shown)| Some(*at) == saved && shown.ptr_eq(&index)) {
+                return Ok(false);
+            }
+            saved
+        };
+        let current = self.newer_save(&root)?.is_none();
+        self.shared.sources.recover_lock().behind = saved.filter(|_| !current).map(|saved| (saved, index));
+        Ok(current)
     }
 
     /// Finish a chosen opening, including reads staged behind the picker's

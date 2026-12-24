@@ -1588,6 +1588,9 @@ pub enum StatusCommand {
     ReviewAiAdditions,
     /// Undo the last reference appended to a project's .bib.
     UndoProjectAppend,
+    /// Cited references that are not in their project's .bib, each a submenu
+    /// with the reason and what can be done.
+    OpenProjectReferences,
     /// Pause or resume pasting, or allow it.
     PasteAccess,
     /// Pause or resume AI access, with its last request.
@@ -1608,7 +1611,7 @@ pub fn status_menu(_platform: Platform) -> Vec<StatusItem> {
         &[Open, SearchFromScreen, IbisWindow, OpenPreview, AddReference],
         &[RecentCitations],
         &[Library],
-        &[ReviewAiAdditions, UndoProjectAppend],
+        &[ReviewAiAdditions, UndoProjectAppend, OpenProjectReferences],
         &[PasteAccess, AiAccess],
         &[Settings, Update],
         &[Help],
@@ -2971,6 +2974,7 @@ mod tests {
             Library,
             ReviewAiAdditions,
             UndoProjectAppend,
+            OpenProjectReferences,
             PasteAccess,
             AiAccess,
             Settings,

@@ -395,7 +395,6 @@ app-library-zotero-try-again = Zoteroを読み込めませんでした。もう�
 # $error is one of the sentences above.
 # $name is the library’s name; $error is one of the sentences above.
 app-library-not-refreshed = ライブラリを更新できませんでした。最後に読み込んだ参考文献を引き続き使用します。
-app-command-snapshot-changed = ライブラリが変更されました。もう一度検索してください。
 app-command-shared-citation-key = 引用キー「{ $key }」を使用している参考文献が複数あります。
 app-command-citation-too-large = この引用にはテキストが多すぎます。フィールドを短くするか、参考文献を削除してください。
 
@@ -1075,6 +1074,29 @@ row-et-al = ほか
 reader-indicator = p. { $printed } · PDF { $index }／{ $count }ページ
 picker-project-undo = 「{ $project }」の文献リストへの追加を取り消す
 picker-project-undone = 「{ $project }」の文献リストを復元しました。
+picker-project-missing =
+    { $count ->
+        [0] 「{ $title }」はまだ「{ $project }」の文献リストにありません。
+       *[other] 「{ $title }」とほか{ $count }件はまだ「{ $project }」の文献リストにありません。
+    }
+picker-project-unconfirmed =
+    { $count ->
+        [0] 引用が挿入されたか確認できなかったため、「{ $title }」は「{ $project }」の文献リストに追加されませんでした。
+       *[other] 引用が挿入されたか確認できなかったため、「{ $title }」とほか{ $count }件は「{ $project }」の文献リストに追加されませんでした。
+    }
+picker-project-added =
+    { $count ->
+        [0] 「{ $title }」を「{ $project }」の文献リストに追加しました。
+       *[other] 「{ $title }」とほか{ $count }件を「{ $project }」の文献リストに追加しました。
+    }
+picker-project-clash = 「{ $project }」の文献リストでは、本文中の{ $key }は「{ $title }」ではなく「{ $other }」を指しています。何も追加されませんでした。「{ $title }」に別の引用キーを付けてから、本文中の引用を置き換えてください。
+picker-project-unreadable = { $file }を読み込めません。ファイルが元の場所にあり、読み込めることを確認してください。
+picker-project-unwritable = { $file }に書き込めませんでした。ファイルが書き込み可能で、ディスクの空き容量があることを確認してください。
+picker-project-moved =
+    { $count ->
+        [0] 「{ $title }」を引用した後に「{ $project }」の文献リストが変更されたため、追加されませんでした。
+       *[other] 「{ $title }」とほか{ $count }件を引用した後に「{ $project }」の文献リストが変更されたため、追加されませんでした。
+    }
 # Why a project bibliography could not be read, after picker-project-failed.
 picker-editor-waiting = エディタ用の引用を{ $format }で作成します。Escキーでキャンセルできます。
 # The header names the format an editor asked for; this line says only who asked.
@@ -1691,9 +1713,6 @@ app-project-error-duplicate-name = その名前は別のプロジェクトで使
 app-project-error-not-found = そのプロジェクトはもう利用できなくなりました。別のプロジェクトを選んでください。
 app-project-error-too-many = 記憶できるプロジェクトは64件までです。1件削除してから追加してください。
 app-project-error-invalid = プロジェクト定義が有効ではありません。設定を確認してください。
-app-project-error-changed = プロジェクトまたは挿入先が変更されました。「形式」メニューを開き直してください。
-app-project-error-editor = このエディタからのリクエストには、出力形式が指定されています。処理を終えてからプロジェクトを変更してください。
-app-project-error-output = このプロジェクトの形式はピッカーでは使用できません。別の形式を選択してください。
 app-settings-error-unreadable = 設定ファイルを読み取ったり保存したりできませんでした。
 app-settings-error-invalid = 設定ファイルが無効です。「設定」を開いて確認してください。
     .settings = settings.json が無効なため、最後に読み込めた設定を使用しています。
@@ -1842,7 +1861,7 @@ picker-key-close = 検索を消去、または閉じる
 picker-key-remove-last = 最後の参考文献を削除
 picker-key-deliver-by-number = 番号で引用
 picker-key-move-token = 参考文献の間を移動
-picker-reopen-last = 最後の引用を変更
+picker-reopen-last = 最後の引用を再利用
 picker-row-menu = 参考文献のアクション
 picker-row-files = ファイル
 picker-peek-named = { $name } をプレビュー

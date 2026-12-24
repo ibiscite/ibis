@@ -1069,9 +1069,6 @@ impl Home {
                 self.output_reports.borrow_mut()[slot(destination)] = Some(report);
             }
             HomeResult::Report { report } => {
-                if let Some(append) = report.project_append.as_deref() {
-                    crate::tray::set_append(append.clone());
-                }
                 if let Some(tools) = &report.tools {
                     self.evidence.set(None);
                     bibliography_items.clone_from(&tools.items);
