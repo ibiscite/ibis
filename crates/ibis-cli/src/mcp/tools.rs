@@ -449,8 +449,14 @@ pub(super) fn call(
     arguments: &Value,
     cancel: &Cancellation,
 ) -> Value {
-    let answered = reach(engine, session, tool, arguments).and_then(|engine| {
+    let searches = session.search_enabled();
+    let answered = reach(engine, searches, tool, arguments).and_then(|engine| {
         let (mut data, text) = answer(&engine, session, tool, arguments, cancel)?;
+        // An online check can take minutes. Switched off meanwhile, its answer
+        // stays here. What was added is saved already, so the app hears of it.
+        if !matches!(tool.answer, Answer::Adds(_)) {
+            still_allowed(&engine, session, tool, searches, cancel)?;
+        }
         let media = media(&mut data);
         // The bound is on what is sent: the summary and the structured
         // content. A page image or file is bounded where it is made.
@@ -472,6 +478,29 @@ pub(super) fn call(
     match answered {
         Ok(result) => result,
         Err(refusal) => tool_error(refusal),
+    }
+}
+
+/// Asks again, once the answer is there, what [`resolve_tool`] asked before it.
+fn still_allowed(
+    engine: &Engine,
+    session: &Session,
+    tool: &Tool,
+    searched: bool,
+    cancel: &Cancellation,
+) -> Result<(), Refusal> {
+    if session.paused() {
+        return Err(Refusal::bad(ToolProblem::Paused, &[]));
+    }
+    // An online tool needs no search, but looks in the library while it may.
+    if searched && !session.search_enabled() {
+        return Err(Refusal::bad(ToolProblem::SearchDisabled, &[]));
+    }
+    match permissions(engine, session, cancel)(tool) {
+        // Reading a PDF asks about that PDF again itself, and uses up a
+        // permission given once.
+        Err(refusal) if refusal.problem.code != "invalid-attachment-text" => Err(refusal),
+        _ => Ok(()),
     }
 }
 
@@ -501,11 +530,11 @@ pub(super) fn tool_error(
 /// off, a tool that needs no search works only on what the app sends itself: it
 /// gets an engine without libraries, and a `target` is one given value.
 /// Whatever the engine passes on, it treats its paths as the app's.
-fn reach(engine: &Engine, session: &Session, tool: &Tool, arguments: &Value) -> Result<Engine, Refusal> {
+fn reach(engine: &Engine, searches: bool, tool: &Tool, arguments: &Value) -> Result<Engine, Refusal> {
     let online = matches!(tool.answer, Answer::Action(method, _)
         if method.action().and_then(|id| id.spec().agent) == Some(AgentAccess::Online));
     // `permissions` refuses the other tools without search, except the progress of the index.
-    if !online || session.search_enabled() {
+    if !online || searches {
         return Ok(engine.for_ai_app());
     }
     // As the engine reads it, so no other way to write a target gets past.
@@ -762,24 +791,8 @@ fn search(
             .as_bool()
             .ok_or_else(|| Refusal::bad(ToolProblem::Shorthand, &[]))?,
     };
+    let attachments = searchable_text(engine, session)?;
     // The engine probes one extra candidate and reports completeness.
-    let mut attachments = std::collections::BTreeSet::new();
-    if let Some(path) = session.access_path() {
-        let loaded = ibis_engine::settings::load(path);
-        if let Ok(settings) = loaded.cites() {
-            for library in engine.libraries()?.libraries {
-                let grant = ibis_engine::settings::agent_access::attachment(
-                    settings,
-                    session.settings_client.as_deref(),
-                    &library.id,
-                )
-                .grant;
-                if grant == ibis_core::contract::settings::SettingsAttachmentGrant::Remember {
-                    attachments.insert(library.id);
-                }
-            }
-        }
-    }
     let result = engine.search_for_agent(
         &SearchRequest {
             display: None,
@@ -794,6 +807,10 @@ fn search(
         &attachments,
         cancel,
     )?;
+    // A reference found by the words of its PDF says what the PDF holds.
+    if !attachments.is_subset(&searchable_text(engine, session)?) {
+        return Err(Refusal::bad(ToolProblem::AttachmentText, &[]));
+    }
     let records: Vec<_> = result
         .hits
         .iter()
@@ -857,6 +874,26 @@ fn search(
         }
     }
     with_library_notes(answer, engine, &result.source_health)
+}
+
+/// The libraries whose PDFs a search by this app looks through.
+fn searchable_text(
+    engine: &Engine,
+    session: &Session,
+) -> Result<std::collections::BTreeSet<ibis_core::contract::LibraryId>, Refusal> {
+    let mut allowed = std::collections::BTreeSet::new();
+    if let Some(path) = session.access_path()
+        && let Ok(settings) = ibis_engine::settings::load(path).cites()
+    {
+        for library in engine.libraries()?.libraries {
+            let app = session.settings_client.as_deref();
+            let grant = ibis_engine::settings::agent_access::attachment(settings, app, &library.id).grant;
+            if grant == ibis_core::contract::settings::SettingsAttachmentGrant::Remember {
+                allowed.insert(library.id);
+            }
+        }
+    }
+    Ok(allowed)
 }
 
 /// Use a readable key while it still uniquely names this item. The check comes
@@ -1469,4 +1506,52 @@ fn write_tool_list() {
     let list = tools().map(|tool| entry(tool, true)).collect::<Vec<_>>();
     let text = serde_json::to_string_pretty(&list).unwrap_or_else(|e| panic!("{e}")) + "\n";
     std::fs::write(std::path::Path::new(&directory).join("mcp-tools.json"), text).unwrap_or_else(|e| panic!("{e}"));
+}
+
+/// An online check can take minutes, and the person can change their mind.
+#[test]
+fn an_answer_stays_here_when_the_app_was_switched_off_meanwhile() {
+    let folder = tempfile::tempdir().unwrap();
+    let settings = folder.path().join("settings.json");
+    let session = Session::default()
+        .with_formats(settings.clone())
+        .with_settings_client(Some("codex"));
+    let engine = Engine::new().unwrap();
+    let ask = |answer| {
+        std::fs::write(&settings, r#"{"schema_version":2}"#).unwrap();
+        let tool = Tool {
+            name: "additions",
+            title: "",
+            description: "",
+            input: || json!({"properties":{}}),
+            output: || json!({}),
+            answer,
+        };
+        call(&engine, &session, &tool, &json!({}), &Cancellation::default())
+    };
+    let switched_off: SessionTool = |_, session, _, _| {
+        let denied = r#"{"schema_version":2,"ai_search_denied":["codex"]}"#;
+        std::fs::write(session.access_path().unwrap(), denied).unwrap();
+        Ok(json!({"title":"Invented Lamp"}))
+    };
+    assert_eq!(ask(Answer::Lists(|_, _, _, _| Ok(json!({}))))["isError"], false);
+    let held = ask(Answer::Lists(switched_off));
+    assert_eq!(held["structuredContent"]["error"]["code"], "invalid-search-disabled");
+    assert!(!held.to_string().contains("Invented Lamp"));
+}
+
+#[test]
+fn a_reading_permission_used_up_by_its_answer_does_not_withhold_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let session = Session::default()
+        .with_formats(folder.path().join("settings.json"))
+        .with_settings_client(Some("codex"));
+    let engine = Engine::new().unwrap();
+    let find = tools().find(|tool| tool.name == "attachment_file").unwrap();
+    // No library lets it read, as after the one time it was allowed.
+    assert!(permissions(&engine, &session, &Cancellation::default())(find).is_err());
+    assert!(still_allowed(&engine, &session, find, true, &Cancellation::default()).is_ok());
+    // Every other permission is asked for again: here online checks are off.
+    let online = tools().find(|tool| tool.name == "lookup").unwrap();
+    assert!(still_allowed(&engine, &session, online, true, &Cancellation::default()).is_err());
 }

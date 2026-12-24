@@ -669,8 +669,9 @@ public sealed partial class PickerWindow
             return;
 
         args.Handled = true;
+        int showing = showings;
         var paths = await DroppedPaths.ReadAsync(args);
-        if (!CanDropFiles || paths is { Length: 0 })
+        if (!CanDropFiles || showing != showings || paths is { Length: 0 })
             return;
         if (paths is null)
         {
@@ -681,8 +682,8 @@ public sealed partial class PickerWindow
         Enqueue(async client =>
         {
             var dropped = await DroppedPaths.UseAsync(client, DropPlace.Picker, paths, closing.Token);
-            // Escape while the engine answers takes the drop back.
-            if (!CanDropFiles || !AppWindow.IsVisible)
+            // Escape while the engine answers takes the drop back, also once the picker is open again.
+            if (!CanDropFiles || showing != showings)
                 return;
             switch (dropped)
             {
