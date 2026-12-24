@@ -271,6 +271,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
     }, updateMenu: { [weak self] _ in self?.statusMenu.update() })
     private var layoutObserver: NSObjectProtocol?
+    /// Settings' Appearance is for every window, menu and dialog, not only the picker.
+    private var appAppearance: AnyCancellable?
     private var windowObserver: NSObjectProtocol?
     // AppKit may send a file-open event before the app finishes launching.
     private var launchToggleRequests: [OpeningToggle]? = []
@@ -337,6 +339,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 store.smallSurprises = saved.preferences.smallSurprises
                 // The picker is placed before its first opening's snapshot arrives.
                 store.pickerPlacement = saved.preferences.pickerPlacement
+                store.appearance = saved.preferences.appearance
                 menuState.seed(from: saved)
                 statusMenu.update()
                 // macOS dropped the paste grant during the update: ask again now, not at the next paste.
@@ -351,7 +354,11 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 self?.shortcuts.layoutChanged()
             }
         }
-        if let appearance = launch.appearance { NSApp.appearance = NSAppearance(named: appearance) }
+        if let appearance = launch.appearance {
+            NSApp.appearance = NSAppearance(named: appearance)
+        } else {
+            appAppearance = store.$appearance.removeDuplicates().sink { NSApp.appearance = $0.native }
+        }
         let requests = launchToggleRequests ?? []
         let previews = launchPreviewRequests
         launchToggleRequests = nil

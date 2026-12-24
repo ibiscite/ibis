@@ -1180,8 +1180,7 @@ final class HomeStore: ObservableObject {
     private func chooseSaveDestination(name: String, ext: String?, save: @escaping (URL) -> Void) {
         guard let window, !busy else { return }
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = ext.map { name + "." + $0 } ?? name
-        if let ext { panel.allowedContentTypes = [UTType(filenameExtension: ext) ?? .data] }
+        panel.offer(ext.map { name + "." + $0 } ?? name, ext: ext)
         panel.beginSheetModal(for: window.attachedSheet ?? window) { result in
             if result == .OK, let url = panel.url { save(url) }
         }
