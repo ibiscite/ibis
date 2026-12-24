@@ -37,8 +37,7 @@ impl CheckedDocuments {
     }
 
     pub(crate) fn show(&self, engine: &crate::Engine, language: Language, item: &ItemRef, peek: &mut PickerPeek) {
-        let source = engine.checked_source(item);
-        let titles = self.titles(item, source.as_ref());
+        let titles = self.titles(item);
         if titles.is_empty() {
             return;
         }
@@ -54,12 +53,12 @@ impl CheckedDocuments {
         }
     }
 
-    fn titles(&self, item: &ItemRef, source: Option<&ItemRef>) -> Vec<String> {
+    fn titles(&self, item: &ItemRef) -> Vec<String> {
         let documents = self.0.recover_lock();
         let mut seen = HashSet::new();
         documents
             .iter()
-            .filter(|document| document.items.contains(item) || source.is_some_and(|id| document.items.contains(id)))
+            .filter(|document| document.items.contains(item))
             .filter_map(|document| Path::new(&document.path).file_name()?.to_str())
             .filter(|name| !name.chars().any(char::is_control) && seen.insert(*name))
             .take(MAX_SHOWN)

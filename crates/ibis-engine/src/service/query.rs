@@ -214,13 +214,8 @@ fn filter_items<'a>(
                     });
                     named.map(|info| &info.id).collect()
                 };
-                // A connected library's references go by Ibis's own ids.
-                items.extend(snapshot.objects().iter().map(|item| item.object.id()).filter(|id| {
-                    ids.contains(&id.library)
-                        || engine
-                            .checked_source(id)
-                            .is_some_and(|source| ids.contains(&source.library))
-                }));
+                let known = snapshot.objects().iter().map(|item| item.object.id());
+                items.extend(known.filter(|id| ids.contains(&id.library)));
             }
             _ => {
                 for item in snapshot.objects() {
@@ -273,7 +268,7 @@ fn filter_items<'a>(
             && let Some((zotero, _)) = state.zotero_search.as_ref()
         {
             items.extend(snapshot.objects().iter().filter_map(|object| {
-                let id = state.counterpart(object.object.id());
+                let id = object.object.id();
                 zotero
                     .holding_parents(&id.library, kind)
                     .is_some_and(|parents| parents.contains(&id.key))
@@ -305,7 +300,7 @@ fn filter_items<'a>(
             // An unknown inventory proves neither presence nor absence.
             *negated
                 && kind.is_none_or(|kind| {
-                    let item = state.counterpart(item);
+                    let item = item;
                     !state
                         .libraries
                         .get(&item.library)

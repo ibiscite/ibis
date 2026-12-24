@@ -321,7 +321,7 @@ fn open_result(
             .ok()
             .map(|saved| settings::declaration::tray_paste(language, saved.portable.paste())),
         revision: state.revision,
-        first_run: source.is_none() && loaded.cites().is_ok_and(|saved| settings::first_run(path, saved)),
+        first_run: source.is_none() && loaded.cites().is_ok(),
         libraries: library.into_iter().collect(),
         status: problem.into_iter().collect(),
         format_scope,
@@ -1089,7 +1089,7 @@ pub(crate) fn search(
             &crate::request::SearchRequest {
                 display: None,
                 context: None,
-                query: engine.picker_reference(query).unwrap_or_else(|| query.to_owned()),
+                query: query.to_owned(),
                 limit: 50,
                 libraries: None,
                 tag: None,

@@ -353,7 +353,7 @@ impl Host {
                         .with_source_directory(selection.adapter_directory.clone());
                 }
                 *engine = selected;
-                encode(selection.open(engine, matches!(lifetime, Lifetime::Session), cancel)?)
+                encode(selection.open(engine, cancel)?)
             }
             Intent::OpenSource { .. } => {
                 let _open = locked(&self.adapter_open);
@@ -410,7 +410,7 @@ fn answer_here(engine: &Engine, intent: &Intent, cancel: &Cancellation) -> Resul
         Intent::KeyAdvice { key, reason } => encode(key_advice(engine, key, *reason)),
         Intent::Select {
             selection, lifetime, ..
-        } => encode(selection.open(engine, matches!(lifetime, Lifetime::Session), cancel)?),
+        } => encode(selection.open(engine, cancel)?),
         Intent::KeepFolder { .. } | Intent::Edit { .. } | Intent::Restore { .. } | Intent::StartMcp(_) => {
             Err(offline())
         }
@@ -572,10 +572,10 @@ impl<'a> Backend<'a> {
         matches!(self, Self::Remote(remote) if locked(remote).lost)
     }
 
-    pub fn select(&self, selection: Selection, lifetime: Lifetime) -> Result<Option<EngineError>, EngineError> {
+    pub fn select(&self, selection: Selection, lifetime: Lifetime) -> Result<(), EngineError> {
         match self {
             Self::Local(engine) => {
-                selection.open(engine, matches!(lifetime, Lifetime::Session), &Cancellation::default())
+                selection.open(engine, &Cancellation::default())
             }
             Self::Remote(remote) => locked(remote).setup(Intent::Select { selection, lifetime }, true),
         }

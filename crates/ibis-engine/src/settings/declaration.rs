@@ -69,8 +69,7 @@ pub struct Row {
 /// detail row without a button, it shows the row's state word from the
 /// settings result, dimmed, with a chevron. A press opens the row's target
 /// page where the shell has it, and its detail otherwise.
-pub const LINK_ROWS: [RowId; 5] = [
-    RowId::LibrarySync,
+pub const LINK_ROWS: [RowId; 4] = [
     RowId::AiPermission,
     RowId::OnlinePermission,
     RowId::EditorPermission,
@@ -778,13 +777,6 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                             Detail::ZoteroWeb {},
                         ),
                         row(Preference::SearchLibrary),
-                        detail(
-                            R::LibrarySync,
-                            "settings-library-sync",
-                            "settings-library-sync-line",
-                            None,
-                            Detail::LibrarySync { folder: None },
-                        ),
                     ],
                 ),
                 section(

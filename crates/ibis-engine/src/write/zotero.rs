@@ -3,7 +3,7 @@
 
 use super::{Destination, MARKER, Receipt, WriteError, WriteProblem};
 use crate::Cancellation;
-use crate::library::store::LocalLibrary;
+use crate::private_list::PrivateList;
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::change::{ChangePresentation, ChangeSet, EntryChange, EntryChangeKind, FieldChange};
 use ibis_core::contract::{Fingerprint, ItemRef, LibraryId};
@@ -827,7 +827,7 @@ pub(crate) struct Citation<'a> {
 /// One write to a Zotero library at a time: held until the write is settled,
 /// so a second window or app cannot send the same change.
 pub(super) struct DirectWriter {
-    local: LocalLibrary,
+    collections: PathBuf,
     /// The library's own address, or `None` for the personal library of a
     /// Zotero on this computer, which names no account.
     target: Option<WebLibrary>,
@@ -836,8 +836,6 @@ pub(super) struct DirectWriter {
 
 impl DirectWriter {
     pub(super) fn open(settings: &Path, client: &Client, library: Library) -> Result<Self, WriteError> {
-        let local =
-            LocalLibrary::connect(&crate::settings::library_root(settings).map_err(storage)?).map_err(storage)?;
         let target = match (library, &client.route) {
             (Library::Group(id), _) => Some(WebLibrary::Group(id)),
             (Library::User, Route::Web { account }) => Some(WebLibrary::User(*account)),
@@ -846,16 +844,58 @@ impl DirectWriter {
         let lock = target
             .map(|target| {
                 let name = format!("zotero-writer-{target}.lock").replace('/', "-");
-                let file = open_private(&local.root.join(name)).map_err(storage)?;
+                let file = open_private(&settings.with_file_name(name)).map_err(storage)?;
                 lock_within(&file, Duration::from_secs(3)).map_err(storage)?;
                 Ok::<_, WriteError>(file)
             })
             .transpose()?;
         Ok(Self {
-            local,
+            collections: settings.with_file_name("zotero-collections.json"),
             target,
             _lock: lock,
         })
+    }
+}
+
+/// The collections made from manuscripts, so a lost reply never makes one twice.
+const COLLECTIONS: PrivateList = PrivateList {
+    version: 1,
+    max_bytes: 16 * 1024 * 1024,
+    max_entries: 2_000,
+};
+
+#[derive(Serialize, Deserialize)]
+struct Collected {
+    target: String,
+    name: Fingerprint,
+    /// What the person approved.
+    source: Fingerprint,
+    receipt: CollectionReceipt,
+    pending: bool,
+}
+
+impl DirectWriter {
+    /// Keep what is known of a collection, or forget it. On the disk before
+    /// anything is sent: after a power cut it is the only record of a write.
+    fn keep(&self, target: &str, name: &Fingerprint, kept: Option<Collected>) -> Result<(), WriteError> {
+        COLLECTIONS
+            .update(&self.collections, |all: &mut Vec<Collected>| {
+                all.retain(|one| (one.target.as_str(), &one.name) != (target, name));
+                if all.len() >= COLLECTIONS.max_entries
+                    && let Some(settled) = all.iter().position(|one| !one.pending)
+                {
+                    all.remove(settled);
+                }
+                all.extend(kept);
+                true
+            })
+            .and_then(|_| ibis_os::atomic_file::store(&self.collections))
+            .map_err(storage)
+    }
+
+    fn kept(&self, target: &str, name: &Fingerprint) -> Result<Option<Collected>, WriteError> {
+        let all: Vec<Collected> = COLLECTIONS.read(&self.collections).map_err(storage)?;
+        Ok(all.into_iter().find(|one| one.target == target && &one.name == name))
     }
 }
 
@@ -1050,7 +1090,6 @@ impl Client {
             .map_or_else(|| format!("local/{}", library.as_str()), |target| target.to_string());
         let hash = Fingerprint::of_bytes(name.as_bytes());
         let source = Fingerprint::of_bytes(&serde_json::to_vec(&(destination, name, citations)).map_err(storage)?);
-        let db = &writer.local.db;
         let mut report = CollectionReport {
             library: collection_library(
                 *zotero,
@@ -1066,31 +1105,23 @@ impl Client {
             receipt: None,
         };
         let save = |receipt: &CollectionReceipt, pending: bool| {
-            db.execute(
-                "INSERT INTO zotero_collections VALUES (?,?,?,?) ON CONFLICT(target,name_hash)
-                        DO UPDATE SET receipt=excluded.receipt,pending=excluded.pending",
-                params![
-                    scope,
-                    hash.as_str(),
-                    serde_json::to_string(&(&source, receipt)).map_err(storage)?,
-                    pending
-                ],
-            )
-            .map_err(storage)?;
-            Ok::<_, WriteError>(())
+            let kept = Collected {
+                target: scope.clone(),
+                name: hash.clone(),
+                source: source.clone(),
+                receipt: receipt.clone(),
+                pending,
+            };
+            writer.keep(&scope, &hash, Some(kept))
         };
-        let previous = db
-            .query_row(
-                "SELECT receipt,pending FROM zotero_collections WHERE target=? AND name_hash=?",
-                params![scope, hash.as_str()],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?)),
-            )
-            .optional()
-            .map_err(storage)?;
         let prefix = self.prefix(*zotero);
-        if let Some((data, pending)) = previous {
-            let (approved, mut receipt): (Fingerprint, CollectionReceipt) =
-                serde_json::from_str(&data).map_err(storage)?;
+        if let Some(Collected {
+            source: approved,
+            mut receipt,
+            pending,
+            ..
+        }) = writer.kept(&scope, &hash)?
+        {
             if approved != source || confirm.is_some_and(|token| token != &receipt.operation) {
                 return Err(WriteProblem::Changed.into());
             }
@@ -1174,11 +1205,7 @@ impl Client {
                     WriteProblem::Changed | WriteProblem::ZoteroReadOnly | WriteProblem::ZoteroAuthorization
                 ) =>
             {
-                db.execute(
-                    "DELETE FROM zotero_collections WHERE target=? AND name_hash=?",
-                    params![scope, hash.as_str()],
-                )
-                .map_err(storage)?;
+                writer.keep(&scope, &hash, None)?;
                 return Err(err);
             }
             _ => (),
@@ -1441,7 +1468,7 @@ pub(super) mod tests {
         let settings = dir.path().join("settings.json");
         let (client, done) = zotero(0, |_, _, _| unreachable!());
         let writer = DirectWriter::open(&settings, &client, Library::Group(42)).unwrap();
-        let file = || open_private(&writer.local.root.join("zotero-writer-group-42.lock")).unwrap();
+        let file = || open_private(&settings.with_file_name("zotero-writer-group-42.lock")).unwrap();
         assert!(lock_within(&file(), Duration::ZERO).is_err());
         let again = file();
         drop(writer);

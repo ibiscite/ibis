@@ -216,10 +216,8 @@ impl PreviewSession {
                         library
                             .as_ref()
                             .filter(|_| !file)
-                            .map_or(Ok(()), |(path, source, view)| {
-                                engine
-                                    .open_chosen(path, source.as_ref(), profile.as_deref(), *view, &cancel)
-                                    .map(|_| ())
+                            .map_or(Ok(()), |source| {
+                                engine.open_chosen(Some(source), profile.as_deref(), &cancel)
                             })
                             .map_err(PreviewError::from)
                             .and_then(|()| {

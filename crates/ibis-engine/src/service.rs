@@ -28,7 +28,7 @@ use std::{
 #[path = "health.rs"]
 pub mod health;
 pub(crate) mod sources;
-pub use sources::{LibraryView, PreparedFileReload, PreparedZoteroReload};
+pub use sources::{PreparedFileReload, PreparedZoteroReload};
 
 pub(crate) mod formatting;
 pub use formatting::{Cancellation, Formatting};
@@ -413,9 +413,6 @@ impl DispatchResult<health::Checked<CitationResult>> {
 struct State {
     /// Accepted data/diagnostic identity; read errors alone do not replace it.
     accepted: Arc<()>,
-    manager: Arc<std::collections::HashMap<ItemRef, ItemRef>>,
-    /// Desktop selectors for the active source, scoped to this picker publication.
-    desktop_refs: Arc<std::collections::HashMap<String, ItemRef>>,
     zotero_generation: u64,
     zotero_ready: bool,
     /// A Zotero read failed since the last one that succeeded: the next is
@@ -685,8 +682,6 @@ impl Engine {
             formatting: Formatting::default(),
             shared: Arc::new(Shared::new(Arc::new(State {
                 accepted: Arc::new(()),
-                manager: Arc::default(),
-                desktop_refs: Arc::default(),
                 zotero_generation: 0,
                 zotero_ready: true,
                 zotero_reread: false,
@@ -754,31 +749,6 @@ impl Engine {
         info.kind = LibraryKind::Snapshot;
         info.capabilities.retain(|capability| !capability.needs_source());
         self.shared.install(info, &loaded.snapshot, None)
-    }
-
-    /// Publish a committed store view directly, without refreshing a provider.
-    pub(crate) fn publish_committed(
-        &self,
-        library: &LibraryId,
-        snapshot: &Snapshot,
-        prior: Option<LibraryId>,
-        sync: Option<events::SyncHealth>,
-    ) -> Result<(), EngineError> {
-        let _publication = self.shared.publication.recover_lock();
-        let old = self.shared.state_view()?;
-        let mut info = LibraryInfo::clean(
-            library.clone(),
-            LibraryKind::Snapshot,
-            SourceCapability::SNAPSHOT,
-            snapshot.fingerprints().full.clone(),
-        );
-        info.objects = snapshot.objects().len();
-        let mut next = State::replacement(&old, vec![(info, snapshot)], |old| prior.as_ref() == Some(&old.id))?;
-        next.desktop_refs = old.desktop_refs.clone();
-        let mut state = self.shared.state.write().map_err(|_| error(ErrorCode::Internal))?;
-        *state = Arc::new(next);
-        self.shared.events.publish(state.library_event(sync));
-        Ok(())
     }
 
     /// The libraries, by name, whose references answer to this key.
@@ -975,9 +945,7 @@ impl Engine {
                 if let Some((reading, _)) = &state.zotero_search {
                     crate::recents::learning::add_reading(
                         &mut affinities,
-                        reading
-                            .read_times()
-                            .map(|(id, at)| (state.counterpart(&id).clone(), at)),
+                        reading.read_times(),
                         crate::service::now_ms() / 1000,
                     );
                 }
@@ -1065,7 +1033,7 @@ impl Engine {
             if updates.is_empty()
                 && zotero
                     .as_ref()
-                    .is_some_and(|zotero| zotero.retracted(state.counterpart(&record.id)))
+                    .is_some_and(|zotero| zotero.retracted(&record.id))
             {
                 updates.push(crate::online::WorkUpdate {
                     kind: crate::online::UpdateKind::Retracted,
@@ -1464,14 +1432,9 @@ fn consulted(state: &State, selector: &ItemSelector, library: &LibraryId) -> hea
 }
 impl State {
     fn event(&self) -> events::Event {
-        self.library_event(None)
-    }
-
-    fn library_event(&self, sync: Option<events::SyncHealth>) -> events::Event {
         events::Event::Library {
             libraries: self.libraries.len(),
             objects: self.index.snapshot().objects().len(),
-            sync,
         }
     }
 
@@ -1482,8 +1445,6 @@ impl State {
         info.refresh_reason = failure.reason;
         Ok(Self {
             accepted: self.accepted.clone(),
-            manager: self.manager.clone(),
-            desktop_refs: self.desktop_refs.clone(),
             zotero_generation: self.zotero_generation,
             zotero_ready: self.zotero_ready,
             zotero_reread: self.zotero_reread,
@@ -1545,12 +1506,6 @@ impl State {
         };
         let next = State {
             accepted: Arc::new(()),
-            desktop_refs: Arc::default(),
-            manager: if read_zotero || entries_web {
-                Arc::default()
-            } else {
-                old.manager.clone()
-            },
             zotero_generation: old.zotero_generation,
             zotero_ready,
             zotero_reread: old.zotero_reread && !read_zotero,
@@ -1610,8 +1565,6 @@ impl Shared {
             .ok_or_else(|| error(ErrorCode::ResourceLimit))?;
         *self.state.write().map_err(|_| error(ErrorCode::Internal))? = Arc::new(State {
             accepted: old.accepted.clone(),
-            manager: old.manager.clone(),
-            desktop_refs: old.desktop_refs.clone(),
             zotero_generation: generation,
             zotero_ready: false,
             zotero_reread: old.zotero_reread,

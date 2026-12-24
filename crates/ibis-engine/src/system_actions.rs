@@ -2,7 +2,7 @@
 //! as the picker and CLI. The shell owns operating-system effects.
 
 use crate::request::SearchRequest;
-use crate::{Cancellation, Engine, ExportRequest, ExportResult, LibraryView, outputs, settings};
+use crate::{Cancellation, Engine, ExportRequest, ExportResult, outputs, settings};
 use ibis_core::contract::system_actions::*;
 use ibis_core::contract::{
     CitationForm, CitationItem, CitationRequest, CitationResult, EngineError, ErrorCode, ErrorReason, Fingerprint,
@@ -202,7 +202,7 @@ pub(crate) fn perform(
     );
     let engine = engine()?;
     let file = if desktop { None } else { request.file };
-    open(&engine, settings, saved, file, LibraryView::command(desktop), &cancel)?;
+    open(&engine, saved, file, &cancel)?;
     let snapshot = engine.snapshot()?;
     let citation = match action {
         SystemAction::VerifyCitations { text } => {
@@ -479,7 +479,7 @@ pub(crate) fn change_reference(
             let loaded = settings::load(path);
             let saved = loaded.cites().map_err(crate::settings::SettingsError::code)?;
             let engine = engine()?;
-            open(&engine, path, saved, file, LibraryView::Command, &cancel)?;
+            open(&engine, saved, file, &cancel)?;
             engine.add_verified_citation(path, library, &identifier, &cancel)?;
             mark_added(&mut review, &identifier, language);
             return Ok(SystemReferenceChanged {
@@ -500,19 +500,14 @@ pub(crate) fn change_reference(
 
 pub(crate) fn open(
     engine: &Engine,
-    path: &Path,
     saved: &settings::Settings,
     file: Option<String>,
-    view: LibraryView,
     cancel: &Cancellation,
 ) -> Result<(), EngineError> {
     if let Some(file) = file {
         return engine.open_file_id(&local_path(file)?, cancel).map(|_| ());
     }
-    let source = saved.chosen();
-    engine
-        .open_chosen(path, source, saved.device.zotero_profile.as_deref(), view, cancel)
-        .map(|_| ())
+    engine.open_chosen(saved.chosen(), saved.device.zotero_profile.as_deref(), cancel)
 }
 
 fn local_path(path: String) -> Result<PathBuf, EngineError> {
@@ -718,7 +713,7 @@ impl Spotlight {
         if offset == 0 {
             self.batch = None;
             let engine = engine()?;
-            open(&engine, settings, saved, None, LibraryView::Granted, cancel)?;
+            open(&engine, saved, None, cancel)?;
             let snapshot = engine.snapshot()?;
             let libraries = granted_libraries(&engine, &scope.grants)?;
             if libraries.is_empty() {
@@ -791,14 +786,7 @@ pub(crate) fn change_spotlight(
     let saved = loaded.cites().map_err(crate::settings::SettingsError::code)?;
     if enabled {
         let engine = engine()?;
-        open(
-            &engine,
-            owner.path(),
-            saved,
-            None,
-            LibraryView::Granted,
-            &Cancellation::default(),
-        )?;
+        open(&engine, saved, None, &Cancellation::default())?;
         if !engine
             .libraries()?
             .libraries

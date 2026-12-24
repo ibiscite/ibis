@@ -63,53 +63,12 @@ impl Engine {
             return Err(ErrorCode::BadInput.into());
         }
         let mut found = Vec::new();
-        // Resolve through the same attachment grant as Preview. Never look
-        // up private annotations by an item key or a bare content hash.
-        if let Some(settings) = &self.online_settings
-            && crate::settings::library_root(settings)?
-                .join(ibis_os::paths::PROFILE)
-                .join("library.sqlite")
-                .try_exists()
-                .map_err(crate::library::store::unavailable)?
-        {
-            let target = crate::preview::PreviewTarget::Item {
-                item: ItemSelector::Id(id.clone()),
-                attachment: None,
-            };
-            if let Ok((source, revision, _)) = self.preview_snapshot(target, cancel) {
-                let paper = crate::preview::marks::Paper {
-                    reference: source.reference.as_ref().or(Some(id)),
-                    unowned: false,
-                    slot: &source.identity,
-                    revision: &revision,
-                    pages: ibis_sources::pdf::MAX_PAGES,
-                };
-                for found_mark in crate::preview::marks::read(settings, &paper)? {
-                    let mark = found_mark.mark;
-                    let text = Some(mark.quote).filter(|s| !s.is_empty());
-                    found.push(HighlightEntry {
-                        kind: if text.is_some() {
-                            HighlightKind::Highlight
-                        } else {
-                            HighlightKind::Note
-                        },
-                        text,
-                        comment: Some(mark.note).filter(|s| !s.is_empty()),
-                        page: found_mark.anchor.and_then(|anchor| anchor.printed),
-                        color: None,
-                        citation: None,
-                        zotero_uri: None,
-                    });
-                }
-            }
-        }
-        let provider = state.counterpart(id);
-        if let Some(library) = state.libraries.get(&provider.library).and_then(|info| info.zotero) {
+        if let Some(library) = state.libraries.get(&id.library).and_then(|info| info.zotero) {
             let (reading, port) = self.zotero_reading()?;
             let annotations = reading
                 .annotations(
                     &mut ibis_sources::zotero_source::LocalZotero::on_port(port),
-                    provider,
+                    id,
                     {
                         let cancel = cancel.clone();
                         Arc::new(move || cancel.is_cancelled())

@@ -34,7 +34,7 @@ impl Engine {
             let path = match &owner {
                 Owner::File(library) => file_attachment(
                     library,
-                    &self.file_parent(parent),
+                    parent,
                     &attachment,
                     self.outside_library(),
                     cancel,

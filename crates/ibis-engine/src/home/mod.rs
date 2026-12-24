@@ -20,7 +20,7 @@ use crate::catalogue::{self, Audience};
 use crate::events::Subscription;
 use crate::library::store::LocalLibrary;
 use crate::write::WriteProblem;
-use crate::{Cancellation, Engine, LibraryView, settings};
+use crate::{Cancellation, Engine, settings};
 use ibis_core::contract::home::*;
 use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, Language, Problem};
 use ibis_os::sync::MutexExt;
@@ -154,11 +154,10 @@ impl Session {
         let source = library_source(request.library_file, saved)?;
         let work = Work::local(&settings, Words(request.language), engine);
         let profile = saved.device.zotero_profile.as_deref();
-        let view = LibraryView::app(explicit);
         let read = work
             .engine
-            .open_chosen(&settings, source.as_ref(), profile, view, &work.cancel);
-        self.show(work, source.as_ref(), read.unwrap_or_else(Some), explicit)
+            .open_chosen(source.as_ref(), profile, &work.cancel);
+        self.show(work, source.as_ref(), read.err(), explicit)
     }
 
     /// The overview of a library that is open in `engine`, or still `reading`.
@@ -682,16 +681,9 @@ impl Work {
             && !matches!(target, Some(Target::Archive { .. }))
         {
             self.phase("home-loading-library")?;
-            let explicit = explicit || matches!(target, Some(Target::ZoteroCollection { .. }));
             let profile = saved.device.zotero_profile.as_deref();
             self.engine
-                .open_chosen(
-                    &self.settings,
-                    source.as_ref(),
-                    profile,
-                    LibraryView::app(explicit),
-                    &self.cancel,
-                )
+                .open_chosen(source.as_ref(), profile, &self.cancel)
                 .map_err(|error| self.words.error(error))?;
         }
         match work {

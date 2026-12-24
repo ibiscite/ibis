@@ -157,7 +157,6 @@ pub struct Owner {
     /// What Welcome's Recommended switch turned on, so off puts it back.
     pub(super) recommended: Mutex<Option<Recommended>>,
     pub(crate) updates: crate::updates::Scheduler,
-    pub sync: crate::sync::health::Review,
     pub(crate) additions: crate::additions::Additions,
 }
 
@@ -524,7 +523,6 @@ impl Owner {
             reset: Mutex::default(),
             recommended: Mutex::default(),
             updates: Default::default(),
-            sync: Default::default(),
         }
     }
 

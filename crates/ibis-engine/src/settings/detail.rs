@@ -45,7 +45,6 @@ pub(crate) fn read(
     saved: SettingsResult,
     recent_formats: &[String],
     engine: &crate::Engine,
-    sync: &crate::sync::health::Review,
     assistants: impl FnOnce() -> Result<SettingsAiResult, EngineError>,
 ) -> Result<Page, EngineError> {
     let query = request.query;
@@ -159,7 +158,6 @@ pub(crate) fn read(
         Target::Export {} => backup(false),
         Target::KeptBib {} => kept_bib(&saved),
         Target::BackupFolder {} => backup_folder(&saved),
-        Target::LibrarySync { folder } => sync.page(folder, &saved.file.path),
         Target::InstallCli {} => install_page()?,
         Target::ProjectLicence {} => licence(None)?,
         Target::Licences {} => licences()?,
@@ -1841,7 +1839,6 @@ fn about_copies_the_displayed_version_and_opens_notices_by_name_version_and_lice
             saved,
             &[],
             &engine,
-            &owner.sync,
             || unreachable!(),
         )
         .unwrap()
@@ -2040,7 +2037,6 @@ fn ai_access_reports_current_state_and_offers_the_opposite_action() {
             saved,
             &[],
             &engine,
-            &owner.sync,
             || unreachable!(),
         )
         .unwrap();

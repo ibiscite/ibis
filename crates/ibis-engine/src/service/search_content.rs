@@ -88,7 +88,7 @@ impl Engine {
             zotero.index_search_text(
                 LocalZotero::on_port(*port),
                 &mut content,
-                |id| state.manager.get(&id).cloned().unwrap_or(id),
+                |id| id,
                 stop.clone(),
             );
         }
@@ -114,9 +114,8 @@ impl Engine {
             if stop() || !content.has_room() {
                 break;
             }
-            let originals: Vec<_> = parents.values().map(|parent| self.file_parent(parent)).collect();
-            let source: Vec<_> = originals
-                .iter()
+            let source: Vec<_> = parents
+                .values()
                 .map(|row| (row.object.id(), &row.fingerprints.full))
                 .collect();
             let Ok(attachments) = ibis_sources::attachment_files(&path, &source, false, &*stop) else {

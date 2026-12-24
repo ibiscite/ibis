@@ -21,14 +21,12 @@ pub(super) struct Pending {
 }
 
 impl Pending {
-    /// The proposal as the picker shows it. The assistant read the source
-    /// itself and the picker cites Ibis's linked copy. The new `id` names the
-    /// references' details too, so a decision never covers later ones.
+    /// The proposal as the picker shows it. The new `id` names the references'
+    /// details too, so a decision never covers later ones.
     fn shown(mut self, engine: &Engine) -> Option<Self> {
         let snapshot = engine.snapshot().ok()?;
         let mut records = Vec::new();
-        for item in &mut self.items {
-            *item = engine.linked_reference(item);
+        for item in &self.items {
             records.push(&snapshot.get(item)?.object);
         }
         self.id = Fingerprint::of_bytes(&serde_json::to_vec(&(&self.id, records)).ok()?);

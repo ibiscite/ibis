@@ -180,10 +180,6 @@ pub fn change_settings(
     )
     .then(|| owner.read());
     let library = match request {
-        SettingsChangeRequest::ReviewSync { ticket } => {
-            owner.sync.choose(&ticket)?;
-            return read_settings(SettingsReadRequest::Read {}, owner, opened);
-        }
         SettingsChangeRequest::NameProject { existing, name } => {
             use super::writings;
             let name = name.trim().to_owned();
@@ -1255,7 +1251,6 @@ fn row_states(
                     };
                     return SettingsRowState { row, text };
                 }
-                SettingsRowId::LibrarySync => "settings-state-off",
                 SettingsRowId::AiPermission if pause_ai => "settings-state-paused",
                 SettingsRowId::AiPermission => "settings-state-on",
                 SettingsRowId::OnlinePermission => word(preferences.online_actions),
@@ -1418,7 +1413,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Result<S
             settings.device.pause_ai,
             backup_folder.as_ref(),
         ),
-        first_run: super::first_run(file, settings),
+        first_run: settings.portable.library.is_none(),
         unpaywall_email: portable.unpaywall_email.clone(),
         kept_bib: settings.device.kept_bib.as_ref().map(|file| file.display().to_string()),
         editor_endpoint: SettingsEditorEndpoint {
@@ -2440,18 +2435,12 @@ mod tests {
     }
 
     #[test]
-    fn welcome_requires_no_choice_and_an_empty_built_in_library() {
+    fn welcome_stays_until_a_library_is_chosen() {
         let directory = tempfile::tempdir().unwrap();
         let file = directory.path().join("settings.json");
         let mut settings = Settings::default();
         assert!(result(&settings, &file, None).unwrap().first_run);
         settings.portable.library = Some(LibrarySetting::Bibtex(directory.path().join("invented.bib")));
-        assert!(!result(&settings, &file, None).unwrap().first_run);
-        settings.portable.library = None;
-        let mut library = crate::library::store::LocalLibrary::open_in(directory.path()).unwrap();
-        assert!(result(&settings, &file, None).unwrap().first_run);
-        let fields = serde_json::from_value(serde_json::json!({"type":"book","title":"Invented tides"})).unwrap();
-        library.add(fields, None, None).unwrap().published.unwrap();
         assert!(!result(&settings, &file, None).unwrap().first_run);
     }
 
@@ -2655,7 +2644,6 @@ mod tests {
                 | SettingsChangeRequest::ApplyFolderBackup { .. }
                 | SettingsChangeRequest::KeepMySettings { .. }
                 | SettingsChangeRequest::ForgetAccount { .. }
-                | SettingsChangeRequest::ReviewSync { .. }
                 | SettingsChangeRequest::SyncZoteroWeb {}
                 | SettingsChangeRequest::Enter { .. }
                 | SettingsChangeRequest::UndoReset { .. } => None,

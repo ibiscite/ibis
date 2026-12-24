@@ -198,17 +198,7 @@ impl Engine {
                 continue;
             }
             cancel.check()?;
-            let saved = if matches!(owner, Owner::Snapshot)
-                && let Some(settings) = &self.online_settings
-            {
-                crate::library::store::LocalLibrary::saved_pdf(settings, item, Some(&listed), cancel)?
-            } else {
-                None
-            };
-            let location = match &saved {
-                Some((path, _)) => Ok(Some(path.clone())),
-                None => locate(&listed),
-            };
+            let location = locate(&listed);
             // A .bib names its files by position, so an open window's own
             // names for them stay right only when they come from the file.
             let id = match (&owner, &location) {

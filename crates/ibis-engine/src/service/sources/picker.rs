@@ -219,7 +219,6 @@ impl Cache {
             source,
             outcome: Ok(()),
             cancel: cancel.clone(),
-            taken_up: None,
         };
         let update = Some(ErrorReason::ZoteroUpdateNeeded);
         let stale = base.libraries.values().any(|info| info.refresh_error.is_some());
@@ -349,31 +348,17 @@ impl Cache {
         }
     }
 
-    /// Take a healthy read up in the Library beside the picker, which then
-    /// only has to accept it.
-    pub(crate) fn merge(
-        self: &Arc<Self>,
-        engine: &Engine,
-        check: &mut Check,
-        at: Instant,
-        settings: &Path,
-        cancel: &Cancellation,
-    ) -> Result<(), EngineError> {
-        let Some(read) = check.read.as_mut().filter(|_| check.healthy) else {
-            return Ok(());
+    /// Share what a healthy check found with the next opening.
+    pub(crate) fn keep(self: &Arc<Self>, engine: &Engine, check: &Check, at: Instant) {
+        let Some(read) = check.read.as_ref().filter(|_| check.healthy && check.observed) else {
+            return;
         };
         let apart = engine.apart(
             Arc::new(read.next.clone()),
             read.source.clone(),
             read.closed_groups.clone(),
         );
-        if check.observed {
-            self.remember(&apart, at);
-        }
-        apart.take_up_source(settings, cancel)?;
-        read.next = (*apart.state()?).clone();
-        read.taken_up = Some(Box::new(std::mem::take(&mut *apart.shared.sources.recover_lock())));
-        Ok(())
+        self.remember(&apart, at);
     }
 
     pub(crate) fn remember(self: &Arc<Self>, engine: &Engine, at: Instant) {
@@ -382,8 +367,7 @@ impl Cache {
         let Some(key) = Key::new(engine, &source.libraries(), source.profile()) else {
             return;
         };
-        if !state.manager.is_empty()
-            || !state.zotero_ready
+        if !state.zotero_ready
             || key
                 .libraries
                 .iter()
@@ -524,8 +508,6 @@ impl Publication {
         }
         let state = State {
             accepted: Arc::new(()),
-            manager: Arc::default(),
-            desktop_refs: Arc::default(),
             zotero_generation: 0,
             zotero_ready: true,
             zotero_reread: false,

@@ -206,7 +206,7 @@ impl Engine {
                 .get(&cite.key)
                 .copied()
                 .flatten()
-                .map(|found| (&found.item, &found.cite, scanned.state.counterpart(&found.item)));
+                .map(|found| (&found.item, &found.cite, scanned.&found.item));
             citations.push(Citation {
                 label: &cite.key,
                 resolved,

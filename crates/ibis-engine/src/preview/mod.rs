@@ -5,7 +5,6 @@ mod cache;
 pub mod contract;
 mod jobs;
 mod links;
-pub(crate) mod marks;
 pub(crate) mod shell;
 
 use crate::{Cancellation, Engine, TextAvailability, request::ItemSelector};
@@ -156,11 +155,7 @@ pub enum PreviewWork {
         target: PreviewTarget,
         printed: Option<String>,
         quote: Option<String>,
-        library: Option<(
-            std::path::PathBuf,
-            Option<crate::settings::LibrarySetting>,
-            crate::LibraryView,
-        )>,
+        library: Option<crate::settings::LibrarySetting>,
         profile: Option<String>,
     },
     Link(Box<shell::link::Task>),

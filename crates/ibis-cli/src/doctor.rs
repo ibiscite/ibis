@@ -38,7 +38,7 @@ pub(super) fn run(
     }
     // Named libraries replace the app's, as in every other command.
     let app = (asked || (defaults == Defaults::App && !named)).then(|| {
-        super::bounded(|| app_libraries::load(false)).unwrap_or_else(|| {
+        super::bounded(app_libraries::load).unwrap_or_else(|| {
             Err(Failure::new(
                 ErrorCode::SourceUnavailable,
                 cli("cli-app-settings-timeout", &[]),

@@ -191,7 +191,18 @@ pub struct ConfirmedWork {
 
 impl ConfirmedWork {
     pub(crate) fn read(record: &Record) -> Self {
-        let data = Metadata::read(|field| record.csl.get(field), record_doi(record));
+        Self::from(Metadata::read(|field| record.csl.get(field), record_doi(record)))
+    }
+
+    /// The work these fields describe, before any library holds it.
+    pub(crate) fn of(fields: &ibis_core::contract::Csl) -> Self {
+        Self::from(Metadata::read(
+            |field| fields.get(field),
+            ibis_core::identifier::csl_doi(fields),
+        ))
+    }
+
+    fn from(data: Metadata<'_>) -> Self {
         Self {
             title: data
                 .written_title

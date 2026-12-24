@@ -266,10 +266,7 @@ impl PickerSession {
 /// The reference `item` names in the open library today.
 pub(super) fn located(engine: &Engine, item: &ItemRef) -> Option<ItemRef> {
     let snapshot = engine.snapshot().ok()?;
-    let row = snapshot
-        .resolve_record(item)
-        .or_else(|| snapshot.resolve_record(&engine.linked_reference(item)))?;
-    Some(row.object.id().clone())
+    Some(snapshot.resolve_record(item)?.object.id().clone())
 }
 
 fn now_ms() -> u64 {

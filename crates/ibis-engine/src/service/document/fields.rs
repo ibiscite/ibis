@@ -467,19 +467,6 @@ impl FieldsRequest {
 }
 
 impl Engine {
-    /// The Word server also needs a searchable snapshot for its key checks.
-    pub fn open_document_library(&self) -> Result<(), EngineError> {
-        let settings = self.online_settings.as_deref().ok_or(ErrorCode::NotFound)?;
-        self.open_chosen(
-            settings,
-            None,
-            None,
-            crate::LibraryView::Document,
-            &Cancellation::default(),
-        )
-        .map(|_| ())
-    }
-
     /// Refresh a document's Zotero fields, inserting and changing citations as asked.
     pub fn document_fields(&self, request: &FieldsRequest, cancel: &Cancellation) -> Result<FieldsResult, EngineError> {
         self.document_fields_moving(request, cancel, &mut |_, _| ())
@@ -1370,9 +1357,8 @@ impl super::State {
         Ok((found.ok_or(super::Problem::Missing)?, keep))
     }
 
-    /// Resolve against one publication, including the source handles of
-    /// actively linked records and Zotero's own item addresses. Never look up
-    /// a citation key or a title.
+    /// Resolve against one publication, including Zotero's own item addresses.
+    /// Never look up a citation key or a title.
     fn document_record(&self, uri: &str) -> Option<(&ibis_core::contract::Record, bool)> {
         let snapshot = self.index.snapshot();
         if let Some(record) = snapshot.cited_record(uri) {
@@ -1382,9 +1368,7 @@ impl super::State {
             let found = super::zotero_item(self, origin, key).ok()?;
             return Some((found.object.as_record()?, true));
         }
-        let source = format!("id:{}", uri.strip_prefix("urn:ibis:")?);
-        let local = self.desktop_refs.get(&source)?;
-        Some((snapshot.get(local)?.object.as_record()?, true))
+        None
     }
 
     /// Whether the library a cited reference comes from could not be read
@@ -1400,7 +1384,7 @@ impl super::State {
             let kind = self.libraries.get(&id.library).map(|info| info.kind);
             kind != Some(ibis_core::contract::LibraryKind::Snapshot)
         };
-        match id.map(|id| self.counterpart(id)).filter(known) {
+        match id.filter(known) {
             Some(source) => failed(&source.library),
             None => self.libraries.keys().any(failed),
         }

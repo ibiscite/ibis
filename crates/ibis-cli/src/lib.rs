@@ -1441,7 +1441,7 @@ impl<'a> ServedLibraries<'a> {
             name,
             defaults,
             app: (defaults == Defaults::App && matches.get_flag("app-libraries"))
-                .then(|| app_libraries::Watch::new(name != "mcp")),
+                .then(|| app_libraries::Watch::new()),
             retry_open: false,
         }
     }
@@ -1457,7 +1457,7 @@ impl<'a> ServedLibraries<'a> {
         let failure = open_libraries_using(backend, self.matches, self.name, self.defaults, || {
             self.app
                 .as_ref()
-                .map_or_else(|| app_libraries::load(self.name != "mcp"), |app| app.choice.clone())
+                .map_or_else(|| app_libraries::load(), |app| app.choice.clone())
         })
         .err();
         self.retry_open = failure.is_some() && self.app.as_ref().is_some_and(|app| app.choice.is_ok());
@@ -1471,7 +1471,6 @@ impl<'a> ServedLibraries<'a> {
 
 #[derive(Default)]
 struct OpenedLibraries {
-    warning: Option<Failure>,
     names: std::collections::BTreeMap<String, String>,
     tokens: std::collections::BTreeMap<LibraryId, String>,
 }
@@ -1484,7 +1483,7 @@ fn open_libraries(
     name: &str,
     defaults: Defaults,
 ) -> Result<OpenedLibraries, Failure> {
-    open_libraries_using(engine, matches, name, defaults, || app_libraries::load(name != "mcp"))
+    open_libraries_using(engine, matches, name, defaults, || app_libraries::load())
 }
 
 fn union<T: Clone + Eq>(named: &mut Vec<T>, chosen: &[T]) -> Vec<T> {
@@ -1576,7 +1575,6 @@ fn open_libraries_using(
     } else {
         None
     };
-    use app_libraries::AppChoice::Linked;
     use ibis_engine::settings::LibrarySetting::*;
     let mut selection = app_libraries::Selection {
         chosen: app.as_ref().map(|app| app.choice.clone()),
@@ -1602,12 +1600,12 @@ fn open_libraries_using(
     // Explicit inputs take precedence. Each manager replaces its whole
     // selection on open, so request the union in a single read.
     match &mut selection.chosen {
-        Some(Linked(Bibtex(file))) if selection.files.contains(file) => selection.chosen = None,
-        Some(Linked(Zotero(groups))) if !selection.zotero.is_empty() => {
+        Some(Bibtex(file)) if selection.files.contains(file) => selection.chosen = None,
+        Some(Zotero(groups)) if !selection.zotero.is_empty() => {
             let all = union(&mut selection.zotero, groups.libraries());
             *groups = ibis_engine::settings::ZoteroLibraries::new(all).ok_or(EngineError::new(ErrorCode::BadInput))?;
         }
-        Some(Linked(ZoteroWeb(groups))) if !selection.zotero_web.is_empty() => {
+        Some(ZoteroWeb(groups)) if !selection.zotero_web.is_empty() => {
             let all = union(&mut selection.zotero_web, groups.libraries());
             *groups = ibis_engine::settings::WebLibraries::new(all).ok_or(EngineError::new(ErrorCode::BadInput))?;
         }
@@ -1630,11 +1628,11 @@ fn open_libraries_using(
         };
         zotero_open_failure(error, &profiles)
     };
-    let explain = |error, id| match selection.chosen.as_ref().and_then(app_libraries::AppChoice::source) {
+    let explain = |error| match selection.chosen.as_ref() {
         Some(Bibtex(path)) => Failure::explained(
             error,
             cli(
-                id,
+                "cli-chosen-library-unopened",
                 &[
                     ("app", ibis_engine::settings::APP),
                     ("reason", &human::file_reason(path, error)),
@@ -1652,12 +1650,9 @@ fn open_libraries_using(
     };
     let mut scope = selection.clone();
     scope.files = headless::selection_paths(&selection.files);
-    let warning = engine
-        .select(scope, lifetime)
-        .map_err(|error| explain(error, "cli-chosen-library-unopened"))?
-        .map(|error| explain(error, "cli-chosen-library-saved"));
+    engine.select(scope, lifetime).map_err(explain)?;
     if let Some(app) = &app
-        && matches!(selection.chosen, Some(Linked(_)))
+        && selection.chosen.is_some()
     {
         for library in engine.libraries()?.libraries {
             let shown = match library.zotero {
@@ -1700,7 +1695,7 @@ fn open_libraries_using(
         let params = json!({"action":"open-zotero-web","libraries":selection.zotero_web,"reload":reload});
         dispatch(engine, Method::Libraries, &params, &cancel).map_err(zotero_web::open_failure)?;
     }
-    Ok(OpenedLibraries { names, tokens, warning })
+    Ok(OpenedLibraries { names, tokens })
 }
 
 /// Whether any library is open.
