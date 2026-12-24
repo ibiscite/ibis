@@ -1715,6 +1715,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case onlineOnlyFile = "online-only-file"
     case fileChanging = "file-changing"
     case filePermission = "file-permission"
+    case linkRefused = "link-refused"
     case appMissing = "app-missing"
     case notIbis = "not-ibis"
     case noAnswer = "no-answer"

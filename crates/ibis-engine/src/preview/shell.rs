@@ -13,6 +13,7 @@ use super::contract::{
     PreviewTileRequest as TileRequest,
 };
 use super::*;
+use crate::chosen;
 use crate::{
     ShellMethod, catalogue,
     request::{ZoteroLinkRequest, ZoteroLinkTarget},
@@ -577,10 +578,12 @@ impl Shell {
             return Err(unavailable());
         };
         let (target, title) = match open.target {
+            // Only a file the person picked comes this way; a reference's own
+            // file is asked for by its item and is never followed.
             Target::File { path } => {
                 let path = PathBuf::from(path);
                 let title = path.file_name().and_then(|s| s.to_str()).unwrap_or_default().to_owned();
-                (PreviewTarget::File(path), title)
+                (PreviewTarget::File(chosen::file(&path)?.into()), title)
             }
             Target::Item { item, attachment } => (PreviewTarget::Item { item, attachment }, String::new()),
             Target::Key { key } => (
