@@ -690,6 +690,20 @@ impl DeliveryIntent {
     pub const fn bibliography(self) -> bool {
         matches!(self, Self::CopyBibliography {} | Self::ReturnBibliography { .. })
     }
+
+    /// Whether the button the person pressed said Paste.
+    pub const fn promised_paste(self) -> bool {
+        matches!(
+            self,
+            Self::Return {
+                shown: DeliveryAction::Paste,
+                ..
+            } | Self::ReturnBibliography {
+                shown: DeliveryAction::Paste,
+                ..
+            }
+        )
+    }
 }
 
 /// What a key, button or row asks to deliver. The engine turns it into a [`DeliveryIntent`].

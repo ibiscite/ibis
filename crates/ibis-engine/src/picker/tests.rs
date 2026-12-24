@@ -3037,6 +3037,20 @@ fn copy_receipt_switches_control_confirmation_and_preview_independently() {
                     },
                     false,
                 ),
+                // Nowhere to paste: the picker closes, and nothing went in anywhere.
+                (
+                    DeliveryEffect::Copied {
+                        reason: Some(CopyReason::NoTarget),
+                    },
+                    false,
+                ),
+                // The button said Paste, and Paste was turned off meanwhile.
+                (
+                    DeliveryEffect::Copied {
+                        reason: Some(CopyReason::PasteOff),
+                    },
+                    true,
+                ),
                 (
                     DeliveryEffect::Unknown {
                         uncertainty: PasteUncertainty::PartialInput,

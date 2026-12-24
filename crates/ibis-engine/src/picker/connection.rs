@@ -2921,6 +2921,7 @@ impl<'a> Connection<'a> {
             return refuse(self, ErrorCode::BadInput.into());
         };
         let delivery = request.delivery.clone();
+        let promised_paste = request.intent.promised_paste();
         // Check before looking up a spent ticket, even after reconnecting.
         // The atomic claim under the writer leases also catches races.
         if crate::delivered::Deliveries::beside(&self.settings).contains(&delivery) {
@@ -3017,6 +3018,7 @@ impl<'a> Connection<'a> {
                 }
                 granted = Some(delivery::Granted {
                     id: delivery.clone(),
+                    promised_paste,
                     expected: delivery::Expected::from_grant(&result, accepted),
                     text: result.text.clone(),
                     project_notice: result.project_notice,

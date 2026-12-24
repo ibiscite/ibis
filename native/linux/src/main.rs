@@ -4444,7 +4444,7 @@ impl Picker {
                         if same_presentation && hid && reopen {
                             picker.reopen_pinned();
                         }
-                        if receipt.say_outside && !picker.search.is_mapped() {
+                        if hid && receipt.say_outside && !picker.search.is_mapped() {
                             notify("delivery", &receipt.text);
                         } else if same_presentation && receipt.show {
                             if receipt.needs_attention {
@@ -4463,7 +4463,7 @@ impl Picker {
                         }
                     } else {
                         let receipt = ibis_engine::picker::disconnected_receipt(effect);
-                        if receipt.say_outside && !picker.search.is_mapped() {
+                        if hid && receipt.say_outside && !picker.search.is_mapped() {
                             notify("delivery", &receipt.text);
                         } else if same_presentation {
                             picker.receipt.show(&receipt.text, true);

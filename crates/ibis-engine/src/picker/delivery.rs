@@ -387,6 +387,7 @@ impl Expected {
 /// and an OS permission refusal come back across the wire.
 pub(super) struct Granted {
     pub id: ibis_core::contract::picker::DeliveryId,
+    pub promised_paste: bool,
     pub expected: Expected,
     pub text: String,
     pub project_notice: Option<String>,
@@ -416,7 +417,8 @@ impl Granted {
             effect,
             language: self.language,
             target_label: self.target_label,
-            attempted_paste: matches!(self.expected, Expected::Clipboard(DeliveryAction::Paste, _)),
+            attempted_paste: self.promised_paste
+                || matches!(self.expected, Expected::Clipboard(DeliveryAction::Paste, _)),
             word_refused: matches!(self.expected, Expected::Held(_))
                 && matches!(effect, DeliveryEffect::WriteFailed {}),
             word: report.word,
@@ -516,13 +518,14 @@ pub(super) fn receipt(
             &[("reason", code.trim_start_matches('-'))],
         );
     }
-    // The switches govern ordinary copies. Refusals and write failures always surface.
+    // The switches govern ordinary copies: those the person asked for, or set for
+    // the app. Refusals, nowhere to paste and write failures always surface.
     let confirmation = !attempted_paste
         && !word_refused
         && matches!(
             effect,
             DeliveryEffect::Copied {
-                reason: None | Some(CopyReason::PasteOff | CopyReason::NoTarget | CopyReason::CopyOnly)
+                reason: None | Some(CopyReason::PasteOff | CopyReason::CopyOnly)
             }
         );
     let show = !confirmation || preferences.show_copy_receipt();
