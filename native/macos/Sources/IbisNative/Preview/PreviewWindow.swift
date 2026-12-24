@@ -687,7 +687,7 @@ final class PreviewReader: ObservableObject {
         }
         let character = event.keyCode == 76 ? "\r" : event.shortcutCharacter
         guard let key = keys.first(where: {
-            $0.id != "open-preview" && PickerActionKey($0.key)?.matches(character, modifiers: modifiers) == true
+            PickerActionKey($0.key)?.matches(character, modifiers: modifiers) == true
         }) else { return false }
         switch key.id {
         case "find" where isReady:
@@ -705,13 +705,16 @@ final class PreviewReader: ObservableObject {
         case "zoom-in": changeZoom(1.2)
         case "zoom-out": changeZoom(1 / 1.2)
         case "zoom-reset": zoom = .fitWidth
-        case "cite-page" where canCite: cite()
-        case "cite-through-page" where canCite: act(.citeThrough)
+        // A field keeps its own Return, and one held press cites once.
+        case "cite-page" where !(window?.firstResponder is NSTextView) && canCite:
+            if !event.isARepeat { cite() }
+        case "cite-through-page" where canCite:
+            if !event.isARepeat { act(.citeThrough) }
         case "sidebar": columns = columns == .detailOnly ? .all : .detailOnly
         case "print" where isReady: act(.print)
         case "back": history(next: false)
         case "forward": history(next: true)
-        case "open-preview": return false
+        case "open-preview": break // The key that opened this window does nothing in it.
         default: return false
         }
         return true

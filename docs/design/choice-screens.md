@@ -7,7 +7,7 @@ opens it again. The engine declares its steps, writing places, examples and
 keys (`declaration::onboarding`), so all three apps show the same ones:
 
 1. **Your library is ready on this computer.** Start in My Library, open a file, or try the sample references.
-2. **Try your first citation.** The picker opens in practice over the sample references: search for "Shannon", Tab adds another, Enter cites into a line in Welcome. The clipboard and documents stay untouched. **Skip Practice** moves on.
+2. **Try your first citation.** The picker opens in practice over the sample references: search for "Shannon", Shift+Enter adds another, Enter cites into a line in Welcome. The clipboard and documents stay untouched. **Skip Practice** moves on.
 3. **Where do you write?** LaTeX, Markdown or Pandoc, Word, Google Docs, or anywhere else. Several may be chosen. The first that takes keys sets the key format. **Start Citing** finishes.
 
 Welcome also offers Open at Login, recent citations and Online Actions, the

@@ -3,28 +3,23 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deadlineMs } from "./deadlines.generated.mjs";
 import { replacesAdjacentPickerInput } from "./picker-inputs.generated.mjs";
-import { copyText, resultKey, watchQuery, paneRequest, pickerEdit, pickerSession } from "./session.mjs";
+import { copyText, resultKey, watchQuery, paneRequest, addsReference, pickerSession } from "./session.mjs";
 
-test("Tab stages a completed search and Shift+Return only toggles a highlighted work", () => {
-  const toggle = { id: "toggle", enabled: false, keys: [{ key: "Return", modifiers: ["shift"] }] };
-  const screen = { typed_add: { key: "Tab", modifiers: [] }, actions: [toggle] };
-  const tab = { key: "Tab", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
-  const enter = { ...tab, key: "Enter" };
-  assert.equal(pickerEdit(tab, screen, "vale p12;", "vale p12;"), "add");
-  assert.equal(pickerEdit(tab, screen, " "), null);
-  assert.equal(pickerEdit(tab, { actions: [] }, "missing"), null);
-  assert.equal(pickerEdit({ ...tab, shiftKey: true }, screen, "vale"), null);
-  assert.equal(pickerEdit(enter, screen, "vale"), null);
-  assert.equal(pickerEdit({ ...enter, shiftKey: true }, screen, "vale;"), "disabled");
-  toggle.enabled = true;
-  assert.equal(pickerEdit({ ...enter, shiftKey: true }, screen, "vale; fen"), "toggle-highlighted");
+test("Shift+Return adds, and Tab and Return keep their own jobs", () => {
+  const screen = { add_key: { key: "Return", modifiers: ["shift"] } };
+  const enter = { key: "Enter", shiftKey: true, ctrlKey: false, altKey: false, metaKey: false };
+  assert.ok(addsReference(enter, screen));
+  assert.ok(!addsReference({ ...enter, isComposing: true }, screen));
+  assert.ok(!addsReference({ ...enter, shiftKey: false }, screen));
+  assert.ok(!addsReference({ ...enter, ctrlKey: true }, screen));
+  assert.ok(!addsReference({ ...enter, key: "Tab", shiftKey: false }, screen));
+  assert.ok(!addsReference(enter, {}), "Commands add nothing");
 });
 
-test("Tab while a search is delayed stages just the new result once", async () => {
+test("Shift+Return while a search is delayed stages just the new result once", async () => {
   const delay = Promise.withResolvers();
   const staged = [];
   let highlight = "vale";
-  const screen = { actions: [], pending_typed_add: { key: "Tab", modifiers: [] } };
   const session = pickerSession(() => ({}), async (_, { frame }) => {
     if (frame.method === "library/open") return { jsonrpc: "2.0", id: frame.id, result: opening("ready", 1) };
     if (frame.params.intent === "type") {
@@ -35,10 +30,6 @@ test("Tab while a search is delayed stages just the new result once", async () =
   }, "unavailable");
   await session.open();
   const search = session.type("fen");
-  const tab = { key: "Tab", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
-  assert.equal(pickerEdit(tab, screen, "fen", "missing"), "add");
-  assert.equal(pickerEdit(tab, screen, "missing", "missing"), null);
-  assert.equal(pickerEdit(tab, screen, " ", "missing"), null);
   const add = session.act({ intent: "add" });
   delay.resolve();
   await Promise.all([search, add]);
@@ -95,11 +86,11 @@ test("typing over selected text cannot replace the query a queued edit acts on",
   const session = pickerSession(() => ({}), call, "unavailable");
   await Promise.all([
     session.type("v"), session.type("vale"), session.act({ intent: "move", step: 1 }),
-    session.act({ intent: "toggle-highlighted" }), session.type("fen"),
+    session.act({ intent: "add" }), session.type("fen"),
   ]);
   assert.deepEqual(sent, [
     { intent: "type", query: "vale" }, { intent: "move", step: 1 },
-    { intent: "toggle-highlighted" }, { intent: "type", query: "fen" },
+    { intent: "add" }, { intent: "type", query: "fen" },
   ]);
 });
 

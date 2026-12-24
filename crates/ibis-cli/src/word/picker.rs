@@ -256,7 +256,6 @@ fn allowed(frame: &Value) -> bool {
                 | "start-over"
                 | "add"
                 | "remove"
-                | "toggle-highlighted"
                 | "details"
                 | "use-format"
                 | "row-action"

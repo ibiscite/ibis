@@ -285,10 +285,9 @@ final class PickerTests: XCTestCase {
         XCTAssertNotNil(store.state?.readsAs)
         XCTAssertTrue(store.state?.screen.preview?.text.contains("12") == true)
 
-        // Toggling preserves the search and the citation stays while browsing.
-        store.toggleHighlighted()
-        XCTAssertEqual(store.query, "see north 12")
-        try await eventually { store.settled && store.added.count == 1 }
+        // Adding clears the search and the citation stays while browsing.
+        store.add()
+        try await eventually { store.settled && store.added.count == 1 && store.query.isEmpty }
         let ticket = store.state?.screen.preview?.ticket
         store.type("invented nonexistent result")
         try await eventually { store.settled && store.rows.isEmpty }
@@ -433,9 +432,9 @@ final class PickerTests: XCTestCase {
         let search = try XCTUnwrap(panel.searchField)
         store.type("invented")
         try await eventually { store.settled && store.rows.count == 2 }
-        // Tab adds what is typed and highlighted and clears the search, which keeps the keyboard.
+        // ⇧↩ adds what is typed and highlighted and clears the search, which keeps the keyboard.
         try await panel.waitForFocus("search has the keyboard with results") { search.hasFocus }
-        try send("\t", key: UInt16(kVK_Tab), flags: [], to: panel)
+        try send("\r", key: UInt16(kVK_Return), flags: [.shift], to: panel)
         try await eventually { store.settled && store.added.count == 1 && store.query.isEmpty }
         XCTAssertTrue(search.hasFocus)
 
@@ -456,7 +455,7 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
-    func testRecordedCopyKeyReplacesOptionReturn() async throws {
+    func testRecordedCopyKeyReplacesCommandC() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let engine = fixture.client()
@@ -467,7 +466,8 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && store.libraryReady }
         let key = try XCTUnwrap(UnicodeScalar(NSF6FunctionKey))
         XCTAssertEqual(store.matchingAction(String(key), modifiers: [.control, .option, .shift]), .copy)
-        XCTAssertNil(store.matchingAction("\r", modifiers: .option))
+        XCTAssertNil(store.matchingAction("c", modifiers: .command))
+        XCTAssertEqual(store.matchingAction("\r", modifiers: .option), .page)
     }
 
     /// The keyboard here is American, so each key keeps its place and only the typed letter is foreign.
@@ -640,9 +640,10 @@ final class PickerTests: XCTestCase {
         try await eventually { store.canRun(.deliver) && store.settled }
         let initial = store.state?.format
         store.type("north 417")
-        try await eventually { store.settled }
-        store.toggleHighlighted()
+        store.add()
         try await eventually { store.settled && store.added.count == 1 }
+        store.type("north 417")
+        try await eventually { store.settled }
         store.useFormatOnce("pandoc")
         try await eventually { store.settled && store.state?.format == "pandoc" }
         XCTAssertEqual(store.state?.formatHeld, true)
@@ -760,16 +761,14 @@ final class PickerTests: XCTestCase {
         XCTAssertEqual(panel.frame.width, openingFrame.width)
         XCTAssertEqual(panel.frame.maxY, openingFrame.maxY, accuracy: 1)
 
-        // Down moves the highlight; ⇧↩ adds it and selects the query.
+        // Down moves the highlight; ⇧↩ adds it and clears the search for the next one.
         let first = store.highlight
         try send("\u{f701}", key: 125, to: panel) // Down
         try await eventually { store.settled && store.highlight != first }
         let added = try XCTUnwrap(store.highlight)
         try send("\r", key: 36, flags: [.shift], to: panel)
-        XCTAssertEqual(store.query, "invented")
-        try await eventually { store.settled && store.added.map(\.row.id) == [added] }
+        try await eventually { store.settled && store.added.map(\.row.id) == [added] && store.query.isEmpty }
         XCTAssertTrue(search.hasFocus)
-        XCTAssertEqual(search.currentEditor()?.selectedRange, NSRange(location: 0, length: "invented".utf16.count))
 
         // ⌘L opens the page field for the citation; Escape closes it.
         try send("l", key: 37, flags: [.command], to: panel)
@@ -849,7 +848,6 @@ final class PickerTests: XCTestCase {
         panel.pinned = ("com.apple.TextEdit", "TextEdit", display)
         defer { panel.dismiss(forDelivery: true) }
         panel.summon()
-        store.setOptionHeld(true)
         try await eventually { store.settled && store.textSize == .larger }
         store.type("invented")
         try await eventually {
@@ -949,7 +947,7 @@ final class PickerTests: XCTestCase {
         let detailWindow = try XCTUnwrap(store.locatorField?.window)
         try send("4", key: UInt16(kVK_ANSI_4), to: detailWindow)
         try await eventually { store.details(for: items[0]).locator?.value == "4" }
-        try send("\r", key: UInt16(kVK_Return), to: detailWindow)
+        try send("\r", key: UInt16(kVK_Return), flags: [.option], to: detailWindow)
         try await eventually { store.editing == nil && store.citationDetailsOpen }
         try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
         try await panel.waitForFocus("Escape from the references returns to search") {
@@ -1061,8 +1059,7 @@ final class PickerTests: XCTestCase {
         try send("\r", key: UInt16(kVK_Return), flags: [.shift], to: panel)
         try await eventually { store.settled && store.added.count == 1 }
         XCTAssertTrue(search.hasFocus, "⇧↩ in search adds the highlighted reference.")
-        XCTAssertEqual(store.query, "north")
-        XCTAssertEqual(search.currentEditor()?.selectedRange, NSRange(location: 0, length: "north".utf16.count))
+        try await eventually { store.query.isEmpty }
 
         try shiftTab()
         try await panel.waitForFocus("Shift-Tab moves to delivery after an addition") {
@@ -1095,12 +1092,16 @@ final class PickerTests: XCTestCase {
         let second = store.rows[1].id
         // ↓ then ⇧↩ before the engine answers the move.
         store.move(1)
-        store.toggleHighlighted()
+        store.add()
         try await eventually { store.settled && !store.added.isEmpty }
         XCTAssertEqual(store.added.map(\.row.id), [second])
-        store.toggleHighlighted()
-        try await eventually { store.settled && store.added.isEmpty }
-        XCTAssertEqual(store.query, "invented")
+        // Adding the same reference again never takes it out.
+        store.type("invented")
+        try await eventually { store.settled && store.rows.count > 1 }
+        store.highlight(second)
+        store.add()
+        try await eventually { store.settled && store.query.isEmpty }
+        XCTAssertEqual(store.added.map(\.row.id), [second])
     }
 
     @MainActor

@@ -46,7 +46,7 @@ export function watchQuery(input, search) {
 // Buttons reflect the same actions as Return and the picker editing keys.
 export function showPickerActions(screen, insert, add) {
   insert.disabled = screen.enter_action !== "deliver";
-  add.disabled = !screen.typed_add && !screen.actions.some(action => action.id === "toggle" && action.enabled);
+  add.disabled = !screen.can_add;
 }
 
 export async function reviewCitations(listed, rpc) {
@@ -66,20 +66,14 @@ export async function copyText(text, denied) {
   }
 }
 
-/** Map browser keys to the edits offered by the picker. */
-export function pickerEdit(event, screen, text, query) {
-  if (event.isComposing || event.keyCode === 229) return null;
-  const key = event.key === "Enter" ? "Return" : event.key;
-  function pressed(chord) {
-    if (chord?.key !== key) return false;
-    const held = new Set(chord.modifiers);
-    return event.ctrlKey === held.has("control") && event.altKey === held.has("alt")
-      && event.shiftKey === held.has("shift") && event.metaKey === held.has("command");
-  }
-  if (text?.trim() && pressed(text === query ? screen?.typed_add : screen?.pending_typed_add)) return "add";
-  const toggle = screen?.actions.find(({ id }) => id === "toggle");
-  if (toggle?.keys.some(pressed)) return toggle.enabled ? "toggle-highlighted" : "disabled";
-  return null;
+/** Whether this press is the picker's key for adding what was found. */
+export function addsReference(event, screen) {
+  const chord = screen?.add_key;
+  if (event.isComposing || event.keyCode === 229) return false;
+  if (chord?.key !== (event.key === "Enter" ? "Return" : event.key)) return false;
+  const held = new Set(chord.modifiers);
+  return event.ctrlKey === held.has("control") && event.altKey === held.has("alt")
+    && event.shiftKey === held.has("shift") && event.metaKey === held.has("command");
 }
 
 /**

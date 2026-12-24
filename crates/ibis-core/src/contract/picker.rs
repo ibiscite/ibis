@@ -913,14 +913,14 @@ pub struct PickerScreen {
     /// for `Recovery` and the review's Save for `ConfirmAddition`. `RunPalette`
     /// runs the highlighted row. It and `None` have no accented button.
     pub enter_action: Option<PickerEnterAction>,
-    /// The key that adds pending references and clears a typed search.
-    /// When the settled search has no match, the key moves focus.
+    /// The key that adds what was found and clears the search. It never
+    /// removes. Queue Add after Type, never by row id: the reply decides what
+    /// it adds. Absent in Commands and before a library opens.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub typed_add: Option<PickerKeyChord>,
-    /// Use this binding instead while the committed, nonblank search field
-    /// differs from the reply's query. Queue Add after Type, never by row id.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pending_typed_add: Option<PickerKeyChord>,
+    pub add_key: Option<PickerKeyChord>,
+    /// Whether Add would add something to this screen's citation.
+    #[serde(default)]
+    pub can_add: bool,
     pub show_action_row: bool,
     pub keys: Vec<PickerKey>,
     pub format_context: Option<String>,
@@ -1374,8 +1374,14 @@ pub enum PickerIntent {
         /// delivery requests such as clicking a row leave this false.
         run_action: bool,
     },
-    /// Tab stages all pending references and clears the search.
+    /// Stage all pending references and clear the search. Never removes one.
     Add,
+    /// Open a reference: its PDF, else its link. Without `item`, the one
+    /// highlighted once earlier input is answered.
+    OpenReference {
+        #[serde(default)]
+        item: Option<ItemRef>,
+    },
     ReopenLast,
     RowAction {
         item: ItemRef,
@@ -1388,8 +1394,6 @@ pub enum PickerIntent {
         item: ItemRef,
         target: Option<PickerEditTarget>,
     },
-    /// Shift+Return: toggle the visible highlight after earlier input, retaining search.
-    ToggleHighlighted,
     /// Add another occurrence of a staged reference with its own details.
     Repeat {
         occurrence: u64,
