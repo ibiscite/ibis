@@ -114,6 +114,7 @@ enum ActionId: String, Codable, Hashable, Sendable {
     case previewSelect = "preview/select"
     case previewAct = "preview/act"
     case previewPlace = "preview/place"
+    case previewHighlights = "preview/highlights"
     case previewClose = "preview/close"
     case pickerChangeFormat = "picker/change-format"
     case pickerForms = "picker/forms"
@@ -369,6 +370,15 @@ enum PreviewPlaceMethod: PickerRPC {
     static let name = action.rawValue
     static let deadlineMs = 10000
     typealias Parameters = PreviewWirePlaceRequest
+    typealias Reply = PreviewWireReply
+}
+
+/// Read what was marked in the open PDF, or change it.
+enum PreviewHighlightsMethod: PickerRPC {
+    static let action = ActionId.previewHighlights
+    static let name = action.rawValue
+    static let deadlineMs = 10000
+    typealias Parameters = PreviewWireHighlightsRequest
     typealias Reply = PreviewWireReply
 }
 
@@ -910,6 +920,9 @@ extension PreviewClient {
     func requestPreviewPlace(_ params: PreviewWirePlaceRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
         try await request(PreviewPlaceMethod.self, params, opening: opening, document: document)
     }
+    func requestPreviewHighlights(_ params: PreviewWireHighlightsRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewHighlightsMethod.self, params, opening: opening, document: document)
+    }
     func requestPreviewClose(_ params: PreviewWireDocRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
         try await request(PreviewCloseMethod.self, params, opening: opening, document: document)
     }
@@ -952,6 +965,7 @@ let pickerMethods: [any PickerRPC.Type] = [
     PreviewActMethod.self,
     PreviewLinkMethod.self,
     PreviewPlaceMethod.self,
+    PreviewHighlightsMethod.self,
     PreviewCloseMethod.self,
     PreviewCancelMethod.self,
     PreviewKeysMethod.self,
@@ -1703,6 +1717,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case onlineOnlyFile = "online-only-file"
     case fileChanging = "file-changing"
     case filePermission = "file-permission"
+    case linkRefused = "link-refused"
     case appMissing = "app-missing"
     case notIbis = "not-ibis"
     case noAnswer = "no-answer"
@@ -5617,6 +5632,68 @@ struct PreviewWireGoToRequest: Codable, Hashable, Sendable {
     let printed: String
 }
 
+struct PreviewWireHighlight: Codable, Hashable, Sendable {
+    let id: String
+    let note: String
+    let owner: PreviewWireHighlightOwner
+    let page: String?
+    let places: [PreviewWireSelectionPage]
+    let quote: String
+    let scanned: Bool
+}
+
+enum PreviewWireHighlightChange: Codable, Hashable, Sendable {
+    case editNote(id: String, note: String)
+    case delete(id: String)
+    case undo
+
+    private enum CodingKeys: String, CodingKey {
+        case kind = "kind"
+        case id = "id"
+        case note = "note"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .kind) {
+        case "edit-note": self = .editNote(id: try container.decode(String.self, forKey: .id), note: try container.decode(String.self, forKey: .note))
+        case "delete": self = .delete(id: try container.decode(String.self, forKey: .id))
+        case "undo": self = .undo
+        default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown PreviewWireHighlightChange")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .editNote(id, note):
+            try container.encode("edit-note", forKey: .kind)
+            try container.encode(id, forKey: .id)
+            try container.encode(note, forKey: .note)
+        case let .delete(id):
+            try container.encode("delete", forKey: .kind)
+            try container.encode(id, forKey: .id)
+        case .undo:
+            try container.encode("undo", forKey: .kind)
+        }
+    }
+}
+
+enum PreviewWireHighlightOwner: String, Codable, Hashable, Sendable {
+    case ibis = "ibis"
+    case zotero = "zotero"
+}
+
+struct PreviewWireHighlights: Codable, Hashable, Sendable {
+    let highlights: [PreviewWireHighlight]
+    let undo: String?
+}
+
+struct PreviewWireHighlightsRequest: Codable, Hashable, Sendable {
+    let change: PreviewWireHighlightChange?
+    let doc: UInt64
+}
+
 struct PreviewWireHit: Codable, Hashable, Sendable {
     let place: PdfRenderPreviewPlace
     let rects: [PdfRenderPreviewRect]
@@ -5825,6 +5902,7 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
     case hits(value: PreviewWireHits)
     case goTo(value: PreviewWireGoTo)
     case text(value: PdfRenderPageText)
+    case highlights(value: PreviewWireHighlights)
     case selection(value: PreviewWireSelection)
     case effect(relabeled: [PreviewWirePageReply], selected: String?, value: PreviewWireEffect)
     case keys(commands: [PreviewWireCommand], shortcuts: [PreviewWireShortcut])
@@ -5867,6 +5945,7 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
         case "hits": self = .hits(value: try container.decode(PreviewWireHits.self, forKey: .value))
         case "go-to": self = .goTo(value: try container.decode(PreviewWireGoTo.self, forKey: .value))
         case "text": self = .text(value: try container.decode(PdfRenderPageText.self, forKey: .value))
+        case "highlights": self = .highlights(value: try container.decode(PreviewWireHighlights.self, forKey: .value))
         case "selection": self = .selection(value: try container.decode(PreviewWireSelection.self, forKey: .value))
         case "effect": self = .effect(relabeled: try container.decode([PreviewWirePageReply].self, forKey: .relabeled), selected: try container.decodeIfPresent(String.self, forKey: .selected), value: try container.decode(PreviewWireEffect.self, forKey: .value))
         case "keys": self = .keys(commands: try container.decode([PreviewWireCommand].self, forKey: .commands), shortcuts: try container.decode([PreviewWireShortcut].self, forKey: .shortcuts))
@@ -5923,6 +6002,9 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
             try container.encode(value, forKey: .value)
         case let .text(value):
             try container.encode("text", forKey: .kind)
+            try container.encode(value, forKey: .value)
+        case let .highlights(value):
+            try container.encode("highlights", forKey: .kind)
             try container.encode(value, forKey: .value)
         case let .selection(value):
             try container.encode("selection", forKey: .kind)

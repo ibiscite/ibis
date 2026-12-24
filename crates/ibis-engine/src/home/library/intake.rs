@@ -1,6 +1,7 @@
 //! Only the connection retains the proposed records and file locations.
 //! A save may select offered rows and choices, never supply replacement data.
 use super::*;
+use crate::chosen;
 use crate::{library::store, online, write::Identity};
 use ibis_core::contract::{Attachment, Availability, Fingerprint, LibraryId};
 use ibis_core::identifier::Identifier;
@@ -8,6 +9,7 @@ use ibis_os::sync::MutexExt;
 use ibis_sources::{
     LoadedLibrary, SourceRevision, WarningCode,
     pdf::{PdfReader, Refusal},
+    zotero_local::closed::resident_folder,
 };
 use rusqlite::Connection;
 use std::{path::PathBuf, sync::Mutex};
@@ -21,11 +23,49 @@ pub(in crate::home) type Pending = Arc<Mutex<Option<Proposal>>>;
 /// What the person gave. A review can always be read again from it.
 #[derive(Clone)]
 pub(super) struct Inputs {
-    pub paths: Vec<String>,
+    /// Each at its real place, found once. A link that leads nowhere Ibis may
+    /// read stays as it was given.
+    pub paths: Vec<std::result::Result<PathBuf, PathBuf>>,
     pub text: String,
     pub destination: Option<HomeLibraryItem>,
     /// Whether what a PDF holds, and prose, may be sent to find details.
     pub online: bool,
+}
+
+impl Inputs {
+    pub fn given(
+        paths: Vec<String>,
+        text: String,
+        destination: Option<HomeLibraryItem>,
+    ) -> std::result::Result<Self, EngineError> {
+        let place = |path: String| {
+            let path = PathBuf::from(path);
+            if !path.is_absolute() {
+                return Err(ErrorCode::BadInput.into());
+            }
+            Ok(if let Ok(dir) = resident_folder(&path) {
+                Ok(dir)
+            } else {
+                match chosen::file(&path) {
+                    Ok(real) => Ok(real.into()),
+                    Err(why) if why.reason == Some(ErrorReason::LinkRefused) => Err(path),
+                    // Reading it says what is wrong.
+                    Err(_) => Ok(path),
+                }
+            })
+        };
+        Ok(Self {
+            // One past the limit still shows that some were left out.
+            paths: paths
+                .into_iter()
+                .take(MAX_FILES + 1)
+                .map(place)
+                .collect::<Result<_>>()?,
+            text,
+            destination,
+            online: false,
+        })
+    }
 }
 
 pub(in crate::home) struct Proposal {
@@ -323,26 +363,31 @@ impl Read<'_> {
             let [file] = paths.as_slice() else {
                 return Err(ErrorCode::BadInput.into());
             };
-            let file = PathBuf::from(file);
-            if !file.is_absolute() || !pdf(&file) || !text.is_empty() {
+            let file = file
+                .as_ref()
+                .map_err(|_| EngineError::because(ErrorCode::BadInput, ErrorReason::LinkRefused))?;
+            if !pdf(file) || !text.is_empty() {
                 return Err(ErrorCode::BadInput.into());
             }
-            self.document(&file);
+            self.document(file);
             return Ok(());
         }
         let mut files = BTreeSet::new();
         let mut overflow = paths.len() > MAX_FILES;
-        for raw in paths.into_iter().take(MAX_FILES) {
+        for path in paths.into_iter().take(MAX_FILES) {
             self.work.cancel.check()?;
-            let path = PathBuf::from(raw);
-            if !path.is_absolute() {
-                return Err(ErrorCode::BadInput.into());
-            }
+            let path = match path {
+                Ok(path) => path,
+                Err(link) => {
+                    self.reject(label(&link), "reason-link-refused");
+                    continue;
+                }
+            };
             if files.len() >= MAX_FILES {
                 overflow = true;
                 break;
             }
-            if let Ok(dir) = ibis_sources::zotero_local::closed::resident_folder(&path) {
+            if let Ok(dir) = resident_folder(&path) {
                 // As an entry names its files, or one PDF reads as two on Windows.
                 let dir = ibis_sources::plain_disk(&dir);
                 let stop = self.work.cancel.clone();

@@ -142,7 +142,7 @@ fn review_page(
                 .map_or_else(|| word("ai-add-verified", &[]), |reason| reason.message(language));
             let detail = [
                 source.name.as_str(),
-                proposal.target.name(),
+                &proposal.target.place(),
                 &evidence(proposal),
                 &reason,
             ]
@@ -185,7 +185,7 @@ fn review_page(
                 "ai-add-confirm-message",
                 &[
                     ("reference", &title),
-                    ("library", proposal.target.name()),
+                    ("library", &proposal.target.place()),
                     ("reason", &reason),
                 ],
             ),
