@@ -113,27 +113,26 @@ pub fn update(profile: Option<&Path>) -> Result<Vec<Vault>, Error> {
     let chosen = chosen();
     let is_open = |folder: &Path| listed.iter().any(|(path, open)| path == folder && *open);
     let mut vaults = Vec::new();
-    let mut kept = Vec::new();
+    let mut taken_out = Vec::new();
     for path in &chosen {
         // A vault on a drive that is not attached stays chosen for next time.
         if !path.join(".obsidian").is_dir() {
-            kept.push(path.clone());
             continue;
         }
         let mut vault = describe(path, is_open(path));
         // The person took the plugin out in Obsidian: Ibis leaves it out.
         if !vault.installed {
+            taken_out.push(path);
             continue;
         }
         if !vault.current {
             bring_up_to_date(path)?;
             vault = describe(path, vault.open);
         }
-        kept.push(path.clone());
         vaults.push(vault);
     }
-    if kept != chosen {
-        save_chosen(&kept)?;
+    if !taken_out.is_empty() {
+        change_chosen(|vaults| vaults.retain(|path| !taken_out.contains(&path)))?;
     }
     Ok(vaults)
 }
@@ -144,14 +143,23 @@ pub fn change(profile: Option<&Path>, folder: &Path, setup: bool) -> Result<Vaul
         return Err(not_a_vault(&folder));
     }
     if setup {
-        change_plugin(&folder, true)?;
-        let mut chosen = chosen();
-        if !chosen.contains(&folder) {
-            chosen.push(folder.clone());
-            if let Err(error) = save_chosen(&chosen) {
-                let _ = change_plugin(&folder, false);
-                return Err(error);
+        let known = chosen().contains(&folder);
+        enabled_list(&folder)?;
+        if !known && community_install(&folder) {
+            return Err(enabled_list_failure(&folder));
+        }
+        // Remembered first: a crash after this leaves files Ibis knows are its own.
+        change_chosen(|vaults| {
+            if !vaults.contains(&folder) {
+                vaults.push(folder.clone());
             }
+        })?;
+        if let Err(error) = change_plugin(&folder, true) {
+            if !known {
+                let _ = change_plugin(&folder, false);
+                let _ = change_chosen(|vaults| vaults.retain(|path| path != &folder));
+            }
+            return Err(error);
         }
     } else {
         take_out(&folder)?;
@@ -240,13 +248,11 @@ pub fn set_up_vaults() -> Vec<(PathBuf, bool)> {
 
 /// Takes the plugin out of a vault and turns it off there, as `ibis obsidian remove` does.
 pub fn take_out(vault: &Path) -> Result<(), Error> {
-    let mut chosen = chosen();
-    if !chosen.iter().any(|path| path == vault) {
+    if !chosen().iter().any(|path| path == vault) {
         return Err(enabled_list_failure(vault));
     }
     change_plugin(vault, false)?;
-    chosen.retain(|path| path != vault);
-    save_chosen(&chosen)
+    change_chosen(|vaults| vaults.retain(|path| path != vault))
 }
 
 /// Puts this Ibis's plugin files back in a vault, as `ibis obsidian update` does.
@@ -274,7 +280,9 @@ fn chosen() -> Vec<PathBuf> {
         .collect()
 }
 
-fn save_chosen(vaults: &[PathBuf]) -> Result<(), Error> {
+/// Read, change and save that list as one step, so two Ibis processes keep each other's vaults.
+fn change_chosen(change: impl FnOnce(&mut Vec<PathBuf>)) -> Result<(), Error> {
+    use ibis_os::atomic_file::{lock_within, open_private};
     let failed = || {
         Error::new(
             ErrorCode::SourceUnavailable,
@@ -285,7 +293,15 @@ fn save_chosen(vaults: &[PathBuf]) -> Result<(), Error> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder).map_err(|_| failed())?;
     }
-    let text = serde_json::to_string_pretty(vaults).map_err(|_| failed())?;
+    let lock = open_private(&path.with_extension("json.lock")).map_err(|_| failed())?;
+    lock_within(&lock, std::time::Duration::from_secs(5)).map_err(|_| failed())?;
+    let before = chosen();
+    let mut vaults = before.clone();
+    change(&mut vaults);
+    if vaults == before && path.is_file() {
+        return Ok(());
+    }
+    let text = serde_json::to_string_pretty(&vaults).map_err(|_| failed())?;
     ibis_os::atomic_file::AtomicFile::new(&path, text.as_bytes())
         .and_then(ibis_os::atomic_file::AtomicFile::replace)
         .map_err(|_| failed())
@@ -400,14 +416,15 @@ fn enabled_list(vault: &Path) -> Result<Vec<String>, Error> {
     }
 }
 
+/// Whether plugin files are there already. Setting up grants access to a vault,
+/// never ownership of what someone else put in it.
+fn community_install(vault: &Path) -> bool {
+    FILES.iter().any(|(name, _)| plugin_folder(vault).join(name).exists())
+}
+
 fn change_plugin(vault: &Path, on: bool) -> Result<(), Error> {
-    let folder = plugin_folder(vault);
-    // Opening the switch grants access to this vault, never ownership of a
-    // pre-existing community install or a linked directory outside the vault.
+    // Never through a linked directory outside the vault.
     let mut ids = enabled_list(vault)?;
-    if on && FILES.iter().any(|(name, _)| folder.join(name).exists()) && !chosen().iter().any(|p| p == vault) {
-        return Err(enabled_list_failure(vault));
-    }
     if on {
         write_files(vault)?;
     } else {
@@ -455,7 +472,7 @@ mod tests {
         let folder = plugin_folder(vault);
         fs::create_dir_all(&folder)?;
         fs::write(folder.join("main.js"), "community")?;
-        assert!(change_plugin(vault, true).is_err());
+        assert!(community_install(vault));
         assert_eq!(fs::read_to_string(folder.join("main.js"))?, "community");
         assert!(!enabled_list_path(vault).exists());
         Ok(())

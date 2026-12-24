@@ -210,6 +210,33 @@ fn an_undo_in_a_bib_file() {
     .holds();
 }
 
+fn obsidian(home: &Home, mut command: Command, action: &str) -> Command {
+    let folder = |name: &str| home.0.path().join(name);
+    command.args(["--json", "obsidian", "--obsidian-profile"]);
+    command.arg(folder("profile")).arg(action);
+    if action != "status" {
+        command.arg("--vault").arg(folder("Notes"));
+    }
+    command
+}
+
+#[test]
+fn the_plugin_set_up_in_an_obsidian_vault() {
+    Save {
+        arrange: |home| {
+            std::fs::create_dir_all(home.0.path().join("Notes/.obsidian")).unwrap();
+            String::new()
+        },
+        save: |home, _, command| run(obsidian(home, command, "setup")),
+        look: |home| {
+            let said = obsidian(home, alone(home), "status").output().unwrap().stdout;
+            let status: Value = serde_json::from_slice(&said).unwrap();
+            status["vaults"][0]["enabled"] == true
+        },
+    }
+    .holds();
+}
+
 /// A change in the Library window, by an engine of its own. When Ibis shows what it
 /// read first, everything it ticked is saved.
 fn change(home: &Home, mut command: Command, change: &Value) -> Answer {

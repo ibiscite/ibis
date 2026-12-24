@@ -160,6 +160,31 @@ fn obsidian_setup_installs_updates_and_removes_the_plugin_in_a_vault() {
     assert!(!ok);
 }
 
+#[test]
+fn a_vault_set_up_while_ibis_remembers_another_is_remembered_too() {
+    let home = TestHome::new().unwrap_or_else(|e| panic!("{e}"));
+    let profile = home.path().join("profile");
+    let vaults = ["Notes", "Essays"].map(|name| home.path().join(name));
+    for vault in &vaults {
+        std::fs::create_dir_all(vault.join(".obsidian")).unwrap_or_else(|e| panic!("{e}"));
+    }
+    let mut first = home
+        .command(env!("CARGO_BIN_EXE_ibis"))
+        .env("IBIS_TEST_SLOW_DISK", "obsidian-vaults.json")
+        .args(["obsidian", "setup", "--vault"])
+        .arg(&vaults[0])
+        .spawn()
+        .unwrap_or_else(|e| panic!("{e}"));
+    // The first list is on its way to a busy disk when the second starts.
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    let second = vaults[1].to_str().unwrap_or_default();
+    let (ok, set) = obsidian(&home, &profile, &["setup", "--vault", second]);
+    assert!(ok, "{set}");
+    assert!(first.wait().is_ok_and(|status| status.success()));
+    let (_, status) = obsidian(&home, &profile, &["status"]);
+    assert_eq!(status["vaults"].as_array().map(Vec::len), Some(2), "{status}");
+}
+
 /// Runs `ibis --json ARGS` in the test home and returns success and the reply's data.
 fn ibis(home: &TestHome, args: &[&str]) -> (bool, serde_json::Value) {
     let mut command = home.command(env!("CARGO_BIN_EXE_ibis"));
