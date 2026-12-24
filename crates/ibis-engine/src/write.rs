@@ -1022,31 +1022,14 @@ impl Identity {
     }
 
     pub(crate) fn read<'a>(get: impl Fn(&str) -> Option<&'a Value>, ids: Vec<identifier::Identifier>) -> Self {
-        let norm = |text: &str| {
-            ibis_core::search::normalize(&ibis_core::model::strip_markup(text))
-                .split(|c: char| !c.is_alphanumeric())
-                .filter(|word| !word.is_empty())
-                .collect::<Vec<_>>()
-                .join(" ")
-        };
+        let norm = |text: &str| ibis_core::same_paper::words(text).join(" ");
         let author = get("author")
             .or_else(|| get("editor"))
             .and_then(|names| names.get(0))
             .and_then(|name| name.get("family").or_else(|| name.get("literal")))
             .and_then(Value::as_str)
             .map(norm);
-        let year = get("issued").and_then(|date| {
-            date.pointer("/date-parts/0/0")
-                .and_then(Value::as_i64)
-                .map(|year| year.to_string())
-                .or_else(|| {
-                    date.get("literal")
-                        .or_else(|| date.get("raw"))
-                        .and_then(Value::as_str)
-                        .and_then(ibis_core::citable::literal_year)
-                        .map(|(year, _)| year.to_string())
-                })
-        });
+        let year = get("issued").and_then(ibis_core::same_paper::year);
         Self {
             ids,
             title: get("title").and_then(Value::as_str).map(norm).unwrap_or_default(),

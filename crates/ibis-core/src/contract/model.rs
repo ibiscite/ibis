@@ -2,6 +2,7 @@
 
 use std::{collections::HashMap, sync::Arc};
 
+use crate::same_paper::Description;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, de};
 use serde_json::Value;
@@ -203,13 +204,15 @@ impl Record {
     }
 
     /// Copies of one work in two libraries: both currently use this key and
-    /// share a DOI, so the key names that work rather than two references.
+    /// share a DOI, so the key names that work rather than two references,
+    /// unless the rest of what they say makes them two.
     pub fn same_work_as(&self, other: &Record, key: &str) -> bool {
         self.citation_key() == Ok(Some(key))
             && other.citation_key() == Ok(Some(key))
             && crate::identifier::record_doi(self)
                 .zip(crate::identifier::record_doi(other))
                 .is_some_and(|(left, right)| left == right)
+            && !Description::of(&self.csl).contradicts(&Description::of(&other.csl))
     }
 
     /// All current claims and retained aliases reserve a name when saving.

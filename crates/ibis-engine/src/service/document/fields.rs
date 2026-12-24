@@ -515,7 +515,17 @@ fn refresh(
     let mut unresolved = BTreeMap::<String, Vec<usize>>::new();
     let mut redirects = BTreeMap::new();
     let library = LibraryId::digest(b"references a document carries");
-    let mut works = Works::default();
+    let mut works = Works::new(
+        reads
+            .iter()
+            .filter_map(|read| match read {
+                Read::Bibliography { json, .. } => json.get("ibisEntries")?.as_object(),
+                _ => None,
+            })
+            .flatten()
+            .filter_map(|(uri, words)| Some((uri.clone(), words.as_str()?.to_owned())))
+            .collect(),
+    );
     let mut item_uris = Vec::with_capacity(wanted);
     let mut items = Vec::new();
     let mut clusters = Vec::new();

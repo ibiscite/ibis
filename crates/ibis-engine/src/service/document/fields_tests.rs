@@ -1601,3 +1601,131 @@ fn a_thesis_of_1200_citations_is_written() {
     apply(&mut request, &first);
     assert_eq!(request.fields[1_199].text, "[100]");
 }
+
+/// A paper with `cites` from `library` and a numbered list, refreshed.
+fn numbered(engine: &Engine, cites: &[&str]) -> FieldsRequest {
+    let mut request = FieldsRequest {
+        app: FieldsApp::Word,
+        adopt_zotero: true,
+        current_library: false,
+        prefs: None,
+        style: Some("ieee".into()),
+        places: None,
+        fields: vec![field("bib", 0, Some(FieldSet::Bibliography))],
+    };
+    write(engine, &mut request, cites.iter().map(|key| cite(key, None)).collect());
+    request
+}
+
+/// Store other details, or other addresses, in the citation at `index`.
+fn stored(request: &mut FieldsRequest, index: usize, change: impl FnOnce(&mut Value)) {
+    let mut json = code_json(&request.fields[index].code);
+    change(&mut json["citationItems"][0]);
+    request.fields[index].code = citation_code(FieldsApp::Word, json.as_object().unwrap(), "").unwrap();
+}
+
+fn texts(request: &FieldsRequest) -> Vec<&str> {
+    request.fields.iter().map(|field| field.text.as_str()).collect()
+}
+
+#[test]
+fn another_edition_never_replaces_the_one_a_document_cites() {
+    let book = "@book{shore, author = {Reed, Robin}, title = {Signals from invented shores}, publisher = {Imaginary Press}, edition = {2}, year = {2024}, doi = {10.5555/invented-shores}}\n";
+    let (engine, _folder) = open(Some(book));
+    let mut request = numbered(&engine, &["shore"]);
+    stored(&mut request, 0, |item| {
+        item["uris"] = json!(["http://zotero.org/users/12345/items/FIRST123"]);
+        item["itemData"]["issued"] = json!({"date-parts": [[2012]]});
+        item["itemData"]["edition"] = json!("1");
+    });
+    write(&engine, &mut request, vec![cite("shore", None)]);
+    assert_eq!(texts(&request)[..2], ["[1]", "[2]"]);
+    let first = &code_json(&request.fields[0].code)["citationItems"][0]["itemData"];
+    assert_eq!(first["issued"]["date-parts"], json!([[2012]]));
+    let list = texts(&request)[2];
+    assert!(list.contains("2012") && list.contains("2024"), "{list}");
+}
+
+#[test]
+fn works_with_too_few_details_to_tell_apart_are_both_listed() {
+    let library = "@article{one, title = {Editorial}, year = {2024}}\n@article{two, title = {Editorial}, year = {2024}}\n@article{three, title = {Editorial}, journal = {Imaginary Shores}, year = {2024}}\n@article{four, title = {Editorial}, journal = {Imaginary Shores}, year = {2024}}\n";
+    let (engine, _folder) = open(Some(library));
+    let request = numbered(&engine, &["one", "two", "three", "four"]);
+    assert_eq!(texts(&request)[..4], ["[1]", "[2]", "[3]", "[4]"]);
+}
+
+#[test]
+fn an_address_that_names_another_paper_does_not_win() {
+    let library = "@article{reed, author = {Reed, Robin}, title = {Signals from invented shores}, year = {2025}, doi = {10.5555/shores}}\n@article{moss, author = {Moss, Mira}, title = {Rivers release carbon}, year = {2019}, doi = {10.5555/rivers}}\n";
+    let (engine, _folder) = open(Some(library));
+    let mut request = numbered(&engine, &["reed", "moss", "reed"]);
+    let reed = code_json(&request.fields[0].code)["citationItems"][0]["uris"][0].clone();
+    // Moss also names Reed's address, before and after Reed is cited.
+    stored(&mut request, 1, |item| {
+        item["uris"] = json!(["http://zotero.org/users/1/items/MOSS1234", reed])
+    });
+    for first in [0, 1] {
+        request.fields.swap(0, first);
+        write(&engine, &mut request, vec![]);
+        let list = texts(&request).last().unwrap().to_string();
+        assert!(
+            list.contains("Rivers release carbon") && list.contains("Signals from invented shores"),
+            "{list}"
+        );
+        let carried = request.fields[..3]
+            .iter()
+            .filter(|field| code_json(&field.code)["citationItems"][0]["itemData"]["DOI"] == "10.5555/rivers")
+            .count();
+        assert_eq!(carried, 1);
+    }
+}
+
+#[test]
+fn two_entries_worded_by_hand_are_both_kept() {
+    let article = "@article{reed, author = {Reed, Robin}, title = {Signals from invented shores}, year = {2025}, doi = {10.5555/invented-shores}}\n";
+    let (engine, _folder) = open(Some(article));
+    let mut request = numbered(&engine, &["reed", "reed"]);
+    // As an older Ibis left it: one work under two addresses, each entry in the person's words.
+    let zotero = "http://zotero.org/users/12345/items/REED1234";
+    stored(&mut request, 1, |item| item["uris"] = json!([zotero]));
+    let ours = code_json(&request.fields[0].code)["citationItems"][0]["uris"][0].clone();
+    let mut bibliography = code_json(&request.fields[2].code);
+    bibliography["ibisEntries"] = json!({ours.as_str().unwrap(): "Reed, my words.", zotero: "Reed, other words."});
+    request.fields[2].code = bibliography_code(FieldsApp::Word, &bibliography, "").unwrap();
+    write(&engine, &mut request, vec![]);
+    let list = texts(&request)[2];
+    assert!(
+        list.contains("Reed, my words.") && list.contains("Reed, other words."),
+        "{list}"
+    );
+}
+
+#[test]
+fn a_key_that_names_different_papers_in_two_libraries_is_asked_about() {
+    let article = |title: &str| {
+        format!(
+            "@article{{reed, author = {{Reed, Robin}}, title = {{{title}}}, year = {{2025}}, doi = {{10.5555/shores}}}}\n"
+        )
+    };
+    for (other, one_paper) in [("Signals from invented shores", true), ("Rivers release carbon", false)] {
+        let (engine, folder) = open(Some(&article("Signals from invented shores")));
+        let second = folder.path().canonicalize().unwrap().join("second.bib");
+        std::fs::write(&second, article(other)).unwrap();
+        engine.open_file(&second, &Cancellation::default()).unwrap();
+        let request = FieldsRequest {
+            app: FieldsApp::Word,
+            adopt_zotero: false,
+            current_library: false,
+            prefs: None,
+            style: Some("ieee".into()),
+            places: None,
+            fields: vec![field("one", 0, Some(FieldSet::Citation(vec![cite("reed", None)])))],
+        };
+        if one_paper {
+            assert_eq!(answer(&engine, &request).edits.len(), 1);
+        } else {
+            let refusal = refused(&engine, &request);
+            assert!(matches!(&refusal, FieldsRefusal::Reference { .. }), "{refusal:?}");
+        }
+    }
+}
