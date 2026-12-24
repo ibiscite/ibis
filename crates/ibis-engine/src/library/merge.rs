@@ -9,6 +9,7 @@ use ibis_core::contract::{
     CitationItem, CitationKey, CitationKeySource, Collection, EngineError, ErrorCode, ErrorReason, Fingerprint,
     ItemRef, LibraryId, LibraryObject, Record, Snapshot, SnapshotObject, Tag, usable_citation_key,
 };
+use ibis_core::same_paper::Description;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -383,13 +384,21 @@ impl Review {
 
     /// Reviewed as if `source` were connected.
     fn beside(db: &Connection, source: Option<&str>, objects: &[LibraryObject]) -> Result<Self> {
-        let away = away(db, source)?;
-        let ids = objects.iter().map(LibraryObject::id);
-        Self::reviewed(db, objects, ids.filter(|id| away.contains(&id.key)).cloned().collect())
+        let (away, here) = (away(db, source)?, here(db, source)?);
+        let among = |found: &BTreeSet<String>| {
+            let ids = objects.iter().map(LibraryObject::id);
+            ids.filter(|id| found.contains(&id.key)).cloned().collect()
+        };
+        Self::reviewed(db, objects, among(&away), &among(&here))
     }
 
-    /// Reviewed with what a read has just found to be away.
-    pub(crate) fn reviewed(db: &Connection, objects: &[LibraryObject], away: BTreeSet<ItemRef>) -> Result<Self> {
+    /// Reviewed with what a read has just found to be away, and to be `here`.
+    pub(crate) fn reviewed(
+        db: &Connection,
+        objects: &[LibraryObject],
+        away: BTreeSet<ItemRef>,
+        here: &BTreeSet<ItemRef>,
+    ) -> Result<Self> {
         let mut review = Self {
             away,
             ..Self::default()
@@ -505,7 +514,9 @@ impl Review {
                     ids.retain(|id| !review.away.contains(id));
                 }
             }
-            let sole = [&owners, &current].into_iter().find(|ids| ids.len() == 1);
+            // A key two of them go by finds the one in the connected source.
+            let chosen: BTreeSet<_> = current.intersection(here).cloned().collect();
+            let sole = [&owners, &current, &chosen].into_iter().find(|ids| ids.len() == 1);
             if let Some(owner) = sole.and_then(BTreeSet::first) {
                 review.owners.insert(key, owner.clone());
             } else if owners.is_disjoint(&review.away) {
@@ -596,6 +607,19 @@ fn away(db: &Connection, source: Option<&str>) -> Result<BTreeSet<String>> {
         .prepare(
             "SELECT item FROM source_items WHERE gone OR item NOT IN
              (SELECT item FROM source_links WHERE iif(projection IS NULL, source, ?2) = ?1)",
+        )
+        .map_err(unavailable)?;
+    let rows = rows.query_map(params![source.unwrap_or_default(), ZOTERO], |row| row.get(0));
+    rows.and_then(Iterator::collect).map_err(unavailable)
+}
+
+/// What `source` names now. An entry that lost its key to another is linked
+/// under its own id.
+fn here(db: &Connection, source: Option<&str>) -> Result<BTreeSet<String>> {
+    let mut rows = db
+        .prepare(
+            "SELECT item FROM source_links WHERE iif(projection IS NULL, source, ?2) = ?1 AND external<>item
+             AND item NOT IN (SELECT item FROM source_items WHERE gone)",
         )
         .map_err(unavailable)?;
     let rows = rows.query_map(params![source.unwrap_or_default(), ZOTERO], |row| row.get(0));
@@ -729,8 +753,9 @@ pub(crate) fn review(db: &Connection, id: &LibraryId) -> Result<Review> {
     inspect(db, id)
 }
 
-/// A key that cites `now`, and cited another work, `before`, in a source that
-/// is not connected. A document that has it may name the wrong one.
+/// A key that cites `now`, and cited another work, `before`: one in a source
+/// that is not connected, or the person's own. A document that has it may name
+/// the wrong one.
 pub(crate) struct ReusedKey {
     pub key: String,
     pub now: Record,
@@ -747,14 +772,13 @@ pub(crate) fn reused_keys(db: &Connection, id: &LibraryId) -> Result<Vec<ReusedK
         .map(|record| (&record.id, record))
         .collect();
     let mut found = Vec::new();
-    for before in records
-        .values()
-        .filter(|r| review.away.contains(&r.id) && !review.set_aside(&r.id))
-    {
-        for key in before.lookup_keys() {
+    for before in records.values().filter(|r| !review.set_aside(&r.id)) {
+        let away = review.away.contains(&before.id);
+        let own = |key: &&str| before.citation_keys.iter().any(|own| own.value == *key);
+        for key in before.lookup_keys().filter(|key| away || own(key)) {
             let owner = review.owners.get(&key.to_ascii_lowercase());
             if let Some(now) = owner
-                .filter(|id| !review.away.contains(*id))
+                .filter(|id| !review.away.contains(*id) && **id != before.id)
                 .and_then(|id| records.get(id))
                 && !crate::write::same_work(now, before)
             {
@@ -994,6 +1018,16 @@ impl Base {
             identifiers: record.identifiers.clone(),
             added_at: record.added_at.clone(),
         }
+    }
+
+    /// Whether one entry of a file, read again, still names the work it named.
+    pub(crate) fn corrects(&self, before: &Self) -> bool {
+        Description::of(&self.csl).corrects(&Description::of(&before.csl))
+    }
+
+    /// Whether a saved reference says exactly this, in every field.
+    pub(crate) fn is(&self, record: &Record) -> bool {
+        self.csl == Self::of(record).csl
     }
 
     pub(crate) fn title(&self) -> Option<String> {

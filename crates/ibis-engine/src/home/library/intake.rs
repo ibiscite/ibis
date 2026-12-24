@@ -178,6 +178,8 @@ struct Candidate {
     offered: Vec<Option<IntakeChoice>>,
     /// Its place in what was read. The first to state a key keeps it.
     order: usize,
+    /// The entries of files it came from, each with what it said.
+    entries: Vec<(ItemRef, merge::Base)>,
 }
 impl Candidate {
     fn key_taken(&self, keys: &crate::write::ImportKeys) -> bool {
@@ -558,6 +560,8 @@ impl Read<'_> {
         if self.full() {
             return;
         }
+        let entry = source.filter(|_| origin == Origin::Entry);
+        let entries = entry.map(|_| (record.id.clone(), merge::Base::of(&record)));
         if field(&record, "type").is_empty() {
             record.csl.insert("type".into(), json!(fields::DEFAULT_TYPE));
         }
@@ -587,6 +591,7 @@ impl Read<'_> {
             key_taken: false,
             offered: vec![],
             order: self.proposal.candidates.len(),
+            entries: entries.into_iter().collect(),
         };
         let works = &mut self.proposal.candidates;
         // One PDF can hold several works, so entries that name it stay apart.
@@ -621,6 +626,7 @@ impl Read<'_> {
                     }
                 }
                 one.lines.append(&mut found.lines);
+                one.entries.append(&mut found.entries);
                 return;
             }
             found.repeat = true;
@@ -1547,6 +1553,18 @@ impl Proposal {
                 added += 1;
                 id
             };
+            for (entry, said) in c.entries.iter().filter(|_| !revs.key_only(&id)) {
+                let LibraryObject::Record(record) = &objects[*places.get(&id).ok_or_else(stale_edit)?] else {
+                    return Err(bad());
+                };
+                let named = record.citation_keys.first().map_or("", |key| &key.value);
+                let said = serde_json::to_string(said).map_err(unavailable)?;
+                tx.execute(
+                    "INSERT OR REPLACE INTO imported VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![entry.library.as_str(), entry.key, id.key, said, named],
+                )
+                .map_err(unavailable)?;
+            }
             for file in &c.files {
                 let data = reread(&file.path, work)?;
                 if Fingerprint::of_bytes(&data) != file.hash {

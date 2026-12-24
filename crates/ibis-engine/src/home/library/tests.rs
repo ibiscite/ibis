@@ -2842,3 +2842,181 @@ fn two_papers_never_complete_one_reference() {
     assert_eq!(field(&stored(dir.path(), &held), "DOI"), "10.5555/first");
     assert!(dois.contains(&"10.5555/second".to_owned()), "{dois:?}");
 }
+
+/// A .bib whose entries were added to Ibis before it is chosen as the library.
+struct Chosen {
+    dir: tempfile::TempDir,
+    w: Work,
+}
+const LAMP: &str = "@book{lamp,title={Lamp},author={Reed, Ada},year=2020}";
+impl Chosen {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let w = window(dir.path());
+        Self { dir, w }
+    }
+    fn imported(text: &str) -> Self {
+        let it = Self::new();
+        let open = it.offered(text);
+        it.w.change_library(ticked(&open)).unwrap();
+        it
+    }
+    fn file(&self, text: &str) -> PathBuf {
+        let path = self.dir.path().join("refs.bib");
+        std::fs::write(&path, text).unwrap();
+        path
+    }
+    fn offered(&self, text: &str) -> IntakeReview {
+        let read = ReadIntake {
+            target: None,
+            paths: vec![self.file(text).display().to_string()],
+            text: String::new(),
+        };
+        review(&self.w, read)
+    }
+    fn open(&self, source: Option<&LibrarySetting>, view: LibraryView) -> std::sync::Arc<Snapshot> {
+        std::fs::write(&self.w.settings, json!({"library":source}).to_string()).unwrap();
+        let engine = window(self.dir.path()).engine;
+        engine
+            .open_chosen(&self.w.settings, source, None, view, &Default::default())
+            .unwrap();
+        engine.snapshot().unwrap()
+    }
+    /// Choose the file, now saying `text`. What is listed, and what each key
+    /// finds: the same in the app, a document and a command, before and after.
+    fn choose(&self, text: &str, keys: &[&str]) -> String {
+        let source = LibrarySetting::Bibtex(self.file(text));
+        let cited = |view| {
+            let now = self.open(Some(&source), view);
+            let found = keys.iter().map(|key| {
+                let record = now.unique_key_owner(key).and_then(|id| now.get(id)?.object.as_record());
+                let said = record.map_or("nothing".into(), |r| {
+                    format!("{} {}", field(r, "title"), field(r, "volume"))
+                });
+                format!("{key}: {}", said.trim())
+            });
+            found.collect::<Vec<_>>().join(", ")
+        };
+        let before = [cited(LibraryView::Document), cited(LibraryView::Command)];
+        let app = cited(LibraryView::App);
+        for one in before
+            .into_iter()
+            .chain([cited(LibraryView::Document), cited(LibraryView::Command)])
+        {
+            assert_eq!(one, app);
+        }
+        format!("{} | {app}", self.listed())
+    }
+    fn listed(&self) -> String {
+        let mut rows: Vec<_> = read(&self.w, Default::default())
+            .rows
+            .into_iter()
+            .map(|r| r.title)
+            .collect();
+        rows.sort();
+        rows.join(", ")
+    }
+    fn item(&self, title: &str) -> HomeLibraryItem {
+        let page = read(&self.w, Default::default());
+        let id = &page.rows.iter().find(|row| row.title == title).unwrap().item;
+        page.selection.iter().find(|item| item.item == *id).unwrap().clone()
+    }
+    fn correct(&self, title: &str, field: &str, value: &str) {
+        let mut draft = typed(&form(&self.w, Some(self.item(title).item), None));
+        set(&mut draft, field, value);
+        save(&self.w, draft);
+    }
+}
+
+#[test]
+fn a_file_imported_and_then_chosen_lists_each_work_once() {
+    let text = format!("{LAMP}\n@book{{tide,title={{Tide}},doi={{10.5555/tide}}}}");
+    let it = Chosen::imported(&text);
+    let lamp = it.item("Lamp").item;
+    let once = "Lamp, Tide | lamp: Lamp, tide: Tide";
+    assert_eq!(it.choose(&text, &["lamp", "tide"]), once);
+    assert_eq!(it.item("Lamp").item, lamp);
+    // It says which file it comes from, and that file is read.
+    let page = read(&it.w, Default::default());
+    assert_eq!(page.sources.len(), 1);
+    assert!(page.sources[0].problem.is_none());
+    assert!(page.rows.iter().all(|row| row.sources.len() == 1));
+    // The file adds nothing a second time, and its works stay without it.
+    assert!(
+        it.offered(&text)
+            .rows
+            .iter()
+            .all(|row| row.state != IntakeState::Selected)
+    );
+    it.open(None, LibraryView::App);
+    assert_eq!(it.listed(), "Lamp, Tide");
+    assert_eq!(it.choose(&text, &["lamp", "tide"]), once);
+    assert_eq!(it.item("Lamp").item, lamp);
+}
+
+#[test]
+fn a_file_chosen_after_its_import_brings_its_news_and_keeps_corrections() {
+    let it = Chosen::imported(LAMP);
+    it.correct("Lamp", "publisher", "Harbour");
+    let news = LAMP.replace("year=2020", "year=2021,volume=3");
+    assert_eq!(it.choose(&news, &["lamp"]), "Lamp | lamp: Lamp 3");
+    let now = stored(it.dir.path(), &it.item("Lamp").item);
+    assert_eq!(field(&now, "publisher"), "Harbour");
+    assert_eq!(now.csl["issued"]["date-parts"][0][0], 2021);
+}
+
+/// The key names another work in the file by now, or the entry has the same key
+/// and is not from this file: both stay, and the key finds the file's.
+#[test]
+fn a_chosen_file_never_joins_what_differs_and_its_key_finds_its_own() {
+    let it = Chosen::imported(LAMP);
+    let other = "@book{lamp,title={Harbour},author={Moss, Ira},year=1999}";
+    assert_eq!(it.choose(other, &["lamp"]), "Harbour, Lamp | lamp: Harbour");
+
+    let it = Chosen::new();
+    it.w.change_library(ticked(&pasted(&it.w, LAMP))).unwrap();
+    let second = LAMP.replace("year=2020", "year=2020,volume=2");
+    assert_eq!(it.choose(&second, &["lamp"]), "Lamp, Lamp | lamp: Lamp 2");
+    // Without the file, the key is the person's again.
+    let alone = it.open(None, LibraryView::App);
+    assert_eq!(it.listed(), "Lamp");
+    assert!(alone.unique_key_owner("lamp").is_some());
+}
+
+#[test]
+fn an_entry_that_says_the_same_in_every_field_is_the_persons_own() {
+    let it = Chosen::new();
+    it.w.change_library(ticked(&pasted(&it.w, LAMP))).unwrap();
+    assert_eq!(it.choose(LAMP, &["lamp"]), "Lamp | lamp: Lamp");
+
+    // Under another key it is the same work too, and the document's key works.
+    let it = Chosen::new();
+    it.w.change_library(ticked(&pasted(&it.w, LAMP))).unwrap();
+    let renamed = LAMP.replace("{lamp", "{reed2020");
+    assert_eq!(
+        it.choose(&renamed, &["reed2020", "lamp"]),
+        "Lamp | reed2020: Lamp, lamp: Lamp"
+    );
+}
+
+/// An import taken back, or a work deleted, does not hide the file's entry. A
+/// work merged into another stays merged.
+#[test]
+fn a_chosen_file_shows_what_was_undone_and_keeps_what_was_merged() {
+    let it = Chosen::imported(LAMP);
+    take_back(&it.w);
+    assert_eq!(it.listed(), "");
+    assert_eq!(it.choose(LAMP, &["lamp"]), "Lamp | lamp: Lamp");
+
+    let text = format!("{LAMP}\n@book{{shoal,title={{Shoal}},year=1999}}");
+    let it = Chosen::imported(&text);
+    it.w.change_library(Merge {
+        keep: it.item("Shoal"),
+        retire: it.item("Lamp"),
+    })
+    .unwrap();
+    assert_eq!(
+        it.choose(&text, &["shoal", "lamp"]),
+        "Shoal | shoal: Shoal, lamp: Shoal"
+    );
+}
