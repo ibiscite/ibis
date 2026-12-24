@@ -1092,7 +1092,8 @@ fn restored_links_follow_projected_files_and_local_merges() {
     let mut local = LocalLibrary::open_in(f.root.path()).unwrap();
     assert_eq!(reference.library, local.id);
     let mut other = f.another_file();
-    f.begin(&mut other);
+    // The copy Ibis keeps is named after the file it comes from.
+    assert_eq!(f.begin(&mut other).rows[0].source, "voyages");
     f.send(&mut other, Command::Create {}).unwrap();
     let retired = f.confirm(&mut other);
     use crate::library::merge::Decision;
@@ -1365,6 +1366,69 @@ fn explicit_key_never_searches_or_installs_into_the_visible_picker() {
         assert_eq!(title, expected);
         assert!(Arc::ptr_eq(&before, &f.engine.snapshot().unwrap()));
     }
+}
+
+#[test]
+fn a_listed_pdf_ibis_cannot_show_says_why_and_offers_what_can_be_opened() {
+    let f = Fixture::new("@book{two,title={Two},file={torn.pdf;page.pdf}}");
+    let folder = f.root.path().canonicalize().unwrap();
+    let library = folder.join("other.bib");
+    fs::write(
+        &library,
+        "@book{gone,title={Gone},file={gone.pdf}}\n@book{web,title={Web},file={gone.pdf},url={https://example.org/web}}\n\
+         @book{torn,title={Torn},file={torn.pdf}}\n@book{page,title={Page},file={page.pdf}}\n@book{bare,title={Bare}}",
+    )
+    .unwrap();
+    fs::write(folder.join("torn.pdf"), "%PDF-1.7\n1 0 obj\n<</Type/Catalog").unwrap();
+    fs::write(folder.join("page.pdf"), "<html>Sign in to read this</html>").unwrap();
+    let mut shell = Shell::default();
+    let (tx, rx) = std::sync::mpsc::channel();
+    shell.subscribe(Arc::new(move || tx.send(()).unwrap()));
+    let file = |name: &str| String::from(url::Url::from_file_path(folder.join(name)).unwrap());
+    let library_uri = file("other.bib");
+    for (key, error, offered) in [
+        (
+            "gone",
+            "preview-error-missing",
+            Some(("Open Library File", library_uri)),
+        ),
+        (
+            "web",
+            "preview-error-missing",
+            Some(("Open Link", "https://example.org/web".into())),
+        ),
+        (
+            "torn",
+            "preview-error-damaged",
+            Some(("Open in Another App", file("torn.pdf"))),
+        ),
+        (
+            "page",
+            "preview-error-damaged",
+            Some(("Open in Another App", file("page.pdf"))),
+        ),
+        ("bare", "preview-error-no-pdf", None),
+    ] {
+        let open = serde_json::json!({"target":{"kind":"key","key":key},"library_file":library});
+        let Reply::Started { job } = shell.call(ShellMethod::PreviewOpen, open, f.context()).unwrap() else {
+            panic!()
+        };
+        rx.recv_timeout(OPEN_TIME).unwrap();
+        let Reply::Failure {
+            error: said, recovery, ..
+        } = shell.finish(job, &mut f.context()).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(said, error, "{key}");
+        let offered = offered.map(|(label, uri)| (label.to_owned(), uri));
+        assert_eq!(recovery.map(|button| (button.label, button.uri)), offered, "{key}");
+    }
+    // A failed second PDF never offers the first one instead.
+    let two = ItemSelector::Key("two".into());
+    let offered = |chosen| recovery(&f.engine, &two, chosen, "preview-error-damaged");
+    assert_eq!(offered(false).unwrap().uri, file("torn.pdf"));
+    assert_eq!(offered(true), None);
 }
 
 #[test]

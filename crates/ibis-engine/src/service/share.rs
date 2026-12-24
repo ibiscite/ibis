@@ -250,6 +250,34 @@ impl Engine {
         })
     }
 
+    /// Every PDF of `item` the person's own app can open, in the library's order.
+    pub(crate) fn openable_pdfs(&self, item: &ItemSelector) -> Result<Vec<PathBuf>, EngineError> {
+        let state = self.state()?;
+        let pick = select(state.index.snapshot(), &state.libraries, item)?;
+        self.reference_pdf_paths(pick.object.id(), Reach::Open, &Cancellation::default())
+    }
+
+    /// The library file `item` was read from.
+    pub(crate) fn reference_library_file(&self, item: &ItemSelector) -> Option<PathBuf> {
+        let state = self.state().ok()?;
+        let pick = select(state.index.snapshot(), &state.libraries, item).ok()?;
+        match self.owner(&state, pick).ok()? {
+            Owner::File(library) => Some(library),
+            _ => None,
+        }
+    }
+
+    /// Whether a library file names a PDF for `item`, there or not.
+    pub(crate) fn names_pdf(&self, item: &ItemRef) -> bool {
+        let selector = ItemSelector::Id(item.clone());
+        self.reference_library_file(&selector).is_some()
+            && self.state().is_ok_and(|state| {
+                select(state.index.snapshot(), &state.libraries, &selector)
+                    .and_then(|pick| self.listed(&state, &Owner::Snapshot, pick))
+                    .is_ok_and(|files| files.iter().any(|file| file.is_pdf() && !file.link_only))
+            })
+    }
+
     pub(super) fn reference_pdf_files(
         &self,
         item: &ItemRef,

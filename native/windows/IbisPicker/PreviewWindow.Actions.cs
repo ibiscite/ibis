@@ -39,6 +39,16 @@ public sealed partial class PreviewWindow
             2 => hits.Select((hit, index) => new PreviewNavigationRow(hit.Snippet, hit.Place, match: index)).ToArray(),
             _ => null,
         };
+        ShowPageInSidebar();
+    }
+
+    private void ShowPageInSidebar()
+    {
+        if (SidebarMode.SelectedIndex != 1 || SidebarItems.ItemsSource is not PreviewNavigationRow[] rows ||
+            place.Page < 1 || place.Page > rows.Length)
+            return;
+        SidebarItems.SelectedIndex = (int)place.Page - 1;
+        SidebarItems.ScrollIntoView(SidebarItems.SelectedItem);
     }
 
     private void ClearSidebarImages()
@@ -909,7 +919,7 @@ public sealed partial class PreviewWindow
             }
         }
         catch (OperationCanceledException) { }
-        catch (PreviewFailure error) { ShowProblem(Word(error.Failure.Error), recovery: error.Failure.RecoveryUri); }
+        catch (PreviewFailure error) { ShowProblem(Word(error.Failure.Error), recovery: error.Failure.Recovery); }
         catch (PickerRequestException error) { ShowProblem(error.Error.Text); }
         catch (Exception error) when (PickerWindow.IsEngineError(error) || error is COMException or UnauthorizedAccessException)
         {

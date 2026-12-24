@@ -8,9 +8,9 @@ use super::contract::{
     PreviewGoToRequest as GoToRequest, PreviewHighlight, PreviewHighlightChange, PreviewHighlightOwner,
     PreviewHighlights, PreviewHighlightsRequest, PreviewHit, PreviewHits, PreviewOpenRequest as Open, PreviewOutline,
     PreviewPageChoice, PreviewPageChoices, PreviewPageField, PreviewPageReply, PreviewPageRequest as PageRequest,
-    PreviewPlaceRequest as Place, PreviewPoint as Point, PreviewReply as Reply, PreviewSelectRequest as Select,
-    PreviewSelection, PreviewSelectionMode as Mode, PreviewSelectionPage, PreviewTargetRequest as Target, PreviewTile,
-    PreviewTileRequest as TileRequest,
+    PreviewPlaceRequest as Place, PreviewPoint as Point, PreviewRecovery, PreviewReply as Reply,
+    PreviewSelectRequest as Select, PreviewSelection, PreviewSelectionMode as Mode, PreviewSelectionPage,
+    PreviewTargetRequest as Target, PreviewTile, PreviewTileRequest as TileRequest,
 };
 use super::*;
 use crate::chosen;
@@ -41,7 +41,8 @@ enum ReplyTo {
         title: String,
         requested: Option<String>,
         item: Option<ItemSelector>,
-        library_file: Option<PathBuf>,
+        /// Whether the person chose one of several PDFs.
+        attached: bool,
         standalone_file: Option<PathBuf>,
         peek: Option<u64>,
         handoff: Option<Box<IssuedAnchor>>,
@@ -316,11 +317,11 @@ fn failure(error: PreviewError) -> &'static str {
     use TextAvailability as F;
     match error {
         PreviewError::Scan => "preview-error-scan",
-        PreviewError::NoPdf | PreviewError::File(F::NoFile | F::NotPdf) => "preview-error-no-pdf",
+        PreviewError::NoPdf | PreviewError::File(F::NoFile) => "preview-error-no-pdf",
         PreviewError::File(F::Missing) => "preview-error-missing",
         PreviewError::File(F::CloudOnly | F::NotDownloaded | F::NotLocal) => "preview-error-cloud",
         PreviewError::File(F::Locked) | PreviewError::Renderer(R::Password) => "preview-error-password",
-        PreviewError::File(F::Damaged) | PreviewError::Renderer(R::Damaged) => "preview-error-damaged",
+        PreviewError::File(F::Damaged | F::NotPdf) | PreviewError::Renderer(R::Damaged) => "preview-error-damaged",
         PreviewError::File(F::TooLarge) | PreviewError::Renderer(R::TooLarge) => "preview-error-large",
         PreviewError::File(F::TimedOut) | PreviewError::Renderer(R::Timeout) => "preview-error-slow",
         PreviewError::Renderer(R::Page) => "preview-error-page",
@@ -598,6 +599,13 @@ impl Shell {
             PreviewTarget::Item { item, .. } => Some(item.clone()),
             PreviewTarget::File(_) => None,
         };
+        let attached = matches!(
+            &target,
+            PreviewTarget::Item {
+                attachment: Some(_),
+                ..
+            }
+        );
         let standalone_file = match &target {
             PreviewTarget::File(path) => Some(path.clone()),
             PreviewTarget::Item { .. } => None,
@@ -626,7 +634,9 @@ impl Shell {
                 Some(ItemSelector::Id(id)) => cx.engine.snapshot()?.resolve_record(id).is_some(),
                 _ => false,
             };
-        let picker_file = from_picker.then(|| open.library_file.take()).flatten();
+        if from_picker {
+            open.library_file = None;
+        }
         let mut view = View::default();
         if item.is_none() {
             view.links = std::mem::take(&mut cx.links);
@@ -648,10 +658,6 @@ impl Shell {
         // A new Reader connection can have a saved Library but no linked
         // source. Peek already has the picker snapshot and must keep it.
         let load_saved = open.peek.is_none() && cx.picker.is_none() && matches!(item, Some(ItemSelector::Id(_)));
-        let library_file = match &library {
-            Some(crate::settings::LibrarySetting::Bibtex(path)) => Some(path.clone()),
-            _ => picker_file.map(PathBuf::from),
-        };
         let session = self.session.get_or_insert_with(|| pool.session(cx.engine));
         session.use_engine(view.explicit.as_ref().unwrap_or(cx.engine));
         let handle = session.view().map_err(|_| unavailable())?;
@@ -674,7 +680,7 @@ impl Shell {
                 peek: open.peek,
                 handoff,
                 item,
-                library_file,
+                attached,
                 standalone_file,
             },
         );
@@ -842,53 +848,36 @@ impl Shell {
                 ReplyTo::Open {
                     mut title,
                     item,
-                    library_file,
+                    attached,
                     standalone_file,
                     ..
                 } => {
                     let engine = view.explicit.as_ref().unwrap_or(cx.engine);
-                    let recovery_uri = item
-                        .and_then(|item| {
-                            if title.is_empty()
-                                && let Ok(reference) = engine.show(&crate::request::ShowRequest { item: item.clone() })
-                                && let ibis_core::contract::LibraryObject::Record(record) = reference.object
-                                && let Some(label) = record.csl.get("title").and_then(Value::as_str)
-                            {
-                                title = label.to_owned();
-                            }
-                            reveal(engine, item)
-                        })
-                        .or_else(|| {
-                            let path = library_file?;
-                            (word == "preview-error-missing")
-                                .then(|| url::Url::from_file_path(path).ok().map(String::from))
-                                .flatten()
-                        })
-                        .or_else(|| {
-                            if !matches!(
-                                word,
-                                "preview-error-password"
-                                    | "preview-error-damaged"
-                                    | "preview-error-large"
-                                    | "preview-error-slow"
-                                    | "preview-error-unavailable"
-                            ) {
-                                return None;
-                            }
-                            Some(url::Url::from_file_path(standalone_file?).ok()?.into())
-                        });
+                    if title.is_empty()
+                        && let Some(item) = &item
+                        && let Ok(reference) = engine.show(&crate::request::ShowRequest { item: item.clone() })
+                        && let ibis_core::contract::LibraryObject::Record(record) = reference.object
+                        && let Some(label) = record.csl.get("title").and_then(Value::as_str)
+                    {
+                        title = label.to_owned();
+                    }
+                    let recovery = match item {
+                        Some(item) => recovery(engine, &item, attached, word),
+                        None if word == "preview-error-missing" => None,
+                        None => standalone_file.and_then(|path| button("preview-open-elsewhere", &path)),
+                    };
                     self.close(pending.doc);
                     Ok(Reply::Failure {
                         title,
                         error: word.into(),
-                        recovery_uri,
+                        recovery,
                         retry: matches!(word, "preview-error-slow" | "preview-error-unavailable"),
                     })
                 }
                 _ => Ok(Reply::Failure {
                     title: String::new(),
                     error: word.into(),
-                    recovery_uri: None,
+                    recovery: None,
                     retry: false,
                 }),
             };
@@ -1840,6 +1829,44 @@ fn reveal(engine: &Engine, item: ItemSelector) -> Option<String> {
         )
         .ok()
         .map(|reply| reply.value.uri)
+}
+
+fn button(label: &str, path: &std::path::Path) -> Option<PreviewRecovery> {
+    Some(PreviewRecovery {
+        label: word(label, &[]),
+        uri: url::Url::from_file_path(path).ok()?.into(),
+    })
+}
+
+/// What opens instead of a reference's PDF: Zotero, which keeps its own files;
+/// the PDF in the person's own app; or, for one that is not there, the
+/// reference's web page or the library file that names it.
+fn recovery(engine: &Engine, item: &ItemSelector, attached: bool, error: &str) -> Option<PreviewRecovery> {
+    if let Some(uri) = reveal(engine, item.clone()) {
+        return Some(PreviewRecovery {
+            label: word("preview-open-zotero", &[]),
+            uri,
+        });
+    }
+    match error {
+        "preview-error-no-pdf" => None,
+        "preview-error-missing" => {
+            let shown = engine.show(&crate::request::ShowRequest { item: item.clone() }).ok()?;
+            if let Some(uri) = crate::picker::session::palette::Links::web(engine, shown.object.id()) {
+                return Some(PreviewRecovery {
+                    label: word("picker-row-open-link", &[]),
+                    uri,
+                });
+            }
+            button("preview-open-library-file", &engine.reference_library_file(item)?)
+        }
+        _ => {
+            let paths = engine.openable_pdfs(item).ok()?;
+            // Which of several failed is not known here once the person chose one.
+            let path = paths.first().filter(|_| !attached || paths.len() == 1)?;
+            button("preview-open-elsewhere", path)
+        }
+    }
 }
 
 fn check_snapshot(source: &PreviewSource) -> Result<(), EngineError> {
