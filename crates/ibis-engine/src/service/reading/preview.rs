@@ -145,7 +145,13 @@ impl Engine {
         if snapshot.listed(&record.id).is_none() {
             return Ok(kept(open.attachments.clone()));
         }
-        let files = match self.located(&state, parent, None, &(Arc::new(|| false) as _), &Cancellation::default()) {
+        let files = match self.located(
+            &state,
+            parent,
+            None,
+            &(Arc::new(|| false) as _),
+            &Cancellation::default(),
+        ) {
             Err(PreviewError::Source(_)) => {
                 return Ok(kept(open.attachments.clone()));
             }
@@ -160,9 +166,20 @@ impl Engine {
                 ..kept(attachments)
             });
         }
-        let unknown =
-            |found: &Located| matches!(found.file, Err(TextAvailability::NotLocal | TextAvailability::TimedOut));
-        if files.iter().any(unknown) {
+        let away = |found: &Located| matches!(found.file, Err(TextAvailability::NotLocal | TextAvailability::TimedOut));
+        // Where a `.bib` names a file, but the place can't be reached to look,
+        // only the name in the `.bib` tells whether it is the open one.
+        let in_doubt = match files.iter().find(|found| Some(&found.id) == open.selected.as_ref()) {
+            Some(found) => away(found),
+            None => match self.owner(&state, parent)? {
+                Owner::File(library) if files.iter().any(|found| away(found) && !found.placed) => {
+                    ibis_sources::names_attachment(&library, self.file_parent(parent).object.id(), &open.path)
+                        .map_err(sources::source_error)?
+                }
+                _ => false,
+            },
+        };
+        if in_doubt {
             return Ok(kept(attachments));
         }
         Err(file_changing())
@@ -210,6 +227,7 @@ impl Engine {
                 }
                 _ => crate::picker::pdf_places::key(item, &listed.key),
             };
+            let placed = location.is_ok();
             let place = location.as_ref().ok().cloned().flatten();
             let file = match location {
                 Ok(Some(path)) => LocalPdf::open(&path, stopped.clone())
@@ -250,6 +268,7 @@ impl Engine {
                 id,
                 title: attachment_title(&listed.title),
                 file,
+                placed,
                 saved: saved.map(|(_, hash)| hash),
             });
         }
@@ -257,11 +276,13 @@ impl Engine {
     }
 }
 
-/// One PDF of a reference. `saved` is what Ibis's own copy must hold.
+/// One PDF of a reference. `placed` once its source could say where it is,
+/// and `saved` is what Ibis's own copy must hold.
 struct Located {
     id: Fingerprint,
     title: Option<String>,
     file: Result<(std::path::PathBuf, ibis_sources::pdf::PdfStamp), TextAvailability>,
+    placed: bool,
     saved: Option<Fingerprint>,
 }
 

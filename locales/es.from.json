@@ -2173,6 +2173,7 @@
   "reason-file-changing": "f046b1888b263f87",
   "reason-file-permission": "96b2b2207868df31",
   "reason-file-read-timeout": "88ae60f2af33bac7",
+  "reason-highlight-changed": "26419deab6f14572",
   "reason-import-format": "8abcfd947653128f",
   "reason-library-cut-short": "0c59268b4dc91aa5",
   "reason-link-refused": "ee0acd4c672565b6",
