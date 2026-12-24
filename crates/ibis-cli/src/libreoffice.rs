@@ -14,7 +14,7 @@ use crate::{Defaults, Failure};
 use clap::{Arg, ArgMatches, Command};
 use ibis_core::contract::{EngineError, ErrorCode, ExitCode};
 use ibis_engine::libreoffice::{State, Status, status};
-use ibis_engine::{CitationPlace, Engine, FieldsApp, MoveStep, WordInsertion, citation_space, libreoffice, protocol};
+use ibis_engine::{CitationPlace, Engine, FieldsApp, MoveStep, WordInsertion, citation_spaces, libreoffice, protocol};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::io::{BufRead, Write};
@@ -306,12 +306,16 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
             }),
             WordInsertion::Citation { code, footnote, raised } => {
                 let before = self.ask(json!({ "action": "preceding" }))?;
+                let after = self.ask(json!({ "action": "following" }))?;
+                let text = |beside: &Value| beside.as_str().unwrap_or_default().to_owned();
+                let (space, space_after) = citation_spaces(&text(&before), &text(&after), raised);
                 json!({
                     "action": "placeholder",
                     "name": name(&code),
                     "bibliography": false,
                     "footnote": footnote,
-                    "space": citation_space(before.as_str().unwrap_or_default(), raised),
+                    "space": space,
+                    "space_after": space_after,
                 })
             }
         };

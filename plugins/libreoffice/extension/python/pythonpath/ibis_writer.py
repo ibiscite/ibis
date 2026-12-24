@@ -482,7 +482,7 @@ class Writer:
         # What `lend` holds as Word fields, and the name of its Undo step.
         self.lent = []
         self.lending = ""
-        self.left = False  # Whether some stay text in that file.
+        self.left = []  # The codes of those that stay text in that file.
         self.survey = None  # What only `apply` changes.
         self.properties = document.getDocumentProperties().getUserDefinedProperties()
         self.snapshot = None
@@ -646,18 +646,25 @@ class Writer:
 
     def preceding(self):
         """The character before a new citation. Ibis says what goes between them."""
+        return self.beside("goLeft")
+
+    def following(self):
+        """The character after it."""
+        return self.beside("goRight")
+
+    def beside(self, step):
         cursor = self.insertion()
         self.step_out(cursor)
-        before = cursor.getText().createTextCursorByRange(cursor)
-        before.goLeft(1, True)
+        beside = cursor.getText().createTextCursorByRange(cursor)
+        getattr(beside, step)(1, True)
         # A note's number, or anything else that is raised, is said as Word says a note's.
-        raised = before.Footnote or before.Endnote or before.String and before.CharEscapement > 0
-        return "\x02" if raised else before.String
+        raised = beside.Footnote or beside.Endnote or beside.String.strip() and beside.CharEscapement > 0
+        return "\x02" if raised else beside.String
 
-    def placeholder(self, name, bibliography, footnote, heading=None, space=""):
+    def placeholder(self, name, bibliography, footnote, heading=None, space="", space_after=""):
         cursor = self.insertion()
         with self.changing():
-            return self.place(cursor, name, bibliography, footnote, heading, space)
+            return self.place(cursor, name, bibliography, footnote, heading, space, space_after)
 
     def paragraph_cursor(self):
         paragraphs = []
@@ -677,7 +684,7 @@ class Writer:
             raise WriterError("paragraph")
         return self.body.createTextCursorByRange(paragraphs[self.at - 1 if self.at else -1].getEnd())
 
-    def place(self, cursor, name, bibliography, footnote, heading=None, space=""):
+    def place(self, cursor, name, bibliography, footnote, heading=None, space="", space_after=""):
         section = cursor.TextSection
         if not bibliography and section and section.Name.startswith(BIBLIOGRAPHY):
             # Rebuilding the bibliography would also erase the new citation.
@@ -698,9 +705,10 @@ class Writer:
             note = self.document.createInstance(TEXT + "Footnote")
             text.insertTextContent(cursor, note, False)
             cursor = note.createTextCursor()
-        elif space:
-            text.insertString(cursor, space, False)
+        elif space or space_after:
+            text.insertString(cursor, space + space_after, False)
             cursor.collapseToEnd()
+            cursor.goLeft(len(space_after), False)
         self.placeholder_name = name
         self.attach(cursor, name, bibliography)
         return next(field["id"] for field, _ in self.fields() if field["code"] == name)
@@ -938,7 +946,7 @@ class Writer:
             if leaving:
                 # A Word field made here would lose the note or picture in it.
                 whole = [edit for edit in leaving if edit["expect"] not in self.survey.more]
-                self.left = len(whole) < len(leaving)
+                self.left = [edit["code"] for edit in leaving if edit not in whole]
                 self.lend([(edit["code"], fields[edit["id"]][1]) for edit in whole])
             else:
                 fields = {id: (field, self.trim(field, obj)) for id, (field, obj) in fields.items()}
