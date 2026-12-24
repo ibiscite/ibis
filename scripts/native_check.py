@@ -468,29 +468,31 @@ def matches(app, look):
             look(app.picture)
         app.press_return()
         assert (text := app.cited()) == paged, f"After {start!r} and {rest!r} Return cited {text}, not the chosen row"
-    # The chosen row also stays while its page is corrected, and when the results are sorted another way.
+    # The chosen row also stays, with another work typed after it, once its page is corrected or the results are sorted another way.
     app.picker()
-    app.typed("quart")
+    app.typed("quart, p. 23")
     _, second = both(atlas, census)
     app.press_down()
-    app.typed(", p. 23")
+    app.chosen(cited[second].replace(")", ", p. 23)"))
     app.rub_out()
-    app.typed("5")
-    app.chosen(cited[second].replace(")", ", p. 25)"))
+    app.typed("5; okoro")
     app.press_return()
-    assert (text := app.cited()) == cited[second].replace(")", ", p. 25)"), f"With its page corrected Return cited {text}"
+    paged = f"(Okoro, 2021; {cited[second][1:-1]}, p. 25)"
+    assert (text := app.cited()) == paged, f"With its page corrected Return cited {text}, not the chosen row"
     for order in ("picker-sort-by-year", "picker-sort-by-relevance"):  # The second time puts back what was there.
         app.picker()
         app.typed("quart")
         _, second = both(atlas, census)
         app.press_down()
         app.take(say("picker-commands"))
+        app.told(say(order))  # The list of commands is open.
         app.typed(say(order))
         app.press_return()
         both(atlas, census)
         app.chosen(cited[second])
+        app.typed("; okoro")
         app.press_return()
-        assert (text := app.cited()) == cited[second], f"After {say(order)} Return cited {text}, not the chosen row"
+        assert (text := app.cited()) == f"(Okoro, 2021; {cited[second][1:]}", f"After {say(order)} Return cited {text}, not the chosen row"
     # Of two pasted keys Ibis has only one. Choosing a row for that one must not hide that the other is missing.
     app.picker()
     app.typed("@atlas @nobody2020")
