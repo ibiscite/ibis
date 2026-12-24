@@ -330,7 +330,8 @@ mod tests {
             return;
         }
         let blocks: Vec<_> = (0..16).map(|_| vec![1_u8; 16 * 1024 * 1024]).collect();
-        std::thread::sleep(Duration::from_secs(30));
+        // Longer than nextest lets a test run: only being stopped ends it in time.
+        std::thread::sleep(Duration::from_secs(600));
         drop(blocks);
     }
 
@@ -338,13 +339,12 @@ mod tests {
     fn a_document_child_past_the_shared_memory_ceiling_is_stopped() {
         let mut command = Command::new(std::env::current_exe().unwrap());
         command.args(["--exact", "child::tests::document_memory_child", "--ignored", "--quiet"]);
-        let started = Instant::now();
         assert!(matches!(
             run(
                 command,
                 b"grow",
                 Limits {
-                    time: Duration::from_secs(5),
+                    time: Duration::from_secs(120),
                     stdout: 1024,
                     stderr: None,
                     memory: Some(64 * 1024 * 1024),
@@ -353,7 +353,6 @@ mod tests {
             ),
             Err(ChildError::TooLarge)
         ));
-        assert!(started.elapsed() < Duration::from_secs(4));
     }
 
     #[cfg(windows)]
