@@ -560,4 +560,10 @@ namespace IbisPicker
     {
         internal static string Text(string id) => id;
     }
+
+    // Nor the native library, and it never changes what Windows keeps for a person's own Ibis.
+    internal static class NativeLanguage
+    {
+        internal static bool MayTouchOwn => false;
+    }
 }
