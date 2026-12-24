@@ -285,7 +285,7 @@ mod tests {
                 |_, _| panic!("revoked"),
             );
             answer.written.send(sent).unwrap();
-            assert!(!sending.join().unwrap());
+            assert_eq!(sending.join().unwrap(), Some(false));
         });
     }
 

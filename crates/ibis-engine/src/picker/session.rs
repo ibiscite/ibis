@@ -95,6 +95,8 @@ pub struct PickerSession {
     opening: PickerOpening,
     /// An editor opening never replaces the ordinary draft, even after delivery.
     opened_for_editor: bool,
+    /// The editor got this citation, or may have. It is never offered again.
+    editor_has_it: bool,
     /// The citation that was waiting when an editor asked, until the next opening.
     waiting: PickerDraft,
     practice: bool,
@@ -656,6 +658,7 @@ impl PickerSession {
 
     /// After a delivery or Start Over, there is no citation left to resume.
     pub fn delivered(&mut self) {
+        self.editor_has_it = false;
         self.held_return = None;
         self.prepared_reference_list = None;
         self.passive_since = None;
@@ -831,6 +834,14 @@ impl PickerSession {
 
     pub(super) fn keeps_draft(&self) -> bool {
         !self.opened_for_editor
+    }
+
+    pub(super) fn editor_has_it(&mut self) {
+        self.editor_has_it = true;
+    }
+
+    pub(super) fn has_unsent_editor_citation(&self) -> bool {
+        self.opened_for_editor && !self.editor_has_it && !self.added.is_empty()
     }
 
     pub(super) fn keep_editor_citation(&mut self, waiting: PickerDraft) {

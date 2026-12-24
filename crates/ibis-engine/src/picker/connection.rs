@@ -1724,7 +1724,7 @@ impl<'a> Connection<'a> {
     /// What was collected for an editor that never got it is the person's citation
     /// from here on. One that was waiting when the editor asked is an Undo away.
     fn keep_editor_citation(&mut self) {
-        if self.session.keeps_draft() || self.session.draft().is_empty() {
+        if !self.session.has_unsent_editor_citation() {
             return;
         }
         let waiting = self.drafts.load().map(|(draft, _)| draft);
@@ -2951,6 +2951,7 @@ impl<'a> Connection<'a> {
         let mut citation_text = None;
         let mut granted = None;
         let mut editor_finished = false;
+        let mut editor_has_it = false;
         let mut pasting = false;
         let (session, target, site) = (&self.session, self.target.as_ref(), self.site.as_ref());
         let reference_list = session
@@ -3011,13 +3012,15 @@ impl<'a> Connection<'a> {
                         return Ok(accepted);
                     }
                     // The optional clipboard effect ends before the editor receives its citation.
-                    return Ok(
-                        if accepted == DeliveryAck::Written && self.editors.answer(&request.id, result.text, until) {
-                            DeliveryAck::Written
-                        } else {
-                            DeliveryAck::Declined
-                        },
-                    );
+                    let written = (accepted == DeliveryAck::Written)
+                        .then(|| self.editors.answer(&request.id, result.text, until))
+                        .flatten();
+                    editor_has_it = written.is_some();
+                    return Ok(if written == Some(true) {
+                        DeliveryAck::Written
+                    } else {
+                        DeliveryAck::Declined
+                    });
                 }
                 pasting = result.plan.action == DeliveryAction::Paste || result.destination_send.is_some();
                 // The shell keeps the restart fence until its last native effect.
@@ -3056,6 +3059,9 @@ impl<'a> Connection<'a> {
         let for_editor = editor.is_some();
         if editor_finished {
             self.end_editor_delivery();
+        }
+        if editor_has_it {
+            self.session.editor_has_it();
         }
         match delivered {
             Ok((completed, _)) if for_editor => {
