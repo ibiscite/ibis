@@ -27,53 +27,6 @@ public sealed partial class IbisWindow
         CloseButtonText = SettingsDeclaration.Text("cancel"),
     };
 
-    internal void AddReference(Action<string> lookup) => RunWhenReady(async (client, words) =>
-    {
-        var input = new TextBox
-        {
-            PlaceholderText = words.ReferenceInput, AcceptsReturn = true,
-            TextWrapping = TextWrapping.Wrap, MinHeight = 88, MaxHeight = 160,
-        };
-        AutomationProperties.SetName(input, words.ReferenceInput);
-        var dialog = ReferenceDialog(words.AddReference, input);
-        dialog.PrimaryButtonText = words.AddReference;
-        dialog.DefaultButton = ContentDialogButton.Primary;
-        dialog.IsPrimaryButtonEnabled = false;
-        input.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(input.Text);
-        dialog.Opened += (_, _) => input.Focus(FocusState.Programmatic);
-        await ReadOverviewAsync(client);
-        while (!closing.IsCancellationRequested)
-        {
-            input.Header = Path.GetFileName(BibFile);
-            dialog.SecondaryButtonText = BibFile is null ? words.StartReferences : "";
-            var choice = await dialog.ShowAsync();
-            if (closing.IsCancellationRequested)
-                return;
-            if (choice == ContentDialogResult.Primary)
-                lookup(input.Text.Trim());
-            if (choice != ContentDialogResult.Secondary)
-                return;
-
-            // Only create and select a library when the person chooses Start References.
-            try
-            {
-                var bib = model!.Exports.Single(option => option.Format == HomeExportFormat.Bibtex);
-                var path = LibraryFilePicker.SaveNew(this, bib.File.Extension, words.StartReferences, bib.File.Basename, bib.Label);
-                if (path is null)
-                    continue;
-                if (await JobAsync(client, new HomeWorkStartReferences(path)) is not HomeResultLibrary library)
-                    return;
-                await client.SettingsChangeAsync(new SettingsChangeRequestChooseFile(library.Path), closing.Token);
-                await ReadOverviewAsync(client);
-            }
-            catch (COMException)
-            {
-                ShowProblem(SettingsDeclaration.Text("requestFailed"));
-                return;
-            }
-        }
-    });
-
     internal void ReviewAiAdditions() => RunWhenReady(async (client, words) =>
     {
         ulong offset = 0;
