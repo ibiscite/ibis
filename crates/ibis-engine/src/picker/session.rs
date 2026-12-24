@@ -1350,7 +1350,12 @@ impl PickerSession {
                 .is_some_and(|id| self.rows().any(|row| &row.id == id))
         {
             let words = self.searched.as_deref().unwrap_or_default().trim();
-            let back = self.picked.as_ref().filter(|picked| picked.words == words);
+            // A search in between can miss the row, for a page not yet typed out.
+            let typed = self.query.trim();
+            let back = self
+                .picked
+                .as_ref()
+                .filter(|picked| picked.words == words || typed.starts_with(&picked.typed));
             let back = back.and_then(|picked| self.rows().find(|row| row.id == picked.item));
             self.chosen = back.map(|row| row.id.clone());
             self.highlight = self
@@ -1397,10 +1402,12 @@ impl PickerSession {
                 .map(str::trim)
                 .filter(|words| !words.is_empty())?;
             // The last letters of the words can arrive together with the page.
-            let start = self.query.find(words)? + words.len();
-            let end = start + self.query[start..].find(',')?;
-            let tail = &self.query[end + 1..];
-            let whole = ibis_core::locator::settled(tail)?;
+            let typing = self.query.rfind(';').map_or(0, |end| end + 1);
+            let start = typing + self.query[typing..].find(words)? + words.len();
+            let (end, tail, whole) = self.query[start..].match_indices(',').find_map(|(comma, _)| {
+                let tail = &self.query[start + comma + 1..];
+                Some((start + comma, tail, ibis_core::locator::settled(tail)?))
+            })?;
             Some(match whole {
                 "" => &self.query[..end],
                 _ => &self.query[..self.query.len() - (tail.len() - whole.len())],

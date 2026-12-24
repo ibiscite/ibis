@@ -4335,18 +4335,20 @@ fn a_row_moved_to_stays_while_it_is_listed() {
             assert_eq!(page, read.map(|page| page.trim_end_matches('-')), "{query:?}");
         }
         // Typed fast, the last letters of the word and the start of a page arrive in one search.
-        for text in ["lantern, p", "lantern, p. 23"] {
+        for text in ["lantern, p", "lantern, p. 23", "lantern p"] {
             typed(&mut picker, &engine, "");
             let state = typed(&mut picker, &engine, "lanter");
             choose(&mut picker, &engine, &state, title);
-            assert_eq!(selected(&typed(&mut picker, &engine, text)), title, "{text:?}");
-            assert_eq!(
-                selected(&typed(&mut picker, &engine, "lantern, p. 23")),
-                title,
-                "{text:?}"
-            );
+            let state = typed(&mut picker, &engine, text);
+            if text.contains(',') {
+                assert_eq!(selected(&state), title, "{text:?}");
+            }
+            let state = typed(&mut picker, &engine, &format!("{}. 23", text.trim_end_matches(". 23")));
+            assert_eq!(selected(&state), title, "{text:?}");
         }
-        typed(&mut picker, &engine, "lantern");
+        typed(&mut picker, &engine, "");
+        let state = typed(&mut picker, &engine, "lantern");
+        choose(&mut picker, &engine, &state, title);
         // A prefix typed before the words settles on the same row.
         for text in ["s lantern", "se lantern"] {
             typed(&mut picker, &engine, text);
@@ -4357,6 +4359,33 @@ fn a_row_moved_to_stays_while_it_is_listed() {
     typed(&mut picker, &engine, "");
     let state = typed(&mut picker, &engine, "lantern");
     assert_eq!(selected(&state), titles(&state)[0].1);
+}
+
+#[test]
+fn a_row_moved_to_stays_after_another_reference_and_an_author() {
+    let book = |id: &str, title: &str| json!({"id":id, "title":title, "type":"book", "author":[{"family":"Vale","given":"Iris"}]});
+    let (_dir, engine) = library(vec![
+        book("census", "Quartz census"),
+        book("atlas", "Quartz atlas"),
+        book("tides", "Tide tables"),
+    ]);
+    let mut picker = session(&engine, "apa");
+    for (start, grown) in [
+        ("vale", ["vale, quartz, p", "vale, quartz, p. 23"]),
+        (
+            "tide, p. 1; quart",
+            ["tide, p. 1; quartz, p", "tide, p. 1; quartz, p. 23"],
+        ),
+    ] {
+        for title in ["Quartz census", "Quartz atlas"] {
+            typed(&mut picker, &engine, "");
+            let state = typed(&mut picker, &engine, start);
+            choose(&mut picker, &engine, &state, title);
+            for text in grown {
+                assert_eq!(selected(&typed(&mut picker, &engine, text)), title, "{text:?}");
+            }
+        }
+    }
 }
 
 #[test]
