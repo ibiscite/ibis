@@ -25,7 +25,7 @@ off.
 On Windows 11 and Windows 10 22H2, search for `lanterns` in the matrix library.
 Open Reference Actions by right-click, Shift+F10 and Ctrl+K followed by
 Reference Actions. Each time, Copy Citation Key should copy `vale2024`.
-Press Tab. With no result selected, open Peek, then Commands. Peek should
+Press Shift+Enter. With no result selected, open Peek, then Commands. Peek should
 still show Vale. Run Reference Actions again and check the same key.
 
 Choose Chicago Notes and Bibliography and search for `harbours`. In a blank
