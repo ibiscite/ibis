@@ -18,13 +18,13 @@ The check creates a temporary profile, saves the fixture through the engine's
 Choose Library request, and prints the Windows build and candidate hashes.
 It opens the actual app, checks the HWND and its owning PID, then checks
 search focus, `invented`, the Best matches heading, both selections and their APA previews. It chooses APA
-in the Format popover when the captured app uses another format. Tab in a typed
-search adds the pending references. The focus walk starts with Shift+Tab and
+in the Format popover when the captured app uses another format. Tab only
+moves, also from a typed search. The focus walk starts with Shift+Tab and
 checks the highlighted result, citation preview, Format, Actions and Copy Citation. Shift+Tab from
 search goes to the citation preview, as on the Mac, and walks back from there. The check finds each control by its UI Automation id, so a
 control added to the order fails with its name. It also opens Settings with
 Ctrl+, and checks the opening shortcut, Replace Library, and the paste setting.
-It adds one reference with Shift+Enter and a second with Tab, checks the Page 417 hint, switches the
+It adds two references with Shift+Enter, checks that pressing it again never removes one, checks the Page 417 hint, switches the
 second reference to Year only with Ctrl+L, then uses Backspace and Ctrl+Z to
 remove and restore the reference with its locator and form. Ctrl+Y repeats the
 removal, and Ctrl+Z restores the reference, locator and form again. The check
