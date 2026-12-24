@@ -2727,9 +2727,8 @@ impl<'a> Connection<'a> {
             .collect();
         if let Some(settings::LibrarySetting::Bibtex(path)) = &saved.portable.library
             && let Ok(absolute) = std::path::absolute(path)
-            && let Some(library_file) = ibis_sources::inspect_io(move || ibis_sources::folder::library_file(&absolute))
+            && let Some(id) = ibis_sources::inspect_io(move || ibis_sources::named_library_id(&absolute))
         {
-            let id = ibis_sources::library_id(&library_file);
             if !result.libraries.iter().any(|library| library.id == id) {
                 let name = path
                     .file_name()
