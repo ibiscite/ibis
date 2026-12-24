@@ -371,6 +371,16 @@ pub fn outcome(file: &Path) -> Option<Outcome> {
     lock().outcomes.get(file).cloned()
 }
 
+/// When Ibis wrote `file`, as an earlier run of it may have.
+pub(crate) fn written(file: &Path) -> Option<SystemTime> {
+    let file = file.to_owned();
+    ibis_sources::inspect_io(move || {
+        let bytes = std::fs::read(&file).ok()?;
+        (!bytes.is_empty() && owner(&bytes) == Owner::Ibis).then(|| file.metadata().ok()?.modified().ok())?
+    })
+    .flatten()
+}
+
 /// Whether Ibis may keep `file`: an absolute `.bib` path in a folder that
 /// exists, either new or a file Ibis wrote. One changed since is reviewed
 /// before it is written. The path comes back as kept.

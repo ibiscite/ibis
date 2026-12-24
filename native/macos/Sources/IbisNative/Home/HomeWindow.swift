@@ -4,20 +4,25 @@ import SwiftUI
 @MainActor
 final class HomeWindow: NSWindowController, NSWindowDelegate {
     private(set) var store: HomeStore
-    private let additions: AiAdditions?
+    /// The window's one content for as long as it is open: another library changes what is inside it.
+    /// A new controller in an open window can send AppKit's layout round in circles until it stops Ibis.
+    private let content: NSHostingController<HomeRoot>
     private let closed: () -> Void
 
     init(store: HomeStore, additions: AiAdditions?, closed: @escaping () -> Void) {
         self.store = store
-        self.additions = additions
         self.closed = closed
+        content = NSHostingController(rootView: HomeRoot(store: store, additions: AiAdditionsObserver(additions)))
+        content.sizingOptions = []
+        // SwiftUI owns the title, subtitle and toolbar.
+        content.sceneBridgingOptions = [.title, .toolbars]
         store.aiAdditions = additions
         let window = HomeKeyWindow(
             contentRect: NSRect(origin: .zero, size: MacLayout.homeSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false
         )
-        window.contentViewController = Self.content(store, additions)
+        window.contentViewController = content
         window.title = PickerWords.text(.app)
         window.toolbarStyle = .unified
         window.contentMinSize = MacLayout.homeMinimumSize
@@ -33,23 +38,13 @@ final class HomeWindow: NSWindowController, NSWindowDelegate {
 
     required init?(coder: NSCoder) { nil }
 
-    private static func content(_ store: HomeStore, _ additions: AiAdditions?) -> NSViewController {
-        let content = NSHostingController(rootView: HomeRoot(store: store, additions: AiAdditionsObserver(additions)))
-        content.sizingOptions = []
-        // SwiftUI owns the title, subtitle and toolbar.
-        content.sceneBridgingOptions = [.title, .toolbars]
-        return content
-    }
-
     /// Another library starts with nothing of the last one: no rows, choices, open questions, Undo or late answers.
     func show(_ next: HomeStore) {
         guard let window else { return }
         next.replace(store)
         store = next
         next.window = window
-        let frame = window.frame
-        window.contentViewController = Self.content(next, additions)
-        window.setFrame(frame, display: true)
+        content.rootView = HomeRoot(store: next, additions: content.rootView.additions)
         // A file panel can stand on a form that stands on the window: close the innermost first.
         var sheets = [NSWindow]()
         while let sheet = (sheets.last ?? window).attachedSheet { sheets.append(sheet) }
@@ -116,16 +111,21 @@ private struct HomeRoot: View {
     var body: some View {
         NavigationSplitView {
             HomeSidebar(store: store, additions: additions)
+                .id(library)
                 .navigationSplitViewColumnWidth(min: MacLayout.homeSidebarWidth.lowerBound,
                                                 ideal: MacLayout.homeSidebarWidth.lowerBound,
                                                 max: MacLayout.homeSidebarWidth.upperBound)
         } detail: {
             HomeContent(store: store)
+                .id(library)
                 .navigationTitle(title)
                 .navigationSubtitle(subtitle)
         }
         .toolbar { toolbar }
     }
+
+    /// Another library's views start anew: nothing typed, chosen or open in the last one stays.
+    private var library: ObjectIdentifier { ObjectIdentifier(store) }
 
     private var title: String {
         if store.section == .thisDocument {
@@ -144,7 +144,7 @@ private struct HomeRoot: View {
     /// document's own actions beside them.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         if !store.shownItems.isEmpty {
-            ToolbarItem(placement: .primaryAction) { HomeStyleChoice(store: store).disabled(store.busy) }
+            ToolbarItem(placement: .primaryAction) { HomeStyleChoice(store: store).id(library).disabled(store.busy) }
         }
         // The style stands in its own glass; the actions on the shown list share one.
         ToolbarSpacer(.fixed, placement: .primaryAction)

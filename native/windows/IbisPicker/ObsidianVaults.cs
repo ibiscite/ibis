@@ -35,7 +35,7 @@ internal static class ObsidianVaults
             Title = label,
             Content = new ScrollViewer { Content = new StackPanel { Children = { help, list } } },
             // A dialog closes with Done, as Windows Settings' own dialogs do.
-            CloseButtonText = Text(SettingsDeclaration.Onboarding.Done),
+            CloseButtonText = Text("settings-welcome-finish"),
             DefaultButton = ContentDialogButton.Close,
         };
         var shown = new Shown(list);

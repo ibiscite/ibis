@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { bibliographyEditor, engineCall, TimedOut, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
-import { cardLead, citationValues, citesCard, copyText, showPickerActions, reviewCitations, watchQuery, paneRequest, resultKey, addsReference, pickerSession as engineSession } from "./session.mjs";
+import { NothingAdded, cardLead, citationValues, citesCard, copyText, showPickerActions, reviewCitations, watchQuery, paneRequest, resultKey, addsReference, pickerSession as engineSession } from "./session.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
 // The pane's words in the app's interface language, from the catalogue:
@@ -37,6 +37,7 @@ const words = {
   terms: Object.fromEntries(servedTerms),
   picker: pickerWords,
   restyled: (title) => fill("restyled", { title }),
+  restyledTracked: (title) => fill("restyledTracked", { title }),
   addTip: (key) => fill("addTip", { key }),
   remove: (title) => fill("remove", { title }),
   clueLocator: ({ term, value }) => term === "page" ? fill("printedPage", { page: value }) : `${(words.terms[term] ?? term).toLowerCase()} ${value}`,
@@ -53,6 +54,7 @@ const words = {
     "unreadable-prefs": served.refusalUnreadablePrefs,
     "unreadable-field": served.refusalUnreadableField,
     "zotero-confirmation": served.refusalZoteroConfirmation,
+    "second-bibliography": served.refusalSecondBibliography,
     "same-id": served.refusalSameId,
     reference: served.refusalReference,
     citation: served.refusalCitation,
@@ -377,6 +379,7 @@ export function mountPane(page, office, word, host, platform) {
 
   function errorMessage(error) {
     if (error?.unconfirmed) return words.picker.unconfirmed;
+    if (error instanceof NothingAdded) return words.nothingAdded;
     if (!(error instanceof WordActionError)) return error?.message || words.wordError;
     if (error.word === "emptyLeft") return words.emptyLeft(errorMessage(error.cause));
     if (error.word === "actionFieldsRefused") {
@@ -703,7 +706,11 @@ export function mountPane(page, office, word, host, platform) {
     };
   }
 
-  function report({ written, kept, listKept, changed, unresolved, outdated }) {
+  function report({ written, kept, listKept, changed, unresolved, outdated, damaged }) {
+    // One is swapped, and the next one still stops the document.
+    if (damaged !== undefined) {
+      return tell(fill("refusalNamed", { message: words.refusals["unreadable-field"], citation: damaged }), "warning");
+    }
     const parts = [words.writeResult(written)];
     const citationsKept = kept.length - Number(Boolean(listKept));
     if (citationsKept) parts.push(words.kept(citationsKept));
@@ -711,7 +718,7 @@ export function mountPane(page, office, word, host, platform) {
     if (changed.length) parts.push(words.changed);
     // A citation that appears in the document needs no banner.
     if (outdated) parts.push(words.libraryKept);
-    if (unresolved) parts.push(words.embeddedKept);
+    if (unresolved) parts.push(unresolved);
     const warn = outdated || unresolved || kept.length || changed.length;
     if (written && !warn) return tell("");
     tell(parts.join(" "), warn ? "warning" : "info");
@@ -788,18 +795,18 @@ export function mountPane(page, office, word, host, platform) {
     const chosen = newStyle();
     if (!shownStyle) formatIn(chosen);
     if (!shownStyle || chosen === shownStyle || busy) return;
-    void allowBulk().then((allowed) => allowed ? perform(style, async () => {
+    void perform(style, async () => {
       try {
         const result = await withWord((doc) => run("refresh", { style: chosen, defaultStyle: false }, doc, fields));
         shownStyle = chosen;
         formatIn(chosen);
-        reportLook(result, words.restyled(style.control.value));
+        reportLook(result, (result.tracked ? words.restyledTracked : words.restyled)(style.control.value));
       } catch (error) {
         showStyle(shownStyle);
         throw error;
       }
       await relist();
-    }) : showStyle(shownStyle));
+    });
   });
 
   const insert = get("insert");
@@ -1474,8 +1481,6 @@ export function mountPane(page, office, word, host, platform) {
     if (atCaret) citationList.querySelector("[data-open]")?.scrollIntoView({ block: "nearest" });
   }
 
-  // A rewrite of every citation under Track Changes leaves a tracked change
-  // in each; the person says first whether that is wanted.
   function confirmChange(id) {
     const dialog = get(`${id}-dialog`);
     const confirm = get(`${id}-confirm`);
@@ -1491,9 +1496,6 @@ export function mountPane(page, office, word, host, platform) {
       dialog.show();
     });
   }
-  function allowBulk() {
-    return withWord((doc) => doc.tracking()).catch(() => false).then((tracked) => !tracked || confirmChange("tracked"));
-  }
 
   // Zotero keeps the citation language with the style in the document.
   const language = get("language");
@@ -1505,7 +1507,7 @@ export function mountPane(page, office, word, host, platform) {
   language.addEventListener("change", () => {
     const locale = language.value ?? "";
     if (locale === shownLanguage || busy) return;
-    void allowBulk().then((allowed) => allowed ? perform(language, async () => {
+    void perform(language, async () => {
       try {
         report(await withWord((doc) => run("language", { style: newStyle(), locale: locale || null }, doc, fields)));
         shownLanguage = locale;
@@ -1514,7 +1516,7 @@ export function mountPane(page, office, word, host, platform) {
         throw error;
       }
       await relist();
-    }) : showLanguage(shownLanguage));
+    });
   });
 
   const optionControls = page.querySelectorAll("[data-document-option]");
@@ -1533,7 +1535,7 @@ export function mountPane(page, office, word, host, platform) {
         checkbox.checked = saved;
         return;
       }
-      void allowBulk().then((allowed) => allowed ? perform(checkbox, async () => {
+      void perform(checkbox, async () => {
         try {
           const result = await withWord((doc) => run("document-options", { style: newStyle(), [option]: checked }, doc, fields));
           shownOptions = { ...shownOptions, [option]: checked };
@@ -1542,22 +1544,28 @@ export function mountPane(page, office, word, host, platform) {
         } finally {
           checkbox.checked = shownOptions[option] ?? saved;
         }
-      }) : (checkbox.checked = saved));
+      });
     });
   }
 
   const unlinkButton = get("unlink");
   const unlinkArea = get("unlink-area");
   const unlinkDialog = get("unlink-dialog");
-  unlinkButton.addEventListener("click", () => unlinkDialog.show());
+  unlinkButton.addEventListener("click", () => {
+    // Nobody can review it afterwards, so the person hears that first.
+    void withWord((doc) => doc.tracking?.()).catch(() => false).then((tracked) => {
+      get("unlink-tracked").hidden = !tracked;
+      unlinkDialog.show();
+    });
+  });
   get("unlink-cancel").addEventListener("click", () => unlinkDialog.hide());
   get("unlink-confirm").addEventListener("click", () => {
     unlinkDialog.hide();
-    void allowBulk().then((allowed) => allowed && perform(unlinkButton, async () => {
+    void perform(unlinkButton, async () => {
       await withWord(unlink);
       await relist();
       tell(words.unlinked);
-    }, () => get("bibliography")));
+    }, () => get("bibliography"));
   });
 
   const moreActions = get("document-more");
@@ -1586,16 +1594,14 @@ export function mountPane(page, office, word, host, platform) {
     if (review.listKept) return tell(words.listEdited, "warning");
     if (!review.entries.length) return tell(words.noUpdates);
     const editor = get("entry-editor");
-    bibliographyEditor(editor, review, words, values => void allowBulk().then(allowed =>
-      allowed && perform(moreActions, async () => {
-        await write("edit-bibliography", values);
-        editor.replaceChildren();
-      })));
+    bibliographyEditor(editor, review, words, values => void perform(moreActions, async () => {
+      await write("edit-bibliography", values);
+      editor.replaceChildren();
+    }));
   }));
-  get("refresh-library").addEventListener("click", () => void allowBulk().then((allowed) =>
-    allowed && perform(moreActions, () => write("refresh", { currentLibrary: true }), () => moreActions)));
-  get("refresh").addEventListener("click", () => void allowBulk().then((allowed) =>
-    allowed && perform(moreActions, () => write("refresh", { confirmZotero: () => confirmChange("zotero") }), () => moreActions)));
+  get("refresh-library").addEventListener("click", () => void perform(moreActions, () => write("refresh", { currentLibrary: true }), () => moreActions));
+  get("refresh").addEventListener("click", () => void perform(moreActions,
+    () => write("refresh", { confirmZotero: () => confirmChange("zotero") }), () => moreActions));
   bibliographyButton.addEventListener("click", () => void perform(bibliographyButton, async () => {
     if (bibliographyField && await withWord((doc) => doc.reveal(bibliographyField))) return;
     await write("bibliography");
@@ -1726,7 +1732,7 @@ export function mountPane(page, office, word, host, platform) {
     // The list and its count say what was found.
     if (!found.matches.length) tell(words.noClues);
   }));
-  citeAll.addEventListener("click", () => void allowBulk().then((allowed) => allowed && perform(citeAll, async () => {
+  citeAll.addEventListener("click", () => void perform(citeAll, async () => {
     const selected = selectedClues().map(({ index, picks, references }) => ({
       index,
       references: references.map(({ candidates, locator, prefix }, at) => ({
@@ -1742,7 +1748,7 @@ export function mountPane(page, office, word, host, platform) {
     await relist();
     const message = words.cluesCited(selected.length);
     tell(result.changed.length ? `${message} ${words.changed}` : message, result.changed.length ? "warning" : "info");
-  }, () => find)));
+  }, () => find));
 
   function open(tab) {
     if (busy || !tab || tab === activeTab) return;

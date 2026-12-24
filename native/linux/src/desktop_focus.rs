@@ -198,6 +198,9 @@ impl Focus {
         let Some(target) = self.target.take() else {
             return Paste::Refused(CopyReason::NoTarget);
         };
+        if Instant::now() >= until {
+            return Paste::Refused(CopyReason::PasteExpired);
+        }
         let result = self
             .paste_to(&target, display, written, keyboard, until, &still_hidden)
             .await;

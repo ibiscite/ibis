@@ -1,5 +1,7 @@
 use super::super::tests::{act, ready_library, scope, session, two_books};
 use super::*;
+use crate::picker::PickerOpening;
+use ibis_core::contract::picker::PickerActionId;
 use serde_json::json;
 
 fn drafts_in(directory: &tempfile::TempDir) -> Drafts {
@@ -95,7 +97,7 @@ fn warm_reopen_retains_the_search_and_details_until_the_boundary() {
     );
     let cleared = act(&mut picker, &engine, json!({"intent":"start-over"}));
     assert!(cleared.query.is_empty() && !cleared.citation.iter().any(|entry| entry.added));
-    assert!(cleared.resumed.is_none() && !cleared.can_undo);
+    assert!(cleared.resumed.is_none());
     picker.dismiss_at(at);
     assert!(
         picker.take_resume_at(false, at).is_none(),
@@ -104,7 +106,70 @@ fn warm_reopen_retains_the_search_and_details_until_the_boundary() {
 }
 
 #[test]
-fn a_reference_the_library_no_longer_has_is_left_out() {
+fn escape_keeps_the_citation_and_start_over_can_be_undone() {
+    let (_library, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    for query in ["lanterns", "fen"] {
+        act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        act(&mut picker, &engine, json!({"intent":"add"}));
+    }
+    let entry = picker.state(&engine).citation[0].clone();
+    act(
+        &mut picker,
+        &engine,
+        json!({"intent":"details","target":entry.edit_target,
+            "details":{"locator":{"term":"page","value":"12"}}}),
+    );
+    act(&mut picker, &engine, json!({"intent":"toggle-keep-order"}));
+    let built = picker.draft();
+    assert_eq!(built.items.len(), 2);
+    assert!(built.items[0].1.locator.is_some() && built.keep_order);
+
+    // Escape clears the search, then closes: the order every shell follows.
+    act(&mut picker, &engine, json!({"intent":"type","query":"lan"}));
+    act(&mut picker, &engine, json!({"intent":"clear-search"}));
+    act(&mut picker, &engine, json!({"intent":"dismiss"}));
+    let resume = picker.take_resume(false);
+    let another_app = PickerOpening {
+        target_app: Some(ibis_core::destination::AppId {
+            system: crate::SYSTEM,
+            id: "invented.editor".into(),
+        }),
+        ..ready_library()
+    };
+    let reopened = picker.open(
+        &engine,
+        another_app,
+        scope("apa"),
+        Vec::new(),
+        ibis_core::contract::Language::English,
+        resume,
+    );
+    assert!(reopened.resumed.is_some());
+    assert_eq!(picker.draft(), built);
+    // What Return would insert is in the citation and on the button, not only in a line that can be missed.
+    let screen = &reopened.screen;
+    assert!(screen.delivery_plan.title.contains("2 References"));
+    let preview = &screen.preview.as_ref().unwrap().text;
+    assert!(preview.contains("Vale") && preview.contains("Fen"), "{preview}");
+    let next = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let count = next.citation.len();
+    assert!(count >= 2 && next.screen.delivery_plan.title.contains(&format!("{count} References")));
+    act(&mut picker, &engine, json!({"intent":"clear-search"}));
+
+    let cleared = act(&mut picker, &engine, json!({"intent":"start-over"}));
+    assert!(picker.draft().is_empty() && cleared.can_undo);
+    let notice = cleared.screen.notice.unwrap();
+    assert_eq!(
+        (notice.text.as_str(), notice.command),
+        ("Citation cleared.", Some(PickerActionId::Undo))
+    );
+    act(&mut picker, &engine, json!({"intent":"undo"}));
+    assert_eq!(picker.draft(), built);
+}
+
+#[test]
+fn a_reference_the_open_library_lacks_stays_in_the_draft_and_the_picker_says_so() {
     let (_library, engine) = two_books();
     let mut picker = session(&engine, "apa");
     act(&mut picker, &engine, json!({"intent":"type","query":"fen"}));
@@ -113,6 +178,7 @@ fn a_reference_the_library_no_longer_has_is_left_out() {
     let mut gone = draft.items[0].0.clone();
     gone.key = "not-in-this-library".into();
     draft.items.insert(0, (gone, PickerDetails::default()));
+    let items = draft.items.clone();
     draft.held = Some("not-a-format".into());
 
     let mut restarted = session(&engine, "apa");
@@ -126,6 +192,77 @@ fn a_reference_the_library_no_longer_has_is_left_out() {
     );
     assert_eq!(state.citation.len(), 1);
     assert_eq!(restarted.draft().held, None, "a format Ibis does not offer is dropped");
+    assert_eq!(restarted.draft().items, items);
+    let said = |state: &ibis_core::contract::picker::PickerState| state.screen.notice.as_ref().map(|n| n.text.clone());
+    assert_eq!(said(&state).as_deref(), Some("1 paper isn’t in the open library."));
+    let cleared = act(&mut restarted, &engine, json!({"intent":"start-over"}));
+    assert!(restarted.draft().is_empty() && said(&cleared).as_deref() == Some("Citation cleared."));
+    act(&mut restarted, &engine, json!({"intent":"undo"}));
+    assert_eq!(restarted.draft().items, items);
+
+    // Over another app it says this first: Return would leave the reference out.
+    let app = |id: &str| {
+        Some(ibis_core::destination::AppId {
+            system: ibis_core::destination::System::Windows,
+            id: id.into(),
+        })
+    };
+    let state = session(&engine, "apa").open(
+        &engine,
+        PickerOpening {
+            target_app: app("other.exe"),
+            ..ready_library()
+        },
+        scope("apa"),
+        Vec::new(),
+        ibis_core::contract::Language::English,
+        Some(PickerResume {
+            dismissed_for: Some(std::time::Duration::from_secs(1)),
+            destination: app("first.exe"),
+            ..restarted.draft().into()
+        }),
+    );
+    assert_eq!(said(&state).as_deref(), Some("1 paper isn’t in the open library."));
+}
+
+#[test]
+fn a_merged_reference_is_followed_to_where_it_went_and_cited_once() {
+    let (_library, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    for query in ["vale", "fen"] {
+        act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        act(&mut picker, &engine, json!({"intent":"add"}));
+    }
+    let draft = picker.draft();
+    let [vale, fen] = [0, 1].map(|at| draft.items[at].0.clone());
+    let kept = engine
+        .snapshot()
+        .unwrap()
+        .objects()
+        .iter()
+        .filter(|row| row.object.id() != &vale)
+        .map(|row| row.object.clone())
+        .collect();
+    let merged = ibis_core::contract::Snapshot::new(kept)
+        .unwrap()
+        .with_redirects([(vale.clone(), fen.clone())]);
+    let later = Engine::new().unwrap();
+    later.publish_committed(&vale.library, &merged, None, None).unwrap();
+
+    let mut restarted = session(&later, "apa");
+    let state = restarted.open(
+        &later,
+        ready_library(),
+        scope("apa"),
+        Vec::new(),
+        ibis_core::contract::Language::English,
+        Some(draft.into()),
+    );
+    assert_eq!(
+        state.citation.iter().map(|entry| &entry.row.id).collect::<Vec<_>>(),
+        [&fen]
+    );
+    assert_eq!(restarted.draft().items.len(), 1);
 }
 
 #[test]

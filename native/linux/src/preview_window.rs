@@ -2248,6 +2248,7 @@ impl Reader {
                 }
                 Effect::Added {} => {
                     (reader.picker_updated)();
+                    reader.say(&word("palette-added"));
                 }
                 Effect::Uri { uri } => {
                     gtk::UriLauncher::new(&uri).launch(Some(&window), gio::Cancellable::NONE, |_| {})

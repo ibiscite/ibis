@@ -257,11 +257,80 @@ pub fn escape(text: &str) -> std::borrow::Cow<'_, str> {
 #[derive(Default)]
 pub struct Frames {
     pub paragraphs: Vec<Paragraph>,
+    pub live: Vec<LiveField>,
+    /// Live citations whose end is still to come: which, and the paragraph
+    /// and byte where what it shows starts.
+    showing: Vec<(usize, usize, usize)>,
+    /// Where the body refers to each of Word's notes.
+    notes: BTreeMap<String, (usize, usize)>,
+    /// The place of the Word note being read.
+    note: Option<(usize, usize)>,
     stack: Vec<(usize, usize)>,
     text: usize,
 }
 
+/// A citation the word processor keeps up to date.
+pub struct LiveField {
+    /// The outermost paragraph it is in, and the byte there. Of one in a
+    /// note, where the note's number is.
+    pub paragraph: usize,
+    pub at: usize,
+    pub code: String,
+    pub shown: String,
+}
+
 impl Frames {
+    fn here(&self) -> Option<(usize, usize)> {
+        let outer = || {
+            self.stack
+                .first()
+                .map(|&(index, _)| (index, self.paragraphs[index].text.len()))
+        };
+        self.note.or_else(outer)
+    }
+    /// The body refers to a Word note here.
+    pub fn refer(&mut self, note: String) {
+        if let Some(here) = self.here() {
+            self.notes.insert(note, here);
+        }
+    }
+    /// A Word note starts, or ends without one.
+    pub fn note(&mut self, note: Option<&str>) {
+        self.note = note.and_then(|note| self.notes.get(note).copied());
+    }
+    /// A field starts to show its text here. Which live citation it is, if any.
+    pub fn show(&mut self, code: &str) -> Result<Option<usize>, Refusal> {
+        let code = code.trim_start();
+        let code = code.strip_prefix("ADDIN ").unwrap_or(code).trim_start();
+        let code = code.strip_prefix("ZOTERO_ITEM ").unwrap_or(code);
+        let Some(code) = code.strip_prefix("CSL_CITATION ") else {
+            return Ok(None);
+        };
+        let Some(current) = self.current() else { return Ok(None) };
+        let read = matches!(self.paragraphs[current].part, Part::Body | Part::Note | Part::TextBox);
+        let Some((paragraph, at)) = self.here().filter(|_| read) else {
+            return Ok(None);
+        };
+        if self.live.len() >= crate::document::MAX_CITATIONS {
+            return Err(Refusal::TooLarge);
+        }
+        self.showing
+            .push((self.live.len(), current, self.paragraphs[current].text.len()));
+        self.live.push(LiveField {
+            paragraph,
+            at,
+            code: code.to_owned(),
+            shown: String::new(),
+        });
+        Ok(Some(self.live.len() - 1))
+    }
+    /// The live citation `which` has shown its text.
+    pub fn shown(&mut self, which: usize) {
+        if let Some(open) = self.showing.iter().position(|(live, ..)| *live == which) {
+            let (_, paragraph, start) = self.showing.remove(open);
+            self.live[which].shown = self.paragraphs[paragraph].text[start..].to_owned();
+        }
+    }
     pub fn open(&mut self, part: Part) -> Result<usize, Refusal> {
         if self.paragraphs.len() >= MAX_PARAGRAPHS {
             return Err(Refusal::TooLarge);

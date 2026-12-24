@@ -1,133 +1,215 @@
+using CommunityToolkit.WinUI;
+using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Input;
 using Windows.Graphics;
 using Windows.System;
+using Windows.UI.ViewManagement;
 
 namespace IbisPicker;
 
+/// <summary>Four steps, each with something to read or watch on one side and its controls on the other.</summary>
 public sealed partial class WelcomeWindow : Window
 {
     private static readonly Onboarding Words = SettingsDeclaration.Onboarding;
     private static string Text(string id) => SettingsDeclaration.Text(id);
-    private readonly Dictionary<OnboardingStepId, StackPanel> pages = [];
-    private List<WritingPlace> places = [];
-    private readonly TextBlock sentence = new() { IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap };
-    private readonly Button practice = new();
-    private readonly TextBlock library = new() { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
-    private readonly TextBlock keyFormat = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock launcher = new() { TextWrapping = TextWrapping.Wrap };
+
+    // Closing keeps the step and what was done there; only finishing starts over.
+    private static int index;
+    private static bool practiceOpened;
+    private static string? landed;
+    private static List<WritingPlace> places = [];
+
+    private sealed record Page(FrameworkElement Hero, StackPanel Beside, StackPanel Controls);
+
+    private readonly Dictionary<OnboardingStepId, Page> pages = [];
     private readonly Action openLibrary;
-    private readonly Action startCiting;
     private readonly Action enableShortcut;
-    private int index;
-    private string? landed;
+    private readonly Action tryPractice;
+    private readonly TextBlock libraryName = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock libraryStatus;
+    private string? shownLibrary;
+    private readonly List<(FontIcon Mark, OnboardingTryStep Step)> ticks = [];
+    private readonly TextBlock practised;
+    private readonly Expander moves = new()
+    {
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        HorizontalContentAlignment = HorizontalAlignment.Stretch,
+    };
+    private readonly TextBlock preview;
+    private readonly TextBlock previewLine;
+    private readonly Dictionary<WritingPlace, (StackPanel Rows, Button Show)> setup = [];
+    // The chosen place whose setup was asked for, in place of the latest one.
+    private WritingPlace? asked;
+    private readonly TextBlock cite = new() { TextWrapping = TextWrapping.Wrap, Style = Look("BodyStrongTextBlockStyle") };
     internal SettingsRows Rows { get; }
     internal bool WaitingForShortcut => Words.Steps[index].Id == OnboardingStepId.Practice;
 
     internal WelcomeWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, string?> chooseFile,
-        Action reloadLibrary, OpeningShortcutHost opening, Action enableShortcut, Action tryPractice,
-        Action connect, Action openLibrary, Action startCiting)
+        Action reloadLibrary, OpeningShortcutHost opening, Action enableShortcut, Action tryPractice, Action openLibrary)
     {
         InitializeComponent();
         SettingsDeclaration.Mirror(this);
         WindowChrome.Extend(this, WindowTitleBar, Text(Words.Title));
         this.openLibrary = openLibrary;
-        this.startCiting = startCiting;
         this.enableShortcut = enableShortcut;
-        Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening);
+        this.tryPractice = tryPractice;
+        libraryStatus = Quiet();
+        practised = Sentence();
+        preview = Sentence();
+        previewLine = Quiet();
+        var inset = Progress.Margin;
+        Sides.Padding = inset with { Top = DesignTokens.GapPage - inset.Bottom };
+        // The two sides keep their share of the window, which grows with the text.
+        Beside.Width = new GridLength(LayoutTokens.WelcomeSidePercent, GridUnitType.Star);
+        Controls.Width = new GridLength(100 - LayoutTokens.WelcomeSidePercent, GridUnitType.Star);
+        // The column is narrower than Settings: a card's control stays beside its words, and goes
+        // under them only when the screen has no room for text this large.
+        StepRows.Resources["SettingsCardWrapThreshold"] = LayoutTokens.WelcomeWidth / 2 * new UISettings().TextScaleFactor;
+        Hero.Height = LayoutTokens.WelcomeMark;
+        Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening)
+        {
+            CardInset = (Thickness)Application.Current.Resources["WelcomeCardInset"],
+        };
         Closed += (_, _) => Rows.Close();
         Back.Content = Text("onboarding-back");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(sentence,
-            Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         foreach (var step in Words.Steps)
-        {
-            var panel = pages[step.Id] = new StackPanel { Spacing = DesignTokens.GapRelated };
-            switch (step.Id)
+            pages[step.Id] = step.Id switch
             {
-                case OnboardingStepId.Library:
-                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(library,
-                        Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
-                    panel.Children.Add(library);
-                    AddButton(Words.File, () => chooseFile(this, Rows, null));
-                    AddButton("settings-welcome-connect", connect);
-                    AddButton(Words.Sample, () => { Show(index + 1); tryPractice(); });
-                    panel.Children.Add(Rows.FoundPanel());
-                    break;
-                case OnboardingStepId.Practice:
-                    panel.Children.Add(sentence);
-                    practice.ContentTemplate = (DataTemplate)Layout.Resources["WelcomeActionLabel"];
-                    practice.Click += (_, _) => tryPractice();
-                    panel.Children.Add(practice);
-                    var tips = new StackPanel();
-                    foreach (var tip in Words.Moves)
-                        tips.Children.Add(new CommunityToolkit.WinUI.Controls.SettingsCard
-                        {
-                            Header = Text(tip.Title), Description = Text(tip.Line), Content = tip.Keys,
-                        });
-                    panel.Children.Add(new Expander { Header = Text("settings-more"), Content = tips });
-                    break;
-                case OnboardingStepId.Writing:
-                    foreach (var place in Words.Writing)
-                    {
-                        var check = new CheckBox { Content = Text(place.Title) };
-                        check.Click += (_, _) =>
-                        {
-                            var proposed = places.Where(id => id != place.Id).ToList();
-                            if (check.IsChecked == true)
-                                proposed.Add(place.Id);
-                            foreach (var option in panel.Children.OfType<CheckBox>())
-                                option.IsEnabled = false;
-                            Rows.WritingSaved = saved =>
-                            {
-                                if (saved)
-                                    places = proposed;
-                                else
-                                    check.IsChecked = places.Contains(place.Id);
-                                foreach (var option in panel.Children.OfType<CheckBox>())
-                                    option.IsEnabled = true;
-                            };
-                            submit(Rows, new SettingsChangeRequestChooseWritingPlaces([.. proposed]));
-                        };
-                        panel.Children.Add(check);
-                    }
-                    panel.Children.Add(keyFormat);
-                    panel.Children.Add(new TextBlock { Text = Text(Words.WritingFooter), TextWrapping = TextWrapping.Wrap });
-                    var apps = new StackPanel();
-                    foreach (var row in Words.Integrations)
-                        Rows.Add(row, apps);
-                    panel.Children.Add(new Expander { Header = Text(Words.IntegrationsTitle), Content = apps,
-                        HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch });
-                    Rows.Add(Words.Shortcut, panel);
-                    foreach (var row in Words.QuickSettings)
-                        Rows.Add(row, panel);
-                    panel.Children.Add(launcher);
-                    break;
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(step));
-            }
+                OnboardingStepId.Library => LibraryPage(),
+                OnboardingStepId.Practice => PracticePage(),
+                OnboardingStepId.Writing => WritingPage(submit),
+                OnboardingStepId.Settings => SettingsPage(),
+            };
+        Rows.OnSaved = ShowSaved;
+        Show(index);
+    }
 
-            void AddButton(string id, Action click)
-            {
-                var button = new Button { Content = Text(id), ContentTemplate = (DataTemplate)Layout.Resources["WelcomeActionLabel"] };
-                button.Click += (_, _) => click();
-                panel.Children.Add(button);
-            }
-        }
-        Rows.OnSaved = () =>
+    private Page LibraryPage()
+    {
+        var bird = new BitmapIcon
         {
-            if (Rows.Saved?.Libraries.FirstOrDefault() is { File: not null } chosen)
-            {
-                library.Text = $"{chosen.Name} · {chosen.Status}";
-                library.Visibility = Visibility.Visible;
-            }
-            launcher.Text = Text(Rows.LiveShortcut is null ? "setup-open-without-shortcut" : Words.Home);
-            var saved = Rows.Saved?.DefaultKeyFormat;
-            var example = saved is null ? null : Words.Writing.FirstOrDefault(place => place.KeyFormat == saved)?.Example;
-            keyFormat.Text = $"{Text("settings-default-key-format")} · {example ?? saved ?? Text("settings-format-default")}";
+            UriSource = new Uri("ms-appx:///Assets/PickerMark.png"),
+            Style = Own<Style>("WelcomeBird"),
+            Width = LayoutTokens.WelcomeMark,
+            Height = LayoutTokens.WelcomeMark,
         };
-        Show(0);
+        var choices = Stack(DesignTokens.GapTight);
+        Rows.AddLibraryCards(choices, checked((int)Words.FoundLimit));
+        return new(bird,
+            Stack(DesignTokens.GapRelated, Card(Caption(Words.LibraryTitle), libraryName, libraryStatus)),
+            Stack(DesignTokens.GapRelated, Caption(Words.ChoicesTitle), choices));
+    }
+
+    private Page PracticePage()
+    {
+        var steps = Stack(DesignTokens.GapGroup);
+        foreach (var step in Words.TrySteps)
+        {
+            var mark = new FontIcon { FontSize = 16 };
+            ticks.Add((mark, step));
+            var row = new Grid { ColumnSpacing = DesignTokens.GapGroup };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition());
+            var words = new TextBlock { Text = StepText(step), TextWrapping = TextWrapping.Wrap };
+            Grid.SetColumn(words, 1);
+            row.Children.Add(mark);
+            row.Children.Add(words);
+            steps.Children.Add(row);
+        }
+        var tips = Stack(DesignTokens.GapTight);
+        foreach (var tip in Words.Moves)
+            tips.Children.Add(new SettingsCard
+            {
+                Header = Text(tip.Title),
+                Description = Text(tip.Line),
+                Content = tip.Keys,
+                Padding = (Thickness)Application.Current.Resources["WelcomeCardInset"],
+                MinHeight = 0,
+            });
+        moves.Header = Text(Words.MovesTitle);
+        moves.Content = tips;
+        return new(Symbol("\uE70F"), steps, Stack(DesignTokens.GapSection, Card(practised), moves));
+    }
+
+    private Page WritingPage(Action<SettingsRows, SettingsChangeRequest> submit)
+    {
+        var checks = Stack(0);
+        var controls = Stack(DesignTokens.GapGroup, checks);
+        foreach (var place in Words.Writing)
+        {
+            var check = new CheckBox { Content = Text(place.Title), IsChecked = places.Contains(place.Id) };
+            check.Click += (_, _) =>
+            {
+                var proposed = places.Where(id => id != place.Id).ToList();
+                if (check.IsChecked == true)
+                    proposed.Add(place.Id);
+                checks.IsHitTestVisible = false;
+                Rows.WritingSaved = saved =>
+                {
+                    if (saved)
+                    {
+                        places = proposed;
+                        asked = null;
+                    }
+                    else
+                        check.IsChecked = places.Contains(place.Id);
+                    checks.IsHitTestVisible = true;
+                    ShowPlace();
+                    Announce(previewLine, previewLine.Text);
+                };
+                submit(Rows, new SettingsChangeRequestChooseWritingPlaces([.. proposed]));
+            };
+            var show = new Button { Content = Text(Words.WritingSetUp), Visibility = Visibility.Collapsed };
+            AutomationProperties.SetName(show, $"{Text(Words.WritingSetUp)}, {Text(place.Title)}");
+            show.Click += (_, _) =>
+            {
+                asked = place.Id;
+                check.Focus(FocusState.Programmatic);
+                ShowPlace();
+                Announce(previewLine, previewLine.Text);
+            };
+            var line = new Grid { ColumnSpacing = DesignTokens.GapRelated };
+            line.ColumnDefinitions.Add(new ColumnDefinition());
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(show, 1);
+            line.Children.Add(check);
+            line.Children.Add(show);
+            checks.Children.Add(line);
+            var rows = Stack(DesignTokens.GapTight);
+            setup[place.Id] = (rows, show);
+            foreach (var row in place.Setup)
+                Rows.Add(row, rows);
+            controls.Children.Add(rows);
+        }
+        return new(Symbol("\uE8A5"),
+            Stack(DesignTokens.GapGroup, Card(Caption(Words.PreviewTitle), preview), previewLine), controls);
+    }
+
+    private Page SettingsPage()
+    {
+        var controls = Stack(DesignTokens.GapTight);
+        Rows.AddRecommended(Words.Recommended, controls);
+        var beside = Stack(DesignTokens.GapGroup, cite);
+        Rows.Add(Words.Shortcut, beside);
+        var home = Quiet();
+        home.Text = Text(Words.Home);
+        beside.Children.Add(home);
+        return new(Symbol("\uE713"), beside, controls);
+    }
+
+    private static string StepText(OnboardingTryStep step) => SettingsDeclaration.Text(step.Title, step.Key ?? "");
+
+    internal void PracticeOpened()
+    {
+        practiceOpened = true;
+        ShowPractice(announce: true);
     }
 
     internal bool PracticeLanded(string citation)
@@ -138,7 +220,58 @@ public sealed partial class WelcomeWindow : Window
         Show(index);
         Activate();
         Next.Focus(FocusState.Programmatic);
+        // Read once, as it lands: the finished sentence, which holds the citation.
+        Announce(practised, Write(practised, citation));
         return true;
+    }
+
+    private void ShowPractice(bool announce = false)
+    {
+        for (int step = 0; step < ticks.Count; step++)
+        {
+            var (mark, declared) = ticks[step];
+            bool done = landed is not null || (step == 0 && practiceOpened);
+            string glyph = done ? "\uE73E" : "\uEA3A";
+            if (announce && done && mark.Glyph != glyph)
+                Announce(practised, $"{StepText(declared)}. {Text(Words.Steps[^1].Next)}");
+            mark.Glyph = glyph;
+        }
+        Write(practised, landed);
+        moves.Visibility = landed is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>The place asked for, the latest one chosen, or the one that needs nothing.</summary>
+    private void ShowPlace()
+    {
+        var place = Words.Writing.FirstOrDefault(place => places.Count > 0 && place.Id == (asked ?? places[^1]));
+        foreach (var (id, (rows, show)) in setup)
+        {
+            bool offered = places.Contains(id) && rows.Children.Count > 0;
+            rows.Visibility = offered && id == place?.Id ? Visibility.Visible : Visibility.Collapsed;
+            show.Visibility = offered && id != place?.Id ? Visibility.Visible : Visibility.Collapsed;
+        }
+        place ??= Words.Writing[^1];
+        Write(preview, place.Example);
+        previewLine.Text = Text(place.Line);
+    }
+
+    private void ShowSaved()
+    {
+        var library = Rows.Saved?.Libraries.FirstOrDefault();
+        libraryName.Text = library?.Name ?? Text(Words.LibraryName);
+        libraryStatus.Text = library?.Status ?? Text(Words.LibraryReady);
+        if (Rows.Saved is not null)
+        {
+            // The pressed choice leaves the list, so say what is in use and move on.
+            if (shownLibrary is not null && shownLibrary != libraryName.Text && Words.Steps[index].Id == OnboardingStepId.Library)
+            {
+                Announce(libraryName, $"{libraryName.Text}. {libraryStatus.Text}");
+                Next.Focus(FocusState.Programmatic);
+            }
+            shownLibrary = libraryName.Text;
+        }
+        cite.Text = Rows.LiveShortcut is { } keys ? SettingsDeclaration.Text(Words.Cite, keys) : Text(Words.CiteUnset);
+        ShowButtons();
     }
 
     private void Show(int page)
@@ -146,32 +279,91 @@ public sealed partial class WelcomeWindow : Window
         bool changedStep = page != index;
         index = page;
         var step = Words.Steps[index];
-        Heading.Text = Text(step.Title);
-        Line.Text = Text(step.Line);
-        StepRows.Content = pages[step.Id];
-        if (changedStep && WaitingForShortcut)
-            DispatcherQueue.TryEnqueue(enableShortcut.Invoke);
+        var shown = pages[step.Id];
+        bool practisedNow = WaitingForShortcut && landed is not null;
+        Heading.Text = Text(practisedNow ? Words.TryDoneTitle : step.Title);
+        Line.Text = Text(practisedNow ? Words.TryDone : step.Line);
+        Unsaid.Visibility = WaitingForShortcut ? Visibility.Visible : Visibility.Collapsed;
+        UnsaidHeading.Text = Text(practisedNow ? step.Title : Words.TryDoneTitle);
+        UnsaidLine.Text = Text(practisedNow ? step.Line : Words.TryDone);
+        Hero.Content = shown.Hero;
+        StepShown.Content = shown.Beside;
+        StepRows.Content = shown.Controls;
         Progress.Text = SettingsDeclaration.Text("onboarding-progress", (index + 1).ToString())
             .Replace("{IBIS_COUNT}", Words.Steps.Length.ToString());
-        Back.IsEnabled = index > 0;
-        bool pending = WaitingForShortcut && landed is null;
-        Alternative.Visibility = index == 0 || pending ? Visibility.Visible : Visibility.Collapsed;
-        Alternative.Content = Text(index == 0 ? "settings-welcome-library-button" : Words.SkipPractice);
-        Next.Content = Text(step.Next);
-        Next.IsEnabled = !pending;
-        sentence.Text = landed is null ? Text(Words.TrySentence) : $"{Text(Words.TrySentence)} {landed}";
-        practice.Content = Text(landed is null ? Words.TryOpen : Words.TryDoneButton);
+        if (changedStep && WaitingForShortcut)
+            DispatcherQueue.TryEnqueue(enableShortcut.Invoke);
+        ShowPractice();
+        ShowPlace();
+        ShowSaved();
         PageScroll.ChangeView(null, 0, null, disableAnimation: true);
-        if (pending)
-            DispatcherQueue.TryEnqueue(() => practice.Focus(FocusState.Programmatic));
+        if (changedStep)
+            DispatcherQueue.TryEnqueue(() => Next.Focus(FocusState.Programmatic));
     }
+
+    // Practice goes forward by practising, and an empty library by filling it.
+    private bool Pending => WaitingForShortcut && landed is null;
+    private bool Last => index == Words.Steps.Length - 1;
+    private bool FillsLibrary => Last && Rows.Saved?.FirstRun == true;
+
+    private void ShowButtons()
+    {
+        var step = Words.Steps[index];
+        string? other = WaitingForShortcut && !Pending ? Words.TryAgain : FillsLibrary ? step.Next : step.Other;
+        Back.IsEnabled = index > 0;
+        Alternative.Visibility = other is null ? Visibility.Collapsed : Visibility.Visible;
+        if (other is not null)
+            Alternative.Content = Text(other);
+        Next.Content = Text(Pending ? Words.TryOpen : FillsLibrary ? Words.FirstPaper : step.Next);
+    }
+
+    private static Style Look(string key) => (Style)Application.Current.Resources[key];
+    private T Own<T>(string key) => (T)Layout.Resources[key];
+
+    private static StackPanel Stack(double spacing, params UIElement[] children)
+    {
+        var stack = new StackPanel { Spacing = spacing };
+        foreach (var child in children)
+            stack.Children.Add(child);
+        return stack;
+    }
+
+    private Border Card(params UIElement[] children) => new()
+    {
+        Child = Stack(DesignTokens.GapTight, children),
+        Style = Own<Style>("WelcomeCard"),
+    };
+
+    private static TextBlock Caption(string id) => new() { Text = Text(id), TextWrapping = TextWrapping.Wrap, Style = Look("BodyStrongTextBlockStyle") };
+    private TextBlock Quiet() => new() { Style = Own<Style>("WelcomeQuiet") };
+    private TextBlock Sentence() => (TextBlock)Own<DataTemplate>("WelcomeSentence").LoadContent();
+    private FontIcon Symbol(string glyph) => new()
+    {
+        Glyph = glyph,
+        FontSize = LayoutTokens.WelcomeMark,
+        Style = Own<Style>("WelcomeSymbol"),
+    };
+
+    /// <summary>The line's three runs: the words before, the citation and what follows.</summary>
+    private static string Write(TextBlock sentence, string? citation)
+    {
+        var words = Text(Words.TrySentence).Split("{IBIS_VALUE}");
+        string[] parts = citation is null ? [words[0].TrimEnd(' ', '\u2068') + "\u2026", "", ""] : [words[0], citation, words[^1]];
+        foreach (var (run, part) in sentence.Inlines.OfType<Run>().Zip(parts))
+            run.Text = part;
+        return string.Concat(parts);
+    }
+
+    private static void Announce(FrameworkElement from, string words) =>
+        FrameworkElementAutomationPeer.CreatePeerForElement(from)?.RaiseNotificationEvent(
+            AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.All, words, "Welcome");
 
     private void SizeOnOpen(object sender, RoutedEventArgs args)
     {
         Layout.Loaded -= SizeOnOpen;
         if (Layout.XamlRoot is not { } root)
             return;
-        double scale = root.RasterizationScale;
+        double scale = root.RasterizationScale * new UISettings().TextScaleFactor;
         var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
         var frame = AppWindow.Size;
         var previous = AppWindow.ClientSize;
@@ -183,30 +375,63 @@ public sealed partial class WelcomeWindow : Window
         var size = AppWindow.Size;
         AppWindow.Move(new PointInt32(work.X + Math.Max(0, (work.Width - size.Width) / 2),
             work.Y + Math.Max(0, (work.Height - size.Height) / 2)));
+        Next.Focus(FocusState.Programmatic);
+        Activated += (_, change) =>
+        {
+            if (change.WindowActivationState != WindowActivationState.Deactivated)
+                DispatcherQueue.TryEnqueue(StartAtNext);
+        };
+        if (PageScroll.FindDescendant<ScrollBar>(bar => bar.Name == "VerticalScrollBar") is { } bar)
+        {
+            bar.RegisterPropertyChangedCallback(ScrollBar.IndicatorModeProperty, (_, _) => DispatcherQueue.TryEnqueue(KeepScrollBar));
+            bar.RegisterPropertyChangedCallback(RangeBase.MaximumProperty, (_, _) => DispatcherQueue.TryEnqueue(KeepScrollBar));
+            KeepScrollBar();
+        }
+    }
+
+    /// <summary>The main button has the keyboard until the person moves on. A window that opens behind others
+    /// loses it when it comes forward.</summary>
+    private void StartAtNext()
+    {
+        if (Layout.XamlRoot is { } root && FocusManager.GetFocusedElement(root) is null or ScrollViewer)
+            Next.Focus(FocusState.Programmatic);
+    }
+
+    /// <summary>Windows hides a scroll bar until the pointer moves. While part of a step is out of sight, this one stays.</summary>
+    private void KeepScrollBar()
+    {
+        if (PageScroll.ScrollableHeight > 0)
+            VisualStateManager.GoToState(PageScroll, "MouseIndicator", false);
     }
 
     private void GoBack(object sender, RoutedEventArgs args) => Show(index - 1);
 
     private void ChooseAlternative(object sender, RoutedEventArgs args)
     {
-        if (WaitingForShortcut)
-            Show(index + 1);
+        if (WaitingForShortcut && !Pending)
+            tryPractice();
+        else if (Last)
+            Finish(toLibrary: !FillsLibrary);
         else
-        {
-            Close();
-            openLibrary();
-        }
+            Show(index + 1);
     }
 
     private void GoNext(object sender, RoutedEventArgs args)
     {
-        if (index + 1 < Words.Steps.Length)
-            Show(index + 1);
+        if (Pending)
+            tryPractice();
+        else if (Last)
+            Finish(toLibrary: FillsLibrary);
         else
-        {
-            Close();
-            startCiting();
-        }
+            Show(index + 1);
+    }
+
+    private void Finish(bool toLibrary)
+    {
+        index = 0;
+        Close();
+        if (toLibrary)
+            openLibrary();
     }
 
     private void WelcomeKeyDown(object sender, KeyRoutedEventArgs args)

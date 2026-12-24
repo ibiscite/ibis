@@ -219,7 +219,10 @@ fn a_checked_quarto_paper_builds_with_only_its_shared_bibliography() {
     let checked = ibis(&["check", "lanterns.qmd"]);
     let report = String::from_utf8(checked.stdout).unwrap();
     assert_eq!(checked.status.code(), Some(1), "{report}");
-    assert!(report.contains("clouds2052\tNo open library has this key"), "{report}");
+    assert!(
+        report.contains("clouds2052\tNo open library has this reference"),
+        "{report}"
+    );
     assert!(report.contains("Citations read: 3. Keys: 3. Problems: 1."), "{report}");
     assert!(
         report.contains("Pandoc citation markers such as [@key, p. 12]"),

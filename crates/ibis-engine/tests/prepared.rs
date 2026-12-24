@@ -178,6 +178,8 @@ fn granted_word_items_keep_their_identity_and_data_after_library_publication() -
                     text: String::new(),
                     note,
                     endnote: false,
+                    fixed: false,
+                    held: false,
                     set: Some(FieldSet::ResolvedCitation(citation.references.clone())),
                 },
                 Field {
@@ -186,6 +188,8 @@ fn granted_word_items_keep_their_identity_and_data_after_library_publication() -
                     text: String::new(),
                     note: 0,
                     endnote: false,
+                    fixed: false,
+                    held: false,
                     set: Some(FieldSet::Bibliography),
                 },
             ],

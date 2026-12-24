@@ -109,7 +109,7 @@ fn a_library_reached_through_a_linked_folder_takes_additions() {
     let refused = add("Loud signals").unwrap_err();
     assert_eq!(refused.kind, WriteProblem::LinkMoved);
     let said = crate::catalogue::problem(refused.problem(), crate::catalogue::Audience::App);
-    assert!(said.contains("Choose it again"), "{said}");
+    assert!(said.contains("Choose the file again"), "{said}");
     // The next read, as each opening of the picker or the Library makes, finds it.
     work.engine.reload_libraries(None, &Cancellation::default()).unwrap();
     add("Loud signals").unwrap();

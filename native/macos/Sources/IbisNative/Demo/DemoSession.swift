@@ -116,7 +116,7 @@ final class DemoSession: ObservableObject {
         self.engine = engine
         let receiver = DemoReceiver()
         let store = PickerStore(engine: engine, writeCitation: { grant in receiver.receive(grant) },
-                                nativePasteDecision: { _, _, _ in IbisPasted })
+                                nativePasteDecision: { _, _ in IbisPasted })
         panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: DemoPreferences())
         receiver.receive = { [weak self] grant in self?.insert(grant) ?? 0 }
         store.didReceiveDelivery = { [weak self] text, effect in

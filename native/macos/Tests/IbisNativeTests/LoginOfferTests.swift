@@ -11,11 +11,11 @@ final class LoginOfferTests: XCTestCase {
         let offer = LoginOffer(loginItem: item, defaults: defaults)
 
         offer.recordCitationDelivery(DeliveryReceipt(copiedText: nil, countsForLogin: true, effect: .pasteSent,
-                                                      fix: nil, needsAttention: false, show: true, text: "Paste sent."))
+                                                      fix: nil, needsAttention: false, sayOutside: false, show: true, text: "Paste sent."))
         offer.recordCitationDelivery(DeliveryReceipt(copiedText: nil, countsForLogin: true, effect: .copied(reason: nil),
-                                                      fix: nil, needsAttention: false, show: false, text: "Copied."))
+                                                      fix: nil, needsAttention: false, sayOutside: false, show: false, text: "Copied."))
         offer.recordCitationDelivery(DeliveryReceipt(copiedText: nil, countsForLogin: false, effect: .writeFailed,
-                                                      fix: nil, needsAttention: true, show: true, text: "Try again."))
+                                                      fix: nil, needsAttention: true, sayOutside: true, show: true, text: "Try again."))
         XCTAssertEqual(LoginOffer(loginItem: item, defaults: defaults).completedDeliveries, 2)
     }
 
@@ -35,7 +35,7 @@ final class LoginOfferTests: XCTestCase {
         let store = PickerStore(engine: fixture.client(), loginOffer: offer, writeCitation: { _ in
             writes += 1
             return receipt
-        }, nativePasteDecision: { _, _, _ in decision })
+        }, nativePasteDecision: { _, _ in decision })
         defer { store.dismiss() }
 
         var offerIsVisible: Bool { store.engineNotice?.prompt == .openAtLogin }
@@ -122,7 +122,7 @@ final class LoginOfferTests: XCTestCase {
 
         let relaunched = PickerStore(engine: fixture.client(), file: fixture.library,
                                      loginOffer: LoginOffer(loginItem: item, defaults: defaults),
-                                     nativePasteDecision: { _, _, _ in IbisPasted })
+                                     nativePasteDecision: { _, _ in IbisPasted })
         defer { relaunched.dismiss() }
         relaunched.present(app: fixture.opening.app)
         try await eventually { relaunched.libraryReady && relaunched.settled }

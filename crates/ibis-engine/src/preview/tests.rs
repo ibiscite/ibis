@@ -268,6 +268,14 @@ fn eviction_counts_bytes_and_a_lease_survives_retirement() {
 }
 
 #[test]
+fn a_test_profile_clears_what_an_earlier_run_left() {
+    let left = tempfile::Builder::new().prefix("ibis-tiles-").tempdir().unwrap().keep();
+    std::fs::write(left.join("owner"), []).unwrap();
+    let _cache = cache::Cache::new(16).unwrap();
+    assert!(!left.exists());
+}
+
+#[test]
 fn recovery_removes_abandoned_tiles_but_preserves_live_decoders() {
     let root = crate::test_support::scratch().unwrap();
     let new_cache = || cache::Cache::new_in(16, Some(root.path())).unwrap();

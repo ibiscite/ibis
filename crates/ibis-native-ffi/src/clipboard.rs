@@ -358,7 +358,7 @@ impl Marked {
     }
 }
 
-/// Write a citation through `commit`, which calls the given publish at most
+/// Write a citation over the clipboard that counts `expected`, through `commit`, which calls the given publish at most
 /// once and returns the write's receipt, or 0. A paste write carries the
 /// transient marker; a copy does not. With `give_back`, which the caller
 /// grants only where macOS would not ask, a paste saves what it replaces
@@ -368,12 +368,12 @@ pub(crate) fn write_citation(
     board: &NSPasteboard,
     saver: &Saver,
     marked: Option<Marked>,
+    expected: isize,
     content: ClipboardContent<'_>,
     paste: bool,
     give_back: bool,
     commit: impl FnOnce(&mut dyn FnMut() -> Result<Option<isize>, String>) -> u32,
 ) -> (u32, Option<Marked>) {
-    let expected = board.changeCount();
     // The clipboard still holds an earlier pasted citation, never the person's copy.
     let over_citation = marked.as_ref().is_some_and(|marked| marked.written == expected);
     let fresh = if paste && give_back && !over_citation {
@@ -522,9 +522,16 @@ mod tests {
         give_back: bool,
         receipt: u32,
     ) -> (u32, Option<Marked>) {
-        write_citation(board, saver, marked, content(), paste, give_back, |publish| {
-            publish().ok().flatten().map_or(0, |_| receipt)
-        })
+        write_citation(
+            board,
+            saver,
+            marked,
+            board.changeCount(),
+            content(),
+            paste,
+            give_back,
+            |publish| publish().ok().flatten().map_or(0, |_| receipt),
+        )
     }
 
     /// A budget no busy machine runs out of, so a test that expects a
@@ -704,7 +711,16 @@ mod tests {
     fn a_write_that_publishes_nothing_leaves_the_earlier_paste_to_settle() {
         let (_turn, board) = private_board();
         let (_, marked) = write(&board, None, true, 7);
-        let (receipt, mut marked) = write_citation(&board, &Saver::new(), marked, content(), false, false, |_| 0);
+        let (receipt, mut marked) = write_citation(
+            &board,
+            &Saver::new(),
+            marked,
+            board.changeCount(),
+            content(),
+            false,
+            false,
+            |_| 0,
+        );
         assert_eq!(receipt, 0);
         assert!(settle(&board, &Saver::new(), &mut marked, 7, false).is_some());
         assert_eq!(text(&board, TRANSIENT), None);
@@ -1063,6 +1079,26 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_made_after_return_is_never_replaced() {
+        let (_turn, board) = private_board();
+        let pressed = board.changeCount();
+        copy_two_items(&board);
+        let before = flavors(&board);
+        let (receipt, marked) = write_citation(
+            &board,
+            &Saver::with(PATIENT, SAVED_LIMIT),
+            None,
+            pressed,
+            content(),
+            true,
+            true,
+            |publish| publish().ok().flatten().map_or(0, |_| 7),
+        );
+        assert!(receipt == 0 && marked.is_none());
+        assert_eq!(flavors(&board), before);
+    }
+
+    #[test]
     fn a_write_that_publishes_nothing_leaves_the_earlier_paste_owed() {
         let (_turn, board) = private_board();
         copy_two_items(&board);
@@ -1072,6 +1108,7 @@ mod tests {
             &board,
             &Saver::with(PATIENT, SAVED_LIMIT),
             marked,
+            board.changeCount(),
             content(),
             true,
             true,

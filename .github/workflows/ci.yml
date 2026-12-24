@@ -6,9 +6,6 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
-  # Ask for a Mac for the last commit on main, until one has passed it.
-  schedule:
-    - cron: '7,37 * * * *'
 
 permissions:
   contents: read
@@ -17,7 +14,7 @@ permissions:
 # pull requests get the machines. A merge in between ends as cancelled with no
 # jobs: that means not tested, never passed.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.event_name }}
+  group: ci-${{ github.event.pull_request.number || 'main' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Ibis looks references up online by default; checks never reach a real server.
@@ -26,8 +23,8 @@ env:
 
 jobs:
   # A change asks for a Mac when it can break the Mac app, which holds the whole
-  # core (scripts/verify.py). A merge never waits for one, so it holds up no other:
-  # main's "Mac" status says whether that commit has passed, and the schedule asks.
+  # core (scripts/verify.py). A merge can go in without one when GitHub has none free,
+  # so main asks again until a Mac has passed, and its "Mac" status says so.
   scope:
     name: Scope
     runs-on: ubuntu-26.04
@@ -57,12 +54,11 @@ jobs:
           }
           mac=$(python3 scripts/verify.py HEAD^1 --needs-macos)
           passed=false
-          case "$GITHUB_EVENT_NAME" in
-            push)
-              if [ "$(state "$(git rev-parse HEAD^1)")" = success ] && { [ "$mac" = false ] || tested; }; then passed=true; fi
-              mac=false ;;
-            schedule) case "$(state "$GITHUB_SHA")" in success | failure) mac=false ;; *) mac=true ;; esac ;;
-          esac
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            if [ "$(state "$(git rev-parse HEAD^1)")" = success ] && { [ "$mac" = false ] || tested; }
+            then mac=false passed=true
+            else mac=true; fi
+          fi
           printf 'mac=%s\npassed=%s\n' "$mac" "$passed" >> "$GITHUB_OUTPUT"
 
   # Three jobs: the Rust checks and tests, the Windows app, and the GNOME app with
@@ -72,7 +68,6 @@ jobs:
   # always what the next run needs.
   test:
     name: ${{ matrix.part == 'rust' && 'Quick check' || matrix.part == 'windows' && 'Build Windows' || 'Build and test Linux' }}
-    if: github.event_name != 'schedule'
     runs-on: ${{ matrix.part == 'windows' && 'windows-2025' || 'ubuntu-26.04' }}
     timeout-minutes: 30
     strategy:
@@ -248,7 +243,7 @@ jobs:
   mac-status:
     name: Say whether a Mac passed
     needs: [scope, mac]
-    if: always() && (github.event_name == 'push' || needs.scope.outputs.mac == 'true' && github.event_name == 'schedule')
+    if: always() && github.event_name == 'push'
     runs-on: ubuntu-26.04
     timeout-minutes: 2
     permissions:
@@ -265,13 +260,16 @@ jobs:
             *:failure) state=failure text="Failed on a Mac" ;;
             *) state=pending text="Waits for a Mac. Run scripts/dev.sh check main on one" ;;
           esac
+          # Another Mac may have answered while this run waited for one.
+          if [ "$state" = pending ] && [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/status" \
+            --jq 'any(.statuses[]; .context == "Mac" and .state != "pending")')" = true ]; then exit; fi
           gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f context=Mac -f state="$state" -f description="$text" \
             -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent
 
   checks:
     name: Checks
     needs: [scope, test, mac]
-    if: always() && github.event_name != 'schedule'
+    if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 2
     steps:

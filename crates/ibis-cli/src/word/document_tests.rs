@@ -21,6 +21,8 @@ struct Paper {
     insertions: usize,
     /// Headings placed above new bibliographies.
     headings: Vec<String>,
+    /// Whether each new citation was said to be a raised number.
+    raised: Vec<bool>,
     unconfirmed_write: bool,
     /// Word stops answering after this many changes, counting each move, each
     /// field written and the preferences.
@@ -109,6 +111,8 @@ impl Document for Paper {
                 },
                 code: code.clone(),
                 text: text.clone(),
+                fixed: false,
+                held: false,
             })
             .collect();
         Ok(Snapshot {
@@ -117,10 +121,19 @@ impl Document for Paper {
         })
     }
 
-    fn placeholder(&mut self, code: &str, footnote: bool, heading: Option<&str>) -> Result<String, Problem> {
+    fn placeholder(&mut self, insert: Insertion) -> Result<String, Problem> {
         self.insertions += 1;
-        self.headings.extend(heading.map(str::to_owned));
-        self.fields.push((code.to_owned(), String::new()));
+        let (code, footnote) = match insert {
+            Insertion::Citation { code, footnote, raised } => {
+                self.raised.push(raised);
+                (code, footnote)
+            }
+            Insertion::Bibliography { code, heading } => {
+                self.headings.push(heading);
+                (code, false)
+            }
+        };
+        self.fields.push((code, String::new()));
         self.noted.push(footnote);
         Ok(self.id(self.fields.len() - 1))
     }
@@ -276,6 +289,17 @@ fn a_missing_reference_is_refused_before_word_creates_a_placeholder() {
 }
 
 #[test]
+fn a_new_citation_is_placed_as_the_style_prints_it() {
+    let engine = engine();
+    let mut paper = Paper::new();
+    for style in ["apa", "nature"] {
+        let mut insert = |command| run(&mut paper, command, Some(style), true, &mut ask(&engine)).unwrap();
+        insert(Command::Insert(cite("vale2024")));
+    }
+    assert_eq!(paper.raised, [false, true]);
+}
+
+#[test]
 fn an_unconfirmed_word_change_does_not_remove_its_placeholder() {
     let engine = engine();
     let mut paper = Paper {
@@ -317,8 +341,10 @@ fn a_citation_joins_a_document_that_keeps_them_in_its_own_style() {
             kept: 0,
             changed: 0,
             edited: 0,
-            unresolved: 0,
+            held: 0,
+            unresolved: None,
             outdated: false,
+            tracked: false,
         }
     );
     assert_eq!(paper.fields.len(), 2);
@@ -378,7 +404,16 @@ fn a_correction_in_the_library_reaches_the_document_only_when_asked() {
         &mut ask(&engine()),
     )
     .unwrap();
-    assert!(matches!(kept, Outcome::Written { unresolved: 1, .. }), "{kept:?}");
+    assert!(
+        matches!(
+            kept,
+            Outcome::Written {
+                unresolved: Some(_),
+                ..
+            }
+        ),
+        "{kept:?}"
+    );
     assert_eq!(paper.fields[0].1, "(Vale, 2025)");
 }
 
@@ -401,8 +436,10 @@ fn a_bibliography_lists_what_the_document_cites() {
             kept: 0,
             changed: 0,
             edited: 0,
-            unresolved: 0,
+            held: 0,
+            unresolved: None,
             outdated: false,
+            tracked: false,
         }
     );
 }
@@ -627,7 +664,7 @@ fn a_link_that_only_names_zotero_does_not_stop_a_refresh() {
     paper.fields.insert(0, link.clone());
     paper.noted.insert(0, false);
     let done = run(&mut paper, Command::Refresh, None, false, &mut ask(&engine)).unwrap();
-    assert!(matches!(done, Outcome::Written { unresolved: 0, .. }), "{done:?}");
+    assert!(matches!(done, Outcome::Written { unresolved: None, .. }), "{done:?}");
     assert_eq!(paper.fields[0], link);
     assert_eq!(paper.fields.len(), citations + 1);
 }

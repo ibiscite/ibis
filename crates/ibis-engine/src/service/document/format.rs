@@ -71,6 +71,7 @@ impl FormatResult {
                     }
                     text
                 }
+                FormatRefusal::LiveCitations => word("home-finish-live"),
                 FormatRefusal::NoMarkers => word("home-finish-no-markers"),
                 FormatRefusal::NoteStyle | FormatRefusal::StyleCannotWrite => word("home-finish-style"),
                 _ => word("home-finish-destination"),
@@ -117,6 +118,8 @@ pub enum FormatRefusal {
     Markers(Vec<FormatIssue>),
     /// The body has no citation marker.
     NoMarkers,
+    /// Word or Writer keeps citations of this document up to date.
+    LiveCitations,
     /// The style writes notes; this version writes in-text citations.
     NoteStyle,
     /// The style could not write these citations as a whole.
@@ -186,6 +189,10 @@ impl Engine {
             }
         };
         cancel.check()?;
+        // A list made from the typed markers alone would leave the others out.
+        if !scanned.live.is_empty() {
+            return refused(FormatRefusal::LiveCitations);
+        }
         if scanned.citations.is_empty() && scanned.problems.is_empty() {
             return refused(FormatRefusal::NoMarkers);
         }

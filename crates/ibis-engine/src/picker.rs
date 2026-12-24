@@ -1084,13 +1084,13 @@ pub(crate) fn search(
             })
             .collect()
     };
-    let search_up_to = |query: &str, sort, limit| {
+    let search = |query: &str, sort, only| {
         engine.search_with_sort(
             &crate::request::SearchRequest {
                 display: None,
                 context: None,
                 query: engine.picker_reference(query).unwrap_or_else(|| query.to_owned()),
-                limit,
+                limit: 50,
                 libraries: None,
                 tag: None,
                 collection: None,
@@ -1101,11 +1101,12 @@ pub(crate) fn search(
             crate::service::SearchTurn {
                 sort,
                 context,
+                only,
                 ..Default::default()
             },
         )
     };
-    let search_one = |query: &str, sort| search_up_to(query, sort, 50);
+    let search_one = |query: &str, sort| search(query, sort, None);
     let segment = |complete, result: &crate::service::SearchResult| {
         let read = result.shorthand.as_ref();
         let best = result.hits.first().filter(|hit| {
@@ -1183,12 +1184,16 @@ pub(crate) fn search(
             };
             // A list sorted another way can offer a row far down this one.
             let row = match among(&found.hits) {
-                None if found.hits.len() == 50 => among(&search_up_to(piece, PickerSort::Relevance, 1000)?.0.hits),
+                None if found.hits.len() == 50 => {
+                    among(&search(piece, PickerSort::Relevance, Some(&picked.item))?.0.hits)
+                }
                 row => row,
             };
-            if row.is_some() {
+            // One that left the library is asked for again: no other match may take its place unseen.
+            let gone = row.is_none() && engine.snapshot()?.get(&picked.item).is_none();
+            if row.is_some() || gone {
+                finished.unresolved = row.is_none();
                 finished.row = row;
-                finished.unresolved = false;
             }
         }
         if finished.unresolved && status.is_empty() {
@@ -1240,7 +1245,8 @@ pub(crate) fn search(
         } else {
             segment(false, &search_one(query, PickerSort::Relevance)?.0)
         };
-        if current.unresolved && status.is_empty() {
+        // With nothing found at all, the empty list says so and offers what to do.
+        if current.unresolved && status.is_empty() && !result.hits.is_empty() {
             status.push(blocking(&unmatched(query, &result), &result));
         }
         segments.push(current);

@@ -29,6 +29,8 @@ reason-online-only-file = الملف متاح عبر الإنترنت فقط.
     .app = نزّله إلى هذا الحاسوب، ثم حاول مجددًا.
 reason-file-changing = ما زال ملف المكتبة قيد الحفظ.
     .app = حاول مجددًا بعد حفظه.
+reason-pdf-changed = تغيّر ملف PDF منذ فتحته، لذا لم يحفظ Ibis شيئًا ولم ينسخ شيئًا. أغلقه ثم افتحه من جديد.
+reason-project-name = يحمل مشروع آخر هذا الاسم، أو أن الاسم فارغ أو طويل جدًا. اختر اسمًا آخر.
 reason-highlight-changed = تغيّرت هذه الملاحظة في نافذة أو تطبيق آخر، لذا لم يستبدل Ibis شيئًا.
     .app = راجعها مجددًا، ثم أجرِ تغييرك.
 reason-file-permission = لا يُسمح لـ Ibis بفتح ملف المكتبة.
@@ -120,10 +122,8 @@ refusal-already-in-library = { reason-addition-duplicate }
 refusal-not-open = المكتبة غير مفتوحة في Ibis.
     .app = افتح مكتبة الاقتراح في Ibis، ثم حاول مجددًا.
 refusal-changed = { reason-addition-changed }
-    .app = { -proposal-ask-again }
 refusal-folder-changed = تغيّر مجلد PDF أو قائمة مراجعه أثناء حفظ Ibis لملفات PDF. شغّل الأمر مجددًا.
 refusal-key-taken = يستخدم مدخل آخر مفتاح الاستشهاد هذا الآن؛ لم يُكتب شيء.
-    .app = { -proposal-ask-again }
 refusal-damaged = تعذّرت قراءة مدخل ما في الملف، لذا يترك Ibis الملف دون تغيير.
     .app = تحقّق من المكتبة بحثًا عن مدخلات مشوّهة.
 refusal-string-conflict = يعرّف الملفان @string نفسه بشكل مختلف، لذا لا يدمجهما Ibis.
@@ -146,8 +146,8 @@ refusal-lookup-off = الإجراءات عبر الإنترنت معطّلة، �
 refusal-lookup-not-found = لا يطابق أي سجل فهرسة هذا المعرّف.
 refusal-lookup-unavailable = { reason-online-service }
 refusal-zotero-read-only = مجموعة Zotero هذه للقراءة فقط بالنسبة لك. اختر «مكتبتي» أو مجموعة يمكنك تعديلها.
-refusal-link-moved = نُقل الملف الذي اخترته أو أصبح الوصول إليه عبر رابط، لذا لم يُكتب شيء. اختره من جديد من مكانه الحالي.
-    .app = اختر الملف مجددًا. إن كان لمشروع، فافعل ذلك في الإعدادات ← { settings-projects }، أو أوقف الإضافات هناك ثم أعد تشغيلها.
+refusal-link-moved = نُقل الملف الذي اخترته أو أصبح خلف رابط، لذا لم يُكتب شيء.
+    .app = اختر الملف مجددًا. إن كان لمشروع، فافعل ذلك في الإعدادات ← { settings-projects }.
 refusal-kept-by-better-bibtex = يعيد Better BibTeX كتابة هذا الملف من Zotero، لذا لا يغيّره Ibis.
     .app = أجرِ التغيير في Zotero، أو اختر ملف ‎.bib لا يكتبه إلا Ibis.
 cause-not-closed = لا يُغلق أبدًا
@@ -314,6 +314,15 @@ picker-add-named = أضف { $name } إلى الاستشهاد
 picker-remove-named = أزل { $name } من الاستشهاد
 picker-pasted-list = القائمة الملصقة
 picker-bar-send = أرسل إلى المحرر
+picker-bar-several =
+    { $count ->
+        [zero] { $action }: لا مراجع
+        [one] { $action }: مرجع واحد
+        [two] { $action }: مرجعان
+        [few] { $action }: { $count } مراجع
+        [many] { $action }: { $count } مرجعًا
+       *[other] { $action }: { $count } مرجع
+    }
 picker-closest-match = أقرب تطابق
 picker-spelling-match = تطابق إملائي
 picker-no-matches = لا مراجع مطابقة
@@ -415,6 +424,7 @@ picker-delivery-uncertain =
         [v-held] { picker-delivery-v-held }
         [ctrl-and-v-held] { picker-delivery-ctrl-and-v-held }
         [word-field] { picker-word-field-unconfirmed }
+        [no-answer] { picker-delivery-no-answer }
        *[partial-input] تعذّر على Ibis إكمال إرسال اللصق. { picker-delivery-check }
     }
 picker-delivery-sent-copy-failed = أُدرج الاستشهاد في التطبيق. تعذّر على Ibis نسخ الاستشهاد.
@@ -423,6 +433,7 @@ picker-delivery-app-unconfirmed-copy-failed = أُرسل الاستشهاد. ت�
 picker-delivery-app-unconfirmed-generic = أُرسل الاستشهاد. تحقّق من مستندك قبل إعادة المحاولة.
 picker-delivery-app-confirmed-generic = أُدرج الاستشهاد في التطبيق.
 picker-delivery-partial-input = تعذّر على Ibis إكمال اللصق. تحقّق من مستندك قبل إعادة المحاولة.
+picker-delivery-no-answer = لا يستطيع Ibis تحديد ما إذا كان الاستشهاد قد أُدرج. تحقّق من المستند.
 picker-delivery-ctrl-held = أرسل Ibis اللصق. اضغط Ctrl وحرّره قبل الكتابة.
 picker-delivery-v-held = أرسل Ibis اللصق. اضغط V وحرّره، ثم احذف حرف v الذي يكتبه.
 picker-delivery-ctrl-and-v-held = أرسل Ibis اللصق. اضغط Ctrl وحرّره، ثم V، واحذف حرف v الذي يكتبه.
@@ -545,13 +556,22 @@ picker-native-format-value = التنسيق، { $format }
 picker-native-search-hint = ابحث بأي شيء في مكتبتك.
 picker-type-for-actions = اكتب > للإجراءات
 picker-native-resumed-other-app = مسودتك مفتوحة في تطبيق آخر.
+picker-citation-missing =
+    { $count ->
+        [zero] لا توجد مراجع غائبة عن المكتبة المفتوحة.
+        [one] مرجع واحد غير موجود في المكتبة المفتوحة.
+        [two] مرجعان غير موجودين في المكتبة المفتوحة.
+        [few] { $count } مراجع غير موجودة في المكتبة المفتوحة.
+        [many] { $count } مرجعًا غير موجود في المكتبة المفتوحة.
+       *[other] { $count } مرجع غير موجود في المكتبة المفتوحة.
+    }
 picker-chosen-references = المراجع المختارة
 picker-keyboard-help = اختصارات لوحة المفاتيح
 picker-key-move = حرّك التمييز
 picker-key-run-action = نفّذ الإجراء
 picker-key-next-control = عنصر التحكم التالي
 picker-key-previous-control = عنصر التحكم السابق
-picker-key-close = أغلق أو امسح
+picker-key-close = مسح البحث أو الإغلاق
 picker-key-remove-last = أزل آخر مرجع
 picker-key-deliver-by-number = سلّم بالرقم
 picker-key-move-token = تنقّل بين المراجع
@@ -602,6 +622,8 @@ picker-native-sample-intro = جرّب استشهادًا واحدًا هنا ق�
 picker-sample-card-title = جرّب Ibis بمراجع نموذجية
 picker-sample-card-line = اكتب shannon، ثم اضغط Enter.
 picker-sample-card-line-mac = اكتب shannon، ثم اضغط Return.
+picker-sample-card-more = اضغط Enter للاستشهاد به، أو اكتب darwin لإضافة مرجع آخر.
+picker-sample-card-more-mac = اضغط Return للاستشهاد به، أو اكتب darwin لإضافة مرجع آخر.
 picker-use-own-library = استخدم مكتبتك…
 picker-native-practice-confirm = استشهاد تجريبي
 picker-native-practice-result = استشهادك التجريبي
@@ -648,7 +670,7 @@ picker-native-no-citation = اختر مرجعًا للاستشهاد به.
 picker-native-order-unavailable = يتطلب الحفاظ على ترتيبك مرجعين مضافين ونمط استشهاد.
 picker-native-nothing-to-undo = لا يوجد ما يمكن التراجع عنه.
 picker-native-nothing-to-redo = لا يوجد ما يمكن إعادته.
-picker-native-no-draft = لا يوجد استشهاد مستأنف.
+picker-native-no-draft = لا يوجد ما يُبدأ من جديد.
 picker-native-no-missing-file = لا يوجد ملف مكتبة مفقود للعثور عليه.
 picker-native-text-limit = بلغ المنتقي حدّ حجم النص.
 picker-native-no-notice = لا يوجد إشعار لاتخاذ إجراء بشأنه.
@@ -906,11 +928,12 @@ settings-library-not-opened = تُفتح مع المنتقي
 settings-online-actions = الإجراءات عبر الإنترنت
 settings-projects = المشاريع
 settings-projects-line = اختر تنسيق استشهاد وقائمة مراجع اختيارية لكل مشروع.
+settings-project = المشروع
 settings-project-add = أنشئ مشروعًا
 settings-project-name = اسم المشروع
 settings-project-format = تنسيق الاستشهاد
 settings-project-bibliography = قائمة المراجع
-settings-project-append-bibliography = أضف المراجع المستشهد بها إلى قائمة المراجع
+settings-project-append-bibliography = أضف المراجع إلى قائمة المراجع
 settings-project-choose-bibliography = اختر ملف BibTeX…
 settings-project-clear-bibliography = امسح قائمة المراجع
 settings-project-remove = أزل المشروع
@@ -918,6 +941,7 @@ settings-project-save = احفظ المشروع
 settings-project-none = لا مشروع
 settings-online-actions-help = عندما تطلب البحث، يُرسل المعرّف أو الرابط أو عبارة البحث إلى الخدمات التي اخترتها فقط.
 settings-online-actions-words = الخصوصية الإنترنت الشبكة سحب بحث تحقق الروابط أرشيف PubMed Crossref OpenAlex Wayback
+settings-online = عبر الإنترنت
 settings-online-services = الخدمات عبر الإنترنت
 settings-online-services-line = لا يرسل Ibis بيانات إلا إلى الخدمات المفعّلة.
 settings-online-services-words = الخصوصية الإنترنت الشبكة الخدمات أرشيف البريد الوصول المفتوح Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback Unpaywall ORCID PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify برامج بودكاست
@@ -1153,9 +1177,6 @@ settings-about-development = قيد التطوير
 settings-about-version-line = الإصدار { $version } · { $channel }
 settings-about-build = البنية { $build }
 settings-about-commit = الإيداع { $commit }
-settings-welcome-file = افتح ملف مكتبة…
-settings-welcome-done = تم
-settings-welcome-setup = مكتبتك جاهزة على هذا الكمبيوتر
 settings-practice-done = اكتمل التمرين
 # Settings window pages and visual choices.
 settings-results = نتائج البحث
@@ -1188,18 +1209,18 @@ settings-obsidian-vault-disabled = مثبّت · معطّل في المكونا�
 settings-obsidian-reopen = أعد فتح الخزنة في Obsidian. إن سأل Obsidian، فعّل المكونات الإضافية المجتمعية.
 settings-obsidian-failed = تعذّر على Ibis تغيير مكوّنه الإضافي في هذه الخزنة. تأكّد من أنك تستطيع حفظ الملفات في مجلد الخزنة، ثم أعد المحاولة.
 settings-obsidian-update = حدّث
-settings-welcome-library-line = ابدأ من «مكتبتي» أو افتح ملفًا أو جرّب المراجع النموذجية. يمكنك إعادة فتح هذا الدليل من قائمة المساعدة.
-settings-welcome-paste-sentence = غيّرت الدراسة طريقة قياسنا للمعلومات
+settings-welcome-library-line = ابحث عن ورقة واستشهد بها أينما كتبت. ابدأ بمكتبتي، أو استخدم المكتبة التي لديك.
+settings-welcome-paste-sentence = غيّرت الدراسة طريقة قياسنا للمعلومات { $value }.
 settings-welcome-writing-title = أين تكتب؟
-settings-welcome-writing-line = اختر ما ينطبق عليك. سيصبح أول تنسيق تختاره لمفاتيح الاستشهاد هو التنسيق الافتراضي.
-settings-welcome-writing-footer = يبقى كل ما عدا ذلك على بُعد مفتاح واحد في الإعدادات، فلا شيء مقيّد.
-settings-welcome-writing-latex = LaTeX
-settings-welcome-writing-markdown = Markdown أو Pandoc
-settings-welcome-writing-word = Word
-settings-welcome-writing-word-line = مع وظيفة Ibis الإضافية
+settings-welcome-writing-line = اختر كل ما ينطبق. يستشهد Ibis بالطريقة التي يحتاجها كل منها، ويمكنك تغييرها في الإعدادات.
+settings-welcome-writing-set-up = إعداد
+settings-welcome-writing-latex = LaTeX أو Overleaf
+settings-welcome-writing-markdown = Markdown أو Obsidian
+settings-welcome-writing-word = ‏Word أو LibreOffice
+settings-welcome-writing-word-line = مع إضافة Ibis يمكن تحديث الاستشهادات لاحقًا. وبدونها تكون نصًا عاديًا.
 settings-welcome-writing-google-docs = مستندات Google
 settings-welcome-writing-anywhere = في أي مكان آخر
-settings-welcome-writing-anywhere-line = يتكيّف Ibis مع كل تطبيق
+settings-welcome-writing-anywhere-line = نص جاهز بنمطك في أي تطبيق. ويبقى كما أدرجته.
 settings-privacy = الخصوصية
 settings-monochrome-menu-bar = أيقونة أحادية اللون في شريط القوائم
 settings-monochrome-menu-bar-line = يعرض أيقونة Ibis بلون واحد، مثل أيقونات النظام.
@@ -1242,7 +1263,6 @@ settings-error-backup-unreadable = تعذّرت قراءة settings.json.bak
 settings-ai-apps = تطبيقات الذكاء الاصطناعي
 # Settings navigation and preferences
 settings-libraries = المكتبات
-settings-connection-writing = تطبيقات الكتابة
 settings-connection-open = افتح التفاصيل
 settings-google-docs = مستندات Google
 settings-google-docs-line = أدرج الاستشهادات وحدّثها من شريط Ibis الجانبي في مستندات Google.
@@ -1352,11 +1372,9 @@ settings-about-copy-version = انسخ الإصدار
 settings-doi-field = DOI
 settings-doi-lookup = ابحث
 settings-doi-enable = اسمح بالبحث عبر الإنترنت في الإعدادات للاستشهاد بالـ DOI.
-settings-project-append = اسمح بالإضافة إلى قائمة مراجع هذا المشروع
 settings-library-include = أدرجها في بحث المنتقي
 settings-library-include-line = ابحث في هذه المكتبة المحفوظة عند فتح Ibis.
 
-setup-open-without-shortcut = افتح Ibis من شريط القوائم أو علبة النظام.
 setup-samples = جرّب مراجع نموذجية
 setup-sample-title = مراجع نموذجية
 setup-own-library = استخدم مكتبتك
@@ -1489,6 +1507,7 @@ word-pane-untitled = مرجع بلا عنوان
 word-pane-style = نمط الاستشهاد
 word-pane-style-for-new = نمط الاستشهاد
 word-pane-restyled = يستخدم المستند الآن { $title }.
+word-pane-restyled-tracked = يستخدم المستند الآن { $title }. لا يُظهر تعقّب التغييرات ذلك.
 word-pane-insert = أدرج الاستشهاد
 word-pane-add = أضف
 word-pane-add-tip = أضف مرجعًا آخر إلى هذا الاستشهاد ({ $key }+Enter)
@@ -1518,7 +1537,6 @@ word-pane-save = احفظ
 word-pane-bibliography = أدرج قائمة المراجع
 word-pane-refresh-library = تحديث من المكتبة الحالية
 word-pane-delay-updates = تأجيل التغييرات الأخرى حتى التحديث
-word-pane-embedded-kept = تعذّرت مطابقة بعض المراجع. احتفظنا ببياناتها المحفوظة.
 word-pane-edit-bibliography = تحرير قائمة المراجع
 word-pane-entry-text = نص المدخل البديل
 word-pane-omit-entry = استبعاد المدخل
@@ -1529,6 +1547,7 @@ word-pane-style-language = لغة النمط
 word-pane-unlink = افصل الاستشهادات
 word-pane-unlink-title = أتفصل الاستشهادات؟
 word-pane-unlink-body = يصبح كل استشهاد وقائمة المراجع نصًا عاديًا. لن يستطيع Ibis ولا Zotero تحديثها بعد ذلك. يعيدها أمر التراجع في Word.
+word-pane-unlink-tracked = تعقّب التغييرات قيد التشغيل، لكنه لن يُظهر هذا التغيير للمراجع.
 word-pane-unlink-confirm = افصل
 word-pane-unlinked = أصبحت الاستشهادات وقائمة المراجع نصًا عاديًا الآن.
 word-pane-clue-help = أثناء الكتابة، اكتب عنصرًا نائبًا مثل { $example }. يعرض «ابحث عن العناصر النائبة» ما يطابقه كل منها، ويحوّلها «استشهد بالكل» إلى استشهادات.
@@ -1544,6 +1563,7 @@ word-pane-invalid-clue-too-long = هذا العنصر النائب طويل جد
 word-pane-invalid-clue-too-many-references = في هذا العنصر النائب مراجع كثيرة جدًا.
 word-pane-changed = تغيّرت بعض الاستشهادات في Word. حدّث القائمة وحاول مجددًا.
 word-pane-unavailable = تعذّر على Ibis الإجابة. افتح Ibis، ثم حاول مجددًا.
+word-pane-nothing-added = لم يُضَف شيء. نفد الوقت المتاح لـ Ibis، وقد يحدث هذا في مستند طويل. حاول مجددًا.
 word-pane-no-library = اختر مكتبة في Ibis، ثم حاول مجددًا.
 word-pane-word-error = تعذّر على Word إكمال هذا الإجراء.
 word-pane-did-not-finish = تعذّر على Ibis تحديث الاستشهادات.
@@ -1566,6 +1586,7 @@ word-pane-refusal-no-style = اختر نمط استشهاد لهذا المست�
 word-pane-refusal-unknown-style = لا يتعرّف Ibis على نمط الاستشهاد هذا.
 word-pane-refusal-unreadable-prefs = تعذّر على Ibis قراءة تفضيلات الاستشهاد في هذا المستند.
 word-pane-refusal-unreadable-field = تعذّر على Ibis قراءة استشهاد. تحقّق من وجود مرجع مفقود وجرّب «بدّل».
+word-pane-refusal-second-bibliography = يحتوي هذا المستند على قائمة مراجع. حدّثها لتحديث مدخلاتها.
 word-pane-refusal-same-id = تعذّر على Ibis التمييز بين استشهادين. حدّث القائمة وحاول مجددًا.
 word-pane-refusal-named = { $message } الاستشهاد: { $citation }
 word-pane-refusal-reference = تعذّر على Ibis العثور على مرجع في مكتبتك.
@@ -1937,8 +1958,10 @@ home-checked =
        *[other] {" · "}{ $findings } تحتاج إلى انتباه
     }
 home-local-check = تحقّق دون اتصال. فعّل الإجراءات عبر الإنترنت لفحص الروابط ومعرّفات DOI أيضًا.
+home-local-first = تحقّق دون اتصال. اختر «{ home-check-document }» لفحص الروابط ومعرّفات DOI أيضًا.
 home-incomplete-check = تعذّر التحقق من جزء من المستند.
 home-check-marker = علامة استشهاد غير مقروءة
+home-check-field = استشهاد بياناته تالفة. أدرجه من جديد
 home-check-missing = { $key } ليس في مكتبتك
 home-check-ambiguous = { $key } يطابق أكثر من مرجع
 home-check-damaged = تعذّرت قراءة مدخل { $key }
@@ -1998,6 +2021,7 @@ home-finished =
 home-finish-left = راجع العلامات المتروكة خارج متن المستند.
 home-finish-markers = راجع الاستشهادات المعلّمة قبل صناعة نسخة ثابتة.
 home-finish-no-markers = لا علامات استشهاد في هذا المستند لإنهائها.
+home-finish-live = يحدّث Word أو Writer استشهادات هذا المستند بالفعل. أضف قائمة المراجع هناك. النسخة المنشأة هنا ستُسقط تلك الاستشهادات من القائمة.
 home-finish-style = تعذّر على هذا النمط كتابة نسخة ثابتة من هذه الاستشهادات.
 home-finish-destination = اختر ملفًا جديدًا من نوع المستند الأصلي نفسه.
 home-no-citations = ستظهر الاستشهادات الأخيرة هنا بعد أن تستشهد.
@@ -2022,15 +2046,6 @@ library-references =
         [few] { $count } مراجع
         [many] { $count } مرجعًا
        *[other] { $count } مرجع
-    }
-library-skipped =
-    { $count ->
-        [zero] لم يُتخطَّ أي مدخل
-        [one] تُخطّي مدخل واحد
-        [two] تُخطّي مدخلان
-        [few] تُخطّيت { $count } مدخلات
-        [many] تُخطّي { $count } مدخلًا
-       *[other] تُخطّي { $count } مدخل
     }
 library-entries-to-check =
     { $count ->
@@ -2754,14 +2769,20 @@ libreoffice-addon-step-insert = أضف استشهادًا
 libreoffice-addon-step-bibliography = أضف قائمة المراجع
 libreoffice-addon-step-refresh = حدّث الاستشهادات
 libreoffice-addon-step-locator = عدّل الاستشهاد
-libreoffice-addon-not-writer = تُدرج استشهادات Ibis في مستندات Writer. الاستشهاد في الحافظة.
 libreoffice-addon-no-ibis = لم يُثبّت Ibis أو تعذّر على الإضافة العثور عليه. ثبّت Ibis من ibiscite.org ثم حاول مجددًا.
 libreoffice-addon-no-picker = تعذّر على Ibis فتح المنتقي. افتح Ibis ثم اضغط اختصاره.
 libreoffice-addon-failed = تعذّر على Ibis إكمال العملية. لم يتغيّر شيء.
 libreoffice-addon-selection = ضع المؤشر في المتن أو في حاشية سفلية ثم حاول مجددًا.
+libreoffice-addon-not-in-citation = ضع المؤشر داخل استشهاد ثم حاول مجددًا.
+libreoffice-addon-kept-edited = غيّرت استشهادًا أو قائمة المراجع يدويًا، لذا تركها Ibis كما هي. ليكتبها Ibis من جديد، اختر «حدّث الاستشهادات».
+libreoffice-addon-restore-edited = غيّرت استشهادًا أو قائمة المراجع يدويًا، لذا تركها Ibis كما هي. هل تريد استبدال تغييراتك بما يكتبه Ibis؟
+libreoffice-addon-kept-held = ترك Ibis استشهادًا أو قائمة المراجع كما هي لأن نصها يحتوي على تغيير ينتظر القبول أو الرفض أو على حاشية أو صورة. عالِج ذلك أولًا، ثم اختر «حدّث الاستشهادات».
+libreoffice-addon-copied = يوجد نص يشبه استشهادًا لكنه غير قابل للتحديث، لذا تركه Ibis كما هو. يلصق LibreOffice الاستشهاد المنسوخ نصًا عاديًا. حيث تريده قابلًا للتحديث، استشهد بالمرجع من جديد.
+libreoffice-addon-file-kept = لم يتمكن Ibis من جعل الاستشهادات في هذا الملف قابلة للتحديث في Writer. اختر «حدّث الاستشهادات» قبل حفظه بتنسيق آخر.
 libreoffice-addon-word-plain = الاستشهادات في ملف Word نص عادي لأن Ibis لم يتمكن من إبقائها قابلة للتحديث. احفظ المستند مجددًا قبل إغلاقه. إذا لم يُجدِ ذلك، فاحفظه بتنسيق ‎.odt الذي يبقيها قابلة للتحديث.
+libreoffice-addon-word-beside = الملف السابق لهذا الحفظ ما زالت استشهاداته قابلة للتحديث. احتفظ به Ibis بجانب هذا الملف:
+libreoffice-addon-word-held = في ملف Word، أحد الاستشهادات أو قائمة المراجع نص عادي لأنه يحتوي على حاشية أو صورة أو حقل. ما زال قابلًا للتحديث في المستند المفتوح. لإبقائه كذلك، احفظ المستند أيضًا بتنسيق ‎.odt.
 libreoffice-addon-format-plain = لا يدعم تنسيق الملف هذا الاستشهادات القابلة للتحديث، لذا فهي نص عادي في الملف. لإبقائها قابلة للتحديث، احفظ المستند أيضًا بتنسيق ‎.odt أو ‎.docx.
-libreoffice-addon-on-clipboard = الاستشهاد في الحافظة، لذا يمكنك لصقه بدلًا من ذلك.
 
 home-check-library = افحص المكتبة
 home-pack-numbered = مرقّم
@@ -2912,9 +2933,6 @@ word-pane-more-actions = المزيد من الإجراءات
 word-pane-adopt-zotero = هل تريد السماح لـ Ibis بإدارة استشهادات Zotero وقائمة المراجع في هذا المستند وتحديثها؟
 word-pane-adopt-confirm = استخدام Ibis
 word-pane-refusal-zotero-confirmation = يدير Zotero هذه الاستشهادات. اختر تحديث الاستشهادات في Ibis للتبديل.
-word-pane-tracked-title = تعقّب التغييرات قيد التشغيل
-word-pane-tracked-body = سيحدّث Ibis استشهادات هذا المستند، وسيسجّل Word كل تحديث كتغيير متعقّب.
-word-pane-tracked-confirm = حدّث على أي حال
 word-pane-include-paginated-urls = تضمين روابط المقالات ذات الصفحات المرقّمة في المراجع
 word-pane-use-medline-abbreviations = استخدام اختصارات الدوريات في MEDLINE
 word-pane-reconnected = أُعيد تشغيل Ibis فأُعيد تحميل الجزء. حاول مجددًا.
@@ -3069,10 +3087,10 @@ settings-manager-mendeley = Mendeley
 settings-use-found = استخدم
 settings-found-title = الموجود على هذا الحاسوب
 settings-welcome-try-title = جرّب استشهادك الأول
-settings-welcome-try-line = ابحث عن «Shannon». اضغط على Shift+Enter لإضافة بحث آخر، أو على Enter لإدراج الاستشهاد هنا. لن يغيّر التدريب الحافظة أو مستنداتك.
+settings-welcome-try-line = تدرّب هنا على بضع أوراق مشهورة. لن تتغير مستنداتك ولا الحافظة.
 settings-welcome-try-again = حاول مجددًا
 settings-welcome-tip-several = استشهد بعدة مراجع
-settings-welcome-tip-several-line = يضيف البحث المظلّل ويمسح خانة البحث. تابع الكتابة للبحث عن التالي.
+settings-welcome-tip-several-line = يضيف الورقة المحددة لتبحث عن التالية.
 settings-welcome-tip-peek = معاينة سريعة
 settings-welcome-tip-peek-line = اعرض المرجع كاملًا وافتح ملف PDF الخاص به.
 settings-welcome-tip-format = غيّر التنسيق
@@ -3082,9 +3100,42 @@ settings-welcome-tip-commands-line = ابحث بالاسم عن أي وظيفة 
 settings-welcome-home-mac = يبقى Ibis في شريط القائمة. اضغط اختصارك في أي تطبيق أو انقر على الطائر.
 settings-welcome-home-windows = يبقى Ibis في منطقة الإعلام. اضغط اختصارك في أي تطبيق أو انقر على الطائر.
 settings-welcome-home-linux = يبقى Ibis في الخلفية. اضغط اختصارك في أي تطبيق أو افتح Ibis من «الأنشطة».
-settings-welcome-finish = ابدأ الاستشهاد
-settings-welcome-try-open = اللصق هنا للتجربة
+settings-welcome-finish = تم
+settings-welcome-try-open = جرّب
 settings-welcome-skip-practice = تخطَّ التدريب
+settings-welcome-library-title = مكتبتك
+settings-welcome-library-ready = جاهزة على هذا الكمبيوتر. تبدأ فارغة، وتضيف إليها الأوراق بالعنوان أو DOI أو PDF متى شئت.
+settings-welcome-choices-title = استخدم مكتبة لديك
+choice-my-library = استخدم مكتبتي
+choice-my-library-line = الأوراق التي تضيفها في Ibis فقط. لا تتغير مكتبتك الأخرى.
+choice-previous-zotero-line = مكتبة Zotero التي استخدمتها مع Ibis سابقًا
+choice-zotero-line = تبقى مراجعك في Zotero، مفتوحًا كان أو مغلقًا
+choice-zotero-found-line = عُثر عليه على هذا الحاسوب. تبقى مراجعك في Zotero.
+choice-zotero-web-line = تُقرأ عبر الإنترنت دون تطبيق Zotero
+choice-file-line = ‏BibTeX أو RIS أو EndNote. يبقى الملف في مكانه.
+settings-welcome-try-done = ويعمل بالطريقة نفسها في مستنداتك.
+settings-welcome-try-done-title = أنشأت استشهادك الأول
+settings-welcome-try-step-open = اختر { settings-welcome-try-open }
+settings-welcome-try-step-type = اكتب «Shannon» للعثور على ورقة
+settings-welcome-try-step-cite = اضغط على { $value } للاستشهاد بها
+settings-welcome-moves-title = ماذا يمكنني أن أفعل أيضًا؟
+settings-welcome-preview-title = هكذا يبدو استشهادك
+settings-welcome-writing-latex-line = يحتوي مستندك على مفتاح الورقة. وينشئ LaTeX الاستشهاد منه عند كل تجميع.
+settings-welcome-writing-markdown-line = يحتوي مستندك على مفتاح الورقة. وينشئ Pandoc الاستشهاد منه عند التصدير.
+settings-welcome-writing-google-docs-line = مع شريط Ibis الجانبي يمكن تحديث الاستشهادات لاحقًا. وبدونه تكون نصًا عاديًا.
+settings-welcome-settings-title = إعداداتك
+settings-welcome-settings-line = تناسب هذه معظم الناس. وكل ما عداها في الإعدادات، ويبقى هذا الدليل في المساعدة.
+settings-welcome-cite = ضع المؤشر في مستندك واضغط على { $value }.
+settings-welcome-cite-unset = أعدّ الاختصار، ثم اضغط عليه والمؤشر في مستندك.
+settings-welcome-first-paper = إضافة ورقتك الأولى
+recommended-title = الإعدادات الموصى بها
+recommended-all-on = كلها مفعّلة
+recommended-except = كلها مفعّلة، عدا: { $value }
+recommended-turns-on = يفعّل: { $value }
+recommended-why-online = يبحث فقط عن المعرّف أو العنوان الذي تطلبه، ويتحقق من سحب الأوراق الجديدة.
+recommended-why-recent = يعيد ما استشهدت به مؤخرًا. ويُحفظ على هذا الكمبيوتر.
+recommended-why-learn = يقدّم الأوراق التي تستشهد بها كثيرًا. ولا يُرسل شيء.
+recommended-why-login = يعمل الاختصار فور تسجيل الدخول.
 settings-libreoffice-help = يفتح «أضف إلى LibreOffice» إضافة Ibis في LibreOffice الذي يطلب موافقتك قبل التثبيت. أعد تشغيل LibreOffice بعد ذلك. في Writer يدرج المنتقي استشهادات قابلة للتحديث، وتضيف قائمة Ibis قائمة المراجع وتحدّث جميع الاستشهادات. لمشاركة مستند مع من يستخدم Word، اختر «احفظ نسخة لـ Word» من تلك القائمة. تُحفظ الاستشهادات بطريقة Zotero.
 settings-libreoffice-words = LibreOffice Writer ODT إضافة امتداد استشهادات قائمة المراجع Zotero
 settings-libreoffice-ready = تمت الإضافة. افتح المنتقي في Writer أو استخدم قائمة Ibis.
@@ -3237,7 +3288,7 @@ mcp-strict-help = ارفض عند فقدان بيانات أو وجود حالا
 mcp-citation-hidden = يحتوي الاستشهاد على أحرف مخفية ولا يمكن إرجاعه كما هو. اطلب من المستخدم إصلاح المصدر أو اختيار ناتج آخر.
 mcp-add-instructions = استخدم add_reference لاقتراح مرجع جديد. تتطلب كل إضافة تأكيد المستخدم في Ibis.
 mcp-add-description = اقترح مرجعًا جديدًا باستخدام DOI أو معرّف arXiv أو ISBN أو معرّف PubMed أو حقول CSL-JSON. حتى عند وجود تطابق في الفهرس، تنتظر الإضافة تأكيد المستخدم في Ibis. لا تتغير المراجع الموجودة.
-mcp-append-description = اقترح مرجعًا لإلحاقه بملف .bib لمشروع محفوظ يسمح بالإلحاق. استخدم اسم المشروع الدقيق وقيمة ref من نتائج البحث. يؤكد المستخدم الإضافة في Ibis.
+mcp-append-description = اقترح مرجعًا لملف .bib لمشروع محفوظ، ما لم يوقف صاحبه الإضافات. استخدم اسم المشروع الدقيق وقيمة ref من نتائج البحث. يؤكد المستخدم الإضافة في Ibis.
 mcp-duplicate-id = معرّف الطلب مكرّر
 mcp-cite-description = استشهد بقيم ref من البحث بالترتيب، مع محددات موضع اختيارية. استخدم النص كما أُعيد وأبلغ المستخدم بالتنبيهات والفقد والتحذيرات.
 mcp-error-arguments = يجب أن تكون arguments كائنًا.
@@ -3510,7 +3561,13 @@ cli-project-key-missing = مفقود من { $name }
 cli-project-key-unchecked = تعذّر فحص { $name }
 cli-project-key-repeated = المفتاح مكرّر (الأسطر { $lines })
 cli-check-summary = الاستشهادات المقروءة: { $citations }. المفاتيح: { $keys }. المشكلات: { $problems }.
+document-unmatched =
+    { $more ->
+        [0] تعذّرت مطابقة هذه المراجع. احتفظنا ببياناتها المحفوظة: { $titles }.
+       *[other] تعذّرت مطابقة هذه المراجع. احتفظنا ببياناتها المحفوظة: { $titles } و{ $more } غيرها.
+    }
 cli-check-markers-pandoc = اقرأ علامات استشهاد Pandoc مثل ‎[@key, p. 12].
+cli-check-markers-office = اقرأ الاستشهادات الحية وعلامات استشهاد Pandoc مثل ‎[@key, p. 12].
 cli-check-markers-latex = اقرأ أوامر استشهاد LaTeX مثل ‎\cite.
 cli-check-markers-typst = اقرأ علامات استشهاد Typst مثل ‎@key.
 cli-check-incomplete = لم يُقرأ جزء من المخطوط فلم يجتز الفحص.
@@ -3529,8 +3586,9 @@ cli-check-without-key = جزء من الاستشهاد بلا مفتاح
 cli-check-two-keys = مفتاحان دون فاصل ; بينهما
 cli-check-locator = ما بين القوسين المعقوفين ليس محدّد موضع
 cli-check-scan = معرّف العنصر أو ملحقه في علامة Zotero Scan غير صالح
+cli-check-field = بيانات استشهاد يحدّثه Word أو Writer تالفة. أدرجه من جديد
 cli-check-too-long = توقفت القراءة هنا لكبر النص أو تعقيده
-cli-check-missing = لا توجد مكتبة مفتوحة تحوي هذا المفتاح
+cli-check-missing = لا توجد مكتبة مفتوحة تحوي هذا المرجع
 cli-authorities-cases = السوابق القضائية
 cli-authorities-statutes = القوانين
 cli-authorities-other = مراجع قانونية أخرى
@@ -3837,7 +3895,6 @@ cli-set-collection = عاين مجموعة باسم المخطوطة في الم
 cli-set-confirm = أنشئ المجموعة باستخدام رمز المعاينة
 
 settings-welcome-try-citation = تجربة استشهاد
-settings-welcome-connect = ربط مصدر…
 settings-welcome-library-button = الانتقال إلى المكتبة
 settings-sync = المزامنة
 settings-matching = الإعدادات المطابقة لعبارة «{ $value }»

@@ -81,6 +81,7 @@ const WINDOWS_INSETS = {
   SettingsHeadingInset: ["GapPage", "GapSection", "GapPage", "GapGroup"],
   SettingsStatusInset: ["GapPage", null, "GapPage", "GapRelated"],
   PreviewFindInset: ["GapSection", "GapTight", "GapSection", "GapRelated"],
+  WelcomeCardInset: ["GapSection", "GapRelated", "GapSection", "GapRelated"],
   WelcomeFooterInset: ["GapPage", "GapGroup", "GapPage", "GapGroup"],
   WelcomePageInset: ["GapPage", "GapRelated", "GapPage", "GapRelated"],
 };

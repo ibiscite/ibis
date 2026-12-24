@@ -12,6 +12,8 @@ gi.require_version("Gdk", "4.0")
 gi.require_version("GdkX11", "4.0")
 from gi.repository import Gdk, GdkX11, Gio, GLib, Gtk  # noqa: E402
 
+# On Wayland too, only an X11 window can be kept away from the keyboard and pressed by the test tools.
+Gdk.set_allowed_backends("x11")
 Gtk.init()
 loop = GLib.MainLoop()
 window = Gtk.Window(decorated=False, default_width=40, default_height=40, child=Gtk.Box())

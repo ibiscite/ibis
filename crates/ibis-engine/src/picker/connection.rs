@@ -1212,9 +1212,8 @@ impl<'a> Connection<'a> {
             }),
             ShellMethod::ProjectUndo => answer::<shell_methods::ProjectUndo>(params, |request| {
                 let store = crate::write::Proposals::beside(&self.settings);
-                let result = crate::write::project::saved_target(&store, &request.project).and_then(|target| {
-                    crate::write::bib::undo(&store, &target.path, &request.token, &Cancellation::default())
-                });
+                let append = &request.append;
+                let result = crate::write::bib::undo(&store, &append.file, &append.token, &Cancellation::default());
                 let undone = result.is_ok();
                 let mutation = match &result {
                     Ok(()) => crate::ProjectMutation::Undone,
@@ -1222,14 +1221,14 @@ impl<'a> Connection<'a> {
                         problem: error.problem().clone(),
                     },
                 };
-                if let Some(outcome) = mutation.outcome(request.token.as_str()) {
+                if let Some(outcome) = mutation.outcome(append.token.as_str()) {
                     self.record_write(outcome)?;
                 }
                 let message = match result {
                     Ok(()) => crate::catalogue::say(
                         request.language,
                         "picker-project-undone",
-                        &[("project", &request.project)],
+                        &[("project", &append.project)],
                     ),
                     Err(error) => {
                         let problem: ibis_core::contract::Problem = error.into();
@@ -1863,7 +1862,8 @@ impl<'a> Connection<'a> {
         } else if (self.selection.is_some() || self.session.has_library()) && self.session.keeps_draft() {
             self.session.take_resume(request.resume)
         } else if !self.memory_only_draft && request.resume && self.history().enabled(&self.settings) {
-            self.drafts.load().map(|(draft, age)| PickerResume {
+            let deliveries = crate::delivered::Deliveries::beside(&self.settings);
+            self.drafts.unsent(&deliveries).map(|(draft, age)| PickerResume {
                 citation: draft,
                 dismissed_for: fresh.then_some(age),
                 ..PickerResume::default()
@@ -1882,6 +1882,7 @@ impl<'a> Connection<'a> {
             let resumed = resume.get_or_insert_with(PickerResume::default);
             if resumed.query.is_empty() {
                 resumed.query = query.to_owned();
+                resumed.query_offered = true;
             }
         }
         if !self.memory_only_draft && editor.is_none() && resume.is_none() {
@@ -2540,6 +2541,9 @@ impl<'a> Connection<'a> {
         // A refused intent leaves nothing deferred for the next reply.
         self.session.defer_preview(false);
         let state = state?;
+        if let Some(seconds) = state.kept_seconds {
+            self.owner().updates.wait(Duration::from_secs(seconds));
+        }
         if let Some(id) = format_choice {
             self.history().record_format(&id);
         }
@@ -2917,6 +2921,7 @@ impl<'a> Connection<'a> {
             return refuse(self, ErrorCode::BadInput.into());
         };
         let delivery = request.delivery.clone();
+        let promised_paste = request.intent.promised_paste();
         // Check before looking up a spent ticket, even after reconnecting.
         // The atomic claim under the writer leases also catches races.
         if crate::delivered::Deliveries::beside(&self.settings).contains(&delivery) {
@@ -2951,6 +2956,9 @@ impl<'a> Connection<'a> {
             request,
             delivery::Context {
                 session: self.changes.as_ref().map(|changes| changes.session()),
+                draft: (editor.is_none() && !self.memory_only_draft)
+                    .then(|| session.draft().fingerprint())
+                    .flatten(),
                 until,
                 system: crate::SYSTEM,
                 destination: target.map(|app| (app, self.target_identity.as_deref())),
@@ -3013,6 +3021,7 @@ impl<'a> Connection<'a> {
                 }
                 granted = Some(delivery::Granted {
                     id: delivery.clone(),
+                    promised_paste,
                     expected: delivery::Expected::from_grant(&result, accepted),
                     text: result.text.clone(),
                     project_notice: result.project_notice,
@@ -3174,8 +3183,8 @@ impl<'a> Connection<'a> {
             *saved == draft && (draft.is_empty() || at.elapsed() < super::DRAFT_KEPT_FOR / 2)
         });
         if !current {
-            let _ = self.drafts.save(&draft);
-            self.saved = Some((draft, Instant::now()));
+            // A citation that wasn't written is tried again at the next turn.
+            self.saved = self.drafts.save(&draft).is_ok().then(|| (draft, Instant::now()));
         }
     }
 }

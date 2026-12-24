@@ -10,7 +10,10 @@ Both the headless runner (writer.py) and the Ibis add-on in Writer use this.
 It only reads and changes the document; Ibis decides what to write."""
 
 from contextlib import contextmanager, suppress
+from difflib import SequenceMatcher
 from functools import cmp_to_key
+import json
+import re
 import secrets
 
 import uno
@@ -58,13 +61,33 @@ def paragraphs(contents):
             yield paragraph, iterate(paragraph)
 
 
-def everything(document):
-    """The portions of every paragraph, in notes, tables and frames too.
+def margins(document):
+    """The texts of the headers and footers."""
+    for style in entries(document.getStyleFamilies().getByName("PageStyles")):
+        for margin in ("Header", "Footer"):
+            if style.getPropertyValue(margin + "IsOn"):
+                yield style.getPropertyValue(margin + "Text")
+                for pages, shared in (("Left", "IsShared"), ("First", None)):
+                    if not style.getPropertyValue(margin + shared if shared else "FirstIsShared"):
+                        yield style.getPropertyValue(margin + "Text" + pages)
+
+
+def boxes(shapes):
+    """The texts of the shapes that hold one, as every frame of a Word file does."""
+    for shape in entries(shapes):
+        if shape.supportsService("com.sun.star.drawing.GroupShape"):
+            yield from boxes(shape)
+        elif getattr(shape, "TextBox", False):
+            yield shape.TextBoxContent
+
+
+def every_paragraph(document):
+    """Every paragraph, in notes, tables, frames, headers and footers too.
     Writer's own search passes over text it has not laid out yet."""
     def inside(contents):
         for content in iterate(contents):
             if content.supportsService(TEXT + "Paragraph"):
-                yield from iterate(content)
+                yield content
             elif content.supportsService(TEXT + "TextTable"):
                 for name in content.getCellNames():
                     yield from inside(content.getCellByName(name))
@@ -73,19 +96,121 @@ def everything(document):
     for contents in (document.getFootnotes(), document.getEndnotes(), document.getTextFrames()):
         for content in entries(contents):
             yield from inside(content)
+    for box in boxes(document.getDrawPage()):
+        yield from inside(box)
+    for margin in margins(document):
+        yield from inside(margin)
+
+
+def everything(document):
+    """The portions of every paragraph."""
+    for paragraph in every_paragraph(document):
+        yield from iterate(paragraph)
 
 
 def parameters(field):
     return field.Parameters
 
 
+def word_field(portion):
+    """The Word field that starts at a portion, with its code, if one does."""
+    field = portion.Bookmark if portion.TextPortionType == "TextFieldStart" else None
+    if field is None or field.FieldType != WORD_FIELD:
+        return None
+    held = parameters(field)
+    return (held.getByName(WORD_CODE) if held.hasByName(WORD_CODE) else ""), field
+
+
 def fields_from_word(document):
     """Every Word field Writer opened, with its code."""
-    for portion in everything(document):
-        field = portion.Bookmark if portion.TextPortionType == "TextFieldStart" else None
-        if field is not None and field.FieldType == WORD_FIELD:
-            held = parameters(field)
-            yield (held.getByName(WORD_CODE) if held.hasByName(WORD_CODE) else ""), field
+    return [found for portion in everything(document) if (found := word_field(portion))]
+
+
+class Survey:
+    """One walk over the document: its Word fields, and what stands on its
+    citations and bibliographies that new text would take away."""
+
+    # What a citation's or bibliography's own text is made of, and what Ibis puts back.
+    KNOWN = ("Text", "Redline", "ReferenceMark", "Annotation", "AnnotationEnd", "SoftPageBreak")
+
+    def __init__(self, document, texts=()):
+        """`texts` are looked for where they are only text."""
+        self.word = []
+        self.copied = set()
+        # The marks a tracked insertion or deletion holds whole.
+        self.tracked = set()
+        # The marks and bibliographies with a note, a picture or a field in them,
+        # and with those the ones where only a part is a tracked change.
+        self.more = set()
+        self.held = set()
+        # The marks that go on over a note or picture right after their text.
+        self.grown = set()
+        # The marks and bibliographies a comment starts or ends in.
+        self.commented = set()
+        changes, inside, in_field = {}, {}, 0
+        for paragraph in every_paragraph(document):
+            section = paragraph.TextSection
+            listed = section.Name if section and section.Name.startswith(BIBLIOGRAPHY) else None
+            # The paragraph's own text, with a gap for what is more than that.
+            words = ""
+            # The comment that starts, or the mark that ends, right here.
+            comment = ended = None
+            for portion in iterate(paragraph):
+                kind = portion.TextPortionType
+                if kind not in self.KNOWN and not (kind == "Bookmark" and portion.Bookmark.Name.startswith("_")):
+                    self.grown.update(inside)
+                    if listed:
+                        self.more.add(listed)
+                elif kind == "Text" and portion.String:
+                    self.more.update(self.grown.intersection(inside))
+                if portion.String or kind == "TextFieldStart":
+                    comment = ended = None
+                if kind == "TextFieldStart":
+                    in_field += 1
+                    if found := word_field(portion):
+                        self.word.append(found)
+                elif kind == "TextFieldEnd":
+                    in_field = max(0, in_field - 1)
+                elif kind == "Redline":
+                    if portion.RedlineType not in ("Insert", "Delete"):
+                        continue
+                    if portion.IsStart:
+                        changes[portion.RedlineIdentifier] = portion.RedlineType
+                    else:
+                        changes.pop(portion.RedlineIdentifier, None)
+                elif kind == "ReferenceMark":
+                    name = portion.ReferenceMark.Name
+                    if not name.startswith(CITATION):
+                        self.grown.update(inside)
+                    elif portion.IsStart:
+                        inside[name] = set()
+                        if comment:
+                            self.commented.add(name)
+                    elif (parts := inside.pop(name, None)) is not None:
+                        ended = name
+                        if len(parts) > 1:
+                            self.held.add(name)
+                        elif any(parts):
+                            self.tracked.add(name)
+                elif kind in ("Annotation", "AnnotationEnd"):
+                    self.commented.update(inside)
+                    if kind == "Annotation":
+                        comment = True
+                    elif ended:
+                        self.commented.add(ended)
+                    if listed:
+                        self.commented.add(listed)
+                elif text := portion.String:
+                    for parts in inside.values():
+                        parts.add(frozenset(changes))
+                    if listed and changes:
+                        self.held.add(listed)
+                    own_text = kind == "Text" and not (inside or in_field or "Delete" in changes.values())
+                    words += text if own_text else "\0"
+            # A bibliography or a table of contents is written anew by itself.
+            if not listed and not paragraph.DocumentIndex:
+                self.copied.update(known for known in texts if known in words)
+        self.held |= self.more
 
 
 def bare(code):
@@ -122,8 +247,63 @@ def set_code(field, code):
         held.insertByName(WORD_CODE, code)
 
 
+def length(text):
+    """A text's length as Writer counts it."""
+    return len(text.encode("utf-16-le")) // 2
+
+
+def part(text, start, skip, size):
+    """`size` characters of a text, `skip` after `start`."""
+    cursor = text.createTextCursorByRange(start)
+    # Writer moves a cursor by at most 32,767 at once.
+    for count, select in ((skip, False), (size, True)):
+        while count > 0 and cursor.goRight(min(count, 30000), select):
+            count -= 30000
+    return cursor
+
+
+def renamed(name):
+    """A mark's name for one more mark: two cannot share a name."""
+    return re.sub(r" RND\w*$", "", name) + " RND" + secrets.token_hex(5)
+
+
+def printed(code):
+    """The text Ibis or Zotero gave a citation, as its code keeps it."""
+    with suppress(ValueError, LookupError, TypeError, AttributeError):
+        stored = json.JSONDecoder().raw_decode(code, code.index("{"))[0]["properties"]["plainCitation"]
+        return stored if isinstance(stored, str) else ""
+    return ""
+
+
+def own(code, text):
+    """Where a citation's own text ends in its mark's, when there is more.
+    Writer lets a mark that was moved grow over what is typed or cited right
+    after it, which is not part of the citation."""
+    stored = printed(code) if code.startswith(CITATION) else ""
+    if not stored or text == stored or not text.startswith(stored):
+        return None
+    # A number or name with more signs in it was changed by hand.
+    return None if stored[-1].isalnum() and text[len(stored)].isalnum() else len(stored)
+
+
+# The text and code of each citation seen in a document since it was opened, by
+# the document's id. Writer pastes a copied citation as text only.
+seen = {}
+
+
+def remember(document):
+    """The citations seen so far, whose text is enough to know a copy by."""
+    known = seen.setdefault(document.RuntimeUID, {})
+    for mark in entries(document.getReferenceMarks()):
+        text = printed(mark.Name) if mark.Name.startswith(CITATION) else ""
+        if len(text) >= 5 and any(sign.isalpha() for sign in text):
+            known[text] = mark.Name
+    return known
+
+
 PARAGRAPH = ("Para",)
 CHARACTER = ("Char", "HyperLinkURL", "HyperLinkTarget", "HyperLinkName")
+
 
 class Comment:
     """A comment as it was, and the citations it starts and ends in, if any."""
@@ -131,13 +311,88 @@ class Comment:
     PROPERTIES = ("Author", "Initials", "Content", "DateTimeValue", "Resolved", "ParaId", "ParaIdParent")
 
     def __init__(self, field):
-        anchor = field.getAnchor()
-        self.field = field
+        self.stand(field)
         self.name, self.parent = field.Name, field.ParentName
-        self.ranged = bool(anchor.String)
-        self.before = anchor.getText().createTextCursorByRange(anchor.getStart())
+        self.ranged = bool(field.getAnchor().String)
         self.properties = {name: field.getPropertyValue(name) for name in self.PROPERTIES}
         self.start = self.end = None
+
+    def stand(self, field):
+        anchor = field.getAnchor()
+        self.field = field
+        self.before = anchor.getText().createTextCursorByRange(anchor.getStart())
+        self.after = anchor.getText().createTextCursorByRange(anchor.getEnd())
+
+
+class Comments:
+    """The document's comments, which Writer drops with the text they are on."""
+
+    def __init__(self, document):
+        self.document = document
+        self.all = [Comment(field) for field in iterate(document.getTextFields())
+                    if field.supportsService(TEXT + "textfield.Annotation")]
+        self.made = {}
+
+    def lift(self, place):
+        """Takes away the comments that start or end in a place, to be put back
+        on the new text there."""
+        text = place.getText()
+        lifted = []
+        for comment in self.all:
+            if comment.before.getText() != text:
+                continue
+            starts = text.compareRegionStarts(place, comment.before)
+            ends = text.compareRegionEnds(comment.after, place)
+            if (text.compareRegionStarts(comment.before, place.getEnd()) <= 0
+                    or text.compareRegionStarts(place, comment.after) <= 0 or starts < 0 and ends < 0):
+                continue
+            # What the person marked, unless it goes on outside.
+            comment.outside = starts < 0, ends < 0
+            comment.words = comment.field.getAnchor().String
+            paragraph = text.createTextCursorByRange(comment.before)
+            paragraph.gotoStartOfParagraph(False)
+            paragraph.gotoEndOfParagraph(True)
+            comment.paragraph = paragraph.String
+            lifted.append(comment)
+        for comment in lifted:
+            comment.field.dispose()
+        return lifted
+
+    def put(self, comment, place):
+        """Puts a comment back on the same words of the new text, or else on
+        the entry most like its own, or on the citation."""
+        text = place.getText()
+        begins, ends = comment.outside
+        paragraphs = place.String.replace("\r\n", "\n").split("\n")
+        best = max(range(len(paragraphs)), key=lambda index: SequenceMatcher(
+            None, comment.paragraph, paragraphs[index], False).ratio()) if len(paragraphs) > 1 else 0
+        skip = sum(length(before) + 1 for before in paragraphs[:best])
+        words, at = paragraphs[best], 0
+        if comment.words and comment.words in words:
+            at, words = length(words[:words.index(comment.words)]), comment.words
+        target = part(text, place.getStart(), skip + at, length(words))
+        if begins or ends:
+            start = comment.before if begins else place.getStart()
+            stop = comment.after if ends else place.getEnd()
+            target = text.createTextCursorByRange(start)
+            target.gotoRange(stop, True)
+        if not comment.ranged:
+            target.collapseToEnd()
+        self.make(comment, target)
+
+    def make(self, comment, target):
+        made = self.document.createInstance(TEXT + "textfield.Annotation")
+        for name, value in comment.properties.items():
+            made.setPropertyValue(name, value)
+        target.getText().insertTextContent(target, made, comment.ranged and bool(target.String))
+        self.made[comment.name] = comment.parent, made
+        comment.stand(made)  # The next citation it is on finds it there.
+
+    def answer(self):
+        """A reply knows its comment by name, and those made anew have new ones."""
+        for parent, made in self.made.values():
+            if parent:
+                made.ParentName = self.made[parent][1].Name if parent in self.made else parent
 
 
 settable = {}  # The formatting properties of each kind of object, which are many and never change.
@@ -227,13 +482,16 @@ class Writer:
         # What `lend` holds as Word fields, and the name of its Undo step.
         self.lent = []
         self.lending = ""
-        self.word = None  # The Word fields, which only `apply` changes.
+        self.left = []  # The codes of those that stay text in that file.
+        self.survey = None  # What only `apply` changes.
         self.properties = document.getDocumentProperties().getUserDefinedProperties()
         self.snapshot = None
         if live:
             self.controller = document.getCurrentController()
-            view = self.controller.getViewCursor()
-            self.selection = (view.getText(), view.getStart(), view.getEnd())
+            self.selection = None  # As with a frame or a picture selected.
+            with suppress(Exception):
+                view = self.controller.getViewCursor()
+                self.selection = (view.getText(), view.getStart(), view.getEnd())
 
     @contextmanager
     def still(self):
@@ -260,15 +518,57 @@ class Writer:
         with self.still():
             return list(self.each_field())
 
+    def way(self, place):
+        """The steps that lead to a place from the main text, each a text and a
+        place in it: a note or a frame is stepped into where it is anchored.
+        None for a header or footer, which is on many pages. And whether the
+        place can't hold a note."""
+        way, fixed = [], False
+        while True:
+            text = place.getText()
+            if text == self.body:
+                return [(text, place), *way], fixed
+            holder = place.TextFrame
+            if holder is not None:
+                fixed = True
+            elif text.supportsService(TEXT + "Footnote"):  # An endnote is one too.
+                holder = text
+            else:
+                try:  # A table's cells are part of the text around it.
+                    # Newer Writers compare a place with itself in any text.
+                    self.body.compareRegionStarts(place, self.body.getStart())
+                    return [(self.body, place), *way], fixed
+                except Exception:
+                    return None, True
+            way.insert(0, (holder, place))
+            place = holder.getAnchor()
+
+    @staticmethod
+    def order(left, right):
+        """Which of two ways comes first in the document, headers last."""
+        if left is None or right is None:
+            return (left is None) - (right is None)
+        for (text, one), (_, other) in zip(left, right):
+            try:
+                order = text.compareRegionStarts(other, one)
+            except Exception:  # In two frames that are anchored at one place.
+                return 0
+            if order:
+                return order
+        return 0
+
+    def look_over(self):
+        if self.survey is None:
+            self.survey = Survey(self.document, remember(self.document) if self.live else ())
+        return self.survey
+
     def each_field(self):
-        notes = {}
+        numbers = {}
         for prefix, collection in (("n", self.document.getFootnotes()), ("e", self.document.getEndnotes())):
             for index, note in enumerate(entries(collection), 1):
-                notes[prefix, note.ReferenceId] = (index, note.getAnchor())
+                numbers[prefix, note.ReferenceId] = index
 
-        if self.word is None:
-            self.word = list(fields_from_word(self.document))
-        held = from_word(self.document, self.word)
+        held = from_word(self.document, self.look_over().word)
         for prefix, contents in ((CITATION, self.document.getReferenceMarks()),
                                  (BIBLIOGRAPHY, self.document.getTextSections())):
             # After Undo Writer can list the same mark name twice.
@@ -277,28 +577,27 @@ class Writer:
         located = []
         for code, obj in held:
             anchor = obj.getAnchor()
-            text = anchor.getText()
-            story, note, position = "b", 0, anchor
-            if text.supportsService(TEXT + "Endnote"):
-                story = "e"
-            elif text.supportsService(TEXT + "Footnote"):
-                story = "n"
-            if story != "b":
-                note, position = notes[story, text.ReferenceId]
-            located.append((story, note, position, anchor, obj, code))
-
-        def compare(left, right):
-            order = self.body.compareRegionStarts(right[2], left[2])
-            if order == 0 and left[:2] == right[:2]:
-                order = left[3].getText().compareRegionStarts(right[3], left[3])
-            return order
+            way, fixed = self.way(anchor)
+            story, note = "b", 0
+            for text, _ in way or ():
+                if text != self.body and text.supportsService(TEXT + "Footnote"):
+                    story = "e" if text.supportsService(TEXT + "Endnote") else "n"
+                    note, fixed = numbers[story, text.ReferenceId], False
+            located.append((way, story, note, fixed, anchor, obj, code))
 
         counts = {}
-        for story, note, _, anchor, obj, code in sorted(located, key=cmp_to_key(compare)):
+        for _, story, note, fixed, anchor, obj, code in sorted(
+                located, key=cmp_to_key(lambda left, right: self.order(left[0], right[0]))):
             key = (story, note)
             counts[key] = counts.get(key, 0) + 1
             prefix = f"{story}{note}." if note else story
-            yield {"id": f"{prefix}{counts[key]}", "code": code, "text": anchor.String, "note": note}, obj
+            field = {"id": f"{prefix}{counts[key]}", "code": code, "note": note,
+                     "text": anchor.String[:own(code, anchor.String)]}
+            if fixed:
+                field["fixed"] = True
+            if code in self.survey.held:
+                field["held"] = True
+            yield field, obj
 
     def read(self):
         self.snapshot = {"properties": read_prefs(self.properties),
@@ -313,14 +612,13 @@ class Writer:
 
     def cursor(self):
         """Where a new field goes in the open window: the end of the selection,
-        in the main text or a note."""
+        in the main text, a table, a frame or a note."""
         controller = self.document.getCurrentController()
-        if controller != self.controller:
+        if controller != self.controller or self.selection is None:
             raise WriterError("selection")
         view = controller.getViewCursor()
         text, start, end = self.selection
-        if not (text == self.body or text.supportsService(TEXT + "Footnote")
-                or text.supportsService(TEXT + "Endnote")):
+        if self.way(end)[0] is None:
             raise WriterError("selection")
         if (view.getText() != text or text.compareRegionStarts(view.getStart(), start)
                 or text.compareRegionStarts(view.getEnd(), end)):
@@ -331,21 +629,43 @@ class Writer:
         cursor = self.cursor()
         text = cursor.getText()
         for field, obj in self.fields():
-            anchor = obj.getAnchor()
-            if (field["code"].startswith(CITATION) and text == anchor.getText()
-                    and text.compareRegionStarts(anchor, cursor) >= 0
-                    and text.compareRegionEnds(anchor, cursor) <= 0):
+            if field["code"].startswith(CITATION) and self.holds(text, self.span(field, obj.getAnchor()), cursor):
                 return field
-        raise WriterError("selection")
+        raise WriterError("not-in-citation")
 
-    def placeholder(self, name, bibliography, footnote, heading=None):
+    @staticmethod
+    def holds(text, outer, inner):
+        """Whether one place in a text is inside another, or the same."""
+        try:
+            return text.compareRegionStarts(outer, inner) >= 0 and text.compareRegionEnds(outer, inner) <= 0
+        except Exception:  # They are not in one text.
+            return False
+
+    def insertion(self):
         self.check()
-        if self.live:
-            cursor = self.cursor()
-        else:
-            cursor = self.paragraph_cursor()
+        return self.cursor() if self.live else self.paragraph_cursor()
+
+    def preceding(self):
+        """The character before a new citation. Ibis says what goes between them."""
+        return self.beside("goLeft")
+
+    def following(self):
+        """The character after it."""
+        return self.beside("goRight")
+
+    def beside(self, step):
+        cursor = self.insertion()
+        self.step_out(cursor)
+        beside = cursor.getText().createTextCursorByRange(cursor)
+        getattr(beside, step)(1, True)
+        # A note's number, or anything else that is raised, is said as Word says a note's.
+        raised = beside.Footnote or beside.Endnote or beside.String.strip() and beside.CharEscapement > 0
+        return "\x02" if raised else beside.String
+
+    def placeholder(self, name, bibliography, footnote, heading=None, space="", space_after=""):
+        cursor = self.insertion()
         with self.changing():
-            return self.place(cursor, name, bibliography, footnote, heading)
+            return self.place(cursor, name, bibliography, footnote, heading, space, space_after)
 
     def paragraph_cursor(self):
         paragraphs = []
@@ -365,32 +685,65 @@ class Writer:
             raise WriterError("paragraph")
         return self.body.createTextCursorByRange(paragraphs[self.at - 1 if self.at else -1].getEnd())
 
-    def place(self, cursor, name, bibliography, footnote, heading=None):
+    def place(self, cursor, name, bibliography, footnote, heading=None, space="", space_after=""):
         section = cursor.TextSection
         if not bibliography and section and section.Name.startswith(BIBLIOGRAPHY):
             # Rebuilding the bibliography would also erase the new citation.
             raise WriterError("selection")
+        if not bibliography:
+            self.step_out(cursor)
         text = cursor.getText()
-        name += " RND" + secrets.token_hex(5)
+        way, fixed = self.way(cursor)
+        name = renamed(name)
         if bibliography:
             # A note's position in the manuscript is its body reference.
-            if text != self.body:
-                cursor = self.body.createTextCursorByRange(text.getAnchor().getEnd())
-            cursor = self.under_heading(cursor, heading)
-        elif footnote and text == self.body:
+            if len(way) == 2 and not fixed:
+                cursor = way[0][1].getEnd()
+            if cursor.getText() != self.body:
+                raise WriterError("selection")
+            cursor = self.under_heading(self.body.createTextCursorByRange(cursor), heading)
+        elif footnote and not fixed and len(way) == 1:
             note = self.document.createInstance(TEXT + "Footnote")
             text.insertTextContent(cursor, note, False)
             cursor = note.createTextCursor()
-        else:
-            # A citation is spaced from the word or citation before it.
-            before = text.createTextCursorByRange(cursor)
-            before.goLeft(1, True)
-            if before.String and not before.String.isspace() and before.String not in "([{“‘":
-                text.insertString(cursor, " ", False)
-                cursor.collapseToEnd()
+        elif space or space_after:
+            text.insertString(cursor, space + space_after, False)
+            cursor.collapseToEnd()
+            cursor.goLeft(len(space_after), False)
         self.placeholder_name = name
         self.attach(cursor, name, bibliography)
         return next(field["id"] for field, _ in self.fields() if field["code"] == name)
+
+    def step_out(self, cursor):
+        """A citation goes after the one the cursor is in, not into its text."""
+        text = cursor.getText()
+        for field, obj in self.fields():
+            if field["code"].startswith(CITATION):
+                span = self.span(field, obj.getAnchor())
+                if (self.holds(text, span, cursor) and text.compareRegionStarts(span, cursor)
+                        and text.compareRegionEnds(span, cursor)):
+                    cursor.gotoRange(span.getEnd(), False)
+                    return
+
+    def span(self, field, anchor):
+        """A citation's own text, without what its mark grew over."""
+        end = own(field["code"], anchor.String)
+        if end is None:
+            if field["code"] not in self.survey.grown:
+                return anchor
+            end = len(anchor.String)
+        return part(anchor.getText(), anchor.getStart(), 0, length(anchor.String[:end]))
+
+    def trim(self, field, obj):
+        """The field's mark, on its own text only."""
+        if not field["code"].startswith(CITATION) or not obj.supportsService(TEXT + "ReferenceMark"):
+            return obj
+        anchor = obj.getAnchor()
+        span = self.span(field, anchor)
+        if span is anchor:
+            return obj
+        self.loosen(obj)
+        return self.attach(span, field["code"], False)
 
     def under_heading(self, cursor, heading):
         """A new paragraph for a bibliography after the cursor's paragraph, under
@@ -438,21 +791,20 @@ class Writer:
         groups = {}
         for field, obj in self.fields():
             if field["id"] in ids:
-                groups.setdefault(field["id"] if notes else field["id"].split(".")[0], []).append((field["id"], obj))
+                groups.setdefault(field["id"] if notes else field["id"].split(".")[0], []).append((field, obj))
         noted = [note.getAnchor() for note in entries(self.document.getFootnotes())]
         places, earlier = [], 0
         for group in groups.values():
-            ids, marks = zip(*group)
-            at, outside = self.around(notes, marks)
+            at, outside = self.around(notes, group)
             # Both come in document order, so a long paper is walked once.
             while earlier < len(noted) and self.body.compareRegionStarts(noted[earlier], at) > 0:
                 earlier += 1
-            places.append({"ids": list(ids), "before": self.before(at), "notes_before": earlier, "outside": outside})
+            places.append({"ids": [field["id"] for field, _ in group], "before": self.before(at), "notes_before": earlier, "outside": outside})
         return places
 
-    def around(self, notes, marks):
+    def around(self, notes, group):
         """Where the citations stand in the text, and what else their note holds."""
-        anchors = [mark.getAnchor() for mark in marks]
+        anchors = [self.span(field, mark.getAnchor()) for field, mark in group]
         outside = None
         at = anchors[0]
         if not notes:
@@ -465,7 +817,7 @@ class Writer:
                 rest.gotoRange(anchor.getEnd(), False)
             rest.gotoEnd(True)
             outside += rest.String
-            names = [mark.Name for mark in marks]
+            names = [mark.Name for _, mark in group]
             if not all(self.only_text(paragraph, names) for paragraph in iterate(note)):
                 outside = None
             at = note.getAnchor()
@@ -499,14 +851,19 @@ class Writer:
         if steps[0]["step"] == "to-note":
             steps = reversed(steps)
         with self.changing():
+            comments = Comments(self.document)
             for step in steps:
                 if step["step"] == "to-note":
-                    self.to_note(*fields[step["id"]], step["remove"])
+                    self.to_note(*fields[step["id"]], step["remove"], comments)
                 else:
-                    self.to_text([(*fields[one["id"]], one["before"]) for one in step["citations"]])
+                    self.to_text([(*fields[one["id"]], one["before"]) for one in step["citations"]], comments)
+            comments.answer()
+        self.survey = None
 
-    def to_note(self, field, obj, remove):
-        anchor = obj.getAnchor()
+    def to_note(self, field, obj, remove, comments):
+        anchor = self.span(field, obj.getAnchor())
+        change = self.tracked(self.changes(), anchor)
+        held = comments.lift(anchor)
         text = anchor.getText()
         gap = text.createTextCursorByRange(anchor.getStart())
         if remove and gap.goLeft(len(remove), True) and gap.String == remove:
@@ -518,20 +875,36 @@ class Writer:
         cursor = note.createTextCursor()
         cursor.String = field["text"]
         self.attach(cursor, field["code"], False)
+        place = text.createTextCursorByRange(note.getAnchor())
+        if change:
+            place.makeRedline(*change)
+        for comment in held:  # Writer has no comment over just a note's number.
+            comments.make(comment, text.createTextCursorByRange(place.getEnd()))
 
-    def to_text(self, citations):
+    def to_text(self, citations, comments):
         note = citations[0][1].getAnchor().getText()
         place = note.getAnchor()
+        change = self.tracked(self.changes(), place)
+        held = comments.lift(place)
         text = place.getText()
         cursor = text.createTextCursorByRange(place.getStart())
         # The old marks go first: two marks cannot share a name.
         note.dispose()
+        written, first = [], None
         for field, _, before in citations:
             text.insertString(cursor, before, False)
             cursor.collapseToEnd()
             cursor.String = field["text"]
-            self.attach(cursor, field["code"], False)
+            first = first or cursor.getStart()
+            written.append((text.createTextCursorByRange(cursor), field["code"]))
             cursor.collapseToEnd()
+        cursor.gotoRange(first, True)
+        if change:
+            cursor.makeRedline(*change)
+        for comment in held:
+            comments.put(comment, cursor)
+        for cursor, code in written:
+            self.attach(cursor, code, False)
 
     def remove(self, id):
         """Takes out a placeholder that is still empty, and the note made for it,
@@ -570,16 +943,24 @@ class Writer:
             for edit in edits:
                 if edit["id"] not in fields or fields[edit["id"]][0]["code"] != edit["expect"]:
                     raise WriterError("field-changed")
-            leaving = [(edit["code"], fields[edit["id"]][1]) for edit in edits if edit["code"].strip().startswith(WORD)]
+            leaving = [edit for edit in edits if edit["code"].strip().startswith(WORD)]
             if leaving:
-                self.lend(leaving)
+                # A Word field made here would lose the note or picture in it.
+                whole = [edit for edit in leaving if edit["expect"] not in self.survey.more]
+                self.left = [edit["code"] for edit in leaving if edit not in whole]
+                self.lend([(edit["code"], fields[edit["id"]][1]) for edit in whole])
             else:
-                codes = [code for code, _ in self.word]
+                fields = {id: (field, self.trim(field, obj)) for id, (field, obj) in fields.items()}
+                codes = [code for code, _ in self.survey.word]
                 if any(codes):
                     self.document.getUndoManager().addUndoAction(UndoCodes(self.document, codes))
+                commented = any(edit["expect"] in self.survey.commented for edit in edits)
+                comments = Comments(self.document) if commented else None
                 for edit in edits:
-                    self.write(fields[edit["id"]][1], edit)
-            self.word = None
+                    self.write(fields[edit["id"]][1], edit, comments)
+                if comments:
+                    comments.answer()
+            self.survey = None
             if prefs is not None:
                 before = read_prefs(self.properties)
                 # Undo knows the old ones before the first of them goes.
@@ -596,14 +977,21 @@ class Writer:
         finally:
             manager.unlock()
 
+    def changes(self):
+        return [change for change in iterate(self.document.getRedlines())
+                if change.RedlineType in ("Insert", "Delete")]
+
     @staticmethod
     def tracked(changes, anchor):
         """The tracked insertion or deletion the whole range is part of."""
         text = anchor.getText()
         for change in changes:
             start, end = change.RedlineStart, change.RedlineEnd
-            if (start.getText() == text and end.getText() == text and text.compareRegionStarts(start, anchor) >= 0
-                    and text.compareRegionEnds(anchor, end) >= 0):
+            if start.getText() != text or end.getText() != text:
+                continue
+            if text.compareRegionStarts(start, end) < 0:  # As when a selection is made backwards.
+                start, end = end, start
+            if text.compareRegionStarts(start, anchor) >= 0 and text.compareRegionEnds(anchor, end) >= 0:
                 return change.RedlineType, tuple(property_value(name, change.getPropertyValue(name))
                                                  for name in ("RedlineAuthor", "RedlineDateTime"))
         return None
@@ -642,8 +1030,7 @@ class Writer:
     def keep_comments(self, comments):
         """Makes the comments on citations anew, around the Word fields as Word
         has them: Writer opens a comment inside a field without its text."""
-        renamed = {}
-        for held in comments:
+        for held in comments.all:
             if held.start is None and held.end is None:
                 continue
             text = held.before.getText()
@@ -654,23 +1041,16 @@ class Writer:
                 end = text.createTextCursorByRange(self.lent[held.end].getAnchor().getEnd())
             if held.ranged:
                 end.gotoRange(held.before if held.start is None else self.lent[held.start].getAnchor().getStart(), True)
-            comment = self.document.createInstance(TEXT + "textfield.Annotation")
-            for name, value in held.properties.items():
-                comment.setPropertyValue(name, value)
-            text.insertTextContent(end, comment, held.ranged)
-            renamed[held.name] = comment.Name
-            if held.parent:  # A reply knows its comment by name.
-                comment.ParentName = renamed.get(held.parent, held.parent)
+            comments.make(held, end)
+        comments.answer()
 
     def lend(self, leaving):
         """Holds the citations as Word fields for the moment a file is saved.
         Writer cannot undo a field an extension adds, so the empty fields go
         in and out unrecorded, and one Undo in between returns the rest."""
         ready = []
-        changes = [change for change in iterate(self.document.getRedlines())
-                   if change.RedlineType in ("Insert", "Delete")]
-        comments = [Comment(field) for field in iterate(self.document.getTextFields())
-                    if field.supportsService(TEXT + "textfield.Annotation")]
+        changes = self.changes()
+        comments = Comments(self.document)
         for index, ((code, obj), following) in enumerate(zip(leaving, [*leaving[1:], (None, None)])):
             anchor = self.up_to(obj, following[1])
             whole = self.tracked(changes, anchor)
@@ -678,7 +1058,7 @@ class Writer:
             for paragraph, portions in paragraphs(anchor.getText().createTextCursorByRange(anchor)):
                 copied.append((direct(paragraph, PARAGRAPH), []))
                 for portion in portions:
-                    self.touch(comments, portion, anchor, index)
+                    self.touch(comments.all, portion, anchor, index)
                     if portion.String:
                         copied[-1][1].append((portion.String, direct(portion, CHARACTER),
                                               None if whole else self.tracked(changes, portion)))
@@ -688,8 +1068,8 @@ class Writer:
                 anchor = obj.getAnchor()
                 field = self.document.createInstance(TEXT + "Fieldmark")
                 anchor.getText().insertTextContent(anchor.getStart(), field, False)
-                set_code(field, code)
                 self.lent.append(field)
+                set_code(field, code)
         for (_, obj, whole, copied), field, following in zip(ready, self.lent, [*self.lent[1:], None]):
             text = field.getAnchor().getText()
             cursor = text.createTextCursorByRange(field.getAnchor().getEnd())
@@ -719,15 +1099,24 @@ class Writer:
         self.keep_comments(comments)
 
     def give_back(self):
-        """Everything as it was before `lend`, once the file is written."""
+        """Everything as it was before `lend`, once the file is written. Whether
+        a citation stays a Word field, as when something else came in between:
+        it is live in that form too, and the next command brings it back."""
         manager = self.document.getUndoManager()
         if manager.isUndoPossible() and manager.getCurrentUndoActionTitle() == self.lending:
             manager.undo()
             manager.clearRedo()
+        lent, self.lent, kept = self.lent, [], False
         with self.without_undo():
-            for field in self.lent:
-                field.dispose()
-        self.lent = []
+            for field in lent:
+                try:
+                    if field.getAnchor().String:
+                        kept = True
+                    else:
+                        field.dispose()
+                except Exception:
+                    kept = True
+        return kept
 
     @staticmethod
     def unwrap(obj):
@@ -743,8 +1132,22 @@ class Writer:
         obj = self.document.createInstance(TEXT + ("TextSection" if bibliography else "ReferenceMark"))
         obj.Name = name
         cursor.getText().insertTextContent(cursor, obj, True)
+        return obj
 
-    def write(self, obj, edit):
+    def loosen(self, obj):
+        """Takes a citation's mark off its text, which stays as it is."""
+        dispatch = self.context.ServiceManager.createInstanceWithContext(
+            "com.sun.star.frame.DispatchHelper", self.context)
+        marks = self.document.getReferenceMarks()
+        old = obj.Name
+        if any(name != old and name.startswith(old) for name in marks.getElementNames()):
+            raise WriterError("field-changed")
+        dispatch.executeDispatch(self.document.getCurrentController().getFrame(), ".uno:DeleteFields", "", 0,
+                                 (property_value("TypeName", "SetRef"), property_value("NamePrefix", old)))
+        if marks.hasByName(old):
+            raise WriterError("field-changed")
+
+    def write(self, obj, edit, comments=None):
         bibliography = edit["code"].startswith(BIBLIOGRAPHY)
         word = obj.supportsService(TEXT + "Fieldmark")
         anchor = obj.getAnchor()
@@ -758,21 +1161,16 @@ class Writer:
             if bibliography:
                 obj.Name = edit["code"]
                 return
-            # A reference mark's name is fixed once attached. Delete its code
-            # while retaining the existing text and character formatting.
-            controller = self.document.getCurrentController()
-            dispatch = self.context.ServiceManager.createInstanceWithContext(
-                "com.sun.star.frame.DispatchHelper", self.context)
-            marks = self.document.getReferenceMarks()
-            old = obj.Name
-            if any(name != old and name.startswith(old) for name in marks.getElementNames()):
-                raise WriterError("field-changed")
-            dispatch.executeDispatch(controller.getFrame(), ".uno:DeleteFields", "", 0,
-                                     (property_value("TypeName", "SetRef"), property_value("NamePrefix", old)))
-            if marks.hasByName(old):
-                raise WriterError("field-changed")
+            # A reference mark's name is fixed once attached.
+            self.loosen(obj)
         else:
+            change = self.tracked(self.changes(), cursor) if edit["expect"] in self.survey.tracked else None
+            held = comments.lift(cursor) if edit["expect"] in self.survey.commented else ()
             self.write_text(cursor, edit["paragraphs"])
+            if change:
+                cursor.makeRedline(*change)
+            for comment in held:
+                comments.put(comment, cursor)
             if bibliography:
                 indent = edit.get("indent", {})
                 cursor.ParaIsAutoFirstLineIndent = False

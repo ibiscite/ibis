@@ -27,8 +27,10 @@ class WriterAdapterTest(unittest.TestCase):
         self.view.getEnd.return_value = 5
         self.story.compareRegionStarts.side_effect = lambda left, right: left - right
         self.writer = Writer(self.document, live=True)
-        self.writer.word = []  # Looking for them in a mock document never ends.
+        # Looking over a mock document never ends.
+        self.writer.survey = SimpleNamespace(word=[], plain=[], tracked=set(), shown={}, commented=set())
         self.writer.place = Mock(return_value="b1")
+        self.writer.way = Mock(return_value=([()], False))
         self.document.isReadonly.return_value = False
         self.writer.read()
 
@@ -177,7 +179,7 @@ class StoppedEditTest(unittest.TestCase):
             return next(at for at, name in enumerate(entries) if all(word in name.lower() for word in style.split()))
 
         # What a restyle never asks for.
-        unused = dict.fromkeys(["selected", "placeholder", "remove", "after"])
+        unused = dict.fromkeys(["selected", "preceding", "following", "placeholder", "remove", "after"])
         writer = Mock(wraps=paper, document=paper, **unused)
         with patch.dict(self.addon, frames=frames):
             return self.addon["run"](writer, "restyle", title="Restyle", dialog=dialog)[1]

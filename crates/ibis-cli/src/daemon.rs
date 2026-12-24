@@ -29,6 +29,8 @@ const START_TIMEOUT: Duration = Deadline::Startup.duration();
 const HELLO_TIMEOUT: Duration = Duration::from_secs(2);
 pub(super) const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 const IDLE: Duration = Duration::from_secs(60);
+/// Tests leave daemons behind, and Linux allows 128 file watchers at once.
+const TEST_IDLE: Duration = Duration::from_secs(10);
 const ACCEPT_WAIT: Duration = Duration::from_secs(2);
 const ACCEPT_RETRY: Duration = Duration::from_millis(100);
 const MAX_CONNECTIONS: usize = 32;
@@ -274,7 +276,10 @@ impl Endpoint {
             + if delivering {
                 START_TIMEOUT
             } else {
-                START_TIMEOUT - Deadline::HeldWrite.duration() - Deadline::Delivery.duration()
+                START_TIMEOUT
+                    - Deadline::HeldWrite.duration()
+                    - Deadline::Ack.duration()
+                    - Deadline::Delivery.duration()
             };
         let mut pause = Duration::from_millis(10);
         let mut launch: Option<native::Process> = None;
@@ -649,12 +654,21 @@ pub(super) fn run() -> io::Result<()> {
     ibis_sources::adapter::guard_daemon_children(std::env::current_exe()?);
     let host = Arc::new(crate::headless::Host::new().map_err(|_| io::Error::other("engine unavailable"))?);
     let clients = Arc::new(Connections::default());
+    let idle = if ibis_os::paths::test_profile() {
+        TEST_IDLE
+    } else {
+        IDLE
+    };
     let mut serial = 0;
     while !clients.draining.load(Ordering::Acquire) {
         let timeout = {
             let active = clients.active();
             if active.streams.is_empty() {
-                ACCEPT_WAIT.min(IDLE.saturating_sub(active.idle_since.elapsed()))
+                // Without its folder, no one can reach this daemon again.
+                if !endpoint.0.runtime_dir().exists() {
+                    break;
+                }
+                ACCEPT_WAIT.min(idle.saturating_sub(active.idle_since.elapsed()))
             } else {
                 ACCEPT_WAIT
             }
@@ -866,7 +880,7 @@ fn relay_picker(mut relay: picker::Relay, endpoint: Endpoint) -> io::Result<()> 
             None
         };
         let receipt = lease.matches(method, params);
-        let response = |relay: &mut picker::Relay| -> io::Result<Value> {
+        let response = |relay: &mut picker::Relay, until: Instant| -> io::Result<Value> {
             let reply = relay.reply(until)?;
             if reply["jsonrpc"] != "2.0"
                 || rpc::RequestId::parse(&reply["id"]).as_ref() != Some(&id)
@@ -876,7 +890,7 @@ fn relay_picker(mut relay: picker::Relay, endpoint: Endpoint) -> io::Result<()> 
             }
             Ok(reply)
         };
-        let reply = relay.forward(&frame, until).and_then(|()| response(&mut relay));
+        let reply = relay.forward(&frame, until).and_then(|()| response(&mut relay, until));
         let reply = match reply {
             Ok(reply) => reply,
             Err(error) => {
@@ -905,6 +919,8 @@ fn relay_picker(mut relay: picker::Relay, endpoint: Endpoint) -> io::Result<()> 
             lease.finish();
         }
         if held && reply.get("result").is_some() {
+            // The engine waits this long too, however late its answer was.
+            let until = Instant::now() + Deadline::Ack.duration();
             let ack = relay.acknowledgement(until)?;
             if ack == DeliveryAck::Held {
                 if reply["result"]["editor"].is_object() {
@@ -915,7 +931,7 @@ fn relay_picker(mut relay: picker::Relay, endpoint: Endpoint) -> io::Result<()> 
             } else {
                 relay.forward(&serde_json::to_value(ack)?, until)?;
                 if reply["result"]["editor"].is_object() {
-                    let reply = response(&mut relay)?;
+                    let reply = response(&mut relay, until)?;
                     relay.send(&reply, until)?;
                 }
             }

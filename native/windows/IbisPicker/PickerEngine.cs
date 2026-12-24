@@ -324,7 +324,7 @@ internal sealed class PickerEngine : IDisposable
         CallAsync(EngineMethods.SystemAction, new SystemActionRequest(action, InterfaceLanguage, file), cancellation);
 
     public Task<ProjectUndoResult> UndoProjectAppendAsync(ProjectAppendUndo append, CancellationToken cancellation) =>
-        this.PickerProjectUndoAsync(new ProjectUndoRequest(InterfaceLanguage, append.Project, append.Token), cancellation);
+        this.PickerProjectUndoAsync(new ProjectUndoRequest(append, InterfaceLanguage), cancellation);
 
     public async Task<HomeJobState> RunHomeAsync(HomeWork work, CancellationToken closing, string? libraryFile = null,
         Action<HomeJobState>? draw = null, CancellationToken cancel = default)
@@ -461,6 +461,14 @@ internal sealed class PickerEngine : IDisposable
         catch (IOException) when (effect is not DeliveryEffectWriteFailed && !cancellation.IsCancellationRequested)
         {
             return await RecoverAsync() ?? DeliveryReceipt.Disconnected(effect, held);
+        }
+        catch (IOException error) when (!cancellation.IsCancellationRequested &&
+            error is not PickerRequestException { ClosesConnection: false })
+        {
+            // No grant came, but the engine may already have sent the citation into an app.
+            if (await RecoverAsync() is { } recorded)
+                return recorded;
+            throw;
         }
         if (grant.Editor is not null)
             return null;

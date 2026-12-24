@@ -278,7 +278,7 @@ fn a_project_saved_through_a_link_by_an_older_ibis_keeps_working() {
         panic!("a moved folder was written to");
     };
     let said = ibis_engine::catalogue::problem(&problem, ibis_engine::catalogue::Audience::App);
-    assert!(said.contains("Choose it again"), "{said}");
+    assert!(said.contains("Choose the file again"), "{said}");
     let again = writings::Bibliography::Choose(real.join("refs.bib"));
     let chosen = settings::Owner::open(path.clone()).change(|settings| {
         let format = writings::find(settings, "Atlas")?.format.clone();

@@ -155,6 +155,8 @@ fn walk(
     let mut swallow: Option<Swallow> = None;
     let mut appended = false;
     let mut inserted = 0;
+    // The fields around this place: the code, and the live citation it is.
+    let mut fields: Vec<(String, Option<usize>)> = Vec::new();
     loop {
         let event = events.next()?;
         if matches!(event, Event::Eof) {
@@ -176,6 +178,9 @@ fn walk(
                 frames.opaque(hidden);
                 hidden_run = hidden;
             }
+        }
+        if plan.is_none() {
+            follow(&events, &event, name, parent, frames, &mut fields)?;
         }
         // Properties of the current run, or of the paragraph being replaced.
         if let Some((open, paragraph)) = &mut capture
@@ -384,6 +389,70 @@ fn walk(
         return Err(Refusal::Damaged);
     }
     Ok(inserted)
+}
+
+/// Follow Word's fields and notes, to find the citations it keeps up to date.
+fn follow(
+    events: &Events<'_>,
+    event: &Event<'_>,
+    name: &[u8],
+    parent: Option<&[u8]>,
+    frames: &mut Frames,
+    fields: &mut Vec<(String, Option<usize>)>,
+) -> Result<(), Refusal> {
+    let mut end = |frames: &mut Frames| {
+        if let Some((_, Some(live))) = fields.pop() {
+            frames.shown(live);
+        }
+    };
+    match event {
+        Event::Start(element) | Event::Empty(element) => match name {
+            b"w:fldChar" => match events.attribute(element, "w:fldCharType")?.as_deref() {
+                Some("begin") => fields.push((String::new(), None)),
+                Some("separate") => {
+                    if let Some((code, live)) = fields.last_mut() {
+                        *live = frames.show(code)?;
+                    }
+                }
+                Some("end") => end(frames),
+                _ => {}
+            },
+            b"w:fldSimple" if matches!(event, Event::Start(_)) => {
+                let code = events.attribute(element, "w:instr")?.unwrap_or_default();
+                let live = frames.show(&code)?;
+                fields.push((code, live));
+            }
+            b"w:footnoteReference" | b"w:endnoteReference" => {
+                if let Some(id) = events.attribute(element, "w:id")? {
+                    let kind = if name == b"w:footnoteReference" { "foot" } else { "end" };
+                    frames.refer(format!("{kind}{id}"));
+                }
+            }
+            b"w:footnote" | b"w:endnote" => {
+                let kind = if name == b"w:footnote" { "foot" } else { "end" };
+                let id = events.attribute(element, "w:id")?.unwrap_or_default();
+                frames.note(Some(&format!("{kind}{id}")));
+            }
+            _ => {}
+        },
+        Event::End(_) => match name {
+            b"w:fldSimple" => end(frames),
+            b"w:footnote" | b"w:endnote" => frames.note(None),
+            _ => {}
+        },
+        Event::Text(_) | Event::GeneralRef(_) | Event::CData(_) if parent == Some(b"w:instrText") => {
+            if let Some((code, _)) = fields.last_mut() {
+                match event {
+                    Event::Text(chunk) => code.push_str(&chunk.xml10_content()),
+                    Event::GeneralRef(entity) => code.push(reference(entity)?),
+                    Event::CData(data) => code.push_str(&data[..]),
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 /// `w:rPr` from `base` with `run`'s formatting added.

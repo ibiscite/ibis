@@ -102,9 +102,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
         store.birdLooksUp = { [weak self] in self?.statusMenu.lookUp() }
         store.didReceiveDelivery = { text, _ in
-            // A closed picker has no notice line. Announce the outcome without
-            // opening another panel or putting the copied citation on screen.
-            NoticeHUD.announce(text)
+            // A closed picker has no notice line. The pill never takes the keyboard,
+            // and the sentence never holds the citation.
+            NoticeHUD.shared.show(text)
         }
         store.didAppendProject = { [weak self] in self?.statusMenu.projectAppend = $0 }
         store.didSaveSettings = { [weak self] saved in
@@ -136,6 +136,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             engine: engine, shortcuts: shortcuts, loginItem: loginItem,
             libraries: libraries,
             reloadLibrary: { [weak self] in self?.reloadLibrary() },
+            chooseLibrary: { [weak self] window in self?.chooseLibrary(missing: nil, in: window) },
             aiAdditions: aiAdditions,
             updates: updates.status ?? ReviewState.requested?.updateStatus,
             applied: { [weak self] saved in
@@ -200,17 +201,12 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         let window = WelcomeWindow(
             engine: engine, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries,
             updates: updates.status ?? ReviewState.requested?.updateStatus,
-            chooseLibrary: { [weak self] window, missing in self?.chooseLibraryFile(missing: missing, in: window) },
-            connectSource: { [weak self] in
-                self?.activateAppWindow()
-                self?.settings.show(.libraries)
-            },
+            useSource: { [weak self] window, source in self?.useLibrarySource(source, in: window) },
             openLibrary: { [weak self] in self?.showHome(section: .library) },
             tryPractice: { [weak self] in
                 guard let self, !updates.restarting, !panel.pickerIsOpen else { return }
                 panel.summonPractice()
             },
-            startCiting: { [weak self] in self?.showPicker(for: .reopen) },
             applied: { [weak self] saved in
                 guard let self else { return }
                 store.applySettings(saved)
@@ -958,7 +954,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             case .allowFileAccess: PickerStore.openPrivacy("Privacy_FilesAndFolders")
             }
         case let .copyRecent(copy):
-            let token = ibis_native_begin()
+            let token = ibis_native_begin(false)
             Task {
                 do {
                     let content = try await systemActions.citation(.recent(copy: copy))
@@ -968,9 +964,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         case let .undoProjectAppend(append):
             Task {
                 do {
-                    let result = try await engine.requestPickerProjectUndo(.init(language: PickerWords.language, project: append.project, token: append.token))
+                    let result = try await engine.requestPickerProjectUndo(.init(append: append, language: PickerWords.language))
                     NoticeHUD.shared.show(result.message)
-                    if statusMenu.projectAppend == append { statusMenu.projectAppend = nil }
+                    if result.undone, statusMenu.projectAppend == append { statusMenu.projectAppend = nil }
                 } catch { NoticeHUD.shared.show(pickerError(error)) }
             }
         case .allowPaste:
@@ -1047,7 +1043,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         guard !updates.restarting else { return }
         toggleCount += 1
         // On Welcome's practice step the shortcut opens the isolated sample picker.
-        if welcomeWindow?.answersShortcut == true {
+        if let welcomeWindow, welcomeWindow.answersShortcut {
+            welcomeWindow.practiceOpened()
             panel.summonPractice()
             return
         }
@@ -1105,20 +1102,25 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 self.cancelLibraryChoice(in: window)
                 return
             }
-            switch sheet.sources[index].id {
-            case .previousZotero: self.useLibrary(.zotero(restoreNightly: true), fromSettings: window != nil)
-            case .zotero: self.useLibrary(.zotero(restoreNightly: false), fromSettings: window != nil)
-            case .zoteroWeb:
-                self.panel.choosingLibrary = false
-                self.showZoteroWeb()
-            case .file: self.chooseLibraryFile(missing: nil, in: window, extensions: sources.libraryExtensions)
-            }
+            self.useLibrarySource(sheet.sources[index].id, in: window, extensions: sources.libraryExtensions)
         }
         if let window {
             alert.beginSheetModal(for: window, completionHandler: finished)
         } else {
             activateTitledWindow()
             finished(alert.runModal())
+        }
+    }
+
+    private func useLibrarySource(_ source: SettingsLibrarySourceId, in window: NSWindow?, extensions: [String]? = nil) {
+        switch source {
+        case .myLibrary: useLibrary(.mine, fromSettings: window != nil)
+        case .previousZotero: useLibrary(.zotero(restoreNightly: true), fromSettings: window != nil)
+        case .zotero: useLibrary(.zotero(restoreNightly: false), fromSettings: window != nil)
+        case .zoteroWeb:
+            panel.choosingLibrary = false
+            showZoteroWeb()
+        case .file: chooseLibraryFile(missing: nil, in: window, extensions: extensions)
         }
     }
 

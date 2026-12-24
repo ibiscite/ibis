@@ -1,7 +1,7 @@
 //! Append a citation's entries as one guarded write, with one exact undo.
-use super::{Proposals, Target, WriteError, WriteProblem, bib};
+use super::{Proposals, WriteError, WriteProblem, bib};
 use crate::chosen::Chosen;
-use crate::{Cancellation, Doubt, KeyCheck, ProjectRead, settings};
+use crate::{Cancellation, Doubt, KeyCheck, ProjectRead};
 use ibis_core::contract::{Fingerprint, Language, Record, picker::ProjectAppendUndo};
 use ibis_sources::bibtex_edit::BibFile;
 use std::collections::BTreeMap;
@@ -12,18 +12,20 @@ pub(crate) struct Appended {
     pub undo: Fingerprint,
 }
 
-pub(crate) fn saved_target(store: &Proposals, name: &str) -> Result<Target, WriteError> {
-    let loaded = settings::load(&store.dir().with_file_name("settings.json"));
-    let settings = loaded.cites().map_err(|_| WriteProblem::NotOpen)?;
-    let writing = settings::writings::find(settings, name).map_err(|_| WriteProblem::NotOpen)?;
-    let path = writing.bibliography.as_deref().ok_or(WriteProblem::NoTarget)?;
-    bib::target(Chosen::saved(path))
-}
-
-pub(crate) fn undo_notice(project: String, token: Fingerprint, language: Language) -> ProjectAppendUndo {
+pub(crate) fn undo_notice(
+    file: std::path::PathBuf,
+    project: String,
+    token: Fingerprint,
+    language: Language,
+) -> ProjectAppendUndo {
     let title =
         crate::catalogue::text_in(language, "picker-project-undo", None, &[("project", &project)]).unwrap_or_default();
-    ProjectAppendUndo { project, token, title }
+    ProjectAppendUndo {
+        file,
+        project,
+        token,
+        title,
+    }
 }
 
 pub(crate) fn append(

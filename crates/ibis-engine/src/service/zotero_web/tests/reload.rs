@@ -308,7 +308,7 @@ fn a_document_keeps_its_details_when_zotero_org_cannot_be_read_now() {
     }))
     .unwrap();
     let refresh = |engine: &Engine, request: &FieldsRequest| match engine.document_fields(request, &cancel).unwrap() {
-        FieldsResult::Refreshed(answer) => answer,
+        FieldsResult::Refreshed(answer) => *answer,
         refused => panic!("{refused:?}"),
     };
     let written = refresh(&engine, &request).edits.remove(0);

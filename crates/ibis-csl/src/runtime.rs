@@ -62,6 +62,7 @@ impl Session {
                             crate::catalog::locale_xml(&tag).ok().flatten()
                         })?,
                     )?;
+                    ctx.eval::<(), _>(include_str!("remember.js"))?;
                     ctx.eval::<(), _>(include_str!("bridge.js"))?;
                     // Snapshot trusted presentation data before any reference is supplied.
                     let table: String = ctx.eval("JSON.stringify(CSL.SUPERSCRIPTS)")?;

@@ -134,8 +134,8 @@ public sealed partial class PickerWindow
 
         offeredWelcome = true;
         var window = new WelcomeWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, OpeningHost,
-            EnableWelcomeShortcut, WelcomePractice, () => ShowSettingsPage(SettingsPageId.Libraries),
-            () => OpenIbisWindow(), () => ShowPopup(forceForeground: true));
+            EnableWelcomeShortcut, WelcomePractice, () => OpenIbisWindow());
+        window.Rows.ZoteroWeb = () => ShowLibraryDetail(new SettingsDetailTargetZoteroWeb());
         welcomeWindow = window;
         ApplyAppearance(window);
         window.Closed += (_, _) =>
@@ -551,7 +551,7 @@ public sealed partial class PickerWindow
 
     private void SubmitSettingsChange(SettingsRows origin, SettingsChangeRequest request)
     {
-        if (request is (SettingsChangeRequestSet or SettingsChangeRequestChooseWritingPlaces or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetKey or SettingsChangeRequestSetAppDelivery or
+        if (request is (SettingsChangeRequestSet or SettingsChangeRequestUseRecommended or SettingsChangeRequestChooseWritingPlaces or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetKey or SettingsChangeRequestSetAppDelivery or
             SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset or SettingsChangeRequestClearHistory)
             && ReferenceEquals(settingsWindow?.Rows, origin))
             preferencesChanged = true;
@@ -668,9 +668,10 @@ public sealed partial class PickerWindow
             return;
 
         args.Handled = true;
-        int showing = showings;
+        // Escape takes the drop back, also when the picker is open again by the time an answer comes.
+        long drop = showing;
         var paths = await DroppedPaths.ReadAsync(args);
-        if (!CanDropFiles || showing != showings || paths is { Length: 0 })
+        if (!CanDropFiles || showing != drop || paths is { Length: 0 })
             return;
         if (paths is null)
         {
@@ -681,13 +682,12 @@ public sealed partial class PickerWindow
         Enqueue(async client =>
         {
             var dropped = await DroppedPaths.UseAsync(client, DropPlace.Picker, paths, closing.Token);
-            // Escape while the engine answers takes the drop back, also once the picker is open again.
-            if (!CanDropFiles || showing != showings)
+            if (!CanDropFiles || showing != drop)
                 return;
             switch (dropped)
             {
                 case DroppedFilesOpenLibrary library:
-                    QueueLibraryChoice(() => library.Path);
+                    QueueLibraryChoice(() => AppWindow.IsVisible && showing == drop ? library.Path : null);
                     break;
                 case DroppedFilesLookUpPdf pdf:
                     LookUp(new PickerIntentLookupPdf(pdf.Path));

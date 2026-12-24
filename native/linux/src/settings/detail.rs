@@ -4,8 +4,8 @@ use crate::{engine::Process, word};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use ibis_core::contract::settings::{
-    SettingsDetailAction as Effect, SettingsDetailControl as Control, SettingsDetailRequest,
-    SettingsDetailTarget as Target, SettingsFilePurpose,
+    SettingsChangeRequest as Change, SettingsDetailAction as Effect, SettingsDetailControl as Control,
+    SettingsDetailRequest, SettingsDetailTarget as Target, SettingsFilePurpose,
 };
 use ibis_engine::settings::declaration::Declaration;
 use ibis_engine::settings::detail::SettingsDetailRow;
@@ -191,7 +191,9 @@ impl Content {
                     .build(),
             );
         }
-        let mut entry = None;
+        let mut entry: Option<gtk::Widget> = None;
+        // The field says its own label, so it stands alone.
+        let mut named = false;
         for control in row.controls {
             match control {
                 Control::Button {
@@ -264,6 +266,52 @@ impl Content {
                     });
                     card.add_suffix(&choice);
                 }
+                Control::ProjectName { existing, name, label } => {
+                    let field = adw::EntryRow::builder()
+                        .title(&row.label)
+                        .use_markup(false)
+                        .text(&name)
+                        .show_apply_button(existing.is_some())
+                        .build();
+                    let content = Rc::downgrade(self);
+                    let save = move |field: &adw::EntryRow| {
+                        let name = field.text().trim().to_owned();
+                        if let Some(content) = content.upgrade().filter(|_| !name.is_empty()) {
+                            content.perform(Effect::Change {
+                                return_to_parent: existing.is_some(),
+                                request: Change::NameProject {
+                                    existing: existing.clone(),
+                                    name,
+                                },
+                            });
+                        }
+                    };
+                    if name.is_empty() {
+                        let add = gtk::Button::builder()
+                            .label(&label)
+                            .valign(gtk::Align::Center)
+                            .sensitive(false)
+                            .build();
+                        field.connect_changed(glib::clone!(
+                            #[weak]
+                            add,
+                            move |field| add.set_sensitive(!field.text().trim().is_empty())
+                        ));
+                        add.connect_clicked(glib::clone!(
+                            #[weak]
+                            field,
+                            #[strong]
+                            save,
+                            move |_| save(&field)
+                        ));
+                        field.add_suffix(&add);
+                        field.connect_entry_activated(save);
+                    } else {
+                        field.connect_apply(save);
+                    }
+                    entry = Some(field.upcast());
+                    named = true;
+                }
                 Control::SecretEntry {
                     placeholder, purpose, ..
                 } => {
@@ -282,16 +330,18 @@ impl Content {
                         field.set_text("");
                         if let Some(content) = content.upgrade().filter(|_| !text.is_empty()) {
                             content.perform(Effect::Change {
-                                request: ibis_core::contract::settings::SettingsChangeRequest::Enter { purpose, text },
+                                request: Change::Enter { purpose, text },
                                 return_to_parent: false,
                             });
                         }
                     });
-                    entry = Some(field);
+                    entry = Some(field.upcast());
                 }
             }
         }
-        section.add(&card);
+        if !named {
+            section.add(&card);
+        }
         if let Some(entry) = entry {
             section.add(&entry);
         }
@@ -326,12 +376,13 @@ impl Content {
                 }
             }
             Effect::PickFile { purpose } => self.pick_file(purpose),
+            Effect::PickProjectFile { name } => self.pick_project_file(name),
             Effect::InstallUserPath { .. } => {}
             Effect::Agent { request } => self.write(false, false, move |stream| {
                 stream.request_settings_ai_change(&request).map(|result| result.outcome)
             }),
             Effect::Change {
-                request: ibis_core::contract::settings::SettingsChangeRequest::ClearHistory {},
+                request: Change::ClearHistory {},
                 ..
             } => (self.host.settings_act)(SettingsAct::ClearHistory),
             Effect::Change {
@@ -341,6 +392,29 @@ impl Content {
                 stream.request_settings_change(&request).map(|result| result.notice)
             }),
         }
+    }
+
+    fn pick_project_file(self: &Rc<Self>, name: String) {
+        let Some(window) = self.host.window.upgrade() else {
+            return;
+        };
+        let dialog = gtk::FileDialog::builder()
+            .modal(true)
+            .title(word("settings-project-choose-bibliography"))
+            .default_filter(&super::files_named(&["bib"]))
+            .build();
+        let content = Rc::downgrade(self);
+        dialog.open(Some(&window), gio::Cancellable::NONE, move |response| {
+            let file = response.ok().and_then(|file| file.path());
+            if let Some(content) = content.upgrade()
+                && let Some(file) = file.and_then(|path| path.into_os_string().into_string().ok())
+            {
+                content.perform(Effect::Change {
+                    request: Change::SetProjectFile { name, file: Some(file) },
+                    return_to_parent: false,
+                });
+            }
+        });
     }
 
     fn pick_file(self: &Rc<Self>, purpose: SettingsFilePurpose) {
@@ -370,8 +444,7 @@ impl Content {
                         content.read(None);
                         return;
                     }
-                    let request =
-                        ibis_core::contract::settings::SettingsChangeRequest::SetBackupFolder { folder: Some(folder) };
+                    let request = Change::SetBackupFolder { folder: Some(folder) };
                     content.write(false, true, move |stream| {
                         stream.request_settings_change(&request).map(|result| result.notice)
                     });
@@ -422,9 +495,7 @@ impl Content {
                 if kept {
                     content.write(false, true, move |stream| {
                         stream
-                            .request_settings_change(&ibis_core::contract::settings::SettingsChangeRequest::KeepBib {
-                                file: Some(file),
-                            })
+                            .request_settings_change(&Change::KeepBib { file: Some(file) })
                             .map(|_| None)
                     });
                     return;
@@ -432,9 +503,7 @@ impl Content {
                 content.write(false, importing, move |stream| {
                     if style {
                         stream
-                            .request_settings_change(
-                                &ibis_core::contract::settings::SettingsChangeRequest::ImportStyle { file },
-                            )
+                            .request_settings_change(&Change::ImportStyle { file })
                             .map(|_| None)
                     } else {
                         let request = ibis_core::contract::settings::SettingsBackupRequest { file };
@@ -489,6 +558,10 @@ impl Content {
                     } else {
                         content.read(notice);
                     }
+                }
+                // The engine's own refusal says what to do; anything else is a lost connection.
+                Ok(Err(error)) if error.kind() == io::ErrorKind::InvalidInput => {
+                    content.read(Some(error.to_string()));
                 }
                 _ => content.read(Some(word("picker-native-request-failed"))),
             }

@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
 import { call, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, fields, findClues, run, survey, unlink, workKey } from "./client.mjs";
+import { served } from "./served.mjs";
 import { document as wordDocument, otherManagers, spaceAfter, textDocument } from "./office.mjs";
 
 const executable = process.env.IBIS;
@@ -18,15 +19,20 @@ const LIBRARY = `@book{vale2024, author = {Vale, Avery}, title = {Lanterns of th
 `;
 let folder;
 let library;
+let engine;
 before(async () => {
   folder = await mkdtemp(join(tmpdir(), "ibis-word-"));
   library = join(folder, "refs.bib");
   await writeFile(library, LIBRARY);
+  engine = served(executable, ["--file", library]);
 });
-after(() => rm(folder, { recursive: true, force: true }));
+after(async () => {
+  engine.close();
+  await rm(folder, { recursive: true, force: true });
+});
 
 function ibis(params) {
-  return fields(executable, ["--file", library], params);
+  return engine.call("fields", params);
 }
 
 const asked = new Map();
@@ -75,7 +81,7 @@ async function lookup(params) {
   return JSON.parse(stdout).data;
 }
 
-const placement = (request) => call(executable, [], "placement", request);
+const placement = (request) => engine.call("placement", request);
 const document = (context, plan = placement) => wordDocument(context, plan);
 
 // Word's object model, as far as office.mjs uses it. The main text is a list
@@ -86,7 +92,22 @@ class Result {
     // Each paragraph's [left, first line] indent. A paragraph break copies
     // the format of the paragraph it splits, as in Word.
     this.indents = [[0, 0]];
-    this.font = { set: (font) => { for (const run of this.runs) Object.assign(run.font, font); } };
+    const runs = () => this.runs;
+    this.font = {
+      load() {},
+      // Null where the runs differ, as in Word.
+      get superscript() { return [...new Set(runs().map(({ font }) => Boolean(font.superscript)))].reduce((one, two) => one === two ? one : null); },
+      set: (font) => { for (const run of runs()) Object.assign(run.font, font); },
+    };
+  }
+  // The end of the field, and what stands between it and a caret after it.
+  getRange(where) {
+    assert.equal(where, "End");
+    const { story } = this.owner;
+    return { expandTo: ({ owner: { caret } }) => ({
+      load() {},
+      text: shown(story.slice(story.indexOf(this.owner) + 1, Math.ceil(caret))),
+    }) };
   }
   get text() {
     return this.runs.map((run) => run.text).join("").replaceAll("\n", "\r");
@@ -107,12 +128,16 @@ class Result {
   insertText(text, where) {
     const run = { text, font: {} };
     if (where === "Replace") {
-      this.runs = [run];
+      // Under Track Changes the old text stays beside the new.
+      this.runs = [run, ...(this.owner.keeps() ? this.runs : [])];
       this.indents = [this.indents[0]];
     } else if (where === "End") this.runs.push(run);
     else throw new Error(`unexpected ${where}`);
     for (const _ of text.matchAll(/\n/g)) this.indents.push([...this.indents.at(-1)]);
     return this.part(run);
+  }
+  getReviewedText(version) {
+    return { value: this.owner[version === "Current" ? "deleted" : "inserted"] ? "" : this.text };
   }
   // Word for Windows puts text inserted after a run outside the field, so the
   // pieces offer no insertText of their own.
@@ -121,6 +146,8 @@ class Result {
   }
   get paragraphs() {
     const paragraph = (indent) => ({
+      load() {},
+      style: "Normal",
       set leftIndent(value) { indent[0] = value; },
       set firstLineIndent(value) { indent[1] = value; },
     });
@@ -134,25 +161,34 @@ function relation(story, from, to) {
   return { value: here < there ? "Before" : here > there ? "After" : "Equal" };
 }
 
+const tracks = (story) => story.word.context.document.changeTrackingMode !== "Off";
+
 class Field {
   constructor(story) {
     this.story = story;
     this.code = "";
     this.result = new Result("");
     this.result.owner = this;
+    this.inserted = tracks(story);
   }
   load() {}
+  // Whether Word keeps what a change replaces: not within the person's own tracked insertion.
+  keeps() {
+    return tracks(this.story) && !this.inserted;
+  }
   delete() {
-    this.story.splice(this.story.indexOf(this), 1);
+    if (this.keeps()) this.deleted = true;
+    else this.story.splice(this.story.indexOf(this), 1);
   }
   // Word keeps the field's last result as plain text.
   unlink() {
     this.story.splice(this.story.indexOf(this), 1, new TextRange(this.story, this.result.text, (index) => this.story.word.noteAt(index)));
   }
-  // Only fields of the main text are selected.
   select(mode) {
     assert.ok(mode === "Start" || mode === "End", mode);
-    this.story.word.caret = this.story.indexOf(this) + (mode === "End" ? 1 : 0);
+    const { word } = this.story;
+    word.inNote = this.story === word.main ? null : this;
+    if (!word.inNote) word.caret = this.story.indexOf(this) + (mode === "End" ? 1 : 0);
   }
 }
 
@@ -172,9 +208,10 @@ function placed(story, item) {
 
 // The main text is one paragraph: what comes before a place is the text of
 // every item before it, and a space at the end of typed text is the space before the place.
+const shown = (items) => items.map((item) => item.result?.text ?? item.text ?? "\u0002").join("");
 function upTo(story, index) {
   const previous = story[index - 1];
-  const text = story.slice(0, index).map((item) => item.result?.text ?? item.text ?? "\u0002").join("");
+  const text = shown(story.slice(0, index));
   const first = (where, piece) => {
     assert.equal(where, "End");
     story.splice(previous ? story.indexOf(previous) + 1 : 0, 0, piece);
@@ -183,6 +220,8 @@ function upTo(story, index) {
   return {
     load() {},
     text,
+    fields: { load() {}, items: story.slice(0, index).filter((item) => item instanceof Field) },
+    getReviewedText: () => ({ value: shown(story.slice(0, index).filter((item) => !item.deleted)) }),
     font: here(story.word.font).font,
     search(pattern) {
       assert.equal(pattern, " ");
@@ -275,7 +314,6 @@ class Word {
     this.context = {
       sync: async () => {},
       document: {
-        // Word without WordApi 1.4 has no changeTrackingMode; this one is Off until a test turns it on.
         changeTrackingMode: "Off",
         activeWindow: { load() {}, isActive: true },
         isReadOnly: false,
@@ -310,7 +348,13 @@ class Word {
         // As in Word, a field or note made at the selection leaves the caret
         // in front of it until Ibis selects past it.
         getSelection: () => {
-          const caret = this.caret;
+          const { caret, inNote } = this;
+          if (inNote) return { insertOoxml: (xml, where) => {
+            assert.equal(where, "End");
+            const field = made(inNote.story, xml);
+            inNote.story.splice(inNote.story.indexOf(inNote) + 1, 0, field);
+            return inserted(field);
+          } };
           const selection = {
           font: here().font,
           owner: { caret: caret - 0.5 },
@@ -358,7 +402,10 @@ class Word {
     };
   }
   noteAt(index) {
-    const note = { notes: [], delete: () => this.main.splice(this.main.indexOf(note), 1) };
+    const note = { notes: Object.assign([], { word: this }), inserted: tracks(this.main), delete: () => {
+      if (tracks(this.main) && !note.inserted) note.deleted = true;
+      else this.main.splice(this.main.indexOf(note), 1);
+    } };
     note.reference = {
       owner: note,
       select: (mode = "Select") => {
@@ -668,7 +715,7 @@ test("the Document tab groups citations under the heading before each, in the te
   assert.deepEqual(await document(new Word().context).sections(), { headings: [], under: {} });
 });
 
-test("the Document tab finds the bibliography, and asks before rewriting under Track Changes", async () => {
+test("the Document tab finds the bibliography", async () => {
   const word = new Word();
   const doc = document(word.context);
   assert.equal((await survey(doc)).bibliography, null);
@@ -678,11 +725,6 @@ test("the Document tab finds the bibliography, and asks before rewriting under T
   assert.equal(shown.citations.length, 1);
   assert.equal(typeof shown.bibliography, "string");
   assert.equal(await doc.reveal(shown.bibliography), true);
-  assert.equal(await doc.tracking(), false);
-  word.context.document.changeTrackingMode = "TrackAll";
-  assert.equal(await doc.tracking(), true);
-  word.context.document.changeTrackingMode = "Off";
-  assert.equal(await doc.tracking(), false);
 });
 
 test("a document Writer saved with its citations as text is not taken for one without citations", async () => {
@@ -989,6 +1031,111 @@ test("a restyle moves citations into footnotes and back, as Zotero does", async 
   // A citation first in its paragraph gets no space before it.
   assert.deepEqual(word.texts(), ["(Fen, 2023)", "Lanterns light the way", " ", "(Vale, 2024)", "and clouds gather"]);
   assert.ok(word.main.every((item) => !item.notes));
+});
+
+/** `Lanterns (Fen, 2023) and (Vale, 2024)` and a bibliography, from here on under Track Changes. */
+async function trackedPaper() {
+  const word = new Word();
+  word.type("Lanterns");
+  await apa(word, "insert", { key: "fen2023" });
+  word.type(" and");
+  await apa(word, "insert", { key: "vale2024" });
+  await apa(word, "bibliography", {});
+  word.context.document.changeTrackingMode = "TrackAll";
+  return word;
+}
+const restyle = (word, style) => run("refresh", { style }, document(word.context), ibis);
+const citedFields = (word) => word.main.flatMap((item) => item.notes ?? [item]).filter((item) => item instanceof Field);
+
+test("under Track Changes a restyle, a refresh and an insertion leave one of each citation, and tracking on", async () => {
+  const word = await trackedPaper();
+  const before = word.texts();
+  await restyle(word, "chicago-notes-bibliography");
+  assert.equal(word.main.filter((item) => item.notes).length, 2);
+  assert.ok([...word.main, ...citedFields(word)].every((item) => !item.inserted && !item.deleted));
+  await restyle(word, "apa");
+  assert.equal(word.texts().join(""), before.join(""));
+  await apa(word, "insert", { key: "fen2023" });
+  // What the person adds is theirs to see and to reject; what follows from it is not.
+  assert.equal(citedFields(word).length, 4);
+  assert.deepEqual(citedFields(word).filter((field) => field.inserted).map(({ result }) => result.text), ["(Fen, 2023)"]);
+  assert.equal(citedFields(word).filter((field) => field.code.includes("ZOTERO_BIBL")).length, 1);
+  assert.equal(word.context.document.changeTrackingMode, "TrackAll");
+});
+
+test("under Track Changes a deleted citation stays deleted, and an inserted one stays the person's insertion", async () => {
+  const word = await trackedPaper();
+  const [fen, vale] = citedFields(word);
+  fen.delete();
+  vale.inserted = true;
+  const { fields } = await document(word.context).read();
+  assert.equal(fields.length, 2);
+  await restyle(word, "chicago-notes-bibliography");
+  assert.ok(fen.deleted && word.main.includes(fen));
+  assert.equal(fen.result.text, "(Fen, 2023)");
+  assert.equal(fields.some(({ text }) => text.includes("Fen")), true, "the list changes only with the restyle");
+  assert.doesNotMatch(word.texts().at(-1), /Fen/);
+  assert.deepEqual(word.main.filter((item) => item.notes).map((note) => [note.inserted, note.notes[0].inserted]), [[true, true]]);
+  await restyle(word, "apa");
+  assert.deepEqual(citedFields(word).map((field) => [Boolean(field.deleted), field.inserted]), [[true, false], [false, true], [false, false]]);
+});
+
+test("under Track Changes, what the person decides about a citation or the bibliography can be accepted or rejected", async () => {
+  const first = async (word) => (await document(word.context).read()).fields[0];
+  const page = async (word) => {
+    const original = await first(word);
+    await run("revise", { field: original.id, original, index: 0, page: "41" }, document(word.context), ibis);
+  };
+  const restore = async (word) => {
+    const original = await first(word);
+    await run("restore", { field: original.id, original }, document(word.context), ibis);
+  };
+  const leaveOut = async (word) => {
+    const { snapshot, field, entries } = await run("review-bibliography", {}, document(word.context), ibis);
+    await run("edit-bibliography", { snapshot, field, uri: entries[0][0], text: "" }, document(word.context), ibis);
+  };
+  const notes = "chicago-notes-bibliography";
+  for (const [decide, style, other] of [[page, "apa", notes], [restore, "apa", notes], [leaveOut, "apa", notes], [page, notes, "apa"]]) {
+    const word = await trackedPaper();
+    if (style !== "apa") await restyle(word, style);
+    if (decide === restore) citedFields(word)[0].result.runs = [{ text: "(Fen, by hand)", font: {} }];
+    const without = (state) => citedFields(word).filter((field) => !field[state]).map(({ result }) => result.text);
+    const before = without();
+    await decide(word);
+    const changed = () => citedFields(word).filter((field) => field.inserted || field.deleted).map((field) => [Boolean(field.deleted), field.inserted]);
+    assert.deepEqual(changed(), [[true, false], [false, true]], `${style} ${decide.name}`);
+    assert.deepEqual(without("inserted"), before, "rejected, the old one is back");
+    const accepted = without("deleted");
+    assert.equal(accepted.filter((text, at) => text !== before[at]).length, 1);
+    assert.equal((await document(word.context).read()).fields.length, 3, "the old one no longer counts");
+    assert.equal(word.context.document.changeTrackingMode, "TrackAll");
+    // Another style before the review loses neither of the two.
+    await restyle(word, other);
+    assert.deepEqual(changed().map(([deleted]) => deleted).sort(), [false, true], `${style} ${decide.name}, then ${other}`);
+  }
+});
+
+test("Track Changes goes on again when Word stops a change", async () => {
+  // A style that moves the citations, and one that only rewrites them.
+  for (const style of ["chicago-notes-bibliography", "modern-language-association"]) {
+    const word = await trackedPaper();
+    const { sync } = word.context;
+    let mode = "TrackAll";
+    let stopped = false;
+    const asked = [];
+    Object.defineProperty(word.context.document, "changeTrackingMode", { get: () => mode, set: (value) => { asked.push(mode = value); } });
+    word.context.sync = async () => {
+      if (!stopped && asked.includes("Off")) {
+        // Word carried out this step as far as turning it off.
+        stopped = true;
+        mode = "Off";
+        throw new Error("Word stopped");
+      }
+      return sync();
+    };
+    await assert.rejects(restyle(word, style));
+    assert.deepEqual([stopped, mode], [true, "TrackAll"], style);
+  }
 });
 
 test("two citations side by side stay apart through a note style and back", async () => {
@@ -1371,6 +1518,30 @@ function takeOnFormatting(t) {
   });
 }
 
+test("raised numbers side by side stay apart, and one stands right after its word", async () => {
+  const word = new Word();
+  const cite = async (key) => {
+    word.caret = word.main.length;
+    await run("insert", { style: "nature", key }, document(word.context), ibis);
+  };
+  word.type("in 2020");
+  await cite("vale2024");
+  await cite("fen2023");
+  assert.deepEqual(word.texts(), ["in 2020", "1", " ", "2"]);
+  word.type(" and 2");
+  await cite("vale2024");
+  assert.deepEqual(word.texts().slice(4), [" and 2", "1"]);
+});
+
+test("text deleted under Track Changes does not count before a new citation", async () => {
+  const word = new Word();
+  word.type("Seen (");
+  word.type("often").deleted = true;
+  word.caret = word.main.length;
+  await apa(word, "insert", { key: "vale2024" });
+  assert.deepEqual(word.texts(), ["Seen (", "often", "(Vale, 2024)"]);
+});
+
 test("a restyle from a superscript style to APA leaves no raised text", async (t) => {
   takeOnFormatting(t);
   const word = new Word();
@@ -1440,6 +1611,12 @@ test("a refused refresh names the citation that stopped it", async () => {
   await run("edit", { field: "b2", original: damaged, key: "vale2024" }, doc, ibis);
   assert.equal((await citations(doc))[1].text, "(Vale, 2024)");
   assert.deepEqual((await ask()).kept, []);
+  // Two at once: either can go first, and the answer names the one still to do.
+  for (const field of fields) field.code = `${field.code.slice(0, 120)} `;
+  const swap = async (at) => run("edit", { field: `b${at + 1}`, original: (await citations(doc))[at], key: "fen2023" }, doc, ibis);
+  assert.equal((await swap(1)).damaged, fields[0].result.text);
+  assert.equal((await swap(0)).damaged, undefined);
+  assert.deepEqual((await citations(doc)).map(({ text }) => text), ["(Fen, 2023)", "(Fen, 2023)"]);
 });
 
 test("a caret in a footnote is not called a document that changed", async () => {

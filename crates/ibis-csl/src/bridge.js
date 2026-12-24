@@ -96,26 +96,25 @@
   // shows the break, so the text keeps it too, and one-line folding spaces it.
   CSL.Output.Formats.text["@display/block"] = (state, str) => "\n" + str + "\n";
   CSL.Output.Formats.text["@display/indent"] = (state, str) => "\n    " + str + "\n";
-  // The processor opens a style's date output level with the date's own node
-  // at build time, affixes included; only after its first range does it reopen
-  // with the affix-free copy. So the first year range a compiled style prints
-  // gets the affixes twice: "(2020–(2026))". Open with the copy from the start.
-  // A range's second date reopens with the copy of whichever date the style
-  // built last, so a citation borrowed the bibliography's bold: "2021–**2024**".
-  // The date's own level already formats the whole range, so the copy left for
-  // that reopening formats nothing.
+  // The processor writes the end of a date range, such as the 2026 of
+  // "2020–2026", through a second queue. The level open there is the one the
+  // last range left or, before the first range, the last date the style
+  // built. So a range took affixes, a delimiter or bold from another date:
+  // "(2020–(2026))", "2021–**2024**". Each date opens its own, with its
+  // delimiter only: its own level already formats the whole range.
   const buildDate = CSL.Node.date.build;
   CSL.Node.date.build = function (state, target) {
-    if (this.tokentype !== CSL.START && this.tokentype !== CSL.SINGLETON) return buildDate.call(this, state, target);
-    const node = this;
-    state.dateput.openLevel = function (token) {
-      return CSL.Output.Queue.prototype.openLevel.call(this, token === node ? state.tmp.date_token : token);
-    };
-    try { return buildDate.call(this, state, target); } finally {
-      delete state.dateput.openLevel;
-      state.tmp.date_token = CSL.Util.cloneToken(state.tmp.date_token);
-      state.tmp.date_token.decorations = [];
+    if (this.tokentype === CSL.START || this.tokentype === CSL.SINGLETON) {
+      const range = CSL.Util.cloneToken(this);
+      range.strings.prefix = range.strings.suffix = "";
+      range.decorations = [];
+      this.execs.unshift((state) => {
+        state.tmp.date_token = range;
+        state.dateput.string(state, state.dateput.queue);
+        state.dateput.openLevel(range);
+      });
     }
+    return buildDate.call(this, state, target);
   };
   let literalLessThan = null;
   const checkedText = (text) => literalLessThan && text ? text.split(literalLessThan).join("<") : text;
@@ -136,10 +135,38 @@
   };
   CSL.Output.Formats.html["@DOI/true"] = link;
   CSL.Output.Formats.html["@URL/true"] = link;
+  // The steps below run for every piece of text and every element of a style,
+  // hundreds of thousands of times for one thesis. Each does what the
+  // processor's own does, without its work where nothing can change.
+  const escaped = new RegExp(`[&<>]|\\s\\s|${CSL.SUPERSCRIPTS_REGEXP.source}`);
   for (const format of ["text", "html", "rtf"]) {
     const escape = CSL.Output.Formats[format].text_escape;
-    CSL.Output.Formats[format].text_escape = (text) => escape(checkedText(text));
+    CSL.Output.Formats[format].text_escape = (text) => {
+      const checked = checkedText(text);
+      return checked && format === "html" && !escaped.test(checked) ? checked : escape(checked);
+    };
   }
+  const FlipFlopper = CSL.Util.FlipFlopper;
+  CSL.Util.FlipFlopper = function (state) {
+    FlipFlopper.call(this, state);
+    const processTags = this.processTags;
+    const marks = ["<", '"', "'", "\u2019", ...["open-quote", "close-quote", "open-inner-quote", "close-inner-quote"].map((term) => state.getTerm(term)).filter(Boolean)];
+    this.processTags = (blob) => {
+      if (marks.some((mark) => blob.blobs.includes(mark))) processTags(blob);
+    };
+  };
+  CSL.Stack.prototype.value = function () { return this.mystack[this.mystack.length - 1]; };
+  CSL.tokenExec = function (token, Item, item) {
+    let next = token.next;
+    if (token.test) {
+      const met = token.test(Item, item) ? "succeed" : "fail";
+      this.tmp.jump.replace(met);
+      next = token[met];
+    }
+    const { execs } = token;
+    for (let i = 0, length = execs.length; i < length; i++) next = execs[i].call(token, this, Item, item) || next;
+    return next;
+  };
   // A record's DOI, bare and encoded once for a URL. A doi.org address is
   // read back to its DOI first; another address is left as it is.
   const doiForUrl = (doi) => {
@@ -188,6 +215,7 @@
     },
   });
   globalThis.__ibisItems = items;
+  const remember = globalThis.__ibisRemember;
   // Observe each final cite's newly emitted tree without enabling wrappers,
   // rendering it again or changing blobs. Ownership follows those exact roots
   // through the processor's normal serialization, including sorting/collapse.
@@ -195,13 +223,20 @@
   let observation = null;
   // While a document is written, what each of its citations with a locator prints.
   let owners = null;
-  // Called after each citation and entry of a document.
+  // Called after each citation and entry of a document is written, and with
+  // nothing written each time the processor looks at how a reference reads:
+  // telling a long document's references apart takes a while.
   let step = null;
-  const processCitationCluster = CSL.Engine.prototype.processCitationCluster;
-  CSL.Engine.prototype.processCitationCluster = function (...args) {
-    const result = processCitationCluster.apply(this, args);
-    step?.();
+  const process_CitationCluster = CSL.Engine.prototype.process_CitationCluster;
+  CSL.Engine.prototype.process_CitationCluster = function (...args) {
+    const result = process_CitationCluster.apply(this, args);
+    step?.(1);
     return result;
+  };
+  const { getAmbiguousCite } = CSL;
+  CSL.getAmbiguousCite = function (...args) {
+    step?.(0);
+    return getAmbiguousCite.apply(this, args);
   };
   const observed = (engine, format, area, indices, own) => ({ engine, format, area, own, seen: new Map(), roots: new WeakMap(), parts: [], indices, occurrences: new Map() });
   // An affix alone does not make a cite printed.
@@ -223,7 +258,7 @@
   };
   CSL.getCite = function (...args) {
     const capture = observation;
-    if (!this.tmp.just_looking && this.tmp.area === "bibliography") step?.();
+    if (!this.tmp.just_looking && this.tmp.area === "bibliography") step?.(1);
     if (!capture || capture.engine !== this || this.tmp.just_looking || this.tmp.area !== capture.area) return renderCite(this, args);
     const parent = this.output.current.value();
     const children = Array.isArray(parent) ? parent : parent?.blobs;
@@ -236,7 +271,7 @@
     const occurrence = capture.occurrences.get(identity) ?? 0;
     capture.occurrences.set(identity, occurrence + 1);
     const indices = capture.indices.get(identity);
-    const owner = indices?.[Math.min(occurrence, indices.length - 1)];
+    const owner = args[1]?.["ibis-order"] ?? indices?.[Math.min(occurrence, indices.length - 1)];
     for (const root of pending) if (root && typeof root === "object") capture.roots.set(root, owner);
     let printed = false;
     const yearOnly = capture.format === "text" && args[1]?.["year-only"];
@@ -288,15 +323,18 @@
   CSL.getCitationCluster = function (list, citation) {
     if (!owners?.has(citation?.citationID)) return writeCluster.call(this, list, citation);
     const indices = new Map();
-    citation.citationItems.forEach((cite, index) => indices.set(String(cite.id), [...indices.get(String(cite.id)) ?? [], index]));
+    citation.citationItems.forEach(({ id }, index) => indices.set(String(id), [...indices.get(String(id)) ?? [], index]));
     const capture = observed(this, "html", "citation", indices, true);
+    const count = citation.citationItems.length;
+    let texts;
     observation = capture;
+    remember.observed = { read: () => ownedText(this, capture, count), write: (known) => { texts = known; } };
     try {
       const result = writeCluster.call(this, list, citation);
       // A later citation can change this one's names or year; the last text stands.
-      owners.set(citation.citationID, ownedText(this, capture, citation.citationItems.length));
+      owners.set(citation.citationID, texts ?? ownedText(this, capture, count));
       return result;
-    } finally { observation = null; }
+    } finally { observation = remember.observed = null; }
   };
   const serialize = CSL.Output.Queue.prototype.string;
   CSL.Output.Queue.prototype.string = function (state, blobs, parent) {
@@ -409,62 +447,166 @@
   // note style's notes follow the document's order and its note numbers. A
   // narrative citation is the author, then the rest with the author
   // suppressed, as `cluster` writes it.
+  //
+  // The processor's own `rebuildProcessorState` adds the citations one at a
+  // time and works out every earlier citation's position again each time, so
+  // its work grows with the square of a thesis's citations. Here the same
+  // functions read every citation first, work out all positions once, and then
+  // write each citation once.
+  const noteNumbers = ["first-reference-note-number", "first-container-reference-note-number"];
+  const wholeDocument = (engine, citations, mode) => {
+    // In notes the processor moves the locator between cases of one title as
+    // it writes them, which the next note's position then depends on.
+    if (engine.opt.xclass === "note" && citations.some(({ citationItems }) => {
+      const cases = citationItems.map(({ id }) => activeItems.get(id)).filter((item) => item?.type === "legal_case");
+      return new Set(cases.map((item) => item.title)).size < cases.length;
+    })) {
+      remember.end();
+      return engine.rebuildProcessorState(citations, mode, []).map(([, , text]) => text);
+    }
+    const registry = engine.registry.citationreg;
+    const previous = engine.opt.mode;
+    const texts = [];
+    const read = (citation, before) => engine.processCitationCluster(citation, before, [], CSL.ASSUME_ALL_ITEMS_REGISTERED);
+    engine.updateItems([...new Set(citations.flatMap((citation) => citation.citationItems.map((cite) => cite.id)))]);
+    engine.setOutputFormat(mode);
+    engine.process_CitationCluster = () => "";
+    engine.disambiguate.run = () => {};
+    const unsorted = citations.map((citation) => citation.properties.unsorted);
+    try {
+      const last = citations.at(-1);
+      for (const citation of citations) if (citation !== last) read(citation, []);
+      for (const citation of citations) {
+        registry.citationById[citation.citationID] = citation;
+        // Its cites are in order already; a changed position must not sort them again.
+        if (citation !== last) citation.properties.unsorted = true;
+      }
+      if (last) read(last, citations.slice(0, -1).map((citation) => [citation.citationID, citation.properties.noteIndex]));
+    } finally {
+      delete engine.process_CitationCluster;
+      delete engine.disambiguate.run;
+      citations.forEach((citation, index) => { citation.properties.unsorted = unsorted[index]; });
+    }
+    const write = (citation) => {
+      const { index, noteIndex } = citation.properties;
+      Object.assign(engine.tmp, { citation_pos: index, citation_note_index: noteIndex, citation_id: citation.citationID });
+      texts[index] = engine.process_CitationCluster(citation.sortedItems, citation);
+    };
+    // What a reference has been cited as so far settles how look-alikes are
+    // told apart, so that is counted again as the citations are written.
+    const counted = engine.opt.xclass === "note" && engine.opt.has_disambiguate;
+    const seen = new Map();
+    for (const record of Object.values(engine.registry.registry)) for (const name of ["citation-count", ...noteNumbers]) delete record[name];
+    for (const citation of citations) {
+      engine.tmp.citation_errors = [];
+      const again = new Set(), ambiguous = new Set();
+      for (const [{ id }, cite] of citation.sortedItems) {
+        const record = engine.registry.registry[id];
+        const citing = seen.get(id) ?? seen.set(id, new Set()).get(id);
+        citing.add(citation);
+        if (counted && record["citation-count"] !== citing.size) {
+          record["citation-count"] = citing.size;
+          if (citing.size < 3) {
+            ambiguous.add(record.ambig);
+            for (const earlier of citing) again.add(earlier);
+          }
+        }
+        for (const name of noteNumbers) if (cite[name]) record[name] = cite[name];
+      }
+      for (const id of Object.keys(engine.tmp.taintedItemIDs)) for (const earlier of seen.get(id) ?? []) again.add(earlier);
+      for (const key of ambiguous) engine.disambiguate.run(key);
+      // Writing a name can show that it needs more of the given name wherever
+      // it stands; the processor writes those citations again with the next.
+      for (const earlier of again) {
+        if (earlier === citation) continue;
+        if (!earlier.properties.unsorted) {
+          for (const entry of earlier.sortedItems) entry[1].sortkeys = CSL.getSortKeys.call(engine, entry[0], "citation_sort");
+          earlier.sortedItems.sort(engine.citation.srt.compareCompositeKeys);
+        }
+        write(earlier);
+      }
+      engine.tmp.taintedItemIDs = {};
+      write(citation);
+    }
+    engine.setOutputFormat(previous);
+    return texts;
+  };
   const document = (request, source) => {
     if (!items.open(request)) return JSON.stringify({ status: "refused" });
     engines.clear();
     try {
       const citations = [];
       const add = (citationItems, noteIndex, unsorted) => {
-        citations.push({ citationID: `ibis-${citations.length}`, citationItems, properties: { noteIndex, unsorted } });
+        citations.push({ citationID: `ibis-${citations.length}`, citationItems: citationItems.map((cite, index) => ({ ...cite, "ibis-order": index })), properties: { noteIndex, unsorted } });
         return citations.length - 1;
       };
+      const typed = new Map((request.affixes ?? []).map((affix) => [affix.placeholder, affix]));
       const groups = request.clusters.map(({ items: indices, note, unsorted }) => {
         if (!Number.isInteger(note) || note < 0 || typeof unsorted !== "boolean") throw unverified;
-        const cites = indices.map((index) => request.cites[index]);
-        if (cites.some((cite) => !cite)) throw unverified;
-        if (!(cites.length === 1 && cites[0].narrative)) return { cites, parts: [add(cites, note, unsorted)] };
-        return { cites, parts: narrativeParts(cites[0]).map((part) => add([part], note, unsorted)) };
+        // A citation numbers its own affixes, so one more elsewhere in the
+        // document leaves it as it was.
+        const affixes = [];
+        const cites = indices.map((index) => {
+          if (!request.cites[index]) throw unverified;
+          const cite = { ...request.cites[index] };
+          for (const kind of ["prefix", "suffix"]) {
+            if (!cite[kind]) continue;
+            const affix = typed.get(cite[kind]);
+            if (!affix) throw unverified;
+            const digits = Array.from(String(affixes.length), (digit) => String.fromCharCode(0xE010 + Number(digit))).join("");
+            cite[kind] = cite[kind].replace(/[\uE010-\uE019]+/, digits);
+            affixes.push({ ...affix, placeholder: cite[kind] });
+          }
+          return cite;
+        });
+        if (!(cites.length === 1 && cites[0].narrative)) return { affixes, parts: [add(cites, note, unsorted)] };
+        return { affixes, parts: narrativeParts(cites[0]).map((part) => add([part], note, unsorted)) };
       });
       const located = citations.filter(({ citationItems }) => citationItems.some((cite) => cite.locator !== undefined));
       const total = citations.length * (located.length ? 2 : 1) + request.items.length;
       let done = 0;
-      step = () => globalThis.__ibisMoved?.(done = Math.min(done + 1, total), total);
+      step = (written) => globalThis.__ibisMoved?.(done = Math.min(done + written, total), total);
       const write = (list) => {
         const engine = newEngine(request, source);
+        remember.begin(engine, [request.locale, request.sentence_titles, literalLessThan], source, activeItems.values());
         const texts = owners = new Map(located.map(({ citationID }) => [citationID, null]));
         try {
-          const results = engine.rebuildProcessorState(list, "html", []);
+          const written = wholeDocument(engine, list, "html");
           if (engine.tmp.citation_errors.length) throw unverified;
-          return { engine, results, texts };
+          return { engine, written, texts };
         } finally { owners = null; }
       };
       // A citation number, year, affix or another cite's page cannot prove
       // that a locator printed. Write the same document with other locators of
       // the same shape, comparing only the text each cite owns, as on the
       // selection path below. "Ibid." alone stands for the same page as before
-      // and must not stay, so each cite moves by another step than those
-      // citeproc compares it with: the one before it, and the first of the
-      // citation before.
-      const shifted = located.length && write(citations.map((citation, at) => ({
+      // and must not stay, so each cite moves by another step than the cites of
+      // the same work that citeproc can compare it with: those before it in its
+      // citation, and those of the last citation in a note, or in the text.
+      const steps = new Map();
+      const shifted = located.length && write(citations.map((citation) => ({
         ...citation, properties: { ...citation.properties },
         citationItems: citation.citationItems.map(({ locator, label, ...bare }, index) => {
+          const place = citation.properties.noteIndex > 0;
+          const [last, own] = index ? steps.get(place) : [steps.get(place)?.[1] ?? [], []];
+          steps.set(place, [last, own]);
+          const taken = [...last, ...own].filter(([id]) => id === bare.id).map(([, by]) => by);
+          const by = [1, 2, 3, 4].find((by) => !taken.includes(by)) ?? 5;
+          own.push([bare.id, by]);
           if (locator === undefined) return bare;
-          const by = index ? 3 + index % 3 : 1 + at % 2;
           const other = shiftedLocator(locator, by);
           // A sign without a next one is repeated instead.
           return { ...bare, label, locator: other === locator ? locator.repeat(by + 1) : other };
         }),
       }))).texts;
-      const { engine, results, texts } = write(citations);
-      const written = new Map(results.map(([id, , text]) => [id, text]));
-      const out = groups.map(({ cites, parts }) => {
-        const owned = new Set(cites.flatMap((cite) => [cite.prefix, cite.suffix]).filter(Boolean));
+      const { engine, written, texts } = write(citations);
+      const out = groups.map(({ affixes, parts }) => {
         const html = joinNarrative(parts.map((index) => {
-          const text = written.get(citations[index].citationID);
+          const text = written[index];
           if (typeof text !== "string") throw unverified;
           return text;
         }));
-        return writeAffixes(engine, "html", html, (request.affixes ?? []).filter((affix) => owned.has(affix.placeholder)));
+        return writeAffixes(engine, "html", html, affixes);
       });
       const unprinted_locators = [];
       if (located.length) for (const [groupIndex, { parts }] of groups.entries()) {
@@ -481,12 +623,14 @@
       // out, as Chicago's notes leave out private documents and interviews;
       // its notes still cite it, so the document's citations still stand.
       const bibliography = engine.makeBibliography();
+      const firstCites = new Map();
+      request.cites.forEach(({ id }, index) => { if (!firstCites.has(String(id))) firstCites.set(String(id), index); });
       return JSON.stringify({
         status: "rendered",
         citations: out,
         entries: bibliography ? bibliography[1] : [],
         // The first cite of each entry's reference, so a client can name it.
-        entry_items: bibliography ? bibliography[0].entry_ids.map(([id]) => request.cites.findIndex((cite) => String(cite.id) === String(id))) : [],
+        entry_items: bibliography ? bibliography[0].entry_ids.map(([id]) => firstCites.get(String(id))) : [],
         hanging_indent: Boolean(bibliography && bibliography[0].hangingindent),
         unprinted_locators,
       });
@@ -498,8 +642,8 @@
       if (!refused) throw error;
       return JSON.stringify({ status: "refused" });
     } finally {
-      observation = null;
-      step = null;
+      observation = step = null;
+      remember.end();
       items.close();
     }
   };
@@ -507,7 +651,7 @@
     if (request.clusters) return document(request, source);
     const converted = items.open(request);
     if (!converted) return JSON.stringify({ status: "refused" });
-    const key = JSON.stringify([request.style, request.locale, request.keep_order, request.sentence_titles]);
+    const key = JSON.stringify([request.style, request.locale, request.keep_order, request.sentence_titles, source]);
     let engine = engines.get(key);
     if (!engine) {
       // Keep one warm style, rather than eight independent item registries.

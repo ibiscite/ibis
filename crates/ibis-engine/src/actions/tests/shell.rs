@@ -86,7 +86,7 @@ fn picker(s: &mut Session<'_>, file: &str) -> Value {
     let practice = s
         .request::<Practice>(json!({"action":"type","query":"shannon"}))
         .unwrap();
-    assert_eq!(practice["preview"]["text"], "(Shannon, 1948) [Sample]");
+    assert_eq!(practice["preview"]["text"], "(Shannon, 1948)");
     assert_eq!(
         s.run(ShellMethod::Practice, json!({"action":"complete"}))["completed"],
         practice["preview"]["text"]
@@ -218,7 +218,9 @@ fn system_actions(s: &mut Session<'_>, item: &Value, file: &str) {
     let language = Language::English;
     let key = Fingerprint::of_bytes(b"unknown project");
     let undo = s
-        .request::<ProjectUndo>(json!({"language":language,"project":"Missing","token":key}))
+        .request::<ProjectUndo>(
+            json!({"language":language,"append":{"file":"missing.bib","project":"Missing","title":"Undo","token":key}}),
+        )
         .unwrap();
     assert_eq!(undo["undone"], false);
     let review = s

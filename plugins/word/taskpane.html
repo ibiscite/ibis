@@ -213,6 +213,7 @@
             <fluent-dialog-body>
               <h2 slot="title" data-word="unlinkTitle"></h2>
               <p data-word="unlinkBody"></p>
+              <p id="unlink-tracked" data-word="unlinkTracked" hidden></p>
               <fluent-button slot="action" id="unlink-cancel" data-word="cancel"></fluent-button>
               <fluent-button slot="action" id="unlink-confirm" appearance="primary" data-word="unlinkConfirm"></fluent-button>
             </fluent-dialog-body>
@@ -239,14 +240,6 @@
       <h2 slot="title" data-word="adoptZotero"></h2>
       <fluent-button slot="action" id="zotero-cancel" data-word="cancel"></fluent-button>
       <fluent-button slot="action" id="zotero-confirm" appearance="primary" data-word="adoptConfirm"></fluent-button>
-    </fluent-dialog-body>
-  </fluent-dialog>
-  <fluent-dialog id="tracked-dialog" type="modal">
-    <fluent-dialog-body>
-      <h2 slot="title" data-word="trackedTitle"></h2>
-      <p data-word="trackedBody"></p>
-      <fluent-button slot="action" id="tracked-cancel" data-word="cancel"></fluent-button>
-      <fluent-button slot="action" id="tracked-confirm" appearance="primary" data-word="trackedConfirm"></fluent-button>
     </fluent-dialog-body>
   </fluent-dialog>
   <!-- A reference found online, as the desktop pickers review it before it joins the library. -->

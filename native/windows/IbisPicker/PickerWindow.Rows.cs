@@ -210,7 +210,8 @@ public sealed partial class PickerWindow
     {
         // Open for the saved library before asking the picker to look anything up.
         ShowPopup(forceForeground: true);
-        Enqueue(client => AppWindow.IsVisible && !opening && !Practicing
+        long asked = showing;
+        Enqueue(client => AppWindow.IsVisible && showing == asked && !opening && !Practicing
             ? Act(client, lookup, libraryRevision, BeginInput())
             : Task.CompletedTask);
     }

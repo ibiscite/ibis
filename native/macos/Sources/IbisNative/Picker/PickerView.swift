@@ -236,7 +236,7 @@ private struct SearchHeader: View {
         } content: {
             NativeTextField(
                 text: store.formatMenuOpen ? store.formatQuery : store.displayedQuery,
-                selectAllOnChange: !store.formatMenuOpen && store.selectionSeed, focusOnAttach: true,
+                selectAllOnChange: !store.formatMenuOpen && store.state?.querySelected == true, focusOnAttach: true,
                 placeholder: label, label: label, style: .launcher, font: font, trailingColumn: scale.iconWidth,
                 trailingGap: scale.iconGap, hidesClearButton: store.keyboardHelpOpen,
                 register: { store.searchField = $0 }, command: { store.formatMode?.handle($0) == true },

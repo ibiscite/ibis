@@ -182,7 +182,7 @@ export function swiftBindings(schemas, publicDeadlines, adjacent, actionIds, pas
         return `        case .${fieldName(outcome)}${pattern}: ${label}`;
       }),
       "        }",
-      "        return Self(copiedText: nil, countsForLogin: false, effect: effect, fix: nil, needsAttention: true, show: true, text: PickerWords.text(word))",
+      "        return Self(copiedText: nil, countsForLogin: false, effect: effect, fix: nil, needsAttention: true, sayOutside: true, show: true, text: PickerWords.text(word))",
       "    }",
       "}",
     ].join("\n")),

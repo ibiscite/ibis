@@ -73,20 +73,23 @@ def search(pid, query, expected):
 def welcome(pid, shots):
     guide = window(pid, "Welcome to Ibis")
     capture(guide, shots / "01-welcome.png")
-    control(guide, title="Try Sample References", control_type="Button").iface_invoke.Invoke()
+    control(guide, auto_id="Next").iface_invoke.Invoke()
+    control(guide, title="Try It", control_type="Button").iface_invoke.Invoke()
     practice = search(pid, "shannon", ".*Shannon.*1948.*")
     control(practice, auto_id="CopyCitation").iface_invoke.Invoke()
     control(guide, title="Try Again", control_type="Button")
     capture(guide, shots / "02-practice.png")
+    control(guide, auto_id="Next").iface_invoke.Invoke()
+    control(guide, title="Google Docs", control_type="CheckBox")
     control(guide, auto_id="Next").iface_invoke.Invoke()
     login = guide.child_window(title="Start Ibis when you sign in", class_name="ToggleSwitch", visible_only=False)
     login.wait("enabled", timeout=30)
     login.wrapper_object().iface_toggle.Toggle()
     login.wait("enabled", timeout=30)
     assert registration()["Run"]
-    control(guide, auto_id="Next").iface_invoke.Invoke()
+    control(guide, title="Add Your First Paper", control_type="Button").iface_invoke.Invoke()
     guide.wait_not("visible", timeout=20)
-    window(pid)
+    window(pid, "Ibis")
     print("Completed Welcome, made a practice citation and enabled login", flush=True)
 
 

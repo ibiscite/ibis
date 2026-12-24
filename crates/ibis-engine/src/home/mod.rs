@@ -774,8 +774,6 @@ impl Words {
     fn refused(self, refusal: WriteProblem, line: Option<usize>) -> String {
         match (refusal, line) {
             (_, Some(line)) => self.with("home-bib-damaged-at", &[("line", &line.to_string())]),
-            // Their advice is for a change an AI app proposed.
-            (WriteProblem::Changed | WriteProblem::KeyTaken, None) => self.get(&refusal.problem().info.message.id),
             _ => self.problem(refusal.problem()),
         }
     }

@@ -11,13 +11,13 @@ public sealed partial class PickerWindow
         try
         {
             picker.Search.IsEnabled = true;
-            picker.SetSearchText("Invented lanterns", restoreQuery: true);
+            picker.SetSearchText("Invented lanterns", select: true);
             if (picker.Search.SelectionLength != picker.Search.Text.Length)
                 throw new InvalidOperationException("A restored search must be replaceable.");
             picker.SetSearchText("");
             picker.Search.Text = "vale";
             picker.Search.Select(4, 0);
-            picker.SetSearchText("vale", restoreQuery: true);
+            picker.SetSearchText("vale", select: true);
             if (picker.Search.SelectionLength != 0 || picker.Search.SelectionStart != 4)
                 throw new InvalidOperationException("Opening selected text typed into the picker.");
             // This window has no engine action list. Exercise the native Escape path.

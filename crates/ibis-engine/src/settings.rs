@@ -1065,7 +1065,7 @@ fn ensure_file(path: &Path) -> Result<(), SettingsError> {
             value["$schema"] = Value::from(EDITOR_SCHEMA);
             let json = json_bytes(&value)?;
             let target = fs::canonicalize(path)?;
-            let replacement = AtomicFile::new(&target, &json)?.stored()?;
+            let replacement = owner::writing(|| AtomicFile::new(&target, &json)?.stored())?;
             if before != snapshot(path) {
                 return Err(SettingsError::Changed);
             }
@@ -1329,7 +1329,7 @@ fn write_settings_checked(
         _ => path.to_path_buf(),
     };
     write_editor_schema(path)?;
-    let replacement = AtomicFile::new(&target, &json)?.stored()?;
+    let replacement = owner::writing(|| AtomicFile::new(&target, &json)?.stored())?;
     if *expected != snapshot(path) {
         return Err(SettingsError::Changed);
     }

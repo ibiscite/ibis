@@ -147,8 +147,10 @@ final class HomeWindowTests: XCTestCase {
 
         let next = HomeStore(engine: fixture.client(), libraryFile: nil, openPicker: {},
                              useLibrary: { _ in }, dropPDF: { _ in })
+        let content = window.window?.contentViewController
         window.show(next)
         XCTAssertTrue(window.store === next)
+        XCTAssertTrue(window.window?.contentViewController === content)
         XCTAssertEqual(next.section, .library)
         XCTAssertEqual(window.window?.frame, frame)
         XCTAssertNil(next.overview)

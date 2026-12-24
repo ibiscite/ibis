@@ -1,5 +1,6 @@
 use super::*;
 use crate::{library::store::LocalLibrary, settings::LibrarySetting};
+use ibis_core::contract::ErrorReason;
 use ibis_sources::pdf::{PdfDetails, Said, checked_details, invented::invented_pdf_with_details, read_details::stated};
 use std::fs;
 
@@ -354,7 +355,7 @@ fn replacement_cannot_take_an_open_or_saved_link() {
     f.send(&mut view, Command::Confirm {}).unwrap();
     fs::write(&f.file, b"%PDF-1.7\nDifferent edition").unwrap();
     assert!(
-        matches!(f.send(&mut other, Command::Confirm {}), Err(error) if error.reason == Some(ErrorReason::FileChanging))
+        matches!(f.send(&mut other, Command::Confirm {}), Err(error) if error.reason == Some(ErrorReason::PdfChanged))
     );
     assert!(view.act(Act::new(1, Action::Cite), &mut f.context()).is_err());
     assert!(f.restored().info.unwrap().source.reference.is_none());
@@ -793,7 +794,7 @@ fn sharing_a_linked_file_checks_the_original_bytes_even_after_restore() {
         fs::remove_dir(staged.parent().unwrap()).unwrap();
     }
     fs::write(&f.file, b"%PDF-1.7\nDifferent edition").unwrap();
-    assert!(matches!(share(&mut view), Err(e) if e.reason == Some(ErrorReason::FileChanging)));
+    assert!(matches!(share(&mut view), Err(e) if e.reason == Some(ErrorReason::PdfChanged)));
 }
 
 #[test]

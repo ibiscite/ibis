@@ -26,6 +26,16 @@ use query::{ParsedQuery, Sort, TextTerm, Years};
 use snapshot::Entry;
 pub use snapshot::{PastedList, RecordHit, SearchScope, SnapshotIndex};
 
+/// The most text, in UTF-16 units as the systems count it, that can become the search.
+pub const SHORT_SELECTION: usize = 120;
+
+/// The words an app's selection searches for: one short line, or nothing.
+pub fn selected_words(text: &str) -> Option<&str> {
+    let breaks = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
+    let words = text.trim();
+    (!words.is_empty() && text.encode_utf16().count() <= SHORT_SELECTION && !text.contains(breaks)).then_some(words)
+}
+
 /// Which part of a record matched a query term.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]

@@ -62,8 +62,8 @@ pub use document::{
     Finding, FormatIssue, FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult, KeptField,
     KeptReason, ManuscriptKind, MissingHelp, MoveStep, PlacementRequest, PlacementResult, Problem as DocumentProblem,
     Read as DocumentRead, ReferenceSetEdit, ReferenceSetRequest, ReferenceSetResult, ReviewRequest, SetOffer,
-    SpacedCitation, Which, WordInsertion, WordParagraph, WordPlacement, WordSelection, WordStep, missing_work,
-    own_bibliography, plan_placement, plan_word_placement,
+    SpacedCitation, Which, WordInsertion, WordParagraph, WordPlacement, WordSelection, WordStep, citation_spaces,
+    missing_work, own_bibliography, plan_placement, plan_word_placement,
 };
 pub use ibis_sources::project::{Doubt, EntryRefusal, KeyCheck, ProjectProblem, ProjectRead};
 pub use project::{
@@ -455,6 +455,8 @@ pub(crate) struct SearchTurn<'a> {
     pub sort: ibis_core::contract::picker::PickerSort,
     pub context: crate::recents::learning::Context<'a>,
     pub access: TextAccess<'a>,
+    /// Ask of this reference alone whether the words find it.
+    pub only: Option<&'a ItemRef>,
 }
 
 #[derive(Clone)]
@@ -893,6 +895,10 @@ impl Engine {
                 .is_none_or(|scope| scope.contains(&library.id))
         }));
         let (items, collections) = search_filters(&state, request, cancel)?;
+        let items = match turn.only {
+            Some(only) => Some(HashSet::from([only])),
+            None => items,
+        };
         let base_scope = SearchScope {
             libraries: request.libraries.as_deref(),
             items: items.as_ref(),

@@ -144,7 +144,7 @@ final class PickerTests: XCTestCase {
             let store = PickerStore(engine: engine, file: fixture.library, writeCitation: { grant in
                 pasted.append(grant.text)
                 return 1
-            }, nativePasteDecision: { _, _, _ in IbisPasted })
+            }, nativePasteDecision: { _, _ in IbisPasted })
             var receipt: (String, DeliveryEffect)?
             store.didReceiveDelivery = { text, effect in
                 receipt = (text, effect)
@@ -186,7 +186,7 @@ final class PickerTests: XCTestCase {
         ]
         for (decision, reason) in refusals {
             let library = decision == IbisCopyOnly ? partial : fixture.library
-            let store = PickerStore(engine: fixture.client(), file: library) { pid, _, _ in
+            let store = PickerStore(engine: fixture.client(), file: library) { pid, _ in
                 XCTAssertEqual(pid, 42)
                 return decision
             }
@@ -208,7 +208,7 @@ final class PickerTests: XCTestCase {
             store.dismiss()
         }
 
-        let store = PickerStore(engine: fixture.client(), file: fixture.library) { _, _, _ in IbisPasted }
+        let store = PickerStore(engine: fixture.client(), file: fixture.library) { _, _ in IbisPasted }
         store.present(app: fixture.opening.app, name: "TextEdit", pid: 42)
         defer { store.dismiss() }
         try await eventually { store.libraryReady && store.settled }
@@ -217,11 +217,12 @@ final class PickerTests: XCTestCase {
         store.type("bridges")
         store.add()
         try await eventually { store.settled && store.added.count == 2 && store.canRun(.deliver) }
-        XCTAssertEqual(store.deliveryTitle, PickerWords.text(.paste, "TextEdit"))
+        XCTAssertTrue(store.deliveryTitle.contains(PickerWords.text(.paste, "TextEdit")), store.deliveryTitle)
+        XCTAssertTrue(store.deliveryTitle.contains("2"), store.deliveryTitle)
         let settledCitation = store.state?.screen.preview?.text
         store.pasteTargetActivated(43)
         try await eventually { store.settled && store.screen?.deliveryPlan.reason == .targetChanged }
-        XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
+        XCTAssertTrue(store.deliveryTitle.contains(PickerWords.text(.copyCitation)), store.deliveryTitle)
         XCTAssertEqual(store.engineNotice?.text, store.screen?.deliveryPlan.recovery)
         XCTAssertEqual(store.state?.screen.preview?.text, settledCitation)
     }
@@ -308,11 +309,15 @@ final class PickerTests: XCTestCase {
         store.run(.undo)
         try await eventually { store.settled && store.added.count == 2 }
 
-        // Escape clears references not yet delivered, so they never reach the next citation;
-        // the next press hides.
-        XCTAssertTrue(store.escape())
-        try await eventually { store.settled && store.added.isEmpty }
+        // Escape only closes. The button says how many references are waiting, and discarding
+        // them is Start Over, which Undo takes back.
         XCTAssertFalse(store.escape())
+        XCTAssertEqual(store.added.count, 2)
+        XCTAssertTrue(store.deliveryTitle.contains("2"), store.deliveryTitle)
+        store.startOver()
+        try await eventually { store.settled && store.added.isEmpty }
+        store.run(.undo)
+        try await eventually { store.settled && store.added.count == 2 }
     }
 
     /// Sends the keys as a keyboard does: arrows carry the function and keypad flags.
@@ -585,7 +590,7 @@ final class PickerTests: XCTestCase {
         let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { _ in
             writes += 1
             return 1
-        }, nativePasteDecision: { _, _, _ in IbisCopied })
+        }, nativePasteDecision: { _, _ in IbisCopied })
         store.present(app: "com.apple.TextEdit", name: "TextEdit")
         defer { store.dismiss() }
         try await eventually { store.libraryReady && store.settled }
@@ -608,7 +613,7 @@ final class PickerTests: XCTestCase {
         let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { grant in
             written.append(grant.text)
             return 1
-        }, nativePasteDecision: { _, _, _ in IbisCopied })
+        }, nativePasteDecision: { _, _ in IbisCopied })
         store.present(app: "com.apple.TextEdit", name: "TextEdit")
         defer { store.dismiss() }
         try await eventually { store.libraryReady && store.settled }
@@ -691,8 +696,8 @@ final class PickerTests: XCTestCase {
         XCTAssertEqual(store.added.first?.note, "p. 417")
         store.dismiss()
         store.present(app: "com.apple.TextEdit", name: "TextEdit") { (nil, "unrelated invented text", nil) }
-        try await eventually { store.settled && store.resumed != nil }
-        XCTAssertEqual(store.query, "north 417", "the app selection cannot replace the resumed search")
+        try await eventually { store.settled && store.resumed != nil && store.query == "unrelated invented text" }
+        // What was just selected replaces an older search, and never the citation.
         XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
         XCTAssertEqual(store.state?.format, "pandoc")
         XCTAssertEqual(store.state?.formatHeld, true)
@@ -705,13 +710,11 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
-    func testSelectionSeedIsReplaceableAndAnEarlyQueryPreservesUnshownText() async throws {
+    func testTypingReplacesTheSelectionAndPastesOnlyOverOneTheSearchShowed() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         let fixture = try Fixture()
         try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client(), file: fixture.library) { _, _, preserving in
-            preserving ? IbisSelectionNotShown : IbisPasted
-        }
+        let store = PickerStore(engine: fixture.client(), file: fixture.library) { _, _ in IbisPasted }
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: TestDefaults())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
@@ -723,7 +726,8 @@ final class PickerTests: XCTestCase {
             store.settled && store.query == seed && search.currentEditor()?.selectedRange.length == seed.utf16.count
         }
         try send("b", key: 11, to: panel)
-        try await eventually { store.settled && store.query == "b" && !store.selectionSeed }
+        try await eventually { store.settled && store.query == "b" && store.state?.querySelected == false }
+        XCTAssertNotEqual(store.deliveryTitle, PickerWords.text(.copyCitation), "the search showed the selection")
         store.dismiss()
         store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42)
         try await eventually { store.settled && store.query == "b" }
@@ -741,7 +745,7 @@ final class PickerTests: XCTestCase {
         store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42) { (nil, seed, nil) }
         store.type("bridges")
         try await eventually { store.settled && store.query == "bridges" && store.canRun(.deliver) }
-        XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
+        XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation), "typed before the search showed the selection")
     }
 
     @MainActor
@@ -1109,12 +1113,10 @@ final class PickerTests: XCTestCase {
         try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
         XCTAssertTrue(search.hasFocus)
         XCTAssertTrue(panel.pickerIsOpen)
-        // Adding cleared the search, so Escape next drops the reference not yet delivered: it never reaches the next citation.
-        try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
-        try await eventually { store.settled && store.added.isEmpty }
-        XCTAssertTrue(panel.pickerIsOpen)
+        // Adding cleared the search, so the next Escape closes, and the citation stays.
         try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
         XCTAssertFalse(panel.pickerIsOpen)
+        XCTAssertEqual(store.added.count, 1)
     }
 
     @MainActor

@@ -12,11 +12,70 @@ function Property-Member($target, $name, [Reflection.BindingFlags]$flags, [objec
   ,$type.InvokeMember($name, $flags, $null, $target, $arguments)
 }
 
+# While Track Changes is on, Word keeps a field's old code and text beside the
+# new ones, and a citation that moved beside itself. So what Ibis rewrites is
+# not tracked, as in Zotero, and tracking goes on again whatever happens. Text
+# written inside a person's tracked insertion stays a part of that insertion.
+function Without-Tracking($doc, [scriptblock]$work) {
+  $tracked = $doc.TrackRevisions
+  if ($tracked) { $doc.TrackRevisions = $false }
+  try { & $work } finally { if ($doc.TrackRevisions -ne $tracked) { $doc.TrackRevisions = $tracked } }
+}
+
+# Tracked changes by what they do to the text: moved text is deleted in one
+# place and inserted in another.
+$deletion = 2, 14
+$insertion = 1, 15
+# Most papers have no tracked change, and each question to Word takes time.
+$revised = $true
+function Test-Revised($doc) {
+  foreach ($story in $doc.StoryRanges) { if ($story.Revisions.Count) { return $true } }
+  $false
+}
+
+# Whether one tracked change of these kinds holds the whole range.
+function Test-Tracked($range, $kinds) {
+  if (!$revised) { return $false }
+  foreach ($change in $range.Revisions) {
+    if ($change.Type -in $kinds -and $change.Range.Start -le $range.Start -and $change.Range.End -ge $range.End) { return $true }
+  }
+  $false
+}
+
+# A range's text without what the person deleted while Word tracked it.
+function Read-Kept($doc, $start, $end) {
+  $range = $doc.Range($start, $end)
+  if (!$revised -or $range.Revisions.Count -eq 0) { return [string]$range.Text }
+  $text = ''
+  foreach ($change in $range.Revisions) {
+    if ($change.Type -notin $deletion) { continue }
+    $cut = $change.Range
+    if ($cut.Start -gt $start) { $text += [string]$doc.Range($start, $cut.Start).Text }
+    $start = [Math]::Max($start, $cut.End)
+  }
+  if ($start -lt $end) { $text += [string]$doc.Range($start, $end).Text }
+  $text
+}
+
+# Where the kept text before a place ends.
+function Skip-Deleted($doc, $end) {
+  while ($revised -and $end -gt 0) {
+    $cut = $null
+    foreach ($change in $doc.Range($end - 1, $end).Revisions) {
+      if ($change.Type -in $deletion) { $cut = $change.Range }
+    }
+    if (!$cut) { break }
+    $end = $cut.Start
+  }
+  $end
+}
+
 function Read-Fields($fields, $prefix, $note, $at) {
   for ($i = 1; $i -le $fields.Count; $i++) {
     $field = $fields.Item($i)
     $code = [string]$field.Code.Text
-    if ($code.Contains('ZOTERO_')) {
+    # A citation the person deleted is gone, though Word still counts it.
+    if ($code.Contains('ZOTERO_') -and !($revised -and (Test-Tracked (Field-Range $field) $deletion))) {
       $position = if ($note) { $at } else { $field.Code.Start }
       @{ id = "$prefix$i"; at = $position; note = $note; code = $code; text = [string]$field.Result.Text }
     }
@@ -44,7 +103,7 @@ function Read-Document($doc, $pref) {
     }
   })
   $notes = $doc.Footnotes.Count + $doc.Endnotes.Count
-  @{ name = $doc.Name; identity = $doc.FullName; pieces = $pieces; fields = $fields; notes = $notes }
+  @{ name = $doc.Name; identity = $doc.FullName; pieces = $pieces; fields = $fields; notes = $notes; tracked = [bool]$doc.TrackRevisions }
 }
 
 function Find-Field($doc, $id) {
@@ -71,6 +130,22 @@ function Paragraph-Snapshot($paragraph) {
   @{ text = [string]$paragraph.Range.Text; style = [string]$paragraph.Style.NameLocal; outline_level = [int]$paragraph.OutlineLevel }
 }
 
+# The text before a place, for the space a citation needs there. After a raised
+# citation it ends in a note's mark, so the next number stays apart from it:
+# 1 and 2 would read as 12.
+function Read-Before($doc, $start, $end) {
+  $text = Read-Kept $doc $start $end
+  $fields = $doc.Range($start, $end).Fields
+  if ($fields.Count) {
+    $last = $fields.Item($fields.Count)
+    if ((Field-Range $last).End -eq $end -and $last.Result.End -gt $last.Result.Start -and
+        ([string]$last.Code.Text).Contains('ZOTERO_ITEM') -and $last.Result.Characters.Last.Font.Superscript) {
+      $text += [string][char]2
+    }
+  }
+  $text
+}
+
 function Selection-Snapshot($doc, $range, $outline) {
   if ($range.StoryType -ne 1) { throw 'Place the selection in the main text.' }
   $kind = if ($range.Start -eq $range.End) { 'caret' } else { 'range' }
@@ -88,7 +163,7 @@ function Selection-Snapshot($doc, $range, $outline) {
     previous = Paragraph-Snapshot ($paragraph.Previous(1))
     next = Paragraph-Snapshot ($paragraph.Next(1))
     outline = $headings
-    preceding = [string]$doc.Range($paragraph.Range.Start, $range.Start).Text
+    preceding = Read-Before $doc $paragraph.Range.Start $range.Start
   }
 }
 
@@ -285,7 +360,7 @@ function Read-Places($doc, $notes, $ids) {
     }
     @{
       ids = @($group)
-      before = [string]$doc.Range($at.Paragraphs.Item(1).Range.Start, $at.Start).Text
+      before = Read-Kept $doc $at.Paragraphs.Item(1).Range.Start $at.Start
       notes_before = $doc.Range(0, $at.Start).Footnotes.Count
       outside = $outside
     }
@@ -298,29 +373,42 @@ function Seen-Places($doc, $places, $ids) {
   ConvertTo-Json -InputObject @($places, $codes) -Depth 5 -Compress
 }
 
-# Carries out the engine's steps. A moved field keeps its code, text and formatting.
+# Carries out the engine's steps. A moved field keeps its code, text and
+# formatting, and stays a tracked insertion if it was one: with its new mark or
+# space untracked, rejecting the insertion would leave those behind.
 function Move-Citations($doc, $steps) {
   foreach ($step in $steps) {
     if ($step.step -ceq 'to-note') {
       $whole = Field-Range (Find-Field $doc $step.id).field
+      $doc.TrackRevisions = Test-Tracked $whole $insertion
       $note = $doc.Footnotes.Add($doc.Range($whole.End, $whole.End))
+      $doc.TrackRevisions = $false
       $note.Range.FormattedText = $whole.FormattedText
-      $before = $whole.Start - $step.remove.Length
-      if ($step.remove -and $doc.Range($before, $whole.Start).Text -ceq $step.remove) {
-        $whole.SetRange($before, $whole.End)
-      }
+      $end = Skip-Deleted $doc $whole.Start
       $null = $whole.Delete()
+      if ($step.remove -and $end -ge $step.remove.Length) {
+        $gap = $doc.Range($end - $step.remove.Length, $end)
+        if ($gap.Text -ceq $step.remove) { $null = $gap.Delete() }
+      }
       continue
     }
     $citations = @($step.citations)
     $note = (Find-Field $doc $citations[0].id).note
     $start = $note.Reference.Start
+    $inserted = Test-Tracked $note.Reference $insertion
     # Last first, each at the place the note's mark had.
     for ($i = $citations.Count - 1; $i -ge 0; $i--) {
       $field = (Find-Field $doc $citations[$i].id).field
       $target = $doc.Range($start, $start)
-      $target.FormattedText = (Field-Range $field).FormattedText
-      if ($citations[$i].before) { $doc.Range($start, $start).InsertBefore($citations[$i].before) }
+      $whole = Field-Range $field
+      $doc.TrackRevisions = $inserted -and !(Test-Tracked $whole $insertion)
+      $target.FormattedText = $whole.FormattedText
+      $doc.TrackRevisions = $false
+      if ($citations[$i].before) {
+        $doc.TrackRevisions = $inserted
+        $doc.Range($start, $start).InsertBefore($citations[$i].before)
+        $doc.TrackRevisions = $false
+      }
     }
     $note.Delete()
   }
@@ -370,6 +458,7 @@ $undo = $null
       continue
     }
     $data = $null
+    $revised = Test-Revised $doc
     switch ($request.action) {
       # One Undo takes away everything a command wrote: the heading, the
       # field, its text and its formatting.
@@ -400,7 +489,7 @@ $undo = $null
       }
       # Only the answer below may reach standard output: a stray value, such as the count
       # Range.Delete returns, would be read as the answer to this request.
-      'remove' { $null = Remove-Placeholder $doc $request }
+      'remove' { $null = Without-Tracking $doc { Remove-Placeholder $doc $request } }
       'places' {
         $data = @(Read-Places $doc $request.notes $request.ids)
         $measured = $request
@@ -413,11 +502,11 @@ $undo = $null
           [Console]::Out.Flush()
           continue requests
         }
-        $null = Move-Citations $doc $request.steps
+        $null = Without-Tracking $doc { Move-Citations $doc $request.steps }
       }
       'write' {
         # The preferences go last, because Undo does not bring them back.
-        $data = @(Write-Edits $doc $request.edits)
+        $data = @(Without-Tracking $doc { Write-Edits $doc $request.edits })
         if ($null -ne $request.pieces) {
           Write-Preferences $doc $request.pref $request.pieces
         }

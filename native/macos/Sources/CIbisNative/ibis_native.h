@@ -28,7 +28,6 @@ typedef enum {
     IbisCitationNotSelected = 18,
 } IbisDelivery;
 
-uint64_t ibis_native_picker_draft_retention_seconds(void);
 // The diagnostics report when no engine answers, from ShellFacts as JSON,
 // copied into out as UTF-8. Returns its length, or 0 when unread or too long.
 size_t ibis_native_diagnostics_unreachable(IbisUtf8 facts, uint8_t *out, size_t capacity);
@@ -61,7 +60,10 @@ IbisUtf8 ibis_native_capture(intptr_t window_number, int32_t expected_pid, uint3
 // copied into out as UTF-8. Returns its length, or 0 when none or too long.
 size_t ibis_native_take_text(uint8_t browser, uint8_t *out, size_t capacity);
 void ibis_native_cancel(void);
-uint32_t ibis_native_begin(void);
+// Main thread: the person pressed Return. What they copy after it is never replaced.
+void ibis_native_pressed(void);
+// With after_press, the request counts the clipboard from ibis_native_pressed.
+uint32_t ibis_native_begin(bool after_press);
 // Main thread, once at launch: a paste never saves what Ibis's text fields copied.
 void ibis_native_watch_own_copies(void);
 // Main thread: Ibis's own plain-text copy, which no paste gives back. The one
@@ -74,7 +76,7 @@ uint32_t ibis_native_write(uint32_t request, IbisUtf8 text, IbisUtf8 html, IbisU
                            bool give_back);
 // IbisPasted means a paste can be offered. Other values explain Copy.
 // This passive decision does not grant permission to post a key event.
-IbisDelivery ibis_native_paste_decision(int32_t expected_pid, bool enabled, bool preserving_selection);
+IbisDelivery ibis_native_paste_decision(int32_t expected_pid, bool enabled);
 bool ibis_native_secure_input_enabled(void);
 // Main thread, passive. Both Accessibility and PostEvent must be granted.
 bool ibis_native_paste_granted(void);

@@ -181,13 +181,14 @@ impl ScreenInput<'_> {
             .copied()
             .map(command)
             .filter(|cmd| (cmd.shown)(&context) && (cmd.online.is_none() || self.online.contains(&cmd.id)))
+            // It is the shown message's own button, and nothing without one.
+            .filter(|cmd| cmd.id != RespondToNotice || notice_command == Some(cmd.id))
             .map(|cmd| {
                 let id = cmd.id;
                 let enabled = (cmd.enabled)(&context) || notice_command == Some(id);
                 let label = match id {
                     Toggle => toggle.clone(),
                     ReferenceList => reference_list_label.clone(),
-                    RespondToNotice => w("picker-native-notice-restart-action"),
                     Actions if mac => w("picker-commands"),
                     Copy => copy.clone(),
                     Deliver if !bar_title.is_empty() => bar_title.clone(),
@@ -286,10 +287,11 @@ impl ScreenInput<'_> {
                 _ if self.practice => (
                     E::PracticeSearch,
                     w("picker-sample-card-title"),
-                    Some(w(if mac {
-                        "picker-sample-card-line-mac"
-                    } else {
-                        "picker-sample-card-line"
+                    Some(w(match (self.entries.is_empty(), mac) {
+                        (true, true) => "picker-sample-card-line-mac",
+                        (true, false) => "picker-sample-card-line",
+                        (false, true) => "picker-sample-card-more-mac",
+                        (false, false) => "picker-sample-card-more",
                     })),
                     Some(ChooseLibrary),
                     None,
@@ -496,7 +498,6 @@ impl ScreenInput<'_> {
             size,
             peek_target: self.reference.cloned(),
             shelf: Surface::shelf(self.palette, self.practice, self.entries),
-            has_draft: self.entries.iter().any(|entry| entry.added) || self.held,
             reference_list,
             empty,
             sections: Vec::new(),
@@ -519,7 +520,6 @@ impl ScreenInput<'_> {
             tokens: Vec::new(),
             row_menus: Vec::new(),
             row_menu_target: self.reference.map(|row| row.id.clone()),
-            no_match_actions: Vec::new(),
             notice: None,
             enter_action,
             add_key: None,

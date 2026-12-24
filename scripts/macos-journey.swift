@@ -142,12 +142,16 @@ func post(_ code: CGKeyCode, _ flags: CGEventFlags, unicode: [UniChar] = [], to 
 func requireOurs() {
     guard let ibis = ProcessInfo.processInfo.environment["IBIS_TRY_PID"].flatMap(Int32.init) else { return }
     // The system names the focus only to a process that has spoken to the window server.
-    _ = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID)
+    let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    // A system prompt takes the keyboard while the app behind it still counts as the one in front.
+    let prompts: Set = ["CoreServicesUIAgent", "SecurityAgent", "UserNotificationCenter", "universalAccessAuthWarn"]
+    if windows.contains(where: { prompts.contains($0[kCGWindowOwnerName as String] as? String ?? "") }) { fail("system-prompt") }
     for _ in 0..<25 {
         let front = NSWorkspace.shared.frontmostApplication
         let focus = attribute(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute).map { pid(of: $0 as! AXUIElement) }
         if front?.processIdentifier == ibis || focus == ibis
-            || ["com.apple.TextEdit", "com.apple.Terminal"].contains(front?.bundleIdentifier) { return }
+            || ["com.apple.TextEdit", "com.apple.Terminal"].contains(front?.bundleIdentifier)
+                && (focus == nil || focus == front?.processIdentifier) { return }
         usleep(20_000)
     }
     fail("another-app-in-front")

@@ -65,7 +65,7 @@ final class PickerNoticeTests: XCTestCase {
         let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { grant in
             grants.append(grant.plan.action == .paste)
             return 0
-        }, nativePasteDecision: { _, _, _ in decision })
+        }, nativePasteDecision: { _, _ in decision })
         defer { store.dismiss() }
         let paste = PickerWords.text(.paste, "TextEdit")
 
@@ -110,7 +110,7 @@ final class PickerNoticeTests: XCTestCase {
             var response = reply.makeAsyncIterator()
             _ = await response.next()
             throw LinkError.changed
-        }, nativePasteDecision: { _, _, _ in IbisPasted })
+        }, nativePasteDecision: { _, _ in IbisPasted })
         defer {
             releaseReply.finish()
             store.dismiss()

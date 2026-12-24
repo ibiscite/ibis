@@ -1299,6 +1299,16 @@
           "const": "file-changing"
         },
         {
+          "description": "The PDF was replaced since this window opened it.",
+          "type": "string",
+          "const": "pdf-changed"
+        },
+        {
+          "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+          "type": "string",
+          "const": "project-name"
+        },
+        {
           "description": "The highlight's note was changed in another window or app since it was shown.",
           "type": "string",
           "const": "highlight-changed"

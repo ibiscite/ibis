@@ -47,7 +47,7 @@ macro_rules! picker_commands {
         keys: (&["Shift+Command+z"], &["Control+y"], &["Control+Shift+z"]), citation_menu: true, run: Run::Session(|| I::Redo) }
     StartOver [KeyStartOver, Citing, 10] => { "picker-native-start-over", symbol("trash", "\u{E74D}", "edit-clear-all-symbolic"), "palette-citation", 11,
         |c| c.input.has_draft, NoDraft,
-        run: Run::Session(|| I::StartOver) }
+        citation_menu: true, run: Run::Session(|| I::StartOver) }
     ReopenLast [KeyReopenLast, Citing, 11] => { "picker-reopen-last", symbol("clock.arrow.circlepath", "\u{E81C}", "document-open-recent-symbolic"), "palette-citation", 12,
         |c| c.ready && !c.editor && c.input.has_last_citation, NoCitation,
         keys: desktop(&["Command+e"], &["Control+e"]), run: Run::Connection(|| I::ReopenLast) }

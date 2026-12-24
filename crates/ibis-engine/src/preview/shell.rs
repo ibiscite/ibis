@@ -16,8 +16,7 @@ use super::*;
 use crate::picker::session::palette::Links;
 use crate::{ShellMethod, catalogue, chosen};
 use ibis_core::contract::{
-    CitationForm, CitationItem, CitationRequest, DEFAULT_STYLE, ErrorCode, ErrorReason, Locator, LocatorTerm,
-    OutputSpec,
+    CitationForm, CitationItem, CitationRequest, ErrorCode, Locator, LocatorTerm, OutputSpec,
     picker::{PickerPdfPlaceRequest, PickerPrintedPage},
 };
 use ibis_core::locator::read_field;
@@ -1743,7 +1742,7 @@ impl View {
             strict: true,
             form: CitationForm::Normal,
             keep_order: false,
-            output: cx.output.clone().unwrap_or_else(default_output),
+            output: cx.output.clone().unwrap_or_else(crate::outputs::usual),
             items: vec![CitationItem {
                 item,
                 locator,
@@ -1816,12 +1815,6 @@ fn effect(value: Effect) -> Reply {
     }
 }
 
-fn default_output() -> OutputSpec {
-    OutputSpec::Csl {
-        style: DEFAULT_STYLE.to_owned(),
-    }
-}
-
 /// What opens instead of the PDF that was tried: Zotero, which keeps its own
 /// files; the PDF in the person's own app; or, for one that is not there, the
 /// reference's web page or the library file that names it.
@@ -1848,10 +1841,7 @@ fn check_snapshot(source: &PreviewSource) -> Result<(), EngineError> {
     if same {
         Ok(())
     } else {
-        Err(EngineError::because(
-            ErrorCode::SourceUnavailable,
-            ErrorReason::FileChanging,
-        ))
+        Err(crate::service::reading::pdf_changed())
     }
 }
 
@@ -2147,7 +2137,7 @@ fn quote_rtf(quote: &str, citation: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ibis_core::contract::LibraryId;
+    use ibis_core::contract::{ErrorReason, LibraryId};
     use serde_json::json;
 
     #[test]
@@ -2564,15 +2554,15 @@ mod tests {
             let engine = choose(&bib, &tide("North Wind", ":far.pdf:PDF;:sea.pdf:PDF"));
             assert!(cite(engine).unwrap().contains("North Wind"));
             let engine = choose(&bib, &tide("North Wind", ":far.pdf:PDF;:notes.pdf:PDF"));
-            assert_eq!(cite(engine).unwrap_err().reason, Some(ErrorReason::FileChanging));
+            assert_eq!(cite(engine).unwrap_err().reason, Some(ErrorReason::PdfChanged));
             // Another file of its name took its place, in a folder that can't be reached.
             std::os::unix::fs::symlink("new", root.path().join("new")).unwrap();
             let engine = choose(&bib, &tide("North Wind", ":new/sea.pdf:PDF"));
-            assert_eq!(cite(engine).unwrap_err().reason, Some(ErrorReason::FileChanging));
+            assert_eq!(cite(engine).unwrap_err().reason, Some(ErrorReason::PdfChanged));
         }
         // The entry no longer has this PDF, so its pages say nothing here.
         let engine = choose(&bib, &tide("North Wind", ":notes.pdf:PDF"));
-        assert_eq!(cite(engine).unwrap_err().reason, Some(ErrorReason::FileChanging));
+        assert_eq!(cite(engine).unwrap_err().reason, Some(ErrorReason::PdfChanged));
     }
 
     #[test]

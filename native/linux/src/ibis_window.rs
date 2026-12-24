@@ -94,7 +94,10 @@ struct Home {
     choose: gtk::Button,
     refresh: gtk::Button,
     share: gtk::Button,
-    busy_bar: gtk::Box,
+    /// In the header, so that what is on the page stays where it is.
+    spinner: gtk::Spinner,
+    /// Below the page: what a longer job is doing, and Cancel.
+    job_bar: gtk::Box,
     job_status: gtk::Label,
     cancel: gtk::Button,
     page: gtk::Box,
@@ -240,13 +243,16 @@ impl IbisWindow {
             .css_classes(["dim-label"])
             .build();
         let cancel = gtk::Button::new();
-        let busy_bar = gtk::Box::builder().spacing(design::GAP_GROUP).visible(false).build();
-        busy_bar.append(&gtk::Spinner::builder().spinning(true).build());
-        busy_bar.append(&job_status);
-        busy_bar.append(&cancel);
+        let job_bar = gtk::Box::builder().css_classes(["toolbar"]).visible(false).build();
+        job_bar.append(&job_status);
+        job_bar.append(&cancel);
         let page = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(design::GAP_SECTION)
+            .margin_top(design::GAP_PAGE)
+            .margin_bottom(design::GAP_PAGE)
+            .margin_start(design::GAP_PAGE)
+            .margin_end(design::GAP_PAGE)
             .build();
         let home = Rc::new(Home {
             window,
@@ -255,7 +261,8 @@ impl IbisWindow {
             choose,
             refresh,
             share: gtk::Button::from_icon_name("send-to-symbolic"),
-            busy_bar,
+            spinner: gtk::Spinner::builder().spinning(true).visible(false).build(),
+            job_bar,
             job_status,
             cancel,
             page,
@@ -385,6 +392,7 @@ impl Home {
         ));
         let header = adw::HeaderBar::builder().title_widget(&self.title).build();
         header.pack_start(&self.choose);
+        header.pack_start(&self.spinner);
         let share = &self.share;
         let title = word("home-share-action");
         share.set_tooltip_text(Some(&title));
@@ -410,23 +418,14 @@ impl Home {
         ));
         header.pack_end(share);
         header.pack_end(&self.refresh);
-        let body = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(design::GAP_SECTION)
-            .margin_top(design::GAP_PAGE)
-            .margin_bottom(design::GAP_PAGE)
-            .margin_start(design::GAP_PAGE)
-            .margin_end(design::GAP_PAGE)
-            .build();
-        body.append(&self.busy_bar);
-        body.append(&self.page);
         let content = adw::ToolbarView::new();
         content.add_top_bar(&header);
+        content.add_bottom_bar(&self.job_bar);
         content.set_content(Some(
             &gtk::ScrolledWindow::builder()
                 .hscrollbar_policy(gtk::PolicyType::Never)
                 .vexpand(true)
-                .child(&adw::Clamp::builder().maximum_size(720).child(&body).build())
+                .child(&adw::Clamp::builder().maximum_size(720).child(&self.page).build())
                 .build(),
         ));
         let split = adw::NavigationSplitView::builder()
@@ -1412,9 +1411,9 @@ impl Home {
     }
 
     fn show_busy(&self) {
-        self.busy_bar.set_visible(self.busy.get());
         let job = self.job.borrow();
-        self.cancel.set_visible(job.is_some());
+        self.spinner.set_visible(self.busy.get());
+        self.job_bar.set_visible(self.busy.get() && job.is_some());
         self.job_status
             .set_label(job.as_ref().map_or("", |job| job.status.as_str()));
         self.cancel

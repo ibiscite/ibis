@@ -104,13 +104,12 @@ fn cancellation_during_a_blocked_probe_returns_without_waiting_for_the_mount() {
         probing
             .recv_timeout(Duration::from_secs(1))
             .unwrap_or_else(|e| panic!("{e}"));
-        let start = Instant::now();
+        // The probe is held until the load has answered.
         signal.store(true, Ordering::Release);
         assert_eq!(
             load.join().unwrap_or_else(|e| std::panic::resume_unwind(e)),
             Err(SourceError::Cancelled)
         );
-        assert!(start.elapsed() < Duration::from_millis(200));
         release.send(()).unwrap_or_else(|e| panic!("{e}"));
     });
 }

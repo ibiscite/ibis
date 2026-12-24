@@ -4,6 +4,8 @@
 
 - **Return does what the main button says**: "Paste into Word", "Copy Citation", "Copy References", "Send to Editor" or "Insert Editable Citation". The engine supplies that plan and checks it again at Return. Pressed while results or the citation load, it waits and runs once. A changed search, reference, page or format, Escape or hiding Ibis cancels a waiting Return.
 - **A stale reply never wins.** A cancelled copy never writes later, and a newer clipboard write is never replaced. Cancelled work is not a failure and says nothing.
+- **Slow is not failed.** The engine has ten seconds to answer. Only pressing the paste keys, or sending straight into Writer or LyX, must happen within 1.5 seconds of the delivery's start, because the person may be typing elsewhere by then. A later citation is copied, and the notice says why.
+- **Writer or Ibis has a citation, never both.** Both compete for one file that only one can create. Ibis takes the citation back in time to paste it as text. If the answer is lost after Writer or LyX may have it, Ibis says that it can't say whether the citation went in, closes the picker and doesn't offer the same citation again.
 - **A changed file blocks delivery.** If a library file changed since it was read, the clipboard and document stay as they are until the library is reloaded.
 - **Ibis replaces only text the person saw.** With a long selection the main button offers Copy. A selection that changed, or was never read, stays as it is, with the reason.
 - **Selected text as the search** (Mac): short text on one line, selected in the target app, opens as the search, and Return pastes over it. It lasts one opening. Long selections, password fields, apps Ibis only copies into, and failed reads open an empty search and change nothing.
@@ -69,6 +71,7 @@ The kinds of message, their order, words and rules are in
 
 - One notice shows at a time. Its time runs only while it can be seen, and it pauses on hover, focus or press.
 - A receipt lasts 3 seconds, Undo after a removal 6, and a remark 8. Resetting all settings can be undone for 8 seconds.
+- When Return put nothing in and closed the picker, the engine marks its answer (`say_outside`) and the app says outside what happened and why, also when there was nothing to paste into: a quiet notification from the icon on Windows, a desktop notification on GNOME, the pill on the Mac. It never holds the citation or a title. A paste that went in, Copy, and a Return whose button said Copy because pasting is off or the app is set to Copy Only say nothing there.
 - An offer, such as opening at login or restarting to update, shows at most once per opening and never in two openings in a row.
 - A mouse action can teach its key, one tip per opening. A daily "Did you know?" tip shows in the empty picker. A tip retires after three showings, once used, or when dismissed.
 - Milestones, such as the 100th citation, use the same line when **Small surprises** is on.

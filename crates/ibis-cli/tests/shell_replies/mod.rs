@@ -221,7 +221,7 @@ fn decode_to_the_invented_library(fixtures: &[(&str, Vec<Turn>)]) {
     let after: PickerState = serde_json::from_value(turn("picker-deliver", 1)["result"].clone()).unwrap();
     assert_eq!(after.citation.len(), 1);
     let practice: PickerPracticeResult = serde_json::from_value(reply("picker-practice.complete")).unwrap();
-    assert_eq!(practice.completed.as_deref(), Some("(Shannon, 1948) [Sample]"));
+    assert_eq!(practice.completed.as_deref(), Some("(Shannon, 1948)"));
 
     assert_eq!(refusal("settings-change.refused").code, ErrorCode::SourceUnavailable);
     assert_eq!(refusal("picker-practice.refused").code, ErrorCode::BadInput);

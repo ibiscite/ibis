@@ -193,16 +193,6 @@ struct Inputs {
 }
 
 impl PickerSession {
-    pub(super) fn no_match_actions(&self, actions: &[PickerAction]) -> Vec<PickerAction> {
-        actions
-            .iter()
-            .filter(|action| {
-                action.id == PickerActionId::LookupOnline && action.enabled && self.online.confirmation.is_none()
-            })
-            .cloned()
-            .collect()
-    }
-
     pub(in crate::picker) fn awaiting_lookup_consent(&self) -> bool {
         !self.practice && self.online.confirmation.as_deref() == Some(self.reference_query().trim())
     }

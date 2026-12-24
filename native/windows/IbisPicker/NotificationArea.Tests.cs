@@ -36,7 +36,7 @@ internal sealed partial class NotificationArea
             foreach (bool populated in new[] { false, true })
             {
                 var id = new string('a', 64);
-                var undo = new ProjectAppendUndo("Atlas", "Undo Atlas", id);
+                var undo = new ProjectAppendUndo("atlas.bib", "Atlas", "Undo Atlas", id);
                 var citation = new RecentCopy(new(false, id), "Invented citation");
                 var entry = new RecentCopy(new(true, id), "Invented bibliography");
                 var preview = new RecentPreview(WinPreviewTarget.Argument("atlas"), "Invented PDF", "atlas.bib");

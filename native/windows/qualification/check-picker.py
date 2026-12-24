@@ -666,10 +666,24 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
             wait(lambda: focused(snapshot(), "") and last.get("references") == 2, "the resumed citation")
         if last.get("resumed"):
             print("UIA verified the resumed-session line", flush=True)
-        run_button_command("Start Over")
-        wait(lambda: focused(snapshot(), "") and not last.get("references") and last.get("preview") == "unavailable",
-             "Start Over clearing the restored citation")
-        print("UIA verified that the citation resumed on reopening and Start Over cleared it", flush=True)
+        send_checked(lambda: press(ESCAPE), "")
+        wait(lambda: window not in driver.windows(), "Escape to hide the picker")
+        reopen()
+        wait(lambda: window in driver.windows(), "the picker to reopen after Escape")
+        if not foreground():
+            bring_forward(window)
+        wait(lambda: focused(snapshot(), "") and last.get("references") == 2, "Escape to keep the citation")
+
+        def start_over():
+            run_button_command("Start Over")
+            wait(lambda: focused(snapshot(), "") and not last.get("references") and last.get("preview") == "unavailable",
+                 "Start Over clearing the restored citation")
+
+        start_over()
+        send_checked(lambda: press(CTRL, 0x5A), "")
+        wait(lambda: focused(snapshot(), "") and last.get("references") == 2, "Ctrl+Z to bring back what Start Over cleared")
+        start_over()
+        print("UIA verified that Escape keeps the citation, Start Over clears it and Undo brings it back", flush=True)
 
         send_checked(lambda: driver.text("harbour"), "")
         wait(lambda: focused(snapshot(), "harbour") and last.get("selected") == [TITLES[0]], "the harbour match")
@@ -699,9 +713,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         expect_page(invalid)
         clear_page("[@muller2019, {}and compare]")
         send_checked(lambda: press(ESCAPE), "")
-        wait(lambda: focused(snapshot(), "") and last.get("preview") == "unavailable", "Escape to clear the draft")
-        send_checked(lambda: press(ESCAPE), "")
-        wait(lambda: window not in driver.windows(), "Escape to hide the empty picker")
+        wait(lambda: window not in driver.windows(), "Escape to hide the picker")
         return 0
     finally:
         if process.poll() is None and window and driver.owner(window) == process.pid:

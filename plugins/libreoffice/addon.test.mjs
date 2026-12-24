@@ -6,7 +6,7 @@
 // display (run under xvfb-run on Linux) and a user other than root, since
 // LibreOffice's extension tool refuses root.
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -48,8 +48,12 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
   const folder = await mkdtemp(join(tmpdir(), "ibis-addon-test-"));
   const office = { child: null };
   t.after(async () => {
-    office.child?.kill("SIGKILL");
-    await rm(folder, { recursive: true, force: true });
+    // `soffice` only waits for LibreOffice, which would write its profile again.
+    const family = (pid) => [pid, ...spawnSync("pgrep", ["-P", pid], { encoding: "utf8" }).stdout.split("\n").filter(Boolean).flatMap(family)];
+    for (const pid of office.child?.exitCode === null && !office.child.signalCode ? family(String(office.child.pid)) : []) {
+      try { process.kill(Number(pid), "SIGKILL"); } catch { /* It has ended. */ }
+    }
+    await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
   const profile = join(folder, "office");
   const config = join(folder, "ibis");
@@ -118,16 +122,19 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
   script("probe.oxt", "end");
   // The picker leaves the citation it chose, then LibreOffice runs `insert`.
   // In Ibis's own settings folder, readable by this person only.
-  const request = join(settings, "libreoffice", "request.json");
   await mkdir(join(settings, "libreoffice"), { mode: 0o700 });
   let serial = 0;
   const token = () => String(serial).padStart(32, "0");
+  const request = () => join(settings, "libreoffice", `${token()}.json`);
   const insert = () => script("ibis.oxt", `insert(${token()})`);
-  const send = (reference, style = "apa") => writeFile(request, JSON.stringify({
-    token: String(++serial).padStart(32, "0"),
-    sent: Math.floor(Date.now() / 1000),
-    citation: { style, references: [reference] },
-  }), { mode: 0o600 });
+  const send = (reference, style = "apa") => {
+    serial += 1;
+    return writeFile(request(), JSON.stringify({
+      token: token(),
+      until_ms: Date.now() + 4900,
+      citation: { style, references: [reference] },
+    }), { mode: 0o600 });
+  };
   const vale = found("Lanterns");
   await send({ ...vale, locator: { term: "page", value: "7" } });
   insert();
@@ -141,7 +148,7 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
   assert.equal(cited.text.trim(), "Lanterns on blue shelves. (Vale, 2024, p. 7)");
   // The citation is taken once. With none waiting, as after the picker took one
   // back to paste it, `insert` says nothing: a message would block the next step.
-  assert.equal(existsSync(request), false);
+  assert.equal(existsSync(request()), false);
   insert();
   assert.deepEqual(await look(), cited);
   // Edit › Undo names the step as the Ibis menu does.
@@ -170,7 +177,7 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
   await send(found("Clouds"));
   script("ibis.oxt", `insert(${late})`);
   assert.deepEqual(await look(), listed);
-  assert.ok(existsSync(request));
+  assert.ok(existsSync(request()));
   insert();
   const both = await until(async () => {
     const now = await look();
@@ -310,7 +317,10 @@ def start(*_):
     doc.getCurrentController().getViewCursor().gotoRange(doc.getText().getStart(), False)
 
 def edit_citation(*_):
+    from ibis_session import once
+
     doc = document()
+    once(doc, "kept-edited")  # Nobody is here to close the message that names the edit.
     mark = doc.getReferenceMarks().getByIndex(0)
     cursor = doc.getText().createTextCursorByRange(mark.getAnchor().getStart())
     cursor.goRight(1, False)

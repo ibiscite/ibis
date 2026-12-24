@@ -18,17 +18,20 @@ LIBRARY_NOTES = "An invented note about lantern light on orchard rows."
 
 def controls(driver, process, read):
     def owns_foreground(window):
-        return window and driver.foreground() == window and driver.owner(window) == process.pid
+        front = driver.foreground()
+        # An open menu can have a window of its own; the file dialog is one the window waits for.
+        menu = front != window and driver.kind(front) != "#32770" and driver.user32.GetAncestor(front, 3) == window
+        return window and (front == window or menu) and driver.owner(window) == process.pid
 
     def require_foreground(window):
         if not owns_foreground(window):
             front = driver.foreground()
-            whose = f"Ibis's {driver.title(front)!r}, not {driver.title(window)!r}," if driver.owner(front) == process.pid else driver.kind(front) or "no window"
+            whose = f"Ibis's {driver.title(front)!r} ({driver.kind(front)}), not {driver.title(window)!r}," if driver.owner(front) == process.pid else driver.kind(front) or "no window"
             raise check.Refused(f"The check stopped before acting on a window outside Ibis: {whose} was in front")
 
-    def press(window, *keys):
+    def press(window, *keys, runs=False):
         require_foreground(window)
-        driver.send([(key, False) for key in keys] + [(key, True) for key in reversed(keys)])
+        driver.send([(key, False) for key in keys] + [(key, True) for key in reversed(keys)], runs=runs)
 
     def act(window, action, **options):
         require_foreground(window)
@@ -566,8 +569,8 @@ def journey(app, env, step):
             picker = search()
             require(picker)
             driver.text("shannon")
-            wait(process, lambda: read(picker).get("preview") == "(Shannon, 1948) [Sample]", "practice preview")
-            press(picker, check.ENTER)
+            wait(process, lambda: read(picker).get("preview") == "(Shannon, 1948)", "practice preview")
+            press(picker, check.ENTER, runs=True)
             window("Welcome to Ibis")
             wait(process, lambda: picker not in driver.windows(), "practice to close")
             page(2, practiced=True)
@@ -580,7 +583,7 @@ def journey(app, env, step):
             require(picker)
             driver.text("add reference")
             wait(process, lambda: read(picker, action="ReadAddPalette").get("chosen"), "Add Reference")
-            press(picker, check.ENTER)
+            press(picker, check.ENTER, runs=True)
             home = window("Ibis")
             wait(process, lambda: read(home, action="HomeReviewControl", reviewQuery={"id": "CloseButton"}).get("name"),
                  "the Add Reference form")
@@ -710,11 +713,11 @@ def journey(app, env, step):
                 def command(self, words):
                     self.typed(f">{words}")
                     wait(process, lambda: self.look(self.open, name=words).get("name"), f"{words} in Commands")
-                    press(self.open, check.ENTER)
+                    press(self.open, check.ENTER, runs=True)
 
                 def take(self, name):
                     self.wait(lambda: self.look(self.front(), name=name, focus=True).get("focused"), name)
-                    press(self.front(), check.ENTER)
+                    press(self.front(), check.ENTER, runs=True)
 
                 def front(self):
                     """The window of Ibis the person is in: Choose Library opens its menu in Settings."""
@@ -815,7 +818,7 @@ def journey(app, env, step):
                      "Quit highlighted by position")
                 if picker not in driver.windows():
                     raise AssertionError("Picker hid before Quit")
-                press(picker, check.ENTER)
+                press(picker, check.ENTER, runs=True)
                 exited()
                 wait(editor.process, editor.matches, "Notepad after quitting Ibis")
                 editor.close()

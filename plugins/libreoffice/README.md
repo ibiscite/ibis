@@ -20,6 +20,8 @@ In Writer:
   locator such as `ch. 3`. Clear the value to remove it.
 - **Ibis › Add Bibliography** adds a heading and a bibliography after the
   cursor, with the style’s hanging indent.
+- A document has one bibliography. Asked for a second, Ibis says so and leaves
+  the first as it is.
 - **Ibis › Refresh Citations** updates citations and the bibliography from the
   details the document carries.
 - **Ibis › Refresh from Current Library** first reads the library Ibis uses,
@@ -28,8 +30,21 @@ In Writer:
 - **Ibis › Restyle Document** changes the style and moves citations into or
   out of notes. A note that says anything else keeps its
   citations and its text.
+- Citations also work in table cells, frames such as a caption's, and headers.
+  A caption, frame or header can't hold a note, so a notes style writes them in
+  place there. To cite in a header, copy a citation there from the text.
+- Tracked insertions and deletions, and comments on a citation or on a
+  bibliography entry, stay when Ibis writes the text anew.
 - **Ibis › Save a Copy for Word…** writes a `.docx` with live citations and
   leaves the open document as it is.
+
+A citation or bibliography the person changed by hand stays as they left it, and
+Ibis says so. **Refresh Citations** then offers to write it again.
+One that holds more than Ibis can write again, such as a part marked as deleted, a
+note or a picture, is never rewritten or moved.
+Writer pastes a copied citation as plain text, and the same words may be typed.
+Ibis leaves both as they are and says once that they aren't live. Cite the
+reference again instead of copying a citation.
 
 Ibis can read citations made with Zotero. To let Ibis manage them, choose
 **Refresh Citations** and confirm. Declining leaves the document alone.
@@ -49,6 +64,9 @@ undoes its deletion. `ibis_files.py` runs when Writer opens or saves a document:
 - Opening a `.docx` or `.rtf` turns its citation fields into reference marks.
 - **Save** and **Save As** in those formats write fields. The open document gets
   its reference marks back at once, along with its Undo list. Redo is emptied.
+  A citation with a note, a picture or a field in it is written as plain text.
+  If the save would lose the last live copy of a citation, Ibis first keeps the
+  earlier file beside it and names it. Writer lets no extension stop a save.
 - Any other format, such as `.doc`, holds only the text of the citations. Ibis
   says so once the file is saved.
 
@@ -104,7 +122,7 @@ node plugins/libreoffice/writer.mjs refresh --document draft.odt -- --file inven
 ## Headless check
 
 ```powershell
-cargo test --locked -p ibis --test all -- --exact plugins::libreoffice
+cargo test --locked -p ibis --test all -- plugins::libreoffice
 ```
 
 The check creates its own BibTeX library, Writer documents and Ibis config in a
@@ -113,7 +131,7 @@ the saved files to inspect their fields and bibliography, and checks that repeat
 refreshes write zero fields. It skips when LibreOffice with Python UNO is
 unavailable.
 
-`plugins::citations_stay_live_between_word_files_and_writer` installs the add-on
-in a headless Writer with its own profile. It opens Word files with the fields of
-`fixtures/zotero/word`, saves them, takes them through `.odt`, `.rtf` and `.doc`,
-and checks every code, the formatting, Undo and the open document.
+The four `plugins::libreoffice_and_word_files` tests each install the add-on in a
+headless Writer with its own profile. Each opens a Word file with the fields of
+`fixtures/zotero/word`, saves it, takes it through `.odt`, `.rtf` and `.doc`, and
+checks every code, the formatting, Undo and the open document.

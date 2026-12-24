@@ -273,7 +273,7 @@ fn opening_checks_offline_even_when_online_actions_are_enabled() {
     let Some(HomeResult::Report { report }) = opened.result else {
         panic!("{}", opened.status)
     };
-    assert_eq!(report.note, Some(Words(Language::default()).get("home-local-check")));
+    assert_eq!(report.note, Some(Words(Language::default()).get("home-local-first")));
     assert_eq!(report.citations[0].works, ["An Invented Lantern"]);
 }
 
@@ -1029,7 +1029,7 @@ fn a_document_swapped_for_a_link_since_it_was_checked_is_not_exported() {
         destination: destination.clone(),
     });
     assert!(refused.result.is_none(), "{}", refused.status);
-    assert!(refused.status.contains("Choose it again"), "{}", refused.status);
+    assert!(refused.status.contains("Choose the file again"), "{}", refused.status);
     assert!(!Path::new(&destination).exists());
 }
 
@@ -1479,7 +1479,7 @@ fn report_controls_follow_the_scan_and_export_in_citation_order() {
                 .collect::<Vec<_>>()
         );
         if count == 1 {
-            assert!(tools.summary.contains("1 entry skipped"));
+            assert_eq!(tools.summary, "2 references");
             let result = fixture.run(HomeWork::OpenReference {
                 item: tools.items[0].clone(),
             });

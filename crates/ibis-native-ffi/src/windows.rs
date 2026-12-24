@@ -35,7 +35,16 @@ static CAPTURED: AtomicU64 = AtomicU64::new(0);
 static CHOICE: Mutex<(u64, Result<Option<AppPaste>, CopyReason>)> = Mutex::new((0, Err(CopyReason::PasteUnavailable)));
 /// The delivery begun before the engine's grant: its request token and, when
 /// it was begun for the capture still in front of the picker, its attempt.
-static PENDING: Mutex<Option<(u32, Option<CopyAttempt>)>> = Mutex::new(None);
+static PENDING: Mutex<Option<Pending>> = Mutex::new(None);
+/// The clipboard's sequence when the person last pressed Return, for the next request.
+static PRESSED: Mutex<Option<u32>> = Mutex::new(None);
+
+struct Pending {
+    request: u32,
+    /// The clipboard's sequence at Return. A write leaves a newer one alone.
+    pressed: Option<u32>,
+    attempt: Option<CopyAttempt>,
+}
 
 fn write_token() -> Result<u32, String> {
     let exhausted = || "Clipboard write identifiers exhausted.".to_owned();
@@ -217,10 +226,19 @@ pub extern "C" fn ibis_native_capture_choice(generation: u64, choice: u32) {
     }
 }
 
+/// The person pressed Return, or a button that delivers. What they copy from
+/// here on is theirs: the citation, however late, never replaces it.
+// SAFETY: This unique symbol only reads the clipboard's sequence number.
+#[unsafe(no_mangle)]
+pub extern "C" fn ibis_native_pressed() {
+    if let Ok(mut pressed) = PRESSED.lock() {
+        *pressed = windows::sequence();
+    }
+}
+
 /// Before asking the engine for the citation: freeze the target, its policy
 /// and the time for the capture of `generation`, which the picker opened for.
-/// The paste deadline counts from here, so it ends before the engine stops
-/// waiting for the picker's acknowledgement. Returns the request token that
+/// The paste deadline counts from here. Returns the request token that
 /// `ibis_native_write` takes, or 0. A capture other than the latest only copies.
 // SAFETY: This unique symbol returns a value token, never a native pointer.
 #[unsafe(no_mangle)]
@@ -231,7 +249,12 @@ pub extern "C" fn ibis_native_begin(generation: u64) -> u32 {
         current.then(|| TARGET.begin_copy(|| GENERATION.load(Ordering::Acquire), &[], |_| choice_for(generation)));
     match PENDING.lock() {
         Ok(mut pending) => {
-            *pending = Some((request, attempt));
+            let pressed = PRESSED.lock().ok().and_then(|mut pressed| pressed.take());
+            *pending = Some(Pending {
+                request,
+                pressed: pressed.or_else(windows::sequence),
+                attempt,
+            });
             request
         }
         Err(_) => 0,
@@ -256,13 +279,15 @@ pub unsafe extern "C" fn ibis_native_write(
     paste: bool,
 ) -> u32 {
     let pending = PENDING.lock().ok().and_then(|mut pending| {
-        if pending.as_ref().is_some_and(|(current, _)| *current == request) {
+        if pending.as_ref().is_some_and(|pending| pending.request == request) {
             pending.take()
         } else {
             None
         }
     });
-    let Some((_, attempt)) = pending else { return 0 };
+    let Some(Pending { pressed, attempt, .. }) = pending else {
+        return 0;
+    };
     let owner = PICKER.load(Ordering::Acquire);
     if owner == 0 {
         return 0;
@@ -277,10 +302,9 @@ pub unsafe extern "C" fn ibis_native_write(
     let attempt = attempt.filter(|_| paste);
     let transient = attempt.is_some();
     TARGET
-        .write_copy(
-            attempt,
-            || Ok(windows::write(owner, content, transient)?.map(i64::from)),
-        )
+        .write_copy(attempt, || {
+            Ok(windows::write(owner, content, transient, pressed)?.map(i64::from))
+        })
         .unwrap_or(0)
 }
 
@@ -483,7 +507,7 @@ mod tests {
                 .lock()
                 .unwrap()
                 .as_ref()
-                .is_some_and(|(_, attempt)| attempt.is_none())
+                .is_some_and(|pending| pending.attempt.is_none())
         );
         let request = ibis_native_begin(second);
         assert!(
@@ -491,7 +515,7 @@ mod tests {
                 .lock()
                 .unwrap()
                 .as_ref()
-                .is_some_and(|(_, attempt)| attempt.is_some())
+                .is_some_and(|pending| pending.attempt.is_some())
         );
 
         // Without a picker window nothing is written, and the request is spent.

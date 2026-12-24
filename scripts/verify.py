@@ -45,10 +45,10 @@ AREAS = {
     "Word through the daemon": ("(binary_id(=ibis::daemon) & test(/word/))", (
         *DAEMON, "crates/ibis-cli/src/word", "crates/ibis-cli/tests/daemon.rs", "crates/ibis-engine/src/picker/",
         "crates/ibis-engine/src/grants", DOCUMENTS)),
-    "plugins::libreoffice": ("(test(=plugins::libreoffice) | test(/^plugins::citations_stay_live/))", (
+    "plugins::libreoffice": ("test(/^plugins::libreoffice/)", (
         "plugins/libreoffice/", "crates/ibis-cli/src/libreoffice.rs", "crates/ibis-engine/src/libreoffice.rs", DOCUMENTS)),
     "plugins::google_docs": ("test(=plugins::google_docs)", (
-        "plugins/google-docs/", "plugins/word/client.mjs", "plugins/word/session.mjs",
+        "plugins/google-docs/", "plugins/word/client.mjs", "plugins/word/served.mjs", "plugins/word/session.mjs",
         "plugins/word/deadlines.generated.mjs", "plugins/word/picker-inputs.generated.mjs",
         "crates/ibis-cli/src/word/gdocs.rs", "crates/ibis-cli/src/word/picker.rs", "crates/ibis-engine/src/google_docs.rs")),
     "plugins::obsidian": ("test(=plugins::obsidian)", (
@@ -195,11 +195,24 @@ NOISE = re.compile(r"\s*(running \d+ tests?|test result: .*|test .* \.\.\. FAILE
                    r"note: run with `RUST_BACKTRACE.*|PASS .*|error: test run failed)?\s*")
 
 
+def apart(lines, width=300):
+    """Lines cut to a width; an assertion's long left and right start just before they differ."""
+    shown = [line[:width] for line in lines]
+    for at, (left, right) in enumerate(zip(lines, lines[1:])):
+        if left.lstrip().startswith("left: ") and right.lstrip().startswith("right: ") and max(len(left), len(right)) > width:
+            (left, a), (right, b) = (line.split(": ", 1) for line in (left, right))
+            same = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+            start = max(0, same - 60)
+            shown[at:at + 2] = [f"{side}: {'... ' if start else ''}{text[start:start + width]}"
+                                for side, text in ((left, a), (right, b))]
+    return shown
+
+
 def failure(log, limit=40):
     """The start of what went wrong, without what every run prints."""
     lines = re.sub(r"\x1b\[[0-9;]*m", "", log.read_text(encoding="utf-8", errors="replace")).splitlines()
     failed = sorted({match[1] for line in lines if (match := re.match(r"\s+(?:FAIL|TIMEOUT|SIG\w+) \[.*\] .*\S+ (\S+)$", line))})
-    told = [line[:300] for line in lines if not NOISE.fullmatch(line) and line.strip() not in failed]
+    told = apart([line for line in lines if not NOISE.fullmatch(line) and line.strip() not in failed])
     for line in told[:limit]:
         print("   ", line)
     if len(told) > limit:

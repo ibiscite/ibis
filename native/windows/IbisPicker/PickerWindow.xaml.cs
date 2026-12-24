@@ -30,6 +30,8 @@ public sealed partial class PickerWindow : Window
     // Return pastes only while they are the same.
     private NativeCapture? capture;
     private NativeCapture? openedFor;
+    // Counts the times the picker was shown: work begun in one showing never lands in the next.
+    private long showing;
     private PasteChoice? openedChoice;
     // The capture a queued reopen is for, so a stale open does not queue another.
     private NativeCapture? reopenFor;
@@ -299,7 +301,7 @@ public sealed partial class PickerWindow : Window
             Search.IsEnabled = ready || openedLibrary?.Condition == PickerLibraryCondition.Loading;
             if (reference is null && !ReferenceEquals(state, opened.State))
                 AnnounceState(opened.State, noticeOpened: false);
-            ApplyReply(state, source, input, restoreQuery: summoned);
+            ApplyReply(state, source, input);
             if (openedLibrary?.Condition == PickerLibraryCondition.Loading && client.LibraryChange is { } change)
                 _ = ShowLibraryChange(client, change, source, opened.Revision);
         }
@@ -313,9 +315,10 @@ public sealed partial class PickerWindow : Window
 
         if (captured == capture)
         {
-            // A short line selected in the app seeds the search, as on the Mac.
-            if (screenFailure is null && pendingScreenLines is null && captured?.Selection is { Length: > 0 } selected && Search.IsEnabled && Search.Text.Length == 0)
-                Search.Text = selected;
+            // Typed since then is newer than what was selected.
+            if (summoned && screenFailure is null && pendingScreenLines is null && input == inputRevision && editor is null &&
+                captured?.Selection is { Length: > 0 } selected && Search.IsEnabled)
+                SubmitAct(new PickerIntentSelected(selected));
             else if (summoned && Search.IsEnabled && input == inputRevision && editor is null && captured?.Clue is { } clue &&
                      screenFailure is null && pendingScreenLines is null && AppWindow.IsVisible && Search.Text.Length == 0)
                 SubmitAct(clue);
@@ -485,14 +488,11 @@ public sealed partial class PickerWindow : Window
         Enqueue(client => Act(client, intent, source, input, started), intent);
     }
 
-    private void SetSearchText(string text, bool restoreQuery = false)
+    private void SetSearchText(string text, bool select = false)
     {
         inputQuery = text;
         if (formatOpen || Search.Text == text)
             return;
-        // Only a query restored into an empty field is replaceable. A later reply
-        // echoing the person's first keystrokes must leave the caret alone.
-        bool select = restoreQuery && Search.Text.Length == 0;
         Search.Text = text;
         if (select)
             Search.SelectAll();
@@ -715,6 +715,7 @@ public sealed partial class PickerWindow : Window
         QueryChanged(Search, null);
         long input = inputRevision, source = libraryRevision;
         pressStarted = PickerEngine.TimingStart();
+        NativePaste.Pressed();
         var intent = new PickerIntentEnter(RunAction: runAction, Clicked: clicked, Copy: copy, Press: (ulong)input,
             Shown: shownState?.Revision, Variant: variant);
         Enqueue(async engine =>
@@ -758,6 +759,8 @@ public sealed partial class PickerWindow : Window
         // reopens for the new app, Return only copies.
         bool sameCapture = !captureSuperseded && openedFor is not null && openedFor == capture;
         var openingCapture = sameCapture ? openedFor : null;
+        var shownOver = capture;
+        bool shownSuperseded = captureSuperseded;
         CopyReason? refusal = sameCapture || toEditor ? null : CopyReason.TargetChanged;
         uint request = toEditor ? 0 : NativePaste.Begin(openingCapture);
         try
@@ -840,9 +843,25 @@ public sealed partial class PickerWindow : Window
                 ReopenPinnedPicker();
         }
 
-        // The engine publishes the outcome on the delivery stream. A hidden
-        // picker must never forward the citation or target to a tray balloon.
-        if (hidden && delivered is { Show: true, NeedsAttention: false } && !closing.IsCancellationRequested &&
+        // The citation may be in the document. The person looks there, and Return can't send it again.
+        // The lost connection may already have ended this input, but this opening is still on screen.
+        if (!hidden && delivered is { Effect: DeliveryEffectUnknown { Uncertainty: PasteUncertainty.NoAnswer } } &&
+            !closing.IsCancellationRequested && AppWindow.IsVisible &&
+            capture == shownOver && captureSuperseded == shownSuperseded &&
+            (IsCurrent(source, input) || !ReferenceEquals(this.engine, engine)))
+        {
+            input = BeginInput();
+            SetSearchText("");
+            ShowCitation(null);
+            hidden = true;
+            HidePopup(returnFocus: true, forDelivery: true);
+        }
+
+        // A picker this delivery closed says what still needs attention from its icon. The sentence never holds the
+        // citation. Closed by the person, the delivery was cancelled and says nothing.
+        if (hidden && delivered is { SayOutside: true } && !AppWindow.IsVisible && !closing.IsCancellationRequested)
+            notificationArea?.Notify(delivered.Text);
+        else if (hidden && delivered is { Show: true, NeedsAttention: false } && !closing.IsCancellationRequested &&
             (!AppWindow.IsVisible || delivered.Effect is not DeliveryEffectCopied))
         {
             FrameworkElementAutomationPeer.CreatePeerForElement(Status)?.RaiseNotificationEvent(
@@ -929,19 +948,19 @@ public sealed partial class PickerWindow : Window
     private bool IsCurrent(long source, long input) => !closing.IsCancellationRequested &&
         source == libraryRevision && input == inputRevision && (formatOpen || Search.Text == inputQuery);
 
-    private void ApplyReply(PickerState state, long source, long input, bool restoreQuery = false)
+    private void ApplyReply(PickerState state, long source, long input)
     {
         if (closing.IsCancellationRequested || source != libraryRevision)
             return;
         // The library's arrival can answer a press after a later reply is already drawn.
         if (Practicing || shownState is not { } shown || state.Revision >= shown.Revision)
-            DrawReply(state, source, input, restoreQuery);
+            DrawReply(state, source, input);
         // The first turn after this reply, so nothing queued behind it changes what was shown.
         if (state.Deliver is { } press)
             Enqueue(client => Deliver(client, source, press), next: true);
     }
 
-    private void DrawReply(PickerState state, long source, long input, bool restoreQuery)
+    private void DrawReply(PickerState state, long source, long input)
     {
         bool noticeOpened = false;
         if (IsCurrent(source, input))
@@ -951,7 +970,7 @@ public sealed partial class PickerWindow : Window
             applying = true;
             try
             {
-                SetSearchText(state.Query, restoreQuery);
+                SetSearchText(state.Query, state.QuerySelected);
                 ShowResults(state);
                 ShowScreen(state);
                 ShowFormat(state);

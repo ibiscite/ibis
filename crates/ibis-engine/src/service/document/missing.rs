@@ -48,7 +48,11 @@ pub(super) fn help(state: &State, findings: &mut [Finding], cancel: &Cancellatio
         .iter_mut()
         .filter(|finding| finding.problem == Problem::Missing)
     {
-        let Some(key) = finding.key.clone() else { continue };
+        // A live citation without a key goes by its quoted title: there is no
+        // key to correct, or to add a reference under.
+        let Some(key) = finding.key.clone().filter(|key| !key.starts_with('“')) else {
+            continue;
+        };
         if !helped.contains_key(&key) {
             if helped.len() >= MAX_KEYS {
                 continue;

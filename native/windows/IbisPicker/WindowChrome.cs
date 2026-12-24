@@ -19,6 +19,7 @@ internal static class WindowChrome
         window.Title = title;
         bar.Title = title;
         AutomationProperties.SetName(bar, title);
+        bar.IsTabStop = false;
         window.AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Window.ico"));
 
         // Keep the themed solid base on Windows 10. Only uncover the backdrop once it's in place.

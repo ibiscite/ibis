@@ -5,7 +5,8 @@ pub fn row(
     declared: &Row,
     words: &BTreeMap<&'static str, String>,
     window: &adw::Window,
-    report: Rc<dyn Fn(Option<bool>)>,
+    // Whether Ibis starts at login, and whether the desktop just refused to change it.
+    report: Rc<dyn Fn(bool, bool)>,
 ) -> adw::ActionRow {
     let row = action_row(declared, words);
     let switch = gtk::Switch::builder().valign(gtk::Align::Center).build();
@@ -39,7 +40,7 @@ pub fn row(
             state.set(on);
             switch.set_active(on);
             switch.set_state(on);
-            report(Some(on));
+            report(on, false);
         }
     ));
     switch.connect_state_set(glib::clone!(
@@ -85,7 +86,7 @@ pub fn row(
                 switch.set_state(state.get());
                 pending.set(false);
                 switch.set_sensitive(true);
-                report(message.is_none().then_some(state.get()));
+                report(state.get(), message.is_some());
             });
             glib::Propagation::Stop
         }

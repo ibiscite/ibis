@@ -44,6 +44,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("deliveryVHeld", "picker-delivery-v-held"),
         ("deliveryCtrlAndVHeld", "picker-delivery-ctrl-and-v-held"),
         ("deliveryPartialInput", "picker-delivery-partial-input"),
+        ("deliveryNoAnswer", "picker-delivery-no-answer"),
         ("wordInserted", "picker-word-inserted"),
         ("wordInsertFailed", "picker-word-insert-failed"),
         ("wordFieldUnconfirmed", "picker-word-field-unconfirmed"),

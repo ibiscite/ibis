@@ -33,11 +33,7 @@ struct SettingsRoot: View {
                     Form {
                         if let notice = model.notice { Text(notice) }
                         if let problem = model.problem { Text(problem) }
-                        if target == .projects {
-                            SettingsProjects(model: model)
-                                .disabled(model.busy)
-                        } else {
-                            SettingsDetailContents(
+                        SettingsDetailContents(
                             target: target, model: model,
                             copyDiagnostics: {
                                 model.copyDiagnostics(shortcutRegistered: shortcuts.active != nil && shortcuts.registrationIssue == nil)
@@ -45,8 +41,7 @@ struct SettingsRoot: View {
                             title: { if model.details.last == target { detailTitle = $0 } }
                         )
                         .disabled(model.busy || libraries.isReplacing)
-                            .id(target)
-                        }
+                        .id(target)
                     }
                     .formStyle(.grouped)
                     .environment(\.backgroundMaterial, nil)
@@ -69,8 +64,7 @@ struct SettingsRoot: View {
                     .onHover { model.holdUndo($0) }
                 }
             }
-            .navigationTitle(model.details.last == .projects ? SettingsDeclaration.text("settings-projects")
-                             : detailTitle ?? model.pane.title)
+            .navigationTitle(detailTitle ?? model.pane.title)
             .onChange(of: model.details.last) { _, _ in detailTitle = nil }
             .toolbar {
                 if !model.details.isEmpty {
@@ -465,12 +459,14 @@ struct SettingsRowView: View {
     @ObservedObject var libraries: LibrarySources
     let reloadLibrary: () -> Void
     let focus: FocusState<SettingsRowId?>.Binding
+    /// Welcome sets things up, so it offers no way back to a default.
+    let offersReset: Bool
     @State private var confirmingReset = false
 
     /// Settings and Welcome draw declared rows with this one view.
     init(row: SettingsRow, model: SettingsModel, shortcuts: OpeningShortcuts, loginItem: LoginItem,
          libraries: LibrarySources, reloadLibrary: @escaping () -> Void,
-         focus: FocusState<SettingsRowId?>.Binding) {
+         focus: FocusState<SettingsRowId?>.Binding, offersReset: Bool = true) {
         self.row = row
         self.model = model
         self.shortcuts = shortcuts
@@ -478,6 +474,7 @@ struct SettingsRowView: View {
         self.libraries = libraries
         self.reloadLibrary = reloadLibrary
         self.focus = focus
+        self.offersReset = offersReset
     }
 
     private var title: String { SettingsDeclaration.text(row.label) }
@@ -539,8 +536,8 @@ struct SettingsRowView: View {
             }
         case .shortcut:
             if case let .pickerKey(command) = row.binding { keyRecorder(command) } else { shortcutRecorder }
-        case .library:
-            library
+        case let .library(choose):
+            library(choose: choose)
         case .editorEndpoint:
             if let endpoint = model.saved?.editorEndpoint {
                 Toggle(isOn: Binding(get: { model.saved?.editorEndpoint.on == true }, set: model.setEditorEndpoint)) {
@@ -618,6 +615,7 @@ struct SettingsRowView: View {
 
     /// A changed row offers one click back to how Ibis came; an unchanged row shows nothing.
     private var resetToDefault: (() -> Void)? {
+        guard offersReset else { return nil }
         if row.binding == .native(key: .loginItem) {
             return loginItem.canResetToDefault ? { loginItem.resetToDefault() } : nil
         }
@@ -686,7 +684,7 @@ struct SettingsRowView: View {
                              @ViewBuilder recorder: () -> some View) -> some View {
         LabeledContent {
             HStack(spacing: DesignTokens.gapRelated) {
-                if let restore { SettingsResetButton(action: restore) }
+                if offersReset, let restore { SettingsResetButton(action: restore) }
                 recorder().focused(focus, equals: row.id)
             }
         } label: {
@@ -698,14 +696,18 @@ struct SettingsRowView: View {
         }
     }
 
-    @ViewBuilder private var library: some View {
+    @ViewBuilder private func library(choose: String) -> some View {
         LabeledContent {
-            if let saved = libraries.saved {
-                SpotlightSettings(library: saved).focused(focus, equals: row.id)
+            VStack(alignment: .trailing, spacing: DesignTokens.gapRelated) {
+                Button(SettingsDeclaration.text(choose), action: model.chooseLibrary)
+                    .focused(focus, equals: row.id)
+                    .disabled(model.busy || libraries.isReplacing)
+                if let saved = libraries.saved { SpotlightSettings(library: saved) }
             }
         } label: {
             SavedLibrarySummary(libraries: libraries)
         }
+        if let problem = libraries.replacementMessage { SettingsWarning(message: problem) }
         FoundLibraryRows(model: model, libraries: libraries)
     }
 

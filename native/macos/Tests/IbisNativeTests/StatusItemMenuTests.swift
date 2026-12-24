@@ -35,7 +35,7 @@ final class StatusItemMenuTests: XCTestCase {
                           recent: populated ? copies(id) : [])
                 }, perform: { _ in })
                 if populated {
-                    presenter.projectAppend = .init(project: "Invented project", title: "Undo invented addition", token: id)
+                    presenter.projectAppend = .init(file: "refs.bib", project: "Invented project", title: "Undo invented addition", token: id)
                 }
                 let menu = presenter.menu
                 presenter.menuWillOpen(menu)
@@ -68,12 +68,12 @@ final class StatusItemMenuTests: XCTestCase {
             .init(shortcut: nil, shortcutIssue: nil, secureInput: false, library: nil,
                   paste: trayPaste(true), pasteGranted: true)
         }, perform: { selected.append($0) })
-        let first = ProjectAppendUndo(project: "Atlas", title: "Undo Atlas", token: String(repeating: "a", count: 64))
+        let first = ProjectAppendUndo(file: "atlas.bib", project: "Atlas", title: "Undo Atlas", token: String(repeating: "a", count: 64))
         presenter.projectAppend = first
         let menu = presenter.menu
         presenter.menuWillOpen(menu)
         let undo = try XCTUnwrap(menu.item(withTitle: first.title))
-        presenter.projectAppend = .init(project: first.project, title: first.title, token: String(repeating: "b", count: 64))
+        presenter.projectAppend = .init(file: first.file, project: first.project, title: first.title, token: String(repeating: "b", count: 64))
         menu.performActionForItem(at: menu.index(of: undo))
         XCTAssertTrue(selected.isEmpty)
     }

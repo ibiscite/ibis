@@ -36,8 +36,6 @@
 .ibis-menu-item { font-weight: normal; min-height: var(--ibis-target); padding: 0 var(--ibis-gap-group); }
 .ibis-menu-heading { margin: var(--ibis-gap-group) var(--ibis-gap-group) var(--ibis-gap-related); }
 .ibis-menu-heading:first-child { margin-top: var(--ibis-gap-related); }
-checkbutton.ibis-menu-item { padding: 0 var(--ibis-gap-related); border-radius: var(--ibis-radius-small); }
-checkbutton.ibis-menu-item:hover { background-color: alpha(currentColor, .07); }
 
 /* A change receipt in the Ibis window, tinted with the success colour. */
 row.ibis-receipt { background-color: color-mix(in srgb, var(--success-bg-color) 18%, var(--card-bg-color)); }
@@ -49,6 +47,7 @@ row.ibis-receipt { background-color: color-mix(in srgb, var(--success-bg-color) 
 /* The format chooser's preview page: the sentence that cites, then the entry, on paper. */
 .ibis-sample { font-family: serif; }
 .ibis-sample-heading { font-weight: bold; }
+.ibis-sentence { font-size: 1.2em; }
 
 .ibis-preview-paper {
   background: white;

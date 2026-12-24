@@ -8,7 +8,7 @@ use ibis_core::contract::picker::{WordInsertion, WordRefusal};
 use ibis_core::contract::{DisplayRun, Script};
 use ibis_engine::{
     CitationPlace, Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRequest,
-    FieldsResult, KeptReason, MoveStep,
+    FieldsResult, KeptReason, MoveStep, WordInsertion as Insertion,
 };
 use serde::Serialize;
 
@@ -30,6 +30,12 @@ pub(crate) struct DocField {
     pub note: u32,
     pub code: String,
     pub text: String,
+    /// It stands where no note can, such as a caption's frame.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fixed: bool,
+    /// Its text holds more than Ibis can write again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub held: bool,
 }
 
 /// The front document's name, its preferences as `(name, value)` pieces, and its fields.
@@ -41,6 +47,9 @@ pub(crate) struct Snapshot {
     /// Every footnote and endnote, with or without a citation.
     #[serde(skip)]
     pub notes: usize,
+    /// Whether Track Changes is on.
+    #[serde(skip)]
+    pub tracked: bool,
 }
 
 /// Whether a field is a citation or a bibliography, not another that only
@@ -67,6 +76,7 @@ impl Snapshot {
             prefs: (!prefs.is_empty()).then_some(prefs),
             fields,
             notes: 0,
+            tracked: false,
         }
     }
 
@@ -77,6 +87,8 @@ impl Snapshot {
             text: field.text.clone(),
             note: field.note,
             endnote: field.id.starts_with('e'),
+            fixed: field.fixed,
+            held: field.held,
             set: None,
         })
     }
@@ -336,11 +348,10 @@ pub(crate) trait Document {
     fn capture_placement(&mut self, _bibliography: bool) -> Result<(), Problem> {
         Ok(())
     }
-    /// Adds an empty field with `code` at the end of the selection, in a new
-    /// footnote when `footnote`, and returns its id. A bibliography with a
-    /// `heading` gets its own paragraph under that heading, unless one the
-    /// person wrote is just above.
-    fn placeholder(&mut self, code: &str, footnote: bool, heading: Option<&str>) -> Result<String, Problem>;
+    /// Adds an empty field with `insert`'s code at the end of the selection and
+    /// returns its id. A bibliography with a heading gets its own paragraph
+    /// under it, unless one the person wrote is just above.
+    fn placeholder(&mut self, insert: Insertion) -> Result<String, Problem>;
     /// Removes the placeholder `id`, only while it is still empty.
     fn remove(&mut self, id: &str, code: &str) -> Result<(), Problem>;
     /// Writes each edit into a field that still has the code and text it was
@@ -386,15 +397,21 @@ pub(crate) enum Outcome {
         written: usize,
         kept: usize,
         /// Those of `kept` whose text the person changed.
-        #[serde(skip)]
-        edited: usize,
-        changed: usize,
-        /// Citations with a reference the current library does not have.
         #[serde(skip_serializing_if = "is_zero")]
-        unresolved: usize,
+        edited: usize,
+        /// Those of `kept` whose text holds more than Ibis can write again.
+        #[serde(skip_serializing_if = "is_zero")]
+        held: usize,
+        changed: usize,
+        /// Names the references the current library does not have.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        unresolved: Option<String>,
         /// The library could not be read, so the document kept its own details.
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         outdated: bool,
+        /// Track Changes is on, and does not show what Ibis rewrote.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        tracked: bool,
     },
 }
 
@@ -471,7 +488,7 @@ fn run_steps(
                     .collect(),
             };
             match fields(&request)? {
-                FieldsResult::Refreshed(answer) => Ok(answer),
+                FieldsResult::Refreshed(answer) => Ok(*answer),
                 FieldsResult::Refused(refusal) => Err(Problem::Refused(
                     serde_json::to_value(&refusal)
                         .ok()
@@ -537,40 +554,44 @@ fn run_steps(
         FieldsApp::Word => code,
         FieldsApp::Libreoffice | FieldsApp::GoogleDocs => code.trim().trim_start_matches("ADDIN "),
     };
-    let notes = if matches!(set, FieldSet::Citation(_) | FieldSet::ResolvedCitation(_)) {
-        // Resolve the new references before Word can change the selection or
-        // add a space. The final formatting still uses the field's actual
-        // position because it can change what the citation style prints.
-        let mut projected = snapshot.clone();
-        let id = "pending-citation";
-        projected.fields.push(DocField {
-            id: id.into(),
-            at: i64::MAX,
-            note: 0,
-            code: code.into(),
-            text: String::new(),
-        });
-        match ask(&projected, Some((id, set.clone())), false) {
-            Ok(answer) => answer.notes,
-            Err(Problem::Refused(reason))
-                if matches!(
-                    reason.as_str(),
-                    "citation" | "locator-not-printed" | "style-cannot-write"
-                ) =>
-            {
-                ask(&snapshot, None, false)?.notes
-            }
-            Err(problem) => return Err(problem),
+    // Resolve the new references, and hear any refusal, before Word can change
+    // the selection or add a space. The final formatting still uses the
+    // field's actual position because it can change what the style prints.
+    let mut projected = snapshot.clone();
+    let id = "pending";
+    projected.fields.push(DocField {
+        id: id.into(),
+        at: i64::MAX,
+        note: 0,
+        code: code.into(),
+        text: String::new(),
+        fixed: false,
+        held: false,
+    });
+    let planned = match ask(&projected, Some((id, set.clone())), false) {
+        Err(Problem::Refused(reason))
+            if matches!(
+                reason.as_str(),
+                "citation" | "locator-not-printed" | "style-cannot-write"
+            ) =>
+        {
+            ask(&snapshot, None, false)?
         }
-    } else {
-        false
+        planned => planned?,
     };
-    // A new bibliography goes under a heading of its own, as the style names its list.
-    let heading = match set {
-        FieldSet::Bibliography => Some(ask(&snapshot, None, false)?.bibliography_heading),
-        _ => None,
+    let insert = match set {
+        // A new bibliography goes under a heading of its own, as the style names its list.
+        FieldSet::Bibliography => Insertion::Bibliography {
+            code: code.into(),
+            heading: planned.bibliography_heading,
+        },
+        _ => Insertion::Citation {
+            code: code.into(),
+            footnote: planned.notes,
+            raised: planned.raised,
+        },
     };
-    let id = document.placeholder(code, notes, heading.as_deref())?;
+    let id = document.placeholder(insert)?;
     let written = (|| {
         let next = document.read()?;
         let existing: Vec<_> = next.fields.iter().filter(|field| field.id != id).collect();
@@ -626,8 +647,10 @@ pub(crate) fn carry(document: &mut dyn Document, app: FieldsApp) -> Result<Outco
         kept: 0,
         changed: 0,
         edited: 0,
-        unresolved: 0,
+        held: 0,
+        unresolved: None,
         outdated: false,
+        tracked: snapshot.tracked,
     })
 }
 
@@ -669,17 +692,16 @@ fn store(
     if inserted.is_some_and(|id| changed.iter().any(|changed| changed == id)) {
         return Err(Problem::Changed);
     }
+    let kept = |reason| answer.kept.iter().filter(|field| field.reason == reason).count();
     Ok(Outcome::Written {
         written: edits.len() - changed.len(),
         kept: answer.kept.len(),
-        edited: answer
-            .kept
-            .iter()
-            .filter(|field| field.reason == KeptReason::Edited)
-            .count(),
+        edited: kept(KeptReason::Edited),
+        held: kept(KeptReason::Held),
         changed: changed.len(),
-        unresolved: answer.unresolved.len(),
+        unresolved: answer.unresolved.clone(),
         outdated: answer.outdated,
+        tracked: snapshot.tracked,
     })
 }
 

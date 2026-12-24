@@ -16,6 +16,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
          libraries: LibrarySources? = nil,
          pasteAccess: @escaping () -> Bool = { ibis_native_paste_granted() },
          reloadLibrary: @escaping () -> Void = {},
+         chooseLibrary: @escaping (NSWindow) -> Void = { _ in },
          aiAdditions: AiAdditions? = nil,
          updates: UpdateStatus? = nil,
          openFile: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
@@ -31,6 +32,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
         self.model = model
         let window = SettingsHostWindow(shortcuts: shortcuts)
         model.hostWindow = window
+        model.chooseLibrary = { [weak window] in if let window { chooseLibrary(window) } }
         window.recordPickerKey = { [weak model] event in model?.recordKey(event) ?? false }
         window.isReleasedWhenClosed = false
         super.init(window: window)
@@ -224,11 +226,15 @@ final class SettingsModel: ObservableObject {
     @Published var previousNightlyZotero: PreviousNightlyZotero?
     /// Libraries other reference managers have open, from the last discovery read.
     @Published private(set) var foundLibraries: [FoundLibrary] = []
+    /// The ways to choose a library, from the same read.
+    @Published private(set) var librarySources: [SettingsLibrarySource] = []
     @Published private(set) var problem: String?
     @Published private(set) var resetUndo: SettingsUndo?
     private var restoreNativeReset: (() -> Void)?
     private var undoExpiry: Task<Void, Never>?
     private var choosingFile = false
+    /// Opens the picker's Choose Library sheet over this window.
+    var chooseLibrary: () -> Void = {}
     /// The settings file, named even when it cannot be read so it can be repaired.
     @Published private(set) var file: SettingsFile?
     @Published private(set) var pasteGranted = false
@@ -331,9 +337,11 @@ final class SettingsModel: ObservableObject {
     }
 
     func discoverLibrary() {
-        guard ReviewState.requested == nil else { return }
         Task {
             guard let found = try? await engine.discoverZotero() else { return }
+            librarySources = found.librarySources?.sources ?? []
+            // Pictures never show what is on this Mac.
+            guard ReviewState.requested == nil else { return }
             zoteroPresence = found.zoteroPresence
             previousNightlyZotero = found.previousNightlyZotero
             foundLibraries = found.foundLibraries ?? []
@@ -418,6 +426,19 @@ final class SettingsModel: ObservableObject {
                     notice = message
                 }
             } catch { problem = pickerError(error) }
+        }
+    }
+
+    func pickProjectFile(_ project: String) {
+        guard let hostWindow, hostWindow.attachedSheet == nil, !busy, !choosingFile else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "bib")].compactMap { $0 }
+        choosingFile = true
+        panel.beginSheetModal(for: hostWindow) { [weak self] response in
+            guard let self else { return }
+            choosingFile = false
+            guard response == .OK, let file = panel.url else { return }
+            applyDetail(.setProjectFile(file: file.path, name: project), back: false)
         }
     }
 

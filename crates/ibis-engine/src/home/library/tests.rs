@@ -212,6 +212,10 @@ fn collection_deletion_keeps_works_and_only_confirmed_trash_can_be_purged() {
         collection: group().id,
     })
     .unwrap();
+    let shown = HomeLibraryQuery {
+        collection: Some(group().id),
+        ..Default::default()
+    };
     w.change_library(DeleteCollection {
         collection: group().id,
         revision: group().revision.unwrap(),
@@ -219,6 +223,11 @@ fn collection_deletion_keeps_works_and_only_confirmed_trash_can_be_purged() {
     .unwrap();
     assert!(all().collections.is_empty());
     assert_eq!(all().total, 2);
+    // The page that showed the collection goes on with every reference.
+    let after = read(&w, shown);
+    assert_eq!((after.total, &after.query), (2, &all().query));
+    // A Select All that was on its way chose the collection's, not all of these.
+    assert!(after.selection.is_empty());
     assert!(
         w.change_library(DeletePermanently {
             items: all().selection,

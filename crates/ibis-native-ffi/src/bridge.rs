@@ -1,9 +1,11 @@
 use crate::clipboard::{self, GIVE_BACK_AFTER, Marked, Saver};
 use block2::RcBlock;
 use dispatch2::{DispatchQueue, DispatchTime};
-use ibis_core::contract::{ClipboardContent, PICKER_DRAFT_RETENTION_SECONDS};
+use ibis_core::contract::ClipboardContent;
 use ibis_core::destination::{AppId, AppPaste, CopyReason, Decision, PastePermission, System, lookup};
-use ibis_native::paste::{self, Captured, CopiedReason, CopyAttempt, Delivered, LastTarget, capture, macos};
+use ibis_native::paste::{
+    self, Captured, CopiedReason, CopyAttempt, Delivered, LastTarget, capture, macos, untouched_since_press,
+};
 use ibis_native::site::{self, Front};
 use objc2::rc::Retained;
 use objc2_app_kit::{
@@ -19,11 +21,6 @@ use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::text::IbisUtf8;
-
-#[unsafe(no_mangle)]
-pub extern "C" fn ibis_native_picker_draft_retention_seconds() -> u64 {
-    PICKER_DRAFT_RETENTION_SECONDS
-}
 
 /// The diagnostics report when no engine answers, rendered from the shell's
 /// facts as JSON in the same lines as an engine's report. Its length, or 0
@@ -64,6 +61,8 @@ thread_local! {
     static NEXT: Cell<u32> = const { Cell::new(1) };
     static WINDOW: RefCell<Option<Retained<NSWindow>>> = const { RefCell::new(None) };
     static PENDING: RefCell<Option<(u32, isize, CopyAttempt)>> = const { RefCell::new(None) };
+    /// The clipboard's count when the person last pressed Return, for the picker's next request.
+    static PRESSED: Cell<Option<isize>> = const { Cell::new(None) };
     /// The short selection taken at the last capture, handed to the search once.
     static BROWSER: RefCell<Option<String>> = const { RefCell::new(None) };
     static SELECTED: RefCell<Option<String>> = const { RefCell::new(None) };
@@ -281,6 +280,7 @@ unsafe extern "C" fn ibis_native_take_text(browser: u8, out: *mut u8, capacity: 
 
 fn cancel() {
     PENDING.set(None);
+    PRESSED.set(None);
     SELECTED.set(None);
     BROWSER.set(None);
     let _ = TARGET.change_destination(true, |_| Ok(()));
@@ -294,16 +294,28 @@ extern "C" fn ibis_native_cancel() {
     }
 }
 
+/// Main thread: the person pressed Return, or a button that delivers. What they
+/// copy from here on is theirs: the citation, however late, never replaces it.
+// SAFETY: This unique symbol only reads the clipboard's change count.
+#[unsafe(no_mangle)]
+extern "C" fn ibis_native_pressed() {
+    if MainThreadMarker::new().is_some() {
+        PRESSED.set(Some(NSPasteboard::generalPasteboard().changeCount()));
+    }
+}
+
+/// Main thread: `after_press` counts the clipboard from `ibis_native_pressed`.
 // SAFETY: This unique symbol returns a value token, never a native pointer.
 #[unsafe(no_mangle)]
-extern "C" fn ibis_native_begin() -> u32 {
+extern "C" fn ibis_native_begin(after_press: bool) -> u32 {
     if MainThreadMarker::new().is_none() {
         return 0;
     }
     let Ok(request) = write_token() else { return 0 };
     let board = NSPasteboard::generalPasteboard();
     let attempt = TARGET.begin_copy(|| 0, &[], |captured| captured.paste);
-    PENDING.set(Some((request, board.changeCount(), attempt)));
+    let pressed = if after_press { PRESSED.take() } else { None };
+    PENDING.set(Some((request, pressed.unwrap_or_else(|| board.changeCount()), attempt)));
     request
 }
 
@@ -330,7 +342,7 @@ unsafe extern "C" fn ibis_native_write(
     });
     let Some((_, mark, attempt)) = pending else { return 0 };
     let board = NSPasteboard::generalPasteboard();
-    if board.changeCount() != mark {
+    if !untouched_since_press(Some(mark), Some(board.changeCount())) {
         return 0;
     }
     // SAFETY: Each passed buffer outlives this call under the C ABI contract.
@@ -343,13 +355,22 @@ unsafe extern "C" fn ibis_native_write(
     // Nothing is read where macOS would ask the person first.
     let give_back = paste && give_back && clipboard::readable_without_asking(&board);
     let (receipt, marked) = SAVER.with(|saver| {
-        clipboard::write_citation(&board, saver, MARKED.take(), content, paste, give_back, |publish| {
-            TARGET
-                .write_copy(paste.then_some(attempt), || {
-                    Ok(publish()?.and_then(|count| i64::try_from(count).ok()))
-                })
-                .unwrap_or(0)
-        })
+        clipboard::write_citation(
+            &board,
+            saver,
+            MARKED.take(),
+            mark,
+            content,
+            paste,
+            give_back,
+            |publish| {
+                TARGET
+                    .write_copy(paste.then_some(attempt), || {
+                        Ok(publish()?.and_then(|count| i64::try_from(count).ok()))
+                    })
+                    .unwrap_or(0)
+            },
+        )
     });
     MARKED.set(marked);
     receipt
@@ -436,6 +457,9 @@ fn settle_clipboard(receipt: u32, pasted: bool) {
         return;
     };
     // A picker that began over the citation now begins over what replaced it.
+    if PRESSED.get() == Some(written) {
+        PRESSED.set(Some(count));
+    }
     PENDING.with_borrow_mut(|pending| {
         if let Some((_, mark, _)) = pending
             && *mark == written
@@ -555,7 +579,6 @@ fn paste_decision(
     captured: Option<&Captured>,
     expected_pid: i32,
     mut permission: PastePermission,
-    preserving_selection: bool,
     secure_input: bool,
 ) -> IbisDelivery {
     if !permission.enabled {
@@ -577,7 +600,6 @@ fn paste_decision(
         {
             IbisDelivery::SecureInput
         }
-        Decision::Paste if preserving_selection => IbisDelivery::SelectionNotShown,
         Decision::Paste => IbisDelivery::Pasted,
         Decision::Copy(reason) => reason.into(),
     }
@@ -585,7 +607,7 @@ fn paste_decision(
 
 // SAFETY: This unique symbol reads the current capture and passive grants.
 #[unsafe(no_mangle)]
-extern "C" fn ibis_native_paste_decision(expected_pid: i32, enabled: bool, preserving_selection: bool) -> IbisDelivery {
+extern "C" fn ibis_native_paste_decision(expected_pid: i32, enabled: bool) -> IbisDelivery {
     let permission = PastePermission {
         enabled,
         granted: enabled && ibis_native_paste_granted(),
@@ -593,9 +615,7 @@ extern "C" fn ibis_native_paste_decision(expected_pid: i32, enabled: bool, prese
     };
     let secure_input = macos::secure_input_enabled();
     TARGET
-        .with_captured(|captured| {
-            paste_decision(captured, expected_pid, permission, preserving_selection, secure_input)
-        })
+        .with_captured(|captured| paste_decision(captured, expected_pid, permission, secure_input))
         .unwrap_or(IbisDelivery::PasteUnavailable)
 }
 
@@ -711,15 +731,15 @@ mod tests {
             app: None,
         };
         assert_eq!(
-            paste_decision(Some(&capture), 42, permission, false, false),
+            paste_decision(Some(&capture), 42, permission, false),
             IbisDelivery::AccessibilityRequired
         );
         assert_eq!(
-            paste_decision(Some(&capture), 42, permission, false, true),
+            paste_decision(Some(&capture), 42, permission, true),
             IbisDelivery::SecureInput
         );
         assert_eq!(
-            paste_decision(Some(&capture), 43, permission, false, false),
+            paste_decision(Some(&capture), 43, permission, false),
             IbisDelivery::TargetChanged
         );
 
@@ -729,28 +749,21 @@ mod tests {
         };
         capture.focus_failure = Some(CopyReason::SecureField);
         assert_eq!(
-            paste_decision(Some(&capture), 42, granted, false, false),
+            paste_decision(Some(&capture), 42, granted, false),
             IbisDelivery::SecureField
         );
         capture.window = Some(1);
         capture.focus_failure = None;
-        assert_eq!(
-            paste_decision(Some(&capture), 42, granted, true, false),
-            IbisDelivery::SelectionNotShown
-        );
-        assert_eq!(
-            paste_decision(Some(&capture), 42, granted, false, false),
-            IbisDelivery::Pasted
-        );
+        assert_eq!(paste_decision(Some(&capture), 42, granted, false), IbisDelivery::Pasted);
 
         capture.paste = Ok(Some(AppPaste::CopyOnly));
         assert_eq!(
-            paste_decision(Some(&capture), 42, granted, false, false),
+            paste_decision(Some(&capture), 42, granted, false),
             IbisDelivery::CopyOnly
         );
         capture.paste = Err(CopyReason::PasteOff);
         assert_eq!(
-            paste_decision(Some(&capture), 42, granted, false, false),
+            paste_decision(Some(&capture), 42, granted, false),
             IbisDelivery::PasteOff
         );
         capture.paste = Ok(None);
@@ -760,7 +773,7 @@ mod tests {
                 app.id = id.into();
             }
             assert_eq!(
-                paste_decision(Some(&capture), 42, granted, false, false),
+                paste_decision(Some(&capture), 42, granted, false),
                 IbisDelivery::CopyOnly
             );
         }

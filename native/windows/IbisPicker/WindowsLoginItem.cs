@@ -19,18 +19,24 @@ internal static class WindowsLoginItem
     {
         internal bool CanToggle => IsOn.HasValue && Reason is not
             ("startupDisabledByUser" or "startupDisabledByPolicy" or "startupEnabledByPolicy");
+
+        /// <summary>Off, and Windows did not let Ibis change it or read it.</summary>
+        internal bool Refused => IsOn is null || IsOn == false && Reason is not null;
     }
 
     // Welcome and Settings share the native LoginItem binding. Serialize a change with
     // any pending StartupTask read, then show both windows what Windows accepted.
     private static readonly SemaphoreSlim Gate = new(1, 1);
     internal static event Action<State>? Changed;
+    // A test keeps the answer to itself and leaves the PC's own startup apps alone.
+    private static bool testIsOn;
 
     internal static async Task UpdateAsync(bool? requested = null)
     {
         if (TestProfile)
         {
-            Changed?.Invoke(new(null));
+            testIsOn = requested ?? testIsOn;
+            Changed?.Invoke(new(testIsOn));
             return;
         }
         await Gate.WaitAsync();

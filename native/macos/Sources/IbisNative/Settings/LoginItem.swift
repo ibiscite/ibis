@@ -31,6 +31,12 @@ final class LoginItem: ObservableObject {
     @Published private(set) var refused = false
 
     convenience init() {
+        // A test keeps the answer to itself and leaves the Mac's own login items alone.
+        guard (ProcessInfo.processInfo.environment["IBIS_TEST_PROFILE"] ?? "0") == "0" else {
+            var status = SMAppService.Status.notRegistered
+            self.init(readStatus: { status }, register: { status = .enabled }, unregister: { status = .notRegistered })
+            return
+        }
         let service = SMAppService.mainApp
         self.init(readStatus: { service.status }, register: service.register, unregister: service.unregister)
     }

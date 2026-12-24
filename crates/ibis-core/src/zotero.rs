@@ -15,6 +15,22 @@ pub enum Library {
     Group(#[schemars(range(min = 1, max = 9_223_372_036_854_775_807_u64))] u64),
 }
 
+/// The library and item in Zotero's own address of an item:
+/// `http://zotero.org/users/{local/ID or ID}/items/KEY` in a personal
+/// library, `http://zotero.org/groups/ID/items/KEY` in a group.
+pub fn item_uri(uri: &str) -> Option<(Library, &str)> {
+    let path = uri
+        .strip_prefix("http://zotero.org/")
+        .or_else(|| uri.strip_prefix("https://zotero.org/"))?;
+    let (library, key) = path.rsplit_once("/items/")?;
+    let library = match library.split_once('/')? {
+        ("users", _) => Library::User,
+        ("groups", id) => Library::Group(id.parse::<i64>().ok().filter(|id| *id > 0)? as u64),
+        _ => return None,
+    };
+    crate::syntax::scannable::valid_item_key(key).then_some((library, key))
+}
+
 /// A zotero.org library read online with the person's API key: a person's
 /// own, by their zotero.org user ID, or a group's.
 #[derive(

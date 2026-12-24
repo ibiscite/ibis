@@ -11,7 +11,6 @@ pub const MAX_WRITINGS: usize = 64;
 pub const MAX_NAME: usize = 80;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
 pub struct Writing {
     pub name: String,
     #[serde(with = "format")]
@@ -23,15 +22,19 @@ pub struct Writing {
     /// followed. A path written by hand or by an older Ibis is followed once.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub followed: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub allow_append: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub append_to_bibliography: Option<bool>,
+    /// Whether Ibis adds references to `bibliography`: the ones cited, and
+    /// the ones an AI app proposes and the person confirms.
+    #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
+    pub append_to_bibliography: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Writing {
     pub fn appends(&self) -> bool {
-        self.bibliography.is_some() && self.append_to_bibliography.unwrap_or(true)
+        self.bibliography.is_some() && self.append_to_bibliography
     }
 }
 
@@ -183,8 +186,7 @@ pub fn create(
         format,
         followed: bibliography.is_some(),
         bibliography,
-        allow_append: false,
-        append_to_bibliography: None,
+        append_to_bibliography: true,
     };
     let mut proposed = settings.device.writings.clone();
     proposed.push(writing.clone());
@@ -250,12 +252,9 @@ pub fn update(
     writing.format = format;
     if let Some(place) = place {
         writing.followed = place.is_some();
-        if writing.bibliography != place {
-            writing.allow_append = false;
-        }
         writing.bibliography = place;
     }
-    writing.append_to_bibliography = append.or(writing.append_to_bibliography);
+    writing.append_to_bibliography = append.unwrap_or(writing.append_to_bibliography);
     let updated = writing.clone();
     validate(&proposed)?;
     settings.device.writings = proposed;
@@ -276,7 +275,7 @@ pub(super) fn set_append(settings: &mut Settings, name: &str, enabled: bool) -> 
         project.bibliography = chosen(project.bibliography.take())?;
         project.followed = true;
     }
-    project.allow_append = enabled;
+    project.append_to_bibliography = enabled;
     Ok(())
 }
 pub fn remove(settings: &mut Settings, name: &str) -> Result<Writing, WritingError> {

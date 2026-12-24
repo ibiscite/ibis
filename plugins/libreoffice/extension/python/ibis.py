@@ -10,12 +10,16 @@ from com.sun.star.awt.PosSize import POS
 from com.sun.star.io import IOException
 from com.sun.star.ui.dialogs.TemplateDescription import FILESAVE_AUTOEXTENSION
 from ibis_build import WORDS
-from ibis_session import Lent, Step, hidden, ibis_command, message_box, run
-from ibis_writer import Writer, WriterError, from_word, property_value
+from ibis_session import Lent, Step, hidden, ibis_command, message_box, once, run
+from ibis_writer import Writer, WriterError, from_word, property_value, remember
 
 
 def say(text):
     message_box(XSCRIPTCONTEXT.getComponentContext(), XSCRIPTCONTEXT.getDocument(), text)  # noqa: F821 (given by LibreOffice)
+
+
+def ask(text):
+    return message_box(XSCRIPTCONTEXT.getComponentContext(), XSCRIPTCONTEXT.getDocument(), text, question=True) == YES  # noqa: F821
 
 
 def writer_document():
@@ -114,27 +118,30 @@ def edit(command, *args):
         # The picker waits for this to claim its citation; unclaimed, it pastes it.
         return
     if document is None:
-        say(WORDS["not-writer"])
+        say(WORDS["open-first"])
         return
     if ibis is None:
         say(WORDS["no-ibis"])
         return
-    title = WORDS["step-" + command]
-    # Text pasted from a Word file brings Word's fields with it.
-    pasted = bool(from_word(document))
+    title = WORDS["step-" + ("refresh" if command == "restore" else command)]
     with working(document, title) as moved:
+        writer = Writer(document, live=True)
+        with writer.still():
+            survey = writer.look_over()
+        # Text pasted from a Word file brings Word's fields with it.
+        pasted = from_word(document, survey.word)
         step = Step(document, title) if pasted else None
         failed = "failed"
         try:
-            done, failed = run(Writer(document, live=True), "to-writer", title=title) if pasted else (None, None)
+            done, failed = run(writer, "to-writer", title=title) if pasted else (None, None)
             if not failed:
                 done, failed = run(
-                    Writer(document, live=True), command, *args, title=title, moved=moved, dialog=dialog,
-                    confirm_zotero=lambda: message_box(
-                        XSCRIPTCONTEXT.getComponentContext(), document, WORDS["adopt-zotero"], question=True) == YES)  # noqa: F821
+                    writer, command, *args, title=title, moved=moved, dialog=dialog,
+                    confirm_zotero=lambda: ask(WORDS["adopt-zotero"]))
         finally:
             if step:
                 failed = step.end(failed)
+            remember(document)
     # Nothing waited from the picker: it took its citation back and pasted it.
     if failed in ("no-citation", "cancelled") or failed == "no-ibis" and command == "insert":
         return
@@ -143,7 +150,17 @@ def edit(command, *args):
     elif done.get("outdated"):
         say(WORDS["library-kept"])
     elif done.get("unresolved"):
-        say(WORDS["embedded-kept"])
+        say(done["unresolved"])
+    elif done.get("held") and (once(document, "kept-held") or command != "insert"):
+        say(WORDS["kept-held"])
+    elif done.get("edited") and command == "refresh":
+        if ask(WORDS["restore-edited"]):
+            edit("restore")
+    elif done.get("edited") and (once(document, "kept-edited") or command != "insert"):
+        say(WORDS["kept-edited"])
+    # Writer pastes a copied citation as text only, and the same words may be typed.
+    elif survey.copied and (command == "refresh" or any([once(document, text) for text in survey.copied])):
+        say(WORDS["copied"])
 
 
 # The Ibis picker sends a citation here, and `ibis` holds what it chose.
@@ -176,7 +193,7 @@ def refresh_library(*_):
 def save_for_word(*_):
     document = writer_document()
     if document is None:
-        say(WORDS["not-writer"])
+        say(WORDS["open-first"])
         return
     context = XSCRIPTCONTEXT.getComponentContext()  # noqa: F821
     picker = context.ServiceManager.createInstanceWithContext("com.sun.star.ui.dialogs.FilePicker", context)
@@ -198,15 +215,15 @@ def save_for_word(*_):
     except IOException:
         failed = WORDS["not-saved"]
     finally:
-        lent.give_back()
-    if failed:
-        say(failed)
+        unfinished = lent.give_back()
+    if failed or unfinished or lent.left:
+        say(failed or WORDS["unfinished" if unfinished else "word-held"])
 
 
 # Opens the Ibis picker over Writer; its Enter comes back through `insert`.
 def add_citation(*_):
     if writer_document() is None:
-        say(WORDS["not-writer"])
+        say(WORDS["open-first"])
         return
     ibis = ibis_command()
     if ibis is None:

@@ -3,9 +3,10 @@ use ibis_core::contract::{
     settings::PickerSize,
 };
 
+/// Escape steps back and closes. It never discards what a person built; only Start Over does.
 const ESCAPE: [PickerEscapeStep; 7] = {
     use PickerEscapeStep::*;
-    [Popover, Details, Peek, Palette, Query, Draft, Dismiss]
+    [Popover, Details, Peek, Palette, Search, Query, Dismiss]
 };
 
 const STAY: [PickerStayRule; 5] = {

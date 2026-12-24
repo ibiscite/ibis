@@ -671,7 +671,8 @@ fn check_report(result: &CheckResult) -> String {
     report.push(cli("cli-check-summary", &counts));
     report.push(cli(
         match checked.kind {
-            ManuscriptKind::Markdown | ManuscriptKind::Docx | ManuscriptKind::Odt => "cli-check-markers-pandoc",
+            ManuscriptKind::Markdown => "cli-check-markers-pandoc",
+            ManuscriptKind::Docx | ManuscriptKind::Odt => "cli-check-markers-office",
             ManuscriptKind::Latex => "cli-check-markers-latex",
             ManuscriptKind::Typst => "cli-check-markers-typst",
         },
@@ -816,6 +817,7 @@ fn check_finding(finding: &Finding) -> String {
         DocumentProblem::TwoKeys => cli("cli-check-two-keys", &[]),
         DocumentProblem::Locator => cli("cli-check-locator", &[]),
         DocumentProblem::InvalidScan => cli("cli-check-scan", &[]),
+        DocumentProblem::DamagedField => cli("cli-check-field", &[]),
         DocumentProblem::TooLong => cli("cli-check-too-long", &[]),
         DocumentProblem::Missing => cli("cli-check-missing", &[]),
         DocumentProblem::Ambiguous => cli("cli-check-ambiguous", &[]),

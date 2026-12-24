@@ -623,7 +623,7 @@ final class PreviewReader: ObservableObject {
             alert.addButton(withTitle: PickerWords.text(.cancel))
             if alert.runModal() == .alertFirstButtonReturn && !pages.isEmpty { act(.exportPassages) }
         case .copy(let html, let rtf, let text):
-            let token = ibis_native_begin()
+            let token = ibis_native_begin(false)
             let copied = withUtf8(text) { text in withUtf8(html) { html in withUtf8(rtf) { rtf in
                 ibis_native_write(token, text, html, rtf, false, false) != 0
             } } }

@@ -7,9 +7,7 @@
 use ibis_core::contract::Fingerprint;
 use ibis_core::destination::{AppId, AppPaste, CopyReason, System, Target};
 
-/// The most text, in UTF-16 units as AX counts it, that can become the search.
-#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
-pub const SHORT_SELECTION: usize = 120;
+pub use ibis_core::search::SHORT_SELECTION;
 
 /// What was selected in the target when the picker opened (#1526). Ibis only
 /// pastes over text the person saw in search: `Ignored` refuses the paste, and
@@ -108,21 +106,14 @@ impl Selection {
         if text.is_empty() {
             return (Self::Nothing, None);
         }
-        let shown = text.trim();
-        if shown.is_empty() || text.encode_utf16().count() > SHORT_SELECTION || text.chars().any(line_break_or_control)
-        {
+        let Some(shown) = ibis_core::search::selected_words(text) else {
             return (Self::Ignored, None);
-        }
+        };
         (
             Self::Short(Fingerprint::of_bytes(text.as_bytes())),
             Some(SelectedText(shown.to_owned())),
         )
     }
-}
-
-#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
-fn line_break_or_control(c: char) -> bool {
-    c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')
 }
 
 /// Text on its one way to the search: it has no `Clone`, and `Debug` hides it.

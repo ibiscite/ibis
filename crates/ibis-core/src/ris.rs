@@ -137,6 +137,10 @@ pub fn record(fields: &CitableFields) -> Result<String, ExportError> {
     // Zotero fills absent access-date parts with January or day one on import.
     for (name, tag, complete) in [("issued", "DA", false), ("accessed", "Y2", true)] {
         if let Some(date) = csl.get(name).and_then(|value| date(value, complete)) {
+            // EndNote takes the year from its own tag.
+            if tag == "DA" {
+                field(&mut output, "PY", &date[..4]);
+            }
             field(&mut output, tag, &date);
         }
     }

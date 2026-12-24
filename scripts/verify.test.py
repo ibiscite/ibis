@@ -55,6 +55,12 @@ class Selection(unittest.TestCase):
             for command in (command[2] for step, command in steps if "app" in step):
                 self.assertRegex(script, rf"(?m)^  (?:[\w:|]+\|)?{name}:{command}[|)]")
 
+    def test_long_values_are_shown_where_they_differ(self):
+        same = "a" * 900
+        left, right = verify.apart([f"  left: {same}kept", f" right: {same}lost"])
+        self.assertTrue(left.endswith("akept") and right.endswith("alost") and len(left) < 320)
+        self.assertEqual(verify.apart(["b" * 400, "left: 1", "right: 2"]), ["b" * 300, "left: 1", "right: 2"])
+
 
 if __name__ == "__main__":
     unittest.main()

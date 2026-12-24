@@ -43,6 +43,10 @@ pub enum LocatorTerm {
 }
 
 impl LocatorTerm {
+    /// The term of a locator label as Zotero and CSL write it, such as `sub verbo`.
+    pub fn labelled(label: &str) -> Option<Self> {
+        serde_json::from_value(label.trim().replace(' ', "-").into()).ok()
+    }
     pub const ALL: [Self; 29] = [
         Self::Act,
         Self::Appendix,
