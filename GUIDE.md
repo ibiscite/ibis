@@ -12,19 +12,19 @@ tools, and Ubuntu needs `libgtk-4-dev` and `libadwaita-1-dev` (or `nix develop`)
 Work is listed layer by layer in [TODO](TODO.md). Public bug reports go to
 [GitHub Issues](https://github.com/ibiscite/ibis/issues).
 
-Commit to a branch, open a pull request titled in
+Push your branch at the first commit, so others see it; a push alone starts no checks.
+`git log --remotes --not origin/main --oneline -- FILE` shows who else is changing a
+file. When the work is ready, open a pull request titled in
 [Conventional Commits](https://www.conventionalcommits.org/) style
 (`feat:`, `fix:`, `chore:`), turn on squash auto-merge and keep going.
-Release notes come from the titles.
+Release notes come from the titles. Changes that must be tried together share one
+branch and one open pull request, and go to the computers once its checks pass.
+`gh run download RUN -n windows-app` fetches the Windows app they built.
 
-- Any machine: `scripts/dev.sh build`, `scripts/dev.sh run`, and
+- App: `scripts/dev.sh build`, `scripts/dev.sh run`, `scripts/dev.sh check native`, and
   `scripts/dev.sh shots OUT [ID...]` for the shared review screens in light and dark;
   `scripts/dev.sh compare` puts each system's shots side by side in one page for review.
 - CLI: `cargo run -p ibis -- --help`.
-- Mac: `bash scripts/native-macos.sh build` or `bash scripts/native-macos.sh test`.
-- Windows: `dotnet build native/windows/IbisPicker/IbisPicker.csproj -p:Platform=x64`.
-- Linux: `cargo build --locked --manifest-path native/linux/Cargo.toml`, then
-  `xvfb-run -a dbus-run-session -- python3 native/linux/check-picker.py target/debug/ibis-gtk`.
 - Website: `node website/build.mjs`.
 
 ## Add or change a feature
@@ -47,7 +47,8 @@ Release notes come from the titles.
 then runs only the tests the change can break. It prints a line for each check
 and only the failure when one fails. A push runs its quick half first, once any
 `scripts/dev.sh` command has run in the checkout. GitHub runs every test.
-`scripts/dev.sh check tests -E 'test(NAME)'` runs one test. Don't name a crate
+`scripts/dev.sh check tests -E 'test(NAME)'` runs one test and stops it if it hangs,
+which `cargo test` never does. Don't name a crate
 with `-p`: Cargo then builds every outside package again. Use invented data. The `release`
 mode runs the Zotero Quick Copy comparison before every release.
 For speed and long lists, `scripts/dev.sh library 10000` writes the same invented
@@ -80,17 +81,12 @@ Keep one worktree per task at `.worktrees/TOPIC` and run
 `bash scripts/sweep.sh --install` once on each computer. Every few hours it
 removes finished worktrees and old build output, keeps all builds together under
 60 GB and logs what it freed in `~/.cache/ibis-sweep.log`.
-Use the same absolute `CARGO_TARGET_DIR` outside the worktrees for all editing
-worktrees on that machine. For example, add
-`export CARGO_TARGET_DIR="$HOME/ibis-target/dev" CARGO_INCREMENTAL=0` to your
-shell environment. Only folders named `ibis-target*` in the home folder or beside
-the checkout are swept. Incremental data is kept for each branch, so in a shared
-folder it only grows.
+Set one build folder for all worktrees in your shell environment:
+`export CARGO_TARGET_DIR="$HOME/ibis-target/dev" CARGO_INCREMENTAL=0`. Cargo lets
+builds there take turns, and starts the next one while tests run. The cleanup only
+finds folders named `ibis-target*` in the home folder or beside the checkout.
 Before a heavy build, check for 5 GB of free memory and 20 GB of free disk. When
 there is less, wait or use another computer.
-Run heavy builds through `scripts/serial.sh` so they take turns across
-worktrees. For example, use `scripts/serial.sh cargo build --locked -p ibis`.
-The wrapper uses Python 3's `flock` on macOS and Linux.
 
 ## Release
 
