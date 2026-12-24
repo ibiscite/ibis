@@ -96,6 +96,9 @@ pub(super) fn sources(
 pub(super) struct Revisions<'a> {
     pub(super) review: &'a merge::Review,
     extra: BTreeMap<String, Vec<Fingerprint>>,
+    /// The files and highlights that deleting a reference in the Trash for good
+    /// takes with it.
+    gone: BTreeMap<String, Vec<Fingerprint>>,
     projected: BTreeSet<String>,
 }
 impl<'a> Revisions<'a> {
@@ -136,28 +139,47 @@ impl<'a> Revisions<'a> {
                 }
             }
         }
-        // Deleting a reference for good deletes its highlights, so a note
-        // written since the person looked is a change to it.
+        let mut gone = BTreeMap::<String, Vec<_>>::new();
+        let mut owners = BTreeMap::new();
+        for item in &review.trashed {
+            owners.insert(item.key.clone(), item.key.clone());
+        }
+        for object in objects {
+            if let LibraryObject::Attachment(file) = object
+                && let Some(parent) = &file.parent
+                && review.trashed.contains(parent)
+            {
+                owners.insert(file.id.key.clone(), parent.key.clone());
+                gone.entry(parent.key.clone())
+                    .or_default()
+                    .push(review.revision(&file.id).ok_or_else(stale_edit)?.clone());
+            }
+        }
         let mut stmt = db
-            .prepare("SELECT item, id, data FROM highlights WHERE item IS NOT NULL ORDER BY id")
+            .prepare(
+                "SELECT item, id, highlights.data, anchors.data FROM highlights
+                 LEFT JOIN anchors ON highlight=id WHERE item IS NOT NULL ORDER BY id, revision",
+            )
             .map_err(unavailable)?;
         let mut rows = stmt.query([]).map_err(unavailable)?;
-        let trashed: BTreeSet<_> = review.trashed.iter().map(|item| item.key.as_str()).collect();
         while let Some(row) = rows.next().map_err(unavailable)? {
-            let key: String = row.get(0).map_err(unavailable)?;
-            if !trashed.contains(key.as_str()) {
+            let Some(owner) = owners.get(&row.get::<_, String>(0).map_err(unavailable)?) else {
                 continue;
-            }
+            };
             let id: String = row.get(1).map_err(unavailable)?;
-            let mark = row.get_ref(2).map_err(unavailable)?.as_bytes().map_err(unavailable)?;
-            extra
-                .entry(key)
+            let bytes = |at| {
+                let value = row.get_ref(at).map_err(unavailable)?;
+                value.as_bytes_or_null().map_err(unavailable)
+            };
+            let highlight = serde_json::to_vec(&(id, bytes(2)?, bytes(3)?)).map_err(unavailable)?;
+            gone.entry(owner.clone())
                 .or_default()
-                .push(Fingerprint::of_bytes(&[id.as_bytes(), mark].concat()));
+                .push(Fingerprint::of_bytes(&highlight));
         }
         Ok(Self {
             review,
             extra,
+            gone,
             projected,
         })
     }
@@ -171,6 +193,12 @@ impl<'a> Revisions<'a> {
             None => rev.clone(),
             Some(extra) => Fingerprint::of_bytes(&serde_json::to_vec(&(rev, extra)).map_err(unavailable)?),
         })
+    }
+    /// What a person sees of a reference in the Trash. Undo never compares
+    /// this, or a highlight made since would keep it in the Trash.
+    pub(super) fn in_trash(&self, id: &ItemRef) -> Result<Fingerprint, EngineError> {
+        let seen = (self.get(id)?, self.gone.get(&id.key));
+        Ok(Fingerprint::of_bytes(&serde_json::to_vec(&seen).map_err(unavailable)?))
     }
 }
 
@@ -299,7 +327,8 @@ impl Work {
         let clear_undo = matches!(change, Undo { .. } | DeletePermanently { .. });
         let restoring = matches!(change, Restore { .. } | DeletePermanently { .. });
         let mut check = |item: &ItemRef, revision: &Fingerprint| {
-            if revs.get(item)? != *revision
+            let now = if restoring { revs.in_trash(item) } else { revs.get(item) };
+            if now? != *revision
                 || !affected.insert(item.clone())
                 || (if restoring {
                     !review.trashed.contains(item)

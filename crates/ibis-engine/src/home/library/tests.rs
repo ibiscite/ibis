@@ -230,11 +230,30 @@ fn collection_deletion_keeps_works_and_only_confirmed_trash_can_be_purged() {
         .unwrap();
     let delete = |items| w.change_library(DeletePermanently { items, confirmed: true });
     assert!(delete(asked).is_err());
+    // It does not keep the reference in the Trash either.
+    take_back(&w);
+    assert_eq!(trash().total, 0);
+    w.change_library(Trash { items: all().selection }).unwrap();
     let asked = trash().selection;
     local
         .db
         .execute("UPDATE highlights SET data='{\"note\":\"longer\"}'", [])
         .unwrap();
+    assert!(delete(asked).is_err());
+    // Nor is a PDF that came since.
+    let asked = trash().selection;
+    let file = LibraryObject::Attachment(Attachment {
+        id: ItemRef {
+            key: crate::library::identity::random_id().unwrap(),
+            ..asked[0].item.clone()
+        },
+        parent: Some(asked[0].item.clone()),
+        title: String::new(),
+        media_type: "application/pdf".into(),
+        availability: Availability::OnDisk,
+        content_hash: Some(ibis_core::contract::Fingerprint::of_bytes(b"invented")),
+    });
+    merge::save(&local.db, &file).unwrap();
     assert!(delete(asked).is_err());
     assert_eq!(trash().total, 2);
     delete(trash().selection).unwrap();
