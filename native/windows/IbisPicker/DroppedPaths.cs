@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
 
 namespace IbisPicker;
@@ -19,6 +20,14 @@ internal static class DroppedPaths
         }
         catch (OperationCanceledException) { return []; }
         catch (Exception error) when (error is IOException or COMException or UnauthorizedAccessException) { return null; }
+        finally { deferral.Complete(); }
+    }
+
+    internal static async Task<string> ReadTextAsync(DragEventArgs args)
+    {
+        var deferral = args.GetDeferral();
+        try { return args.DataView.Contains(StandardDataFormats.Text) ? await args.DataView.GetTextAsync() : ""; }
+        catch (Exception error) when (error is OperationCanceledException or COMException) { return ""; }
         finally { deferral.Complete(); }
     }
 
