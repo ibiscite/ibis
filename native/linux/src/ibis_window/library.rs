@@ -174,6 +174,7 @@ impl Home {
         }
         let home = self.clone();
         let source = self.library_file.borrow().clone();
+        let asked = source.clone();
         let check = again
             || self.overview_stale.replace(false)
             || self.overview.borrow().is_none()
@@ -204,7 +205,7 @@ impl Home {
             {
                 home.read_library_again(wait);
             }
-            if query == *home.library.query.borrow() {
+            if query == *home.library.query.borrow() && asked == *home.library_file.borrow() {
                 match result {
                     Ok((None, overview)) => {
                         home.overview.replace(overview);
