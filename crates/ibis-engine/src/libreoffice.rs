@@ -175,7 +175,7 @@ fn run_extension_manager(command: &mut std::process::Command) -> bool {
     else {
         return false;
     };
-    let until = Instant::now() + Duration::from_secs(4);
+    let until = Instant::now() + Duration::from_secs(20);
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return status.success(),
@@ -591,9 +591,9 @@ enum Taking {
 }
 
 impl Handoff {
-    /// `token` names files, so only the letters and digits Ibis makes count.
+    /// `token` names files, so only what Ibis makes counts: 32 hexadecimal digits.
     fn new(folder: &Path, token: &str) -> Option<Self> {
-        (token.len() == 32 && token.bytes().all(|byte| byte.is_ascii_alphanumeric())).then(|| Self {
+        (token.len() == 32 && token.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))).then(|| Self {
             request: folder.join(format!("{token}.json")),
             taken: folder.join(format!("{token}.taken")),
         })
@@ -643,7 +643,8 @@ fn take_from(folder: &Path, token: &str) -> Option<PickerWordCitation> {
         return None;
     }
     let _ = std::fs::remove_file(&handoff.request);
-    Some(request.citation)
+    // Held up since the check, it may be long over, and Ibis may have pasted.
+    fresh(&request).then_some(request.citation)
 }
 
 pub fn take(token: &str) -> Option<PickerWordCitation> {
@@ -909,7 +910,7 @@ mod tests {
             format!("{token}.json"),
             format!("{token}.taken"),
             format!("{token}.txt"),
-            "notes.json".into(),
+            format!("{}.json", "z".repeat(32)),
         ];
         for name in &names {
             let file = std::fs::File::create(folder.path().join(name)).unwrap();

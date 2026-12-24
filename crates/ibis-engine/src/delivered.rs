@@ -154,15 +154,21 @@ impl Deliveries {
         self.amend(id, false, |outcome| outcome.effect = effect).map(drop)
     }
 
-    /// Whether an app may have taken a citation since `since` and nobody knows.
-    pub(crate) fn in_doubt_since(&self, since: SystemTime) -> bool {
+    /// Whether a citation sent since `since` is in a document, or may be.
+    pub(crate) fn may_be_in_a_document_since(&self, since: SystemTime) -> bool {
         let since = since.duration_since(UNIX_EPOCH).map_or(0, |at| at.as_millis() as u64);
         read(&self.path).is_ok_and(|file| {
             file.entries.iter().any(|entry| {
-                let doubt = DeliveryEffect::Unknown {
-                    uncertainty: PasteUncertainty::NoAnswer,
-                };
-                entry.at_ms >= since && entry.outcome.effect == Some(doubt)
+                let may_be_in = matches!(
+                    entry.outcome.effect,
+                    Some(
+                        DeliveryEffect::PasteSent {}
+                            | DeliveryEffect::WordInserted {}
+                            | DeliveryEffect::DestinationSent { .. }
+                            | DeliveryEffect::Unknown { .. }
+                    )
+                );
+                entry.at_ms >= since && may_be_in
             })
         })
     }

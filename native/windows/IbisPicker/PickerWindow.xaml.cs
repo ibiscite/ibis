@@ -759,6 +759,8 @@ public sealed partial class PickerWindow : Window
         // reopens for the new app, Return only copies.
         bool sameCapture = !captureSuperseded && openedFor is not null && openedFor == capture;
         var openingCapture = sameCapture ? openedFor : null;
+        var shownOver = capture;
+        bool shownSuperseded = captureSuperseded;
         CopyReason? refusal = sameCapture || toEditor ? null : CopyReason.TargetChanged;
         uint request = toEditor ? 0 : NativePaste.Begin(openingCapture);
         try
@@ -842,9 +844,10 @@ public sealed partial class PickerWindow : Window
         }
 
         // The citation may be in the document. The person looks there, and Return can't send it again.
-        // The lost connection may already have ended this input, but the picker is still open over it.
+        // The lost connection may already have ended this input, but this opening is still on screen.
         if (!hidden && delivered is { Effect: DeliveryEffectUnknown { Uncertainty: PasteUncertainty.NoAnswer } } &&
             !closing.IsCancellationRequested && AppWindow.IsVisible &&
+            capture == shownOver && captureSuperseded == shownSuperseded &&
             (IsCurrent(source, input) || !ReferenceEquals(this.engine, engine)))
         {
             input = BeginInput();

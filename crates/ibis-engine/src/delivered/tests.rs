@@ -135,17 +135,27 @@ fn uncertain_paste_preserves_only_the_owners_independent_project_undo() -> io::R
 }
 
 #[test]
-fn only_a_citation_an_app_may_have_is_in_doubt() -> io::Result<()> {
+fn only_a_citation_that_may_be_in_a_document_is_held_back() -> io::Result<()> {
     let directory = tempfile::tempdir()?;
     let deliveries = deliveries_in(&directory);
     let before = SystemTime::now() - Duration::from_secs(1);
     assert!(deliveries.claim(&id('d'), WriteTarget::Document, None)?);
-    assert!(!deliveries.in_doubt_since(before));
+    assert!(!deliveries.may_be_in_a_document_since(before));
     deliveries.sending(&id('d'), true)?;
-    assert!(deliveries.in_doubt_since(before));
+    assert!(deliveries.may_be_in_a_document_since(before));
     // What was collected after it is another citation.
-    assert!(!deliveries.in_doubt_since(SystemTime::now() + Duration::from_secs(1)));
+    assert!(!deliveries.may_be_in_a_document_since(SystemTime::now() + Duration::from_secs(1)));
     deliveries.sending(&id('d'), false)?;
-    assert!(!deliveries.in_doubt_since(before));
+    assert!(!deliveries.may_be_in_a_document_since(before));
+    // Known by now, but the engine can end before it clears what was collected.
+    for (seed, effect, held) in [
+        ('e', DeliveryEffect::WriteFailed {}, false),
+        ('f', DeliveryEffect::Copied { reason: None }, false),
+        ('a', DeliveryEffect::PasteSent {}, true),
+    ] {
+        assert!(deliveries.claim(&id(seed), WriteTarget::Document, None)?);
+        deliveries.finish(&id(seed), effect)?;
+        assert_eq!(deliveries.may_be_in_a_document_since(before), held, "{effect:?}");
+    }
     Ok(())
 }
