@@ -92,7 +92,9 @@ public sealed partial class PickerWindow
                 palette is null || shownState?.Query != Search.Text || !Search.IsEnabled)
                 return;
             args.Handled = true;
-            SubmitCommand(command.Row.Id);
+            // The tap can arrive before the selection reply. Run the command the person tapped.
+            BeginInput();
+            Press(clicked: command.Row.Id, runAction: true, origin: Search);
         };
         container.CanDrag = true;
         container.DragStarting += (_, args) =>
