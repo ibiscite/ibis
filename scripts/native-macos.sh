@@ -193,6 +193,9 @@ if [[ "$mode" == test ]]; then
     # Keep this run's engine even if another build replaces Cargo's output.
     export IBIS_TEST_CLI="$test_snapshot/ibis"
     cp -p "$rust_bin/ibis" "$IBIS_TEST_CLI"
+    # It reads PDFs with the PDFium beside it, as the installed app does.
+    "${PYTHON:-python3}" scripts/pdfium.py "mac-${arch/x86_64/x64}" --output "$test_snapshot"
+    codesign --force --sign - "$test_snapshot/libpdfium.dylib"
   fi
   preferences="${CFFIXED_USER_HOME:-$HOME}/Library/Preferences"
   snapshot_preferences() {

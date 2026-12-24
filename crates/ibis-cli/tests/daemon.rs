@@ -5807,6 +5807,95 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
     shell.close();
 }
 
+/// Each shell draws the settings page the engine describes and sends back the
+/// change its switch carries, so this is what a person does in all three.
+#[test]
+fn an_app_that_reads_files_reads_highlights_only_after_its_own_switch() {
+    let home = Home::new();
+    let library = home.library();
+    let cursor = home.0.path().join(".cursor");
+    std::fs::create_dir(&cursor).unwrap();
+    std::fs::write(cursor.join("mcp.json"), json!({
+        "mcpServers":{"ibis":{"command":IBIS,"args":["mcp","--app-libraries","--settings-client","cursor"],"type":"stdio"}}
+    }).to_string()).unwrap();
+    let mut shell = PrivateEngine::start(&home);
+    shell.call("settings/change", json!({"operation":"choose-file","file":library}));
+    let ask = |method: &str, mut params: Value| {
+        params["_meta"] = json!({
+            "io.modelcontextprotocol/protocolVersion":ibis::mcp::PROTOCOL_VERSION,
+            "io.modelcontextprotocol/clientCapabilities":{}
+        });
+        let mut process = home
+            .command()
+            .args(["mcp", "--app-libraries", "--settings-client", "cursor"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let request = json!({"jsonrpc":"2.0","id":1,"method":method,"params":params});
+        writeln!(process.stdin.take().unwrap(), "{request}").unwrap();
+        let output = process.wait_with_output().unwrap();
+        assert!(output.status.success());
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()["result"].clone()
+    };
+    let tool = |name: &str| ask("tools/call", json!({"name":name,"arguments":{"ref":"lantern"}}));
+    let listed = || {
+        ask("tools/list", json!({}))
+            .to_string()
+            .contains(r#""name":"highlights""#)
+    };
+    let page = |shell: &mut PrivateEngine| {
+        let page = shell.call("settings/detail", json!({"target":{"kind":"assistant","id":"cursor"}}));
+        let rows: Vec<Value> = page["groups"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{page}"))
+            .iter()
+            .flat_map(|group| group["rows"].as_array().unwrap().clone())
+            .collect();
+        rows
+    };
+    // Send the change a row's own control holds, as every shell does.
+    let press = |shell: &mut PrivateEngine, action: &Value| {
+        assert_eq!(action["kind"], "change", "{action}");
+        shell.call("settings/change", action["request"].clone());
+    };
+    let toggle = |rows: &[Value]| {
+        let row = rows.iter().find(|row| row["id"] == "highlights").unwrap();
+        row["controls"][0].clone()
+    };
+
+    let rows = page(&mut shell);
+    let files = rows.iter().find(|row| row["label"] == "Read files").unwrap();
+    let remember = files["controls"][0]["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|option| option["id"] == "remember")
+        .unwrap();
+    press(&mut shell, &remember["action"]);
+    assert_eq!(tool("attachments")["isError"], false);
+    let rows = page(&mut shell);
+    assert_eq!(toggle(&rows)["on"], false);
+    assert!(!listed());
+    let refused = tool("highlights");
+    assert_eq!(
+        refused["structuredContent"]["error"]["code"], "invalid-highlights",
+        "{refused}"
+    );
+
+    press(&mut shell, &toggle(&rows)["action"]);
+    let rows = page(&mut shell);
+    assert_eq!(toggle(&rows)["on"], true);
+    assert!(listed());
+    let read = tool("highlights");
+    assert_eq!(read["structuredContent"]["total"], 0, "{read}");
+
+    press(&mut shell, &toggle(&rows)["action"]);
+    assert!(!listed() && tool("highlights")["isError"] == true);
+    assert_eq!(tool("attachments")["isError"], false);
+    shell.close();
+}
+
 #[test]
 fn each_connection_speaks_the_language_its_shell_names() {
     let home = Home::new();

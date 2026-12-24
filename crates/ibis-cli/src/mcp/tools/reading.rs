@@ -1,6 +1,7 @@
 //! The tools that read a reference's attachments. They are
 //! listed, and answer, only while the person lets AI apps read attachment
-//! text from an open library; each answer comes from one such library. Text
+//! text from an open library; each answer comes from one such library. What
+//! the person marked and wrote there needs a second choice of its own. Text
 //! is held for one call and never written anywhere.
 use super::*;
 use crate::mcp::Session;
@@ -502,9 +503,14 @@ fn highlights(
         style,
         from: page_argument(arguments, "from")?,
     };
-    permitted(engine, session, &id.library, true, |engine| {
+    let reply = permitted(engine, session, &id.library, true, |engine| {
         let listed = engine.call::<methods::Highlights>(request, cancel)?.data;
         let reference = arguments.get("ref").and_then(Value::as_str);
         answered(engine, listed, ATTACHMENT_PROVENANCE, reference)
-    })
+    })?;
+    // Checked before the read; the person may have turned it off meanwhile.
+    if !session.can_read_highlights() {
+        return Err(Refusal::bad(ToolProblem::Highlights, &[]));
+    }
+    Ok(reply)
 }

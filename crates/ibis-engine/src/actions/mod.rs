@@ -22,6 +22,8 @@ pub enum Route {
 pub enum AgentAccess {
     Search,
     Attachments,
+    /// The person's own marks and comments, on top of `Attachments`.
+    Highlights,
     Online,
     IndexStatus,
 }

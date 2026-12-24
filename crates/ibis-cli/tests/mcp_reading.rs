@@ -262,6 +262,42 @@ fn each_answer_comes_only_from_a_library_the_person_named() {
     assert!(!denied.to_string().contains("letter.pdf"));
 }
 
+/// An app the person set up by hand has the same second choice. A refusal
+/// comes before the read, so it leaves Allow Once for the files unused.
+#[test]
+fn highlights_need_their_own_choice_as_well_as_the_files() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let library = root.join("refs.bib");
+    std::fs::write(&library, "@book{atlas2026, title={Invented atlas}}").unwrap();
+    let engine = Engine::new().unwrap().without_file_watches();
+    let id = engine.open_file_id(&library, &Cancellation::default()).unwrap();
+    let path = root.join("settings.json");
+    let allow = |files: Value, highlights: bool| {
+        let mut saved = json!({"schema_version": 2, "attachment_text_once": files});
+        if highlights {
+            saved["ai_grants"] = json!({"manual":{"highlights":{"by":"settings","time":1}}});
+        }
+        std::fs::write(&path, saved.to_string()).unwrap();
+    };
+    let mut session = mcp::Session::default().with_formats(path.clone());
+    let mut ask = || {
+        let reply = call(&engine, &mut session, "highlights", json!({"ref":"atlas2026"}));
+        reply["result"]["structuredContent"].clone()
+    };
+    allow(json!([id]), false);
+    assert_eq!(ask()["error"]["code"], "invalid-highlights");
+    assert!(
+        std::fs::read_to_string(&path).unwrap().contains(id.as_str()),
+        "Allow Once was spent"
+    );
+    allow(json!([]), true);
+    assert_eq!(ask()["error"]["code"], "invalid-attachment-text");
+    allow(json!([id]), true);
+    assert_eq!(ask()["total"], 0);
+    assert_eq!(ask()["error"]["code"], "invalid-attachment-text");
+}
+
 /// With the same choice as text, an AI app gets an attachment's whole file,
 /// PDF or not, as an embedded resource with no path; without it, nothing.
 #[test]
