@@ -33,6 +33,11 @@ fn libreoffice() {
 }
 
 #[test]
+fn writer_leaves_what_a_person_wrote_alone() {
+    node_tests("libreoffice", "writer_live.test.mjs", true);
+}
+
+#[test]
 fn citations_stay_live_between_word_files_and_writer() {
     node_tests("libreoffice", "word_files.test.mjs", true);
 }

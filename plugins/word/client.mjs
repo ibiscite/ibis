@@ -380,8 +380,8 @@ function request(app, snapshot, style, set = {}) {
     app,
     prefs: snapshot.prefs,
     ...style,
-    fields: snapshot.fields.map(({ id, code, text, note }) => ({
-      id, code, text, note, ...(/^e\d+\./.test(id) ? { endnote: true } : {}), ...(set[id] ? { set: set[id] } : {}),
+    fields: snapshot.fields.map(({ id, code, text, note, fixed, held }) => ({
+      id, code, text, note, ...(fixed ? { fixed } : {}), ...(held ? { held } : {}), ...(/^e\d+\./.test(id) ? { endnote: true } : {}), ...(set[id] ? { set: set[id] } : {}),
     })),
   };
 }

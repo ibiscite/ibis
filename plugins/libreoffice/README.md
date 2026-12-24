@@ -20,6 +20,8 @@ In Writer:
   locator such as `ch. 3`. Clear the value to remove it.
 - **Ibis › Add Bibliography** adds a heading and a bibliography after the
   cursor, with the style’s hanging indent.
+- A document has one bibliography. Asked for a second, Ibis says so and leaves
+  the first as it is.
 - **Ibis › Refresh Citations** updates citations and the bibliography from the
   details the document carries.
 - **Ibis › Refresh from Current Library** first reads the library Ibis uses,
@@ -28,8 +30,21 @@ In Writer:
 - **Ibis › Restyle Document** changes the style and moves citations into or
   out of notes. A note that says anything else keeps its
   citations and its text.
+- Citations also work in table cells, frames such as a caption's, and headers.
+  A caption, frame or header can't hold a note, so a notes style writes them in
+  place there. To cite in a header, copy a citation there from the text.
+- Tracked insertions and deletions, and comments on a citation or on a
+  bibliography entry, stay when Ibis writes the text anew.
 - **Ibis › Save a Copy for Word…** writes a `.docx` with live citations and
   leaves the open document as it is.
+
+A citation or bibliography the person changed by hand stays as they left it, and
+Ibis says so. **Refresh Citations** then offers to write it again.
+One that holds more than Ibis can write again, such as a part marked as deleted, a
+note or a picture, is never rewritten or moved.
+Writer pastes a copied citation as plain text, and the same words may be typed.
+Ibis leaves both as they are and says once that they aren't live. Cite the
+reference again instead of copying a citation.
 
 Ibis can read citations made with Zotero. To let Ibis manage them, choose
 **Refresh Citations** and confirm. Declining leaves the document alone.

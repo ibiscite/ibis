@@ -54,6 +54,7 @@ const words = {
     "unreadable-prefs": served.refusalUnreadablePrefs,
     "unreadable-field": served.refusalUnreadableField,
     "zotero-confirmation": served.refusalZoteroConfirmation,
+    "second-bibliography": served.refusalSecondBibliography,
     "same-id": served.refusalSameId,
     reference: served.refusalReference,
     citation: served.refusalCitation,

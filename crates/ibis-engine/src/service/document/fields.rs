@@ -122,6 +122,14 @@ pub struct Field {
     /// The note is an endnote.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub endnote: bool,
+    /// It stands where no note can, as in a header or a caption's frame, so
+    /// it stays in the text in every style.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fixed: bool,
+    /// Its text holds more than a citation can say, such as a part marked as
+    /// deleted or a note. Neither the text nor its place changes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub held: bool,
     /// What the field is to become: a citation of these references, or the
     /// bibliography. Absent, it stays what it is and is refreshed.
     #[serde(default)]
@@ -225,13 +233,21 @@ impl Field {
         )
     }
 
+    /// Whether the person changed its text by hand, which `Restore` takes back.
+    pub fn corrected(&self) -> bool {
+        !self.held && self.review().issues.contains(&"manual")
+    }
+
     fn damaged(&self) -> bool {
         self.code.contains(CITATION) && self.review().issues.contains(&"missing")
     }
 
-    /// Whether what is asked of this field gives it a reference again.
+    /// Whether what is asked of this field gives it a reference again. A new
+    /// citation's field has nothing in it yet to repair.
     fn repaired(&self) -> bool {
-        matches!(
+        let new = matches!(Read::parse(&self.code), Some(Read::Citation { json, .. })
+            if json.is_empty());
+        !new && matches!(
             self.set,
             Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_) | FieldSet::Revise { item: Some(_), .. })
         ) && self.damaged()
@@ -398,6 +414,8 @@ pub enum KeptReason {
     DontUpdate,
     /// The bibliography was edited in Zotero (entries added, left out or rewritten).
     CustomBibliography,
+    /// Its text holds more than Ibis can write again ([`Field::held`]).
+    Held,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -413,6 +431,8 @@ pub enum FieldsRefusal {
     UnreadablePrefs,
     /// A field's code could not be read.
     UnreadableField(String),
+    /// The document has a bibliography, and one list serves all of it.
+    SecondBibliography,
     /// Two fields share one id.
     SameId(String),
     /// A reference the libraries cannot give.
@@ -627,12 +647,19 @@ fn refresh(
     if within_document(wanted).is_err() {
         return Ok(Err(FieldsRefusal::TooLarge));
     }
+    let bibliographies = reads
+        .iter()
+        .filter(|read| matches!(read, Read::Bibliography { .. }))
+        .count();
     let mut fresh: BTreeMap<String, Value> = BTreeMap::new();
     for (field, read) in request.fields.iter().zip(&mut reads) {
         cancel.check()?;
         let Some(set) = &field.set else {
             continue;
         };
+        if *set == FieldSet::Bibliography && bibliographies > 1 {
+            return Ok(Err(FieldsRefusal::SecondBibliography));
+        }
         if matches!(set, FieldSet::Bibliography | FieldSet::EditBibliography(_)) {
             if !matches!(read, Read::Bibliography { .. }) {
                 return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
@@ -690,7 +717,12 @@ fn refresh(
         };
         // A citation beside prose in a note belongs to that sentence in every
         // in-text style, so citations leave their notes only with a note style.
-        if count == 0 && (field.note != 0) != notes && (notes || unstyled || prefs.left_notes) {
+        if count == 0
+            && !field.fixed
+            && !field.held
+            && (field.note != 0) != notes
+            && (notes || unstyled || prefs.left_notes)
+        {
             move_fields.push(field.id.clone());
         }
         // A copied citation keeps its own identity.
@@ -911,7 +943,11 @@ fn refresh(
                     Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_) | FieldSet::Restore)
                 );
                 let old_plain = old.get("plainCitation").and_then(Value::as_str);
-                let kept_as = kept_reason(&old, &field.text);
+                let kept_as = if field.held {
+                    Some(KeptReason::Held)
+                } else {
+                    kept_reason(&old, &field.text)
+                };
                 if defer || kept_as.is_some() {
                     if let Some(reason) = kept_as {
                         kept.push(keep(reason));
@@ -973,8 +1009,12 @@ fn refresh(
                     _ => None,
                 };
                 let looks = changes.is_some_and(BTreeMap::is_empty);
-                let protected = bibliography_kept(&json, &field.text)
-                    .filter(|reason| *reason != KeptReason::Edited || field.set != Some(FieldSet::Restore));
+                let protected = if field.held {
+                    Some(KeptReason::Held)
+                } else {
+                    bibliography_kept(&json, &field.text)
+                        .filter(|reason| *reason != KeptReason::Edited || field.set != Some(FieldSet::Restore))
+                };
                 if let Some(reason) = protected {
                     kept.push(keep(reason));
                 }

@@ -31270,6 +31270,14 @@
                 "description": "The note is an endnote.",
                 "type": "boolean"
               },
+              "fixed": {
+                "description": "It stands where no note can, as in a header or a caption's frame, so\nit stays in the text in every style.",
+                "type": "boolean"
+              },
+              "held": {
+                "description": "Its text holds more than a citation can say, such as a part marked as\ndeleted or a note. Neither the text nor its place changes.",
+                "type": "boolean"
+              },
               "id": {
                 "description": "The client's name for the field, echoed in its edit.",
                 "type": "string"
@@ -32037,6 +32045,19 @@
                 "type": "object"
               },
               {
+                "description": "The document has a bibliography, and one list serves all of it.",
+                "properties": {
+                  "reason": {
+                    "const": "second-bibliography",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              },
+              {
                 "description": "Two fields share one id.",
                 "properties": {
                   "detail": {
@@ -32199,6 +32220,11 @@
               {
                 "const": "custom-bibliography",
                 "description": "The bibliography was edited in Zotero (entries added, left out or rewritten).",
+                "type": "string"
+              },
+              {
+                "const": "held",
+                "description": "Its text holds more than Ibis can write again ([`Field::held`]).",
                 "type": "string"
               }
             ]
@@ -36961,6 +36987,19 @@
                 "type": "object"
               },
               {
+                "description": "The document has a bibliography, and one list serves all of it.",
+                "properties": {
+                  "reason": {
+                    "const": "second-bibliography",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              },
+              {
                 "description": "Two fields share one id.",
                 "properties": {
                   "detail": {
@@ -38108,6 +38147,11 @@
               {
                 "const": "custom-bibliography",
                 "description": "The bibliography was edited in Zotero (entries added, left out or rewritten).",
+                "type": "string"
+              },
+              {
+                "const": "held",
+                "description": "Its text holds more than Ibis can write again ([`Field::held`]).",
                 "type": "string"
               }
             ]

@@ -89,9 +89,7 @@ pub(super) fn plan_moves(notes: bool, raised: bool, places: &[CitationPlace]) ->
             if place.ids.is_empty() || !place.outside.as_ref().is_some_and(|said| said.chars().all(bare)) {
                 return None;
             }
-            // Two raised numbers side by side would read as one.
-            let apart = raised && place.before.ends_with(NOTE_MARK);
-            let mut spaced = apart || !citation_space(&place.before, raised).is_empty();
+            let mut spaced = !citation_space(&place.before, raised).is_empty();
             let citations = place
                 .ids
                 .iter()
@@ -270,16 +268,21 @@ pub fn plan_word_placement(at: &WordPlacement, insert: WordInsertion) -> Option<
 }
 
 /// What goes between the text `before` and a new citation in the same line.
-/// `raised` numbers stand right after their word.
+/// `raised` numbers stand right after their word, but two of them side by
+/// side would read as one.
 pub fn citation_space(before: &str, raised: bool) -> &'static str {
-    space(!raised && before.chars().next_back().is_some_and(needs_space))
+    space(if raised {
+        before.ends_with(NOTE_MARK)
+    } else {
+        before.chars().next_back().is_some_and(needs_space)
+    })
 }
 
 fn space(needed: bool) -> &'static str {
     if needed { " " } else { "" }
 }
 
-/// How Word's text shows a note's reference mark.
+/// How Word's text shows a note's reference mark. Writer says it for any raised citation too.
 const NOTE_MARK: char = '\u{2}';
 
 /// Whether a citation right after `ch` needs a space: after a word, another
@@ -375,6 +378,8 @@ mod tests {
             text: String::new(),
             note,
             endnote: id.starts_with('e'),
+            fixed: false,
+            held: false,
             set: None,
         };
         let after = |notes, fields: &[Field], places: &[CitationPlace]| {
