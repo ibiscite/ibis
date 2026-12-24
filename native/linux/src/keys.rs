@@ -36,7 +36,13 @@ pub fn latin(key: gdk::Key, code: u32, modifiers: gdk::ModifierType) -> gdk::Key
         .unwrap_or_default();
     layouts.sort_by_key(|(place, _)| place.group());
     let level = i32::from(modifiers.contains(gdk::ModifierType::SHIFT_MASK));
-    first_latin(layouts.into_iter().filter(|(place, _)| place.level() == level).map(|(_, key)| key)).unwrap_or(key)
+    first_latin(
+        layouts
+            .into_iter()
+            .filter(|(place, _)| place.level() == level)
+            .map(|(_, key)| key),
+    )
+    .unwrap_or(key)
 }
 
 fn types_no_latin(key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
@@ -181,7 +187,10 @@ mod tests {
         use gdk::{Key, ModifierType as Mod};
         let commands = [Binding::parse("Control+k").unwrap()];
         for typed in [Key::Cyrillic_el, Key::Greek_kappa, Key::Arabic_noon, Key::hebrew_lamed] {
-            assert!(!matches(&commands, typed, Mod::CONTROL_MASK), "{typed:?} is no Latin letter");
+            assert!(
+                !matches(&commands, typed, Mod::CONTROL_MASK),
+                "{typed:?} is no Latin letter"
+            );
             assert!(types_no_latin(typed, Mod::CONTROL_MASK));
             // Typing in the search field stays typing.
             assert!(!types_no_latin(typed, Mod::empty()) && !types_no_latin(typed, Mod::SHIFT_MASK));
