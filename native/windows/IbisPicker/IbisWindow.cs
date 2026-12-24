@@ -404,6 +404,13 @@ public sealed partial class IbisWindow : Window
 
     private void ReviewKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs args)
     {
+        if (args.Key == VirtualKey.V && !busy && ReferenceEquals(Navigation.SelectedItem, LibraryItem)
+            && PickerKeys.IsDown(VirtualKey.Control)
+            && Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Navigation.XamlRoot) is not (TextBox or RichEditBox))
+        {
+            args.Handled = true;
+            PasteIntake();
+        }
         if (args.Key == VirtualKey.Escape && inlinePreview is not null && !busy)
         {
             ClearPreview();
@@ -549,16 +556,24 @@ public sealed partial class IbisWindow : Window
 
     private void DocumentDragOver(object sender, DragEventArgs args)
     {
-        if (model is not null && args.DataView.Contains(StandardDataFormats.StorageItems))
+        if (model is not null && (args.DataView.Contains(StandardDataFormats.StorageItems)
+            || ReferenceEquals(Navigation.SelectedItem, LibraryItem) && args.DataView.Contains(StandardDataFormats.Text)))
             args.AcceptedOperation = DataPackageOperation.Copy;
     }
 
     private async void DocumentDropped(object sender, DragEventArgs args)
     {
-        if (model is null || !args.DataView.Contains(StandardDataFormats.StorageItems))
+        if (model is null)
             return;
         // The page at drop time decides, even when the provider responds later.
         var place = ReferenceEquals(Navigation.SelectedItem, LibraryItem) ? DropPlace.Library : DropPlace.Window;
+        if (!args.DataView.Contains(StandardDataFormats.StorageItems))
+        {
+            if (place == DropPlace.Library && await DroppedPaths.ReadTextAsync(args) is { Length: > 0 } text
+                && !closing.IsCancellationRequested)
+                await QueueFilesAsync(client => IntakeReviewAsync(client, [], text));
+            return;
+        }
         var paths = await DroppedPaths.ReadAsync(args);
         if (closing.IsCancellationRequested || paths is { Length: 0 })
             return;
@@ -572,7 +587,7 @@ public sealed partial class IbisWindow : Window
             switch (await DroppedPaths.UseAsync(client, place, paths, closing.Token))
             {
                 case DroppedFilesImport import:
-                    await ApplyLibraryChangeAsync(client, new HomeLibraryChangeImportFiles(import.Paths));
+                    await IntakeReviewAsync(client, import.Paths, "");
                     break;
                 case DroppedFilesOpenDocument document:
                     await OpenPathAsync(client, document.Path);

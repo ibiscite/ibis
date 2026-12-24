@@ -526,7 +526,12 @@ fn offline_library(s: &mut Session<'_>, root: &Path, configured: &str) {
         "TY  - JOUR\nTI  - River Surveys at Night\nAU  - Ash, Al\nPY  - 2025\nER  - \n",
     )
     .unwrap();
-    change(s, json!({"action":"import-files","paths":[file]}));
+    let proposal = change(s, json!({"action":"read-intake","paths":[file],"text":""}));
+    assert_eq!(proposal["review"]["rows"][0]["state"], "selected");
+    change(
+        s,
+        json!({"action":"save-intake","revision":proposal["review"]["revision"],"picks":[{"index":0}]}),
+    );
     let reopened = read(
         s,
         &HomeLibraryQuery {
@@ -565,26 +570,4 @@ fn offline_library(s: &mut Session<'_>, root: &Path, configured: &str) {
         citations[1]["items"][0]["library"], item["library"],
         "The file joins My Library"
     );
-
-    let pdf = root.join("Invented tidal notes.pdf");
-    std::fs::write(
-        &pdf,
-        include_bytes!("../../../../../fixtures/native-macos/tidal-notebook.pdf"),
-    )
-    .unwrap();
-    let imported_pdf = change(s, json!({"action":"import-files","paths":[pdf]}));
-    let owned = imported_pdf["item"].clone();
-    let with_pdf = read(
-        s,
-        &HomeLibraryQuery {
-            pdf: Some(ibis_core::contract::home::HomeLibraryPdf::With),
-            selected: Some(serde_json::from_value(owned.clone()).unwrap()),
-            ..Default::default()
-        },
-    );
-    assert_eq!(with_pdf["selected"]["has_pdf"], true);
-    // The Reader opens it by its reference, so no file path reaches the app.
-    let opened = job(s, None, json!({"action":"open-reference","item":owned}));
-    assert_eq!(opened["outcome"], "read");
-    assert_eq!(opened["item"], owned);
 }

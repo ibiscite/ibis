@@ -67,6 +67,16 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             $root.FindFirst($descendants, $condition)
         }
 
+        # Each person in the reference form repeats the same names, so a field also has a position.
+        function Find-Field($name, $position) {
+            $named = [System.Windows.Automation.PropertyCondition]::new($a::NameProperty, $name)
+            $edit = [System.Windows.Automation.PropertyCondition]::new($a::ControlTypeProperty,
+                [System.Windows.Automation.ControlType]::Edit)
+            $both = [System.Windows.Automation.AndCondition]::new([System.Windows.Automation.Condition[]]@($named, $edit))
+            $found = $root.FindAll($descendants, $both)
+            if ($found.Count -gt $position) { $found[$position] }
+        }
+
         if ($Action -ceq 'OpenReaderLink') {
             $link = Find-Id 'PreviewLink'
             if ($link -and $link.Current.IsEnabled -and -not $link.Current.IsOffscreen) {
@@ -94,6 +104,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
 
         if ($Action -ceq 'HomeReviewControl' -and $root.Current.Name -ceq 'Ibis') {
             $element = if ($ReviewQuery.id) { Find-PopupId $ReviewQuery.id }
+                       elseif ($null -ne $ReviewQuery.field) { Find-Field $ReviewQuery.name $ReviewQuery.field }
                        else { Find-PopupItem $ReviewQuery.name }
             if (-not $element -or -not $element.Current.IsEnabled) { return @{} }
             if ($ReviewQuery.focus) {
@@ -103,7 +114,11 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             $checked = if ($element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$toggle)) {
                 $toggle.Current.ToggleState.ToString()
             }
-            return @{ name = $element.Current.Name; focused = $element.Current.HasKeyboardFocus; checked = $checked }
+            $value = $null
+            $text = if ($element.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$value)) {
+                $value.Current.Value
+            }
+            return @{ name = $element.Current.Name; focused = $element.Current.HasKeyboardFocus; checked = $checked; text = $text }
         }
 
         if ($Action -ceq 'ReadWelcome' -and $root.Current.Name -ceq 'Welcome to Ibis') {
@@ -320,7 +335,8 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                 $row.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selection)) {
                 if ($ReviewQuery.select) { $selection.Select() }
                 if ($ReviewQuery.focus -and -not $row.Current.IsOffscreen) { $row.SetFocus() }
-                return @{ found = $true; selected = $selection.Current.IsSelected; focused = $row.Current.HasKeyboardFocus }
+                return @{ found = $true; selected = $selection.Current.IsSelected; focused = $row.Current.HasKeyboardFocus
+                          details = $row.Current.HelpText }
             }
             return @{ found = $false; selected = $false }
         }
@@ -687,7 +703,8 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
 
         $format = Find-Id 'FormatChooser'
         $evidence.libraryReady = [bool]($format -and $format.Current.IsEnabled -and -not $format.Current.IsOffscreen)
-        $labels = @('A Gazetteer of Invented Harbours', 'Lanterns at the Edge of Maps', 'Reference Actions', 'Start Over', 'Deliver Bibliography Entry')
+        $labels = @('A Gazetteer of Invented Harbours', 'Lanterns at the Edge of Maps', 'Reference Actions', 'Start Over', 'Deliver Bibliography Entry',
+            'Invented lantern census')
         $headings = @('Best matches', 'Closest matches', 'Cited here recently', 'Recently added', 'Pasted list')
         $list = Find-Named 'Search results'
         if ($list -and -not $list.Current.IsOffscreen) {

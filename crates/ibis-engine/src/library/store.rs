@@ -55,7 +55,12 @@ pub(super) enum Kept {
 
 /// Every table in the library. Nothing else creates one, so a new table has to
 /// say here whether a backup keeps it.
-pub(super) const TABLES: [(&str, Kept, &str); 13] = [
+pub(super) const TABLES: [(&str, Kept, &str); 14] = [
+    (
+        "preferred_pdfs",
+        Kept::Rows,
+        "parent TEXT PRIMARY KEY, attachment TEXT NOT NULL",
+    ),
     (
         "library",
         Kept::History,
@@ -315,9 +320,20 @@ impl LocalLibrary {
         })
     }
 
+    pub(crate) fn preferred_pdf(db: &Connection, item: &ItemRef) -> Result<Option<String>> {
+        db.query_row(
+            "SELECT attachment FROM preferred_pdfs WHERE parent=?",
+            [&item.key],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(unavailable)
+    }
+
     /// Home opens the first readable PDF. Reader and Peek must also match
     /// the specific attachment they listed, even if the source changed since.
-    pub(crate) fn saved_pdf(
+    /// The PDF the Reader opens for a reference: the preferred one, or the first.
+    pub fn saved_pdf(
         settings: &Path,
         item: &ItemRef,
         listed: Option<&ibis_sources::reading::SourceAttachment>,
@@ -335,7 +351,14 @@ impl LocalLibrary {
         if snapshot.get(item).and_then(|row| row.object.as_record()).is_none() {
             return Ok(None);
         }
-        for object in snapshot.objects() {
+        let preferred = Self::preferred_pdf(&local.db, item)?;
+        let mut files = snapshot
+            .objects()
+            .iter()
+            .filter(|o| matches!(&o.object,LibraryObject::Attachment(a) if a.parent.as_ref()==Some(item)))
+            .collect::<Vec<_>>();
+        files.sort_by_key(|o| Some(&o.object.id().key) != preferred.as_ref());
+        for object in files {
             cancel.check()?;
             if let LibraryObject::Attachment(file) = &object.object
                 && file.parent.as_ref() == Some(item)
@@ -432,6 +455,8 @@ pub(crate) fn pdf_path(root: &Path, hash: &Fingerprint) -> Result<PathBuf> {
     Ok(dir.join(format!("{}.pdf", hash.as_str())))
 }
 
+/// Writes the bytes before the row that gives a right to open them. A save
+/// that fails afterwards leaves only a private file the next attempt reuses.
 pub(crate) fn install_pdf(root: &Path, bytes: &[u8]) -> Result<Fingerprint> {
     if bytes.len() as u64 > pdf::MAX_FILE_BYTES || !pdf::has_mark(bytes) {
         return Err(ErrorCode::BadInput.into());
