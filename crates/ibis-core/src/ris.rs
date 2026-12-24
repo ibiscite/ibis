@@ -188,7 +188,7 @@ fn words(parts: [Option<&str>; 2]) -> String {
 }
 
 pub(crate) fn page_range(value: &str) -> Option<(&str, &str)> {
-    let (start, end) = value.split_once(['-', '–', '—'])?;
+    let (start, end) = value.split_once("--").or_else(|| value.split_once(['-', '–', '—']))?;
     let page = |part: &str| {
         part.bytes().all(|byte| byte.is_ascii_alphanumeric()) && part.bytes().any(|byte| byte.is_ascii_digit())
     };

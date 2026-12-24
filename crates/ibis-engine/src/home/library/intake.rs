@@ -78,7 +78,9 @@ pub(in crate::home) struct Proposal {
     inputs: Inputs,
     sources: BTreeMap<PathBuf, SourceRevision>,
     candidates: Vec<Candidate>,
-    /// What the row for the works not listed saves.
+    /// How many of them have a row of their own, in the same order.
+    listed: usize,
+    /// What the one row for the others saves.
     rest: Vec<IntakePick>,
 }
 
@@ -95,10 +97,17 @@ enum Origin {
     Entry,
 }
 /// What the person decided about a row, kept when the inputs are read again.
-pub(super) struct Decided {
+struct Decided {
+    record: Record,
     same: Identity,
     files: Vec<PathBuf>,
     pick: Option<IntakePick>,
+}
+#[derive(Default)]
+pub(super) struct Decisions {
+    works: Vec<Decided>,
+    /// The person left out the row for the works not listed.
+    without_rest: bool,
 }
 /// One work, however many files and entries it came from.
 struct Candidate {
@@ -114,13 +123,20 @@ struct Candidate {
     /// The saved work it matches, as it was when the person reviewed it.
     target: Option<Target>,
 }
-/// A saved record, its revision and the files it has.
-type Target = (ItemRef, Vec<Fingerprint>);
+#[derive(PartialEq, Eq)]
+struct Target {
+    id: ItemRef,
+    /// Its revision and the files it had.
+    seen: Vec<Fingerprint>,
+    trashed: bool,
+}
 struct Read<'a> {
     work: &'a Work,
     proposal: Proposal,
     known: Known,
     unreadable: Vec<IntakeRow>,
+    /// How many there are, also those without a row.
+    unread: usize,
     bytes: usize,
     limited: bool,
     look_up: bool,
@@ -134,18 +150,35 @@ struct Known(HashMap<String, Vec<usize>>);
 impl Known {
     fn add(&mut self, place: usize, same: &Identity) {
         for handle in same.handles() {
-            self.0.entry(handle).or_default().push(place);
+            let places = self.0.entry(handle).or_default();
+            if places.last() != Some(&place) && !places.contains(&place) {
+                places.push(place);
+            }
         }
     }
-    /// The first place that matches.
-    fn find(&self, same: &Identity, matches: impl Fn(usize) -> bool) -> Option<usize> {
+    /// Every place that shares one, in order.
+    fn near(&self, same: &Identity) -> Vec<usize> {
         let mut places: Vec<_> = (same.handles())
             .filter_map(|handle| self.0.get(&handle))
             .flatten()
             .copied()
             .collect();
         places.sort_unstable();
-        places.into_iter().find(|place| matches(*place))
+        places.dedup();
+        places
+    }
+    /// The first that matches, one with the same identifier before one that only
+    /// has the same title, authors and year.
+    fn find<'a>(&self, same: &Identity, at: impl Fn(usize) -> Option<&'a Identity>) -> Option<usize> {
+        let near = self.near(same);
+        let matching = || {
+            near.iter()
+                .filter(|place| at(**place).is_some_and(|other| same.matches(other)))
+        };
+        matching()
+            .find(|place| at(**place).is_some_and(|other| same.shares_identifier(other)))
+            .or_else(|| matching().next())
+            .copied()
     }
 }
 
@@ -182,17 +215,70 @@ impl<'a> Works<'a> {
     fn find(&self, same: &Identity, wanted: impl Fn(&Record) -> bool) -> Option<&'a Record> {
         let place = self.known.find(same, |place| {
             let (other, record) = &self.works[place];
-            same.matches(other) && wanted(record)
+            wanted(record).then_some(other)
         });
         place.map(|place| self.works[place].1)
     }
-    /// The same work in the Trash, under the key this one states or without a key
-    /// stated. Saving takes it back out, so documents that cite it find it again.
-    fn returning(&self, c: &Candidate) -> Option<&'a Record> {
+    /// The same work in the Trash. Taking it back out lets documents that cite
+    /// it find it again. A work that states a key of its own, free to use, is
+    /// new instead.
+    fn returning(&self, c: &Candidate, keys: &crate::write::ImportKeys) -> Option<&'a Record> {
         let stated = c.record.citation_key().ok().flatten();
-        self.find(&c.same, |record| stated.is_none_or(|key| record.answers_to(key)))
+        self.find(&c.same, |record| {
+            stated.is_none_or(|key| record.answers_to(key) || keys.taken(key))
+        })
     }
 }
+
+/// The files each work has, by what they hold.
+struct Held(HashMap<ItemRef, Vec<Fingerprint>>);
+impl Held {
+    fn of(objects: &[LibraryObject], review: &merge::Review) -> Self {
+        let mut held: HashMap<_, Vec<_>> = HashMap::new();
+        for object in objects {
+            if let LibraryObject::Attachment(a) = object
+                && review.resolve(&a.id) == Some(&a.id)
+                && let (Some(parent), Some(hash)) = (&a.parent, &a.content_hash)
+            {
+                held.entry(parent.clone()).or_default().push(hash.clone());
+            }
+        }
+        Self(held)
+    }
+    fn has(&self, work: &ItemRef, hash: &Fingerprint) -> bool {
+        self.0.get(work).is_some_and(|files| files.contains(hash))
+    }
+}
+
+/// The saved work a candidate belongs to.
+struct Saved<'a> {
+    shown: Works<'a>,
+    trashed: Works<'a>,
+    keys: crate::write::ImportKeys,
+}
+impl<'a> Saved<'a> {
+    fn of(objects: &'a [LibraryObject], review: &merge::Review) -> Self {
+        Self {
+            shown: Works::shown(objects, review),
+            trashed: Works::trashed(objects, review),
+            keys: names(objects),
+        }
+    }
+    fn target(&self, c: &Candidate, held: &Held, review: &merge::Review) -> Result<Option<Target>> {
+        let shown = self.shown.matching(&c.same);
+        let Some(record) = shown.or_else(|| self.trashed.returning(c, &self.keys)) else {
+            return Ok(None);
+        };
+        let mut seen = vec![review.revision(&record.id).ok_or_else(stale_edit)?.clone()];
+        seen.extend(held.0.get(&record.id).into_iter().flatten().cloned());
+        Ok(Some(Target {
+            id: record.id.clone(),
+            seen,
+            trashed: shown.is_none(),
+        }))
+    }
+}
+
 /// Every key a reference has or had, also one that is away with its source or in
 /// the Trash: a document may still cite it.
 fn names(objects: &[LibraryObject]) -> crate::write::ImportKeys {
@@ -201,18 +287,6 @@ fn names(objects: &[LibraryObject]) -> crate::write::ImportKeys {
         keys.reserve(record);
     }
     keys
-}
-fn evidence(record: &Record, objects: &[LibraryObject], review: &merge::Review) -> Result<Target> {
-    let mut seen = vec![review.revision(&record.id).ok_or_else(stale_edit)?.clone()];
-    seen.extend(objects.iter().filter_map(|o| match o {
-        LibraryObject::Attachment(a)
-            if a.parent.as_ref() == Some(&record.id) && review.resolve(&a.id) == Some(&a.id) =>
-        {
-            a.content_hash.clone()
-        }
-        _ => None,
-    }));
-    Ok((record.id.clone(), seen))
 }
 /// The reference a chosen PDF is attached to: the one named, or the one whose
 /// PDF it replaces.
@@ -228,17 +302,6 @@ fn attach_to<'a>(target: &'a HomeLibraryItem, objects: &'a [LibraryObject], revs
         .find(|r| &r.id == id && review.resolve(id) == Some(id) && !revs.key_only(id))
         .ok_or_else(stale_edit)
 }
-/// Whether `record` already has these bytes, so they need no second attachment.
-fn has_file(objects: &[LibraryObject], review: &merge::Review, record: &ItemRef, hash: &Fingerprint) -> bool {
-    objects.iter().any(|o| {
-        let LibraryObject::Attachment(a) = o else { return false };
-        a.parent.as_ref() == Some(record)
-            && a.content_hash.as_ref() == Some(hash)
-            // One added by this save isn't reviewed yet.
-            && (review.resolve(&a.id) == Some(&a.id) || review.revision(&a.id).is_none())
-    })
-}
-
 fn label(path: &Path) -> String {
     path.file_name()
         .unwrap_or(path.as_os_str())
@@ -281,11 +344,12 @@ fn disagree(a: &Record, b: &Record) -> bool {
 }
 
 impl Work {
-    pub(super) fn read_intake(&self, inputs: Inputs, changed: bool, decided: Vec<Decided>) -> Result<HomeResult> {
+    pub(super) fn read_intake(&self, inputs: Inputs, changed: bool, decided: Decisions) -> Result<HomeResult> {
         let mut read = Read {
             work: self,
             bytes: 0,
             unreadable: vec![],
+            unread: 0,
             limited: false,
             look_up: false,
             attached: Default::default(),
@@ -295,6 +359,7 @@ impl Work {
                 inputs,
                 sources: Default::default(),
                 candidates: vec![],
+                listed: 0,
                 rest: vec![],
             },
         };
@@ -315,32 +380,14 @@ impl Work {
         } else {
             read.compare(&[], &merge::Review::default(), None, decided)?
         };
-        let held = read.proposal.candidates.iter().filter(|c| c.target.is_some()).count();
+        let held = (read.proposal.candidates.iter())
+            .filter(|c| c.target.as_ref().is_some_and(|target| !target.trashed))
+            .count();
         let counts = [
-            ("new", rows.len() - held),
+            ("new", read.proposal.candidates.len() - held),
             ("held", held),
-            ("unread", read.unreadable.len()),
+            ("unread", read.unread),
         ];
-        let listed = rows.len();
-        read.proposal.rest = shorten(&mut rows);
-        if !read.proposal.rest.is_empty() || listed > rows.len() {
-            rows.push(IntakeRow {
-                title: self.words.counted("intake-rest", &[("count", listed - MAX_ROWS)]),
-                reason: self.words.get(if read.proposal.rest.is_empty() {
-                    "intake-existing"
-                } else {
-                    "intake-rest-reason"
-                }),
-                state: if read.proposal.rest.is_empty() {
-                    IntakeState::Unreadable
-                } else {
-                    IntakeState::Selected
-                },
-                details: vec![],
-                choices: vec![],
-            });
-        }
-        read.unreadable.truncate(MAX_UNREADABLE);
         rows.append(&mut read.unreadable);
         let mut message = vec![];
         if changed {
@@ -362,41 +409,27 @@ impl Work {
     }
 }
 
-/// Leaves the rows a window lists and answers what saving the others does.
-fn shorten(rows: &mut Vec<IntakeRow>) -> Vec<IntakePick> {
-    if rows.len() <= MAX_ROWS {
-        return vec![];
-    }
-    (rows.drain(MAX_ROWS..).enumerate())
-        .filter(|(_, row)| row.state == IntakeState::Selected)
-        .map(|(index, row)| IntakePick {
-            index: MAX_ROWS + index,
-            choice: row.choices.first().map(|option| option.choice),
-        })
-        .collect()
-}
-
 impl Read<'_> {
     fn full(&mut self) -> bool {
-        let rows = self.proposal.candidates.len() + self.unreadable.len();
-        self.limited |= rows >= MAX_WORKS || self.bytes > MAX_BYTES;
+        self.limited |= self.proposal.candidates.len() >= MAX_WORKS || self.bytes > MAX_BYTES;
         self.limited
     }
-    fn unreadable(&mut self, title: String, reason: &str) {
-        self.unreadable.push(IntakeRow {
+    fn reject(&mut self, title: String, reason: &str) {
+        self.unread += 1;
+        if self.unreadable.len() < MAX_UNREADABLE {
+            let row = self.unreadable_row(title, reason);
+            self.unreadable.push(row);
+        }
+    }
+    fn unreadable_row(&self, title: String, reason: &str) -> IntakeRow {
+        IntakeRow {
             title,
             reason: self.work.words.get(reason),
             state: IntakeState::Unreadable,
             details: vec![],
             choices: vec![],
-        });
-    }
-    fn reject(&mut self, title: String, reason: &str) {
-        if !self.full() {
-            self.unreadable(title, reason);
         }
     }
-    /// Adds one work, or what it knows to the work it already is.
     fn offer(&mut self, mut record: Record, source: Option<&Path>, files: Vec<Pdf>, origin: Origin, note: String) {
         if self.full() {
             return;
@@ -430,10 +463,7 @@ impl Read<'_> {
                 .iter()
                 .position(|c| (c.origin != Origin::Entry || origin != Origin::Entry) && shares(c))
         });
-        let same = || {
-            self.known
-                .find(&found.same, |place| works[place].same.matches(&found.same))
-        };
+        let same = || self.known.find(&found.same, |place| Some(&works[place].same));
         let copy = copy.flatten();
         if let Some(i) = copy.or_else(same) {
             let one = &mut works[i];
@@ -584,7 +614,10 @@ impl Read<'_> {
             }
         }
         if overflow || self.limited {
-            self.unreadable(self.work.words.get("home-local-import"), "intake-limit");
+            // First, so no other row hides that something was left out.
+            let row = self.unreadable_row(self.work.words.get("home-local-import"), "intake-limit");
+            self.unreadable.insert(0, row);
+            self.unread += 1;
         }
         Ok(())
     }
@@ -848,108 +881,95 @@ impl Read<'_> {
         objects: &[LibraryObject],
         review: &merge::Review,
         revs: Option<&Revisions>,
-        mut decided: Vec<Decided>,
+        decided: Decisions,
     ) -> Result<Vec<IntakeRow>> {
         use IntakeChoice::*;
         let words = self.work.words;
-        let (saved, trashed) = (Works::shown(objects, review), Works::trashed(objects, review));
-        let mut keys = names(objects);
+        let mut saved = Saved::of(objects, review);
+        let held = Held::of(objects, review);
+        let records: HashMap<_, _> = (objects.iter().filter_map(LibraryObject::as_record))
+            .map(|record| (&record.id, record))
+            .collect();
         let destination = self.proposal.inputs.destination.as_ref();
-        for c in &mut self.proposal.candidates {
+        let mut found = vec![];
+        for mut c in std::mem::take(&mut self.proposal.candidates) {
             self.work.cancel.check()?;
-            if destination.is_none()
-                && let Some(prior) = saved.matching(&c.same)
-            {
-                c.target = Some(evidence(prior, objects, review)?);
+            if destination.is_none() {
+                c.target = saved.target(&c, &held, review)?;
             }
+            found.push((Need::New, c));
         }
-        // What needs a decision comes before what is simply new.
-        self.proposal
-            .candidates
-            .sort_by_key(|c| c.target.is_none() && !c.repeat);
+        let mut earlier = Earlier::new(decided.works);
         let mut rows = vec![];
-        for c in &self.proposal.candidates {
+        for (need, c) in &mut found {
             self.work.cancel.check()?;
             let mut row = IntakeRow {
                 title: summary(&c.record).0,
                 reason: String::new(),
                 state: IntakeState::Selected,
-                details: fields::details(&c.record, words, &[], review, &[], &[], &[]),
+                details: vec![],
                 choices: vec![],
             };
-            row.details.extend(c.files.iter().map(|file| RecordProperty {
-                label: words.get("home-local-pdf"),
-                value: file.path.display().to_string(),
-                link: None,
-            }));
             let mut reasons = vec![];
             if let Some(target) = destination {
                 let record = attach_to(target, objects, revs.ok_or_else(stale_edit)?)?;
                 let replaces = record.id != target.item;
                 reasons.push(words.get(if replaces { "intake-replace" } else { "intake-attach" }));
                 reasons.push(summary(record).0);
-                if c.files.iter().all(|f| has_file(objects, review, &record.id, &f.hash)) {
+                if c.files.iter().all(|f| held.has(&record.id, &f.hash)) {
                     row.state = IntakeState::Unreadable;
                     reasons.push(words.get("intake-existing"));
                 }
-            } else if let Some((id, _)) = &c.target {
-                let prior = saved.matching(&c.same).ok_or_else(stale_edit)?;
+            } else if let Some(target) = &c.target {
+                let prior = records.get(&target.id).copied().ok_or_else(stale_edit)?;
                 let mut filled = prior.clone();
                 fill(&mut filled, &c.record);
-                let adds = !revs.is_some_and(|r| r.key_only(id))
-                    && (filled != *prior || c.files.iter().any(|f| !has_file(objects, review, id, &f.hash)));
-                for (choice, word) in [(Fill, "intake-fill"), (Both, "intake-both")] {
-                    if adds || choice == Both {
+                let adds = !revs.is_some_and(|r| r.key_only(&target.id))
+                    && (filled != *prior || c.files.iter().any(|f| !held.has(&target.id, &f.hash)));
+                let first = if target.trashed {
+                    "intake-restore"
+                } else {
+                    "intake-fill"
+                };
+                for (choice, word) in [(Fill, first), (Both, "intake-both")] {
+                    if target.trashed || adds || choice == Both {
                         let label = words.get(word);
                         row.choices.push(IntakeOption { choice, label });
                     }
                 }
-                if !adds {
+                let differs = disagree(&c.record, prior);
+                *need = match (differs, adds || target.trashed) {
+                    (true, _) => Need::Decision,
+                    (false, true) => Need::Details,
+                    (false, false) => Need::Nothing,
+                };
+                if !adds && !target.trashed {
                     row.state = IntakeState::Available;
                 }
-                let reason = words.get(if disagree(&c.record, prior) {
-                    "intake-conflict"
-                } else {
-                    "intake-existing"
-                });
-                row.details.push(RecordProperty {
-                    label: reason.clone(),
-                    value: summary(prior).0,
-                    link: None,
-                });
-                row.details
-                    .extend(fields::details(prior, words, &[], review, &[], &[], &[]));
-                reasons.push(reason);
-            } else if trashed.returning(c).is_some() {
-                reasons.push(words.get("intake-trashed"));
+                reasons.push(words.get(target.reason(differs)));
             } else {
                 reasons.push(words.get("intake-new"));
                 if let Ok(Some(key)) = c.record.citation_key()
-                    && keys.taken(key)
+                    && saved.keys.taken(key)
                 {
                     reasons.push(words.get("intake-key"));
                 }
-                keys.reserve(&c.record);
+                saved.keys.reserve(&c.record);
             }
             if c.repeat {
+                *need = Need::Decision;
                 row.state = IntakeState::Available;
                 reasons.push(words.get("intake-repeat"));
             }
-            let before = decided.iter().position(|d| d.same.matches(&c.same)).or_else(|| {
-                decided
-                    .iter()
-                    .position(|d| c.files.iter().any(|file| d.files.contains(&file.path)))
-            });
             if row.state != IntakeState::Unreadable
-                && let Some(before) = before
+                && let Some(before) = earlier.take(c)
             {
-                let pick = decided.remove(before).pick;
-                let choice = pick.as_ref().and_then(|pick| pick.choice);
+                let choice = before.pick.as_ref().and_then(|pick| pick.choice);
                 let offered = match choice {
                     Some(choice) => row.choices.iter().any(|option| option.choice == choice),
                     None => row.choices.is_empty(),
                 };
-                if pick.is_none() {
+                if before.pick.is_none() {
                     row.state = IntakeState::Available;
                 } else if offered {
                     row.state = IntakeState::Selected;
@@ -963,7 +983,116 @@ impl Read<'_> {
             row.reason = reasons.join(" · ");
             rows.push(row);
         }
+        // What needs a decision comes before what is simply new, and what changes
+        // nothing comes last.
+        let mut found: Vec<_> = found.into_iter().zip(rows).collect();
+        found.sort_by_key(|((need, _), _)| *need);
+        let mut rows = vec![];
+        let more = found.len().saturating_sub(MAX_ROWS);
+        for (index, ((need, c), mut row)) in found.into_iter().enumerate() {
+            if index < MAX_ROWS {
+                let about = |record| fields::details(record, words, &[], review, &[], &[], &[]);
+                row.details = about(&c.record);
+                row.details.extend(c.files.iter().map(|file| RecordProperty {
+                    label: words.get("home-local-pdf"),
+                    value: file.path.display().to_string(),
+                    link: None,
+                }));
+                if let Some(target) = &c.target {
+                    let prior = records.get(&target.id).copied().ok_or_else(stale_edit)?;
+                    row.details.push(RecordProperty {
+                        label: words.get(target.reason(disagree(&c.record, prior))),
+                        value: summary(prior).0,
+                        link: None,
+                    });
+                    row.details.extend(about(prior));
+                }
+                rows.push(row);
+            } else if row.state == IntakeState::Selected && need != Need::Decision {
+                // Nothing that needs the person's decision is saved unseen.
+                self.proposal.rest.push(IntakePick {
+                    index,
+                    choice: row.choices.first().map(|option| option.choice),
+                });
+            }
+            self.proposal.candidates.push(c);
+        }
+        self.proposal.listed = rows.len();
+        if more > 0 {
+            let saves = self.proposal.rest.len();
+            rows.push(IntakeRow {
+                title: words.counted("intake-rest", &[("count", more)]),
+                reason: words.counted("intake-rest-reason", &[("saves", saves), ("left", more - saves)]),
+                state: if saves == 0 {
+                    IntakeState::Unreadable
+                } else if decided.without_rest {
+                    IntakeState::Available
+                } else {
+                    IntakeState::Selected
+                },
+                details: vec![],
+                choices: vec![],
+            });
+        }
         Ok(rows)
+    }
+}
+
+/// What a work asks of the person, in the order a review lists them.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Need {
+    Decision,
+    Details,
+    New,
+    Nothing,
+}
+
+impl Target {
+    fn reason(&self, differs: bool) -> &'static str {
+        match (self.trashed, differs) {
+            (true, _) => "intake-trashed",
+            (_, true) => "intake-conflict",
+            _ => "intake-existing",
+        }
+    }
+}
+
+/// The decisions of a review that is read again.
+struct Earlier {
+    works: Vec<Option<Decided>>,
+    known: Known,
+    files: HashMap<PathBuf, usize>,
+}
+impl Earlier {
+    fn new(works: Vec<Decided>) -> Self {
+        let (mut known, mut files) = (Known::default(), HashMap::new());
+        for (place, one) in works.iter().enumerate() {
+            known.add(place, &one.same);
+            files.extend(one.files.iter().map(|file| (file.clone(), place)));
+        }
+        let works = works.into_iter().map(Some).collect();
+        Self { works, known, files }
+    }
+    /// The decision about this very work, or about the only one it can be.
+    fn take(&mut self, c: &Candidate) -> Option<Decided> {
+        let near = self.known.near(&c.same);
+        let left = |place: &usize| self.works[*place].as_ref();
+        let exact = near
+            .iter()
+            .copied()
+            .find(|place| left(place).is_some_and(|one| one.record == c.record));
+        let file = || {
+            let mut places = c.files.iter().filter_map(|file| self.files.get(&file.path));
+            places.find(|place| left(place).is_some()).copied()
+        };
+        let only = || {
+            let mut matching = near
+                .iter()
+                .filter(|place| left(place).is_some_and(|one| one.same.matches(&c.same)));
+            matching.next().filter(|_| matching.next().is_none()).copied()
+        };
+        let place = exact.or_else(file).or_else(only)?;
+        self.works[place].take()
     }
 }
 
@@ -982,7 +1111,7 @@ fn local_record(csl: Csl) -> Record {
     }
 }
 
-pub(super) struct Saved {
+pub(super) struct Done {
     pub affected: BTreeSet<ItemRef>,
     pub reverse: Vec<Reverse>,
     pub item: Option<ItemRef>,
@@ -995,26 +1124,37 @@ impl Proposal {
         self.revision
     }
     /// Every work the ticked rows stand for.
-    fn expanded(&self, mut picks: Vec<IntakePick>) -> Vec<IntakePick> {
-        if !self.rest.is_empty()
-            && let Some(place) = picks.iter().position(|pick| pick.index == MAX_ROWS)
-        {
-            picks.swap_remove(place);
-            picks.extend(self.rest.iter().cloned());
+    fn picked(&self, picks: &[IntakePick]) -> Result<Vec<IntakePick>> {
+        let bad = || EngineError::from(ErrorCode::BadInput);
+        let mut rows = BTreeSet::new();
+        let mut works = vec![];
+        for pick in picks {
+            if !rows.insert(pick.index) {
+                return Err(bad());
+            }
+            if pick.index < self.listed {
+                works.push(pick.clone());
+            } else if pick.index == self.listed && !self.rest.is_empty() {
+                works.extend(self.rest.iter().cloned());
+            } else {
+                return Err(bad());
+            }
         }
-        picks
+        if works.is_empty() { Err(bad()) } else { Ok(works) }
     }
     /// What it takes to read this review again without losing a decision.
-    pub(super) fn again(&self, revision: u64, picks: &[IntakePick]) -> Option<(Inputs, Vec<Decided>)> {
-        let mut picks: HashMap<_, _> = (self.expanded(picks.to_vec()).into_iter())
-            .map(|pick| (pick.index, pick))
+    pub(super) fn again(&self, revision: u64, picks: &[IntakePick]) -> Option<(Inputs, Decisions)> {
+        let mut picks: HashMap<_, _> = picks.iter().map(|pick| (pick.index, pick)).collect();
+        let without_rest = !self.rest.is_empty() && !picks.contains_key(&self.listed);
+        let works = (self.candidates.iter().take(self.listed).enumerate())
+            .map(|(index, c)| Decided {
+                record: c.record.clone(),
+                same: Identity::of(&c.record),
+                files: c.files.iter().map(|file| file.path.clone()).collect(),
+                pick: picks.remove(&index).cloned(),
+            })
             .collect();
-        let decided = self.candidates.iter().enumerate().map(|(index, c)| Decided {
-            same: Identity::of(&c.record),
-            files: c.files.iter().map(|file| file.path.clone()).collect(),
-            pick: picks.remove(&index),
-        });
-        (self.revision == revision).then(|| (self.inputs.clone(), decided.collect()))
+        (self.revision == revision).then(|| (self.inputs.clone(), Decisions { works, without_rest }))
     }
 
     pub(super) fn save(
@@ -1024,18 +1164,11 @@ impl Proposal {
         library: &LibraryId,
         objects: &mut Vec<LibraryObject>,
         revs: &Revisions,
-        mut picks: Vec<IntakePick>,
-    ) -> Result<Saved> {
+        picks: Vec<IntakePick>,
+    ) -> Result<Done> {
         use IntakeChoice::*;
         let bad = || EngineError::from(ErrorCode::BadInput);
-        picks = self.expanded(picks);
-        if picks.is_empty() || picks.len() > self.candidates.len() {
-            return Err(bad());
-        }
-        picks.sort_by_key(|p| p.index);
-        if picks.windows(2).any(|pair| pair[0].index == pair[1].index) {
-            return Err(bad());
-        }
+        let picks = self.picked(&picks)?;
         // Only a change to what the person decided on asks for another look.
         if self.sources.iter().any(|(path, read)| !read.is_current(path)) {
             return Err(stale_edit());
@@ -1045,70 +1178,66 @@ impl Proposal {
             .map(|target| attach_to(target, objects, revs).map(|record| record.id.clone()))
             .transpose()?;
         let mut chosen = vec![];
-        let saved = Works::shown(objects, revs.review);
-        let trashed = Works::trashed(objects, revs.review);
-        for pick in picks {
-            let c = self.candidates.get(pick.index).ok_or_else(bad)?;
-            let target = match (&attach, &c.target, pick.choice) {
-                (Some(id), _, None) => Some(id.clone()),
-                (None, None, None) | (None, Some(_), Some(Both)) => None,
-                (None, Some((id, _)), Some(Fill)) if !revs.key_only(id) => Some(id.clone()),
-                _ => return Err(bad()),
-            };
-            if attach.is_none() {
-                let now = (saved.matching(&c.same))
-                    .map(|r| evidence(r, objects, revs.review))
-                    .transpose()?;
-                if now != c.target {
+        let mut held = Held::of(objects, revs.review);
+        let Saved { mut keys, .. } = {
+            let saved = Saved::of(objects, revs.review);
+            for pick in picks {
+                work.cancel.check()?;
+                let c = self.candidates.get(pick.index).ok_or_else(bad)?;
+                let target = match (&attach, &c.target, pick.choice) {
+                    (Some(id), _, None) => Some((id.clone(), false)),
+                    (None, None, None) | (None, Some(_), Some(Both)) => None,
+                    (None, Some(target), Some(Fill)) if target.trashed || !revs.key_only(&target.id) => {
+                        Some((target.id.clone(), target.trashed))
+                    }
+                    _ => return Err(bad()),
+                };
+                if attach.is_none() && saved.target(c, &held, revs.review)? != c.target {
                     return Err(stale_edit());
                 }
+                chosen.push((c, pick.choice, target));
             }
-            let back = target.is_none().then(|| trashed.returning(c).cloned()).flatten();
-            chosen.push((c, pick.choice, target, back));
-        }
-        let mut keys = names(objects);
+            saved
+        };
         // A key made up for one work never takes the one another states.
         chosen.sort_by_key(|(c, ..)| !matches!(c.record.citation_key(), Ok(Some(key)) if !keys.taken(key)));
+        let mut places: HashMap<_, _> = (objects.iter().enumerate())
+            .map(|(place, object)| (object.id().clone(), place))
+            .collect();
         let root = crate::settings::library_root(&work.settings)?.join(ibis_os::paths::PROFILE);
         let mut changed = BTreeSet::new();
         let mut affected = BTreeSet::new();
-        let mut reverse = vec![];
+        // Undo puts back what a work said before it goes back to the Trash.
+        let (mut before, mut reverse) = (vec![], vec![]);
+        let (mut kept, mut restored) = (BTreeSet::new(), BTreeSet::new());
         let mut item = None;
         let mut added = 0;
-        for (c, choice, target, back) in chosen {
+        for (c, choice, target) in chosen {
             work.cancel.check()?;
-            let id = if let Some(id) = target {
-                let obj = objects.iter_mut().find(|o| o.id() == &id).ok_or_else(stale_edit)?;
+            let id = if let Some((id, trashed)) = target {
+                let obj = &mut objects[*places.get(&id).ok_or_else(stale_edit)?];
+                if trashed && restored.insert(id.clone()) {
+                    merge::decide_in(tx, revs.review, &id, Decision::Trash(false))?;
+                    reverse.push(Reverse::Trash(id.clone(), true));
+                    affected.insert(id.clone());
+                    changed.insert(id.clone());
+                }
                 let old = obj.clone();
                 let LibraryObject::Record(record) = obj else {
                     return Err(bad());
                 };
-                if choice == Some(Fill) {
+                // What Zotero says about its own reference stays Zotero's.
+                if choice == Some(Fill) && !revs.key_only(&id) {
                     fill(record, &c.record);
                 }
                 if *obj != old {
-                    if affected.insert(id.clone()) {
-                        reverse.push(Reverse::Save(old));
-                    }
                     merge::save(tx, obj)?;
+                    if kept.insert(id.clone()) {
+                        before.push(Reverse::Save(old));
+                    }
+                    affected.insert(id.clone());
                     changed.insert(id.clone());
                 }
-                id
-            } else if let Some(old) = back.filter(|record| !changed.contains(&record.id)) {
-                let id = old.id.clone();
-                let mut record = c.record.clone();
-                record.id = id.clone();
-                record.citation_keys = old.citation_keys.clone();
-                record.aliases = old.aliases.clone();
-                record.added_at = old.added_at.clone();
-                let object = LibraryObject::Record(record);
-                merge::save(tx, &object)?;
-                merge::decide_in(tx, revs.review, &id, Decision::Trash(false))?;
-                reverse.push(Reverse::Trash(id.clone(), true));
-                reverse.push(Reverse::Save(LibraryObject::Record(old)));
-                *objects.iter_mut().find(|o| o.id() == &id).ok_or_else(stale_edit)? = object;
-                affected.insert(id.clone());
-                changed.insert(id.clone());
                 id
             } else {
                 let id = ItemRef {
@@ -1123,6 +1252,7 @@ impl Proposal {
                 keys.assign_shared(&mut record, &c.record)?;
                 let object = LibraryObject::Record(record);
                 merge::save(tx, &object)?;
+                places.insert(id.clone(), objects.len());
                 objects.push(object);
                 reverse.push(Reverse::Trash(id.clone(), true));
                 affected.insert(id.clone());
@@ -1137,7 +1267,7 @@ impl Proposal {
                 }
                 store::install_pdf(&root, &data)?;
                 let replaced = destination.map(|d| &d.item).filter(|item| **item != id);
-                if replaced.is_none() && has_file(objects, revs.review, &id, &file.hash) {
+                if replaced.is_none() && held.has(&id, &file.hash) {
                     continue;
                 }
                 let attachment = ItemRef {
@@ -1164,6 +1294,7 @@ impl Proposal {
                     content_hash: Some(file.hash.clone()),
                 });
                 merge::save(tx, &object)?;
+                held.0.entry(id.clone()).or_default().push(file.hash.clone());
                 objects.push(object);
                 reverse.push(Reverse::Trash(attachment.clone(), true));
                 affected.insert(attachment);
@@ -1173,6 +1304,7 @@ impl Proposal {
                 item = Some(id.clone());
             }
         }
+        before.append(&mut reverse);
         let action = match (destination, &attach) {
             (Some(target), Some(record)) if target.item != *record => "intake-replace",
             (Some(_), _) => "intake-attach",
@@ -1180,9 +1312,9 @@ impl Proposal {
             _ if added == changed.len() => "home-add-reference",
             _ => "home-local-import",
         };
-        Ok(Saved {
+        Ok(Done {
             affected,
-            reverse,
+            reverse: before,
             item,
             count: changed.len(),
             action,

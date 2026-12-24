@@ -3957,8 +3957,15 @@ intake-rest = { $count ->
     [one] { $count } more reference
    *[other] { $count } more references
  }
-intake-rest-reason = Saved with their usual choices. Copies are left out
-intake-trashed = In the Trash. Saving takes it back out
+intake-rest-reason = { $saves ->
+    [0] None of these is saved.
+   *[other] Saves { $saves } of them.
+ }{ $left ->
+    [0] {""}
+   *[other] { " " }Leaves out { $left } that are already in your Library or need your decision. Import the file again to see those first
+ }
+intake-trashed = In the Trash
+intake-restore = Take Out of the Trash
 intake-saved = References saved: { $count }
 intake-attach = Attach PDF…
 intake-prefer = Open First

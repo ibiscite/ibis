@@ -1471,7 +1471,7 @@ fn intake_saves_a_whole_library_and_knows_it_the_second_time() {
     let work = window(dir.path());
     let path = dir.path().join("whole.bib");
     let mut text: String = (0..1200)
-        .map(|i| format!("@book{{k{i},title={{Invented volume {i}}},year=1999}}\n"))
+        .map(|i| format!("@book{{k{i},title={{Invented volume {i}}},year=1999,volume=1}}\n"))
         .collect();
     // Another work under a key the file already used is a row like any other.
     text += "@book{k7,title={Invented appendix},year=2001}";
@@ -1500,6 +1500,77 @@ fn intake_saves_a_whole_library_and_knows_it_the_second_time() {
     let grown = review(&work, whole());
     work.change_library(ticked(&grown)).unwrap();
     assert_eq!(read(&work, Default::default()).total, 1202);
+
+    // What differs from the library needs a decision, so none is saved unseen.
+    let changed = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, changed.replace("volume=1", "volume=2,publisher={Reed}")).unwrap();
+    let differing = review(&work, whole());
+    assert_eq!(differing.rows.len(), 1001);
+    assert_eq!(differing.rows[1000].state, IntakeState::Unreadable);
+    // A pick of a row without a choice is refused, and names no hidden work.
+    for index in [1000, 1001] {
+        let picks = vec![pick(index, None)];
+        let revision = differing.revision;
+        assert!(work.change_library(SaveIntake { revision, picks }).is_err());
+    }
+}
+
+/// Two papers can share a title, authors and year. The DOI says which is meant.
+#[test]
+fn intake_finds_a_work_by_its_doi_before_its_title() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = window(dir.path());
+    let entry = |n: u8, more: &str| {
+        format!("@book{{k{n},title={{Invented tides}},year=2020,doi={{10.5555/tide.{n}}}{more}}}\n")
+    };
+    for n in [1, 2] {
+        let open = pasted(&work, &entry(n, ""));
+        let both = open.rows[0].choices.last().map(|option| option.choice);
+        let revision = open.revision;
+        let picks = vec![pick(0, both)];
+        work.change_library(SaveIntake { revision, picks }).unwrap();
+    }
+    work.change_library(ticked(&pasted(&work, &entry(2, ",publisher={Reed}"))))
+        .unwrap();
+    let library = LocalLibrary::open_in(&crate::settings::library_root(&work.settings).unwrap()).unwrap();
+    let snapshot = library.engine().snapshot().unwrap();
+    let filled = |key: &str| {
+        let id = snapshot.unique_key_owner(key).unwrap();
+        let record = snapshot.get(id).unwrap().object.as_record().unwrap();
+        record.csl.get("publisher").is_some()
+    };
+    assert!(!filled("k1") && filled("k2"));
+}
+
+/// The second paper under a key gets one of its own. A document may cite it by
+/// that key, so it comes back out of the Trash with it, and with its details.
+#[test]
+fn intake_brings_back_a_work_with_the_key_ibis_gave_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = window(dir.path());
+    let first = "@book{k,title={Invented reeds},year=2020}";
+    let second = "@book{k,title={Invented sedges},year=2021,publisher={Reed}}";
+    for entry in [first, second] {
+        work.change_library(ticked(&pasted(&work, entry))).unwrap();
+    }
+    let sedges = || {
+        let rows = read(&work, Default::default()).rows;
+        rows.into_iter().find(|row| row.title == "Invented sedges")
+    };
+    let record = |item: &ItemRef| {
+        let library = LocalLibrary::open_in(&crate::settings::library_root(&work.settings).unwrap()).unwrap();
+        let snapshot = library.engine().snapshot().unwrap();
+        snapshot.get(item).unwrap().object.as_record().unwrap().clone()
+    };
+    let before = sedges().unwrap();
+    let was = record(&before.item);
+    take_back(&work);
+    assert!(sedges().is_none());
+    let sparse = second.replace(",publisher={Reed}", "");
+    work.change_library(ticked(&pasted(&work, &sparse))).unwrap();
+    let after = sedges().unwrap();
+    assert_eq!(after.item, before.item);
+    assert_eq!(record(&after.item), was);
 }
 
 #[test]
