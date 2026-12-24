@@ -733,6 +733,7 @@ internal static class EngineReader
             new Tagged<SystemActionResult>(EngineContractJson.Default.SystemActionResult),
             new Tagged<SystemReferenceChange>(EngineContractJson.Default.SystemReferenceChange),
             new Tagged<UpdatesRequest>(EngineContractJson.Default.UpdatesRequest),
+            new Tagged<WordInsertion>(EngineContractJson.Default.WordInsertion),
         },
     };
 
@@ -3979,7 +3980,7 @@ public sealed partial record PickerDelivery(
 public sealed partial record PickerDeliveryReceiptRequest(
     [property: JsonPropertyName("delivery"), JsonRequired] string Delivery,
     [property: JsonPropertyName("effect"), JsonRequired] DeliveryEffect Effect,
-    [property: JsonPropertyName("word_automation_denied")] bool? WordAutomationDenied = null);
+    [property: JsonPropertyName("word")] WordInsertion? Word = null);
 
 public sealed partial record PickerDetails(
     [property: JsonPropertyName("form")] CitationForm? Form = null,
@@ -7906,6 +7907,64 @@ internal sealed class WordEffectConverter : JsonConverter<WordEffect>
         (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown WordEffect");
 
     public override void Write(Utf8JsonWriter writer, WordEffect value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "outcome", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(WordInsertionWritten), "written")]
+[JsonDerivedType(typeof(WordInsertionRefused), "refused")]
+[JsonDerivedType(typeof(WordInsertionUnconfirmed), "unconfirmed")]
+public abstract partial record WordInsertion;
+public sealed partial record WordInsertionWritten(
+    [property: JsonPropertyName("changed"), JsonRequired] ulong Changed,
+    [property: JsonPropertyName("edited"), JsonRequired] ulong Edited) : WordInsertion;
+public sealed partial record WordInsertionRefused(
+    [property: JsonPropertyName("reason"), JsonRequired] WordRefusal Reason) : WordInsertion;
+public sealed partial record WordInsertionUnconfirmed : WordInsertion;
+
+[JsonConverter(typeof(WordRefusalConverter))]
+public enum WordRefusal { NoDocument, Automation, NotInFront, Changed, Selection, Zotero, Unreadable, Reference, Citation, Locator, Style, Failed }
+
+internal sealed class WordRefusalConverter : JsonConverter<WordRefusal>
+{
+    internal static WordRefusal? Parse(string? wire) => wire switch
+    {
+        "no-document" => WordRefusal.NoDocument,
+        "automation" => WordRefusal.Automation,
+        "not-in-front" => WordRefusal.NotInFront,
+        "changed" => WordRefusal.Changed,
+        "selection" => WordRefusal.Selection,
+        "zotero" => WordRefusal.Zotero,
+        "unreadable" => WordRefusal.Unreadable,
+        "reference" => WordRefusal.Reference,
+        "citation" => WordRefusal.Citation,
+        "locator" => WordRefusal.Locator,
+        "style" => WordRefusal.Style,
+        "failed" => WordRefusal.Failed,
+        _ => null,
+    };
+
+    internal static string Wire(WordRefusal value) => value switch
+    {
+        WordRefusal.NoDocument => "no-document",
+        WordRefusal.Automation => "automation",
+        WordRefusal.NotInFront => "not-in-front",
+        WordRefusal.Changed => "changed",
+        WordRefusal.Selection => "selection",
+        WordRefusal.Zotero => "zotero",
+        WordRefusal.Unreadable => "unreadable",
+        WordRefusal.Reference => "reference",
+        WordRefusal.Citation => "citation",
+        WordRefusal.Locator => "locator",
+        WordRefusal.Style => "style",
+        WordRefusal.Failed => "failed",
+        _ => throw new JsonException($"Unknown WordRefusal {value}"),
+    };
+
+    public override WordRefusal Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown WordRefusal");
+
+    public override void Write(Utf8JsonWriter writer, WordRefusal value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
 

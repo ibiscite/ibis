@@ -784,9 +784,56 @@ pub struct DeliveryReceipt {
 pub struct PickerDeliveryReceiptRequest {
     pub delivery: DeliveryId,
     pub effect: DeliveryEffect,
-    /// macOS denied automation permission before Word could write.
+    /// What `ibis word insert --with-app` answered, passed on unread, or the
+    /// shell's own refusal before it asked.
     #[serde(default)]
-    pub word_automation_denied: bool,
+    pub word: Option<WordInsertion>,
+}
+
+/// What became of a citation held for Word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "outcome", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum WordInsertion {
+    Written {
+        /// Other citations left as they were because their text changed while
+        /// Ibis worked.
+        changed: usize,
+        /// Other citations left with the text the person gave them.
+        edited: usize,
+    },
+    /// Nothing was written.
+    Refused { reason: WordRefusal },
+    /// Word may or may not have written it.
+    Unconfirmed {},
+}
+
+/// Why nothing was written into Word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum WordRefusal {
+    /// macOS has not let Ibis control Word.
+    Automation,
+    /// Word was not in front any more, or another document was.
+    NotInFront,
+    NoDocument,
+    /// The document changed between reading and writing.
+    Changed,
+    /// The cursor is not in the main text.
+    Selection,
+    /// The document's citations are Zotero's.
+    Zotero,
+    /// A citation or the preferences in the document could not be read.
+    Unreadable,
+    /// The libraries cannot give the reference.
+    Reference,
+    /// The style cannot print this citation.
+    Citation,
+    /// The style prints the citation without its page or section.
+    Locator,
+    /// The document's style is unknown or cannot write its citations.
+    Style,
+    /// Word or Ibis stopped for a reason that has no name.
+    Failed,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize, JsonSchema)]

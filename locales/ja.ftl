@@ -1214,7 +1214,30 @@ picker-delivery-ctrl-and-v-held = ペーストの操作を送信しました。C
 picker-delivery-write-failed = 引用をクリップボードに書き込めませんでした。もう一度お試しください。
 picker-word-insert-editable = 編集可能な引用を挿入
 picker-word-inserted = Wordに編集可能な引用を挿入しました。
-picker-word-insert-failed = Wordで編集可能な引用を挿入できませんでした。プレーンテキストを使うには、ピッカーを開き直して「コピー」を選択してください。
+picker-word-insert-failed = 挿入されませんでした。Wordで引用を追加できませんでした。引用はピッカーに残っています。
+picker-word-refused =
+    { $reason ->
+        [automation] 挿入されませんでした。macOSでIbisによるWordの制御がまだ許可されていません。「プライバシーとセキュリティ」＞「オートメーション」で、Ibisの下にあるMicrosoft Wordをオンにしてください。
+        [not-in-front] 挿入されませんでした。Wordが最前面ではなくなりました。書類をクリックして、もう一度お試しください。
+        [no-document] 挿入されませんでした。Wordで書類が開かれていません。
+        [changed] 挿入されませんでした。Ibisの処理中に書類が変更されました。もう一度お試しください。
+        [selection] 挿入されませんでした。ここには引用を追加できません。本文をクリックして、もう一度お試しください。
+        [zotero] 挿入されませんでした。この書類の引用はZoteroが管理しています。Ibisに切り替えるには、書類のコピーを作成し、そのコピーで「引用を更新」を選択してください。引用はピッカーに残っています。
+        [unreadable] 挿入されませんでした。この書類にすでにある引用を読み込めませんでした。
+        [reference] 挿入されませんでした。参考文献がライブラリに見つかりませんでした。
+        [citation] 挿入されませんでした。書類の引用スタイルでは、この引用の書式を設定できません。
+        [locator] 挿入されませんでした。書類の引用スタイルでは、入力したページや節を表示できません。
+        [style] 挿入されませんでした。Ibisはこの書類の引用スタイルを使用できません。書類に別のスタイルを選択してください。
+       *[failed] { picker-word-insert-failed }
+    }
+picker-word-inserted-changed =
+    { picker-word-inserted }{ $count ->
+       *[other] ほかの{ $count }件の引用は、テキストが変更されたため更新されませんでした。
+    }
+picker-word-inserted-edited =
+    { picker-word-inserted }{ $count ->
+       *[other] ほかの{ $count }件の引用は、編集したテキストのままです。
+    }
 picker-word-field-unconfirmed = Wordで引用の挿入を確認できませんでした。再試行する前に、書類に引用が入っているか確認してください。
 library-entries-to-check =
     { $count ->
@@ -1938,7 +1961,6 @@ picker-native-restart-ibis = Ibisを再起動
 picker-allow-automation = オートメーション設定を開く
 # macOS: open Privacy & Security → Files and Folders so Ibis may read the library.
 picker-allow-file-access = 「ファイルとフォルダ」の設定を開く
-picker-word-automation-denied = 「プライバシーとセキュリティ」＞「オートメーション」で、Ibisの下にあるMicrosoft Wordをオンにしてください。ピッカーを開き直し、「コピー」を選んでプレーンテキストを使うこともできます。
 picker-settings-unreadable = Ibisの設定ファイルを読み込めませんでした
 picker-settings-unreadable-hint = 「設定」を開いて原因を確認するか、設定をリセットしてください。ライブラリは変更されていません。
 picker-native-copied-screenshot = コピーしたスクリーンショットから読み取りました。

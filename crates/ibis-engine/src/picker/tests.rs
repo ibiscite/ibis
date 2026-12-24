@@ -2815,7 +2815,7 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
                 target_label: app.map(str::to_owned),
                 attempted_paste: true,
                 word_refused: false,
-                word_automation_denied: false,
+                word: None,
             },
             &preferences,
             None,
@@ -2840,7 +2840,7 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
             attempted_paste: true,
             language: Language::English,
             word_refused: false,
-            word_automation_denied: false,
+            word: None,
         },
         &preferences,
         None,
@@ -2862,7 +2862,7 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
             attempted_paste: true,
             language: Language::English,
             word_refused: false,
-            word_automation_denied: false,
+            word: None,
         },
         &preferences,
         None,
@@ -2898,7 +2898,7 @@ fn copy_receipt_switches_control_confirmation_and_preview_independently() {
                         attempted_paste,
                         language: Language::English,
                         word_refused: false,
-                        word_automation_denied: false,
+                        word: None,
                     },
                     &preferences,
                     Some(citation.into()),
@@ -2954,32 +2954,67 @@ fn copy_receipt_switches_control_confirmation_and_preview_independently() {
 }
 
 #[test]
-fn word_automation_refused_by_macos_offers_its_setting() {
+fn a_word_receipt_gives_words_own_reason_and_never_advises_fixed_text() {
+    use ibis_core::contract::picker::{WordInsertion, WordRefusal};
     let preferences = settings::Portable {
         show_copy_receipt: Some(false),
         show_copied_text: Some(false),
         ..settings::Portable::default()
     };
-    let fallback = |system| {
+    let told = |system, language, word| {
+        let refused = matches!(word, WordInsertion::Refused { .. });
         receipt(
             system,
             ReceiptFacts {
-                effect: DeliveryEffect::WriteFailed {},
+                effect: if refused {
+                    DeliveryEffect::WriteFailed {}
+                } else {
+                    DeliveryEffect::WordInserted {}
+                },
                 target_label: Some("Word".into()),
                 attempted_paste: true,
-                language: Language::English,
-                word_refused: true,
-                word_automation_denied: true,
+                language,
+                word_refused: refused,
+                word: Some(word),
             },
             &preferences,
             None,
         )
     };
-    let denied = fallback(System::Macos);
-    assert!(denied.show);
+    use WordRefusal::*;
+    let reasons = [
+        Automation, NotInFront, NoDocument, Changed, Selection, Zotero, Unreadable, Reference, Citation, Locator,
+        Style, Failed,
+    ];
+    for language in Language::ALL {
+        let mut said = std::collections::BTreeSet::new();
+        for reason in reasons {
+            let refused = told(System::Windows, language, WordInsertion::Refused { reason });
+            assert!(refused.show && refused.needs_attention && refused.fix.is_none());
+            assert!(!refused.text.contains("picker-word"), "{}", refused.text);
+            said.insert(refused.text);
+        }
+        assert_eq!(said.len(), reasons.len(), "{language:?}: each reason has its own words");
+    }
+    let english = |system, reason| told(system, Language::English, WordInsertion::Refused { reason });
+    assert!(english(System::Macos, Zotero).text.contains("Zotero"));
+    let denied = english(System::Macos, Automation);
     assert!(denied.fix == Some(PickerFix::AllowAutomation));
     assert!(denied.text.contains("Automation"), "{}", denied.text);
-    assert!(fallback(System::Windows).fix.is_none());
+
+    let written = |changed, edited| {
+        let receipt = told(
+            System::Windows,
+            Language::English,
+            WordInsertion::Written { changed, edited },
+        );
+        (crate::catalogue::unmarked(&receipt.text), receipt.needs_attention)
+    };
+    assert_eq!(written(0, 0), ("Inserted an editable citation in Word.".into(), false));
+    let (text, attention) = written(3, 1);
+    assert!(attention && text.contains("3 other citations"), "{text}");
+    let (text, attention) = written(0, 1);
+    assert!(!attention && text.contains("1 other citation "), "{text}");
 }
 
 #[test]

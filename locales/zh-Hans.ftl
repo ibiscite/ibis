@@ -394,7 +394,30 @@ picker-delivery-ctrl-and-v-held = Ibis 已发送粘贴。请按下并松开 Ctrl
 picker-delivery-write-failed = 剪贴板未接受该引用。请重试。
 picker-word-insert-editable = 插入可编辑引用
 picker-word-inserted = 已在 Word 中插入可编辑的引用。
-picker-word-insert-failed = Word 无法插入可编辑引用。请重新打开选取器并选择“拷贝”，以使用纯文本。
+picker-word-insert-failed = 未插入。Word 无法添加此引用。引用仍在选取器中。
+picker-word-refused =
+    { $reason ->
+        [automation] 未插入。macOS 尚未允许 Ibis 控制 Word。请在“隐私与安全性”→“自动化”中，打开 Ibis 下的 Microsoft Word。
+        [not-in-front] 未插入。Word 已不在最前面。请点按文稿，然后重试。
+        [no-document] 未插入。Word 中没有打开的文稿。
+        [changed] 未插入。Ibis 处理期间文稿发生了更改。请重试。
+        [selection] 未插入。Ibis 无法在此处添加引用。请点按正文，然后重试。
+        [zotero] 未插入。此文稿中的引用由 Zotero 管理。要切换到 Ibis，请制作文稿副本，并在副本中选择“刷新引用”。你的引用仍在选取器中。
+        [unreadable] 未插入。Ibis 无法读取此文稿中已有的引用。
+        [reference] 未插入。Ibis 在你的文献库中找不到某条参考文献。
+        [citation] 未插入。文稿的引用样式无法格式化此引用。
+        [locator] 未插入。文稿的引用样式无法显示你输入的页码或章节。
+        [style] 未插入。Ibis 无法使用此文稿的引用样式。请为文稿选择其他样式。
+       *[failed] { picker-word-insert-failed }
+    }
+picker-word-inserted-changed =
+    { picker-word-inserted }{ $count ->
+       *[other] 另有 { $count } 条引用因文本已更改而未更新。
+    }
+picker-word-inserted-edited =
+    { picker-word-inserted }{ $count ->
+       *[other] 另有 { $count } 条引用保留了你修改的文本。
+    }
 picker-word-field-unconfirmed = Word 未确认插入。重试前请检查引用是否已在文稿中。
 picker-format-suggestion = 在你选择格式之前使用建议格式。
 picker-native-cite = 引用…
@@ -613,7 +636,6 @@ picker-native-screen-recording-restart = 在“屏幕录制”中打开 Ibis 后
 picker-native-restart-ibis = 重新启动 Ibis
 picker-allow-automation = 打开自动化设置
 picker-allow-file-access = 打开文件与文件夹设置
-picker-word-automation-denied = 请在“隐私与安全性”→“自动化”中，打开 Ibis 下的 Microsoft Word。也可以重新打开选取器并选择“拷贝”，以使用纯文本。
 picker-settings-unreadable = Ibis 无法读取其设置文件
 picker-settings-unreadable-hint = 请打开“设置”查看问题或进行重置。你的文献库没有变化。
 picker-native-copied-screenshot = 来自你拷贝的屏幕截图。
