@@ -1621,6 +1621,7 @@ impl PickerSession {
             .iter()
             .enumerate()
             .map(|(index, entry)| PickerEntry {
+                locator_kind: locator_kind(&entry.row, &entry.details),
                 row: entry.row.clone(),
                 details: entry.details.clone(),
                 added: true,
@@ -1635,6 +1636,7 @@ impl PickerSession {
             .collect();
         let has = |entries: &[PickerEntry], id: &ItemRef| entries.iter().any(|entry| &entry.row.id == id);
         let proposed = |index, row: &PickerRow, details| PickerEntry {
+            locator_kind: locator_kind(row, &details),
             row: row.clone(),
             details,
             added: false,
@@ -2519,6 +2521,18 @@ impl PickerSession {
         };
         self.note_shown(&state);
         state
+    }
+}
+
+/// Films, songs and broadcasts are cited by time and laws by section; the rest start at a page.
+fn locator_kind(row: &PickerRow, details: &PickerDetails) -> LocatorTerm {
+    if let Some(locator) = &details.locator {
+        return locator.term;
+    }
+    match row.item_type.as_deref() {
+        Some("broadcast" | "motion_picture" | "song") => LocatorTerm::Timestamp,
+        Some("legislation" | "regulation") => LocatorTerm::Section,
+        _ => LocatorTerm::Page,
     }
 }
 

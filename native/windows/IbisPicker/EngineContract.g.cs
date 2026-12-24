@@ -4113,6 +4113,7 @@ public sealed partial record PickerEntry(
     [property: JsonPropertyName("added"), JsonRequired] bool Added,
     [property: JsonPropertyName("details"), JsonRequired] PickerDetails Details,
     [property: JsonPropertyName("edit_target"), JsonRequired] PickerEditTarget EditTarget,
+    [property: JsonPropertyName("locator_kind"), JsonRequired] LocatorTerm LocatorKind,
     [property: JsonPropertyName("row"), JsonRequired] PickerRow Row,
     [property: JsonPropertyName("note")] string? Note = null);
 

@@ -6910,6 +6910,7 @@ mod tests {
                 occurrence: Some(id),
             },
             note: None,
+            locator_kind: ibis_core::contract::LocatorTerm::Page,
         };
         let before = [entry(7), entry(9), entry(12)];
         let after = [entry(9), entry(7), entry(12)];
@@ -6996,6 +6997,7 @@ mod tests {
                 occurrence: Some(42),
             },
             note: None,
+            locator_kind: ibis_core::contract::LocatorTerm::Page,
         };
         let item = entry.row.id.clone();
         let intents = Rc::new(RefCell::new(Vec::new()));
