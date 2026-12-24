@@ -1860,9 +1860,19 @@ function byline(csl, translate = word) {
   return [authors, year].filter(Boolean).join(", ");
 }
 
+/**
+ * A record as Ibis answers it, with its title as Ibis shows it: a title can
+ * hold formatting marks (`<i>`, a protected capital), and the plugin shows text.
+ */
+function plain(item, title) {
+  const data = item.object.data;
+  if (title) data.csl = { ...data.csl, title };
+  return data;
+}
+
 /** One search hit as the modal shows it, with what Ibis read off the query's ends. */
 function reference(hit, shorthand) {
-  const data = hit.item.object.data;
+  const data = plain(hit.item, hit.title);
   const csl = data.csl || {};
   return {
     id: data.id,
@@ -2901,7 +2911,8 @@ function changeKey(editor, from, to) {
 async function lookUp(plugin, key, whole = false) {
   try {
     const shown = await plugin.engine.call("show", { item: { by: "key", value: key } });
-    return whole ? shown : shown.object.data;
+    const data = plain(shown, shown.title);
+    return whole ? shown : data;
   } catch (error) {
     if (error.data?.code === "not-found") return null;
     throw error;
@@ -3984,7 +3995,7 @@ class NoteModal extends SuggestModal {
     if (asked !== this.asked) return [];
     try {
       const answer = await this.plugin.engine.call("search", { query, limit: 20 });
-      return asked === this.asked ? answer.hits.map((hit) => ({ ...reference(hit), csl: hit.item.object.data.csl || {} })) : [];
+      return asked === this.asked ? answer.hits.map((hit) => ({ ...reference(hit), csl: plain(hit.item, hit.title).csl || {} })) : [];
     } catch (error) {
       if (asked === this.asked) this.emptyStateText = error.message === NOT_INSTALLED ? NOT_INSTALLED : word("failed", { reason: error.message });
       return [];

@@ -648,7 +648,7 @@ impl<'a> Backend<'a> {
                 .reply(Method::Show, &encode(request)?, &Cancellation::default())?
                 .data
             {
-                Reply::Show(result) => Ok(result.value),
+                Reply::Show(result) => Ok(result.value.item),
                 _ => Err(EngineError::new(ErrorCode::Internal)),
             },
         }

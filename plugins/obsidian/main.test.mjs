@@ -246,6 +246,19 @@ test("searching and choosing inserts the citation in Obsidian's format", { skip:
   assert.equal(editor.value, "See [@taylor2026].");
 });
 
+test("a title's formatting marks never show, in the list, a card or a reference note", { skip: !process.env.IBIS && "IBIS is not set" }, async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), "ibis-obsidian-"));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const file = join(folder, "marks.bib");
+  await writeFile(file, "@article{vale2024, title = {An {iPhone} in the \\emph{Lantern} archive with H\\textsubscript{2}O}, author = {Vale, Ada}, year = {2024}}\n");
+  const { plugin, opened } = await modal({ file });
+  const title = "An iPhone in the Lantern archive with H2O";
+  assert.equal((await opened.getSuggestions("lantern archive"))[0].title, title);
+  const { rows: [{ record }] } = await IbisPlugin.cited(plugin, "See [@vale2024].");
+  assert.equal(record.csl.title, title);
+  assert.equal(IbisPlugin.fields("vale2024", record.csl).title, title);
+});
+
 test("citations use the desktop app format or the Flatpak's writing", { skip: !process.env.IBIS && "IBIS is not set" }, async (t) => {
   const config = await mkdtemp(join(tmpdir(), "ibis-obsidian-"));
   const previousConfig = process.env.IBIS_CONFIG_DIR;
