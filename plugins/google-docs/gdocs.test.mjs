@@ -62,6 +62,16 @@ test("notes and text restyle through the same refresh and retain the page", asyn
   assert.equal(doc.line.value, "(Vale, 2024, p. 7)");
 });
 
+test("a raised number stands right after its word, new or out of a note", async () => {
+  const doc = new Doc("Lanterns light the way");
+  await doc.command("insert", { key: "vale2024", style: "nature" });
+  assert.equal(doc.line.value, "Lanterns light the way1");
+  const noted = new Doc("Lanterns light the way");
+  await noted.command("insert", { key: "vale2024", style: "chicago-notes-bibliography" });
+  await noted.command("refresh", { style: "nature", defaultStyle: false });
+  assert.equal(noted.line.value, "Lanterns light the way1");
+});
+
 test("spaces, neighbours and hand-edited wording come through a note style and back", async () => {
   const doc = new Doc("Lanterns light the way");
   await doc.insert();

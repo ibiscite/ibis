@@ -21,6 +21,8 @@ struct Paper {
     insertions: usize,
     /// Headings placed above new bibliographies.
     headings: Vec<String>,
+    /// Whether each new citation was said to be a raised number.
+    raised: Vec<bool>,
     unconfirmed_write: bool,
     /// Word stops answering after this many changes, counting each move, each
     /// field written and the preferences.
@@ -117,10 +119,19 @@ impl Document for Paper {
         })
     }
 
-    fn placeholder(&mut self, code: &str, footnote: bool, heading: Option<&str>) -> Result<String, Problem> {
+    fn placeholder(&mut self, insert: Insertion) -> Result<String, Problem> {
         self.insertions += 1;
-        self.headings.extend(heading.map(str::to_owned));
-        self.fields.push((code.to_owned(), String::new()));
+        let (code, footnote) = match insert {
+            Insertion::Citation { code, footnote, raised } => {
+                self.raised.push(raised);
+                (code, footnote)
+            }
+            Insertion::Bibliography { code, heading } => {
+                self.headings.push(heading);
+                (code, false)
+            }
+        };
+        self.fields.push((code, String::new()));
         self.noted.push(footnote);
         Ok(self.id(self.fields.len() - 1))
     }
@@ -273,6 +284,17 @@ fn a_missing_reference_is_refused_before_word_creates_a_placeholder() {
     );
     assert_eq!(result, Err(Problem::Refused("reference".to_owned())));
     assert_eq!(paper.insertions, 0);
+}
+
+#[test]
+fn a_new_citation_is_placed_as_the_style_prints_it() {
+    let engine = engine();
+    let mut paper = Paper::new();
+    for style in ["apa", "nature"] {
+        let mut insert = |command| run(&mut paper, command, Some(style), true, &mut ask(&engine)).unwrap();
+        insert(Command::Insert(cite("vale2024")));
+    }
+    assert_eq!(paper.raised, [false, true]);
 }
 
 #[test]

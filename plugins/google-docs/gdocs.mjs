@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { BIBLIOGRAPHY, WordActionError, wordSource } from "../word/client.mjs";
+import { WordActionError, wordSource } from "../word/client.mjs";
 
 export function script(name, ...args) {
   return new Promise((resolve, reject) => {
@@ -40,18 +40,18 @@ export function googleDocument(call = script, rpc) {
         throw Error("missing");
       }
     },
-    async placeholder(code, notes, heading) {
-      const bibl = code === BIBLIOGRAPHY;
+    async placeholder(insert) {
+      const { code, footnote = false } = insert;
+      const bibl = insert.kind === "bibliography";
       if (bibl && base.fields.some(field => field.id === "bibl")) throw Error("bibl");
       const cursor = base.cursor;
       if (!cursor || (bibl && !cursor.boundary)) throw Error("caret");
       const at = base.fields.filter(f => f.to <= cursor.index).length;
       if (base.fields.some(f => f.from < cursor.index && cursor.index < f.to)) throw Error("caret");
-      const insert = bibl ? { kind: "bibliography", code, heading } : { kind: "citation", code, footnote: notes };
       const { steps } = await rpc("placement", { at: cursor.facts, insert });
       if (!steps) throw Error("caret");
       const id = bibl ? "bibl" : crypto.randomUUID();
-      pending = { id, at, code, text: "", before: cursor.before, note: Number(notes), steps };
+      pending = { id, at, code, text: "", before: cursor.before, note: Number(footnote), steps };
       return id;
     },
     // A note here is all one field. Only the words Ibis put there are surely

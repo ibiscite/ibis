@@ -1364,7 +1364,7 @@ mod placement;
 pub(crate) use fields::field_record;
 pub use placement::{
     CitationPlace, MoveStep, PlacementRequest, PlacementResult, SpacedCitation, WordInsertion, WordParagraph,
-    WordPlacement, WordSelection, WordStep, plan_placement, plan_word_placement,
+    WordPlacement, WordSelection, WordStep, citation_space, plan_placement, plan_word_placement,
 };
 mod format;
 mod missing;

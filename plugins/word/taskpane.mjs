@@ -703,7 +703,11 @@ export function mountPane(page, office, word, host, platform) {
     };
   }
 
-  function report({ written, kept, listKept, changed, unresolved, outdated }) {
+  function report({ written, kept, listKept, changed, unresolved, outdated, damaged }) {
+    // One is swapped, and the next one still stops the document.
+    if (damaged !== undefined) {
+      return tell(fill("refusalNamed", { message: words.refusals["unreadable-field"], citation: damaged }), "warning");
+    }
     const parts = [words.writeResult(written)];
     const citationsKept = kept.length - Number(Boolean(listKept));
     if (citationsKept) parts.push(words.kept(citationsKept));

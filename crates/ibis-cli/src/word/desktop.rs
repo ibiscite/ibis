@@ -9,18 +9,7 @@ use super::document::{DocField, Document, Edit, Problem, Snapshot};
 use ibis_engine::{CitationPlace, MoveStep, WordInsertion, WordPlacement, WordStep, plan_word_placement};
 
 #[cfg(any(target_os = "macos", windows))]
-fn placement(at: &WordPlacement, code: &str, footnote: bool, heading: Option<&str>) -> Result<Vec<WordStep>, Problem> {
-    let insert = if let Some(heading) = heading {
-        WordInsertion::Bibliography {
-            code: code.into(),
-            heading: heading.into(),
-        }
-    } else {
-        WordInsertion::Citation {
-            code: code.into(),
-            footnote,
-        }
-    };
+fn placement(at: &WordPlacement, insert: WordInsertion) -> Result<Vec<WordStep>, Problem> {
     plan_word_placement(at, insert).ok_or(Problem::NoDocument)
 }
 
@@ -940,12 +929,12 @@ on applyFields(d, argv)
             Ok(())
         }
 
-        fn placeholder(&mut self, code: &str, footnote: bool, heading: Option<&str>) -> Result<String, Problem> {
+        fn placeholder(&mut self, insert: WordInsertion) -> Result<String, Problem> {
             self.check_foreground()?;
             let name = self.name.as_deref().ok_or(Problem::NoDocument)?;
             let window = self.window.as_deref().ok_or(Problem::NoDocument)?;
             let (start, end, at) = self.selection.take().ok_or(Problem::Changed)?;
-            let steps = placement(&at, code, footnote, heading)?;
+            let steps = placement(&at, insert)?;
             let arguments = steps
                 .into_iter()
                 .flat_map(|step| match step {
@@ -1310,9 +1299,9 @@ mod windows {
             Ok(())
         }
 
-        fn placeholder(&mut self, code: &str, footnote: bool, heading: Option<&str>) -> Result<String, Problem> {
+        fn placeholder(&mut self, insert: WordInsertion) -> Result<String, Problem> {
             let at = self.placement.take().ok_or(Problem::NoDocument)?;
-            let steps = placement(&at, code, footnote, heading)?;
+            let steps = placement(&at, insert)?;
             let id = self
                 .ask("placeholder", json!({ "steps": steps }))
                 .map_err(|problem| match problem {
