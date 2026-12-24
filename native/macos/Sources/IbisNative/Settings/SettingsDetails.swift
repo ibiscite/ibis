@@ -290,7 +290,7 @@ private struct AboutBird: View {
             hops += 1
             showing = true
         } label: {
-            MacBrandMark(size: MacLayout.welcomeMark)
+            MacBrandMark(size: MacLayout.aboutMark)
                 .keyframeAnimator(initialValue: Hop(), trigger: hops) { mark, hop in
                     mark.rotationEffect(.degrees(hop.tilt), anchor: .bottom).offset(y: hop.lift)
                 } keyframes: { _ in

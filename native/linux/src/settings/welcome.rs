@@ -1,5 +1,5 @@
 use super::*;
-use crate::layout_tokens::{WELCOME_HEIGHT, WELCOME_SIDE_PERCENT, WELCOME_WIDTH};
+use crate::layout_tokens::{WELCOME_HEIGHT, WELCOME_MARK, WELCOME_SIDE_HEIGHT, WELCOME_SIDE_PERCENT, WELCOME_WIDTH};
 use ibis_core::contract::settings::{FoundLibrary, WritingPlace};
 use ibis_engine::settings::declaration::{Onboarding, OnboardingStep, OnboardingStepId, RowId};
 
@@ -1034,7 +1034,10 @@ fn page(
     controls: &gtk::Box,
 ) -> gtk::Widget {
     let left = column();
+    left.set_valign(gtk::Align::Start);
     hero.set_halign(gtk::Align::Start);
+    hero.set_valign(gtk::Align::End);
+    hero.set_height_request(WELCOME_MARK as i32);
     left.append(hero);
     left.append(title);
     left.append(line);
@@ -1047,6 +1050,10 @@ fn page(
         .child(&left)
         .build();
     left.set_width_request(LEFT);
+    // Every step's side is as tall, so the title stays where it is on Continue.
+    left.set_height_request(in_text(WELCOME_SIDE_HEIGHT));
+    left.set_valign(gtk::Align::Center);
+    stacked.add_setter(&left, "height-request", Some(&(-1).to_value()));
     stacked.add_setter(&left, "maximum-size", Some(&i32::MAX.to_value()));
     stacked.add_setter(hero, "visible", Some(&false.to_value()));
     left.set_hexpand(false);
@@ -1090,7 +1097,7 @@ fn symbol(name: &str) -> gtk::Widget {
 /// The bird without a tile, as docs/design/foundations.md keeps it for Welcome.
 fn bird() -> gtk::Widget {
     let image = symbol_small(crate::icons::SYMBOLIC_NAME);
-    image.set_pixel_size(56);
+    image.set_pixel_size(WELCOME_MARK as i32);
     image.add_css_class("ibis-mark");
     image.upcast()
 }

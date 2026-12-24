@@ -53,8 +53,8 @@
                     <ColumnDefinition x:Name="Beside" />
                     <ColumnDefinition x:Name="Controls" />
                 </Grid.ColumnDefinitions>
-                <StackPanel Spacing="{StaticResource GapGroup}" VerticalAlignment="Center">
-                    <ContentControl x:Name="Hero" IsTabStop="False" AutomationProperties.AccessibilityView="Raw" />
+                <StackPanel x:Name="BesidePanel" Spacing="{StaticResource GapGroup}" VerticalAlignment="Center">
+                    <ContentControl x:Name="Hero" VerticalContentAlignment="Bottom" IsTabStop="False" AutomationProperties.AccessibilityView="Raw" />
                     <TextBlock x:Name="Heading" Style="{StaticResource TitleTextBlockStyle}"
                                AutomationProperties.HeadingLevel="Level1" TextWrapping="Wrap" />
                     <TextBlock x:Name="Line" Style="{StaticResource WelcomeQuiet}" />

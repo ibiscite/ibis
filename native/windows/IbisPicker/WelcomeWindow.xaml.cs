@@ -62,6 +62,9 @@ public sealed partial class WelcomeWindow : Window
         // The two sides keep their share of the window, which grows with the text.
         Beside.Width = new GridLength(LayoutTokens.WelcomeSidePercent, GridUnitType.Star);
         Controls.Width = new GridLength(100 - LayoutTokens.WelcomeSidePercent, GridUnitType.Star);
+        // Every step's side is as tall, so the title stays where it is on Continue.
+        BesidePanel.MinHeight = LayoutTokens.WelcomeSideHeight;
+        Hero.Height = LayoutTokens.WelcomeMark;
         Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening)
         {
             CardInset = (Thickness)Application.Current.Resources["WelcomeCardInset"],
@@ -86,8 +89,8 @@ public sealed partial class WelcomeWindow : Window
         {
             UriSource = new Uri("ms-appx:///Assets/PickerMark.png"),
             ShowAsMonochrome = false,
-            Width = 56,
-            Height = 56,
+            Width = LayoutTokens.WelcomeMark,
+            Height = LayoutTokens.WelcomeMark,
         };
         var choices = Stack(DesignTokens.GapTight);
         Rows.AddLibraryCards(choices, checked((int)Words.FoundLimit));

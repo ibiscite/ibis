@@ -210,7 +210,7 @@ private struct WelcomeView: View {
 
     private var beside: some View {
         VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
-            hero.accessibilityHidden(true)
+            hero.frame(height: CGFloat(LayoutTokens.welcomeMark), alignment: .bottom).accessibilityHidden(true)
             Text(text(practised ? declaration.tryDoneTitle : current.title)).font(.title).bold().accessibilityAddTraits(.isHeader)
             Text(text(practised ? declaration.tryDone : current.line))
                 .foregroundStyle(supportingInk)
@@ -225,6 +225,8 @@ private struct WelcomeView: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
+        // Every step's side is as tall, so the title stays where it is on Continue.
+        .frame(minHeight: CGFloat(LayoutTokens.welcomeSideHeight), alignment: .top)
     }
 
     @ViewBuilder private var controls: some View {
