@@ -268,7 +268,7 @@ refusal-lookup-not-found = この識別子に一致するカタログのレコ�
 refusal-lookup-unavailable = { reason-online-service }
 refusal-zotero-read-only = このZoteroグループは読み取り専用です。「マイライブラリ」または編集権限のあるグループを選択してください。
 refusal-link-moved = 選んだファイルがリンクになったか、別の場所を指しているため、何も書き込みませんでした。
-    .app = ファイルを選び直してから、もう一度お試しください。
+    .app = ファイルを選び直してください。プロジェクトの場合は、「設定」＞「{ settings-projects }」で選び直すか、そこで追加の許可をオフにしてからオンに戻してください。
 refusal-kept-by-better-bibtex = このファイルはBetter BibTeXがZoteroから書き出して更新するため、Ibisでは変更しません。
     .app = Zoteroで変更するか、Ibisだけが更新する .bib ファイルを選択してください。
 

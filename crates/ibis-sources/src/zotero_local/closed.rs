@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub use ibis_core::contract::ZoteroTable;
+use ibis_core::contract::document::TextKind;
 use ibis_core::zotero::Library;
 use thiserror::Error;
 
@@ -310,9 +311,13 @@ impl Chosen {
     /// without a link stays as typed. A link that leads off them, in a circle
     /// or to another kind of file is an error.
     pub fn file(path: &Path) -> Result<Self, ClosedError> {
-        let kind = |path: &Path| path.extension().map(std::ffi::OsStr::to_ascii_lowercase);
         let real = Self::folder(path)?;
-        if path.extension().is_some() && kind(&real.0) != kind(path) {
+        let named = |path: &Path| path.extension().map(std::ffi::OsStr::to_ascii_lowercase);
+        let same = match TextKind::of(path) {
+            Some(kind) => TextKind::of(&real.0) == Some(kind),
+            None => path.extension().is_none() || named(&real.0) == named(path),
+        };
+        if !same {
             return Err(ClosedError::UnsafeSource);
         }
         Ok(real)

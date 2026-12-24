@@ -72,7 +72,9 @@ impl Target {
     }
 
     fn standing(chosen: Chosen) -> Result<Self, WriteError> {
-        if !chosen.stands() {
+        // Off this computer's disks nothing was looked at, so look before writing.
+        let linked = |place: &Path| place.symlink_metadata().is_ok_and(|seen| seen.is_symlink());
+        if !chosen.stands() || chosen.ancestors().any(linked) {
             return Err(WriteProblem::LinkMoved.into());
         }
         let path = PathBuf::from(chosen);

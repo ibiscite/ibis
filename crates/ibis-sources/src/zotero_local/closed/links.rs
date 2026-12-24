@@ -127,6 +127,21 @@ mod tests {
     }
 
     #[test]
+    fn a_link_may_spell_the_kind_of_file_another_way() {
+        let (_folder, root) = folder();
+        std::fs::write(root.join("real/paper.tex"), "mine").unwrap();
+        for (link, to, same) in [
+            ("a.markdown", "draft.md", true),
+            ("b.ltx", "paper.tex", true),
+            ("c.md", "paper.tex", false),
+            ("d.bib", "draft.md", false),
+        ] {
+            symlink(root.join("real").join(to), root.join(link)).unwrap();
+            assert_eq!(Chosen::file(&root.join(link)).is_ok(), same, "{link}");
+        }
+    }
+
+    #[test]
     fn a_chosen_path_leads_to_the_real_file_and_any_other_stays_refused() {
         let (_folder, root) = folder();
         let real = root.join("real/draft.md");

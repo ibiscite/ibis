@@ -360,7 +360,7 @@ test("a DOI no library has is looked up, shown, added on yes, and found again", 
     calls.push([method, params]);
     if (method === "lookup") return { record, citation: "Nowhere (2026)" };
     if (params.confirm) return { destination: "bibtex", key: "nowhere2026", record: {}, undo: { addition: "a" } };
-    return { destination: "preview", preview: { contents: "@article{nowhere2026}", changes: { confirm: "f".repeat(64), apply: "Apply 1 Change" } } };
+    return { destination: "preview", preview: { contents: "@article{nowhere2026}", changes: { file: "~/Invented/references.bib", confirm: "f".repeat(64), apply: "Apply 1 Change" } } };
   };
   const open = Modal.prototype.open;
   let shown = null;
@@ -381,7 +381,7 @@ test("a DOI no library has is looked up, shown, added on yes, and found again", 
   ]);
   assert.equal(calls[1][1].destination.path, references);
   assert.equal(opened.inputEl.value, "nowhere2026");
-  assert.equal(notices.at(-1).text, "Added \u2068@nowhere2026\u2069 to \u2068references.bib\u2069. Undo");
+  assert.equal(notices.at(-1).text, "Added \u2068@nowhere2026\u2069 to \u2068~/Invented/references.bib\u2069. Undo");
   notices.length = 0;
 });
 
@@ -1243,7 +1243,7 @@ test("a reference note made before, here or by another plugin, is opened instead
   assert.equal(IbisPlugin.existingNote(plugin, "lin2021"), null);
 });
 
-test("with no library named, a looked-up reference goes into the Ibis app's library, shown first, with Undo", { skip: !process.env.IBIS && "IBIS is not set" }, async (t) => {
+for (const [from, named] of [["the Ibis app's library", false], ["the plugin's own .bib", true]]) test(`a looked-up reference goes into ${from}, shown first, with Undo`, { skip: !process.env.IBIS && "IBIS is not set" }, async (t) => {
   const config = await mkdtemp(join(tmpdir(), "ibis-app-library-"));
   const library = join(config, "My References.bib");
   await copyFile(references, library);
@@ -1259,7 +1259,7 @@ test("with no library named, a looked-up reference goes into the Ibis app's libr
     else process.env.IBIS_CONFIG_DIR = was;
     await rm(config, { recursive: true, force: true });
   });
-  const { opened, plugin } = await modal({});
+  const { opened, plugin } = await modal(named ? { file: library } : {});
   const found = await opened.getSuggestions("10.5555/nowhere.2026");
   assert.deepEqual(found, [{ lookup: "10.5555/nowhere.2026" }]);
   // Only the lookup is stood in for, so nothing reaches the network; the addition is Ibis's own.

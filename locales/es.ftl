@@ -275,7 +275,7 @@ refusal-lookup-not-found = Ningún registro de catálogo coincide con este ident
 refusal-lookup-unavailable = { reason-online-service }
 refusal-zotero-read-only = Solo tienes permiso de lectura en este grupo de Zotero. Elige «Mi biblioteca» o un grupo que puedas editar.
 refusal-link-moved = El archivo elegido ahora es un enlace o lleva a otro lugar, así que no se escribió nada.
-    .app = Vuelve a elegir el archivo e inténtalo de nuevo.
+    .app = Vuelve a elegir el archivo. Si es de un proyecto, hazlo en Ajustes → { settings-projects }, o desactiva y vuelve a activar allí las adiciones.
 refusal-kept-by-better-bibtex = Better BibTeX reescribe este archivo de Zotero, por lo que Ibis no lo cambia.
     .app = Haz el cambio en Zotero o elige un archivo .bib en el que solo escriba Ibis.
 

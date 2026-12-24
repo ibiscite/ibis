@@ -202,8 +202,10 @@ pub fn update(
         .iter_mut()
         .find(|writing| writing.name == name)
         .ok_or(WritingError::NotFound)?;
-    // A place already kept is not looked up again.
-    let bibliography = if writing.bibliography == bibliography {
+    // A form sends the place it has along with any other change. Alone, it is
+    // the person choosing the file again, so its links are followed anew.
+    let other = writing.format != format || append.is_some_and(|on| writing.append_to_bibliography != Some(on));
+    let bibliography = if other && writing.bibliography == bibliography {
         bibliography
     } else {
         chosen(bibliography)?
