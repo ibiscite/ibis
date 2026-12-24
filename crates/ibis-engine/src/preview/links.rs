@@ -2,7 +2,7 @@
 use super::*;
 use crate::library::{
     merge,
-    store::{self, LocalLibrary, unavailable},
+    store::{self, LocalLibrary, commit, unavailable},
 };
 use crate::{picker::connection::Publication, service::verification::ConfirmedWork};
 use ibis_core::contract::{Csl, ErrorCode, ErrorReason, Snapshot, SnapshotObject};
@@ -183,7 +183,7 @@ pub(super) fn save(
     if stopped() {
         return Err(ErrorCode::Cancelled.into());
     }
-    tx.commit().map_err(unavailable)?;
+    commit(tx)?;
     doc.source = source;
     Ok(())
 }

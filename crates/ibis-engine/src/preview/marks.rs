@@ -200,7 +200,7 @@ pub(super) fn change(settings: &Path, paper: &Paper<'_>, change: Change) -> Resu
             }
         }
     };
-    tx.commit().map_err(store::unavailable)?;
+    store::commit(tx)?;
     Ok(Some(back))
 }
 
