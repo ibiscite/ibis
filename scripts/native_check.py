@@ -14,12 +14,12 @@ from time import monotonic, sleep
 
 ROOT = Path(__file__).resolve().parents[1]
 LIBRARY = ("library-switch", "library-add", "library-edit", "library-import", "reader-text", "library-collection", "library-trash",
-           "library-found", "library-many", "matches", "library-undo")
+           "library-found", "library-many", "matches", "library-left", "library-undo")
 STEPS = ("welcome", "shortcut", "search", "cite", "undo", "home", *LIBRARY, "settings", "quit")
 # The rows of the testers' table that steps are about. A step proves only part of its row, unless the row is in WHOLE.
 ROWS = {"welcome": "G1", "shortcut": "B1", "search": "B1", "cite": "B1", "undo": "B8", "library-switch": "G1", "library-add": "E1",
         "library-edit": "E1", "library-found": "E1", "library-import": "E2", "library-collection": "E4",
-        "library-trash": "E5", "library-many": "E5", "matches": "B1", "library-undo": "E6", "settings": "G2"}
+        "library-trash": "E5", "library-many": "E5", "matches": "B1", "library-left": "E6", "library-undo": "E6", "settings": "G2"}
 WHOLE = {"E2", "E4", "E5"}
 
 # The words every app reads, so wording changes cannot strand a check.
@@ -146,7 +146,8 @@ def library(app, step):
     then in the picker: picker() opens it with an empty Search, typed(text), press_down() and press_return(), listed(*titles)
     says which of them are shown, in order, chosen(citation) waits for that row's preview, and cited(seconds) is what Return
     delivered in that time, if anything. command(words) runs one of its commands, choose_library(file) answers the dialog,
-    offered(*names) says whether one of these buttons is on screen, take(name) presses it, and to_library() goes back.
+    offered(*names) says whether one of these buttons is on screen, take(name) presses it, to_library() goes
+    back through the picker, and library_again() turns to the Library window that is still open.
     tool(name) runs a command on the library's own file, from the Library.
     page_text(title) opens a paper's PDF and its Page Text, can_highlight() says whether Save Highlight can be pressed (None
     while it is not there), select_text() selects the text, and leave_reader() closes both.
@@ -353,6 +354,8 @@ def library(app, step):
         app.row("A quartz census")
     with step("matches") as look:
         matches(app, look)
+    with step("library-left", alone=True) as look:
+        left_library(app, look, switch_to)
     with step("library-undo", alone=True) as look:
         refused_undo(app, look, switch_to)
 
@@ -416,6 +419,28 @@ def matches(app, look):
         app.press_return()
         text = app.cited()
     assert text == cited[first], "Return did not cite the first of two equal matches"
+
+
+def left_library(app, look, switch_to):
+    """The Library stays open while the picker switches to another file. It follows, so nothing changes the file that was left."""
+    left, chosen = app.folder / "Invented old shelf.bib", app.folder / "Invented new shelf.bib"
+    untidy = "@book{{{}, title = {{Paper {} and DNA}}, author = {{Vale, Iris}}, year = {{2024}}}}\n"
+    left.write_text(untidy.format("kites", "kites"), encoding="utf-8")
+    chosen.write_text(untidy.format("boats", "boats"), encoding="utf-8")
+    before = left.read_bytes()
+    switch_to(left)
+    app.to_library()
+    app.search("DNA")
+    app.row("Paper kites and DNA")
+    switch_to(chosen)
+    app.library_again()
+    app.row("Paper boats and DNA")
+    app.gone("Paper kites and DNA")
+    look(app.picture)
+    app.tool(say("home-tidy-file"))
+    app.press(say_one("bib-change-apply"))
+    until(lambda: "{DNA}" in chosen.read_text(encoding="utf-8"), "Apply to tidy the file that was chosen")
+    assert left.read_bytes() == before, "Tidy changed the file that was left"
 
 
 def refused_undo(app, look, switch_to):

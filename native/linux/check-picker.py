@@ -1247,6 +1247,9 @@ class LibraryPage:
         key("ctrl+shift+l")
         wait(lambda: output("xdotool", "getactivewindow") == self.xid, "the picker did not open the Library")
 
+    def library_again(self):
+        output("xdotool", "windowactivate", "--sync", self.xid)
+
     def command(self, words):
         type_text(f">{words.lower()}")
         wait(lambda: selected(self.frame, words), f"{words} was not selected in Commands")
