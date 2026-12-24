@@ -650,6 +650,7 @@ picker-native-access-why = { $app } 需要辅助功能权限，才能在你来�
 picker-native-access-turn-on = 在列表中打开 { $app }
 picker-native-access-drag = 列表中没有？请将此图标拖入。
 picker-native-move-earlier = 前移
+picker-native-main-menu = 主菜单
 picker-native-move-later = 后移
 picker-native-read-locator = { $term } { $value }
 picker-native-read-prefix = 前面是“{ $text }”
@@ -2510,6 +2511,7 @@ home-upload-changed = 账号或分享包已更改。请在上传前重新检查�
 home-upload-limit = 此分享包超出了服务限制。请缩小分享包后重新检查。
 home-zenodo-token-help = 创建仅具有 deposit:write 权限的 Zenodo 令牌
 home-uploaded-zenodo = 已在 Zenodo 创建包含 { $files } 个文件的草稿，仅你可见。请打开草稿并添加作者，准备就绪后在 Zenodo 上点按“发布”。
+home-check-hint = { $finding }。{ $hint }
 home-check-near = 你指的是 { $keys } 吗？
 home-check-candidate = 可能是 { $work }。
 home-fix-add = 添加到 { $file }
@@ -3530,11 +3532,24 @@ intake-limit = Ibis 无法读取全部内容。请减少文件数量或使用较
 intake-repeat = 在此列表中出现两次，详情不同
 intake-key = 另一参考文献已使用此引用键，因此将为其分配新键
 intake-summary = 新：{ $new }。文献库中已有：{ $held }。无法读取：{ $unread }。
+intake-no-pdf = Ibis 无法打开的 PDF：{ $count }。
 intake-conflict = 文献库中已有此条目，但详情不同
 intake-existing = 文献库中已有此条目
 intake-fill = 添加缺失的详情和文件
 intake-both = 另存为新参考文献
 intake-new = 新参考文献
+intake-rest = { $count ->
+   *[other] 另外 { $count } 条参考文献
+ }
+intake-rest-reason = { $saves ->
+    [0] 这些都不会保存。
+   *[other] 将保存其中 { $saves } 条。
+ }{ $left ->
+    [0] {""}
+   *[other] 不包括 { $left } 条已在文献库中或需要你决定的条目。再次导入此文件可先查看这些条目
+ }
+intake-trashed = 在废纸篓中
+intake-restore = 移出废纸篓
 intake-saved = 已保存的参考文献数：{ $count }
 intake-attach = 附加 PDF…
 intake-prefer = 优先打开

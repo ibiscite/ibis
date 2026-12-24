@@ -3948,6 +3948,7 @@ intake-limit = Ibis couldn’t read everything. Try fewer files or smaller files
 intake-repeat = In this list twice, with different details
 intake-key = Another reference already uses its citation key, so this one gets a new key
 intake-summary = New: { $new }. Already in your Library: { $held }. Couldn’t read: { $unread }.
+intake-no-pdf = PDFs Ibis couldn’t open: { $count }.
 intake-conflict = In your Library with different details
 intake-existing = Already in your Library
 intake-fill = Add Missing Details and Files

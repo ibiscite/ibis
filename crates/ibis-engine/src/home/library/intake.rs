@@ -182,6 +182,8 @@ struct Read<'a> {
     unreadable: Vec<IntakeRow>,
     /// How many there are, also those without a row.
     unread: usize,
+    /// Linked PDFs that are missing or can’t be opened.
+    no_pdf: usize,
     bytes: usize,
     limited: bool,
     /// Something was left out, whether or not its row is among those listed.
@@ -409,6 +411,7 @@ impl Work {
             bytes: 0,
             unreadable: vec![],
             unread: 0,
+            no_pdf: 0,
             limited: false,
             cut: false,
             look_up: false,
@@ -456,6 +459,9 @@ impl Work {
         }
         if rows.len() > 1 {
             message.push(self.words.counted("intake-summary", &counts));
+            if read.no_pdf > 0 {
+                message.push(self.words.counted("intake-no-pdf", &[("count", read.no_pdf)]));
+            }
         }
         let result = IntakeReview {
             revision: self.revision,
@@ -763,7 +769,7 @@ impl Read<'_> {
             if self.full() || self.work.cancel.is_cancelled() {
                 return;
             }
-            let mut files = vec![];
+            let (mut files, mut note) = (vec![], String::new());
             for (_, found) in locations.next().unwrap_or_default() {
                 match found {
                     Ok(Some(file)) if pdf(&file) => {
@@ -773,17 +779,15 @@ impl Read<'_> {
                         }
                     }
                     Ok(Some(_)) => (),
-                    _ => self.reject(summary(record).0, "reason-online-pdf"),
+                    // The reference itself was read, so its own row says it.
+                    _ => {
+                        self.no_pdf += 1;
+                        note = self.work.words.get("reason-online-pdf");
+                    }
                 }
             }
             empty = false;
-            self.offer(
-                record.clone(),
-                path.map(PathBuf::as_path),
-                files,
-                Origin::Entry,
-                String::new(),
-            );
+            self.offer(record.clone(), path.map(PathBuf::as_path), files, Origin::Entry, note);
         }
         if library.cut_short {
             self.reject(name(), "intake-limit");

@@ -2016,6 +2016,7 @@ picker-native-access-why = { $app } necesita permiso de Accesibilidad para pulsa
 picker-native-access-turn-on = Activa { $app } en la lista
 picker-native-access-drag = Si no está en la lista, arrastra este icono hasta ella.
 picker-native-move-earlier = Mover a una posición anterior
+picker-native-main-menu = Menú principal
 picker-native-move-later = Mover a una posición posterior
 picker-native-reference-count = Selección: { $count }
 picker-native-read-locator = { $term } { $value }
@@ -2755,6 +2756,7 @@ home-upload-changed = La cuenta o el paquete ha cambiado. Revisa el paquete de n
 home-upload-limit = Este paquete supera los límites del servicio. Revisa un paquete más pequeño.
 home-zenodo-token-help = Crea un token de Zenodo solo con el permiso deposit:write
 home-uploaded-zenodo = Se creó un borrador en Zenodo con { $files } archivos. Solo tú puedes verlo. Ábrelo, añade los autores y pulsa Publicar en Zenodo cuando esté listo.
+home-check-hint = { $finding }. { $hint }
 home-check-near = ¿Querías decir { $keys }?
 home-check-candidate = Puede que sea { $work }.
 home-fix-add = Añadir a { $file }
@@ -3807,11 +3809,26 @@ intake-limit = Ibis no pudo leer todo. Prueba con menos archivos o archivos más
 intake-repeat = Aparece dos veces en esta lista, con datos distintos
 intake-key = Otra referencia ya usa su clave de cita, así que esta recibirá una nueva
 intake-summary = Nuevas: { $new }. Ya en tu biblioteca: { $held }. No se pudieron leer: { $unread }.
+intake-no-pdf = PDF que Ibis no pudo abrir: { $count }.
 intake-conflict = En tu biblioteca con datos distintos
 intake-existing = Ya está en tu biblioteca
 intake-fill = Añadir datos y archivos que faltan
 intake-both = Guardar como referencia nueva
 intake-new = Referencia nueva
+intake-rest = { $count ->
+    [one] { $count } referencia más
+    [many] { $count } de referencias más
+   *[other] { $count } referencias más
+ }
+intake-rest-reason = { $saves ->
+    [0] No se guarda ninguna de ellas.
+   *[other] Se guardan { $saves }.
+ }{ $left ->
+    [0] {""}
+   *[other] { " " }Se dejan fuera { $left } que ya están en tu biblioteca o necesitan tu decisión. Importa el archivo otra vez para ver esas primero
+ }
+intake-trashed = En la papelera
+intake-restore = Sacar de la papelera
 intake-saved = Referencias guardadas: { $count }
 intake-attach = Adjuntar PDF…
 intake-prefer = Abrir primero

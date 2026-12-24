@@ -1763,6 +1763,36 @@ fn intake_takes_the_paper_with_the_doi_out_of_the_trash() {
     assert!(page.total == 2 && page.rows.iter().any(|row| row.item == gone));
 }
 
+/// The reference was read, so only its PDF is missing.
+#[test]
+fn intake_says_on_the_reference_that_its_pdf_is_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = window(dir.path());
+    let file = dir.path().join("two.bib");
+    std::fs::write(
+        &file,
+        "@book{a,title={Invented lake},year=2020,file={gone.pdf}}\n@book{b,title={Invented reeds},year=2021}",
+    )
+    .unwrap();
+    let read = work.change_library(ReadIntake {
+        target: None,
+        paths: vec![file.display().to_string()],
+        text: String::new(),
+    });
+    let Ok(HomeResult::Intake { review }) = read else {
+        panic!()
+    };
+    let said = json!(review).to_string();
+    assert_eq!(review.rows.len(), 2, "{said}");
+    assert!(
+        review.rows.iter().all(|row| row.state == IntakeState::Selected),
+        "{said}"
+    );
+    assert!(review.rows[0].reason.contains("PDF"), "{said}");
+    let message = review.message.unwrap();
+    assert!(message.contains("read: 0") && message.contains("open: 1"), "{message}");
+}
+
 /// Two chapters of one book share its ISBN, and even their title.
 #[test]
 fn intake_keeps_two_chapters_of_one_book_apart() {
