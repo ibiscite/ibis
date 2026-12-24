@@ -2,6 +2,7 @@
 """Check only what a change touches, and say only what went wrong.
 
     scripts/dev.sh verify [BASE] [--quick] [--dry-run]
+    scripts/verify.py BASE --needs-macos      whether GitHub should ask for a Mac
 
 BASE defaults to origin/main. Uncommitted changes count. Formatting and
 generated files are put right rather than reported. Each check prints one line,
@@ -9,8 +10,10 @@ or the start of its failure and where the rest is. A tree that already passed
 is not checked again. GitHub runs every test, so the slow ones run here only
 when the change is in their area.
 
---quick is what a push runs: no app, and only the tests nearest the change and
-those that compare the whole repository with a list.
+--quick leaves out the apps, and runs only the tests nearest the change and
+those that compare the whole repository with a list. A push runs --push: only
+what takes seconds, formatting and lock files. GitHub checks the rest before a
+merge, and attaches the generated files when they are stale.
 """
 
 import json
@@ -132,10 +135,14 @@ def tests(paths, quick):
     return f"({' + '.join(chosen)})" + (f" - ({' + '.join(slow)})" if slow else "")
 
 
-def built_into_apps(path):
-    """Whether an app is built from this file. Every app holds the whole core."""
-    return (path.startswith("crates/") and "/src/" in path and not re.search(r"(^|[/_])tests?(\.rs|/)", path)
-            or path.startswith((*DEPENDENCIES, "locales/")))
+APPS = {"macos": ("native/macos/", "scripts/native-macos.sh"), "windows": ("native/windows/",), "linux": ("native/linux/",)}
+
+
+def app_needs(app, paths):
+    """Whether a change can break APP: its own files, or the core, which every app holds whole."""
+    return any(path.startswith((*APPS[app], *DEPENDENCIES, "locales/", "scripts/dev.sh", ".github/workflows/ci.yml"))
+               or path.startswith("crates/") and "/src/" in path and not re.search(r"(^|[/_])tests?(\.rs|/)", path)
+               for path in paths)
 
 
 def plan(paths, system, quick=False):
@@ -170,9 +177,8 @@ def plan(paths, system, quick=False):
     if under(*AREAS["plugins::google_docs"][1]):
         devices.append("Google Docs: use a throwaway account in Chrome on Mac, Windows and Ubuntu "
                        "for the connection, citation, Undo and copy checks (plugins/google-docs/README.md)")
-    core = any(built_into_apps(path) for path in paths)
-    for app, folder in {"macos": "native/macos/", "windows": "native/windows/", "linux": "native/linux/"}.items():
-        if not core and not under(folder, "scripts/dev.sh"):
+    for app in APPS:
+        if not app_needs(app, paths):
             continue
         if app != system:
             devices.append(f"{app} app: run scripts/dev.sh verify there")
@@ -227,7 +233,7 @@ def run(name, command):
 
 def main(argv):
     options = {arg for arg in argv if arg.startswith("--")}
-    if unknown := options - {"--quick", "--dry-run", "--push"}:
+    if unknown := options - {"--quick", "--dry-run", "--push", "--needs-macos"}:
         sys.exit(f"Unknown option: {' '.join(unknown)}")
     push = "--push" in options
     quick = push or "--quick" in options
@@ -244,10 +250,15 @@ def main(argv):
         detail = os.fsdecode(getattr(error, "stderr", None) or b"").strip() or error
         print(f"Cannot detect changes since {base!r}: {detail}", file=sys.stderr)
         return 1
+    if "--needs-macos" in options:
+        print(str(app_needs("macos", paths)).lower())
+        return 0
     if not paths:
         print("Nothing changed since", base)
         return 0
     fixes, steps, devices = plan(paths, system, quick)
+    if push:
+        fixes, steps = [fix for fix in fixes if fix[0] != "generated files"], []
     if "--dry-run" in options:
         for name, command in fixes + steps:
             print(f"{name}: {shlex.join(command)}")
@@ -273,7 +284,7 @@ def main(argv):
         if result is False:
             return 1
         left |= result is None
-    if not left:
+    if not left and not push:
         passes.write_text(json.dumps({"tree": checked, "quick": quick}))
     for line in devices:
         print("Still needs a device:", line)

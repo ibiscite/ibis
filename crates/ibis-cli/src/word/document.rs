@@ -5,7 +5,8 @@
 //! Mac, COM on Windows, and a stand-in in tests.
 use ibis_core::contract::{DisplayRun, Script};
 use ibis_engine::{
-    Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRequest, FieldsResult,
+    CitationPlace, Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRequest,
+    FieldsResult, MoveStep, plan_moves,
 };
 use serde::Serialize;
 
@@ -215,7 +216,8 @@ impl Problem {
             Self::Changed => "The document changed while Ibis worked. Try again.".to_owned(),
             Self::ChangeUnconfirmed => "Word didn’t confirm the change. Check the document before retrying.".to_owned(),
             Self::Refused(reason) if reason == "zotero-confirmation" => {
-                ibis_engine::catalogue::text("word-pane-refusal-zotero-confirmation", None, &[]).unwrap_or_else(|| reason.clone())
+                ibis_engine::catalogue::text("word-pane-refusal-zotero-confirmation", None, &[])
+                    .unwrap_or_else(|| reason.clone())
             }
             Self::Refused(reason) if reason == "citations-lost" => {
                 ibis_engine::catalogue::text("word-pane-citations-lost", None, &[]).unwrap_or_else(|| reason.clone())
@@ -223,9 +225,6 @@ impl Problem {
             Self::Refused(reason) if reason == "no-citations" => "This document has no citations yet.".to_owned(),
             Self::Refused(reason) if reason == "no-style" => {
                 "This document has no Ibis citations yet, so there is nothing to update.".to_owned()
-            }
-            Self::Refused(reason) if reason == "notes-change" => {
-                "This style would move existing citations between the main text and footnotes. Choose a style with the same citation placement.".to_owned()
             }
             Self::Refused(reason) => format!("Ibis could not write this citation: {reason}."),
             Self::Engine => "Ibis could not be asked.".to_owned(),
@@ -259,10 +258,11 @@ pub(crate) trait Document {
     /// that still has the code and text it was read with. Returns the ids it
     /// skipped because they changed.
     fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<Vec<String>, Problem>;
-    /// Moves every citation into a footnote at its place when `notes`, or out
-    /// of its note to the note's reference otherwise, as Zotero does when a
-    /// document changes between note and in-text styles. A note left empty goes.
-    fn convert(&mut self, notes: bool, ids: &[String]) -> Result<(), Problem>;
+    /// What stands around the citations `ids`, in document order: each in the
+    /// text when they go into `notes`, or else by the note holding them.
+    fn places(&mut self, notes: bool, ids: &[String]) -> Result<Vec<CitationPlace>, Problem>;
+    /// Carries out the engine's steps in order. Each field keeps its code and text.
+    fn convert(&mut self, steps: &[MoveStep]) -> Result<(), Problem>;
     /// Starts (`true`) or ends one Undo step around a command's writes, where
     /// the app can group them.
     fn undo_step(&mut self, _open: bool) {}
@@ -414,7 +414,12 @@ fn run_steps(
             // Field numbers are positions. A newly inserted field must never
             // inherit a move intended for the previous occupant.
             snapshot.check(&document.read()?)?;
-            document.convert(answer.notes, &answer.move_fields)?;
+            let places = document.places(answer.notes, &answer.move_fields)?;
+            let steps = plan_moves(answer.notes, places);
+            if steps.is_empty() {
+                return store(document, &snapshot, &answer, None);
+            }
+            document.convert(&steps)?;
             let moved = document.read()?;
             if moved.name != snapshot.name {
                 return Err(Problem::Switched);
