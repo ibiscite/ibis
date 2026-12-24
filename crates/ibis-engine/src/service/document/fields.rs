@@ -632,7 +632,19 @@ fn refresh(
                     })
                     .unwrap_or(FieldsRefusal::StyleCannotWrite)));
             }
-            ibis_csl::DocumentAnswer::Formatted(formatted) => {
+            ibis_csl::DocumentAnswer::Formatted(mut formatted) => {
+                if request.app == FieldsApp::GoogleDocs {
+                    // Docs drops these from what it inserts, and Ibis marks
+                    // its text there by length.
+                    let kept = |c: char| !matches!(c, '\0'..='\u{8}' | '\u{c}'..='\u{1f}' | '\u{e000}'..='\u{f8ff}');
+                    let entries = formatted.entries.iter_mut();
+                    for run in entries
+                        .flat_map(|entry| entry.margin.iter_mut().chain(&mut entry.content))
+                        .chain(formatted.citations.iter_mut().flatten())
+                    {
+                        run.text.retain(kept);
+                    }
+                }
                 // A page just asked for must show. One the document already has
                 // stays in its citation, for a style that prints it.
                 for item in &formatted.unprinted_locators {

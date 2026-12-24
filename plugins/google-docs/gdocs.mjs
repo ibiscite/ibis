@@ -26,7 +26,8 @@ export function googleDocument(call = script, rpc) {
       });
       return { prefs: base.prefs, fields, source: base.source };
     },
-    async importWord(snapshot) {
+    /** `adopt` is the person's yes to Ibis managing the citations Zotero made. */
+    async importWord(snapshot, adopt = false) {
       await this.read();
       if (base.prefs || !snapshot.prefs || !snapshot.fields?.length) throw Error("missing");
       const fields = snapshot.fields.map(({ code, text, note }) => {
@@ -34,7 +35,8 @@ export function googleDocument(call = script, rpc) {
         const id = code.trimStart().startsWith("ADDIN ZOTERO_BIBL ") ? "bibl" : crypto.randomUUID();
         return { id, code, text, note };
       });
-      const answer = await rpc("fields", { app: this.app, prefs: snapshot.prefs, fields });
+      const answer = await rpc("fields", { app: this.app, prefs: snapshot.prefs, fields, ...(adopt && { adopt_zotero: true }) });
+      if (answer.outcome === "refused") throw new WordActionError("actionFieldsRefused", { reason: String(answer.reason) });
       if (answer.outcome !== "refreshed" || !await call("attachWord", base, fields, answer.prefs, answer.edits, await wordSource(snapshot))) {
         throw Error("missing");
       }

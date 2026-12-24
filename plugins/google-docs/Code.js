@@ -17,18 +17,25 @@ function cursor_(doc, lines, refs) {
   const child = caret.getElement();
   const text = child.getType() === type.TEXT;
   const p = text ? child.getParent() : child;
-  if (p.getType() !== type.PARAGRAPH || p.getParent().getType() !== type.BODY_SECTION) return null;
+  const list = p.getType() === type.LIST_ITEM;
+  if ((p.getType() !== type.PARAGRAPH && !list) || p.getParent().getType() !== type.BODY_SECTION) return null;
   const block = p.getParent().getChildIndex(p);
   const line = lines[block];
   if (!line?.paragraph) return null;
-  let index = line.startIndex + (text ? caret.getOffset() : 0);
+  let index = line.startIndex;
   const stop = text ? p.getChildIndex(child) : caret.getOffset();
   for (let i = 0; i < stop; i++) {
     const el = p.getChild(i);
     if (el.getType() === type.TEXT) index += el.asText().getText().length;
-    else if (el.getType() === type.FOOTNOTE) index++;
-    else return null;
+    else {
+      // A footnote, image, equation or date is one child here, and as long
+      // as Docs v1 says it is.
+      const other = line.paragraph.elements.find(e => e.startIndex === index && !e.textRun);
+      if (!other) return null;
+      index = other.endIndex;
+    }
   }
+  if (text) index += caret.getOffset();
   if (index < line.startIndex || index >= line.endIndex) return null;
   const paragraph = l => {
     const outline_level = Number(l.paragraph.paragraphStyle?.namedStyleType?.match(/^HEADING_([1-6])$/)?.[1]) || null;
@@ -36,7 +43,8 @@ function cursor_(doc, lines, refs) {
     return { text: outline_level ? l.text.trim() : l.text.trim() ? "x" : "", outline_level };
   };
   return { index, before: refs.filter(r => r.startIndex < index).length,
-    boundary: index === line.startIndex || index === line.endIndex - 1,
+    // A bibliography between list items would become some.
+    boundary: !list && (index === line.startIndex || index === line.endIndex - 1),
     facts: { selection: "caret", paragraph: paragraph(line),
       previous: lines[block - 1]?.paragraph ? paragraph(lines[block - 1]) : null,
       outline: lines.filter(l => l.paragraph).map(paragraph).filter(p => p.outline_level),
@@ -50,7 +58,7 @@ function context_() {
   const tabs = [...data.tabs];
   for (const t of tabs) tabs.push(...(t.childTabs || []));
   const body = tabs.find(t => t.tabId === tab)?.documentTab;
-  if (!body || !data.revisionId || data.documentId !== id) throw Error("actionDocumentChanged");
+  if (!body || data.documentId !== id) throw Error("actionDocumentChanged");
   const lines = body.body.content.filter(l => !l.sectionBreak);
   const refs = [];
   let plain = "";
@@ -260,12 +268,14 @@ function commit_(ctx, { create, requests }) {
     return Docs.Documents.batchUpdate({ writeControl: { requiredRevisionId: revision }, requests: changes }, ctx.id);
   }
   let revision = ctx.revision;
+  const staged = new Set();
   // Docs allocates segment IDs. Stage only blank references in descending
   // order. No field data is touched until the single guarded content batch.
   if (create.length) {
     const result = batch(create.reverse(), revision);
     revision = result.writeControl.requiredRevisionId;
     const ids = result.replies.reverse().map(r => r.createFootnote.footnoteId);
+    ids.forEach(id => staged.add(id));
     for (const request of requests) {
       const op = request.insertText || request.updateTextStyle;
       const target = op?.location || op?.range;
@@ -276,24 +286,40 @@ function commit_(ctx, { create, requests }) {
     batch(requests, revision);
   } catch (failure) {
     if (create.length) {
-      // Roll back only the blank references in the exact staged revision.
-      // A lost success reply or a collaborator's edit invalidates this guard.
-      batch(create.map(({ createFootnote: { location } }, i) => {
-        const startIndex = location.index + create.length - 1 - i;
-        return { deleteContentRange: { range: { tabId: ctx.tab, startIndex, endIndex: startIndex + 1 } } };
-      }), revision);
+      // Someone may have typed since, so find the staged notes again, and take
+      // out those still blank. A lost success reply leaves none.
+      const now = context_();
+      const blank = now.refs.filter(({ footnoteReference: { footnoteId } }) => staged.has(footnoteId) &&
+        now.body.footnotes[footnoteId].content.flatMap(l => l.paragraph?.elements || []).every(e => !e.textRun?.content.trim()));
+      if (blank.length) {
+        batch(blank.reverse().map(({ startIndex, endIndex }) =>
+          ({ deleteContentRange: { range: { tabId: ctx.tab, startIndex, endIndex } } })), now.revision);
+      }
+      if (now.revision !== revision) throw Error("actionDocumentChanged");
     }
     throw failure;
   }
   return true;
 }
 
+// Another person may type meanwhile. What Ibis read has to stand, wherever it
+// is now: every citation, its note's number, the text before it, and what
+// surrounds the caret. The write itself is refused if anything moves after this.
+function stands_(now, before) {
+  const seen = ({ prefs, source, fields }) => JSON.stringify([prefs, source,
+    fields.map(({ id, code, text, note, before, lead, wrote }) => [id, code, text, note, before, lead, wrote])]);
+  return seen(now) === seen(before);
+}
+
 function applyEdits(before, pending, prefs, edits, moves) {
   const ctx = context_();
-  if (ctx.id !== before.id || ctx.tab !== before.tab || ctx.revision !== before.revision) return false;
-  const { fields, cursor, source } = snapshot_(ctx);
+  if (ctx.id !== before.id || ctx.tab !== before.tab) return false;
+  const now = snapshot_(ctx);
+  if (!stands_(now, before)) return false;
+  const { fields, cursor, source } = now;
   if (pending) {
-    if (!cursor || cursor.index !== before.cursor?.index || fields.some(f => f.id === pending.id) ||
+    const place = c => c && JSON.stringify([c.before, c.boundary, c.facts]);
+    if (!cursor || place(cursor) !== place(before.cursor) || fields.some(f => f.id === pending.id) ||
         fields.some(f => f.from < cursor.index && cursor.index < f.to) ||
         pending.at !== fields.filter(f => f.to <= cursor.index).length) return false;
     fields.splice(pending.at, 0, { ...pending, from: cursor.index, to: cursor.index });

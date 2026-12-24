@@ -47,7 +47,8 @@ export class FakeDoc {
       const elements = (line + "\n").split("").map(ch => {
         const at = pos++;
         return { startIndex: at, endIndex: pos, ...(marks[at] ?
-          { footnoteReference: { footnoteId: marks[at] } } : { textRun: { content: ch } }) };
+          { footnoteReference: { footnoteId: marks[at] } } : ch === "\ufffc" ?
+            { inlineObjectElement: {} } : { textRun: { content: ch } }) };
       });
       return { startIndex, endIndex: pos, paragraph: { elements } };
     });
