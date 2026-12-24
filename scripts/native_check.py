@@ -505,6 +505,7 @@ def left_library(app, look, switch_to):
     app.row("Paper kites and DNA")
     switch_to(chosen)
     app.library_again()
+    app.search("DNA")  # The Mac starts another library with an empty Search, and Ibis's own references come first.
     app.row("Paper boats and DNA")
     app.gone("Paper kites and DNA")
     look(app.picture)

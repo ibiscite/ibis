@@ -370,19 +370,24 @@ class LibraryPage:
     def go_to(self, file):
         dialog = lambda *press: self.native.helper("file-dialog", self.native.app.pid, *press)
         wait_for(lambda: dialog()["found"], "the file dialog opens")
-        self.keys("key", "g", "cmd", "shift")  # Go to Folder also takes a file's path.
-        time.sleep(1)
-        self.type(str(file))
-        time.sleep(1)
-        self.keys("key", "return")
-        time.sleep(1)
 
-        def closed():  # The dialog can miss one press while it still finds the file.
+        def name():
+            self.keys("key", "g", "cmd", "shift")  # Go to Folder also takes a file's path.
+            time.sleep(1)
+            self.keys("key", "a", "cmd")
+            self.type(str(file))
+            time.sleep(1)
+            self.keys("key", "return")
+            time.sleep(1)
+
+        def closed():  # The dialog can miss the path, or a press while it still finds the file.
             if not dialog()["found"]:
                 return True
-            dialog("press")
+            if not dialog("press")["done"]:
+                name()
             time.sleep(1)
             return False
+        name()
         wait_for(closed, "the file dialog closes")
 
     def reviewed(self, title):
