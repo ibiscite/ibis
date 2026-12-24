@@ -2593,6 +2593,7 @@ word-pane-refusal-unknown-style = Ibis no reconoce este estilo de cita.
 word-pane-refusal-unreadable-prefs = Ibis no pudo leer los ajustes de las citas de este documento.
 word-pane-refusal-unreadable-field = Ibis no pudo leer una cita. Comprueba si falta alguna referencia y prueba con «Sustituir».
 word-pane-refusal-same-id = Ibis no pudo distinguir dos citas. Actualiza la lista y vuelve a intentarlo.
+word-pane-refusal-named = { $message } Cita: { $citation }
 word-pane-refusal-reference = Ibis no pudo encontrar una referencia en tu biblioteca.
 word-pane-refusal-citation = Este estilo no permite citar una de las referencias de la forma indicada.
 word-pane-refusal-locator-not-printed = Este estilo no permite mostrar la página o sección que has introducido.

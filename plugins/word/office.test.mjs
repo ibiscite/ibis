@@ -1415,3 +1415,24 @@ test("a bibliography corrected by hand can be brought back under Ibis", async ()
   assert.doesNotMatch(list.result.text, /Oslo/);
   assert.equal((await run("refresh", {}, doc, ibis)).listKept, undefined);
 });
+
+test("a refused refresh names the citation that stopped it", async () => {
+  const word = new Word();
+  const doc = document(word.context);
+  await apa(word, "insert", { key: "fen2023" });
+  word.caret = word.main.length;
+  await apa(word, "insert", { key: "vale2024", page: "7" });
+  const fields = word.main.filter((item) => item instanceof Field);
+  fields[1].code = `${fields[1].code.slice(0, 120)} `;
+  const ask = () => run("refresh", {}, doc, ibis);
+  await assert.rejects(ask(), ({ values }) => {
+    assert.deepEqual(values, { reason: "unreadable-field", field: "b2", citation: "(Vale, 2024, p. 7)" });
+    return true;
+  });
+  // Cited anew, it is whole again, and the document can be refreshed.
+  const [, damaged] = await citations(doc);
+  assert.ok(damaged.damaged && damaged.items.length === 1 && damaged.items[0].missing);
+  await run("edit", { field: "b2", original: damaged, key: "vale2024" }, doc, ibis);
+  assert.equal((await citations(doc))[1].text, "(Vale, 2024)");
+  assert.deepEqual((await ask()).kept, []);
+});

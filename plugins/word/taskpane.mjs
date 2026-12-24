@@ -379,7 +379,11 @@ export function mountPane(page, office, word, host, platform) {
     if (error?.unconfirmed) return words.picker.unconfirmed;
     if (!(error instanceof WordActionError)) return error?.message || words.wordError;
     if (error.word === "emptyLeft") return words.emptyLeft(errorMessage(error.cause));
-    if (error.word === "actionFieldsRefused") return words.refusals[error.values.reason] ?? words.didNotFinish;
+    if (error.word === "actionFieldsRefused") {
+      const message = words.refusals[error.values.reason] ?? words.didNotFinish;
+      const { citation } = error.values;
+      return citation ? fill("refusalNamed", { message, citation }) : message;
+    }
     return fill(error.word, error.values);
   }
 
@@ -1334,7 +1338,11 @@ export function mountPane(page, office, word, host, platform) {
         toggle.focus({ preventScroll: true });
         return;
       }
-      void perform(save, () => write("revise", { field: citation.id, original: citation, revisions }),
+      const [{ item, locator }] = revisions;
+      if (citation.damaged && !item) return showError(Error(words.refusals["unreadable-field"]));
+      // Nothing is left in a damaged citation to revise.
+      const change = citation.damaged ? ["edit", { references: [{ id: item, locator }] }] : ["revise", { revisions }];
+      void perform(save, () => write(change[0], { field: citation.id, original: citation, ...change[1] }),
         () => get(toggle.id) ?? get("document-more"));
     });
     row.append(form);

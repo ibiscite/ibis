@@ -54,7 +54,9 @@ function failed(error) {
   const reason = error.values?.reason?.replace(/(^|-)([a-z])/g, (_, dash, ch) => ch.toUpperCase());
   // The local service's word for a request past its limit.
   if (key === "size") return tell(words.storage);
-  tell(words["refusal" + reason] || (Object.hasOwn(words, key) && words[key]) || (error.word && error.message) || words.unavailable);
+  const refusal = words["refusal" + reason];
+  const { citation } = error.values ?? {};
+  tell((refusal && citation ? words.refusalNamed.replace("{message}", () => refusal).replace("{citation}", () => citation) : refusal) || (Object.hasOwn(words, key) && words[key]) || (error.word && error.message) || words.unavailable);
 }
 async function perform(work) {
   if (busy) return;

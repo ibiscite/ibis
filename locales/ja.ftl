@@ -2534,6 +2534,7 @@ word-pane-refusal-unknown-style = Ibisはこの引用スタイルを認識でき
 word-pane-refusal-unreadable-prefs = この書類の引用設定を読み込めませんでした。
 word-pane-refusal-unreadable-field = Ibisは引用を読み込めませんでした。不足している参考文献がないか確認し、「置き換え」を試してください。
 word-pane-refusal-same-id = Ibisは2つの引用を区別できませんでした。一覧を更新して、もう一度お試しください。
+word-pane-refusal-named = { $message }引用：{ $citation }
 word-pane-refusal-reference = 参考文献がライブラリに見つかりませんでした。
 word-pane-refusal-citation = この引用スタイルでは、一部の参考文献を指定どおりに引用できません。
 word-pane-refusal-locator-not-printed = この引用スタイルでは、入力したページや節を表示できません。

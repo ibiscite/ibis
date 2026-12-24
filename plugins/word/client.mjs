@@ -317,7 +317,10 @@ function listCitations(fields) {
   return fields.filter(({ code }) => code.trimStart().replace(/^ADDIN /, "").startsWith("ZOTERO_ITEM CSL_CITATION "))
     .map((field) => {
       const data = citationData(field);
-      const items = (Array.isArray(data?.citationItems) ? data.citationItems : []).map((item) => ({
+      const cited = Array.isArray(data?.citationItems) ? data.citationItems : [];
+      const damaged = !cited.length;
+      // What it cited is lost: one empty place, to be swapped for the right reference.
+      const items = (damaged ? [null] : cited).map((item) => ({
         title: typeof item?.itemData?.title === "string" ? item.itemData.title : undefined,
         reference: typeof item?.id === "string" && /^urn:ibis:[a-f0-9]{64}$/.test(item.id)
           ? item.id.replace("urn:ibis:", "id:") : undefined,
@@ -327,7 +330,7 @@ function listCitations(fields) {
         label: typeof item?.label === "string" ? item.label.trim().replaceAll(" ", "-") : "page",
         missing: !item?.itemData || typeof item.itemData !== "object" || Array.isArray(item.itemData),
       }));
-      return { ...field, items };
+      return { ...field, items, damaged };
     });
 }
 
@@ -381,12 +384,17 @@ function request(app, snapshot, style, set = {}) {
   };
 }
 
+const clipped = (text = "") => text.length > 80 ? `${text.slice(0, 79)}…` : text;
+
 async function ask(ibis, params) {
   const result = await ibis(params);
   // The reason is one of Ibis's fixed codes; the rest can quote the document.
   if (result.outcome !== "refreshed") {
     const reason = String(result.reason ?? "unknown").replace(/[^a-z-]/g, "");
-    throw new WordActionError("actionFieldsRefused", { reason });
+    // Which citation stopped it: the engine says its field, the document shows its text.
+    const id = result.detail?.field ?? result.detail;
+    const field = params.fields.find((field) => field.id === id);
+    throw new WordActionError("actionFieldsRefused", field ? { reason, field: id, citation: clipped(field.text) } : { reason });
   }
   return result;
 }

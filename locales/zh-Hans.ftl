@@ -1480,6 +1480,7 @@ word-pane-refusal-unknown-style = Ibis 无法识别此引用样式。
 word-pane-refusal-unreadable-prefs = Ibis 无法读取此文稿中的引用偏好设置。
 word-pane-refusal-unreadable-field = Ibis 无法读取某条引用。请检查是否缺少参考文献，并尝试“替换”。
 word-pane-refusal-same-id = Ibis 无法区分两条引用。请刷新列表后重试。
+word-pane-refusal-named = { $message }引用：{ $citation }
 word-pane-refusal-reference = Ibis 在你的文献库中找不到某条参考文献。
 word-pane-refusal-citation = 此引用样式无法按要求格式化其中一条参考文献。
 word-pane-refusal-locator-not-printed = 此引用样式无法显示你输入的页码或章节。

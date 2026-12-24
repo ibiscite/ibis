@@ -188,3 +188,30 @@ test("a restyle says when the new style prints no pages", { skip }, async () => 
   await restyle(page, "nature");
   assert.match(await status(page), /^warning: The document now uses .*doesn’t print the pages/);
 });
+
+test("a citation Ibis says to swap can be opened to swap it", { skip }, async () => {
+  const page = await pane();
+  await cite(page, "vale lanterns");
+  await page.evaluate(() => { word.main[0].code = `${word.main[0].code.slice(0, 120)} `; });
+  await page.locator("#tab-document").click();
+  await idle(page);
+  await page.evaluate(() => document.querySelector("#refresh").click());
+  await page.waitForTimeout(300);
+  await idle(page);
+  assert.match(await status(page), /try Swap/);
+  assert.match(await status(page), /Citation: \P{L}*\(Vale, 2024\)/u);
+  await page.locator("#citation-0").click();
+  await page.locator("#edit-0 .reference fluent-button").first().click();
+  await page.locator("#edit-0 .swap-picker input").fill("fen clouds");
+  await page.locator("#edit-0 .swap-picker .choice", { hasText: "Clouds" }).first().waitFor();
+  // Return waits for rows that answer what is typed.
+  for (let turn = 0; turn < 20 && await page.locator("#edit-0 .swap-picker").count(); turn += 1) {
+    await page.locator("#edit-0 .swap-picker input").press("Enter");
+    await page.waitForTimeout(100);
+  }
+  await page.locator("#edit-0 fluent-button[type=submit]").click();
+  await page.waitForTimeout(100);
+  await idle(page);
+  assert.deepEqual(await texts(page), ["(Fen, 2023)"]);
+  assert.equal(await status(page), "");
+});

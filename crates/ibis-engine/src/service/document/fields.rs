@@ -528,6 +528,15 @@ fn refresh(
             }
             _ => match Read::parse(&field.code) {
                 Some(read) => read,
+                // A damaged citation has nothing left to keep when it is cited anew.
+                None if matches!(field.set, Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_)))
+                    && field.code.contains(CITATION) =>
+                {
+                    Read::Citation {
+                        json: Map::new(),
+                        suffix: String::new(),
+                    }
+                }
                 None => return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone()))),
             },
         };

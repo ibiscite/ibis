@@ -3684,6 +3684,8 @@ word-pane-refusal-unknown-style = Ibis doesn’t recognize this citation style.
 word-pane-refusal-unreadable-prefs = Ibis couldn’t read the citation preferences in this document.
 word-pane-refusal-unreadable-field = Ibis couldn’t read a citation. Check for a missing reference and try Swap.
 word-pane-refusal-same-id = Ibis couldn’t tell two citations apart. Refresh the list and try again.
+# $message is one of the refusals here, $citation the text of the citation it is about.
+word-pane-refusal-named = { $message } Citation: { $citation }
 word-pane-refusal-reference = Ibis couldn’t find a reference in your library.
 word-pane-refusal-citation = This citation style can’t format one of the references as requested.
 word-pane-refusal-locator-not-printed = This citation style can’t show the page or section you entered.

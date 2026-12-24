@@ -1561,6 +1561,7 @@ word-pane-refusal-unknown-style = لا يتعرّف Ibis على نمط الاس�
 word-pane-refusal-unreadable-prefs = تعذّر على Ibis قراءة تفضيلات الاستشهاد في هذا المستند.
 word-pane-refusal-unreadable-field = تعذّر على Ibis قراءة استشهاد. تحقّق من وجود مرجع مفقود وجرّب «بدّل».
 word-pane-refusal-same-id = تعذّر على Ibis التمييز بين استشهادين. حدّث القائمة وحاول مجددًا.
+word-pane-refusal-named = { $message } الاستشهاد: { $citation }
 word-pane-refusal-reference = تعذّر على Ibis العثور على مرجع في مكتبتك.
 word-pane-refusal-citation = لا يستطيع نمط الاستشهاد هذا تنسيق أحد المراجع كما طُلب.
 word-pane-refusal-locator-not-printed = لا يستطيع نمط الاستشهاد هذا عرض الصفحة أو القسم الذي أدخلته.
