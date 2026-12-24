@@ -448,7 +448,7 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
-    func testOpeningTheLocalLibraryAndSwitchingSourcesPreservesSearch() async throws {
+    func testAnotherLibraryStartsAnewAndComingBackFindsTheCitation() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
         let fixture = try Fixture()
@@ -494,10 +494,17 @@ final class PickerTests: XCTestCase {
         _ = try await engine.chooseLibrary(replacement)
         store.useSavedLibrary()
         try await eventually { store.settled && store.rows.contains { $0.title == "Invented replacement" } }
-        XCTAssertEqual(store.query, "invented", "A new library file keeps the search")
+        XCTAssertEqual(store.query, "", "Another library starts with an empty search")
         XCTAssertEqual(store.rows.count, 1, "replaces the references of the file before it")
-        XCTAssertEqual(store.added.count, 1, "and keeps the citation being built.")
-        XCTAssertTrue(store.canRun(.deliver), store.state?.screen.notice?.text ?? "The new citation should be ready.")
+        XCTAssertTrue(store.added.isEmpty, "and has a citation of its own.")
+
+        // Typed before Undo is answered, it is a search in the library that comes back.
+        XCTAssertEqual(store.engineNotice?.command, .undo)
+        store.run(.undo)
+        store.type("invented")
+        try await eventually { store.settled && store.libraryReady && store.rows.count == 2 }
+        XCTAssertEqual(store.query, "invented")
+        XCTAssertEqual(store.added.count, 1, "The citation waited in its library.")
     }
 
     @MainActor
@@ -826,7 +833,7 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && store.anchors[.citation] != nil && store.isAdded(added) }
         try send("\u{7f}", key: 51, to: panel)
         try await eventually { store.settled && store.added.isEmpty }
-        XCTAssertEqual(store.engineNotice?.kind, .removal, "The notice says what left and how to undo it.")
+        XCTAssertEqual(store.engineNotice?.kind, .undo, "The notice says what left and how to undo it.")
         try await eventually { store.anchors[.status] != nil }
         sampler.cancel()
         XCTAssertFalse(frames.isEmpty)

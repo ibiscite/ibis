@@ -214,7 +214,16 @@ impl FolderSeen {
     }
 }
 
-pub(super) const LIBRARY_SWITCHED: &str = "settings-library-switched";
+pub(crate) const LIBRARY_SWITCHED: &str = "settings-library-switched";
+
+/// The picker's share of a library change's receipt.
+#[derive(Clone, Copy)]
+pub(crate) struct LibraryUndo {
+    pub token: u64,
+    pub shown_until: std::time::Instant,
+    /// The Undo key works past the receipt, as for any receipt.
+    pub until: std::time::Instant,
+}
 
 #[derive(PartialEq)]
 struct LibraryChoice {
@@ -241,6 +250,25 @@ impl Reset {
             shown_until: now + Duration::from_secs(u64::from(RESET_UNDO_SECONDS)),
             change,
         }
+    }
+
+    /// What a read of `settings` says of this change while it is shown and still the current one.
+    fn receipt(&self, settings: &Settings) -> Option<(u64, u32, &'static str)> {
+        let message = match &self.change {
+            UndoableSettings::Import { after, seen, .. }
+                if &settings.portable == after.as_ref() && seen.as_ref().is_none_or(|seen| seen.matches(settings)) =>
+            {
+                "settings-import-done"
+            }
+            UndoableSettings::Edit { after, message, .. } if settings == after.as_ref() => message,
+            UndoableSettings::Library { after, .. } if &LibraryChoice::from(&settings.portable) == after.as_ref() => {
+                LIBRARY_SWITCHED
+            }
+            _ => return None,
+        };
+        let left = self.shown_until.checked_duration_since(std::time::Instant::now())?;
+        let seconds = u32::try_from(left.as_secs()).ok()? + u32::from(left.subsec_nanos() > 0);
+        (seconds > 0).then_some((self.token, seconds, message))
     }
 }
 
@@ -723,7 +751,7 @@ impl Owner {
         })
     }
 
-    pub(super) fn undo_reset(&self, token: u64) -> Result<Settings, SettingsError> {
+    pub(crate) fn undo_reset(&self, token: u64) -> Result<Settings, SettingsError> {
         self.in_turn(|path| {
             let mut pending = self.reset.recover_lock();
             let reset = pending
@@ -816,25 +844,21 @@ impl Owner {
         })
     }
 
-    /// A read returns the live receipt while the choice a reversible edit wrote is current.
-    pub(super) fn pending_edit_undo(&self, settings: &Settings) -> Option<(u64, u32, &'static str)> {
+    /// The library change Undo can still take back, while its receipt shows.
+    pub(crate) fn library_undo(&self, settings: &Settings) -> Option<LibraryUndo> {
         let pending = self.reset.recover_lock();
         let pending = pending.as_ref()?;
-        let message = match &pending.change {
-            UndoableSettings::Import { after, seen, .. }
-                if &settings.portable == after.as_ref() && seen.as_ref().is_none_or(|seen| seen.matches(settings)) =>
-            {
-                "settings-import-done"
-            }
-            UndoableSettings::Edit { after, message, .. } if settings == after.as_ref() => message,
-            UndoableSettings::Library { after, .. } if &LibraryChoice::from(&settings.portable) == after.as_ref() => {
-                LIBRARY_SWITCHED
-            }
-            _ => return None,
-        };
-        let left = pending.shown_until.checked_duration_since(std::time::Instant::now())?;
-        let seconds = u32::try_from(left.as_secs()).ok()? + u32::from(left.subsec_nanos() > 0);
-        (seconds > 0).then_some((pending.token, seconds, message))
+        pending.receipt(settings)?;
+        matches!(pending.change, UndoableSettings::Library { .. }).then_some(LibraryUndo {
+            token: pending.token,
+            shown_until: pending.shown_until,
+            until: pending.until,
+        })
+    }
+
+    /// A read returns the live receipt while the choice a reversible edit wrote is current.
+    pub(super) fn pending_edit_undo(&self, settings: &Settings) -> Option<(u64, u32, &'static str)> {
+        self.reset.recover_lock().as_ref()?.receipt(settings)
     }
 
     /// Run `work` in its own turn. One that does not start within the limits
@@ -1011,6 +1035,48 @@ mod tests {
             s.portable.density = Some(density);
             Ok(())
         })
+    }
+
+    #[test]
+    fn a_library_receipt_is_never_the_one_of_a_newer_choice() {
+        let (_directory, owner) = owner();
+        let library = |name: &str| LibraryChoice {
+            library: Some(settings::LibrarySetting::Bibtex(name.into())),
+            search_library: None,
+        };
+        let switch = |after: &str| {
+            Reset::new(UndoableSettings::Library {
+                before: Box::new(library("harbour.bib")),
+                after: Box::new(library(after)),
+            })
+        };
+        let mut chosen = Settings::default();
+        chosen.portable.library = library("river.bib").library;
+        let newer = Mutex::new(std::collections::BTreeSet::new());
+        let done = std::sync::atomic::AtomicBool::new(false);
+        let mut undos = Vec::new();
+        std::thread::scope(|scope| {
+            // Another window goes on choosing.
+            scope.spawn(|| {
+                while !done.load(Ordering::Relaxed) {
+                    *owner.reset.recover_lock() = Some(switch("river.bib"));
+                    let other = switch("empty.bib");
+                    newer.recover_lock().insert(other.token);
+                    *owner.reset.recover_lock() = Some(other);
+                }
+            });
+            let until = std::time::Instant::now() + Duration::from_millis(500);
+            while std::time::Instant::now() < until {
+                undos.extend(owner.library_undo(&chosen).map(|undo| undo.token));
+            }
+            done.store(true, Ordering::Relaxed);
+        });
+        assert!(!undos.is_empty());
+        let newer = newer.recover_lock();
+        assert!(
+            undos.iter().all(|token| !newer.contains(token)),
+            "Undo of a choice this window never made"
+        );
     }
 
     #[test]

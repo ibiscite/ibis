@@ -93,7 +93,6 @@ final class PickerStore: ObservableObject {
     }
     private var promotedEditingOccurrence: UInt64?
     var editing: ItemRef? { editingTarget?.item }
-    @Published private(set) var libraryUndo: SettingsUndo?
     @Published private(set) var explainingFormat: FormatExplanation?
     private var explanationTask: Task<Void, Never>?
     @Published private(set) var peek: ItemRef?
@@ -660,29 +659,6 @@ final class PickerStore: ObservableObject {
     }
 
     func reportLibraryChoice(_ libraries: LibrarySources) { failure = .libraryChoice(libraries) }
-
-    func showLibraryUndo(_ receipt: SettingsUndo?) {
-        libraryUndo = receipt
-        guard let receipt else { return }
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(receipt.seconds))
-            if self?.libraryUndo?.token == receipt.token { self?.libraryUndo = nil }
-        }
-    }
-
-    func undoLibraryChoice() {
-        guard let receipt = libraryUndo, !isDelivering, !choosingLibrary else { return }
-        libraryUndo = nil
-        choosingLibrary = true
-        Task {
-            defer { choosingLibrary = false }
-            do {
-                let saved = try await engine.changeSettings(.undoReset(token: receipt.token))
-                didSaveSettings?(saved)
-                useSavedLibrary()
-            } catch { failure = .operation(error) }
-        }
-    }
 
     private func open(_ request: PickerOpenRequest) {
         suggestionChange = nil
@@ -1252,6 +1228,13 @@ final class PickerStore: ObservableObject {
                     next = try await engine.act(intent)
                 }
                 guard !Task.isCancelled else { return }
+                // Undo took a library switch back. What was typed since then is a search in that library.
+                if case .reopenLibrary? = next.effect, opening != nil {
+                    let typed = state?.query != query
+                    useSavedLibrary()
+                    editedDuringOpen = typed
+                    return
+                }
                 if let press = intent.press, press != inputs { continue }
                 // A reply to the newest details sent for a reference ends its wait.
                 if let target = intent.detailsTarget, !outbox.contains(where: { $0.intent.detailsTarget == target }) {

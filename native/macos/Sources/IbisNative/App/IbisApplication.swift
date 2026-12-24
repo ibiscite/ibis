@@ -1173,7 +1173,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 welcomeWindow?.didSave(saved)
                 systemActions.spotlight.refresh(using: systemActions, settingsChanged: true)
                 if !fromSettings {
-                    store.showLibraryUndo(saved.resetUndo)
                     if panel.pickerIsOpen { panel.focusSearch() }
                     else { summonPicker() }
                 }

@@ -1365,7 +1365,7 @@ mod tests {
                 .screen
                 .preview
                 .unwrap();
-            drafts.save(&session.draft()).unwrap();
+            drafts.save(None, &session.draft()).unwrap();
             let request = PickerDeliverRequest {
                 ticket: preview.ticket,
                 content_hash: preview.content_hash,
@@ -1407,13 +1407,13 @@ mod tests {
         });
         assert!(!left);
         assert!(deliveries.contains(&ids[0]));
-        assert!(drafts.unsent(&deliveries).is_some());
+        assert!(drafts.unsent(None, &deliveries).is_some());
         // The app refused the write.
         assert!(paste(&ids[1], whole(), Ok(DeliveryAck::Declined)));
-        assert!(drafts.unsent(&deliveries).is_some());
+        assert!(drafts.unsent(None, &deliveries).is_some());
         // The engine ends during the handover.
         assert!(paste(&ids[2], whole(), Err(io::ErrorKind::BrokenPipe.into())));
-        assert!(drafts.unsent(&deliveries).is_none());
+        assert!(drafts.unsent(None, &deliveries).is_none());
     }
 
     #[test]

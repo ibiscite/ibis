@@ -698,7 +698,6 @@ def journey(app, env, step):
                         super().picture(path)
 
                 def picker(self):
-                    self.leave_settings()
                     if self.open not in driver.windows():
                         if driver.foreground() == self.home:
                             press(self.home, *shortcut)
@@ -716,25 +715,12 @@ def journey(app, env, step):
                     press(self.open, check.ENTER, runs=True)
 
                 def take(self, name):
-                    self.wait(lambda: self.look(self.front(), name=name, focus=True).get("focused"), name)
-                    press(self.front(), check.ENTER, runs=True)
-
-                def front(self):
-                    """The window of Ibis the person is in: Choose Library opens its menu in Settings."""
-                    window = driver.foreground()
-                    return window if driver.owner(window) == process.pid else self.open
-
-                def leave_settings(self):
-                    settings = self.front()
-                    if settings in driver.windows() and driver.title(settings) == "Ibis Settings":
-                        press(settings, 0x12, 0x73)  # Alt+F4
-                        wait(process, lambda: settings not in driver.windows(), "Settings to close")
+                    self.wait(lambda: self.look(self.open, name=name, focus=True).get("focused"), name)
+                    press(self.open, check.ENTER, runs=True)
 
                 def choose_library(self, file):
                     self.pick(file)
-                    wait(process, lambda: read(self.front(), action="HomeReviewControl",
-                                               reviewQuery={"name": file.name}).get("name"), f"{file.name} as the library")
-                    self.picker()
+                    self.open = search()
 
                 def offered(self, *names):
                     return any(self.look(self.open, name=name).get("name") for name in names)

@@ -644,7 +644,8 @@ public sealed partial class PickerWindow
         if (!CanChooseLibraryFile || savedSettings is not { LibraryExtensions.Length: > 0 } state)
             return;
 
-        QueueLibraryChoice(() => LibraryFilePicker.Pick(owner, state.LibraryExtensions, missing), origin);
+        QueueLibraryChoice(() => LibraryFilePicker.Pick(owner, state.LibraryExtensions, missing) is { } file
+            ? new SettingsChangeRequestChooseFile(file) : null, origin);
     }
 
     private bool CanChooseLibraryFile => !choosingLibraryFile && !opening && engine is not null &&
@@ -687,7 +688,8 @@ public sealed partial class PickerWindow
             switch (dropped)
             {
                 case DroppedFilesOpenLibrary library:
-                    QueueLibraryChoice(() => AppWindow.IsVisible && showing == drop ? library.Path : null);
+                    QueueLibraryChoice(() => AppWindow.IsVisible && showing == drop
+                        ? new SettingsChangeRequestChooseFile(library.Path) : null);
                     break;
                 case DroppedFilesLookUpPdf pdf:
                     LookUp(new PickerIntentLookupPdf(pdf.Path));
@@ -702,7 +704,7 @@ public sealed partial class PickerWindow
         });
     }
 
-    private void QueueLibraryChoice(Func<string?> selectFile, SettingsRows? origin = null)
+    private void QueueLibraryChoice(Func<SettingsChangeRequest?> choose, SettingsRows? origin = null)
     {
         CancelScreenSearch();
         choosingLibraryFile = true;
@@ -717,9 +719,13 @@ public sealed partial class PickerWindow
                 if (closing.IsCancellationRequested || origin?.IsClosed == true)
                     return;
 
-                string? file = selectFile();
-                if (file is not null && !closing.IsCancellationRequested && origin?.IsClosed != true)
-                    problem = await ApplySettingsChange(client, new SettingsChangeRequestChooseFile(file), showPicker: origin is null);
+                if (choose() is { } request && !closing.IsCancellationRequested && origin?.IsClosed != true)
+                {
+                    // What is typed from here on is a search in the chosen library.
+                    if (origin is null && !formatOpen)
+                        Search.Text = "";
+                    problem = await ApplySettingsChange(client, request, showPicker: origin is null);
+                }
             }
             catch (Exception error) when (error is COMException or UnauthorizedAccessException)
             {
@@ -763,10 +769,18 @@ public sealed partial class PickerWindow
             return null;
 
         if (showPicker && !AppWindow.IsVisible)
-            ShowPopup(forceForeground: true);
+        {
+            ShowPopup(forceForeground: true, openLibrary: false);
+            // Only a summon searches what is selected in the app behind.
+            capture = capture is null ? null : capture with { Selection = null, Clue = null };
+            OpenForTarget();
+        }
         else
         {
-            BeginLibraryOpen();
+            if (showPicker && !formatOpen)
+                BeginLibrarySwitch(Search.Text);
+            else
+                BeginLibraryOpen();
             await OpenLibrary(client, reload: true, summoned: false);
         }
         return null;

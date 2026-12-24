@@ -580,7 +580,7 @@ fn undoing_removed_reference_preserves_newer_locator_edits() {
         let removed = act(&mut picker, &engine, json!({"intent":remove,"item":first}));
         assert_eq!(removed.citation.len(), 1);
         assert!(removed.can_undo);
-        assert!(matches!(removed.screen.notice.unwrap().kind, PickerNoticeKind::Removal));
+        assert!(matches!(removed.screen.notice.unwrap().kind, PickerNoticeKind::Undo));
         let edited = act(
             &mut picker,
             &engine,
@@ -588,7 +588,7 @@ fn undoing_removed_reference_preserves_newer_locator_edits() {
                 "locator":{"term":"page","value":"28"}, "prefix":"compare",
             }}),
         );
-        assert!(matches!(edited.screen.notice.unwrap().kind, PickerNoticeKind::Removal));
+        assert!(matches!(edited.screen.notice.unwrap().kind, PickerNoticeKind::Undo));
         let restored = act(&mut picker, &engine, json!({"intent":"undo"}));
         assert!(restored.screen.notice.is_none());
         assert_eq!(restored.citation.len(), 2);
@@ -666,7 +666,7 @@ fn undoing_removed_reference_retires_its_notice_when_replaced() {
     );
     // Undo is the notice's own button, so a long name never pushes it out of view.
     let notice = removed.screen.notice.unwrap();
-    assert!(matches!(notice.kind, PickerNoticeKind::Removal));
+    assert!(matches!(notice.kind, PickerNoticeKind::Undo));
     assert_eq!(notice.command, Some(PickerActionId::Undo));
     assert_eq!(notice.action_label.as_deref(), Some("Undo"));
     assert!(
@@ -1788,7 +1788,7 @@ fn redo_repeats_the_last_citation_edit_and_a_new_edit_replaces_it() {
     assert!(removed_again.can_undo && !removed_again.can_redo);
     assert!(matches!(
         removed_again.screen.notice.unwrap().kind,
-        PickerNoticeKind::Removal
+        PickerNoticeKind::Undo
     ));
     let restored = act(&mut picker, &engine, json!({"intent":"undo"}));
     let edited = act(
@@ -4252,7 +4252,7 @@ fn an_edit_saved_in_the_library_is_what_an_open_picker_finds_and_the_file_keeps_
 }
 
 #[test]
-fn a_citation_being_built_keeps_its_reference_when_the_library_switches() {
+fn a_citation_being_built_never_takes_the_same_key_from_another_library() {
     use crate::picker::connection::{Access, Checks, Connection, Histories, Services, Turned};
     use crate::{method::ShellMethod, settings};
     use std::{
@@ -4329,21 +4329,17 @@ fn a_citation_being_built_keeps_its_reference_when_the_library_switches() {
     open(&mut picker);
     assert_eq!(found(&mut picker), ["Lamp Tides"]);
     let state = act(&mut picker, PickerIntent::Type { query: String::new() });
-    let added: Vec<_> = state.citation.iter().filter(|row| row.added).collect();
-    assert_eq!(added.len(), 1);
+    assert!(
+        state.citation.iter().all(|row| !row.added),
+        "another library has a citation of its own"
+    );
+
+    choose(&first);
+    open(&mut picker);
     let state = act(&mut picker, PickerIntent::Preview);
+    assert_eq!(state.citation.iter().filter(|row| row.added).count(), 1);
     let shown = json!(state.screen.preview).to_string();
     assert!(shown.contains("Vale") && !shown.contains("Marlowe"), "{shown}");
-    // Its key now names the other book, so where keys are written it waits.
-    call(
-        &mut picker,
-        ShellMethod::Open,
-        json!({"language":"en-US","resume":true,"app":"code"}),
-    );
-    let state = act(&mut picker, PickerIntent::Preview);
-    assert!(state.screen.preview.is_none());
-    let shown = json!(state).to_string();
-    assert!(shown.contains("pandoc") && !shown.contains("@tide"));
 }
 
 /// Two references that tie on their last word, and one that `lantern, p` finds too.

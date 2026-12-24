@@ -4025,6 +4025,7 @@ enum PickerEffect: Codable, Hashable, Sendable {
     case quickLook(uris: [String])
     case reveal(uri: String)
     case saveCopy(item: ItemRef, name: String)
+    case reopenLibrary
 
     private enum CodingKeys: String, CodingKey {
         case effect = "effect"
@@ -4050,6 +4051,7 @@ enum PickerEffect: Codable, Hashable, Sendable {
         case "quick-look": self = .quickLook(uris: try container.decode([String].self, forKey: .uris))
         case "reveal": self = .reveal(uri: try container.decode(String.self, forKey: .uri))
         case "save-copy": self = .saveCopy(item: try container.decode(ItemRef.self, forKey: .item), name: try container.decode(String.self, forKey: .name))
+        case "reopen-library": self = .reopenLibrary
         default: throw DecodingError.dataCorruptedError(forKey: .effect, in: container, debugDescription: "Unknown PickerEffect")
         }
     }
@@ -4084,6 +4086,8 @@ enum PickerEffect: Codable, Hashable, Sendable {
             try container.encode("save-copy", forKey: .effect)
             try container.encode(item, forKey: .item)
             try container.encode(name, forKey: .name)
+        case .reopenLibrary:
+            try container.encode("reopen-library", forKey: .effect)
         }
     }
 }
@@ -4716,12 +4720,12 @@ enum PickerNoticeAction: String, Codable, Hashable, Sendable {
 enum PickerNoticeKind: String, Codable, Hashable, Sendable {
     case onlineResult = "online-result"
     case problem = "problem"
-    case removal = "removal"
     case copy = "copy"
     case resumedDraft = "resumed-draft"
     case offer = "offer"
     case tip = "tip"
     case remark = "remark"
+    case undo = "undo"
 }
 
 struct PickerOpenRequest: Codable, Hashable, Sendable {

@@ -1126,6 +1126,9 @@ pub enum PickerEffect {
         item: ItemRef,
         name: String,
     },
+    /// Undo switched the library back: open it again with this citation and
+    /// search. It happens whatever the person typed since.
+    ReopenLibrary {},
 }
 
 /// One copy command. Only the engine retains and revalidates the rich content.
@@ -1757,7 +1760,8 @@ pub enum PickerOutputDecision {
 pub enum PickerNoticeKind {
     OnlineResult,
     Problem,
-    Removal,
+    /// The newest change, with Undo: a removed reference or a library switch.
+    Undo,
     Copy,
     ResumedDraft,
     Offer,
