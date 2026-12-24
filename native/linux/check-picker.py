@@ -1283,6 +1283,24 @@ def x11_paste(binary):
                     assert clipboard() == expected.encode()
                     assert not frame.getState().contains(pyatspi.STATE_SHOWING)
                     look()
+                    # Somebody who knows the name types it and presses Return before the match shows.
+                    for count, missed in ((2, False), (3, True)):
+                        output("xdotool", "windowactivate", "--sync", editor_window)
+                        subprocess.run([binary], env=environment, check=True, timeout=5)
+                        output("xdotool", "windowactivate", "--sync", window)
+                        frame = wait(lambda: named(desktop, "Ibis", pyatspi.ROLE_FRAME), "the picker did not reopen")
+                        wait(lambda: (search := named(frame, say("picker-search-label"))) and
+                             search.getState().contains(pyatspi.STATE_FOCUSED), "Search was not ready")
+                        if missed:
+                            type_text("zznosuchwork")
+                            wait(lambda: named(frame, say("picker-no-matches-for", query="zznosuchwork")),
+                                 "the picker did not say that nothing matched")
+                            key("ctrl+a")
+                        type_text("Synthetic signals")
+                        key("Return")
+                        cited = (expected * count).join(SENTENCE)
+                        wait(lambda: editor_text() == cited,
+                             f"Return right after typing{' over a miss' if missed else ''} did not paste")
                 print(f"X11 Return hid the picker and pasted into the invented editor: {expected}")
                 subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"before Alt+Enter",
                                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
