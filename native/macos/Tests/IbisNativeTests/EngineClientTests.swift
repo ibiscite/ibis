@@ -329,7 +329,7 @@ final class EngineClientTests: XCTestCase {
         let opening = PickerOpenRequest(app: nil, appRun: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS,
                                         presentation: nil, reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: false)
         let regular = try await picker.openWhenRead(opening)
-        XCTAssertEqual(regular.libraries.map(\.kind), [.snapshot], "Without a source, the picker opens the Library kept on this Mac.")
+        XCTAssertEqual(regular.libraries.map(\.kind), [], "Nothing is chosen for the person.")
         let practice = try await picker.openPractice(.enUS)
         XCTAssertEqual(practice.state.query, "")
         let search = try await picker.practice(.type(query: "shannon"))
@@ -361,7 +361,7 @@ final class EngineClientTests: XCTestCase {
         let resuming = PickerOpenRequest(app: capture.app, appRun: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS,
                                          presentation: nil, reload: nil, resume: true, rowsFirst: nil, site: nil, summoned: false)
         let empty = try await picker.openWhenRead(resuming)
-        XCTAssertEqual(empty.libraries.map(\.kind), [.snapshot], "Without a source, the picker opens the Library kept on this Mac.")
+        XCTAssertEqual(empty.libraries.map(\.kind), [], "Nothing is chosen for the person.")
         _ = try await settings.chooseLibrary(fixture.library)
 
         let reopenedPicker = fixture.client()
@@ -379,7 +379,7 @@ final class EngineClientTests: XCTestCase {
         let opening = PickerOpenRequest(app: nil, appRun: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS,
                                         presentation: nil, reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: nil)
         let empty = try await settings.openWhenRead(opening)
-        XCTAssertEqual(empty.libraries.map(\.kind), [.snapshot], "Without a source, the picker opens the Library kept on this Mac.")
+        XCTAssertEqual(empty.libraries.map(\.kind), [], "Nothing is chosen for the person.")
         let saved = try await settings.chooseLibrary(fixture.library)
         XCTAssertEqual(saved.libraries.first?.name, fixture.library.lastPathComponent)
         XCTAssertEqual(saved.libraries.first?.missing, false)
@@ -416,11 +416,11 @@ final class EngineClientTests: XCTestCase {
         try FileManager.default.moveItem(at: fixture.library, to: missing)
         let moved = try await settings.readSettings()
         XCTAssertEqual(moved.libraries.first?.missing, true)
-        // The Library keeps the moved file's references, and the picker offers to find the file.
+        // Ibis keeps no copy of the references, so the picker offers to find the file.
         let lost = try await fixture.client().openWhenRead(opening)
-        XCTAssertEqual(lost.libraries.first?.condition, .ready)
-        XCTAssertEqual(lost.state.screen.notice?.status?.cause, .libraryMissing)
-        XCTAssertEqual(lost.state.screen.notice?.status?.fix, .locateLibrary)
+        XCTAssertEqual(lost.libraries.first?.condition, .missing)
+        XCTAssertEqual(lost.state.screen.empty?.kind, .missing)
+        XCTAssertEqual(lost.state.screen.empty?.primary?.id, .locateLibrary)
         let recovered = try await settings.chooseLibrary(missing)
         XCTAssertEqual(recovered.libraries.first?.name, missing.lastPathComponent)
         let reopened = try await fixture.client().openWhenRead(opening)

@@ -543,15 +543,48 @@ impl Client {
         self.trash(&path, version)
     }
 
+    /// Fill an item's empty Citation Key field. One that has a key by now, in the
+    /// field or in Extra, or that changes meanwhile, stays as it is.
+    pub(super) fn set_citation_key(&self, library: Library, item: &str, key: &str) -> Result<(), WriteError> {
+        if !valid_key(item) || !ibis_core::contract::usable_citation_key(key) {
+            return Err(WriteProblem::Invalid.into());
+        }
+        let path = format!("{}/items/{item}", self.prefix(library));
+        let current = self.get(&path)?;
+        if current.status().as_u16() == 404 {
+            return Err(WriteProblem::UnknownReference.into());
+        }
+        let current: Value = read_json(current)?;
+        let data = &current["data"];
+        let text = |name: &str| data[name].as_str().unwrap_or_default();
+        let in_extra = text("extra").lines().any(|line| {
+            line.split_once(':')
+                .is_some_and(|(name, _)| name.trim().eq_ignore_ascii_case("citation key"))
+        });
+        if data["deleted"] == true || data["deleted"] == 1 || !text("citationKey").trim().is_empty() || in_extra {
+            return Err(WriteProblem::Changed.into());
+        }
+        let version = current["version"].as_u64().ok_or(WriteProblem::ZoteroWrite)?;
+        self.patch(&path, version, &json!({"citationKey": key}))
+    }
+
     fn trash(&self, path: &str, version: u64) -> Result<(), WriteError> {
+        match self.patch(path, version, &json!({"deleted": 1})) {
+            Err(error) if error.kind == WriteProblem::UnknownReference => Ok(()),
+            done => done,
+        }
+    }
+
+    fn patch(&self, path: &str, version: u64, change: &Value) -> Result<(), WriteError> {
         let response = self
             .headers(self.agent().patch(format!("{}{path}", self.root)), true)
             .header(VERSION, version.to_string())
             .header("Content-Type", "application/json")
-            .send(br#"{"deleted":1}"#.as_slice())
+            .send(change.to_string().as_bytes())
             .map_err(|_| WriteProblem::ZoteroWrite)?;
         match response.status().as_u16() {
-            404 | 204 if self.pinned(&response) => Ok(()),
+            204 if self.pinned(&response) => Ok(()),
+            404 if self.pinned(&response) => Err(WriteProblem::UnknownReference.into()),
             status => Err(refused(status, path).unwrap_or_else(|| self.status(&response)).into()),
         }
     }
@@ -1289,6 +1322,11 @@ pub(super) fn key() -> Result<String, WriteError> {
         .into_iter()
         .map(|byte| char::from(ALPHABET[usize::from(byte & 31)]))
         .collect())
+}
+
+#[cfg(test)]
+pub(crate) fn serve_zotero(answer: impl FnMut(&str, &Value) -> (u16, u64, Value) + 'static) {
+    tests::serve(answer);
 }
 
 #[cfg(test)]

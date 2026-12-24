@@ -3782,7 +3782,6 @@ enum SettingsDeclaration {
         "preview-page-text": .previewPageText,
         "preview-page-thumbnail": .previewPageThumbnail,
         "preview-pages": .previewPages,
-        "preview-passages": .previewPassages,
         "preview-previous-match": .previewPreviousMatch,
         "preview-previous-page": .previewPreviousPage,
         "preview-print": .previewPrint,

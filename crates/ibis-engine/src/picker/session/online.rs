@@ -192,7 +192,67 @@ struct Inputs {
     bibtex: Option<PathBuf>,
 }
 
+/// The keys as a question names them: the first three, then how many more there are is left open.
+fn named_keys(keys: &[crate::write::SuggestedKey]) -> String {
+    let mut named: Vec<_> = keys.iter().take(3).map(|(_, key)| key.as_str()).collect();
+    if keys.len() > named.len() {
+        named.push("…");
+    }
+    named.join(", ")
+}
+
 impl PickerSession {
+    /// Whether the notice shown now asks to save keys.
+    fn asks_for_keys(&self) -> bool {
+        !self.keyless.is_empty()
+            && self.rendered.as_ref().is_some_and(
+                |cached| matches!(&cached.result, Err(problem) if problem.fix == Some(PickerFix::SaveCitationKeys)),
+            )
+    }
+
+    /// A format that cites by key can't cite a reference without one. Ask once
+    /// for all of them, or say where the person can add it.
+    pub(super) fn offer_keys(
+        &mut self,
+        engine: &Engine,
+        entries: &[PickerEntry],
+        mut problem: PickerStatus,
+    ) -> PickerStatus {
+        self.keyless.clear();
+        let Ok(snapshot) = engine.snapshot() else {
+            return problem;
+        };
+        let mut items: Vec<ItemRef> = Vec::new();
+        for id in entries.iter().map(|entry| &entry.row.id) {
+            let record = snapshot.get(id).and_then(|object| object.object.as_record());
+            if record.is_some_and(|record| record.citation_key() == Ok(None)) && !items.contains(id) {
+                items.push(id.clone());
+            }
+        }
+        let title = problem.subject.clone().unwrap_or_default();
+        if let Some(keys) = engine.suggest_keys(&items) {
+            let named = named_keys(&keys);
+            problem.text = match keys.as_slice() {
+                [(_, key)] if !title.is_empty() => {
+                    catalogue::say(self.language, "picker-key-offer", &[("title", &title), ("key", key)])
+                }
+                _ => catalogue::count_with(self.language, "picker-keys-offer", keys.len(), &[("keys", &named)])
+                    .unwrap_or_default(),
+            };
+            problem.fix = Some(PickerFix::SaveCitationKeys);
+            self.keyless = keys;
+        } else if self
+            .opening
+            .library
+            .as_ref()
+            .is_some_and(|library| matches!(library.kind, LibraryKind::Zotero | LibraryKind::ZoteroWeb))
+            && !title.is_empty()
+        {
+            problem.text = catalogue::say(self.language, "picker-key-add-in-zotero", &[("title", &title)]);
+        }
+        problem
+    }
+
     pub(in crate::picker) fn awaiting_lookup_consent(&self) -> bool {
         !self.practice && self.online.confirmation.as_deref() == Some(self.reference_query().trim())
     }
@@ -260,6 +320,7 @@ impl PickerSession {
             bibtex: inputs.bibtex.is_some(),
             undo: self.online.undo.is_some(),
             copy: self.online.result.as_ref().is_some_and(|(_, copy)| *copy),
+            keyless: self.asks_for_keys(),
         };
         let mut offered: Vec<_> = commands::ALL
             .iter()
@@ -536,6 +597,23 @@ impl PickerSession {
                 self.search(engine)?;
                 (
                     Some(crate::catalogue::say(self.language, "picker-online-undone", &[])),
+                    false,
+                )
+            }
+            SaveCitationKeys => {
+                let keys = std::mem::take(&mut self.keyless);
+                let saved = engine.save_keys(&keys, cancel);
+                // Whatever was saved, the citation is read again with the keys it has now.
+                self.forget_preview();
+                self.search(engine)?;
+                saved?;
+                let keys = named_keys(&keys);
+                (
+                    Some(crate::catalogue::say(
+                        self.language,
+                        "picker-keys-saved",
+                        &[("keys", &keys)],
+                    )),
                     false,
                 )
             }

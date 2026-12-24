@@ -953,7 +953,6 @@ enum PickerWord {
     case previewPageText
     case previewPageThumbnail
     case previewPages
-    case previewPassages
     case previewPreviousMatch
     case previewPreviousPage
     case previewPrint
@@ -1993,7 +1992,6 @@ enum PickerWords {
             .previewPageText: "نص الصفحة",
             .previewPageThumbnail: "صورة مصغّرة للصفحة",
             .previewPages: "الصفحات",
-            .previewPassages: "المقتطفات",
             .previewPreviousMatch: "النتيجة السابقة",
             .previewPreviousPage: "الصفحة السابقة",
             .previewPrint: "طباعة…",
@@ -2965,7 +2963,6 @@ enum PickerWords {
             .previewPageText: "Page Text",
             .previewPageThumbnail: "Page thumbnail",
             .previewPages: "Pages",
-            .previewPassages: "Passages",
             .previewPreviousMatch: "Previous Match",
             .previewPreviousPage: "Previous Page",
             .previewPrint: "Print…",
@@ -3937,7 +3934,6 @@ enum PickerWords {
             .previewPageText: "Texto de la página",
             .previewPageThumbnail: "Miniatura de página",
             .previewPages: "Páginas",
-            .previewPassages: "Pasajes",
             .previewPreviousMatch: "Coincidencia anterior",
             .previewPreviousPage: "Página anterior",
             .previewPrint: "Imprimir…",
@@ -4909,7 +4905,6 @@ enum PickerWords {
             .previewPageText: "ページのテキスト",
             .previewPageThumbnail: "ページのサムネイル",
             .previewPages: "ページ",
-            .previewPassages: "抜粋",
             .previewPreviousMatch: "前の検索結果",
             .previewPreviousPage: "前のページ",
             .previewPrint: "印刷…",
@@ -5881,7 +5876,6 @@ enum PickerWords {
             .previewPageText: "页面文本",
             .previewPageThumbnail: "页面缩略图",
             .previewPages: "页面",
-            .previewPassages: "摘录",
             .previewPreviousMatch: "上一个匹配项",
             .previewPreviousPage: "上一页",
             .previewPrint: "打印…",

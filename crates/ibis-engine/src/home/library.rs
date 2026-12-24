@@ -503,6 +503,9 @@ impl Browse {
                     .into_iter()
                     .collect(),
                 has_pdf,
+                can_attach: engine
+                    .as_ref()
+                    .is_some_and(|engine| engine.proposal_path(&record.id.library).is_some()),
                 edit: home.filter(|_| full).and_then(|home| edit(home, record, zotero, words)),
             }
         };
@@ -641,6 +644,7 @@ fn library_words(words: Words) -> HomeLibraryWords {
         documents: get("home-documents"),
         empty: get("home-local-ready"),
         pdf: get("home-local-pdf"),
+        attach_pdf: get("home-attach-pdf"),
         refresh: get("home-refresh"),
     }
 }

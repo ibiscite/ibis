@@ -3416,7 +3416,6 @@ preview-copy-selection = 复制
 preview-copy = 复制
 preview-copy-with-citation = 复制并附上引文
 preview-review-scan = 核对识别的文本
-preview-passages = 摘录
 preview-recognized = 识别的文本
 preview-error-print = 无法打印此 PDF
 preview-error-scan = 无法识别此页的文本

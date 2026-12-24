@@ -901,30 +901,23 @@ mod tests {
         }
     }
 
+    /// A new message needs no draft: English says it. A draft of English that
+    /// has changed since would say something else, so it is redone or taken out.
     #[test]
-    fn every_machine_preview_has_all_current_messages() {
-        let english = record::ids(SOURCE);
-        let mut gaps = Vec::new();
-        for language in Language::ALL {
-            if language.review() != ibis_core::contract::Review::Machine {
-                continue;
-            }
-            let tag = language.tag();
-            let translation = source(language);
-            let ids: BTreeSet<_> = record::ids(translation).into_iter().collect();
-            for id in &english {
-                if !ids.contains(id) {
-                    gaps.push(format!("{tag} missing {id}"));
-                }
-            }
-            for id in record::stale(SOURCE, translation, &read_record(tag)) {
-                gaps.push(format!("{tag} stale {id}"));
-            }
-        }
+    fn no_draft_says_what_english_no_longer_does() {
+        let drafts = Language::ALL
+            .into_iter()
+            .filter(|language| language.review() == ibis_core::contract::Review::Machine);
+        let old: Vec<_> = drafts
+            .flat_map(|language| {
+                let stale = record::stale(SOURCE, source(language), &read_record(language.tag()));
+                stale.into_iter().map(move |id| format!("{} {id}", language.tag()))
+            })
+            .collect();
         assert!(
-            gaps.is_empty(),
-            "Translate and record these messages:\n{}",
-            gaps.join("\n")
+            old.is_empty(),
+            "Redo these drafts and record them, or remove them and their records:\n{}",
+            old.join("\n")
         );
     }
 

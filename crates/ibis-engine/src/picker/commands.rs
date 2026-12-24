@@ -88,6 +88,8 @@ pub(super) struct OnlineFacts {
     pub bibtex: bool,
     pub undo: bool,
     pub copy: bool,
+    /// Chosen Zotero references without a key, and keys to save for them.
+    pub keyless: bool,
 }
 
 #[derive(Clone, Copy)]

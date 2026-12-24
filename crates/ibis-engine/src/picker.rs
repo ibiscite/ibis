@@ -1375,6 +1375,7 @@ fn preview(
     let status = |problem: Problem| {
         use PickerProblemKind as P;
         let (cause, fix) = match problem.info.recovery() {
+            _ if problem.info.message.id == "problem-missing-key" => (P::NoCitationKey, Some(PickerFix::ChooseFormat)),
             Recovery::ChooseOutput | Recovery::ChooseStyle => (P::FormatUnavailable, Some(PickerFix::ChooseFormat)),
             Recovery::EditLocator => (P::InvalidLocator, Some(PickerFix::EditLocator)),
             Recovery::ChooseForm | Recovery::EditCitation => (P::InvalidCitation, Some(PickerFix::EditCitation)),

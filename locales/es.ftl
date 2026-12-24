@@ -3704,7 +3704,6 @@ preview-copy-selection = Copiar
 preview-copy = Copiar
 preview-copy-with-citation = Copiar con cita
 preview-review-scan = Revisar texto reconocido
-preview-passages = Pasajes
 preview-recognized = Texto reconocido
 preview-error-print = No se pudo imprimir este PDF
 preview-error-scan = No se pudo reconocer el texto de esta página

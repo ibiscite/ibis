@@ -2957,6 +2957,14 @@ picker-native-no-missing-file = There’s no missing library file to find.
 picker-native-text-limit = The picker is at its text size limit.
 picker-native-no-notice = There’s no notice to act on.
 picker-native-no-search = The search is already clear.
+picker-save-citation-keys = Save in Zotero
+picker-key-offer = “{ $title }” has no citation key. Save { $key } as its key in Zotero?
+picker-keys-offer = { $count ->
+    [one] A reference has no citation key. Save { $keys } as its key in Zotero?
+   *[other] { $count } references have no citation key. Save { $keys } as their keys in Zotero?
+}
+picker-key-add-in-zotero = “{ $title }” has no citation key. Add one in its Citation Key field in Zotero, or choose another format.
+picker-keys-saved = Saved in Zotero: { $keys }
 picker-native-citation-unavailable = Ibis couldn’t prepare this citation. Check the selected references and format.
 picker-native-find-library = Find { $name }…
 picker-native-zotero = Zotero
@@ -3854,7 +3862,6 @@ preview-copy-selection = Copy
 preview-copy = Copy
 preview-copy-with-citation = Copy with Citation
 preview-review-scan = Review recognized text
-preview-passages = Passages
 preview-recognized = Recognized text
 preview-error-print = Couldn’t print this PDF
 preview-error-scan = Couldn’t recognize text on this page
@@ -3906,6 +3913,9 @@ home-local-author = Author
 home-local-year = Year
 home-local-notes = Notes
 home-local-cite = Copy Citation
+home-attach-pdf = Attach PDF…
+home-pdf-attached = Attached { $file }. The PDF stays where it is.
+home-pdf-attached-already = { $file } is attached already.
 home-local-undo = Undo { $action }
 home-local-name = Name
 home-local-all = All

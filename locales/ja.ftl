@@ -3593,7 +3593,6 @@ preview-copy-selection = コピー
 preview-copy = コピー
 preview-copy-with-citation = 引用付きでコピー
 preview-review-scan = 認識したテキストを確認
-preview-passages = 抜粋
 preview-recognized = 認識したテキスト
 preview-error-print = このPDFをプリントできませんでした
 preview-error-scan = このページのテキストを認識できませんでした

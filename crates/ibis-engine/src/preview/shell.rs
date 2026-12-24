@@ -1372,11 +1372,7 @@ impl View {
         extension: &str,
         save: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
     ) -> Result<Reply, EngineError> {
-        let name = if extension == "md" {
-            format!("{}.md", word("preview-passages", &[]))
-        } else {
-            format!("Selection.{extension}")
-        };
+        let name = format!("Selection.{extension}");
         let path = crate::service::reading::stage_export(&name, save)?;
         Ok(effect(Effect::File {
             path: path.to_str().ok_or_else(unavailable)?.into(),

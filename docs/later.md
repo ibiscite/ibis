@@ -24,8 +24,9 @@ can change a language from `Machine` to `Reviewed`.
 
 ### Keeping the catalogues current
 
-When English changes, run `node scripts/translations.mjs stale`. Check new
-and stale messages against English, including variables, references,
+The drafts rest until after the first release. A new message needs none:
+English says it. When English changes, run `node scripts/translations.mjs stale`,
+then remove the old draft and its record, or redo it. To redo one, check it against English, including variables, references,
 selectors, plural forms and platform names. Record reviewed IDs with
 `node scripts/translations.mjs record TAG ID ...` and regenerate with
 `node scripts/gen.mjs`.

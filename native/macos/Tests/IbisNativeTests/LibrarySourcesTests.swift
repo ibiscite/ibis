@@ -33,13 +33,13 @@ final class LibrarySourcesTests: XCTestCase {
         XCTAssertEqual(state.library?.summary, fixture.library.lastPathComponent)
         XCTAssertEqual(state.library?.actions.first?.command, .open)
 
-        // A fresh picker falls back to the references saved in the Library.
+        // A fresh picker has nothing to fall back on, and says that the file cannot be read.
         let cold = try await fixture.client().openWhenRead(request)
         state.opened(cold)
-        XCTAssertEqual(libraries.savedCondition, .ready)
+        XCTAssertEqual(libraries.savedCondition, .unreadable)
         XCTAssertNil(libraries.missingFile)
-        XCTAssertEqual(cold.state.screen.notice?.status?.cause, .libraryRefreshFailed)
-        XCTAssertEqual(cold.state.screen.notice?.status?.fix, .reloadLibrary)
+        XCTAssertEqual(cold.state.screen.empty?.kind, .unreadable)
+        XCTAssertEqual(cold.state.screen.empty?.primary?.id, .chooseLibrary)
     }
 
     @MainActor
@@ -67,7 +67,7 @@ final class LibrarySourcesTests: XCTestCase {
         state.opened(try await engine.openWhenRead(request))
         try FileManager.default.moveItem(at: moved, to: fixture.library)
         libraries.read(try await engine.readSettings())
-        XCTAssertEqual(libraries.savedCondition, .ready, "The picker kept working from the saved references.")
+        XCTAssertNil(libraries.savedCondition, "The file is back, and nothing has read it yet.")
         XCTAssertNil(libraries.missingFile)
         state.opened(try await engine.openWhenRead(request))
         XCTAssertEqual(libraries.savedCondition, .ready)

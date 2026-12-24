@@ -3777,7 +3777,6 @@ preview-copy-selection = نسخ
 preview-copy = نسخ
 preview-copy-with-citation = انسخ مع الاستشهاد
 preview-review-scan = مراجعة النص المتعرّف عليه
-preview-passages = المقتطفات
 preview-recognized = نص متعرّف عليه
 preview-error-print = تعذّرت طباعة ملف PDF هذا
 preview-error-scan = تعذّر التعرّف على النص في هذه الصفحة
