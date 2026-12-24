@@ -279,7 +279,7 @@ fn a_person_and_an_ai_app_add_with_one_key_rule_dialect_duplicate_rule_and_undo(
     .unwrap()
     .clone();
     let target = Destination::Bibtex {
-        file: bib::target(&bib.canonicalize().unwrap()).unwrap(),
+        file: bib::target(Chosen::saved(&bib.canonicalize().unwrap())).unwrap(),
         project: None,
     };
     let add = |review| {

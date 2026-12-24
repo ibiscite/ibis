@@ -15,6 +15,8 @@ use thiserror::Error;
 
 mod database;
 mod keys;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+mod links;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod mounts;
 mod platform;
@@ -290,6 +292,99 @@ pub fn trusted_folder(path: &Path) -> PathBuf {
         return resolved;
     }
     path.to_owned()
+}
+
+/// The real place of a file a person chose or typed. Links in the path, the
+/// file's own name included, are followed once, here, and every later step
+/// uses the real place, so a link changed afterwards leads nowhere.
+///
+/// Only code that has the person's own choice makes one: a typed argument, a
+/// window's file panel, or a place saved from such a choice. A path from an AI
+/// app, a document or a library never does. It is never read from a request,
+/// so no request can claim to be the person.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Chosen(PathBuf);
+
+impl Chosen {
+    /// A file, there or not yet. A path that leaves this computer's disks
+    /// without a link stays as typed. A link that leads off them, in a circle
+    /// or to another kind of file is an error.
+    pub fn file(path: &Path) -> Result<Self, ClosedError> {
+        let kind = |path: &Path| path.extension().map(std::ffi::OsStr::to_ascii_lowercase);
+        let real = Self::folder(path)?;
+        if path.extension().is_some() && kind(&real.0) != kind(path) {
+            return Err(ClosedError::UnsafeSource);
+        }
+        Ok(real)
+    }
+
+    /// The place for a new file: its folder's links are followed, and a link
+    /// already at its name stays there and counts as a file in the way.
+    pub fn destination(path: &Path) -> Result<Self, ClosedError> {
+        match (path.parent(), path.file_name()) {
+            (Some(folder), Some(name)) => Ok(Self(Self::folder(folder)?.0.join(name))),
+            _ => Ok(Self(path.to_owned())),
+        }
+    }
+
+    /// A place saved when the person chose it. Nothing is followed again; see
+    /// [`Self::stands`] before it is used.
+    pub fn saved(path: &Path) -> Self {
+        Self(path.to_owned())
+    }
+
+    /// Whether the place is still itself, and not now reached through a link.
+    pub fn stands(&self) -> bool {
+        Self::folder(&self.0).is_ok_and(|now| now == *self)
+    }
+
+    fn folder(path: &Path) -> Result<Self, ClosedError> {
+        let given = path.to_owned();
+        Control::within(Arc::new(|| false), LOCAL_FILE_BUDGET)
+            .local_io(move |control| platform::chosen(&given, control))
+            .map(Self)
+    }
+}
+
+impl std::ops::Deref for Chosen {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl From<Chosen> for PathBuf {
+    fn from(chosen: Chosen) -> Self {
+        chosen.0
+    }
+}
+
+/// A path an AI app named. It opens nothing by itself and never becomes
+/// [`Chosen`]: it is read where it says, refusing every link, or where the
+/// person's own choice already reaches.
+#[derive(Clone, Debug)]
+pub struct NamedByApp(PathBuf);
+
+impl NamedByApp {
+    pub fn new(path: &str) -> Option<Self> {
+        Some(Self(path.into())).filter(|named| named.0.is_absolute())
+    }
+
+    /// The path as it was named, for a reader that refuses every link.
+    pub fn as_named(&self) -> &Path {
+        &self.0
+    }
+
+    /// The real place this leads to, when that is one of the files the person
+    /// chose or is in its folder. The app could name that place directly, so a
+    /// link to it gives nothing more.
+    pub fn beside(&self, chosen: &[Chosen]) -> Option<PathBuf> {
+        let real = Chosen::file(&self.0).ok()?;
+        chosen
+            .iter()
+            .any(|file| real == *file || file.parent().is_some_and(|folder| real.starts_with(folder)))
+            .then_some(real.0)
+    }
 }
 
 /// Resolve a folder only after the platform has established local residency.

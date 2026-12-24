@@ -1,7 +1,7 @@
 // The Obsidian API stand-in. crates/ibis-cli/tests/plugins.rs supplies the
 // built command.
 import assert from "node:assert/strict";
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import Module, { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1278,11 +1278,13 @@ test("with no library named, a looked-up reference goes into the Ibis app's libr
   notices.length = 0;
   await opened.onChooseSuggestion(found[0]);
   Modal.prototype.open = open;
-  assert.equal(title, "My References.bib");
+  // The review names the whole place, so two files of one name are told apart.
+  const place = await realpath(library);
+  assert.equal(title, place);
   assert.match(await readFile(library, "utf8"), /@article\{lin2025,/);
   assert.equal(opened.inputEl.value, "lin2025");
   const [added] = notices;
-  assert.equal(added.text, "Added \u2068@lin2025\u2069 to \u2068My References.bib\u2069. Undo");
+  assert.equal(added.text, `Added \u2068@lin2025\u2069 to \u2068${place}\u2069. Undo`);
   await added.buttons[0].click();
   assert.deepEqual(await readFile(library), before);
   assert.equal(notices.at(-1), "Removed \u2068@lin2025\u2069 again.");
