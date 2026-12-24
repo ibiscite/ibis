@@ -1546,6 +1546,7 @@ word-pane-action-engine-invalid-reply = أعاد Ibis ردًا غير صالح.
 word-pane-action-engine-failed = أخفق Ibis: { $reason }
 word-pane-action-fields-refused = رفض Ibis الطلب: { $reason }
 word-pane-action-document-changed = تغيّر المستند أثناء عمل Ibis. أعد المحاولة.
+word-pane-action-halfway = توقف Word قبل إكمال التغيير. اختر «تراجع» حتى يعود المستند إلى ما كان عليه، ثم أعد المحاولة.
 word-pane-action-citation-changed = تغيّر الاستشهاد المحدد. أعد قراءة الاستشهادات.
 word-pane-action-placeholder-changed = تغيّر المستند بعد إدراج الحقل الجديد. أعد المحاولة.
 word-pane-action-style-placement = اختر نمطًا يبقي الاستشهادات في موضعها، سواء في المتن أو في الحواشي.

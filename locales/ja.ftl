@@ -2518,6 +2518,7 @@ word-pane-action-engine-invalid-reply = Ibisから無効な応答が返されま
 word-pane-action-engine-failed = Ibisの処理に失敗しました: { $reason }
 word-pane-action-fields-refused = Ibisが要求を拒否しました: { $reason }
 word-pane-action-document-changed = Ibisの処理中に文書が変更されました。もう一度実行してください。
+word-pane-action-halfway = 変更の途中でWordが停止しました。文書が元の状態に戻るまで［元に戻す］を選び、もう一度実行してください。
 word-pane-action-citation-changed = 選択した引用が変更されました。引用を読み込み直してください。
 word-pane-action-placeholder-changed = 新しいフィールドを挿入した後に文書が変更されました。もう一度実行してください。
 word-pane-action-style-placement = 引用の位置が本文内または注のまま変わらないスタイルを選んでください。

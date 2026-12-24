@@ -852,7 +852,7 @@ rows! {
             palette: [],
             facts: [WordPane],
         }
-        /// Where a new citation or bibliography goes, and how citations move between the text and notes: the steps an editor carries out from what it measured.
+        /// Where a new citation or bibliography goes: the steps an editor carries out from what it measured.
         Placement "placement": PlacementRequest => PlacementResult {
             action: Placement Direct,
             deadline: Read,

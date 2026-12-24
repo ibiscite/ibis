@@ -43,9 +43,9 @@ function cursor_(doc, lines, refs) {
       preceding: Array.from(line.text.slice(0, index - line.startIndex)).at(-1) || "" } };
 }
 
-function context_() {
+function context_(tab = DocumentApp.getActiveDocument().getActiveTab().getId()) {
   const doc = DocumentApp.getActiveDocument();
-  const id = doc.getId(), tab = doc.getActiveTab().getId();
+  const id = doc.getId();
   const data = Docs.Documents.get(id, { includeTabsContent: true });
   const tabs = [...data.tabs];
   for (const t of tabs) tabs.push(...(t.childTabs || []));
@@ -259,33 +259,49 @@ function commit_(ctx, { create, requests }) {
     if (!revision) throw Error("actionDocumentChanged");
     return Docs.Documents.batchUpdate({ writeControl: { requiredRevisionId: revision }, requests: changes }, ctx.id);
   }
-  let revision = ctx.revision;
-  // Docs allocates segment IDs. Stage only blank references in descending
-  // order. No field data is touched until the single guarded content batch.
-  if (create.length) {
-    const result = batch(create.reverse(), revision);
-    revision = result.writeControl.requiredRevisionId;
-    const ids = result.replies.reverse().map(r => r.createFootnote.footnoteId);
-    for (const request of requests) {
-      const op = request.insertText || request.updateTextStyle;
-      const target = op?.location || op?.range;
-      if (target?.segmentId?.slot != null) target.segmentId = ids[target.segmentId.slot];
-    }
-  }
+  let revision = ctx.revision, ids = null;
   try {
+    // Docs allocates segment IDs. Stage only blank references in descending
+    // order. No field data is touched until the single guarded content batch.
+    if (create.length) {
+      const result = batch(create.reverse(), revision);
+      revision = result.writeControl.requiredRevisionId;
+      ids = result.replies.reverse().map(r => r.createFootnote.footnoteId);
+      for (const request of requests) {
+        const op = request.insertText || request.updateTextStyle;
+        const target = op?.location || op?.range;
+        if (target?.segmentId?.slot != null) target.segmentId = ids[target.segmentId.slot];
+      }
+    }
     batch(requests, revision);
   } catch (failure) {
-    if (create.length) {
-      // Roll back only the blank references in the exact staged revision.
-      // A lost success reply or a collaborator's edit invalidates this guard.
-      batch(create.map(({ createFootnote: { location } }, i) => {
-        const startIndex = location.index + create.length - 1 - i;
-        return { deleteContentRange: { range: { tabId: ctx.tab, startIndex, endIndex: startIndex + 1 } } };
-      }), revision);
-    }
-    throw failure;
+    if (!settled_(ctx, create, requests, ids, batch)) throw failure;
   }
   return true;
+}
+
+// After a failure the document itself says how far the change came, even when a
+// reply was lost or somebody wrote in it meanwhile: all of it is in, or only
+// the blank footnotes staged for it, which go.
+function settled_(ctx, create, requests, ids, batch) {
+  const now = context_(ctx.tab);
+  const names = ({ body }) => new Set(Object.values(body.namedRanges || {}).flatMap(g => g.namedRanges.map(n => n.name)));
+  const [earlier, there] = [names(ctx), names(now)];
+  const planned = requests.flatMap(r => r.createNamedRange?.name ?? []);
+  if (planned.some(name => !earlier.has(name)) && planned.every(name => there.has(name))) return true;
+  const idOf = ref => ref.footnoteReference.footnoteId;
+  const blank = ref => now.body.footnotes[idOf(ref)].content.every(l =>
+    l.paragraph?.elements.every(e => e.textRun && !e.textRun.content.trim()));
+  // Without the reply that named them, new notes are the staged ones only if
+  // they stand exactly where those went. Somebody else's is never touched.
+  const fresh = now.refs.filter(ref => ids ? ids.includes(idOf(ref)) : !ctx.body.footnotes?.[idOf(ref)]);
+  const put = create.map(r => r.createFootnote.location.index).sort((a, b) => a - b).map((at, i) => at + i);
+  const staged = fresh.filter(blank);
+  if (staged.length && (ids || String(fresh.map(ref => ref.startIndex)) === String(put))) {
+    batch(staged.reverse().map(({ startIndex, endIndex }) =>
+      ({ deleteContentRange: { range: { tabId: ctx.tab, startIndex, endIndex } } })), now.revision);
+  }
+  return false;
 }
 
 function applyEdits(before, pending, prefs, edits, moves) {
