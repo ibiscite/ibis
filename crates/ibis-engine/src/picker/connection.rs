@@ -2025,7 +2025,8 @@ impl<'a> Connection<'a> {
         if open {
             self.last_known = None;
             self.rows_changed |= self.take_found(true);
-            self.engine.refresh_committed(&self.settings)?;
+            // Another opening may have saved what it read.
+            self.rows_changed |= self.engine.refresh_committed(&self.settings)?;
             let retired = std::mem::take(&mut self.retired);
             if !request.again || retired {
                 // Unlike a picker opening, a visit is rare enough to always read a changed file.

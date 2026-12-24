@@ -767,22 +767,24 @@ impl Engine {
 
     /// Take up what the Library saved since a picker read its source, so one
     /// record answers in both. The new publication retires a source read that
-    /// began before it. `seen` is the last save this picker took up.
-    pub(crate) fn refresh_committed(&self, settings: &Path) -> Result<(), EngineError> {
+    /// began before it. Says whether that changed what the engine shows.
+    pub(crate) fn refresh_committed(&self, settings: &Path) -> Result<bool, EngineError> {
         let root = crate::settings::library_root(settings)?;
         let saved = {
             let mut registry = self.shared.sources.recover_lock();
             let saved = registry.watch.current(&root)?;
             if saved.is_none() || saved == registry.refreshed {
-                return Ok(());
+                return Ok(false);
             }
             saved
         };
-        if let Some((local, snapshot)) = self.newer_save(&root)? {
+        let newer = self.newer_save(&root)?;
+        let published = newer.is_some();
+        if let Some((local, snapshot)) = newer {
             self.publish_committed(&local.id, &snapshot, None, crate::sync::folder::health(&local.db)?)?;
         }
         self.shared.sources.recover_lock().refreshed = saved;
-        Ok(())
+        Ok(published)
     }
 
     /// The Library as last saved, if that isn't what is shown here.
