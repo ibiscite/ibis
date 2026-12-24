@@ -121,8 +121,21 @@ pub(crate) fn replace(
     after: &str,
     cancel: &Cancellation,
 ) -> Result<Fingerprint, WriteError> {
+    replace_while(store, target, before, after, &|| true, cancel)
+}
+
+/// [`replace`] only while the change `stands`, asked last.
+pub(super) fn replace_while(
+    store: &Proposals,
+    target: &Target,
+    before: &str,
+    after: &str,
+    stands: &dyn Fn() -> bool,
+    cancel: &Cancellation,
+) -> Result<Fingerprint, WriteError> {
     let backup = store.replace_library(target, before.as_bytes(), after.as_bytes(), None, || {
-        check_write(target, before, cancel)
+        check_write(target, before, cancel)?;
+        if stands() { Ok(()) } else { Err(WriteProblem::Cancelled) }
     })?;
     Ok(token(&backup, before, after))
 }

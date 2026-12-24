@@ -320,7 +320,7 @@ picker-project-added =
         [0] 已将“{ $title }”加入 { $project } 的参考文献。
        *[other] 已将“{ $title }”和另外 { $count } 条文献加入 { $project } 的参考文献。
     }
-picker-project-clash = 在 { $project } 的参考文献中，正文里的 { $key } 现在指的是“{ $other }”，而不是“{ $title }”。没有添加任何内容。请为“{ $title }”设置另一个引用键，然后替换正文中的引用。
+picker-project-clash = 在 { $project } 的参考文献文件 { $file } 中，正文里的 { $key } 现在指的是“{ $other }”，而不是“{ $title }”。没有添加任何内容。请为“{ $title }”设置另一个引用键，然后替换正文中的引用。
 picker-project-unreadable = Ibis 无法读取 { $file }。请确认它仍在原处且可读取。
 picker-project-unwritable = Ibis 无法写入 { $file }。请确认该文件可写且磁盘有可用空间。
 picker-project-moved =

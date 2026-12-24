@@ -2448,7 +2448,10 @@ impl PickerSession {
         );
         self.notices.shown(notice.as_mut().filter(|_| input.is_none()), now);
         if let Some(notice) = notice.as_mut() {
-            notice.opening = self.notice_generation;
+            notice.opening = match &self.project_reference {
+                Some(open) if notice.prompt == Some(NoticePrompt::ProjectReference) => crate::additions::message(open),
+                _ => self.notice_generation,
+            };
             notice::resolve_action_label(notice, language);
         }
         let links = input

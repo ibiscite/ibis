@@ -1108,7 +1108,7 @@ picker-project-added =
         [many] Se añadieron «{ $title }» y { $count } de referencias más a la bibliografía de { $project }.
        *[other] Se añadieron «{ $title }» y { $count } referencias más a la bibliografía de { $project }.
     }
-picker-project-clash = En tu texto, { $key } ahora se refiere a «{ $other }» en la bibliografía de { $project }, no a «{ $title }». No se añadió nada. Asigna otra clave de cita a «{ $title }» y luego reemplaza la cita en tu texto.
+picker-project-clash = En tu texto, { $key } ahora se refiere a «{ $other }» en { $file }, la bibliografía de { $project }, no a «{ $title }». No se añadió nada. Asigna otra clave de cita a «{ $title }» y luego reemplaza la cita en tu texto.
 picker-project-unreadable = Ibis no puede leer { $file }. Comprueba que todavía esté en su lugar y sea legible.
 picker-project-unwritable = Ibis no pudo escribir en { $file }. Comprueba que se pueda escribir en el archivo y que haya espacio libre en el disco.
 picker-project-moved =

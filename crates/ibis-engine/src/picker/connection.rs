@@ -2675,16 +2675,12 @@ impl<'a> Connection<'a> {
     }
 
     /// The person answered or dismissed the notice about a cited reference
-    /// that is not in its project's `.bib`.
-    fn decide_project_reference(&mut self, opening: u64, feedback: NoticeFeedback) -> Result<PickerState, EngineError> {
+    /// that is not in its project's `.bib`. An answer to an earlier message
+    /// leaves the one shown now alone.
+    fn decide_project_reference(&mut self, message: u64, feedback: NoticeFeedback) -> Result<PickerState, EngineError> {
         if !matches!(feedback, NoticeFeedback::Shown) {
-            if !self
-                .session
-                .accepts_notice_feedback(opening, NoticePrompt::ProjectReference, feedback)
-            {
-                return Err(ErrorCode::BadInput.into());
-            }
-            if let Some(shown) = self.session.project_reference.take() {
+            let shown = self.session.project_reference.take();
+            if let Some(shown) = shown.filter(|shown| crate::additions::message(shown) == message) {
                 let decision = match shown.actions.first() {
                     Some(first) if matches!(feedback, NoticeFeedback::Answered) => first.decision,
                     _ => ProjectReferenceDecision::Dismiss,

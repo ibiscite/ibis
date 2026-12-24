@@ -1519,7 +1519,7 @@ picker-project-added =
        *[other] Added “{ $title }” and { $count } more references to the bibliography for { $project }.
     }
 # $key is in the document. In the file it means $other; $title is the paper just cited.
-picker-project-clash = { $key } in your text now stands for “{ $other }” in the bibliography for { $project }, not for “{ $title }”. Nothing was added. Give “{ $title }” another citation key, then replace the citation in your text.
+picker-project-clash = { $key } in your text now stands for “{ $other }” in { $file }, the bibliography for { $project }, not for “{ $title }”. Nothing was added. Give “{ $title }” another citation key, then replace the citation in your text.
 # The project’s own file, by its name.
 picker-project-unreadable = Ibis can’t read { $file }. Check that it is still in place and readable.
 picker-project-unwritable = Ibis couldn’t write to { $file }. Check that the file is writable and that there is free disk space.

@@ -367,7 +367,7 @@ picker-project-added =
         [many] أُضيف «{ $title }» و{ $count } مرجعًا آخر إلى قائمة المراجع لـ { $project }.
        *[other] أُضيف «{ $title }» و{ $count } مرجع آخر إلى قائمة المراجع لـ { $project }.
     }
-picker-project-clash = في قائمة المراجع لـ { $project }، يشير { $key } في نصك الآن إلى «{ $other }» وليس إلى «{ $title }». لم يُضف شيء. امنح «{ $title }» مفتاح استشهاد آخر، ثم استبدل الاستشهاد الموجود في نصك.
+picker-project-clash = في { $file }، قائمة المراجع لـ { $project }، يشير { $key } في نصك الآن إلى «{ $other }» وليس إلى «{ $title }». لم يُضف شيء. امنح «{ $title }» مفتاح استشهاد آخر، ثم استبدل الاستشهاد الموجود في نصك.
 picker-project-unreadable = تتعذّر على Ibis قراءة { $file }. تحقّق من أنه ما زال في مكانه وقابلًا للقراءة.
 picker-project-unwritable = تعذّرت على Ibis الكتابة في { $file }. تحقّق من أن الملف قابل للكتابة وأن في القرص مساحة حرة.
 picker-project-moved =

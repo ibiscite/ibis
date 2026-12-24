@@ -29,7 +29,8 @@ pub(crate) struct KeyScan {
     /// Lower-cased keys to their spellings; BibTeX reads keys without case.
     spellings: HashMap<String, BTreeSet<String>>,
     /// Keys named by a BibLaTeX `ids` field, which Biber also resolves.
-    aliases: HashMap<String, usize>,
+    /// With the line and the key of the entry that names each.
+    aliases: HashMap<String, (usize, String)>,
     /// Keys of entries inside `@comment`. Biber skips them; classic BibTeX
     /// ignores only the word `@comment` and reads what follows.
     commented: HashMap<String, usize>,
@@ -59,7 +60,11 @@ impl KeyScan {
             .map(|occurrence| occurrence.line)
     }
     pub fn alias_line(&self, key: &str) -> Option<usize> {
-        self.aliases.get(key).copied()
+        self.aliases.get(key).map(|(line, _)| *line)
+    }
+    /// The key of the entry that names `key` in its `ids`.
+    pub fn alias_owner(&self, key: &str) -> Option<&str> {
+        self.aliases.get(key).map(|(_, owner)| owner.as_str())
     }
     pub fn commented_line(&self, key: &str) -> Option<usize> {
         self.commented.get(key).copied()
@@ -212,7 +217,9 @@ fn record(scan: &mut KeyScan, entry: &RawEntry<'_>) {
         match literal(&field.parts) {
             Some(value) => {
                 for alias in keys_in(&value) {
-                    scan.aliases.entry(alias.to_owned()).or_insert(entry.line);
+                    scan.aliases
+                        .entry(alias.to_owned())
+                        .or_insert_with(|| (entry.line, entry.key.clone()));
                 }
             }
             // An alias list that depends on a macro could name any key.

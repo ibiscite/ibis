@@ -127,6 +127,11 @@ impl Row {
     fn title(&self) -> String {
         title(self.fields.get("title"), &self.key)
     }
+
+    /// Two papers can have one key, in one library after the other.
+    fn same_paper(&self, other: &Row) -> bool {
+        self.key == other.key && self.fields == other.fields
+    }
 }
 
 /// The additions of one settings profile, shared by every connection.
@@ -169,6 +174,8 @@ struct File {
 /// Rows with one reason, as the person sees them.
 struct Open {
     rows: Vec<RowId>,
+    /// Those of the paper it names. It only counts the others.
+    named: Vec<RowId>,
     /// Where Add and Try Again write.
     path: Option<PathBuf>,
     key: String,
@@ -322,12 +329,9 @@ impl Additions {
             if decision == OpenReference {
                 return Ok(Some(open.key.clone()));
             }
-            let mut rows = open.rows.clone();
-            if decision == Dismiss {
-                // Nobody gives up a paper that the message only counts.
-                rows.retain(|(_, key)| *key == open.key);
-            }
-            (rows, open.path.clone(), open.project.clone(), state.language)
+            // Nobody gives up a paper that the message only counts.
+            let rows = if decision == Dismiss { &open.named } else { &open.rows };
+            (rows.clone(), open.path.clone(), open.project.clone(), state.language)
         };
         let path = match decision {
             Dismiss => None,
@@ -487,7 +491,7 @@ impl Shared {
         }
     }
 
-    fn run(&self, path: &Path) {
+    fn run(self: &Arc<Self>, path: &Path) {
         loop {
             {
                 let mut state = self.state.recover_lock();
@@ -508,38 +512,70 @@ impl Shared {
 
     /// Read the file and bring it to hold every row that is wanted there. Safe
     /// at any time: it starts from the rows and the file as they are.
-    fn settle(&self, path: &Path) {
-        let previous = self.kept(path);
-        let mut seen = None;
-        let mut keep = |read: &ProjectRead| {
-            seen = Some(read.clone());
-            let mut state = self.state.recover_lock();
-            let file = state.files.iter_mut().find(|file| file.path == path);
-            let replaced = file.and_then(|file| file.read.replace(read.clone()));
-            drop(state);
-            drop(replaced);
-        };
-        let _ = self.change(false, |_| false);
+    fn settle(self: &Arc<Self>, path: &Path) {
+        let real = settings::real_place(&self.settings, path);
         let file = place(path);
+        if real != path {
+            // The file was away when it was cited for. Now its real place is known.
+            let _ = self.change(false, |rows| {
+                for row in rows.iter_mut().filter(|row| row.file == file) {
+                    row.file = place(&real);
+                }
+                true
+            });
+            return self.want(&real);
+        }
+        let _ = self.change(false, |_| false);
         let mut rows = self.rows.recover_lock().clone();
-        let loaded = settings::load(&self.settings);
+        let loaded = settings::load_at_once(&self.settings);
         // Another project may still use the file this one had.
         rows.retain(|row| row.wanted && row.file == file && !row.moved(loaded.cites().ok()));
-        let (rows, compared): (Vec<_>, Vec<_>) = rows.into_iter().partition(|row| row.add);
-        let records: Vec<_> = rows.iter().filter_map(Row::record).collect();
-        if records.is_empty() {
-            let read = project::keys(path, previous.as_ref());
+        let (mut rows, compared): (Vec<_>, Vec<_>) = rows.into_iter().partition(|row| row.add);
+        let mut seen = None;
+        if rows.is_empty() {
+            let read = project::keys(path, self.kept(path).as_ref());
             // The last good answer is better than none.
             if read.problem().is_none() {
-                keep(&read);
+                self.keep(path, &read);
+                seen = Some(read);
             }
-            self.compare(seen.as_ref(), &compared);
-            return self.refresh();
+        } else {
+            // The citations did not wait for the disk, and the file may be slow.
+            let _ = store(&list(&self.settings));
         }
-        // The citations did not wait for the disk, and the file may be slow.
-        let _ = store(&list(&self.settings));
+        // Projects can share a file. Undo takes back what one of them added.
+        while let Some(project) = rows.first().map(|row| row.project.clone()) {
+            let (its, others) = rows.into_iter().partition(|row| row.project == project);
+            rows = others;
+            self.add(path, &its, &mut seen);
+        }
+        self.compare(seen.as_ref(), &compared);
+        self.refresh();
+    }
+
+    fn keep(&self, path: &Path, read: &ProjectRead) {
+        let mut state = self.state.recover_lock();
+        let file = state.files.iter_mut().find(|file| file.path == path);
+        let replaced = file.and_then(|file| file.read.replace(read.clone()));
+        drop(state);
+        drop(replaced);
+    }
+
+    /// Bring the file to hold one project's rows.
+    fn add(&self, path: &Path, rows: &[Row], seen: &mut Option<ProjectRead>) {
+        let file = place(path);
+        let records: Vec<_> = rows.iter().filter_map(Row::record).collect();
         let proposals = Proposals::beside(&self.settings);
-        let settled = panic_guard::attempt(|| project::settle(&proposals, path, previous.as_ref(), &records, keep));
+        let previous = self.kept(path);
+        // The project can get another file while this one is slow.
+        let stands = || !rows[0].moved(settings::load_at_once(&self.settings).cites().ok());
+        let settled = panic_guard::attempt(|| {
+            project::settle(&proposals, path, previous.as_ref(), &records, &stands, |read| {
+                self.keep(path, read);
+                *seen = Some(read.clone());
+            })
+        });
+        let stands = stands();
         // After a crash of its own, the rows stay for the next time.
         if let Ok(settled) = settled {
             let _ = self.change(true, |open| {
@@ -549,12 +585,14 @@ impl Shared {
                         return true;
                     };
                     let Some((_, why)) = settled.open.iter().find(|(open, _)| *open == place) else {
-                        return false;
+                        // Its project's new file may still lack it.
+                        return !stands;
                     };
-                    row.trouble = Some(match why {
-                        Unsettled::Clash(other) => row.clash(other),
-                        Unsettled::Problem(problem) => Trouble::Problem(*problem),
-                    });
+                    row.trouble = match why {
+                        Unsettled::Clash(other) => Some(row.clash(other)),
+                        Unsettled::Problem(problem) => Some(Trouble::Problem(*problem)),
+                        Unsettled::Withdrawn => None,
+                    };
                     true
                 });
                 true
@@ -579,8 +617,6 @@ impl Shared {
                 true
             });
         }
-        self.compare(seen.as_ref(), &compared);
-        self.refresh();
     }
 
     /// Keep only the rows whose key the file gives to another work. Without a
@@ -594,11 +630,11 @@ impl Shared {
                 if !rows.iter().any(|compared| compared.id() == row.id()) {
                     return true;
                 }
+                let cited = row.record();
                 let other = read
-                    .record(&row.key)
-                    .zip(row.record())
-                    .filter(|(other, cited)| another_work(other, cited));
-                row.trouble = other.map(|(other, _)| row.clash(other));
+                    .named(&row.key)
+                    .find(|other| cited.as_ref().is_some_and(|cited| another_work(other, cited)));
+                row.trouble = other.map(|other| row.clash(other));
                 row.trouble.is_some()
             });
             true
@@ -609,7 +645,7 @@ impl Shared {
     /// also said once in passing.
     fn refresh(&self) {
         let _looking = self.looking.recover_lock();
-        let loaded = settings::load(&self.settings);
+        let loaded = settings::load_at_once(&self.settings);
         let rows = self.rows.recover_lock().clone();
         let mut state = self.state.recover_lock();
         let open = view(&rows, &state.flying, loaded.cites().ok(), state.language);
@@ -686,6 +722,13 @@ impl Drop for Owed {
     }
 }
 
+/// What the picker's answer to this message carries in place of the opening.
+/// Another window can have answered it, and then the picker shows the next one.
+pub(crate) fn message(open: &ProjectOpenReference) -> u64 {
+    // A shell's number holds 53 bits.
+    u64::from_str_radix(&open.id.as_str()[..13], 16).unwrap_or_default()
+}
+
 fn list(settings: &Path) -> PathBuf {
     settings.with_file_name("cited-references.json")
 }
@@ -726,11 +769,13 @@ fn view(rows: &[Row], flying: &[DeliveryId], saved: Option<&Settings>, language:
             let project = first.project.clone();
             let mut titles: Vec<String> = Vec::new();
             for (place, row) in rows.iter().enumerate() {
-                if !rows[..place].iter().any(|earlier| earlier.key == row.key) {
+                if !rows[..place].iter().any(|earlier| earlier.same_paper(row)) {
                     titles.push(row.title());
                 }
             }
             let about = |message| about(language, message, &project, &titles);
+            let file = path.as_deref().and_then(Path::file_name).unwrap_or_default();
+            let file = file.to_string_lossy();
             let (text, solve) = match why {
                 Why::Moved => (about("picker-project-moved"), path.as_ref().map(|_| Add)),
                 Why::Unconfirmed => (about("picker-project-unconfirmed"), Some(Add)),
@@ -741,6 +786,7 @@ fn view(rows: &[Row], flying: &[DeliveryId], saved: Option<&Settings>, language:
                         &[
                             ("key", &first.key),
                             ("project", &project),
+                            ("file", &file),
                             ("other", other),
                             ("title", &titles[0]),
                         ],
@@ -750,8 +796,7 @@ fn view(rows: &[Row], flying: &[DeliveryId], saved: Option<&Settings>, language:
                 Why::Trouble(Trouble::Problem(problem)) => {
                     let message = &problem.problem().info.message;
                     // Those fixes speak to an app that proposed the change.
-                    let file = path.as_deref().and_then(Path::file_name).unwrap_or_default();
-                    let named = |id| catalogue::say(language, id, &[("file", &file.to_string_lossy())]);
+                    let named = |id| catalogue::say(language, id, &[("file", &file)]);
                     let why = match problem {
                         WriteProblem::Changed | WriteProblem::KeyTaken => catalogue::say(language, &message.id, &[]),
                         WriteProblem::Unreadable | WriteProblem::TooLarge => named("picker-project-unreadable"),
@@ -768,6 +813,8 @@ fn view(rows: &[Row], flying: &[DeliveryId], saved: Option<&Settings>, language:
                 }
             };
             let ids: Vec<_> = rows.iter().map(|row| row.id()).collect();
+            let named = rows.iter().filter(|row| row.same_paper(first));
+            let named = named.map(|row| row.id()).collect();
             let identity = serde_json::to_vec(&(&ids, &text)).ok()?;
             let action = |decision| ProjectReferenceAction {
                 decision,
@@ -784,6 +831,7 @@ fn view(rows: &[Row], flying: &[DeliveryId], saved: Option<&Settings>, language:
             };
             Some(Open {
                 rows: ids,
+                named,
                 path,
                 key: first.key.clone(),
                 view: ProjectOpenReference {
