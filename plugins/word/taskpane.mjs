@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { bibliographyEditor, engineCall, TimedOut, citations, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
+import { bibliographyEditor, engineCall, TimedOut, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
 import { citationValues, copyText, showPickerActions, reviewCitations, watchQuery, paneRequest, resultKey, pickerEdit, pickerSession as engineSession } from "./session.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
@@ -1304,7 +1304,9 @@ export function mountPane(page, office, word, host, platform) {
   let listingRevision = 0;
   async function listCitations(atCaret = false) {
     const revision = ++listingRevision;
-    const { caret, citations: listed, bibliography: shownBibliography, others } = await withWord(survey);
+    const surveyed = await withWord(survey);
+    const { caret, citations: listed, bibliography: shownBibliography, others } = surveyed;
+    const lost = await citationsLost(surveyed, fields).catch(() => false);
     const review = await reviewCitations(listed, rpc);
     if (revision !== listingRevision) return;
     showBibliography(shownBibliography, listed.length);
@@ -1379,6 +1381,7 @@ export function mountPane(page, office, word, host, platform) {
       section.append(element("h3", "section-title", headings[at].text || words.untitledHeading), list);
       return [section];
     }));
+    get("document-empty").textContent = lost ? words.citationsLost : words.noCitations;
     get("document-empty").hidden = Boolean(rows.length);
     if (atCaret) citationList.querySelector("[data-open]")?.scrollIntoView({ block: "nearest" });
   }
