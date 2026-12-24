@@ -1,5 +1,6 @@
 //! Optional named writing contexts, directly editable in settings.json.
 use super::{Settings, SettingsError};
+use crate::chosen::Chosen;
 use ibis_core::contract::OutputSpec;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -139,12 +140,23 @@ pub fn find<'a>(settings: &'a Settings, name: &str) -> Result<&'a Writing, Writi
         .find(|writing| writing.name == name)
         .ok_or(WritingError::NotFound)
 }
+/// The real place of the `.bib` the person chose. It is kept as that place, so
+/// a link pointed elsewhere later takes neither the project nor its
+/// permission along.
+fn chosen(bibliography: Option<PathBuf>) -> Result<Option<PathBuf>, WritingError> {
+    bibliography
+        .map(|path| Chosen::file(&path).map(PathBuf::from))
+        .transpose()
+        .map_err(|_| WritingError::Invalid)
+}
+
 pub fn create(
     settings: &mut Settings,
     name: String,
     format: OutputSpec,
     bibliography: Option<PathBuf>,
 ) -> Result<Writing, WritingError> {
+    let bibliography = chosen(bibliography)?;
     let writing = Writing {
         name,
         format,
@@ -190,6 +202,14 @@ pub fn update(
         .iter_mut()
         .find(|writing| writing.name == name)
         .ok_or(WritingError::NotFound)?;
+    // A form sends the place it has along with any other change. Alone, it is
+    // the person choosing the file again, so its links are followed anew.
+    let other = writing.format != format || append.is_some_and(|on| writing.append_to_bibliography != Some(on));
+    let bibliography = if other && writing.bibliography == bibliography {
+        bibliography
+    } else {
+        chosen(bibliography)?
+    };
     writing.format = format;
     if writing.bibliography != bibliography {
         writing.allow_append = false;
@@ -211,6 +231,9 @@ pub(super) fn set_append(settings: &mut Settings, name: &str, enabled: bool) -> 
         .ok_or(WritingError::NotFound)?;
     if enabled && project.bibliography.is_none() {
         return Err(WritingError::Invalid);
+    }
+    if enabled {
+        project.bibliography = chosen(project.bibliography.take())?;
     }
     project.allow_append = enabled;
     Ok(())
