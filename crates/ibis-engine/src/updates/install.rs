@@ -1,5 +1,6 @@
 //! One directory per user, independent of MSIX, dpkg and other package managers.
-use super::{Package, Problem, folder, newer, remembered, unpack};
+use super::{Package, Problem, folder, newer, remember, remembered, unpack};
+use ibis_os::folder::rename;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -78,30 +79,31 @@ impl Installation {
             fs::set_permissions(next.join(program), fs::Permissions::from_mode(0o755))?;
         }
         fs::write(next.join(OWNER), b"Ibis\n")?;
-        let previous = self.app.try_exists()?;
-        if previous {
+        let mut result = Ok(());
+        if self.app.try_exists()? {
             if !self.owns(&self.picker()) {
                 return Err(Problem::Invalid("installation belongs to another owner"));
             }
-            fs::rename(&self.app, &old)?;
+            result = rename(&self.app, &old);
         }
-        let result = fs::rename(&next, &self.app)
+        let result = result
+            .and_then(|()| rename(&next, &self.app))
             .map_err(Problem::from)
             .and_then(|()| start());
         if result.is_err() {
             // Preserve recovery files if Windows won't let us put them back.
-            let restore = || -> io::Result<()> {
+            let restore = || -> Result<(), Problem> {
                 if !next.exists() {
-                    fs::rename(&self.app, &next)?;
+                    rename(&self.app, &next)?;
                 }
-                if previous {
-                    fs::rename(&old, &self.app)?;
+                if old.exists() {
+                    rename(&old, &self.app)?;
                 }
                 Ok(())
             };
             if let Err(error) = restore() {
                 let _ = work.keep();
-                return Err(error.into());
+                return Err(error);
             }
         }
         discard(work)?;
@@ -162,7 +164,7 @@ impl Installation {
             .prefix(".ibis-")
             .tempdir_in(self.app.parent().ok_or(Problem::Invalid("no parent"))?)?;
         registration(false)?;
-        if let Err(error) = fs::rename(&self.app, work.path().join("removed")) {
+        if let Err(error) = rename(&self.app, &work.path().join("removed")) {
             registration(true)?;
             return Err(error.into());
         }
@@ -352,14 +354,20 @@ pub fn apply_update(after: u32) -> Result<(), Problem> {
     let install = Installation::running().ok_or(Problem::Invalid("not installed"))?;
     let result = (|| {
         let cache = folder().ok_or(Problem::Invalid("no update cache"))?;
-        let release = remembered(&cache)
+        let mut memory = remembered(&cache);
+        let release = memory
             .release
+            .clone()
             .filter(|r| newer(r, ibis_core::BUILD_STAMP))
             .ok_or(Problem::Invalid("no newer build"))?;
         let archive = cache.join(release.build.to_string()).join(install.package.asset());
         super::verify(&archive, &release)?;
         let replaced = install.replace(&archive, || install.launch(Some(after)));
         let _ = fs::remove_file(archive);
+        if let Err(Problem::Held(app)) = &replaced {
+            memory.held_by = Some(app.clone());
+            let _ = remember(&cache, &memory);
+        }
         replaced
     })();
     if result.is_err() {
@@ -494,6 +502,86 @@ mod tests {
         assert!(result.is_err());
         for name in install.files() {
             assert_eq!(fs::read(install.app.join(name)).unwrap(), b"old");
+        }
+    }
+
+    /// Holds a file open the way a virus scanner does: in the installed copy, which stops the first move, or in
+    /// the new one as it is unpacked, which stops the second. `held_for` nothing holds it until the update has ended.
+    #[cfg(windows)]
+    fn replace_while_held(
+        new_copy: bool,
+        held_for: Option<Duration>,
+    ) -> (tempfile::TempDir, Installation, Result<(), Problem>) {
+        let root = tempfile::tempdir().unwrap();
+        let install = installed(root.path(), Package::WindowsZip);
+        let archive = package(root.path(), &install, "new");
+        // Enough files that the scanner finds the first before the last is unpacked.
+        let mut writer =
+            zip::ZipWriter::new_append(fs::OpenOptions::new().read(true).write(true).open(&archive).unwrap()).unwrap();
+        for index in 0..400 {
+            writer
+                .start_file(format!("filler/{index}"), zip::write::SimpleFileOptions::default())
+                .unwrap();
+        }
+        writer.finish().unwrap();
+        let (done, finished) = std::sync::mpsc::channel::<()>();
+        let (ready, holding) = std::sync::mpsc::channel::<()>();
+        let (folder, app) = (root.path().to_owned(), install.picker());
+        let scanner = std::thread::spawn(move || {
+            let _file = if new_copy {
+                ready.send(()).unwrap();
+                loop {
+                    let unpacked = fs::read_dir(&folder)
+                        .unwrap()
+                        .flatten()
+                        .map(|entry| entry.path().join("next/IbisPicker.exe"));
+                    if let Some(file) = unpacked.filter_map(|path| fs::File::open(path).ok()).next() {
+                        break file;
+                    }
+                }
+            } else {
+                let file = fs::File::open(app).unwrap();
+                ready.send(()).unwrap();
+                file
+            };
+            match held_for {
+                Some(time) => std::thread::sleep(time),
+                None => drop(finished.recv()),
+            }
+        });
+        holding.recv().unwrap();
+        let result = install.replace(&archive, || Ok(()));
+        drop(done);
+        scanner.join().unwrap();
+        (root, install, result)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_held_for_a_moment_only_delays_the_update() {
+        for new_copy in [false, true] {
+            let (_root, install, result) = replace_while_held(new_copy, Some(Duration::from_secs(2)));
+            assert!(result.is_ok(), "new copy held: {new_copy}, {result:?}");
+            for name in install.files() {
+                assert_eq!(fs::read(install.app.join(name)).unwrap(), b"new");
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_held_for_good_leaves_the_previous_build_whole() {
+        for new_copy in [false, true] {
+            let (_root, install, result) = replace_while_held(new_copy, None);
+            // The test program is the one that holds the file.
+            assert!(
+                matches!(&result, Err(Problem::Held(app)) if app.contains("ibis_engine")),
+                "new copy held: {new_copy}, {result:?}"
+            );
+            assert!(install.owns(&install.picker()));
+            for name in install.files() {
+                assert_eq!(fs::read(install.app.join(name)).unwrap(), b"old");
+            }
         }
     }
 

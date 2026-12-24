@@ -62,7 +62,7 @@ pub use document::{
     Finding, FormatIssue, FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult, KeptField,
     KeptReason, ManuscriptKind, MissingHelp, MoveStep, PlacementRequest, PlacementResult, Problem as DocumentProblem,
     Read as DocumentRead, ReferenceSetEdit, ReferenceSetRequest, ReferenceSetResult, SetOffer, SpacedCitation, Which,
-    WordInsertion, WordParagraph, WordPlacement, WordSelection, WordStep, missing_work, own_bibliography, plan_moves,
+    WordInsertion, WordParagraph, WordPlacement, WordSelection, WordStep, missing_work, own_bibliography,
     plan_placement, plan_word_placement,
 };
 pub use ibis_sources::project::{Doubt, EntryRefusal, KeyCheck, ProjectProblem, ProjectRead};
@@ -471,9 +471,12 @@ pub struct Engine {
     built_in_sources: Option<std::path::PathBuf>,
     external_sources: Arc<BTreeMap<String, std::path::PathBuf>>,
     source_directory: Option<std::path::PathBuf>,
+    #[cfg(test)]
     attachment_text_outside_library: bool,
     online_settings: Option<std::path::PathBuf>,
     zotero_better_bibtex: Option<bool>,
+    /// Every path in a request is one an AI app named; see [`Engine::asked`].
+    for_ai_app: bool,
     #[cfg(test)]
     pub(crate) online_test_http: Option<Arc<crate::online::http::Http>>,
 }
@@ -533,6 +536,14 @@ impl Engine {
     pub fn with_zotero_better_bibtex(mut self, enabled: bool) -> Self {
         self.zotero_better_bibtex = Some(enabled);
         self
+    }
+
+    /// The same engine, answering an AI app.
+    pub fn for_ai_app(&self) -> Self {
+        Self {
+            for_ai_app: true,
+            ..self.clone()
+        }
     }
 
     pub(crate) fn settings_path(&self) -> Option<&std::path::Path> {
@@ -631,22 +642,24 @@ impl Engine {
         self.source_directory = directory;
         self
     }
-    /// Explicit device permission for the attachment text tools to read
-    /// beyond a library file's folder or Zotero's storage folder.
+    #[cfg(test)]
     pub fn with_attachment_text_outside_library(mut self, allowed: bool) -> Self {
         self.attachment_text_outside_library = allowed;
         self
     }
     /// Whether attachment files beyond a library's own folder and Zotero's
-    /// folders may be opened, read and packed: by explicit permission, or by
-    /// the person's setting, read now so a change applies at once.
+    /// folders may be opened, read and packed: the person's setting, read now
+    /// so a change applies at once.
     pub(crate) fn outside_library(&self) -> bool {
-        self.attachment_text_outside_library
-            || self.online_settings.as_deref().is_some_and(|path| {
-                crate::settings::load(path)
-                    .cites()
-                    .is_ok_and(|saved| saved.device.attachment_text_outside_library)
-            })
+        #[cfg(test)]
+        if self.attachment_text_outside_library {
+            return true;
+        }
+        self.online_settings.as_deref().is_some_and(|path| {
+            crate::settings::load(path)
+                .cites()
+                .is_ok_and(|saved| saved.device.attachment_text_outside_library)
+        })
     }
     /// Reuse a session's compiled style when replacing its library.
     pub fn with_formatting(mut self, formatting: Formatting) -> Self {
@@ -676,9 +689,11 @@ impl Engine {
             built_in_sources: None,
             external_sources: Arc::default(),
             source_directory: None,
+            #[cfg(test)]
             attachment_text_outside_library: false,
             online_settings: None,
             zotero_better_bibtex: None,
+            for_ai_app: false,
             #[cfg(test)]
             online_test_http: None,
         }

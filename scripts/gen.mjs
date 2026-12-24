@@ -81,7 +81,6 @@ const WINDOWS_INSETS = {
   SettingsHeadingInset: ["GapPage", "GapSection", "GapPage", "GapGroup"],
   SettingsStatusInset: ["GapPage", null, "GapPage", "GapRelated"],
   PreviewFindInset: ["GapSection", "GapTight", "GapSection", "GapRelated"],
-  WelcomeChoiceInset: ["GapRelated", null, "GapRelated", null],
   WelcomeFooterInset: ["GapPage", "GapGroup", "GapPage", "GapGroup"],
   WelcomePageInset: ["GapPage", "GapRelated", "GapPage", "GapRelated"],
 };
@@ -293,7 +292,7 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
     [OUTPUTS.macSystemWords]: macSystemWords,
     [OUTPUTS.macInfo]: macLocalizations(read(OUTPUTS.macInfo), macSystemWords),
     [OUTPUTS.macSettings]: nativeSettings(settingsSchema, settingsPages.macos, macWords, false, contractTypes, onboarding("macos"), help("macos"), statusMenu("macos")),
-    [OUTPUTS.windowsContract]: csharpBindings(pickerSchema, adjacent, actionIds),
+    [OUTPUTS.windowsContract]: csharpBindings(pickerSchema, adjacent, actionIds, publicDeadlines),
     [OUTPUTS.windowsSettings]: nativeSettings(settingsSchema, settingsPages.windows, windowsWords, true, contractTypes, onboarding("windows"), help("windows"), statusMenu("windows")),
     ...nativeLayout(JSON.parse(made("layout.json")), JSON.parse(made("design.json"))),
   };
@@ -354,6 +353,8 @@ function run(check, target) {
     });
     const files = derived(folder, undefined, target);
     const stale = [];
+    // What an earlier check left would look current.
+    if (check) rmSync(join(root, "target/generated"), { recursive: true, force: true });
     for (const [path, made] of Object.entries(files)) {
       const text = escapeDirectionMarks(path, made);
       let current = null;

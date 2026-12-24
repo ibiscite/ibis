@@ -316,6 +316,11 @@ pub struct SourceRevision {
 }
 
 impl SourceRevision {
+    /// What the file held.
+    pub fn digest(&self) -> &Fingerprint {
+        &self.digest
+    }
+
     /// Check a selected path against the bytes and canonical identity it supplied.
     pub fn is_current(&self, path: &Path) -> bool {
         SourceSnapshot::read_with(path, || {}, &io::Scope::new(&|| false))
@@ -865,6 +870,11 @@ fn located(
     Ok((source.to_path_buf(), library, objects, located))
 }
 
+fn file_name(path: &Path) -> Option<String> {
+    use unicode_normalization::UnicodeNormalization;
+    Some(path.file_name()?.to_str()?.nfc().collect::<String>().to_lowercase())
+}
+
 /// The references in the library file at `path` that have `file` attached,
 /// each with its full fingerprint in the file as it is now.
 /// Only an attachment with the file's own name is looked for on the disk.
@@ -876,19 +886,15 @@ pub fn attachment_parents(
 ) -> Result<Vec<(ibis_core::contract::ItemRef, Fingerprint)>, SourceError> {
     let (source, _, objects, located) = located(path, cancelled)?;
     let base = source.parent().ok_or(SourceError::Unavailable)?;
-    let name = |path: &Path| {
-        use unicode_normalization::UnicodeNormalization;
-        Some(path.file_name()?.to_str()?.nfc().collect::<String>().to_lowercase())
-    };
     let real = |path: PathBuf| io::bounded(move || canonical_attachment_path(&path).map_err(file_io_error));
-    let (wanted, wanted_name) = (real(file.to_path_buf())?, name(file));
+    let (wanted, wanted_name) = (real(file.to_path_buf())?, file_name(file));
     let storage = std::cell::OnceCell::new();
     let mut parents: Vec<_> = located
         .into_iter()
         .filter(|(_, files)| {
             files.iter().any(|(_, location)| {
                 let location = Path::new(location);
-                name(location) == wanted_name
+                file_name(location) == wanted_name
                     && within(base, location, outside_library, || {
                         storage.get_or_init(crate::zotero_source::storage_folders)
                     })

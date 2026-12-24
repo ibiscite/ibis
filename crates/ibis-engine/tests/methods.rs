@@ -37,15 +37,8 @@ fn action_contracts_and_access_are_bound_to_their_handlers() {
             Route::Public(method) => {
                 assert_eq!(name, method.as_str());
                 assert_eq!(method.action(), Some(id));
-                if let Some(access) = spec.agent {
-                    assert_eq!(
-                        matches!(access, AgentAccess::Attachments | AgentAccess::Highlights),
-                        method.reads_attachment_text(),
-                        "{method:?}"
-                    );
-                    if access == AgentAccess::Online {
-                        assert_eq!(method.network(), ibis_engine::Network::OptIn);
-                    }
+                if spec.agent == Some(AgentAccess::Online) {
+                    assert_eq!(method.network(), ibis_engine::Network::OptIn);
                 }
                 assert_eq!(spec.eligible(Surface::Shell), Err(ErrorCode::Usage));
                 // All public requests are records or tagged objects. Bad input

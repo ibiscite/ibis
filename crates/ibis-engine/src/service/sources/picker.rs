@@ -219,6 +219,7 @@ impl Cache {
             source,
             outcome: Ok(()),
             cancel: cancel.clone(),
+            taken_up: None,
         };
         let update = Some(ErrorReason::ZoteroUpdateNeeded);
         let stale = base.libraries.values().any(|info| info.refresh_error.is_some());
@@ -256,6 +257,20 @@ impl Cache {
             let mut refuse = |_: &mut dyn FnMut() -> Result<(), EngineError>| Err(error(ErrorCode::Cancelled));
             let read = engine.prepare_zotero(false, Some(&libraries), None, cancel, Some(&mut refuse))?;
             read.outcome?;
+            // Nothing new, so nothing to take up. The next check goes on from here.
+            let same = read.source.current().iter().map(Arc::as_ptr);
+            if base.zotero_ready && !stale && same.eq(source.current().iter().map(Arc::as_ptr)) {
+                let mut current = engine.resources.zotero.recover_lock();
+                if current
+                    .current()
+                    .iter()
+                    .map(Arc::as_ptr)
+                    .eq(source.current().iter().map(Arc::as_ptr))
+                {
+                    *current = read.source;
+                }
+                return Ok(None);
+            }
             Ok(Some(read))
         })();
         let mut full = false;
@@ -332,6 +347,33 @@ impl Cache {
                 })
             }
         }
+    }
+
+    /// Take a healthy read up in the Library beside the picker, which then
+    /// only has to accept it.
+    pub(crate) fn merge(
+        self: &Arc<Self>,
+        engine: &Engine,
+        check: &mut Check,
+        at: Instant,
+        settings: &Path,
+        cancel: &Cancellation,
+    ) -> Result<(), EngineError> {
+        let Some(read) = check.read.as_mut().filter(|_| check.healthy) else {
+            return Ok(());
+        };
+        let apart = engine.apart(
+            Arc::new(read.next.clone()),
+            read.source.clone(),
+            read.closed_groups.clone(),
+        );
+        if check.observed {
+            self.remember(&apart, at);
+        }
+        apart.take_up_source(settings, cancel)?;
+        read.next = (*apart.state()?).clone();
+        read.taken_up = Some(Box::new(std::mem::take(&mut *apart.shared.sources.recover_lock())));
+        Ok(())
     }
 
     pub(crate) fn remember(self: &Arc<Self>, engine: &Engine, at: Instant) {

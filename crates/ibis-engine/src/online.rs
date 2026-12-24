@@ -103,13 +103,16 @@ pub struct LookupRequest {
     /// Ask OpenAlex for the first five related works. Requires an exact OpenAlex work ID.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub related: Option<RelatedDirection>,
-    /// Identifier, software package (`pypi:NAME`, `cran:NAME`, `npm:NAME`, `github:OWNER/REPO`, a Zenodo record
-    /// or a `CITATION.cff` path), Wikidata QID, public URL, legal citation, pasted reference, title or search text.
-    /// Use either this or a PDF.
+    /// Identifier, software package (`pypi:NAME`, `cran:NAME`, `npm:NAME`, `github:OWNER/REPO` or a Zenodo
+    /// record), Wikidata QID, public URL, legal citation, pasted reference, title or search text.
+    /// Never a file: a file goes in a field of its own, which AI apps do not have.
     #[serde(default)]
     pub identifier: String,
     /// Read this local PDF before looking up an identifier.
     pub pdf: Option<PathBuf>,
+    /// Read this local `CITATION.cff` file. Nothing is looked up online.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cff: Option<PathBuf>,
     /// CSL style ID. Defaults to APA.
     pub style: Option<String>,
 }
@@ -167,8 +170,10 @@ pub enum CheckScope {
 }
 
 /// A `.bib` file's records, read once without opening it.
-fn bib_snapshot(path: &std::path::Path) -> Result<Snapshot, EngineError> {
-    let (path, text) = integrate::bibliography(path)?;
+fn bib_snapshot(engine: &Engine, path: &std::path::Path, cancel: &Cancellation) -> Result<Snapshot, EngineError> {
+    let (path, bytes) = engine.asked_bib(path, cancel)?;
+    let text =
+        String::from_utf8(bytes).map_err(|_| EngineError::because(ErrorCode::BadInput, ErrorReason::OnlineBib))?;
     let loaded = ibis_sources::load_text(ibis_sources::library_id(&path), "reference.bib", &text)
         .map_err(|_| EngineError::because(ErrorCode::BadInput, ErrorReason::OnlineBib))?;
     Ok(loaded.snapshot)
@@ -819,7 +824,14 @@ fn inputs(
             Ok((manuscript_inputs(&document, kind, cancel)?, document.unresolved))
         }
         CheckScope::Bib { path } => Ok((
-            record_inputs(&bib_snapshot(&path)?, None, None, kind, BTreeSet::new(), cancel)?,
+            record_inputs(
+                &bib_snapshot(engine, &path, cancel)?,
+                None,
+                None,
+                kind,
+                BTreeSet::new(),
+                cancel,
+            )?,
             0,
         )),
     }

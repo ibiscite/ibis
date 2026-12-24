@@ -104,7 +104,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         peek.runReaderShortcut = { [weak self] event in
             guard let self else { return false }
             let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
-            switch store.matchingAction(event.charactersIgnoringModifiers?.lowercased(), modifiers: flags) {
+            switch store.matchingAction(event.shortcutCharacter?.lowercased(), modifiers: flags) {
             case .peek: focusSearch(); store.togglePeek(); return true
             case .quickLookPdf:
                 peek.openReader()
@@ -397,7 +397,6 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         quickLookPanel?.orderOut(nil)
         commandHold?.cancel()
         commandHold = nil
-        store.setOptionHeld(false)
         store.dismiss(forDelivery: forDelivery)
         peek.hide()
         if forDelivery || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
@@ -424,7 +423,6 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         commandHold?.cancel()
         commandHold = nil
         store.showNumbers(false)
-        store.setOptionHeld(false)
         keyboardFocus?.wrappedValue = nil
     }
 
@@ -570,6 +568,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         if event.type == .leftMouseDown, let field = store.searchField,
            field.bounds.contains(field.convert(event.locationInWindow, from: nil)) {
             store.reportInput(nil, mouse: true)
+            store.searchSelectionIsSeeded = false
         }
         if event.type == .flagsChanged { flags(event.modifierFlags) }
         if event.type == .keyDown {
@@ -579,6 +578,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
                 store.focusSearch()
             }
             if routeKey(event) { return }
+            store.searchSelectionIsSeeded = false
             let modifiers = event.modifierFlags.intersection([.command, .option, .control])
             if keyboardFocus?.wrappedValue != nil, store.searchVisible, !store.formatMenuOpen, !store.citationDetailsOpen,
                modifiers.isEmpty, event.specialKey == nil, let text = event.characters, text != " ",
@@ -592,13 +592,15 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         // Route Command keys before AppKit asks the focused field to handle them.
-        if isKeyWindow, routeKey(event) { return true }
+        if isKeyWindow {
+            if routeKey(event) { return true }
+            // Select All makes the selection the person's own.
+            store.searchSelectionIsSeeded = false
+        }
         return super.performKeyEquivalent(with: event)
     }
 
     private func flags(_ flags: NSEvent.ModifierFlags) {
-        let modifiers = flags.intersection([.command, .option, .control, .shift])
-        store.setOptionHeld(modifiers == [.option] && store.matchingAction("\r", modifiers: modifiers) == .copy)
         if flags.contains(.command) {
             guard commandHold == nil else { return }
             commandHold = Task { [weak store] in
@@ -610,6 +612,21 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             commandHold = nil
             store.showNumbers(false)
         }
+    }
+
+    /// Whether the system's Copy has something the person selected here. A search that Ibis
+    /// selected, so typing replaces it, is not that.
+    private var hasOwnSelection: Bool {
+        if store.searchSelectionIsSeeded, store.searchField?.hasFocus == true { return false }
+        let copy = NSMenuItem(title: "", action: #selector(NSText.copy(_:)), keyEquivalent: "")
+        var next = firstResponder
+        while let responder = next {
+            if responder.responds(to: #selector(NSText.copy(_:))) {
+                return (responder as? NSUserInterfaceValidations)?.validateUserInterfaceItem(copy) == true
+            }
+            next = responder.nextResponder
+        }
+        return false
     }
 
     /// One router for the picker's keys, so every command works from every control.
@@ -626,7 +643,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
         let key = event.specialKey
         let isReturn = key == .carriageReturn || key == .enter
-        let character = isReturn ? "\r" : event.charactersIgnoringModifiers?.lowercased()
+        let character = isReturn ? "\r" : event.shortcutCharacter?.lowercased()
         let searchFocused = store.searchField?.hasFocus == true
         if modifiers.isEmpty, character == "\u{1b}" {
             if !event.isARepeat, !store.escape(returningToSearch: !searchFocused) { dismiss() }
@@ -646,25 +663,35 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
                 return false
             }
         }
+        // The citation, unless the person marked other text to copy.
+        if store.matchingAction(character, modifiers: modifiers) == .copy, hasOwnSelection { return false }
+        if PickerActionKey(store.screen?.addKey)?.matches(character, modifiers: modifiers) == true {
+            // Add waits behind a queued search, so the engine decides against the new matches.
+            if !event.isARepeat { store.addAndSearch() }
+            return true
+        }
         if store.citationDetailsOpen {
+            let editing = store.editing != nil
+            if isReturn, modifiers.isEmpty, editing, responder is NSTextView {
+                if !event.isARepeat { submit() }
+                return true
+            }
             // The references take arrows, Delete and typing; commands still run.
-            guard modifiers.contains(.command), let command = store.matchingAction(character, modifiers: modifiers) else {
+            guard modifiers.contains(.command) || isReturn,
+                  let command = store.matchingAction(character, modifiers: modifiers) else {
                 return false
+            }
+            if isReturn, editing, command == .page {
+                if !event.isARepeat { store.closeEditing() }
+                return true
             }
             return store.run(command, repeating: event.isARepeat)
         }
         if character == "\t" || character == "\u{19}", searchFocused, modifiers.isEmpty || modifiers == [.shift] {
             if store.isReloading { return true }
-            // A queued search has no reply yet. Send Add behind it so the engine
-            // decides against the new matches, even when the last search was empty.
-            // Otherwise Tab moves to the next control. Shift-Tab moves to the footer's last control,
+            // Tab moves to the next control. Shift-Tab moves to the footer's last control,
             // and stays in search when nothing can take the keyboard.
             if modifiers.isEmpty {
-                let binding = store.query == store.state?.query ? store.screen?.typedAdd : store.screen?.pendingTypedAdd
-                if binding != nil, !store.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    if !event.isARepeat { store.add() }
-                    return true
-                }
                 // Practice and setup have their own controls; AppKit moves among them.
                 return event.isARepeat || store.focusAfterSearch()
             } else if let command = store.matchingAction(character, modifiers: modifiers) {
@@ -696,10 +723,6 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             }
         }
         if let command = store.matchingAction(character, modifiers: modifiers) {
-            if command == .toggle, searchFocused, !store.inPalette, !store.settled {
-                if !event.isARepeat { store.toggleHighlighted() }
-                return true
-            }
             let handled = store.run(command, repeating: event.isARepeat)
             return handled || command == .undo || command == .redo || command == .copy
         }

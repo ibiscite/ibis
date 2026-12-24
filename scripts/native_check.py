@@ -6,14 +6,20 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 from time import monotonic, sleep
 
 ROOT = Path(__file__).resolve().parents[1]
-LIBRARY = ("library-add", "library-edit", "library-import", "library-collection", "library-trash", "library-found")
+LIBRARY = ("library-add", "library-edit", "library-import", "library-collection", "library-trash", "library-found", "library-many", "matches")
 STEPS = ("welcome", "shortcut", "search", "cite", "undo", "home", *LIBRARY, "settings", "quit")
+# The rows of the testers' table that steps are about. A step proves only part of its row, unless the row is in WHOLE.
+ROWS = {"welcome": "G1", "shortcut": "B1", "search": "B1", "cite": "B1", "undo": "B8", "library-add": "E1",
+        "library-edit": "E1", "library-found": "E1", "library-import": "E2", "library-collection": "E4",
+        "library-trash": "E5", "library-many": "E5", "matches": "B1", "settings": "G2"}
+WHOLE = {"E2", "E4", "E5"}
 
 # The words every app reads, so wording changes cannot strand a check.
 _FTL = (ROOT / "locales/en-US.ftl").read_text(encoding="utf-8")
@@ -96,6 +102,25 @@ def desktop_lock():
             yield
 
 
+def revision():
+    return subprocess.check_output(["git", "describe", "--always", "--dirty", "--exclude=*"], cwd=ROOT, text=True).strip()
+
+
+def tried(row, result, *note, folder=ROOT / ".local" / "try"):
+    """Record a check done by hand in the real app, such as citing in Word. The newest answer stands."""
+    if result == "fail" and not note:
+        raise SystemExit("Say what went wrong: scripts/dev.sh try ROW fail NOTE")
+    system = {"darwin": "mac", "win32": "windows"}.get(sys.platform, "linux")
+    file = folder / f"{system}-by-hand.json"
+    rows = json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
+    rows[row] = dict(result=result, revision=revision(), date=datetime.now(timezone.utc).isoformat())
+    if note:
+        rows[row]["reason"] = " ".join(note)
+    folder.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps(rows, indent=2), encoding="utf-8")
+    print(f"{system} {row}: {result} {rows[row]['revision']}")
+
+
 def passed(report):
     return (report.get("result") == "pass" and
             [(s.get("id"), s.get("result")) for s in report.get("steps", [])] ==
@@ -108,18 +133,24 @@ def library(app, step):
     `app` is that system's hands. Each verb waits, uses the real control and fails if it cannot:
     menu(button, *entries), filter(shown, *entries) and act(*entries), a command on the chosen reference;
     press(button), typing(field), type(text), fill(field, text, nth) and save(button), or Return, until the form closes;
-    pick(file), reviewed(title), row(title, *details), gone(title), choose(title), edit(title), back() to the list,
-    undo(), said(message) and found(words, title) in the picker.
+    pick(file), reviewed(title) and noted(message) in the review; search(words), sort(by), keep_search(name);
+    row(title, *details), gone(title), order(*titles), choose(*titles), select_all(), counted(number) chosen,
+    edit(title), back() to the list;
+    merge(keep, other), restore(), undo(button), said(message), found(words, title) in the picker, and picture(path) of its own window;
+    then in the picker: picker() opens it with an empty Search, typed(text), press_down() and press_return(), listed(*titles)
+    says which of them are shown, in order, chosen(citation) waits for that row's preview, and cited(seconds) is what Return
+    delivered in that time, if anything.
     """
     title, edited, collection = "Invented lamp survey", "Invented lantern census", "Invented shelf"
-    imported = ("Invented tide tables", "Invented orchard ledger")
-    add, collections = say("verify-add"), say("home-local-collections")
+    tide, cafe, saved = "Invented tide tables", "Invented café ledger", "Invented harbour search"
+    add, collections, searches = say("verify-add"), say("home-local-collections"), say("home-local-saved-searches")
+    everything, trash, any_filter = say("home-local-all"), say("home-local-trash"), say("home-local-filter")
     titles, family, given = say("home-local-title"), say("record-family"), say("record-given")
 
-    def changed(action):
-        app.said(f"{say(action)} · {say('home-local-changed', count='1')}")
+    def changed(action, count=1):
+        app.said(f"{say(action)} · {say('home-local-changed', count=str(count))}")
 
-    with step("library-add"):
+    with step("library-add") as look:
         app.menu(add, say("home-add-reference"))
         app.typing(titles)  # Nothing is clicked first: the keyboard must already be there.
         app.type(title)
@@ -129,7 +160,8 @@ def library(app, step):
         app.fill(say("record-date"), "2031")
         app.save(say("picker-online-confirm-save"))
         app.row(title, "Vale", "2031")
-    with step("library-edit"):
+        look(app.picture)
+    with step("library-edit") as look:
         app.edit(title)
         app.typing(titles)
         app.fill(titles, edited)
@@ -140,18 +172,35 @@ def library(app, step):
         app.back()
         app.row(edited, "Vale", "Hart", "2031")
         app.gone(title)
-    with step("library-import"):
+        look(app.picture)
+    with step("library-import") as look:
+        # A real file has accents written two ways, a key used twice and an entry somebody broke.
         file = app.folder / "Invented import.bib"
-        file.write_text("".join(f"@book{{invented{n}, title = {{{name}}}, author = {{Okoro, Sam}}, year = {{2030}}}}\n"
-                                for n, name in enumerate(imported)), encoding="utf-8")
+        file.write_text(f"@article{{tide, title = {{{tide}}}, author = {{Okoro, Sam}}, year = {{2030}}, keywords = {{harbour}}, "
+                        "file = {tide.pdf}}\n"
+                        "@book{cafe, title = {Invented caf{\\'e} ledger}, author = {Ångström, Zo{\\\"e}}, year = {2029}, keywords = {harbour}}\n"
+                        "@book{twice, title = {Invented first twin}, year = {2028}}\n"
+                        "@book{twice, title = {Invented second twin}, year = {2027}}\n"
+                        "@book{broken, title = {Invented gap, year = {2026}\n", encoding="utf-8")
+        shutil.copy(ROOT / "fixtures" / "native-macos" / "tidal-notebook.pdf", app.folder / "tide.pdf")
+        before = file.read_bytes()
         app.menu(add, say("home-local-import"))
         app.pick(file)
-        for name in imported:
-            app.reviewed(name)
+        app.reviewed(tide)
+        app.reviewed(cafe)
+        for twin in ("Invented first twin", "Invented second twin"):
+            app.reviewed(twin)
+        app.noted(" · ".join((say("intake-new"), say("intake-key"), file.name)))
+        app.noted(say("intake-unreadable"))
         app.save(say("home-local-save"))
-        for name in imported:
-            app.row(name, "Okoro", "2030")
-    with step("library-collection"):
+        app.row(tide, "Okoro", "2030")
+        app.row(cafe, "Ångström", "2029")
+        app.row("Invented first twin", "2028")
+        app.row("Invented second twin", "2027")
+        app.gone("Invented gap")
+        assert file.read_bytes() == before, "The import changed the person's file"
+        look(app.picture)
+    with step("library-collection") as look:
         app.menu(add, say("home-local-new-collection"))
         app.fill(say("home-local-name"), collection)
         app.save()
@@ -159,57 +208,263 @@ def library(app, step):
         app.choose(edited)
         app.act(say("home-local-add-to-collection"), collection)
         changed("home-local-add-to-collection")
-        app.filter(say("home-local-filter"), collections, collection)
-        app.gone(imported[0])
+        app.filter(any_filter, collections, collection)
+        app.gone(tide)
         app.row(edited)
-        app.filter(collection, collections, say("home-local-all"))
-        app.row(imported[0])
-    with step("library-trash"):
+        app.filter(collection, collections, everything)
+        app.sort(titles)
+        app.order(cafe, edited, tide)
+        app.sort(say("home-local-author"))
+        app.order(cafe, tide, edited)
+        app.search("#harbour has:pdf")
+        app.gone(cafe)
+        app.gone(edited)
+        app.keep_search(saved)
+        app.search("")
+        app.row(edited)
+        app.filter(any_filter, searches, saved)
+        app.gone(edited)
+        app.row(tide)
+        look(app.picture)
+        app.filter(saved, searches, everything)
+        app.row(edited)
+    def undo(change):
+        return say("home-local-undo", action=say(change))
+
+    with step("library-trash") as look:
+        app.choose(edited, cafe)
+        app.merge(edited, cafe)
+        app.gone(cafe)
+        app.undo(undo("local-merge"))
+        app.row(cafe)
+        app.row(edited)
         app.choose(edited)
         app.act(say("home-local-move-to-trash"))
         app.gone(edited)
-        app.undo()
+        app.undo(undo("home-local-move-to-trash"))
         app.row(edited)
-    with step("library-found"):
+        app.choose(edited, tide)
+        app.act(say("home-local-move-to-trash"))
+        app.gone(edited)
+        app.filter(any_filter, trash)
+        app.gone(cafe)
+        app.choose(edited)
+        app.restore()
+        app.gone(edited)
+        app.undo(undo("home-local-restore"))
+        app.row(edited)
+        app.choose(edited)
+        app.restore()
+        app.gone(edited)
+        look(app.picture)
+        app.filter(trash, trash)
+        app.row(edited)
+    with step("library-found") as look:
+        file = app.folder / "Invented matches.bib"
+        file.write_text("@book{atlas, title = {Quartzite atlas}, author = {Taylor, Avery}, year = {2026}}\n"
+                        "@book{census, title = {A quartz census}, author = {Vale, Mira}, year = {2020}}\n"
+                        "@book{east, title = {Basalt notes, east}, author = {Okoro, Sam}, year = {2021}}\n"
+                        "@book{west, title = {Basalt notes, west}, author = {Fen, Oriel}, year = {2021}}\n", encoding="utf-8")
+        app.menu(add, say("home-local-import"))
+        app.pick(file)
+        app.reviewed("A quartz census")
+        app.save(say("home-local-save"))
+        app.row("A quartz census", "Vale", "2020")
         app.found("lantern census", edited)
+        look(app.picture)
+    with step("library-many") as look:
+        # The list first draws 300 references. Select All takes the ones below them too, so a click must let go of those.
+        parcels = [f"Invented parcel {n}" for n in range(1000, 1320)]
+        file = app.folder / "Invented parcels.bib"
+        file.write_text("".join(f"@book{{p{n}, title = {{{title}}}, year = {{2025}}}}\n" for n, title in enumerate(parcels)),
+                        encoding="utf-8")
+        app.menu(add, say("home-local-import"))
+        app.pick(file)
+        app.reviewed(parcels[0])
+        app.save(say("home-local-save"))
+        app.said(say("intake-saved", count=str(len(parcels))))
+        app.sort(titles)
+        app.search("parcel")
+        app.gone(edited)
+        app.order(*parcels[:3])
+        app.select_all()
+        app.counted(len(parcels))
+        app.choose(parcels[1])
+        app.counted(1)
+        app.act(say("home-local-move-to-trash"))
+        changed("home-local-move-to-trash")
+        app.gone(parcels[1])
+        app.row(parcels[0])
+        look(app.picture)
+        app.select_all()
+        app.counted(len(parcels) - 1)
+        app.act(say("home-local-move-to-trash"))
+        changed("home-local-move-to-trash", len(parcels) - 1)
+        app.search("")
+        app.row("A quartz census")
+    with step("matches") as look:
+        matches(app, look)
 
 
-def run(system, backend, artifacts, journey, *, output=None, build=None):
-    """The last pass is invalidated before build, even on an uncatchable interruption."""
-    output = output or ROOT / ".local" / "try" / f"{system}.json"
-    output.parent.mkdir(parents=True, exist_ok=True)
-    start = monotonic()
-    steps = []
-    report = dict(system=system, backend=backend, steps=steps, shots=None, result="fail",
-                  reason="interrupted", date=datetime.now(timezone.utc).isoformat())
+def until(condition, description=None, seconds=15):
+    """What `condition` gives once it holds. Without a description, running out of time gives nothing."""
+    deadline = monotonic() + seconds
+    while not (value := condition()):
+        if monotonic() >= deadline:
+            if description:
+                raise AssertionError(f"Timed out waiting for {description}")
+            return None
+        sleep(.1)
+    return value
 
-    def save():
-        report["seconds"] = round(monotonic() - start, 3)
-        with tempfile.NamedTemporaryFile("w", dir=output.parent, delete=False) as file:
-            json.dump(report, file, indent=2)
-        os.replace(file.name, output)
+
+def matches(app, look):
+    """Return cites the row that is on screen, however fast a person types."""
+    atlas, census = "Quartzite atlas", "A quartz census"
+    cited = {atlas: "(Taylor, 2026)", census: "(Vale, 2020)", "Basalt notes, east": "(Okoro, 2021)", "Basalt notes, west": "(Fen, 2021)"}
+    basalt = [title for title in cited if title.startswith("Basalt")]
+
+    def both(*titles):
+        return until(lambda: len(rows := app.listed(*titles)) == 2 and rows, f"both {' and '.join(titles)}")
+
+    # More letters put another work first, and the choice goes with it. The second time, Return follows the last letter.
+    for pause in (True, False):
+        app.picker()
+        app.typed("quar")
+        if pause:
+            both(atlas, census)
+        app.typed("tz")
+        if pause:
+            until(lambda: app.listed(atlas, census)[:1] == [census], "the whole word first")
+            app.chosen(cited[census])
+        app.press_return()
+        assert app.cited() == cited[census], "Return did not cite the first row shown"
+    # A row the person moved to stays, while they finish the word and add a page.
+    for start, rest in (("quar", ", p. 23"), ("quart", "z, p. 23")):
+        app.picker()
+        app.typed(start)
+        _, second = both(atlas, census)
+        app.press_down()
+        app.chosen(cited[second])
+        app.typed(rest)
+        paged = cited[second].replace(")", ", p. 23)")
+        app.chosen(paged)
+        look(app.picture)
+        app.press_return()
+        assert app.cited() == paged, "Return did not cite the chosen row with its page"
+    # Of two works that match equally well, Return right after typing cites the first or shows both, never the second.
+    app.picker()
+    app.typed("basalt")
+    first, _ = both(*basalt)
+    app.picker()
+    app.typed("basalt")
+    app.press_return()
+    text = app.cited(1.5)
+    if not text:
+        both(*basalt)
+        app.press_return()
+        text = app.cited()
+    assert text == cited[first], "Return did not cite the first of two equal matches"
+
+
+class Try:
+    """What one system did, step by step: `.local/try/SYSTEM.json`, with a picture of a step in
+    `.local/try/SYSTEM/STEP.png`. `scripts/dev.sh compare` puts the systems side by side."""
+
+    def __init__(self, system, backend, *, output=None, screen=None):
+        """`screen(path)` takes a picture of a desktop that only the check uses. It also shows how a step failed."""
+        self.screen = screen
+        self.output = output or ROOT / ".local" / "try" / f"{system}.json"
+        self.pictures = self.output.with_suffix("")
+        self.start = monotonic()
+        self.steps = []
+        self.running = None
+        self.look = lambda take=None: None
+        self.report = dict(system=system, backend=backend, steps=self.steps, result="fail",
+                           reason="interrupted", date=datetime.now(timezone.utc).isoformat())
+        self.output.parent.mkdir(parents=True, exist_ok=True)
+
+    def begin(self):
+        """The last pass is invalidated before build, even on an uncatchable interruption."""
+        for old in self.pictures.glob("*.png"):
+            old.unlink()
+        self.save()
+        # A container has no Git, so its caller says which code this is.
+        self.report["revision"] = os.environ.get("IBIS_REVISION") or revision()
+
+    def save(self):
+        self.report["seconds"] = round(monotonic() - self.start, 3)
+        with tempfile.NamedTemporaryFile("w", dir=self.output.parent, delete=False) as file:
+            json.dump(self.report, file, indent=2)
+        os.replace(file.name, self.output)
 
     @contextmanager
-    def step(name):
-        if len(steps) >= len(STEPS) or name != STEPS[len(steps)]:
-            raise ValueError("Missing or out-of-order step")
+    def step(self, name):
+        """One step. It gives `look(take)`, for the moment worth seeing. On a person's desktop `take(path)` saves
+        Ibis's own window alone. A step passes without its picture too."""
         row = dict(id=name, result="fail", reason="interrupted")
-        steps.append(row)
-        save()
+        self.steps.append(row)
+        self.save()
         then = monotonic()
+
+        picture = self.pictures / f"{name}.png"
+
+        def look(take=self.screen):
+            self.pictures.mkdir(exist_ok=True)
+            try:
+                take(picture)
+            except (OSError, subprocess.SubprocessError) as error:
+                print(f"{self.report['system']} {name}: no picture ({type(error).__name__})", file=sys.stderr)
+
+        self.look = look
         try:
-            yield
+            yield look
             row.update(result="pass")
             del row["reason"]
         finally:
             row["seconds"] = round(monotonic() - then, 3)
+            if self.screen and row["result"] != "pass":
+                look()
+
+    def next(self, name=None):
+        """For a check written as one long run: the step before this one passed, and `name` starts."""
+        if self.running:
+            self.running.__exit__(None, None, None)
+        self.running = self.step(name) if name else None
+        return self.running and self.running.__enter__()
+
+    def end(self, error=None):
+        """Record how it ended, and return the exit code."""
+        if error is None:
+            self.report["result"] = "pass"
+            self.report.pop("reason", None)
+        else:
+            status = "unavailable" if isinstance(error, Unavailable) else "fail"
+            reason = ("desktop" if status == "unavailable" else
+                      "missing-tool" if isinstance(error, FileNotFoundError) else
+                      "interrupted" if isinstance(error, KeyboardInterrupt) else "check-failed")
+            self.report.update(result=status, reason=reason)
+            if self.steps and self.steps[-1]["result"] != "pass":
+                self.steps[-1].update(result=status, reason=reason)
+            print(f"{self.report['system']} {self.steps[-1]['id'] if self.steps else 'setup'}: {reason}", file=sys.stderr)
+        self.save()
+        return {"pass": 0, "fail": 1, "unavailable": 2}[self.report["result"]]
+
+
+def run(system, backend, artifacts, journey, *, output=None, build=None):
+    """Every step of STEPS in order, or it did not pass."""
+    attempt = Try(system, backend, output=output)
+    report, steps = attempt.report, attempt.steps
+
+    def step(name):
+        if len(steps) >= len(STEPS) or name != STEPS[len(steps)]:
+            raise ValueError("Missing or out-of-order step")
+        return attempt.step(name)
 
     try:
         with desktop_lock():
-            save()
             try:
-                report["revision"] = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-                report["dirty"] = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT))
+                attempt.begin()
                 if not artifacts:
                     raise FileNotFoundError()
                 if build:
@@ -221,23 +476,17 @@ def run(system, backend, artifacts, journey, *, output=None, build=None):
                 report["build"] = digest.hexdigest()
                 with profile() as env:
                     journey(env, step)
-                report["result"] = "pass"
-                if not passed(report):
+                if [row["id"] for row in steps] != list(STEPS):
                     raise ValueError("Incomplete journey")
-                del report["reason"]
-            except (Exception, KeyboardInterrupt) as error:
-                status = "unavailable" if isinstance(error, Unavailable) else "fail"
-                reason = ("desktop" if status == "unavailable" else
-                          "missing-tool" if isinstance(error, FileNotFoundError) else
-                          "interrupted" if isinstance(error, KeyboardInterrupt) else "check-failed")
-                report.update(result=status, reason=reason)
-                if steps and steps[-1]["result"] != "pass":
-                    steps[-1].update(result=status, reason=reason)
-                print(f"{system} {steps[-1]['id'] if steps else 'setup'}: {reason}", file=sys.stderr)
-            save()
-            if passed(report):
+                code = attempt.end()
                 print(f"{system} {backend} passed in {report['seconds']}s")
-            return {"pass": 0, "fail": 1, "unavailable": 2}[report["result"]]
+                return code
+            except (Exception, KeyboardInterrupt) as error:
+                return attempt.end(error)
     except Unavailable:
         print("Desktop in use", file=sys.stderr)
         return 2
+
+
+if __name__ == "__main__":
+    tried(*sys.argv[1:])

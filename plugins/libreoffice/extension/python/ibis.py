@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """The Ibis menu in Writer, and the door the Ibis picker comes in by."""
 
+from contextlib import contextmanager
 import subprocess
 from urllib.parse import unquote
 
@@ -9,7 +10,7 @@ from com.sun.star.awt.PosSize import POS
 from com.sun.star.io import IOException
 from com.sun.star.ui.dialogs.TemplateDescription import FILESAVE_AUTOEXTENSION
 from ibis_build import WORDS
-from ibis_session import Lent, hidden, ibis_command, message_box, run
+from ibis_session import Lent, Step, hidden, ibis_command, message_box, run
 from ibis_writer import Writer, WriterError, from_word, property_value
 
 
@@ -85,6 +86,27 @@ def dialog(title, entries=None, caption=None, selected=None, label=None, term=No
         window.dispose()
 
 
+@contextmanager
+def working(document, title):
+    """Says in Writer's status bar what Ibis is doing and how far it is: Writer
+    answers to nothing else until it is done, which takes seconds in a long paper."""
+    context = XSCRIPTCONTEXT.getComponentContext()  # noqa: F821
+    # Without the first True it would take clicks and keys in the middle of a change.
+    # The bar shows only as long as its factory is kept.
+    factory = context.ServiceManager.createInstanceWithArgumentsAndContext(
+        "com.sun.star.task.StatusIndicatorFactory", (document.getCurrentController().getFrame(), True, False), context)
+    bar = factory.createStatusIndicator()
+    bar.start(f"Ibis: {title}…", 100)
+    try:
+        # GTK paints only between events. The command has not begun, so here they do no harm;
+        # there the words then stay and the bar stands still.
+        context.ServiceManager.createInstanceWithContext("com.sun.star.awt.Toolkit", context).processEventsToIdle()
+        # The last tenth is Writer's, which puts the citations into the document.
+        yield lambda done, total: bar.setValue(90 * done // max(1, total))
+    finally:
+        bar.end()
+
+
 def edit(command, *args):
     document = writer_document()
     ibis = ibis_command()
@@ -98,26 +120,26 @@ def edit(command, *args):
         say(WORDS["no-ibis"])
         return
     title = WORDS["step-" + command]
-    manager = document.getUndoManager()
     # Text pasted from a Word file brings Word's fields with it.
     pasted = bool(from_word(document))
-    if pasted:
-        manager.enterUndoContext(title)
-    try:
-        done, failed = run(Writer(document, live=True), "to-writer", title=title) if pasted else (None, None)
-        if not failed:
-            done, failed = run(
-                Writer(document, live=True), command, *args, title=title, dialog=dialog,
-                confirm_zotero=lambda: message_box(
-                    XSCRIPTCONTEXT.getComponentContext(), document, WORDS["adopt-zotero"], question=True) == YES)  # noqa: F821
-    finally:
-        if pasted:
-            manager.leaveUndoContext()
+    with working(document, title) as moved:
+        step = Step(document, title) if pasted else None
+        failed = "failed"
+        try:
+            done, failed = run(Writer(document, live=True), "to-writer", title=title) if pasted else (None, None)
+            if not failed:
+                done, failed = run(
+                    Writer(document, live=True), command, *args, title=title, moved=moved, dialog=dialog,
+                    confirm_zotero=lambda: message_box(
+                        XSCRIPTCONTEXT.getComponentContext(), document, WORDS["adopt-zotero"], question=True) == YES)  # noqa: F821
+        finally:
+            if step:
+                failed = step.end(failed)
     # Nothing waited from the picker: it took its citation back and pasted it.
     if failed in ("no-citation", "cancelled") or failed == "no-ibis" and command == "insert":
         return
     if failed:
-        say(WORDS.get(failed, WORDS["unfinished"]))
+        say(WORDS.get(failed, WORDS["failed"]))
     elif done.get("outdated"):
         say(WORDS["library-kept"])
     elif done.get("unresolved"):

@@ -1,7 +1,7 @@
 //! Native command intents shared by the socket client and the in-process CLI.
 //! Public RPC connections go straight to the engine's method dispatcher.
 use crate::app_libraries::Selection;
-use crate::{Failure, app_libraries, daemon, keys, settings_backup, sources, writings};
+use crate::{Failure, daemon, keys, settings_backup, sources, writings};
 use ibis_core::contract::{
     CitationRequest, CitationResult, EngineError, ErrorCode, ErrorReason, LibraryId, Problem, SnapshotObject,
 };
@@ -84,7 +84,6 @@ pub(super) enum Intent {
     Select {
         selection: Selection,
         lifetime: Lifetime,
-        read_text: bool,
     },
     Method {
         method: Method,
@@ -339,11 +338,7 @@ impl Host {
     pub fn answer(&self, engine: &mut Engine, intent: Intent, cancel: &Cancellation) -> Result<Value, EngineError> {
         cancel.check()?;
         match intent {
-            Intent::Select {
-                selection,
-                lifetime,
-                read_text,
-            } => {
+            Intent::Select { selection, lifetime } => {
                 let mut selected = match lifetime {
                     Lifetime::Shared => self.scope(selection.clone())?,
                     Lifetime::Session => self.cli_engine()?,
@@ -356,9 +351,6 @@ impl Host {
                     selected = selected
                         .with_external_sources(sources::configuration().unwrap_or_default())
                         .with_source_directory(selection.adapter_directory.clone());
-                }
-                if read_text {
-                    selected = for_reading(selected);
                 }
                 *engine = selected;
                 encode(selection.open(engine, matches!(lifetime, Lifetime::Session), cancel)?)
@@ -580,24 +572,12 @@ impl<'a> Backend<'a> {
         matches!(self, Self::Remote(remote) if locked(remote).lost)
     }
 
-    pub fn select(
-        &self,
-        selection: Selection,
-        lifetime: Lifetime,
-        read_text: bool,
-    ) -> Result<Option<EngineError>, EngineError> {
+    pub fn select(&self, selection: Selection, lifetime: Lifetime) -> Result<Option<EngineError>, EngineError> {
         match self {
             Self::Local(engine) => {
                 selection.open(engine, matches!(lifetime, Lifetime::Session), &Cancellation::default())
             }
-            Self::Remote(remote) => locked(remote).setup(
-                Intent::Select {
-                    selection,
-                    lifetime,
-                    read_text,
-                },
-                true,
-            ),
+            Self::Remote(remote) => locked(remote).setup(Intent::Select { selection, lifetime }, true),
         }
     }
 
@@ -849,15 +829,7 @@ fn absolute_params(method: Method, params: &mut Value) -> Result<(), EngineError
             }
             &["pdf"]
         }
-        Method::Lookup => {
-            // A CITATION.cff path is read by the engine, which has its own working folder.
-            let identifier = params["identifier"].as_str().unwrap_or_default();
-            if identifier.to_lowercase().ends_with(".cff") && !identifier.contains("://") {
-                &["pdf", "identifier"]
-            } else {
-                &["pdf"]
-            }
-        }
+        Method::Lookup => &["pdf", "cff"],
         _ => return Ok(()),
     };
     absolute_fields(params, fields)
@@ -870,13 +842,6 @@ fn absolute_fields(params: &mut Value, fields: &[&str]) -> Result<(), EngineErro
         }
     }
     Ok(())
-}
-
-pub(super) fn for_reading(engine: Engine) -> Engine {
-    let allowed = crate::bounded(app_libraries::format_settings)
-        .and_then(Result::ok)
-        .is_some_and(|settings| settings.device.attachment_text_outside_library);
-    engine.with_attachment_text_outside_library(allowed)
 }
 
 #[cfg(test)]

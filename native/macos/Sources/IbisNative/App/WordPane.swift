@@ -65,14 +65,11 @@ final class WordPane {
         return result
     }
 
-    /// `denied`: macOS has not let Ibis control Word.
-    enum Insertion { case written, refused, unconfirmed, denied }
-
     /// The picker passes the captured Word destination to the native helper.
     nonisolated static func insert(_ citation: PickerWordCitation, binary: URL, configuration: URL?,
                                    destination: AccessibilityWindow.WordDestination.Binding,
-                                   until deadline: ContinuousClock.Instant) -> Insertion {
-        guard ContinuousClock.now < deadline, let input = try? JSONEncoder().encode(citation) else { return .refused }
+                                   until deadline: ContinuousClock.Instant) -> WordInsertion {
+        guard ContinuousClock.now < deadline, let input = try? JSONEncoder().encode(citation) else { return .refused(reason: .failed) }
         let process = Process()
         let request = Pipe()
         let answer = Pipe()
@@ -89,7 +86,7 @@ final class WordPane {
         process.standardOutput = answer
         process.standardError = FileHandle.nullDevice
         guard fcntl(request.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) == 0,
-              (try? process.run()) != nil else { return .refused }
+              (try? process.run()) != nil else { return .refused(reason: .failed) }
         let left = ContinuousClock.now.duration(to: deadline).components
         let milliseconds = Int(left.seconds * 1000 + left.attoseconds / 1_000_000_000_000_000)
         let stop = Self.stopAfterBudget(process, milliseconds: max(0, milliseconds))
@@ -99,17 +96,12 @@ final class WordPane {
         process.waitUntilExit()
         stop.cancel()
         guard process.terminationReason == .exit else { return .unconfirmed }
-        return insertion(status: process.terminationStatus, output: output)
+        return insertion(output)
     }
 
-    nonisolated static func insertion(status: Int32, output: Data) -> Insertion {
-        let outcome = (try? JSONSerialization.jsonObject(with: output) as? [String: Any])?["outcome"] as? String
-        switch (status, outcome) {
-        case (0, "written"): return .written
-        case (_, "automation"): return .denied
-        case (_, "refused"): return .refused
-        default: return .unconfirmed
-        }
+    /// What the helper answered. Without an answer Word may or may not have written it.
+    nonisolated static func insertion(_ output: Data) -> WordInsertion {
+        (try? JSONDecoder().decode(WordInsertion.self, from: output)) ?? .unconfirmed
     }
 
     private var placementBlocked: Bool?
@@ -221,7 +213,7 @@ final class WordPane {
             process.standardError = errors
             var result = Outcome(status: -1, output: Data(), errors: Data())
             if (try? process.run()) != nil {
-                let milliseconds = PickerDeliveryReceiptMethod.deadlineMs
+                let milliseconds = publicDeadlines["fields"] ?? PickerDeliveryReceiptMethod.deadlineMs
                 let stop = Self.stopAfterBudget(process, milliseconds: milliseconds)
                 defer { stop.cancel() }
                 let written = output.fileHandleForReading.readDataToEndOfFile()

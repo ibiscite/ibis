@@ -14,6 +14,7 @@ export default {
   "actionEngineUnavailable": "Ibis couldn’t be reached.",
   "actionFieldMissing": "Word didn’t keep the new field.",
   "actionFieldsRefused": "Ibis refused: {reason}",
+  "actionHalfway": "Word stopped partway through the change. Choose Undo until the document is as it was, then try again.",
   "actionNeedField": "Use --field to choose a citation listed by read.",
   "actionNeedKey": "Specify the reference with --key.",
   "actionPlaceholderChanged": "The document changed after placing the new field. Run it again.",
@@ -48,5 +49,5 @@ export default {
   "step-locator": "Edit Citation",
   "step-refresh": "Refresh Citations",
   "unfinished": "LibreOffice didn’t finish the change. Check the document, then try again.",
-  "word-plain": "The citations in the Word file are plain text, because Ibis couldn’t keep them live. Save the document again before you close it."
+  "word-plain": "The citations in the Word file are plain text, because Ibis couldn’t keep them live. Save the document again before you close it. If that doesn’t help, save it as .odt, which keeps them live."
 };

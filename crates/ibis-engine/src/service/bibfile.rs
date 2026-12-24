@@ -16,10 +16,53 @@ use std::path::{Path, PathBuf};
 /// The most references one `.bib` holds.
 pub const MAX_ITEMS: usize = 100_000;
 
-/// The first line of a file Ibis keeps; Ibis replaces only files that start with it.
+/// The first line of a file Ibis keeps. Ibis replaces only a file that starts
+/// with it and is still what Ibis wrote: see [`owner`].
 pub const BIB_MARKER: &str = "% Kept by Ibis. Rewritten from your library; edit the library instead.\n";
 /// The second line of a kept file whose Zotero entries Better BibTeX wrote.
 const BBT_LINE: &str = "% Zotero entries written by Better BibTeX, with its settings.\n";
+/// The last line above the entries, ending in a fingerprint of all below it.
+/// The file itself says whether anyone changed it, on any computer.
+const CHECK_LINE: &str = "% If this file is changed, Ibis stops rewriting it. Check: ";
+
+/// Whose the file at a destination is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Owner {
+    /// Empty, or as Ibis last wrote it.
+    Ibis,
+    /// Ibis wrote it and someone changed it since.
+    Changed,
+    Other,
+}
+
+/// A kept file's text whatever Git, a synced folder or an editor did to its
+/// line endings and byte order mark.
+pub(crate) fn plain(bytes: &[u8]) -> String {
+    let text = String::from_utf8_lossy(bytes);
+    text.strip_prefix('\u{feff}').unwrap_or(&text).replace("\r\n", "\n")
+}
+
+fn check(entries: &str) -> String {
+    ibis_core::contract::Fingerprint::of_bytes(entries.trim_end().as_bytes())
+        .as_str()
+        .to_owned()
+}
+
+pub(crate) fn owner(bytes: &[u8]) -> Owner {
+    if bytes.is_empty() {
+        return Owner::Ibis;
+    }
+    let text = plain(bytes);
+    let Some(rest) = text.strip_prefix(BIB_MARKER) else {
+        return Owner::Other;
+    };
+    let rest = rest.strip_prefix(BBT_LINE).unwrap_or(rest);
+    let unchanged = rest
+        .strip_prefix(CHECK_LINE)
+        .and_then(|rest| rest.split_once('\n'))
+        .is_some_and(|(noted, entries)| noted == check(entries));
+    if unchanged { Owner::Ibis } else { Owner::Changed }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -91,6 +134,20 @@ impl ExportBibResult {
 
 impl Engine {
     pub fn export_bib(
+        &self,
+        request: &ExportBibRequest,
+        cancel: &Cancellation,
+    ) -> Result<health::Checked<ExportBibResult>, EngineError> {
+        let mut composed = self.compose_bib(request, cancel)?;
+        if let Some(path) = &request.destination {
+            cancel.check()?;
+            composed.value.written = keep(&keep_path(path)?, composed.value.bibtex.as_bytes())?;
+        }
+        Ok(composed)
+    }
+
+    /// The text [`Engine::export_bib`] writes, with nothing written.
+    pub(crate) fn compose_bib(
         &self,
         request: &ExportBibRequest,
         cancel: &Cancellation,
@@ -276,22 +333,18 @@ impl Engine {
         if !from_bbt.is_empty() {
             bibtex.push_str(BBT_LINE);
         }
-        if !body.trim().is_empty() {
-            bibtex.push('\n');
-            bibtex.push_str(body.trim_end());
-            bibtex.push('\n');
-        }
-        let mut written = false;
-        if let Some(path) = &destination {
-            cancel.check()?;
-            written = keep(path, bibtex.as_bytes())?;
-        }
+        let below = if body.trim().is_empty() {
+            String::new()
+        } else {
+            format!("\n{}\n", body.trim_end())
+        };
+        bibtex.push_str(&format!("{CHECK_LINE}{}\n{below}", check(&below)));
         Ok(health::Checked {
             source_health,
             value: ExportBibResult {
                 keys,
                 dialect,
-                written,
+                written: false,
                 bibtex,
                 left_out,
                 better_bibtex: !from_bbt.is_empty(),
@@ -456,26 +509,57 @@ pub(crate) fn keep_path(path: &Path) -> Result<PathBuf, EngineError> {
 
 /// Write `bytes` to `path` unless it already holds them. True when it wrote.
 pub(crate) fn keep(path: &Path, bytes: &[u8]) -> Result<bool, EngineError> {
-    let refused = || EngineError::because(ErrorCode::BadInput, ErrorReason::DestinationExists);
-    match std::fs::symlink_metadata(path) {
-        Ok(meta) if !meta.is_file() => return Err(refused()),
-        Ok(_) => {
-            let current = std::fs::read(path).map_err(|failure| written(&failure))?;
-            if current == bytes {
-                return Ok(false);
-            }
-            // Never replace a `.bib` someone wrote by hand.
-            if !current.is_empty() && !current.starts_with(BIB_MARKER.as_bytes()) {
-                return Err(refused());
-            }
+    let refused = |reason| EngineError::because(ErrorCode::BadInput, reason);
+    let failed = |failure: std::io::Error| written(&failure);
+    let current = match std::fs::symlink_metadata(path) {
+        Ok(meta) if !meta.is_file() => return Err(refused(ErrorReason::DestinationExists)),
+        Ok(_) => std::fs::read(path).map_err(failed)?,
+        Err(failure) if failure.kind() == std::io::ErrorKind::NotFound => {
+            return match AtomicFile::new(path, bytes).and_then(AtomicFile::create) {
+                Ok(()) => Ok(true),
+                Err(failure) if failure.kind() == std::io::ErrorKind::AlreadyExists => {
+                    Err(refused(ErrorReason::DestinationExists))
+                }
+                // A disk without a rename that never replaces, nor hard links:
+                // look once more when only the rename is left.
+                Err(failure) if failure.kind() == std::io::ErrorKind::Unsupported => {
+                    let staged = AtomicFile::new(path, bytes)
+                        .and_then(AtomicFile::stored)
+                        .map_err(failed)?;
+                    if std::fs::symlink_metadata(path).is_ok() {
+                        return Err(refused(ErrorReason::DestinationExists));
+                    }
+                    staged.replace().map(|()| true).map_err(failed)
+                }
+                Err(failure) => Err(failed(failure)),
+            };
         }
-        Err(failure) if failure.kind() == std::io::ErrorKind::NotFound => {}
-        Err(failure) => return Err(written(&failure)),
+        Err(failure) => return Err(failed(failure)),
+    };
+    if plain(&current).as_bytes() == bytes {
+        return Ok(false);
     }
-    AtomicFile::new(path, bytes)
-        .and_then(AtomicFile::replace)
+    // Never replace a `.bib` someone wrote or changed by hand.
+    match owner(&current) {
+        Owner::Ibis => replace_exactly(path, &current, bytes).map(|()| true),
+        Owner::Changed => Err(refused(ErrorReason::DestinationChanged)),
+        Owner::Other => Err(refused(ErrorReason::DestinationExists)),
+    }
+}
+
+/// Replace the file at `path` while it still holds `current`: a save made
+/// since it was read stays.
+pub(crate) fn replace_exactly(path: &Path, current: &[u8], bytes: &[u8]) -> Result<(), EngineError> {
+    let staged = AtomicFile::new(path, bytes)
+        .and_then(AtomicFile::stored)
         .map_err(|failure| written(&failure))?;
-    Ok(true)
+    if std::fs::read(path).map_err(|failure| written(&failure))? != current {
+        return Err(EngineError::because(
+            ErrorCode::BadInput,
+            ErrorReason::DestinationChanged,
+        ));
+    }
+    staged.replace().map_err(|failure| written(&failure))
 }
 
 #[cfg(test)]
@@ -506,14 +590,19 @@ mod tests {
 
 /// Whether a kept file's Zotero entries came from Better BibTeX.
 fn written_by_better_bibtex(path: &Path) -> bool {
-    let wanted = BIB_MARKER.len() + BBT_LINE.len();
+    // Room for a byte order mark and for line endings Git may have changed.
+    let wanted = BIB_MARKER.len() + BBT_LINE.len() + 5;
     let path = path.to_owned();
     ibis_sources::inspect_io(move || {
         use std::io::Read;
         let mut start = Vec::with_capacity(wanted);
         std::fs::File::open(&path)
             .and_then(|file| file.take(wanted as u64).read_to_end(&mut start))
-            .is_ok_and(|_| start == [BIB_MARKER, BBT_LINE].concat().as_bytes())
+            .is_ok_and(|_| {
+                plain(&start)
+                    .strip_prefix(BIB_MARKER)
+                    .is_some_and(|rest| rest.starts_with(BBT_LINE))
+            })
     })
     .unwrap_or(false)
 }

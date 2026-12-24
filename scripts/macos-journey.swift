@@ -85,10 +85,13 @@ func strings(_ windows: [AXUIElement]) -> [String: Any] {
 
 /// What VoiceOver can call a control: its own words, or those of the label beside it.
 func names(_ element: AXUIElement) -> [String] {
-    let own = [kAXDescriptionAttribute, kAXTitleAttribute, kAXPlaceholderValueAttribute].map { string(element, $0) }
-    guard let beside = attribute(element, kAXTitleUIElementAttribute) else { return own }
-    let label = beside as! AXUIElement
-    return own + [string(label, kAXValueAttribute), string(label, kAXTitleAttribute)]
+    var names = [kAXDescriptionAttribute, kAXTitleAttribute, kAXPlaceholderValueAttribute].map { string(element, $0) }
+    if let beside = attribute(element, kAXTitleUIElementAttribute) {
+        let label = beside as! AXUIElement
+        names += [string(label, kAXValueAttribute), string(label, kAXTitleAttribute)]
+    }
+    // A word inside another text comes wrapped in marks that keep its direction.
+    return names.map { $0.filter { !("\u{2066}"..."\u{2069}").contains($0) } }
 }
 
 /// Everything under these elements that has one of the roles and the name, in reading order.
@@ -119,7 +122,7 @@ func press(_ element: AXUIElement) -> Bool {
 }
 
 let menuButtons: Set<String> = [kAXMenuButtonRole, kAXPopUpButtonRole]
-let keyCodes: [String: CGKeyCode] = ["a": 0, "g": 5, "y": 16, "return": 36, "escape": 53]
+let keyCodes: [String: CGKeyCode] = ["a": 0, "g": 5, "y": 16, "return": 36, "delete": 51, "escape": 53, "down": 125]
 
 func post(_ code: CGKeyCode, _ flags: CGEventFlags, unicode: [UniChar] = [], to target: pid_t? = nil) {
     let source = CGEventSource(stateID: .hidSystemState)
@@ -133,12 +136,50 @@ func post(_ code: CGKeyCode, _ flags: CGEventFlags, unicode: [UniChar] = [], to 
     }
 }
 
+/// A person can take the Mac back at any moment, so every key first looks where it would go:
+/// Ibis under test, or the TextEdit and Terminal windows this try opened.
+func requireOurs() {
+    guard let ibis = ProcessInfo.processInfo.environment["IBIS_TRY_PID"].flatMap(Int32.init) else { return }
+    // The system names the focus only to a process that has spoken to the window server.
+    _ = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID)
+    for _ in 0..<25 {
+        let front = NSWorkspace.shared.frontmostApplication
+        let focus = attribute(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute).map { pid(of: $0 as! AXUIElement) }
+        if front?.processIdentifier == ibis || focus == ibis
+            || ["com.apple.TextEdit", "com.apple.Terminal"].contains(front?.bundleIdentifier) { return }
+        usleep(20_000)
+    }
+    fail("another-app-in-front")
+}
+
 let arguments = Array(CommandLine.arguments.dropFirst())
 guard let command = arguments.first else { fail("usage") }
 let system = AXUIElementCreateSystemWide()
 switch command {
 case "trusted":
     out(["accessibility": AXIsProcessTrusted(), "post_event": CGPreflightPostEventAccess()])
+case "clipboard":
+    // clipboard save|restore FILE: what the person had copied, put back after the try.
+    guard arguments.count == 3 else { fail("usage") }
+    let board = NSPasteboard.general, file = URL(fileURLWithPath: arguments[2])
+    if arguments[1] == "save" {
+        let items = (board.pasteboardItems ?? []).map { item in
+            Dictionary(uniqueKeysWithValues: item.types.compactMap { type in item.data(forType: type).map { (type.rawValue, $0) } })
+        }
+        guard let data = try? PropertyListEncoder().encode(items),
+              FileManager.default.createFile(atPath: file.path, contents: data, attributes: [.posixPermissions: 0o600])
+        else { fail("clipboard") }
+    } else {
+        guard let data = try? Data(contentsOf: file),
+              let items = try? PropertyListDecoder().decode([[String: Data]].self, from: data) else { fail("clipboard") }
+        board.clearContents()
+        board.writeObjects(items.map { saved in
+            let item = NSPasteboardItem()
+            for (type, data) in saved { item.setData(data, forType: .init(type)) }
+            return item
+        })
+    }
+    out(["done": true])
 case "front":
     let app = NSWorkspace.shared.frontmostApplication
     out(["pid": Int(app?.processIdentifier ?? 0), "bundle": app?.bundleIdentifier ?? ""])
@@ -155,15 +196,17 @@ case "picker":
     guard arguments.count == 2, let target = pid_t(arguments[1]) else { fail("usage") }
     let listed = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
         as? [[String: Any]] ?? []
-    let onscreen = listed.filter { ($0[kCGWindowOwnerPID as String] as? Int) == Int(target) }
-        .map { $0[kCGWindowName as String] as? String ?? "" }
+    let own = listed.filter { ($0[kCGWindowOwnerPID as String] as? Int) == Int(target) }
+    let onscreen = own.map { $0[kCGWindowName as String] as? String ?? "" }
+    // The front one with a title, for a picture of it alone.
+    let front = own.first { ($0[kCGWindowName as String] as? String)?.isEmpty == false }
     let app = AXUIElementCreateApplication(target)
     let focused = attribute(app, kAXFocusedUIElementAttribute).map { $0 as! AXUIElement }
     let systemFocus = attribute(system, kAXFocusedUIElementAttribute).map { pid(of: $0 as! AXUIElement) } ?? 0
     let role = focused.map { string($0, kAXRoleAttribute) } ?? ""
     let name = focused.map(label) ?? ""
     let value = focused.map { string($0, kAXValueAttribute) } ?? ""
-    out(["onscreen": onscreen, "role": role, "label": name, "value": value, "system_pid": Int(systemFocus)])
+    out(["onscreen": onscreen, "window": front?[kCGWindowNumber as String] as? Int ?? 0, "role": role, "label": name, "value": value, "system_pid": Int(systemFocus)])
 case "strings":
     // strings PID [WINDOW-TITLE]
     guard arguments.count == 2 || arguments.count == 3, let target = pid_t(arguments[1]) else { fail("usage") }
@@ -204,22 +247,31 @@ case "menu":
             usleep(100_000)
             item = controls(opened.map { [$0] } ?? [button] + pages(app), [kAXMenuItemRole], entry).first
         }
-        guard let item, press(item) else { fail("no-menu-item") }
+        guard let item, press(item) else {
+            let offered = controls(opened.map { [$0] } ?? [button], [kAXMenuItemRole]).map(label).filter { !$0.isEmpty }
+            if offered.isEmpty {  // The window was still drawing: close the menu, and the caller tries again.
+                for menu in controls([button], [kAXMenuRole]) { AXUIElementPerformAction(menu, kAXCancelAction as CFString) }
+                out(["done": false])
+                exit(0)
+            }
+            fail("no menu item \(entry) among \(offered.joined(separator: ", "))")
+        }
         opened = item
     }
     out(["done": true])
 case "rows":
     guard arguments.count == 2, let target = pid_t(arguments[1]) else { fail("usage") }
     out(["rows": controls(pages(AXUIElementCreateApplication(target)), [kAXRowRole]).map { strings([$0])["strings"] as Any }])
-case "select-row":
-    // select-row PID TITLE: select only the list row that shows this title.
-    guard arguments.count == 3, let target = pid_t(arguments[1]) else { fail("usage") }
-    let row = controls(pages(AXUIElementCreateApplication(target)), [kAXRowRole]).first {
-        (strings([$0])["strings"] as? [String] ?? []).contains(arguments[2])
+case "select-rows":
+    // select-rows PID TITLE...: select only the list rows that show these titles.
+    guard arguments.count >= 3, let target = pid_t(arguments[1]) else { fail("usage") }
+    let titles = arguments.dropFirst(2)
+    let rows = controls(pages(AXUIElementCreateApplication(target)), [kAXRowRole]).filter {
+        !Set(strings([$0])["strings"] as? [String] ?? []).isDisjoint(with: titles)
     }
-    guard let row, let parent = attribute(row, kAXParentAttribute) else { out(["done": false]); break }
+    guard rows.count == titles.count, let parent = attribute(rows[0], kAXParentAttribute) else { out(["done": false]); break }
     out(["done": AXUIElementSetAttributeValue(parent as! AXUIElement, kAXSelectedRowsAttribute as CFString,
-                                              [row] as CFArray) == .success])
+                                              rows as CFArray) == .success])
 case "document":
     // document PID PATH
     guard arguments.count == 3, let target = pid_t(arguments[1]) else { fail("usage") }
@@ -248,11 +300,15 @@ case "key":
         default: fail("usage")
         }
     }
+    requireOurs()
     post(code, flags)
     out(["posted": true])
 case "type":
     guard arguments.count == 2 else { fail("usage") }
-    for character in arguments[1] { post(0, [], unicode: Array(String(character).utf16)) }
+    for character in arguments[1] {
+        requireOurs()
+        post(0, [], unicode: Array(String(character).utf16))
+    }
     out(["posted": true])
 case "picker-search":
     guard arguments.count == 3 || arguments.count == 4, let target = pid_t(arguments[1]),

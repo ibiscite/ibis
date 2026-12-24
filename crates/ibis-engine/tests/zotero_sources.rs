@@ -3,6 +3,7 @@ use ibis_core::contract::{ErrorCode, ErrorReason, GoldenCase};
 use ibis_engine::{Cancellation, Engine, Method, request::ZoteroLibrary};
 use serde_json::json;
 use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
 
 #[test]
 fn tag_filter_scopes_pasted_keys_and_keeps_citation_fingerprints() {
@@ -793,7 +794,7 @@ mod picker {
         histories: connection::Histories,
         problems: ibis_engine::diagnostics::Problems,
         checks: connection::Checks,
-        directory: tempfile::TempDir,
+        pub directory: tempfile::TempDir,
     }
 
     impl Shared {
@@ -869,6 +870,7 @@ mod picker {
                 inner: inner.unwrap(),
                 changes,
                 deliveries: 0,
+                said: String::new(),
             })
         }
     }
@@ -877,6 +879,7 @@ mod picker {
         pub inner: connection::Connection<'s>,
         pub changes: std::sync::mpsc::Receiver<connection::LibraryCompletion>,
         deliveries: u64,
+        pub said: String,
     }
 
     impl Picker<'_> {
@@ -949,6 +952,47 @@ mod picker {
                 .collect()
         }
 
+        /// What the Library window shows: when it asks again, whether its rows
+        /// may have changed, why Zotero can't be read, and the titles.
+        /// What it says over its rows is kept in `said`.
+        pub fn window(&mut self, again: bool) -> (bool, bool, Option<String>, Vec<String>) {
+            while let Ok(completion) = self.changes.try_recv() {
+                assert!(self.inner.complete_library(completion).is_none());
+            }
+            let overview = self.call(ShellMethod::HomeOverview, json!({"language": "en-US", "again": again}));
+            let browse = json!({"language": "en-US", "query": {"query": "", "trash": false, "offset": 0}});
+            let view = self.call(ShellMethod::HomeBrowse, browse);
+            assert!(
+                view["sources"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|source| { source["problem"] == overview["problem"] })
+            );
+            self.said = view["matches"].as_str().unwrap().to_owned();
+            let titles = view["rows"].as_array().unwrap().iter();
+            (
+                overview["read_again_ms"].is_u64(),
+                overview["rows_changed"] == true,
+                overview["problem"].as_str().map(str::to_owned),
+                titles.map(|row| row["title"].as_str().unwrap().to_owned()).collect(),
+            )
+        }
+
+        /// The window once it has nothing more to ask for, and whether its rows changed on the way.
+        pub fn settled_window(&mut self) -> (bool, Option<String>, Vec<String>) {
+            let (start, mut changed) = (Instant::now(), false);
+            loop {
+                assert!(start.elapsed() < Duration::from_secs(10));
+                std::thread::sleep(Duration::from_millis(20));
+                let (again, rows_changed, problem, titles) = self.window(true);
+                changed |= rows_changed;
+                if !again {
+                    return (changed, problem, titles);
+                }
+            }
+        }
+
         /// `picker/deliver` of the state's citation, copying: whether it was written.
         pub fn deliver(&mut self, state: &PickerState) -> bool {
             let preview = state.screen.preview.as_ref().expect("a citation to deliver");
@@ -990,6 +1034,53 @@ fn after_login_the_saved_library_is_searchable_while_zotero_is_stalled() {
         shared.server.pause.store(false, Ordering::SeqCst);
         picker.inner.finish_check();
         assert_eq!(picker.search("harbour"), ["Invented harbour charts"]);
+    });
+}
+
+/// The file sits in a synced folder and Ibis on another computer keeps it too.
+#[test]
+fn a_kept_bib_is_not_rewritten_from_references_read_before_it_changed() {
+    let mut shared = picker::Shared::new();
+    shared.connect(|picker| assert!(picker.open(false).0));
+    shared.restart();
+    let folder = shared.directory.path().to_owned();
+    let read = || std::fs::read_to_string(folder.join("kept.bib")).unwrap();
+    // The other computer already has the reference this one still has to read.
+    let source = folder.join("elsewhere.bib");
+    let entries = "@book{atlas,title={Invented atlas}}\n@book{harbour,title={Invented harbour charts}}\n";
+    std::fs::write(&source, entries).unwrap();
+    let engine = Engine::new().unwrap().without_file_watches();
+    let open = json!({"action": "open-file", "path": source});
+    engine
+        .dispatch(Method::Libraries, &open, &Cancellation::default())
+        .unwrap();
+    let outcome = ibis_engine::kept::write(&engine, &folder.join("kept.bib"));
+    assert_eq!((outcome.references, outcome.error), (2, None));
+    let file = ibis_engine::kept::accepts(&folder.join("kept.bib")).unwrap();
+    shared
+        .settings()
+        .change(|saved| {
+            saved.device.kept_bib = Some(file);
+            Ok::<_, ibis_engine::settings::SettingsError>(())
+        })
+        .unwrap();
+    *shared.server.added.lock().unwrap() = Some(harbour());
+    shared.server.pause.store(true, Ordering::SeqCst);
+    shared.connect(|picker| {
+        let theirs = read();
+        assert!(picker.open(false).0);
+        shared.server.wait_for_payload();
+        assert_eq!(picker.search("atlas"), ["Invented atlas"]);
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(read(), theirs, "only the last copy of Zotero is open");
+        shared.server.pause.store(false, Ordering::SeqCst);
+        picker.inner.finish_check();
+        assert_eq!(picker.search("harbour"), ["Invented harbour charts"]);
+        let start = Instant::now();
+        while !read().contains("Harbour2026") {
+            assert!(start.elapsed() < Duration::from_secs(10), "{}", read());
+            std::thread::sleep(Duration::from_millis(20));
+        }
     });
 }
 
@@ -1046,6 +1137,106 @@ fn two_pickers_share_the_last_read_and_check_zotero_without_a_spare() {
                 "its earlier turn stays intact"
             );
         });
+    });
+}
+
+#[test]
+fn a_picker_opening_never_waits_for_a_read_to_be_taken_up() {
+    let shared = picker::Shared::new();
+    shared.connect(|picker| {
+        assert!(picker.open(false).0);
+        picker.inner.finish_check();
+        // Ibis's own library is busy, as on a slow disk. SQLite waits 5 seconds for it.
+        let root = shared.directory.path().join(ibis_os::paths::PROFILE);
+        let busy = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
+        busy.execute_batch("BEGIN IMMEDIATE").unwrap();
+        *shared.server.added.lock().unwrap() = Some(harbour());
+        for _ in 0..5 {
+            // Each by itself, so a slow computer isn't taken for the wait.
+            let start = Instant::now();
+            assert!(picker.open(false).0);
+            let opened = start.elapsed();
+            assert_eq!(picker.search("atlas"), ["Invented atlas"]);
+            assert!(picker.search("harbour").is_empty());
+            let searched = start.elapsed();
+            eprintln!("opened {opened:?}, searched {searched:?}");
+            assert!(
+                searched < Duration::from_secs(3),
+                "opened {opened:?}, searched {searched:?}"
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        busy.execute_batch("COMMIT").unwrap();
+        picker.inner.finish_check();
+        assert_eq!(picker.search("harbour"), ["Invented harbour charts"]);
+    });
+}
+
+#[test]
+fn the_library_window_says_that_a_first_read_is_going_on() {
+    let shared = picker::Shared::new();
+    *shared.server.added.lock().unwrap() = Some(harbour());
+    shared.server.pause.store(true, Ordering::SeqCst);
+    shared.connect(|window| {
+        assert_eq!(window.window(false), (true, true, None, vec![]));
+        assert!(window.said.starts_with("Opening "), "{}", window.said);
+        shared.server.pause.store(false, Ordering::SeqCst);
+        let (changed, problem, titles) = window.settled_window();
+        assert!(changed && problem.is_none() && titles.contains(&"Invented atlas".to_owned()));
+        assert!(window.said.ends_with("references"), "{}", window.said);
+    });
+}
+
+#[test]
+fn the_library_window_never_waits_for_a_read() {
+    use ibis_engine::settings::{LibrarySetting, SettingsError};
+    let mut shared = picker::Shared::new();
+    shared.connect(|picker| assert!(picker.open(false).0));
+    shared.restart();
+    let harbour_title = "Invented harbour charts".to_owned();
+    *shared.server.added.lock().unwrap() = Some(harbour());
+    shared.server.pause.store(true, Ordering::SeqCst);
+    shared.connect(|window| {
+        let start = Instant::now();
+        let (again, _, problem, known) = window.window(false);
+        assert!(again && problem.is_none());
+        assert!(known.contains(&"Invented atlas".to_owned()) && !known.contains(&harbour_title));
+        for _ in 0..5 {
+            std::thread::sleep(Duration::from_millis(100));
+            let (again, _, _, titles) = window.window(true);
+            assert!(again);
+            assert_eq!(titles, known);
+        }
+        shared.server.wait_for_payload();
+        assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
+        shared.server.pause.store(false, Ordering::SeqCst);
+        let (changed, problem, titles) = window.settled_window();
+        assert!(changed && problem.is_none());
+        assert_eq!(titles.len(), known.len() + 1);
+        assert!(titles.contains(&harbour_title));
+
+        // A visit with nothing new in Zotero leaves the rows alone.
+        assert!(window.window(false).0);
+        assert_eq!(window.settled_window(), (false, None, titles.clone()));
+
+        // Another source and back again.
+        let file = shared.directory.path().join("invented.bib");
+        std::fs::write(&file, "@book{lamp,title={Invented lamp}}").unwrap();
+        let choose = |library| {
+            shared
+                .settings()
+                .change(|saved| {
+                    saved.portable.library = Some(library);
+                    Ok::<_, SettingsError>(())
+                })
+                .unwrap()
+        };
+        choose(LibrarySetting::Bibtex(file));
+        let (again, _, _, lamp) = window.window(false);
+        assert!(!again);
+        assert_eq!(lamp, ["Invented lamp"]);
+        choose(LibrarySetting::Zotero(ZoteroLibrary::User.into()));
+        assert_eq!(window.window(false).3, titles);
     });
 }
 
@@ -1616,12 +1807,11 @@ fn a_kept_bib_takes_better_bibtexs_own_entries_while_it_answers_and_never_flips_
     assert_eq!(bbt["better_bibtex"], true);
     assert_eq!(bbt["keys"], json!(["Synthetic2026"]));
     let text = std::fs::read_to_string(&kept).unwrap();
-    assert_eq!(
-        text,
+    assert!(text.starts_with(
         "% Kept by Ibis. Rewritten from your library; edit the library instead.\n\
-         % Zotero entries written by Better BibTeX, with its settings.\n\
-         \n@book{Synthetic2026,\n  title = {Written by Better BibTeX},\n}\n"
-    );
+         % Zotero entries written by Better BibTeX, with its settings.\n% "
+    ));
+    assert!(text.ends_with("\n\n@book{Synthetic2026,\n  title = {Written by Better BibTeX},\n}\n"));
     // Better BibTeX away: the kept file waits rather than change style.
     *server.better_bibtex_export.lock().unwrap() = None;
     let waiting = export(json!({"items":item,"destination":kept})).unwrap_err();

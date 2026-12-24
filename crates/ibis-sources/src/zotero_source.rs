@@ -85,6 +85,7 @@ impl ZoteroError {
             Self::ProfileNeeded => Some(ErrorReason::ZoteroProfileNeeded),
             Self::Closed(closed::ClosedError::NotFound) => Some(ErrorReason::ZoteroNotFound),
             Self::Closed(closed::ClosedError::NoSpace) => Some(ErrorReason::ZoteroNoSpace),
+            Self::Closed(closed::ClosedError::CloudOnly) => Some(ErrorReason::OnlineOnlyFile),
             Self::Location
             | Self::Closed(
                 closed::ClosedError::UnsafeSource
@@ -2054,6 +2055,10 @@ mod tests {
         assert_eq!(
             ZoteroError::Closed(closed::ClosedError::NoSpace).reason(),
             Some(ErrorReason::ZoteroNoSpace)
+        );
+        assert_eq!(
+            ZoteroError::Closed(closed::ClosedError::CloudOnly).reason(),
+            Some(ErrorReason::OnlineOnlyFile)
         );
         for no_advice in [
             ZoteroError::Closed(closed::ClosedError::TooNew {
