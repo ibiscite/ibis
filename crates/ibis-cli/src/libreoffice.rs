@@ -144,14 +144,7 @@ fn change(
             Edit::Bibliography
         }
         "restyle" => {
-            let choices: Vec<_> = ibis_engine::outputs::offered()
-                .filter_map(|entry| match &entry.output {
-                    ibis_core::contract::OutputSpec::Csl { style } if !entry.entries => {
-                        Some((entry.name.clone(), style.clone()))
-                    }
-                    _ => None,
-                })
-                .collect();
+            let choices = document_styles();
             // The list starts on the document's own style, so Apply alone changes nothing.
             let snapshot = writer.read()?;
             let codes = snapshot.fields.iter().map(|field| field.code.as_str());
@@ -376,5 +369,31 @@ fn sentence(problem: &Problem) -> String {
         Problem::Refused(reason) => format!("refusal-{reason}"),
         // The add-on takes back whatever a stopped edit had changed.
         _ => "failed".into(),
+    }
+}
+
+/// The styles a whole document can take, by name and CSL id. A numbered style writes only
+/// entries for a single citation, but a document numbers its own.
+fn document_styles() -> Vec<(String, String)> {
+    ibis_engine::outputs::offered()
+        .filter_map(|entry| match &entry.output {
+            ibis_core::contract::OutputSpec::Csl { style } => Some((entry.name.clone(), style.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_document_can_take_author_date_numbered_and_note_styles() {
+        let styles = super::document_styles();
+        for style in ["apa", "ieee", "nature", "chicago-notes-bibliography"] {
+            assert!(styles.iter().any(|(_, id)| id == style), "{style} is not offered");
+        }
+        assert!(
+            !styles.iter().any(|(_, id)| id == "pandoc"),
+            "a key format is no document style"
+        );
     }
 }
