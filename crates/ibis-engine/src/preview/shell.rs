@@ -1127,15 +1127,19 @@ impl Reading {
 
 impl PreviewSource {
     fn handle_key(&self, revision: &Fingerprint, link_source: Option<&Fingerprint>) -> Fingerprint {
-        // Include the file stamp checked by check_snapshot even for byte-identical replacements.
+        // The apps keep an open window whose key is the same. So the key holds all a citation from
+        // it depends on: the PDF, its reference, and what the reference says. The rest of the
+        // library may change. The file stamp checked by check_snapshot counts even for
+        // byte-identical replacements.
         let stamp = self.stamp.map(|stamp| stamp.fingerprint());
         if self.selected.is_some() {
             return Fingerprint::of_bytes(
                 format!(
-                    "{}:{}:{}:{}:{}",
+                    "{}:{}:{}:{}:{}:{}",
                     self.identity.as_str(),
                     revision.as_str(),
                     stamp.as_ref().map_or("", Fingerprint::as_str),
+                    self.cite.as_ref().map_or("", Fingerprint::as_str),
                     self.reference.as_ref().map_or("", |item| item.library.as_str()),
                     self.reference.as_ref().map_or("", |item| item.key.as_str()),
                 )
@@ -1162,9 +1166,14 @@ impl View {
     }
 
     /// What is done with a PDF uses what its reference says now.
-    fn catch_up(&mut self, engine: &Engine) {
+    fn catch_up(&mut self, cx: &Context<'_>) {
+        // A library opened for this window alone has no one else to follow its file.
+        if let Some(own) = &self.explicit {
+            own.read_changed_files(&Cancellation::default());
+        }
+        let engine = self.explicit.as_ref().unwrap_or(cx.engine);
         if let Some(doc) = &self.info
-            && let Ok(now) = doc.current(self.explicit.as_ref().unwrap_or(engine))
+            && let Ok(now) = doc.current(engine)
         {
             self.info = Some(now);
         }
@@ -1245,7 +1254,7 @@ impl View {
         cx: &Context<'_>,
     ) -> Result<PreviewHighlights, EngineError> {
         use PreviewHighlightChange as Wire;
-        self.catch_up(cx.engine);
+        self.catch_up(cx);
         let doc = &self.info.clone().ok_or(ErrorCode::NotFound)?;
         let paper = marks::Paper::of(doc);
         match change {
@@ -1581,7 +1590,7 @@ impl View {
     }
 
     fn action(&mut self, act: Act, cx: &mut Context<'_>) -> Result<link::Turn, EngineError> {
-        self.catch_up(cx.engine);
+        self.catch_up(cx);
         let ready = |reply| Ok(link::Turn::Ready(reply));
         let page = act.page.or_else(|| self.place.map(|p| p.page)).unwrap_or(1);
         let info = self.info.as_ref().ok_or(ErrorCode::NotFound)?;
@@ -2144,6 +2153,9 @@ mod tests {
         // The library can change elsewhere while the PDF stays open.
         source.library_revision = Some(Fingerprint::of_bytes(b"second"));
         assert_eq!(key, source.handle_key(&revision, None));
+        let said = source.cite.replace(Fingerprint::of_bytes(b"corrected"));
+        assert_ne!(key, source.handle_key(&revision, None));
+        source.cite = said;
         source.reference.as_mut().unwrap().key = "map".into();
         assert_ne!(key, source.handle_key(&revision, None));
         source.reference.as_mut().unwrap().key = "atlas".into();

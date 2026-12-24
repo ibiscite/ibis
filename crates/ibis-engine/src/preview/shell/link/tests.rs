@@ -1710,3 +1710,52 @@ fn an_untouched_page_field_is_the_number_the_page_has() {
         assert_eq!(typed(text, filled).as_deref(), Some(text));
     }
 }
+
+/// A window opened outside the picker reads the library file for itself.
+#[test]
+fn a_window_with_its_own_library_cites_what_the_file_says_now() {
+    let f = Fixture::new("");
+    let bib = f.root.path().join("other.bib");
+    let write = |title: &str, more: &str| {
+        let entry = format!("@book{{tides,title={{{title}}},author={{Vale, Ada}},year={{2020}},file={{loose.pdf}}}}");
+        fs::write(&bib, format!("{entry}\n{more}")).unwrap();
+    };
+    // As `Shell::open` does for a request that names a library file.
+    let open = || {
+        let engine = f.engine.isolated().unwrap();
+        engine.open_file_id(&bib, &Cancellation::default()).unwrap();
+        let target = PreviewTarget::Item {
+            item: ItemSelector::Key("tides".into()),
+            attachment: None,
+        };
+        let (source, revision, _) = engine.preview_snapshot(target, &Cancellation::default()).unwrap();
+        let mut view = f.view();
+        view.links = Default::default();
+        let mut info = (**view.info.as_ref().unwrap()).clone();
+        info.source = source;
+        info.revision = revision;
+        view.info = Some(Arc::new(info));
+        view.explicit = Some(engine);
+        view
+    };
+    let key = |view: &View| {
+        let info = view.info.as_ref().unwrap();
+        info.source.handle_key(&info.revision, None)
+    };
+    let title = |view: &View| view.info.as_ref().unwrap().source.title.clone().unwrap();
+    write("Wrong Title", "");
+    let mut left_open = open();
+    // Another reference changes nothing here, so the window stays.
+    write("Wrong Title", "@book{lamp,title={Invented Lamp}}");
+    assert_eq!(key(&left_open), key(&open()));
+    write("Right Title", "@book{lamp,title={Invented Lamp}}");
+    // Opened again, the window takes the corrected reference.
+    assert_ne!(key(&left_open), key(&open()));
+    // Left open, it cites the corrected reference too.
+    copied(left_open.act(Act::new(1, Action::Cite), &mut f.context()).unwrap());
+    assert_eq!(title(&left_open), "Right Title");
+    // A file that can't be read now leaves what was read.
+    fs::remove_file(&bib).unwrap();
+    copied(left_open.act(Act::new(1, Action::Cite), &mut f.context()).unwrap());
+    assert_eq!(title(&left_open), "Right Title");
+}
