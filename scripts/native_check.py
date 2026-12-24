@@ -386,8 +386,8 @@ class Try:
 
     def begin(self):
         """The last pass is invalidated before build, even on an uncatchable interruption."""
-        for old in self.pictures.glob("*.png"):
-            old.unlink()
+        for name in STEPS:
+            (self.pictures / f"{name}.png").unlink(missing_ok=True)
         self.save()
         # A container has no Git, so its caller says which code this is.
         self.report["revision"] = os.environ.get("IBIS_REVISION") or revision()
