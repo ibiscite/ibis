@@ -1049,7 +1049,7 @@ class LibraryPage:
 
     def gone(self, title):
         wait(lambda: (rows := self.rows()) and not any(row.startswith(f"{title}\n") for row in rows),
-             f"the list still showed {title}")
+             f"the list was empty or still showed {title}")
 
     def choose(self, *titles):
         for title in titles:

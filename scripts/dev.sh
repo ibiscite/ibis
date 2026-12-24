@@ -176,6 +176,7 @@ case "$system:$command" in
       rm -rf "$profile"
       trap - EXIT
     fi
+    test_tools
     gtk=$(build_gtk)
     # This provider test runs twice beside its own CLI, profile and mock launcher.
     if [[ $command == check ]]; then bash native/linux/search/check.sh; fi
