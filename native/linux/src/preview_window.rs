@@ -1288,6 +1288,13 @@ impl Reader {
         popover.popup();
     }
 
+    fn typing(&self) -> bool {
+        let window = self.window.upgrade();
+        window
+            .and_then(|window| gtk::prelude::GtkWindowExt::focus(&window))
+            .is_some_and(|focus| focus.is::<gtk::Text>() || focus.is::<gtk::TextView>())
+    }
+
     fn setup_keys(reader: &Rc<Self>, body: &adw::ToolbarView) {
         let key = gtk::EventControllerKey::new();
         key.set_propagation_phase(gtk::PropagationPhase::Capture);
@@ -1366,10 +1373,13 @@ impl Reader {
                     (Key::Menu, _) | (Key::F10, Mod::SHIFT_MASK) => {
                         reader.show_commands(f64::from(reader.scroll.width()) / 2.0, f64::from(design::GAP_RELATED));
                     }
-                    (Key::Escape, m) if m.is_empty() => {
-                        if let Some(window) = reader.window.upgrade() {
-                            window.close();
-                        }
+                    // A field with the keyboard copies its own words.
+                    (Key::c, Mod::CONTROL_MASK)
+                        if !reader.typing()
+                            && (reader.selection.value.borrow().as_ref())
+                                .is_some_and(|selection| !selection.text.is_empty()) =>
+                    {
+                        reader.act(Action::Copy)
                     }
                     _ => return glib::Propagation::Proceed,
                 },

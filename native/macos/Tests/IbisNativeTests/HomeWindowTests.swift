@@ -360,6 +360,13 @@ final class HomeWindowTests: XCTestCase {
         store.applyReview(review)
         store.applyReview(review)
         try await eventually { store.receipt != nil && !store.busy }
+        // Someone else changed the file, so Undo is refused. It stays, and works once the file is as Ibis left it.
+        let corrected = try Data(contentsOf: library)
+        try (corrected + Data("\n% A note by hand\n".utf8)).write(to: library)
+        store.undoReceipt()
+        try await eventually { store.messages[.cited] != nil && !store.busy }
+        XCTAssertNotNil(store.receipt)
+        try corrected.write(to: library)
         store.undoReceipt()
         try await eventually { store.receipt == nil && !store.busy }
     }

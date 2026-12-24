@@ -251,7 +251,7 @@ impl EngineError {
                 ErrorReason::MissingFile | ErrorReason::LinkRefused => R::LocateFile,
                 ErrorReason::FileReadTimeout => R::Retry,
                 ErrorReason::OnlineOnlyFile => R::DownloadFile,
-                ErrorReason::FileChanging | ErrorReason::FilePermission => R::Retry,
+                ErrorReason::FileChanging | ErrorReason::FilePermission | ErrorReason::HighlightChanged => R::Retry,
                 ErrorReason::AppMissing | ErrorReason::NotIbis | ErrorReason::PageImagesUnavailable => R::UpgradeIbis,
                 ErrorReason::NoAnswer => R::Retry,
                 ErrorReason::SettingsReadTimeout

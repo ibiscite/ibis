@@ -89,7 +89,10 @@ def journey_settings(shortcut, library):
 
 COLLECTOR_TITLE = "ibis-journey-collector"
 
-ANOTHER_IBIS = "Quit every Ibis, the installed one included, before the journey; it answers the same shortcut"
+DEFAULT_SHORTCUT = "super+shift+y"
+
+ANOTHER_IBIS = ("Quit every Ibis, the installed one included, before the journey; it answers the same shortcut. "
+                "Or keep it open and pass another one, such as --shortcut ctrl+alt+shift+y")
 
 
 ISOLATES = dict.fromkeys(range(0x2066, 0x206A))
@@ -111,10 +114,10 @@ class MacOS:
     pasted, pasted_citation = JOURNEY_PASTED, JOURNEY_CITATION
 
     @staticmethod
-    def preflight():
+    def preflight(shortcut):
         if running("TextEdit"):
             raise Unavailable("Quit TextEdit before the journey; it opens its own invented document")
-        if running("IbisNative"):
+        if running("IbisNative") and shortcut == DEFAULT_SHORTCUT:
             raise Unavailable(ANOTHER_IBIS)
 
     def __init__(self, folder):
@@ -130,6 +133,8 @@ class MacOS:
             raise Unavailable("The macOS journey helper could not be built") from None
         if not self.helper("trusted")["accessibility"]:
             raise Unavailable("Give this terminal Accessibility access in System Settings > Privacy & Security")
+        self.saved_clipboard = folder / "clipboard"
+        self.helper("clipboard", "save", self.saved_clipboard)
         self.app = None  # The Ibis process, set by the journey.
         self.last_picker = self.last_shown = None
         self.started_terminal = not running("Terminal")
@@ -277,6 +282,7 @@ class MacOS:
                 and fields[1].endswith(expected)), "The exact Terminal collector is no longer reading"
 
     def close(self):
+        self.helper("clipboard", "restore", self.saved_clipboard)
         if self.collector:
             subprocess.run(["pkill", "-f", self.collector.stem], capture_output=True, timeout=10)
             terminal = subprocess.run(["pgrep", "-x", "Terminal"], capture_output=True, text=True, timeout=10).stdout.split()
@@ -393,6 +399,15 @@ class LibraryPage:
                  f"{', '.join(titles)} selected")
         self.chosen = len(titles)
 
+    def select_all(self):
+        # Some references can still be chosen from before.
+        wait_for(lambda: any(self.native.helper("menu", self.native.app.pid, str(n), say("home-local-select-all"))["done"]
+                             for n in range(3)), "Select All is available")
+
+    def counted(self, number):
+        wait_for(lambda: self.control("AXMenuButton,AXPopUpButton", str(number))["found"], f"the commands are for {number} references")
+        self.chosen = number
+
     def edit(self, title):
         self.choose(title)
         self.press(say("home-local-edit"))
@@ -400,10 +415,10 @@ class LibraryPage:
     def back(self):
         pass  # The details stand beside the list.
 
-    def undo(self):
+    def undo(self, button):
         # A change can clear the choice or keep what is left of it.
-        wait_for(lambda: any(self.native.helper("menu", self.native.app.pid, str(count), say("picker-undo"))["done"]
-                             for count in range(3)), "Undo is available")
+        wait_for(lambda: any(self.native.helper("menu", self.native.app.pid, str(count), button)["done"]
+                             for count in range(3)), f"{button} is available")
 
     def said(self, message):
         wait_for(lambda: message in self.native.ibis_strings(), "the Library says what changed")
@@ -456,9 +471,10 @@ class MacApp:
         self.bundle = path
         self.profile = profile
         self.marker = str(app_executable(path).resolve())
-        subprocess.run(["open", "-n", "--env", f"IBIS_CONFIG_DIR={profile}", str(path),
+        subprocess.run(["open", "-n", "--env", f"IBIS_CONFIG_DIR={profile}", "--env", "IBIS_TEST_PROFILE=1", str(path),
                         "--args", "--show"], check=True, timeout=30)
         self.pid = wait_for(self.running, "Ibis started through LaunchServices")[0]
+        os.environ["IBIS_TRY_PID"] = str(self.pid)  # The helper types only while this one has the keyboard.
 
     def running(self):
         ps = subprocess.run(["ps", "-axww", "-o", "pid=,args="], capture_output=True, text=True, check=True, timeout=10)
@@ -540,7 +556,7 @@ def journey_main(args):
             raise Unavailable("The installed journey requires macOS")
         if args.app.suffix != ".app" or not app_executable(args.app).is_file():
             raise Unavailable("Build or install the app before the journey")
-        MacOS.preflight()
+        MacOS.preflight(args.shortcut)
         temporary = tempfile.TemporaryDirectory(prefix="ibis-journey-")
         folder = Path(temporary.name).resolve()
         library = folder / "journey.bib"
@@ -675,7 +691,11 @@ def journey_main(args):
                 wait_for(lambda: not native.picker_onscreen(), "bundled toggle can hide the picker")
             app.require_single_instance()
         assert terminal_unchanged(), "Bundled toggle sent keystrokes to the terminal"
-        assert native.clipboard() == JOURNEY_CITATION, "Bundled toggle changed the copied citation"
+        clipboard = native.clipboard()
+        report["clipboard_after_toggle"] = ("citation" if clipboard == JOURNEY_CITATION else
+                                            "sentinel" if clipboard == CLIPBOARD_SENTINEL else
+                                            "empty" if not clipboard else "other")
+        assert clipboard == JOURNEY_CITATION, "Bundled toggle changed the copied citation"
         passed("bundled toggle opens, hides and reopens the picker in the same native app process")
         attempt.next()
         library_steps(LibraryPage(native, folder), attempt.step)
@@ -686,7 +706,7 @@ def journey_main(args):
         report.update(status="unavailable", reason=str(error))
     except (AssertionError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError, OSError) as error:
         attempt.end(error)
-        report["reason"] = str(error) if isinstance(error, AssertionError) else type(error).__name__
+        report["reason"] = str(error) if isinstance(error, (AssertionError, RuntimeError)) else type(error).__name__
         if native:
             report["last_picker"] = native.last_picker  # Booleans and a role name only.
             report["last_shown"] = native.last_shown
@@ -709,7 +729,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--shortcut", default="super+shift+y", help="key chord")
+    parser.add_argument("--shortcut", default=DEFAULT_SHORTCUT, help="key chord")
     args = parser.parse_args()
     return journey_main(args)
 
