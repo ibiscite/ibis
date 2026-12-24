@@ -216,12 +216,16 @@ pub enum ErrorReason {
     OnlineLimited,
     OnlineNotFound,
     OnlineInput,
+    /// The text looks like the path of a file, and a path never goes online.
+    OnlinePath,
     OnlinePdf,
     OnlineZotero,
     OnlineBib,
     AiAddingDisabled,
     AdditionDuplicate,
     AdditionChanged,
+    /// The reference was deleted while a window still showed it.
+    ReferenceGone,
     ZoteroAddAuthorization,
     /// The upload service refused the sign-in token: it is wrong, expired or
     /// lacks the scope the upload needs.

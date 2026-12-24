@@ -167,10 +167,9 @@ final class PreviewReader: ObservableObject {
                 self.openTask = nil
                 if let failure = error as? PreviewFailure {
                     self.openFailure = failure
-                    self.error = failure.error
+                    self.error = failure.message
                 } else {
-                    self.status = pickerError(error)
-                    self.error = "preview-error-unavailable"
+                    self.error = pickerError(error)
                 }
             }
         }
@@ -256,7 +255,7 @@ final class PreviewReader: ObservableObject {
 
     private func report(_ error: Error) {
         if let failure = error as? PreviewFailure {
-            status = words[failure.error] ?? SettingsDeclaration.text(failure.error)
+            status = failure.message
         } else {
             status = pickerError(error)
         }
@@ -706,7 +705,7 @@ final class PreviewReader: ObservableObject {
             findField?.selectText(nil)
         case "find":
             if let window {
-                let message = error.map { word($0) } ?? word("loading")
+                let message = error ?? word("loading")
                 NSAccessibility.post(element: window, notification: .announcementRequested,
                     userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
             }
@@ -761,14 +760,11 @@ final class PreviewWindow: NSWindowController, NSWindowDelegate {
     init(reader: PreviewReader, closed: @escaping () -> Void) {
         self.reader = reader
         self.closed = closed
-        let content = NSHostingController(rootView: PreviewRoot(reader: reader))
-        content.sizingOptions = []
-        content.sceneBridgingOptions = [.title, .toolbars]
         let window = PreviewNativeWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 760),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false)
         window.reader = reader
-        window.keepSize(showing: content)
+        window.keepSize(showing: Self.content(reader))
         window.toolbarStyle = .unified
         window.contentMinSize = NSSize(width: 580, height: 400)
         window.isReleasedWhenClosed = false
@@ -779,6 +775,13 @@ final class PreviewWindow: NSWindowController, NSWindowDelegate {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    private static func content(_ reader: PreviewReader) -> NSViewController {
+        let content = NSHostingController(rootView: PreviewRoot(reader: reader))
+        content.sizingOptions = []
+        content.sceneBridgingOptions = [.title, .toolbars]
+        return content
+    }
 
     override func showWindow(_ sender: Any?) {
         super.showWindow(sender)
@@ -795,9 +798,9 @@ final class PreviewWindow: NSWindowController, NSWindowDelegate {
             reader = incoming
             reader.window = window
             (window as? PreviewNativeWindow)?.reader = incoming
-            let content = candidate.window?.contentViewController
+            // Content taken from another window keeps that window's title.
             candidate.window?.contentViewController = nil
-            if let content { window?.keepSize(showing: content) }
+            window?.keepSize(showing: Self.content(incoming))
         } else {
             reader.applyOpen(incoming.request, find: incoming.initialQuery, reopening: true)
             incoming.close(rememberPlace: false)
@@ -1096,8 +1099,7 @@ struct PreviewOpenFailureView: View {
     var body: some View {
         if let error = reader.error {
             VStack(spacing: DesignTokens.gapGroup) {
-                Text(reader.openFailure == nil ? reader.status ?? reader.word("error-unavailable")
-                                               : reader.word(String(error.dropFirst("preview-".count))))
+                Text(error)
                     .multilineTextAlignment(.center)
                 if reader.canRetry { Button(reader.word("try-again")) { reader.open(compact: compact) } }
                 if let recovery = reader.openFailure?.recovery, let url = URL(string: recovery.uri) {

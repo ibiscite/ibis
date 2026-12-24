@@ -263,6 +263,7 @@ impl EngineError {
                 }
                 ErrorReason::OnlineNotFound
                 | ErrorReason::OnlineInput
+                | ErrorReason::OnlinePath
                 | ErrorReason::OnlineBib
                 | ErrorReason::OnlinePdf
                 | ErrorReason::ImportFormat => R::EditInput,
@@ -270,7 +271,7 @@ impl EngineError {
                 ErrorReason::AiAddingDisabled | ErrorReason::ZoteroAddAuthorization | ErrorReason::UploadSignIn => {
                     R::ReviewSettings
                 }
-                ErrorReason::AdditionDuplicate => R::SearchReferences,
+                ErrorReason::AdditionDuplicate | ErrorReason::ReferenceGone => R::SearchReferences,
                 ErrorReason::AdditionChanged => R::ReviewLibrary,
                 ErrorReason::NoLibraryChosen => R::ChooseLibrary,
                 ErrorReason::ZoteroSharingOff => R::OpenZoteroSharingHelp,

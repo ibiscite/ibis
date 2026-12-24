@@ -78,8 +78,11 @@ public sealed partial class IbisWindow
         var query = view.Query with { Offset = (ulong)entries.Count };
         var page = await client.HomeBrowseAsync(new(client.InterfaceLanguage, query), closing.Token);
         closing.Token.ThrowIfCancellationRequested();
-        foreach (var row in page.Rows) entries.Add(new(row, view));
-        return page.Rows.Length > 0;
+        // A reference added meanwhile moves the last row shown onto this page.
+        var known = entries.Select(entry => entry.Row.Item).ToHashSet();
+        var added = page.Rows.Where(row => !known.Contains(row.Item)).ToArray();
+        foreach (var row in added) entries.Add(new(row, view));
+        return added.Length > 0;
     }
 
     private async void LibraryRowChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
@@ -236,7 +239,7 @@ public sealed partial class IbisWindow
         Filter<string?>(w.Collections, view.Collections.Select(c => ((string?)c.Id, c.Title)), q.Collection,
             id => q with { Collection = id, SavedSearch = null });
         Filter<string?>(w.SavedSearches, view.SavedSearches.Select(c => ((string?)c.Id, c.Title)), q.SavedSearch,
-            id => q with { SavedSearch = id });
+            id => new(0, "", false, SavedSearch: id));  // Leaving one leaves its words and filters too.
         Filter<HomeLibraryPdf?>(w.Files, [(HomeLibraryPdf.With, w.WithPdf), (HomeLibraryPdf.Without, w.WithoutPdf)],
             q.Pdf, id => q with { Pdf = id, SavedSearch = null });
         var trash = new ToggleMenuFlyoutItem { Text = w.Trash, IsChecked = q.Trash };
@@ -380,7 +383,13 @@ public sealed partial class IbisWindow
         if (items.Length == 2)
             Command("LibraryMerge", w.Merge, Symbol.Link, async () =>
             {
-                var keep = new ComboBox { Header = w.Keep, ItemsSource = rows.Select(r => r.Title).ToArray(), SelectedIndex = 0 };
+                // Two copies of one paper often share a title, so each is named whole.
+                var keep = new RadioButtons
+                {
+                    Header = w.Keep,
+                    ItemsSource = rows.Select(r => $"{r.Title}\n{r.ToldApart}").ToArray(),
+                    SelectedIndex = 0,
+                };
                 if (await Confirm(w.Merge, keep, w.Merge) && keep.SelectedIndex is 0 or 1)
                     await ChangeLibraryAsync(new HomeLibraryChangeMerge(items[keep.SelectedIndex], items[1 - keep.SelectedIndex]));
             });

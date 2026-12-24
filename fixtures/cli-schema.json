@@ -488,6 +488,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -2382,6 +2392,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -4269,6 +4289,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -5642,6 +5672,16 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -7584,6 +7624,16 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -10647,6 +10697,12 @@
           "diff": {
             "type": "string"
           },
+          "held_back": {
+            "description": "Works whose title looks like the path of a file, which is never sent.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
           "issues": {
             "items": {
               "$ref": "#/$defs/IdentifierIssue"
@@ -10669,7 +10725,8 @@
           "issues",
           "diff",
           "online",
-          "not_checked"
+          "not_checked",
+          "held_back"
         ],
         "title": "Suggestions",
         "type": "object"
@@ -10977,6 +11034,12 @@
           "diff": {
             "type": "string"
           },
+          "held_back": {
+            "description": "Works whose title looks like the path of a file, which is never sent.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
           "issues": {
             "items": {
               "$ref": "#/$defs/IdentifierIssue"
@@ -10999,7 +11062,8 @@
           "issues",
           "diff",
           "online",
-          "not_checked"
+          "not_checked",
+          "held_back"
         ],
         "title": "Suggestions",
         "type": "object"
@@ -12062,6 +12126,16 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -13565,6 +13639,16 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -16271,6 +16355,10 @@
             "additionalProperties": false,
             "description": "One reference in a citation, with what the document wrote around it.",
             "properties": {
+              "comma": {
+                "description": "The document writes a comma before `suffix`.",
+                "type": "boolean"
+              },
               "key": {
                 "type": "string"
               },
@@ -16567,6 +16655,16 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -18144,6 +18242,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -19005,6 +19113,11 @@
               {
                 "const": "author-mismatch",
                 "description": "The first author's family name differs.",
+                "type": "string"
+              },
+              {
+                "const": "looks-like-path",
+                "description": "The title looks like a file's path, so it was not sent.",
                 "type": "string"
               },
               {
@@ -20852,6 +20965,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -22005,6 +22128,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -23118,6 +23251,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -24190,6 +24333,16 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -25535,6 +25688,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -26647,6 +26810,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -27749,6 +27922,16 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -28920,6 +29103,16 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -30172,6 +30365,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -31253,7 +31456,7 @@
               },
               {
                 "const": "restore",
-                "description": "Restore the formatted text using the references carried by the citation.",
+                "description": "Restore the formatted text using the references carried by the citation,\nor the bibliography over what was changed in it by hand. Entries worded\nthrough `EditBibliography` stay.",
                 "type": "string"
               }
             ]
@@ -31452,6 +31655,10 @@
             "description": "Explicitly resolve the manuscript against the open library. Ordinary\nrefreshes and delivery grants use only the records they carry.",
             "type": "boolean"
           },
+          "default_style": {
+            "description": "`style` is only for a document that has none yet.",
+            "type": "boolean"
+          },
           "fields": {
             "description": "Every Zotero field, a note's where its reference mark is.",
             "items": {
@@ -31459,6 +31666,13 @@
             },
             "maxItems": 10000,
             "type": "array"
+          },
+          "locale": {
+            "description": "A language tag to write the citations in; empty, the style's own.\nAbsent, the document keeps the language it has.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "places": {
             "description": "Where the citations an answer named in `move_fields` stand in this same\ndocument, in document order. The answer then holds the `steps` that move\nthem, and its edits are for the document as those leave it: nothing is\nleft to ask once the document has begun to change.",
@@ -31480,7 +31694,7 @@
           },
           "style": {
             "default": null,
-            "description": "A CSL style id from `styles` to write the document in. Needed when the\ndocument has no preferences; otherwise it changes the document's style.",
+            "description": "A CSL style id from `styles` to write the document in. Needed when the\ndocument has none yet; otherwise it changes the document's style.",
             "type": [
               "string",
               "null"
@@ -31707,6 +31921,13 @@
                 },
                 "type": "array"
               },
+              "unprinted": {
+                "description": "Fields whose page or other locator this style does not print. The\nfield keeps it.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "unresolved": {
                 "additionalProperties": {
                   "items": {
@@ -31880,7 +32101,7 @@
                 "type": "object"
               },
               {
-                "description": "The style printed this field's citation without its locator.",
+                "description": "The style would print the citation this field was asked to become\nwithout its locator.",
                 "properties": {
                   "detail": {
                     "type": "string"
@@ -35315,6 +35536,10 @@
             "additionalProperties": false,
             "description": "One reference in a citation, with what the document wrote around it.",
             "properties": {
+              "comma": {
+                "description": "The document writes a comma before `suffix`.",
+                "type": "boolean"
+              },
               "key": {
                 "type": "string"
               },
@@ -36218,6 +36443,16 @@
                 "type": "string"
               },
               {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
+                "type": "string"
+              },
+              {
                 "const": "upload-sign-in",
                 "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
@@ -36594,6 +36829,13 @@
                 },
                 "type": "array"
               },
+              "unprinted": {
+                "description": "Fields whose page or other locator this style does not print. The\nfield keeps it.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "unresolved": {
                 "additionalProperties": {
                   "items": {
@@ -36767,7 +37009,7 @@
                 "type": "object"
               },
               {
-                "description": "The style printed this field's citation without its locator.",
+                "description": "The style would print the citation this field was asked to become\nwithout its locator.",
                 "properties": {
                   "detail": {
                     "type": "string"
@@ -41243,6 +41485,12 @@
               "diff": {
                 "type": "string"
               },
+              "held_back": {
+                "description": "Works whose title looks like the path of a file, which is never sent.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
               "issues": {
                 "items": {
                   "$ref": "#/$defs/IdentifierIssue"
@@ -41265,7 +41513,8 @@
               "issues",
               "diff",
               "online",
-              "not_checked"
+              "not_checked",
+              "held_back"
             ],
             "type": "object"
           },
@@ -41554,6 +41803,11 @@
               {
                 "const": "author-mismatch",
                 "description": "The first author's family name differs.",
+                "type": "string"
+              },
+              {
+                "const": "looks-like-path",
+                "description": "The title looks like a file's path, so it was not sent.",
                 "type": "string"
               },
               {

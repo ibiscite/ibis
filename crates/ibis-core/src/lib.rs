@@ -50,6 +50,7 @@ pub mod locator;
 pub mod model;
 pub mod pseudo;
 pub mod ris;
+pub mod same_paper;
 mod scan;
 pub mod search;
 pub mod shorthand;

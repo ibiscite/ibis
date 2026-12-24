@@ -135,6 +135,7 @@ pub(super) fn read_marker(mut text: &str, start: usize) -> Option<super::marker:
             locator,
             suffix: suffix.to_owned(),
             suppress_author: label.starts_with('-'),
+            ..Cite::default()
         });
         text = &inner[close + 1..];
     }

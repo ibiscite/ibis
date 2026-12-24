@@ -53,9 +53,12 @@ export function showPickerActions(screen, insert, add) {
   add.disabled = !screen.can_add;
 }
 
-export async function reviewCitations(listed, rpc) {
-  if (!listed.length) return [];
-  return rpc("field-review", listed.map(({ id, code, text }) => ({ id, code, text })));
+/** What the citations need, and the preferences they are written in: Undo does not bring the stored ones back. */
+export async function reviewCitations(app, { prefs, citations, list }, rpc) {
+  if (!citations.length && !list) return { prefs, fields: [] };
+  const sent = [...citations, ...(list ? [list] : [])].map(({ id, code, text }) => ({ id, code, text }));
+  const { fields, ...settings } = await rpc("field-review", { app, prefs, fields: sent });
+  return { ...settings, fields, list: list ? fields.pop() : null };
 }
 
 // WebKit needs the write in the click itself. Supply its contents later,

@@ -1354,6 +1354,16 @@
           "const": "online-limited"
         },
         {
+          "description": "The text looks like the path of a file, and a path never goes online.",
+          "type": "string",
+          "const": "online-path"
+        },
+        {
+          "description": "The reference was deleted while a window still showed it.",
+          "type": "string",
+          "const": "reference-gone"
+        },
+        {
           "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
           "type": "string",
           "const": "upload-sign-in"

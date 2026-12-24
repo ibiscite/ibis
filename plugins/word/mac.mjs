@@ -146,6 +146,10 @@ on run argv
     set base to start of content of r
     set italic of font object of r to false
     set bold of font object of r to false
+    set small caps of font object of r to false
+    set underline of font object of r to underline none
+    set superscript of font object of r to false
+    set subscript of font object of r to false
     if leftIndent is not "" then
       set paragraph format left indent of paragraph format of r to (leftIndent as integer)
       set first line indent of paragraph format of r to (firstLineIndent as integer)

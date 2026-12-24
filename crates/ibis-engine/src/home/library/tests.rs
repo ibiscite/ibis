@@ -74,6 +74,23 @@ fn take_back(w: &Work) {
     w.change_library(Undo { change: undo.change }).unwrap();
 }
 #[test]
+fn a_change_answers_with_its_own_undo() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = window(dir.path());
+    let change = |change| match w.change_library(change).unwrap() {
+        HomeResult::LibraryChanged { undo, .. } => undo,
+        _ => unreachable!(),
+    };
+    let make = |name: &str| change(CreateCollection { name: name.into() }).unwrap();
+    // Another window saves before this one has read the list again.
+    let (first, second) = (make("Water"), make("Shore"));
+    assert!(first.change != second.change);
+    assert!(w.change_library(Undo { change: first.change }).is_err());
+    assert_eq!(read(&w, Default::default()).collections.len(), 2);
+    assert!(change(Undo { change: second.change }).is_none());
+    assert_eq!(read(&w, Default::default()).collections[0].title, "Water");
+}
+#[test]
 fn undo_takes_back_the_change_it_names_and_no_newer_one() {
     let dir = tempfile::tempdir().unwrap();
     let w = window(dir.path());
@@ -388,6 +405,11 @@ fn a_pdf_listed_in_the_connected_file_shows_filters_and_opens() {
         ["Invented lamp"]
     );
     assert!(with.rows[0].has_pdf && with.rows[0].can_open);
+    assert!(
+        with.rows[0]
+            .told_apart
+            .ends_with(&format!("{} · PDF", with.rows[0].key))
+    );
     assert_eq!(read(Some(HomeLibraryPdf::Without), None).total, 2);
     let details = read(None, Some(with.rows[0].item.clone())).selected.unwrap().details;
     assert!(

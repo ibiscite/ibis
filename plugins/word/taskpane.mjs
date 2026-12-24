@@ -379,7 +379,11 @@ export function mountPane(page, office, word, host, platform) {
     if (error?.unconfirmed) return words.picker.unconfirmed;
     if (!(error instanceof WordActionError)) return error?.message || words.wordError;
     if (error.word === "emptyLeft") return words.emptyLeft(errorMessage(error.cause));
-    if (error.word === "actionFieldsRefused") return words.refusals[error.values.reason] ?? words.didNotFinish;
+    if (error.word === "actionFieldsRefused") {
+      const message = words.refusals[error.values.reason] ?? words.didNotFinish;
+      const { citation } = error.values;
+      return citation ? fill("refusalNamed", { message, citation }) : message;
+    }
     return fill(error.word, error.values);
   }
 
@@ -699,9 +703,11 @@ export function mountPane(page, office, word, host, platform) {
     };
   }
 
-  function report({ written, kept, changed, unresolved, outdated }) {
+  function report({ written, kept, listKept, changed, unresolved, outdated }) {
     const parts = [words.writeResult(written)];
-    if (kept.length) parts.push(words.kept(kept.length));
+    const citationsKept = kept.length - Number(Boolean(listKept));
+    if (citationsKept) parts.push(words.kept(citationsKept));
+    if (listKept) parts.push(words.listEdited);
     if (changed.length) parts.push(words.changed);
     // A citation that appears in the document needs no banner.
     if (outdated) parts.push(words.libraryKept);
@@ -711,10 +717,20 @@ export function mountPane(page, office, word, host, platform) {
     tell(parts.join(" "), warn ? "warning" : "info");
   }
 
+  // The same after a change of the whole document's look, which the person
+  // asked for by name: what it left alone matters more than that it is done.
+  function reportLook(result, done) {
+    report(result);
+    const { kept, changed, unresolved, outdated, unprinted } = result;
+    if (kept.length || changed.length || unresolved || outdated) return;
+    tell(unprinted ? `${done} ${words.unprinted}` : done, unprinted ? "warning" : "info");
+  }
+
   // Remove a preparatory quotation when the citation is refused before its write starts.
   async function writeDocument(command, values = {}, before, beginWrite = () => {}) {
     return withWord(async (doc) => {
-      const typed = before ? await (doc.quote ?? doc.type)(before, beginWrite) : null;
+      let taken = null;
+      const typed = before ? await (doc.quote ?? doc.type)(before, () => { taken = beginWrite(); }) : null;
       let writing = false;
       try {
         return await run(command, { style: newStyle(), defaultStyle: true, ...values }, doc, fields, () => {
@@ -722,21 +738,27 @@ export function mountPane(page, office, word, host, platform) {
           writing = true;
         });
       } catch (error) {
-        if (!writing) await typed?.remove();
+        if (!writing && typed) {
+          await typed.remove();
+          // The document is as it was, so the reason counts, not a doubt.
+          taken?.();
+        }
         throw error;
       }
     });
   }
 
-  // The write is done once Word has it. Word can hold its next answer until
-  // the pane is clicked again, so the list gets a moment to catch up and
-  // otherwise finishes on its own rather than keep the pane busy.
+  // A write is done once Word has it, whatever happens to the list after it:
+  // someone told that it failed does it again. Word can hold its next answer
+  // until the pane is clicked again, so the list gets a moment to catch up
+  // and otherwise finishes on its own rather than keep the pane busy.
+  function relist() {
+    return Promise.race([listCitations().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 2000))]);
+  }
   async function write(command, values = {}, before) {
     const result = await writeDocument(command, values, before);
     report(result);
-    const listing = listCitations();
-    listing.catch(() => {});
-    await Promise.race([listing, new Promise((resolve) => setTimeout(resolve, 2000))]);
+    await relist();
   }
 
   // The style menu shows the document's own style, and choosing another one
@@ -758,8 +780,8 @@ export function mountPane(page, office, word, host, platform) {
     // on the Document tab can beat; the field then shows the selected option.
     if (style.control) style.control.value = option.text;
   }
-  async function readStyle() {
-    showStyle(await withWord(documentStyle));
+  function readStyle(settings) {
+    showStyle(documentStyle(settings));
     formatIn(shownStyle ?? newStyle());
   }
   style.addEventListener("change", () => {
@@ -767,12 +789,16 @@ export function mountPane(page, office, word, host, platform) {
     if (!shownStyle) formatIn(chosen);
     if (!shownStyle || chosen === shownStyle || busy) return;
     void allowBulk().then((allowed) => allowed ? perform(style, async () => {
-      const result = await withWord((doc) => run("refresh", { style: chosen, defaultStyle: false }, doc, fields));
-      await listCitations();
-      shownStyle = chosen;
-      formatIn(chosen);
-      report(result);
-      if (!result.changed.length) tell(words.restyled(style.control.value), "info");
+      try {
+        const result = await withWord((doc) => run("refresh", { style: chosen, defaultStyle: false }, doc, fields));
+        shownStyle = chosen;
+        formatIn(chosen);
+        reportLook(result, words.restyled(style.control.value));
+      } catch (error) {
+        showStyle(shownStyle);
+        throw error;
+      }
+      await relist();
     }) : showStyle(shownStyle));
   });
 
@@ -1031,10 +1057,10 @@ export function mountPane(page, office, word, host, platform) {
     });
     query.value = "";
     lead.renew();
-    await library.act({ intent: "start-over" });
-    formatIn(shownStyle ?? newStyle());
-    await listCitations();
     report(result);
+    await library.act({ intent: "start-over" }).catch(() => {});
+    formatIn(shownStyle ?? newStyle());
+    await relist();
   }
   // In PowerPoint and Excel, the works this file cites, at the cursor.
   const referenceList = get("reference-list");
@@ -1313,7 +1339,11 @@ export function mountPane(page, office, word, host, platform) {
         toggle.focus({ preventScroll: true });
         return;
       }
-      void perform(save, () => write("revise", { field: citation.id, original: citation, revisions }),
+      const [{ item, locator }] = revisions;
+      if (citation.damaged && !item) return showError(Error(words.refusals["unreadable-field"]));
+      // Nothing is left in a damaged citation to revise.
+      const change = citation.damaged ? ["edit", { references: [{ id: item, locator }] }] : ["revise", { revisions }];
+      void perform(save, () => write(change[0], { field: citation.id, original: citation, ...change[1] }),
         () => get(toggle.id) ?? get("document-more"));
     });
     row.append(form);
@@ -1357,7 +1387,7 @@ export function mountPane(page, office, word, host, platform) {
     const surveyed = await withWord(survey);
     const { caret, citations: listed, bibliography: shownBibliography, others } = surveyed;
     const lost = await citationsLost(surveyed, fields).catch(() => false);
-    const review = await reviewCitations(listed, rpc);
+    const settings = await reviewCitations("word", surveyed, rpc);
     if (revision !== listingRevision) return;
     showBibliography(shownBibliography, listed.length);
     // Another manager's citations stay as they are: only that app can update them.
@@ -1365,12 +1395,20 @@ export function mountPane(page, office, word, host, platform) {
     get("other-citations").hidden = !otherNotes.length;
     get("other-citations").replaceChildren(...otherNotes.map((line) => statusNote(line)));
     get("citation-count").textContent = listed.length ? new Intl.NumberFormat(paneLanguage).format(listed.length) : "";
+    const cautionList = get("list-edited");
+    cautionList.hidden = !settings.list?.issues.length;
+    if (!cautionList.hidden) {
+      const restore = button("subtle", words.restore, () => void perform(restore,
+        () => write("restore", { field: surveyed.list.id, original: surveyed.list }), () => bibliographyButton));
+      restore.setAttribute("size", "small");
+      cautionList.replaceChildren(statusNote(words.listEdited), restore);
+    }
     // Long documents read best under their own headings.
     const { headings, under } = listed.length ? await withWord((doc) => doc.sections()) : { headings: [] };
     showCited(listed);
-    await readStyle();
-    await readLanguage();
-    await readDocumentOptions();
+    readStyle(settings);
+    showLanguage(documentLanguage(settings) ?? "");
+    readDocumentOptions(settings);
     await settled();
     if (revision !== listingRevision || (atCaret && closeEditor)) return;
     unlinkArea.hidden = !listed.length;
@@ -1401,7 +1439,7 @@ export function mountPane(page, office, word, host, platform) {
       if (titles.length) copy.append(element("span", "row-meta", titles.join(" · ")));
       toggle.append(copy);
       row.append(toggle);
-      const { issues, actions } = review[index];
+      const { issues, actions } = settings.fields[index];
       if (issues.length) {
         const caution = element("div", "caution");
         const note = statusNote(issues.map(id => words[id]).join(" · "));
@@ -1460,24 +1498,29 @@ export function mountPane(page, office, word, host, platform) {
   // Zotero keeps the citation language with the style in the document.
   const language = get("language");
   let shownLanguage = "";
-  async function readLanguage() {
-    shownLanguage = (await withWord(documentLanguage)) ?? "";
+  function showLanguage(locale) {
+    shownLanguage = locale;
     for (const option of language.options) option.selected = option.value === shownLanguage;
   }
   language.addEventListener("change", () => {
     const locale = language.value ?? "";
     if (locale === shownLanguage || busy) return;
     void allowBulk().then((allowed) => allowed ? perform(language, async () => {
-      const result = await withWord((doc) => run("language", { style: newStyle(), locale: locale || null }, doc, fields));
-      await listCitations();
-      report(result);
-    }) : readLanguage());
+      try {
+        report(await withWord((doc) => run("language", { style: newStyle(), locale: locale || null }, doc, fields)));
+        shownLanguage = locale;
+      } catch (error) {
+        showLanguage(shownLanguage);
+        throw error;
+      }
+      await relist();
+    }) : showLanguage(shownLanguage));
   });
 
   const optionControls = page.querySelectorAll("[data-document-option]");
   let shownOptions = {};
-  async function readDocumentOptions() {
-    shownOptions = await withWord(documentOptions);
+  function readDocumentOptions(settings) {
+    shownOptions = documentOptions(settings);
     for (const checkbox of optionControls) checkbox.checked = shownOptions[checkbox.dataset.documentOption];
   }
   for (const checkbox of optionControls) {
@@ -1493,7 +1536,8 @@ export function mountPane(page, office, word, host, platform) {
       void allowBulk().then((allowed) => allowed ? perform(checkbox, async () => {
         try {
           const result = await withWord((doc) => run("document-options", { style: newStyle(), [option]: checked }, doc, fields));
-          await listCitations();
+          shownOptions = { ...shownOptions, [option]: checked };
+          await relist();
           report(result);
         } finally {
           checkbox.checked = shownOptions[option] ?? saved;
@@ -1511,7 +1555,7 @@ export function mountPane(page, office, word, host, platform) {
     unlinkDialog.hide();
     void allowBulk().then((allowed) => allowed && perform(unlinkButton, async () => {
       await withWord(unlink);
-      await listCitations();
+      await relist();
       tell(words.unlinked);
     }, () => get("bibliography")));
   });
@@ -1538,6 +1582,8 @@ export function mountPane(page, office, word, host, platform) {
 
   get("edit-bibliography").addEventListener("click", () => void perform(moreActions, async () => {
     const review = await writeDocument("review-bibliography");
+    // Words changed in the text would be lost with the first entry changed here.
+    if (review.listKept) return tell(words.listEdited, "warning");
     if (!review.entries.length) return tell(words.noUpdates);
     const editor = get("entry-editor");
     bibliographyEditor(editor, review, words, values => void allowBulk().then(allowed =>
@@ -1693,7 +1739,7 @@ export function mountPane(page, office, word, host, platform) {
     const result = await withWord((doc) => citeClues(doc, found.scan, selected, fields, newStyle()));
     found = undefined;
     renderClues();
-    await listCitations();
+    await relist();
     const message = words.cluesCited(selected.length);
     tell(result.changed.length ? `${message} ${words.changed}` : message, result.changed.length ? "warning" : "info");
   }, () => find)));

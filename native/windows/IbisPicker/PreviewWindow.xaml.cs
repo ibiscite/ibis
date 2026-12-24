@@ -235,7 +235,7 @@ public sealed partial class PreviewWindow : Window
         catch (PreviewFailure error)
         {
             ReferenceTitle.Text = error.Failure.Title;
-            ShowProblem(Word(error.Failure.Error), retry: error.Failure.Retry, recovery: error.Failure.Recovery);
+            ShowProblem(error.Failure.Message, retry: error.Failure.Retry, recovery: error.Failure.Recovery);
         }
         catch (PickerRequestException error) { ShowProblem(error.Error.Text, retry: true); }
         catch (Exception error) when (PickerWindow.IsEngineError(error))

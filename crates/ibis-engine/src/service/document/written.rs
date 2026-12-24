@@ -9,7 +9,7 @@
 
 use super::super::formatting::formatter_error;
 use super::super::{Cancellation, Engine};
-use super::format::{affix, office_request, within_document};
+use super::format::{affix, office_request, suffix, within_document};
 use super::{Scanned, select_cited};
 use ibis_core::contract::{CitationForm, CitationItem, DisplayRun, EngineError};
 use schemars::JsonSchema;
@@ -65,8 +65,7 @@ impl Engine {
                 let Ok(selected) = select_cited(&scanned.state, cite, cited.scan) else {
                     break;
                 };
-                let (Ok(prefix), Ok(suffix)) = (affix(&cite.prefix, cited.scan), affix(&cite.suffix, cited.scan))
-                else {
+                let (Ok(prefix), Ok(suffix)) = (affix(&cite.prefix, cited.scan), suffix(cite, cited.scan)) else {
                     break;
                 };
                 items.push((

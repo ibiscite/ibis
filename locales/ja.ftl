@@ -35,6 +35,8 @@ reason-ambiguous-key = 同じ引用キーを持つ参考文献が複数ありま
     .app = ライブラリ内の各参考文献に異なる引用キーを付けてください。
 reason-missing-key = この参考文献には引用キーがありません。
     .app = 引用スタイルを選択してください。
+reason-reference-gone = この参考文献はライブラリにもうありません。
+    .app = 引用やハイライトを行うには、もう一度追加してください。
 reason-missing-file = ライブラリファイルが移動されたか、名前が変更されたか、削除されました。
     .app = ライブラリファイルの現在の場所を指定してください。
 reason-file-read-timeout = ライブラリファイルの読み込みがタイムアウトしました。
@@ -59,6 +61,7 @@ reason-online-offline = Ibisはインターネットに接続できませんで�
 reason-online-limited = オンラインサービスからリクエストの頻度を下げるよう求められました。1分待ってから、もう一度お試しください。
 reason-online-not-found = 照会に一致する参考文献が見つかりませんでした。
 reason-online-input = 公開 URL、対応する識別子や法律文献の引用、タイトル、検索語、またはBibTeX、RIS、CSL-JSONのいずれかの参考文献データを1件入力してください。
+reason-online-path = ファイルのパスのように見えます。Ibisがパスをオンラインに送信することはありません。タイトルの場合は、スラッシュやバックスラッシュを使わずに入力してください。
 reason-online-pdf = IbisはこのローカルPDFを読み取れませんでした。ダウンロードされており、開くことができるか確認してください。
 reason-online-zotero = Zoteroで参考文献を保存できませんでした。Zoteroを開いて、もう一度お試しください。
 reason-ai-adding-disabled = このAIアプリからの参考文献の追加はIbisの設定でオフになっています。
@@ -98,7 +101,7 @@ reason-quote-needs-pdf = 引用元にするPDFの添付ファイルを選んで�
 reason-quote-multiple-pages = この語句はPDF内の複数のページにあります。PDFのページを選ぶか、引用する語句を長くしてください。
 reason-page-images-unavailable = ここではページ画像を利用できません。PDFのページを画像として表示できるのは、IbisアプリがインストールされたMac上だけです。
 reason-destination-exists = 同じ名前の項目がすでにあります。Ibisは既存の項目を置き換えません。別の名前または場所を選択してください。
-reason-destination-changed = Ibisが書き込んだ後にこのファイルが変更されたため、そのまま残しました。ファイルを移動するか、別の名前を選んでください。
+reason-destination-changed = このファイルは変更されたか、以前のバージョンのIbisが書き込んだものであるため、そのまま残しました。ファイルを移動するか、別の名前を選んでください。
 reason-destination-unwritable = 指定の場所に書き込めませんでした。ディスクに空き容量があり、書き込み権限のある既存のフォルダを選択してください。
 reason-document-citations = 一部の引用キーを読み取れなかったか、対応する参考文献を特定できませんでした。詳しくは、原稿を対象に ibis checkを実行してください。
 reason-no-document-citations = Ibisはキー付きの引用マーカーを検出できませんでした。Markdownまたは Quartoに [@key, p. 12] のような引用を追加するか、共有するキーを指定してください。
@@ -1225,6 +1228,7 @@ picker-word-refused =
         [no-document] 挿入されませんでした。Wordで書類が開かれていません。
         [changed] 挿入されませんでした。Ibisの処理中に書類が変更されました。もう一度お試しください。
         [selection] 挿入されませんでした。ここには引用を追加できません。本文をクリックして、もう一度お試しください。
+        [protected] 挿入されませんでした。この書類は保護されているか、読み取り専用です。Wordで編集を許可して、もう一度お試しください。
         [zotero] 挿入されませんでした。この書類の引用はZoteroが管理しています。Ibisに切り替えるには、書類のコピーを作成し、そのコピーで「引用を更新」を選択してください。引用はピッカーに残っています。
         [unreadable] 挿入されませんでした。この書類にすでにある引用を読み込めませんでした。
         [reference] 挿入されませんでした。参考文献がライブラリに見つかりませんでした。
@@ -1489,6 +1493,9 @@ review-nothing = 変更する項目はありません。
 review-offline = このデバイス内でのみ確認しました。doi.orgとCrossrefで確認するには、「オンライン操作」と「Crossref」をオンにしてください。
 review-not-checked = { $count ->
    *[other] { $count } 件の文献をオンラインで確認できませんでした。あとで再試行してください。
+}
+review-held-back = { $count ->
+   *[other] { $count } 件のタイトルはファイルのパスのように見えるため、送信しませんでした。
 }
 home-check-link-dead = リンク切れ：{ $url }
 home-check-link-unavailable = リンクを確認できませんでした：{ $url }
@@ -2249,6 +2256,7 @@ obsidian-paragraph-too-long = Ibis：この段落は長すぎて一度に読み�
 obsidian-paragraph-unreadable = Ibisはこの段落の引用を読み込めませんでした。
 obsidian-not-in-libraries = Ibis：{ $key } はライブラリにありません。
 obsidian-not-in-libraries-to-edit = Ibis：{ $key } がライブラリにないため、ここではこの引用を編集できません。
+obsidian-shared-key = Ibis：{ $key } を使う文献が複数あるため、ここではこの引用を編集できません。
 obsidian-put-cursor = Ibis：編集するには、[@key, p. 4] のような引用にカーソルを置いてください。
 obsidian-no-note-at = Ibis：{ $path } にノートがありません。
 obsidian-search-placeholder = 著者、タイトル、年、キーで検索。p 12のようにページを追加
@@ -2385,6 +2393,7 @@ obsidian-in-use = 使用中
 obsidian-style-set = Ibis：このノートの引用スタイルを { $style } に変更しました。
 obsidian-copy-note = 引用を整形してノートをコピー
 obsidian-note-copied = Ibis：引用と参考文献を { $style } で整形してノートをコピーしました。
+obsidian-left-out = Ibis：この引用形式ではページや引用の前後の語句を表せないため、省かれました。
 obsidian-references-heading = 参考文献
 obsidian-read-on-computer = Ibisが入ったコンピューターでこのノートを一度開くと、ここでも参考文献を表示できます。
 obsidian-no-library-chosen = Ibis：ライブラリがまだ選択されていません。Ibisアプリで選ぶか、このプラグインの設定でライブラリファイルを指定するか、Zoteroをオンにしてください。
@@ -2471,6 +2480,7 @@ word-pane-no-citations = 引用はまだありません。
 word-pane-citations-lost = この書類に引用が含まれていた場合、LibreOfficeはそれらを通常のテキストとして保存しました。元の書類をWriterで開き、「Ibis」›「Word用にコピーを保存」を選択してください。
 word-pane-empty-citation = 空の引用
 word-pane-manual = 手動で編集済み
+word-pane-list-edited = 文献リストが手動で編集されたため、Ibis は更新を止めています。「復元」を選ぶと、その編集が置き換えられ、新しい文献が追加されます。
 word-pane-missing = 文献情報が不足
 word-pane-locked = Zoteroでロック中
 word-pane-keep = 保持
@@ -2519,11 +2529,12 @@ word-pane-action-engine-invalid-reply = Ibisから無効な応答が返されま
 word-pane-action-engine-failed = Ibisの処理に失敗しました: { $reason }
 word-pane-action-fields-refused = Ibisが要求を拒否しました: { $reason }
 word-pane-action-document-changed = Ibisの処理中に文書が変更されました。もう一度実行してください。
+word-pane-action-selection = ここには追加できません。本文をクリックして、もう一度お試しください。
+word-pane-action-protected = この書類は保護されているか、読み取り専用です。Wordで編集を許可してから、もう一度お試しください。
 word-pane-action-halfway = 変更の途中でWordが停止しました。文書が元の状態に戻るまで［元に戻す］を選び、もう一度実行してください。
 word-pane-action-citation-changed = 選択した引用が変更されました。引用を読み込み直してください。
 word-pane-action-placeholder-changed = 新しいフィールドを挿入した後に文書が変更されました。もう一度実行してください。
 word-pane-action-style-placement = 引用の位置が本文内または注のまま変わらないスタイルを選んでください。
-word-pane-action-choose-language = 一覧から言語を選んでください。
 word-pane-action-clues-changed = 文書が変更されました。仮の引用を検索し直してください。
 word-pane-action-field-missing = Wordに新しいフィールドが保持されませんでした。
 word-pane-action-clues-not-formatted = Ibisで選択した仮の引用すべての書式を設定できませんでした。
@@ -2532,6 +2543,7 @@ word-pane-refusal-unknown-style = Ibisはこの引用スタイルを認識でき
 word-pane-refusal-unreadable-prefs = この書類の引用設定を読み込めませんでした。
 word-pane-refusal-unreadable-field = Ibisは引用を読み込めませんでした。不足している参考文献がないか確認し、「置き換え」を試してください。
 word-pane-refusal-same-id = Ibisは2つの引用を区別できませんでした。一覧を更新して、もう一度お試しください。
+word-pane-refusal-named = { $message }引用：{ $citation }
 word-pane-refusal-reference = 参考文献がライブラリに見つかりませんでした。
 word-pane-refusal-citation = この引用スタイルでは、一部の参考文献を指定どおりに引用できません。
 word-pane-refusal-locator-not-printed = この引用スタイルでは、入力したページや節を表示できません。
@@ -2560,6 +2572,7 @@ word-pane-updates-made =
 word-pane-no-updates = 更新は不要です。
 # Citations whose text the writer edited by hand, which a refresh left alone.
 word-pane-kept-edited = 手動で編集した{ $count }件の引用はそのまま残しました。
+word-pane-unprinted = このスタイルでは、入力したページは表示されません。表示するスタイルに変えたときのために保存されています。
 
 ## Each language's name in that language, for Settings' Language menu.
 ## Translations leave these out, so every reader finds their own language.
@@ -2783,6 +2796,7 @@ updates-available-body = 「設定」を開いてインストールしてくだ�
 verify-not-checked = 未チェック
 verify-author = 筆頭著者が異なります
 verify-limit = このリクエストのオンライン照会回数の上限に達したため未確認です
+verify-path = オンラインで未確認です。タイトルがファイルのパスのように見えます
 verify-retracted = 撤回済み
 verify-concern = 懸念表明あり
 word-pane-go-to-bibliography = 文献リストに移動
@@ -2917,10 +2931,10 @@ settings-kept-bib-not-ours = この.bibはIbisで作成されていないため�
 settings-kept-bib-open-zotero = Zoteroを待っています。Better BibTeXが作成したファイルです。Zoteroを開いて更新してください。
 settings-kept-bib-unwritable = このフォルダに書き込めないため保存できませんでした。
 settings-kept-bib-failed = 書き込めませんでした。ピッカーの使用中に再試行します。
-settings-kept-bib-changed = 書き込みませんでした。このファイルはIbis以外で変更されています。
+settings-kept-bib-changed = 書き込みませんでした。このファイルはIbis以外で変更されたか、以前のバージョンのIbisが書き込んだものです。
 settings-kept-bib-review = 「ファイルを置き換える」で変わる内容
 settings-kept-bib-replace = ファイルを置き換える
-settings-kept-bib-replace-line = Ibisのファイルをもう一度書き込みます。変更されたファイルは別の名前で同じ場所に残ります。
+settings-kept-bib-replace-line = Ibisのファイルをもう一度書き込みます。現在のファイルは別の名前で同じ場所に残ります。
 settings-kept-bib-stop = 更新を停止
 settings-kept-bib-stop-line = ファイルはそのまま残し、Ibisによる書き換えを停止します。
 settings-obsidian-help = 保管庫をオンにしてIbisプラグインをインストールし、有効にしてからObsidianで保管庫を開き直してください。オフにするとプラグインが削除され、設定は残ります。IbisはObsidianの一覧にある保管庫だけを確認します。

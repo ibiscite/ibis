@@ -1149,12 +1149,12 @@ impl Home {
                     self.draw_record(dialog, *form);
                 }
             }
-            HomeResult::LibraryChanged { item, message } => {
+            HomeResult::LibraryChanged { item, message, undo } => {
                 if let Some(dialog) = self.library.saving.take() {
                     dialog.force_close();
                 }
                 // Said with its Undo once the changed list is here.
-                self.library.done.replace(Some(message));
+                self.library.done.replace(Some((message, undo)));
                 let same_works = matches!(
                     work,
                     HomeWork::LibraryChange {
