@@ -1651,12 +1651,13 @@ final class PickerStore: ObservableObject {
     /// Return, the main button, a delivery command or a chosen row. The engine
     /// knows what each screen showed and decides whether this delivers, now or
     /// once the library is read. Option copies instead of pasting.
-    func deliver(_ variant: DeliveryVariant = .primary, clicked: ItemRef? = nil, runAction: Bool = false) {
+    func deliver(_ variant: DeliveryVariant = .primary, copy: Bool = false, clicked: ItemRef? = nil, runAction: Bool = false) {
+        let copy = copy || optionHeld
         guard opening != nil, !isDelivering, !isSearchingScreen, !composingText else { return }
         if choosingForHome, clicked == nil, screen?.enterAction == .deliver {
             openHomeWithCitation()
         } else if isOpening || practicing {
-            pendingReturn = (query, variant, optionHeld, runAction)
+            pendingReturn = (query, variant, copy, runAction)
             consumePracticeReturn()
         } else {
             if variant == .referenceList {
@@ -1664,7 +1665,7 @@ final class PickerStore: ObservableObject {
                 closeEditing(refocus: false)
             }
             pressStarted = Diagnostics.timingStart()
-            send(.enter(clicked: clicked, copy: optionHeld, page: nil, press: inputs, runAction: runAction, seen: nil,
+            send(.enter(clicked: clicked, copy: copy, page: nil, press: inputs, runAction: runAction, seen: nil,
                         shown: state?.revision, variant: variant))
         }
     }

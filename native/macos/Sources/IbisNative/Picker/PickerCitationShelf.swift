@@ -94,7 +94,7 @@ struct PickerCitationShelf: View {
             }
             if store.canOpenCitationDetails, let preview {
                 Button(PickerWords.text(.copyCitation)) { store.deliver(.copy) }
-                if preview.entry != nil { Button(PickerWords.text(.copyEntry)) { store.deliver(.copyBibliography) } }
+                if preview.entry != nil { Button(PickerWords.text(.copyEntry)) { store.deliver(.bibliography, copy: true) } }
             }
         }
     }
