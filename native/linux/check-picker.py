@@ -1,9 +1,10 @@
 """Drive the GTK picker and read its accessible state and clipboard."""
 import argparse
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import socket
 import struct
@@ -1082,8 +1083,8 @@ class LibraryPage:
         type_text(text) if text else key("BackSpace")
         wait(lambda: field.queryText().getText(0, -1) == text, f"{name} did not take the typed text")
 
-    def pick(self, file):
-        dialog = wait(lambda: output("xdotool", "search", "--onlyvisible", "--name", f"^{say('home-local-import')}$"),
+    def pick(self, file, title=say("home-local-import")):
+        dialog = wait(lambda: output("xdotool", "search", "--onlyvisible", "--name", f"^{title}$"),
                       "the file dialog did not open")
         output("xdotool", "windowactivate", "--sync", dialog)
 
@@ -1091,7 +1092,7 @@ class LibraryPage:
             # A slash opens the dialog's location field, but only once the dialog takes the keyboard.
             type_text("/")
             time.sleep(0.3)
-            return next((node for frame in walk(self.desktop) if frame.name == say("home-local-import")
+            return next((node for frame in walk(self.desktop) if frame.name == title
                          for node in walk(frame) if node.getRole() in (pyatspi.ROLE_TEXT, pyatspi.ROLE_ENTRY)
                          and node.getState().contains(pyatspi.STATE_FOCUSED)), None)
 
@@ -1106,6 +1107,8 @@ class LibraryPage:
 
         wait(typed, "the file dialog did not take the whole path")
         key("Return")
+        wait(lambda: subprocess.run(["xdotool", "search", "--onlyvisible", "--name", f"^{title}$"], capture_output=True).returncode,
+             "the file dialog did not close")
 
     def reviewed(self, title):
         wait(lambda: any(node.getState().contains(pyatspi.STATE_CHECKED)
@@ -1158,6 +1161,16 @@ class LibraryPage:
     def select_all(self):
         self.menu(say("picker-more"), say("home-local-select-all"))
 
+    @contextmanager
+    def engine_held(self):
+        """Nothing the Library asks for is answered until this ends."""
+        engine = daemon_pid(re.search(r"\0XDG_RUNTIME_DIR=([^\0]+)", Path(f"/proc/{self.app.pid}/environ").read_text())[1])
+        os.kill(engine, signal.SIGSTOP)
+        try:
+            yield
+        finally:
+            os.kill(engine, signal.SIGCONT)
+
     def counted(self, number):
         wait(lambda: self.shown(str(number)), f"the commands were not for {number} references")
 
@@ -1185,6 +1198,78 @@ class LibraryPage:
         wait(lambda: named(self.frame, say("picker-search-label")).queryText().getText(0, -1) == "", "Search was not empty")
         subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"before the citation", check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+
+    def reader(self):
+        # The page's own text has the same name as the command.
+        return next((frame for frame in walk(self.desktop) if frame.getRole() == pyatspi.ROLE_FRAME
+                     and named(frame, say("preview-page-text"))), None)
+
+    def page_text(self, title):
+        self.choose(title)
+        self.press(say("home-open-reference"))
+        frame = wait(self.reader, "the Reader did not show the PDF")
+        output("xdotool", "windowactivate", "--sync", output("xdotool", "search", "--onlyvisible", "--name", f"^{frame.name}$"))
+        click(frame, say("preview-window"))
+        # Each page has a part by this name too, so look for the one in the menu.
+        beside = wait(lambda: named(frame, say("preview-passages")), "the Reader's commands did not open")
+        click(beside.parent, say("preview-page-text"))
+
+    def review(self):
+        return (node for node in walk(self.reader()) if node.getRole() in (pyatspi.ROLE_DIALOG, pyatspi.ROLE_ALERT))
+
+    def can_highlight(self):
+        try:
+            # The strip over the page has this button too, hidden until something is selected there.
+            save = next((save for part in self.review() if (save := named(part, say("preview-highlight")))), None)
+            return save and save.getState().contains(pyatspi.STATE_SENSITIVE)
+        except GLib.Error:
+            return None
+
+    def select_text(self):
+        text = next(node for part in self.review() for node in walk(part)
+                    if node.getRole() == pyatspi.ROLE_TEXT and node.queryText().characterCount)
+        # In a dialog GTK gives these a little off, so aim for the middle.
+        box = text.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+        output("xdotool", "mousemove", "--window", output("xdotool", "getactivewindow"),
+               str(box.x + box.width // 2), str(box.y + box.height // 2), "click", "1")
+        key("ctrl+a")
+
+    def leave_reader(self):
+        key("Escape")
+        key("alt+F4")
+        wait(lambda: not self.reader(), "the Reader did not close")
+
+    def tool(self, name):
+        self.press(name)
+
+    def to_library(self):
+        self.reopen()
+        key("ctrl+shift+l")
+        wait(lambda: output("xdotool", "getactivewindow") == self.xid, "the picker did not open the Library")
+
+    def leave_library(self):
+        pass  # The steps after it read the clipboard.
+
+    def library_again(self):
+        output("xdotool", "windowactivate", "--sync", self.xid)
+
+    def command(self, words):
+        type_text(f">{words.lower()}")
+        wait(lambda: selected(self.frame, words), f"{words} was not selected in Commands")
+        key("Return")
+
+    def choose_library(self, file):
+        self.pick(file, say("picker-open-library"))
+
+    def offered(self, *names):
+        try:
+            return any(plain(node.name) in names and node.getRole() == pyatspi.ROLE_PUSH_BUTTON
+                       and node.getState().contains(pyatspi.STATE_SHOWING) for node in walk(self.frame))
+        except GLib.Error:
+            return False
+
+    def take(self, name):
+        click(self.frame, name)
 
     def typed(self, text):
         type_text(text)
@@ -1699,4 +1784,4 @@ if __name__ == "__main__":
     except (Exception, KeyboardInterrupt) as error:
         ATTEMPT.end(error)
         raise
-    ATTEMPT.end()
+    raise SystemExit(ATTEMPT.end())

@@ -64,11 +64,15 @@ for key in sys.argv[1:]:
         ran = []
 
         @contextmanager
-        def step(name):
+        def step(name, alone=False):
             yield lambda take: ran.append(name)
 
-        with patch.object(check, "matches", lambda app, look: look(app.picture)):
-            check.library(MagicMock(folder=self.root), step)
+        with patch.object(check, "matches", lambda app, look: look(app.picture)), \
+                patch.object(check, "refused_undo", lambda app, look, _: look(app.picture)), \
+                patch.object(check, "left_library", lambda app, look, _: look(app.picture)), \
+                patch.object(check, "sleep"):
+            check.library(MagicMock(folder=self.root, **{"offered.side_effect": [True, True, False],
+                                             "can_highlight.side_effect": [False, False, True]}), step)
         self.assertEqual(tuple(ran), check.LIBRARY)
         self.assertNotIn("{", check.say("home-local-changed", count="1"))
 
@@ -94,6 +98,16 @@ for key in sys.argv[1:]:
         self.assertEqual(run(check.STEPS, KeyboardInterrupt("private")), 1)
         self.assertEqual(run(check.STEPS, FileNotFoundError("private")), 1)
         self.assertEqual(run(check.STEPS, check.Unavailable("private")), 2)
+
+        def goes_on(env, step):
+            for name in check.STEPS:
+                with step(name, alone=True):
+                    assert name != "library-many", "Took references nobody saw"
+
+        self.assertEqual(check.run("test", "test", [Path(__file__)], goes_on, output=self.result), 1)
+        report = json.loads(self.result.read_text())
+        self.assertFalse(check.passed(report))
+        self.assertEqual([row["id"] for row in report["steps"] if row["result"] != "pass"], ["library-many"])
         for ids in ([], check.STEPS[:-1], check.STEPS[1:], check.STEPS + ("quit",)):
             self.assertEqual(run(ids), 1)
 

@@ -1,7 +1,8 @@
 //! Native controls for the engine's committed Library view.
 use super::*;
 use ibis_core::contract::home::{
-    HomeLibraryChange, HomeLibraryItem, HomeLibraryPdf, HomeLibraryQuery, HomeLibrarySort, HomeLibraryView,
+    HomeLibraryChange, HomeLibraryItem, HomeLibraryPdf, HomeLibraryQuery, HomeLibraryRow, HomeLibrarySort,
+    HomeLibraryView,
 };
 
 #[derive(Default)]
@@ -10,6 +11,8 @@ pub(super) struct Browser {
     view: RefCell<Option<HomeLibraryView>>,
     widgets: std::cell::OnceCell<Widgets>,
     pub chosen: RefCell<std::collections::BTreeMap<ItemRef, Fingerprint>>,
+    /// Select All is on its way. A newer click on the list wins over it.
+    choosing_all: Cell<bool>,
     updating: Cell<bool>,
     pub detail: Cell<bool>,
     pub stale: Cell<bool>,
@@ -22,6 +25,15 @@ pub(super) struct Browser {
 }
 
 type Run = Box<dyn Fn(&Rc<Home>)>;
+
+/// Add a page to the rows before it, and say whether it had any new ones. The library can
+/// change between two pages, which moves a row to the next page: it stays in the list once.
+fn add_rows(rows: &mut Vec<HomeLibraryRow>, page: Vec<HomeLibraryRow>) -> bool {
+    let before = rows.len();
+    let known: std::collections::BTreeSet<_> = rows.iter().map(|row| row.item.clone()).collect();
+    rows.extend(page.into_iter().filter(|row| !known.contains(&row.item)));
+    rows.len() > before
+}
 
 struct Widgets {
     root: gtk::Box,
@@ -140,6 +152,7 @@ impl Home {
         }
         self.library.stale.set(false);
         self.library.reading.set(true);
+        self.library.choosing_all.set(all);
         let query = self.library.query.borrow().clone();
         let mut sent = query.clone();
         let loaded = self
@@ -161,6 +174,7 @@ impl Home {
         }
         let home = self.clone();
         let source = self.library_file.borrow().clone();
+        let asked = source.clone();
         let check = again
             || self.overview_stale.replace(false)
             || self.overview.borrow().is_none()
@@ -173,16 +187,13 @@ impl Home {
                         return Ok((None, overview));
                     }
                     let mut view = stream.home_browse(sent, all)?;
-                    // Select All draws every row, so nothing is chosen that a click cannot let go of.
-                    let wanted = if all { view.total } else { view.total.min(loaded) };
-                    while !more && view.rows.len() < wanted {
+                    while !more && view.rows.len() < view.total.min(loaded) {
                         let mut next = view.query.clone();
                         next.offset = view.rows.len();
                         let page = stream.home_browse(next, false)?;
-                        if page.rows.is_empty() {
+                        if !add_rows(&mut view.rows, page.rows) {
                             break;
                         }
-                        view.rows.extend(page.rows);
                     }
                     Ok((Some(view), overview))
                 })
@@ -194,19 +205,18 @@ impl Home {
             {
                 home.read_library_again(wait);
             }
-            if query == *home.library.query.borrow() {
+            if query == *home.library.query.borrow() && asked == *home.library_file.borrow() {
                 match result {
                     Ok((None, overview)) => {
                         home.overview.replace(overview);
                     }
                     Ok((Some(mut view), overview)) => {
                         if more && let Some(old) = home.library.view.take() {
-                            let mut rows = old.rows;
-                            rows.append(&mut view.rows);
-                            view.rows = rows;
+                            let page = std::mem::replace(&mut view.rows, old.rows);
+                            add_rows(&mut view.rows, page);
                             view.query.offset = 0;
                         }
-                        if all {
+                        if home.library.choosing_all.take() {
                             home.library
                                 .chosen
                                 .replace(view.selection.drain(..).map(|i| (i.item, i.revision)).collect());
@@ -250,6 +260,7 @@ impl Home {
                 && !h.library.updating.get()
                 && let Some(view) = h.library.view.borrow().as_ref()
             {
+                h.library.choosing_all.set(false);
                 let mut chosen = h.library.chosen.borrow_mut();
                 for i in start..start + n {
                     if let Some(r) = view.rows.get(i as usize) {
@@ -799,6 +810,7 @@ impl Home {
             bar.append(&b);
         };
         action(&words.cancel, |h| {
+            h.library.choosing_all.set(false);
             h.library.chosen.borrow_mut().clear();
             if let Some(w) = h.library.widgets.get() {
                 w.selection.unselect_all();
