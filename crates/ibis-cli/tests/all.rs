@@ -28,6 +28,7 @@ mod outputs;
 mod pdf_attachments;
 mod pdf_details;
 mod pdf_folder;
+mod pdf_text;
 mod people;
 mod plugins;
 mod preview;

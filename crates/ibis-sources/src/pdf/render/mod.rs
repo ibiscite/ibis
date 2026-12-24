@@ -2,6 +2,7 @@
 mod model;
 mod process;
 pub use model::*;
+pub(super) use process::library;
 pub use process::{OPEN_TIME, Output, Renderer};
 
 use serde::{Deserialize, Serialize};

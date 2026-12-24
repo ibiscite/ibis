@@ -16,7 +16,7 @@ impl Project {
         let root = home.path();
         std::fs::create_dir_all(root.join("papers")).unwrap();
         // Printed pages i, 1, 2: the lantern is on page 2.
-        let pdf = ibis_sources::pdf::read::invented_pdf(
+        let pdf = ibis_sources::pdf::invented::invented_pdf(
             &[
                 "Invented preface.",
                 "Invented chapter opening.",

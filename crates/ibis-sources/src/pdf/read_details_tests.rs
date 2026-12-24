@@ -1,3 +1,4 @@
+use super::super::invented::{invented_pdf, invented_pdf_with_details};
 use super::*;
 
 const XMP: &str = r#"<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
@@ -31,13 +32,10 @@ fn the_info_dictionary_and_xmp_are_reported_as_stated() {
         ],
         Some(XMP),
     );
-    let said = details(&pdf).unwrap();
-    assert_eq!(said.pages, 3);
-    assert_eq!(said.text, ["Invented first page.", "Invented second page."]);
-    assert_eq!(said.info.title.as_deref(), Some("Erfundene Gezeiten — Entwurf"));
-    assert_eq!(said.info.creators, ["Ada Quillfeather; Bo Venn-Harrow"]);
-    assert_eq!(said.info.doi.as_deref(), Some("10.5555/info"));
-    let xmp = said.xmp;
+    let (info, xmp) = stated(&pdf);
+    assert_eq!(info.title.as_deref(), Some("Erfundene Gezeiten — Entwurf"));
+    assert_eq!(info.creators, ["Ada Quillfeather; Bo Venn-Harrow"]);
+    assert_eq!(info.doi.as_deref(), Some("10.5555/info"));
     assert_eq!(xmp.title.as_deref(), Some("Invented Tides & Currents"));
     assert_eq!(xmp.creators, ["Ada Quillfeather", "Venn-Harrow, Bo"]);
     assert_eq!(xmp.doi.as_deref(), Some("10.5555/Invented.Tides"));
@@ -60,10 +58,9 @@ fn a_damaged_or_hostile_packet_keeps_the_rest() {
         "\u{0}\u{1}not xml at all".to_owned(),
     ] {
         let pdf = invented_pdf_with_details(&["Invented page."], &[("Title", "Invented Info Title")], Some(&xmp));
-        let said = details(&pdf).unwrap();
-        assert_eq!(said.info.title.as_deref(), Some("Invented Info Title"), "{xmp:.40}");
-        assert_eq!(said.xmp.title, None, "{xmp:.40}");
-        assert_eq!(said.text, ["Invented page."]);
+        let (info, read) = stated(&pdf);
+        assert_eq!(info.title.as_deref(), Some("Invented Info Title"), "{xmp:.40}");
+        assert_eq!(read.title, None, "{xmp:.40}");
     }
 }
 
@@ -78,33 +75,20 @@ fn values_and_lists_are_bounded_here_too() {
          <dc:title>{long}</dc:title><dc:creator><rdf:Seq>{creators}</rdf:Seq></dc:creator></rdf:Description>"
     );
     let pdf = invented_pdf_with_details(&["Invented page."], &[("Title", &long)], Some(&xmp));
-    let said = details(&pdf).unwrap();
-    assert!(said.info.title.unwrap().len() <= MAX_VALUE_BYTES);
-    assert!(said.xmp.title.unwrap().len() <= MAX_VALUE_BYTES);
-    assert_eq!(said.xmp.creators.len(), MAX_LIST);
+    let (info, xmp) = stated(&pdf);
+    assert!(info.title.unwrap().len() <= MAX_VALUE_BYTES);
+    assert!(xmp.title.unwrap().len() <= MAX_VALUE_BYTES);
+    assert_eq!(xmp.creators.len(), MAX_LIST);
 }
 
 #[test]
-fn a_file_without_details_says_nothing_and_a_non_pdf_is_refused() {
-    let said = details(&super::super::read::invented_pdf(&["Invented page."], None)).unwrap();
-    assert_eq!((said.info, said.xmp), (Stated::default(), Stated::default()));
-    assert_eq!(
-        details(b"Invented notes saved as text.").map(|_| ()),
-        Err(Refusal::NotPdf)
-    );
-}
-
-#[test]
-fn the_child_answers_details_when_asked() {
-    let pdf = invented_pdf_with_details(&["Invented page."], &[("Title", "Invented Info Title")], None);
-    let mut output = Vec::new();
-    let status = super::super::read::child(&[super::super::DETAILS.into()], pdf.as_slice(), &mut output);
-    assert_eq!(status, 0);
-    let answer: crate::pdf::Answer = serde_json::from_slice(&output).unwrap();
-    let crate::pdf::Answer::Details(said) = answer else {
-        panic!("a details answer")
-    };
-    assert_eq!(said.info.title.as_deref(), Some("Invented Info Title"));
+fn a_file_without_details_says_nothing() {
+    for bytes in [
+        invented_pdf(&["Invented page."], None),
+        b"Invented notes saved as text.".to_vec(),
+    ] {
+        assert_eq!(stated(&bytes), Default::default());
+    }
 }
 
 #[test]
@@ -115,7 +99,7 @@ fn prefixes_mean_what_their_scope_declares() {
 <rdf:Description><dc:title>Out of scope, read by its usual prefix</dc:title></rdf:Description>
 </rdf:RDF></x:xmpmeta>"#;
     let pdf = invented_pdf_with_details(&["Invented page."], &[], Some(xmp));
-    let xmp = details(&pdf).unwrap().xmp;
+    let (_, xmp) = stated(&pdf);
     assert_eq!(xmp.doi, None);
     assert_eq!(xmp.container, None);
     assert_eq!(xmp.title.as_deref(), Some("Scoped Title"));

@@ -152,6 +152,7 @@ impl Session {
         self.browse.zotero = None;
         self.browse.listed.clear();
         self.browse.problem = overview.problem.clone();
+        self.browse.engine = Some(work.engine.clone());
         if !explicit && source.is_some() && overview.problem.is_none() {
             for info in work.engine.libraries()?.libraries {
                 if info.kind == ibis_core::contract::LibraryKind::Snapshot {
@@ -203,10 +204,42 @@ struct Job {
     cancel: Cancellation,
     changes: Arc<Subscription>,
     replaceable: bool,
+    /// [`writes`]: what the work says happened stands, even after Cancel.
+    writes: bool,
+}
+
+/// Whether `work` changes anything that lasts. Cancelling can come too late
+/// for such work, and the person must then hear that it was done.
+fn writes(work: &HomeWork) -> bool {
+    use HomeWork::*;
+    match work {
+        LibraryChange { .. }
+        | RenameKey { .. }
+        | UndoRename { .. }
+        | ExportDocument { .. }
+        | FinishDocument { .. }
+        | ExportReferences { .. }
+        | Upload { .. }
+        | ZoteroCollection { .. }
+        | ArchiveLink { .. }
+        | StartReferences { .. } => true,
+        ChooseDocument { .. }
+        | OpenDocument { .. }
+        | CheckDocument { .. }
+        | CheckDocumentLocal { .. }
+        | Cited {}
+        | CitedSinceOpening {}
+        | CopyCitation { .. }
+        | ReviewBibliography { .. }
+        | OpenReference { .. }
+        | Share { .. }
+        | AcknowledgePack { .. }
+        | CheckLibrary {} => false,
+    }
 }
 
 impl Job {
-    fn new(id: u64, words: Words, changes: Arc<Subscription>, replaceable: bool) -> Self {
+    fn new(id: u64, words: Words, changes: Arc<Subscription>, replaceable: bool, writes: bool) -> Self {
         Self {
             withheld: None,
             upload: None,
@@ -222,6 +255,7 @@ impl Job {
             changes,
             cancel: Cancellation::default(),
             replaceable,
+            writes,
         }
     }
 
@@ -273,7 +307,9 @@ impl Progress {
             let state = Arc::make_mut(&mut job.state);
             state.running = false;
             match result {
-                _ if job.cancel.is_cancelled() => state.status = job.words.get("home-cancelled"),
+                _ if job.cancel.is_cancelled() && !(job.writes && result.is_ok()) => {
+                    state.status = job.words.get("home-cancelled")
+                }
                 Ok((result, actions)) => {
                     before_publish(&result);
                     if actions.is_some() {
@@ -408,7 +444,7 @@ impl Session {
         let words = Words(request.language);
         let offered = Self::offered(state.document.as_ref(), &request.work);
         let original = state.document.as_ref().and_then(|doc| doc.original.clone());
-        let mut job = Job::new(id, words, changes, replaceable);
+        let mut job = Job::new(id, words, changes, replaceable, writes(&request.work));
         let acknowledged = if let AcknowledgePack { revision } = &request.work {
             state
                 .last

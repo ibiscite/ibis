@@ -1287,6 +1287,40 @@ impl ZoteroReading {
         })
     }
 
+    /// The record that holds the file at `path` in Zotero's storage.
+    pub fn stored_parent(
+        &self,
+        transport: &mut impl Transport,
+        path: &Path,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Option<ItemRef> {
+        let key = stored_key(path)?;
+        let parent = self.libraries.iter().find_map(|(id, library)| {
+            if cancelled() {
+                return None;
+            }
+            let parent = match self.mode {
+                Some(ZoteroMode::Live) => fulltext::parent_of(transport, *library, key)?,
+                _ => self
+                    .closed
+                    .as_ref()?
+                    .get(id)?
+                    .iter()
+                    .find(|(_, files)| files.iter().any(|file| file.key == key))
+                    .map(|(parent, _)| parent.clone())?,
+            };
+            Some(ItemRef {
+                library: id.clone(),
+                key: parent,
+            })
+        })?;
+        // A backup or another profile can have a folder of the same name.
+        let files = self.attachments(transport, &parent).ok()?;
+        let file = files.iter().find(|file| file.key == key)?;
+        let stored = self.file(transport, &parent, file, false).ok()??;
+        (stored.canonicalize().ok()? == path.canonicalize().ok()?).then_some(parent)
+    }
+
     /// Better BibTeX's own export of `citekeys` from `library`, with the
     /// person's Better BibTeX settings, while Zotero runs; `Unavailable`
     /// while it is closed or without Better BibTeX.
@@ -1862,6 +1896,14 @@ fn base_folder_of(data: &Path) -> Option<PathBuf> {
         .find(|found| closed::trusted_folder(found.path()) == data)?
         .base_folder()
         .map(closed::trusted_folder)
+}
+
+/// The attachment key of a file in a Zotero storage folder, where every
+/// attachment has a folder named by its key.
+pub fn stored_key(path: &Path) -> Option<&str> {
+    let folder = path.parent()?;
+    let key = folder.file_name()?.to_str().filter(|key| valid_key(key))?;
+    (folder.parent()?.file_name()? == "storage").then_some(key)
 }
 
 /// The storage folders of the Zotero data directories on this computer,
@@ -2813,6 +2855,20 @@ mod tests {
             found.iter().map(|found| found.key.as_str()).collect::<Vec<_>>(),
             ["PDF00001", "PDF00002", "PDF00003"]
         );
+        // A file opened from Zotero's storage says whose it is, once the library was chosen.
+        let place = |folder: &str, name: &str| {
+            let folder = data.path().join(folder);
+            std::fs::create_dir_all(&folder).unwrap();
+            let path = folder.join(name);
+            std::fs::write(&path, b"%PDF-1.7\n").unwrap();
+            path
+        };
+        let mut owner = |path: &Path| reading.stored_parent(unused, path, &|| false);
+        assert_eq!(owner(&place("storage/PDF00002", "PDF00002.pdf")), Some(parent.clone()));
+        // Another file in that folder, another library's, and a copy elsewhere are not it.
+        assert_eq!(owner(&place("storage/PDF00002", "invented.pdf")), None);
+        assert_eq!(owner(&place("storage/GROUP001", "GROUP001.pdf")), None);
+        assert_eq!(owner(&place("copy/storage/PDF00002", "PDF00002.pdf")), None);
         assert!(!reading.retracted(&parent));
         // Zotero's reader times reach search by parent, newest per item.
         assert_eq!(

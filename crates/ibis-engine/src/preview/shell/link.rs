@@ -152,18 +152,21 @@ impl Task {
         details: impl FnOnce() -> Option<ibis_sources::pdf::PdfDetails>,
     ) -> Result<PreviewResult, EngineError> {
         let mut doc = self.doc;
-        let prior = if let Operation::Prepare { restore_only } = self.operation {
-            let prior = links::prior(&self.settings, &doc)?;
-            if restore_only && prior.is_none() {
-                return Ok(PreviewResult::NoLink);
-            }
-            prior
-        } else {
-            None
+        let prior = match self.operation {
+            Operation::Prepare { .. } => links::prior(&self.settings, &doc)?,
+            _ => None,
         };
-        // Typing can use the picker cache. Restore, confirmation and citation
-        // always ask for a fresh observation, even after a failed opening.
-        let reload = !matches!(self.operation, Operation::Search(..));
+        // Typing and a PDF that was just opened can use the picker cache.
+        // Restore, confirmation and citation always ask for a fresh
+        // observation, even after a failed opening.
+        let reload = match self.operation {
+            Operation::Search(..) => false,
+            // That cache does not know which files Zotero stores.
+            Operation::Prepare { restore_only } => {
+                prior.is_some() || !restore_only || ibis_sources::zotero_source::stored_key(&doc.source.path).is_some()
+            }
+            _ => true,
+        };
         let publication = self.session.reader(host, &self.settings, cancel, deadline, reload)?;
         let engine = &publication.engine;
         let linked = |doc: Arc<PreviewDocument>, saved| {
@@ -206,13 +209,40 @@ impl Task {
                 )?;
                 return linked(doc, saved);
             }
-            Operation::Prepare { .. } => match prior {
-                Some(ref json) => match links::restore(&publication, Arc::make_mut(&mut doc), json)? {
-                    None => return linked(doc, json.clone()),
-                    notice => notice,
-                },
-                None => None,
-            },
+            Operation::Prepare { restore_only } => {
+                let notice = match &prior {
+                    Some(json) => match links::restore(&publication, Arc::make_mut(&mut doc), json)? {
+                        None => return linked(doc, json.clone()),
+                        notice => notice,
+                    },
+                    None => None,
+                };
+                // A library that has this PDF attached already says whose it is.
+                // What a person confirmed goes first, also when that work changed since.
+                let owner = if prior.is_none() {
+                    engine.pdf_owner(&doc.source.path, cancel).ok().flatten()
+                } else {
+                    None
+                };
+                cancel.check()?;
+                if let Some(owner) = owner
+                    && let Some(row) = engine.snapshot()?.get(&owner.id)
+                {
+                    let choice = links::Choice::Existing {
+                        provider: engine.manager_counterpart(&owner.id),
+                        cite: row.fingerprints.cite.clone(),
+                        item: owner.id,
+                    };
+                    let stopped = || cancel.is_cancelled() || Instant::now() >= deadline;
+                    let bound = Arc::make_mut(&mut doc);
+                    let saved = links::save(&publication, &self.settings, bound, None, choice, stopped)?;
+                    return linked(doc, saved);
+                }
+                if restore_only && prior.is_none() {
+                    return Ok(PreviewResult::NoLink);
+                }
+                notice
+            }
         };
         cancel.check()?;
         let details = details();
