@@ -189,6 +189,8 @@ pub enum ErrorReason {
     OnlineOnlyFile,
     /// The library file changed while it was read: it is still being saved.
     FileChanging,
+    /// The highlight's note was changed in another window or app since it was shown.
+    HighlightChanged,
     /// The operating system did not let Ibis open the library file.
     FilePermission,
     /// The path goes through a link Ibis can't follow: it leaves this

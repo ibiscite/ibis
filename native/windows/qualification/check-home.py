@@ -122,7 +122,7 @@ class LibraryPage:
     def act(self, *entries):
         self.open_menu(self.home, "MoreButton", *entries)
 
-    def undo(self):
+    def undo(self, _button):
         self.bar("LibraryUndo")
 
     def press(self, name):
@@ -196,6 +196,17 @@ class LibraryPage:
         for title in titles:
             self.wait(lambda: self.read("HomeLibraryRow", title=title, select=title == titles[0],
                                         add=title != titles[0]).get("selected"), f"{title} selected")
+
+    def select_all(self):
+        self.act(say("home-local-select-all"))
+
+    def counted(self, number):
+        # One chosen reference has its details beside the list instead of a number.
+        def shown():
+            last = (self.read("HomeReviewControl", id="LibrarySummary").get("name") or "").split(" · ")[-1]
+            return last == str(number) if number > 1 else last and not last.isdecimal()
+
+        self.wait(shown, f"the commands to be for {number} references")
 
     def edit(self, title):
         self.choose(title)

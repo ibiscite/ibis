@@ -638,6 +638,10 @@
               "type": "string"
             },
             {
+              "const": "highlight-changed",
+              "type": "string"
+            },
+            {
               "const": "file-permission",
               "type": "string"
             },
@@ -2575,6 +2579,10 @@
             },
             {
               "const": "file-changing",
+              "type": "string"
+            },
+            {
+              "const": "highlight-changed",
               "type": "string"
             },
             {

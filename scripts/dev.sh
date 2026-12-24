@@ -157,7 +157,7 @@ case "$system:$command" in
     only=(); for id in "$@"; do only+=(--only "$id"); done
     exec bash scripts/native-macos.sh shots "$out" ${only[@]+"${only[@]}"} ;;
   mac:try) bash scripts/native-macos.sh build
-    exec python3 scripts/smoke-native.py --app target/native-macos/Ibis.app --output .local/try/mac.json ;;
+    exec python3 scripts/smoke-native.py --app target/native-macos/Ibis.app --output .local/try/mac.json "$@" ;;
 
   linux:build) build_gtk >/dev/null ;;
   linux:run) gtk=$(build_gtk)
