@@ -954,14 +954,14 @@ impl Shell {
                 value: PreviewOutline { entries, inferred },
             }),
             (ReplyTo::Highlights, PreviewResult::Highlights(found)) => {
-                let row = |mark: ibis_sources::zotero_local::ItemAnnotation| PreviewHighlight {
+                let row = |(mark, places): (ibis_sources::zotero_local::ItemAnnotation, _)| PreviewHighlight {
                     id: mark.key,
                     quote: mark.text,
                     note: mark.comment,
                     page: mark
                         .page_label
                         .map(|page| word("word-pane-printed-page", &[("page", &page)])),
-                    places: Vec::new(),
+                    places,
                 };
                 let highlights = found.into_iter().map(row).collect();
                 Ok(Reply::Highlights {
@@ -1011,7 +1011,7 @@ impl Shell {
                 let scanned = words.is_none();
                 let text = words.as_ref().map(|w| w.text.clone()).unwrap_or(scan);
                 view.keep(page);
-                Ok(effect(Effect::Review { id, text, scanned }))
+                Ok(effect(Effect::PageText { text, scanned }))
             }
             (ReplyTo::Print, PreviewResult::Print(file)) => {
                 view.authorize(cx.engine)?;

@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 
+from kept_clipboard import kept_clipboard
 from native_check import Try, Unavailable, library as library_steps, say, until
 
 
@@ -133,8 +134,11 @@ class MacOS:
             raise Unavailable("The macOS journey helper could not be built") from None
         if not self.helper("trusted")["accessibility"]:
             raise Unavailable("Give this terminal Accessibility access in System Settings > Privacy & Security")
-        self.saved_clipboard = folder / "clipboard"
-        self.helper("clipboard", "save", self.saved_clipboard)
+        self.kept_clipboard = kept_clipboard()
+        try:
+            self.kept_clipboard.__enter__()
+        except TimeoutError as error:
+            raise Unavailable(str(error)) from None
         self.app = None  # The Ibis process, set by the journey.
         self.last_picker = self.last_shown = None
         self.started_terminal = not running("Terminal")
@@ -288,7 +292,7 @@ class MacOS:
                 and fields[1].endswith(expected)), "The exact Terminal collector is no longer reading"
 
     def close(self):
-        self.helper("clipboard", "restore", self.saved_clipboard)
+        self.kept_clipboard.__exit__(None, None, None)
         if self.collector:
             subprocess.run(["pkill", "-f", self.collector.stem], capture_output=True, timeout=10)
             terminal = subprocess.run(["pgrep", "-x", "Terminal"], capture_output=True, text=True, timeout=10).stdout.split()
@@ -402,21 +406,9 @@ class LibraryPage:
     def sort(self, by):
         self.menu(say("home-local-filter"), say("home-local-sort"), by)
 
-    def keep_search(self, name):
-        self.menu(say("verify-add"), say("home-local-save-search"))
-        self.fill(say("home-local-name"), name)
-        self.save()
-
     def order(self, *titles):
         wait_for(lambda: [title for row in self.rows() for title in titles if title in row] == [*titles],
                  f"the list in the order {', '.join(titles)}")
-
-    def merge(self, keep, _other):
-        self.act(say("local-merge"), keep)
-        self.press(say("local-merge"))  # The dialog names the reference that goes and the one that stays.
-
-    def restore(self):
-        self.act(say("home-local-restore"))
 
     def rows(self):
         return self.native.helper("rows", self.native.app.pid)["rows"]
@@ -441,13 +433,6 @@ class LibraryPage:
     def counted(self, number):
         wait_for(lambda: self.control("AXMenuButton,AXPopUpButton", str(number))["found"], f"the commands are for {number} references")
         self.selected = number
-
-    def edit(self, title):
-        self.choose(title)
-        self.press(say("home-local-edit"))
-
-    def back(self):
-        pass  # The details stand beside the list.
 
     def undo(self, button):
         # A change can clear the choice or keep what is left of it.
@@ -489,30 +474,20 @@ class LibraryPage:
     def tool(self, name):
         # The library's own commands are in the popover of the toolbar's info button.
         if not self.control("AXButton", name)["found"]:
-            self.press(say("home-my-library"))
+            self.press(say("home-library"))
         self.press(name)
 
-    def page_text(self, title):
+    def page_text(self, title, words):
         self.choose(title)
         self.act(say("home-open-reference"))
         self.menu(say("picker-commands"), say("preview-page-text"))
 
-    def can_highlight(self):
-        save = self.control("AXButton", say("preview-highlight"))
-        return save["enabled"] if save["found"] else None
-
-    def select_text(self):
-        wait_for(lambda: self.control("AXTextArea", say("preview-page-text"), 0, "focus").get("focused"),
-                 "the page's text takes the keyboard")
-        self.keys("key", "a", "cmd")
+        wait_for(lambda: words in self.control("AXTextArea", say("preview-page-text")).get("value", ""), "the page's words show")
 
     def leave_reader(self):
         self.press(say("settings-cancel"))
-        wait_for(lambda: self.can_highlight() is None, "Page Text closes")
+        wait_for(lambda: not self.control("AXTextArea", say("preview-page-text"))["found"], "Page Text closes")
         self.keys("key", "w", "cmd")
-
-    def library_file(self):
-        return next(Path(self.native.app.profile).rglob("library.sqlite"))
 
     @contextmanager
     def engine_held(self):

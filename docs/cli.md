@@ -111,16 +111,13 @@ named with it and checks what every source promises; see
 with `--file` or choose it as a library in Ibis.
 
 Without explicit libraries, `search`, `show`, `cite`, `libraries` and `call`
-of the first three use the app's choice, including edits and references added
-in My Library. Commands leave the saved records and the source unchanged.
-If the source cannot be read, Ibis warns on stderr and uses saved records.
-A missing file with no saved references still exits with code 5. Explicit
-libraries and a manuscript's own bibliography are read on their own.
+of the first three use the library chosen in the app. Without a choice they
+exit with code 2 and say to choose one or name a file. Commands leave the source
+unchanged. Explicit libraries and a manuscript's own bibliography are read on
+their own.
 
 Missing, damaged, newer or unusable settings fail without backup fallback.
-`serve` and `mcp` use app libraries only with `--app-libraries`. MCP sees saved
-edits on references in the chosen source, with the same library ID and
-attachment permissions. References found only in My Library stay private.
+`serve` and `mcp` use app libraries only with `--app-libraries`.
 
 ## Commands
 

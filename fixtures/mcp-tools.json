@@ -646,10 +646,6 @@
               "type": "string"
             },
             {
-              "const": "highlight-changed",
-              "type": "string"
-            },
-            {
               "const": "file-permission",
               "type": "string"
             },
@@ -2611,10 +2607,6 @@
             },
             {
               "const": "project-name",
-              "type": "string"
-            },
-            {
-              "const": "highlight-changed",
               "type": "string"
             },
             {

@@ -37,10 +37,7 @@ fn action_selection(action: Action, selection: Option<&Selection>) -> Option<u64
         | Action::Open
         | Action::Zotero
         | Action::ReadPage
-        | Action::Print
-        | Action::Highlight
-        | Action::Passages
-        | Action::ExportPassages => None,
+        | Action::Print => None,
     }
 }
 
@@ -406,8 +403,7 @@ pub fn peek(
                             Effect::File { .. }
                             | Effect::None {}
                             | Effect::Print { .. }
-                            | Effect::Review { .. }
-                            | Effect::Passages { .. },
+                            | Effect::PageText { .. },
                         )
                         | Err(_) => {}
                     }
@@ -829,9 +825,6 @@ pub fn open(
     reader.connect(next, |reader| reader.step_match(1));
     reader.connect(previous_page, |reader| reader.step_page(-1));
     reader.connect(next_page, |reader| reader.step_page(1));
-    let save = gtk::Button::with_label(&word("preview-highlight"));
-    reader.change_selection.append(&save);
-    reader.connect(save, |reader| reader.highlight());
     for (key, action) in [
         ("preview-copy-selection", Action::Copy),
         ("preview-copy-with-citation", Action::CopyWithCitation),
@@ -1056,10 +1049,10 @@ impl Reader {
             // Return cites while the page has the keyboard, so the page starts with it.
             reader.scroll.grab_focus();
             reader.saved.borrow_mut().clear();
-            reader.send_action(PreviewActRequest::new(opened.doc, Action::Passages), true);
+            reader.show_highlights(opened.doc);
             if let Some(label) = opened.link_label {
                 reader.link.set_label(&label);
-                reader.send_action(PreviewActRequest::new(opened.doc, Action::RestoreLink), true);
+                reader.send_action(PreviewActRequest::new(opened.doc, Action::RestoreLink));
             }
             if let Some(found) = opened.choose {
                 reader.choose_page(found);
@@ -1232,11 +1225,20 @@ impl Reader {
         });
     }
 
-    fn highlight(self: &Rc<Self>) {
-        let selected = self.selection.value.borrow().as_ref().map(|selection| selection.id);
-        if let (Some(doc), Some(id)) = (self.doc.get(), selected) {
-            self.review(doc, id, None);
-        }
+    /// What was marked where the reference is kept. Zotero can be slow or
+    /// closed, and the PDF reads the same without it.
+    fn show_highlights(self: &Rc<Self>, doc: u64) {
+        let reader = self.clone();
+        glib::spawn_future_local(async move {
+            let current = || reader.open.get() && reader.doc.get() == Some(doc);
+            let reply = reader.client.request_preview_highlights(&PreviewDocRequest { doc }, current).await;
+            if let Ok(Reply::Highlights { value }) = reply
+                && current()
+            {
+                reader.saved.replace(value.highlights.into_iter().flat_map(|mark| mark.places).collect());
+                reader.draw_marks();
+            }
+        });
     }
 
     /// The engine's command list as a GTK menu, with what this PDF and selection allow.
@@ -1260,7 +1262,6 @@ impl Reader {
                 if let Some(reader) = weak.upgrade() {
                     match run {
                         Action::Print => reader.print(),
-                        Action::Highlight => reader.highlight(),
                         action => reader.act(action),
                     }
                 }
@@ -2152,11 +2153,10 @@ impl Reader {
                 pages: Some(self.page_field()),
                 ..PreviewActRequest::new(doc, action)
             },
-            false,
         );
     }
 
-    fn send_action(self: &Rc<Self>, params: PreviewActRequest, quiet: bool) {
+    fn send_action(self: &Rc<Self>, params: PreviewActRequest) {
         let Some(doc) = self.doc.get() else { return };
         let proposing =
             (matches!(params.action, Action::LinkReference) || params.action.cites()) && self.link.is_visible();
@@ -2221,27 +2221,7 @@ impl Reader {
                         .await;
                     reader.say(&word("preview-error-print"));
                 }
-                Effect::Review { id, scanned, text } => reader.review(doc, id, Some((text, scanned))),
-                Effect::Passages { pages, text } => {
-                    let any = !pages.is_empty();
-                    reader.saved.replace(pages);
-                    reader.draw_marks();
-                    if !quiet {
-                        let dialog = adw::AlertDialog::new(Some(&word("preview-passages")), None);
-                        let label = gtk::Label::builder().label(text).wrap(true).selectable(true).build();
-                        let scroll = scroller(&label);
-                        scroll.set_min_content_height(260);
-                        dialog.set_extra_child(Some(&scroll));
-                        dialog.add_response("close", &word("settings-cancel"));
-                        dialog.set_close_response("close");
-                        if any {
-                            dialog.add_response("export", &word("preview-export-passages"));
-                        }
-                        if dialog.choose_future(Some(&window)).await == "export" && current() {
-                            reader.act(Action::ExportPassages);
-                        }
-                    }
-                }
+                Effect::PageText { scanned, text } => reader.show_page_text(&window, &text, scanned),
                 Effect::Copy { text, html, rtf } => {
                     copy(&window.clipboard(), &text, html, rtf);
                     reader.say(&word("preview-copied"));
@@ -2264,75 +2244,23 @@ impl Reader {
         });
     }
 
-    fn review(self: &Rc<Self>, doc: u64, id: u64, reading: Option<(String, bool)>) {
-        let Some(window) = self.window.upgrade() else { return };
-        let reader = self.clone();
-        glib::spawn_future_local(async move {
-            let title = word(match &reading {
-                Some((_, true)) => "preview-review-scan",
-                Some(_) => "preview-page-text",
-                None => "preview-highlight",
-            });
-            let dialog = adw::AlertDialog::new(Some(&title), None);
-            let body = column();
-            let note = gtk::Entry::builder()
-                .placeholder_text(word("preview-note"))
-                .activates_default(true)
-                .build();
-            note.update_property(&[gtk::accessible::Property::Label(&word("preview-note"))]);
-            let buffer = reading.map(|(text, scan)| {
-                let field = gtk::TextView::builder()
-                    .editable(scan)
-                    .wrap_mode(gtk::WrapMode::WordChar)
-                    .build();
-                field.update_property(&[gtk::accessible::Property::Label(&title)]);
-                let buffer = field.buffer();
-                buffer.set_text(&text);
-                let scroll = scroller(&field);
-                scroll.set_min_content_height(260);
-                body.append(&scroll);
-                (buffer, scan)
-            });
-            body.append(&note);
-            dialog.set_extra_child(Some(&body));
-            dialog.add_response("cancel", &word("settings-cancel"));
-            dialog.set_close_response("cancel");
-            dialog.add_response("save", &word("preview-highlight"));
-            dialog.set_default_response(Some("save"));
-            // Words are chosen in the text first. Without it, the note comes first.
-            if buffer.is_none() {
-                AdwDialogExt::set_focus(&dialog, Some(&note));
-            }
-            if let Some((buffer, _)) = &buffer {
-                dialog.set_response_enabled("save", false);
-                let weak = dialog.downgrade();
-                buffer.connect_has_selection_notify(move |buf| {
-                    if let Some(dialog) = weak.upgrade() {
-                        dialog.set_response_enabled("save", buf.has_selection());
-                    }
-                });
-            }
-            if dialog.choose_future(Some(&window)).await != "save" || reader.doc.get() != Some(doc) {
-                return;
-            }
-            let mut params = PreviewActRequest {
-                selection: Some(id),
-                note: Some(note.text().to_string()),
-                ..PreviewActRequest::new(doc, Action::Highlight)
-            };
-            if let Some((buffer, scan)) = buffer {
-                let Some((start, end)) = buffer.selection_bounds() else {
-                    return;
-                };
-                let units = |iter: &gtk::TextIter| buffer.text(&buffer.start_iter(), iter, true).encode_utf16().count();
-                let correction = scan.then(|| buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string());
-                let (Ok(start), Ok(end)) = (units(&start).try_into(), units(&end).try_into()) else {
-                    return;
-                };
-                params.review = Some(PreviewReview { start, end, correction });
-            }
-            reader.send_action(params, true);
-        });
+    /// The page's words, to read and copy.
+    fn show_page_text(&self, window: &adw::Window, text: &str, scanned: bool) {
+        let title = word(if scanned { "preview-review-scan" } else { "preview-page-text" });
+        let dialog = adw::AlertDialog::new(Some(&title), None);
+        let field = gtk::TextView::builder()
+            .editable(false)
+            .wrap_mode(gtk::WrapMode::WordChar)
+            .build();
+        field.update_property(&[gtk::accessible::Property::Label(&title)]);
+        field.buffer().set_text(text);
+        let scroll = scroller(&field);
+        scroll.set_min_content_height(260);
+        dialog.set_extra_child(Some(&scroll));
+        dialog.add_response("close", &word("settings-cancel"));
+        dialog.set_close_response("close");
+        AdwDialogExt::set_focus(&dialog, Some(&field));
+        dialog.present(Some(window));
     }
 
     /// Shows the page numbers an answer changed, in the page, footer and sidebar.

@@ -299,8 +299,8 @@ pub enum PreviewEffect {
         path: String,
         lease: u64,
     },
-    Review {
-        id: u64,
+    /// The page's words, to read and copy. Recognized ones come from a scan.
+    PageText {
         text: String,
         scanned: bool,
     },

@@ -142,7 +142,7 @@ struct HomeContent: View {
             store.drop(urls)
         }
         .dropDestination(for: String.self, isEnabled: store.section == .library && !store.busy) { strings, _ in
-            store.changeLibrary(.readIntake(paths: [], target: nil, text: strings.joined(separator: "\n")))
+            store.changeLibrary(.readIntake(paths: [], text: strings.joined(separator: "\n")))
         }
         .sheet(isPresented: $store.addingReference) {
             if let words = store.model?.words {
@@ -174,9 +174,6 @@ struct HomeLibraryTools: View {
         Form {
             HomeStatusRows(store: store, words: words)
             Section(words.library) {
-                if store.syncPending, let review = store.reviewSync {
-                    Button(PickerWords.text(.syncAlertTitle), action: review)
-                }
                 if let overview = store.overview {
                     LabeledContent {
                         if let references = overview.references { Text(references) }

@@ -195,7 +195,6 @@ public sealed partial class PickerWindow
         };
         if (citedSinceOpening)
             window.ShowCitedSinceOpening();
-        window.BindSyncReview(ShowSyncSettings, syncPending);
         ibisWindow = window;
         ApplyAppearance(window);
         window.Closed += (_, _) => ibisWindow = null;

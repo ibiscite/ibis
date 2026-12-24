@@ -61,6 +61,18 @@ for key in sys.argv[1:]:
                 check.profile_environment(bad)
         self.assertFalse(list(target.iterdir()))
 
+    def hands(self):
+        """A tester who does everything asked, on a shelf that keeps what is saved and undone."""
+        shelf = self.root / "Invented empty shelf.bib"
+        states = iter(["Invented lamp survey", "Invented lamp survey, Invented tide tables"])
+
+        def save(_button):
+            shelf.write_text(next(states, "Invented lamp survey"), encoding="utf-8")
+
+        return MagicMock(folder=self.root, **{
+            "offered.side_effect": [True, True, False, True], "save.side_effect": save,
+            "undo.side_effect": lambda _button: shelf.write_text("Invented lamp survey", encoding="utf-8")})
+
     def test_library(self):
         ran = []
 
@@ -73,11 +85,8 @@ for key in sys.argv[1:]:
                 patch.object(check, "left_library", lambda app, look, _: look(app.picture)), \
                 patch.object(check, "dropped", lambda app, look, _: look(app.picture)), \
                 patch.object(check, "sleep"):
-            check.library(MagicMock(folder=self.root, **{"library_file.return_value": ":memory:",
-                                             "offered.side_effect": [True, True, False],
-                                             "can_highlight.side_effect": [False, False, True]}), step)
+            check.library(self.hands(), step)
         self.assertEqual(tuple(ran), check.LIBRARY)
-        self.assertNotIn("{", check.say("home-local-changed", count="1"))
 
     def test_exclusive(self):
         with check.desktop_lock(), self.assertRaises(check.Unavailable), check.desktop_lock():

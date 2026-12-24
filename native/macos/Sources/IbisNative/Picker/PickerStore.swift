@@ -255,6 +255,10 @@ final class PickerStore: ObservableObject {
         send(.suggest(source: .clipboard, text: text.utf8.count <= 2048 ? text : ""))
     }
     private var editedDuringOpen = false
+    /// Another library was chosen and is being checked. What is typed meanwhile is a search in it.
+    var libraryComing = false {
+        didSet { if libraryComing { editedDuringOpen = false } }
+    }
     /// The app's selection on its way into the search, and whether typing or a kept search came first.
     /// Ibis pastes only over text the person saw.
     private var selectionIsComing = false
@@ -648,6 +652,8 @@ final class PickerStore: ObservableObject {
     }
 
     func useSavedLibrary() {
+        let typed = libraryComing && editedDuringOpen
+        libraryComing = false
         endPractice()
         file = nil
         failure = nil
@@ -658,6 +664,7 @@ final class PickerStore: ObservableObject {
                                historyDocument: opening.historyDocument, identity: opening.identity, language: opening.language,
                                presentation: opening.editor == nil ? initialPresentation() : nil,
                                reload: nil, resume: true, rowsFirst: opening.rowsFirst, site: opening.site, summoned: false))
+        editedDuringOpen = typed
     }
 
     func reportLibraryChoice(_ libraries: LibrarySources) { failure = .libraryChoice(libraries) }
@@ -1054,7 +1061,7 @@ final class PickerStore: ObservableObject {
         guard text != query else { return }
         inputs &+= 1
         if readingScreen { cancelScreenSearch() }
-        if isOpening { editedDuringOpen = true }
+        if isOpening || libraryComing { editedDuringOpen = true }
         if selectionIsComing { selectionShown(false) }
         highlightHidden = true
         searchSelectionIsSeeded = false

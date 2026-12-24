@@ -5,38 +5,8 @@ import SwiftUI
 struct HomeLibraryBrowser: View {
     @ObservedObject var store: HomeStore
     let homeWords: HomeWords
-    @State private var editor: Editor?
+    @State private var addingRecord = false
     @State private var tools = false
-    @State private var purge: [HomeLibraryItem] = []
-    @State private var merging: Merging?
-    @State private var publication = ""
-    @State private var before = ""
-    @State private var preview: [HomeLibraryItem] = []
-
-    private struct Merging {
-        let keep: HomeLibraryItem
-        let retire: HomeLibraryItem
-        /// The reference that goes, then the one that stays.
-        let summary: String
-    }
-
-    private enum Editor: Identifiable {
-        case reference(ItemRef?)
-        case collection
-        case rename(HomeLibraryChoice)
-        case venue
-        case savedSearch(HomeLibraryQuery)
-
-        var id: String {
-            switch self {
-            case .reference: "reference"
-            case .collection: "collection"
-            case .rename: "rename"
-            case .venue: "venue"
-            case .savedSearch: "savedSearch"
-            }
-        }
-    }
 
     var body: some View {
         Group {
@@ -88,27 +58,8 @@ struct HomeLibraryBrowser: View {
                         .disabled(store.busy || store.libraryLoading)
                     }
                 }
-                .confirmationDialog(library.words.confirmDelete, isPresented: Binding(
-                    get: { !purge.isEmpty }, set: { if !$0 { purge = [] } }
-                ), titleVisibility: .visible, presenting: purge) { items in
-                    Button(library.words.deletePermanently, role: .destructive) {
-                        store.changeLibrary(.deletePermanently(confirmed: true, items: items))
-                    }
-                }
-                .confirmationDialog(library.words.keep, isPresented: Binding(
-                    get: { merging != nil }, set: { if !$0 { merging = nil } }
-                ), titleVisibility: .visible, presenting: merging) { pair in
-                    Button(library.words.merge) {
-                        store.changeLibrary(.merge(keep: pair.keep, retire: pair.retire))
-                    }
-                } message: { Text($0.summary) }
-                .confirmationDialog("\(before)\n\(library.words.venue) (\(preview.count)) → \(publication)", isPresented: Binding(
-                    get: { !preview.isEmpty }, set: { if !$0 { preview = [] } }
-                ), titleVisibility: .visible, presenting: preview) { items in
-                    Button(library.words.applyVenue) { store.changeLibrary(.setVenue(items: items, venue: publication)) }
-                }
-                .sheet(item: $editor) {
-                    editorSheet($0, words: library.words)
+                .sheet(isPresented: $addingRecord) {
+                    RecordFields(store: store, cancel: library.words.cancel)
                 }
             } else if let message = store.libraryReadError ?? store.messages[.library] {
                 ContentUnavailableView {
@@ -132,18 +83,15 @@ struct HomeLibraryBrowser: View {
                 filters(library)
                 Spacer()
                 Menu {
-                    Button(words.add) { editor = .reference(nil) }
+                    Button(words.add) { addingRecord = true }
                         .disabled(!library.canAdd)
                     if let home = store.model?.words {
-                        Button(home.startReferences, action: store.startReferences)
+                        Button(home.startReferences) { store.startReferences?(NSApp.keyWindow) }
                         Button(home.pasteToAdd) { store.openAddReference() }
                             .disabled(!library.canAdd)
                     }
                     Button(words.importFiles, action: store.chooseLibraryFiles)
                         .disabled(!library.canAdd)
-                    Divider()
-                    Button(words.newCollection) { editor = .collection }
-                    Button(words.saveSearch) { editor = .savedSearch(store.displayedLibraryFilters.request()) }
                 } label: {
                     Label(words.addMenu, systemImage: "plus")
                 }
@@ -160,7 +108,7 @@ struct HomeLibraryBrowser: View {
                 }
             } else {
                 List(selection: Binding<Set<ItemRef>>(
-                    get: { Set(store.chosen.keys) }, set: store.selectLibraryItems
+                    get: { store.chosen }, set: store.selectLibraryItems
                 )) {
                     ForEach(store.libraryRows, id: \.item) { row in
                         let sources = library.sources.filter { row.sources.contains($0.id) }.map(\.name)
@@ -190,67 +138,25 @@ struct HomeLibraryBrowser: View {
 
     @ViewBuilder private func actions(_ library: HomeLibraryView) -> some View {
         let words = library.words
-        let items = store.selectedItems
-        let ids = items.map(\.item)
+        let ids = store.selectedItems
         Button(words.selectAll, action: store.selectAllLibraryItems)
             .disabled(!library.canSelectAll)
         if let undo = library.undo { Button(undo.label) { store.changeLibrary(.undo(change: undo.change)) } }
-        if let group = library.collections.first(where: { $0.id == library.query.collection }),
-           let revision = group.revision {
-            Button(words.renameCollection) { editor = .rename(group) }
-            Button(words.deleteCollection) { store.changeLibrary(.deleteCollection(collection: group.id, revision: revision)) }
-        }
-        if !items.isEmpty {
+        if !ids.isEmpty {
             Button(words.cancel) { store.selectLibraryItems([]) }
-            if library.query.trash {
-                Button(words.restore) { store.changeLibrary(.restore(items: items)) }
-                Button(words.deletePermanently, role: .destructive) { purge = items }
-            } else {
-                Button(words.cite) { store.copy(ids, app: nil) }
-                if ids.count == 1, store.libraryRows.contains(where: { $0.item == ids[0] && $0.canOpen }) {
-                    Button(words.open) { store.openReference(ids[0]) }
-                }
-                Menu(words.export) {
-                    HomeExportOptions(choices: store.model?.exports ?? []) { store.exportReferences(ids, choice: $0) }
-                }
-                if !library.collections.isEmpty {
-                    Menu(words.addToCollection) {
-                        ForEach(library.collections, id: \.id) { c in
-                            Button(c.title) { store.changeLibrary(.addToCollection(collection: c.id, items: items)) }
-                        }
-                    }
-                    Menu(words.removeFromCollection) {
-                        ForEach(library.collections, id: \.id) { c in
-                            Button(c.title) { store.changeLibrary(.removeFromCollection(collection: c.id, items: items)) }
-                        }
-                    }
-                }
-                Button(words.applyVenue) { editor = .venue }
-                if items.count == 2 {
-                    Menu(words.merge) {
-                        Text(words.keep)
-                        ForEach(0..<2, id: \.self) { i in
-                            Button(store.libraryRows.first(where: { $0.item == ids[i] })?.title ?? ids[i].key) {
-                                merging = Merging(keep: items[i], retire: items[1-i],
-                                                  summary: "\(described(ids[1-i]))\n\n→ \(described(ids[i]))")
-                            }
-                        }
-                    }
-                }
-                Button(words.moveToTrash, role: .destructive) { store.changeLibrary(.trash(items: items)) }
+            Button(words.cite) { store.copy(ids, app: nil) }
+            if ids.count == 1, store.libraryRows.contains(where: { $0.item == ids[0] && $0.canOpen }) {
+                Button(words.open) { store.openReference(ids[0]) }
+            }
+            Menu(words.export) {
+                HomeExportOptions(choices: store.model?.exports ?? []) { store.exportReferences(ids, choice: $0) }
             }
         }
-    }
-
-    private func described(_ item: ItemRef) -> String {
-        guard let row = store.libraryRows.first(where: { $0.item == item }) else { return item.key }
-        return "\(row.title)\n\(row.toldApart)"
     }
 
     private func filters(_ library: HomeLibraryView) -> some View {
         let words = library.words
         return Menu {
-            Toggle(words.trash, isOn: filter(\.trash))
             Picker(words.source, selection: filter(\.source)) {
                 Text(words.all).tag(nil as String?)
                 ForEach(library.sources, id: \.id) { Text($0.name).tag(Optional($0.id)) }
@@ -258,14 +164,6 @@ struct HomeLibraryBrowser: View {
             Picker(words.year, selection: filter(\.year)) {
                 Text(words.all).tag(nil as String?)
                 ForEach(library.years, id: \.self) { Text($0).tag(Optional($0)) }
-            }
-            Picker(words.collections, selection: filter(\.collection)) {
-                Text(words.all).tag(nil as String?)
-                ForEach(library.collections, id: \.id) { Text($0.title).tag(Optional($0.id)) }
-            }
-            Picker(words.savedSearches, selection: Binding(get: { store.librarySavedSearch }, set: store.selectLibrarySearch)) {
-                Text(words.all).tag(nil as String?)
-                ForEach(library.savedSearches, id: \.id) { Text($0.title).tag(Optional($0.id)) }
             }
             Picker(words.sort, selection: Binding<HomeLibrarySort?>(
                 get: { library.sort },
@@ -277,23 +175,22 @@ struct HomeLibraryBrowser: View {
                 Text(words.year).tag(Optional(HomeLibrarySort.year))
                 Text(words.relevance).tag(Optional(HomeLibrarySort.relevance))
             }
-            Picker(words.files, selection: filter(\.pdf)) {
-                Text(words.all).tag(nil as HomeLibraryPdf?)
-                Text(words.withPdf).tag(Optional(HomeLibraryPdf.with))
-                Text(words.withoutPdf).tag(Optional(HomeLibraryPdf.without))
+            if library.knowsPdfs {
+                Picker(words.files, selection: filter(\.pdf)) {
+                    Text(words.all).tag(nil as HomeLibraryPdf?)
+                    Text(words.withPdf).tag(Optional(HomeLibraryPdf.with))
+                    Text(words.withoutPdf).tag(Optional(HomeLibraryPdf.without))
+                }
             }
         } label: {
-            let saved = library.savedSearches.first { $0.id == library.query.savedSearch }?.title
-            let collection = library.collections.first { $0.id == library.query.collection }?.title
-            Label(saved ?? (library.query.trash ? words.trash : collection ?? words.filter),
-                  systemImage: "line.3.horizontal.decrease")
+            Label(words.filter, systemImage: "line.3.horizontal.decrease")
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
     }
 
     private func filter<Value>(_ key: WritableKeyPath<HomeStore.LibraryFilters, Value>) -> Binding<Value> {
-        Binding(get: { store.displayedLibraryFilters[keyPath: key] },
+        Binding(get: { store.libraryFilters[keyPath: key] },
                 set: { store.setLibraryFilter(key, to: $0) })
     }
 
@@ -319,16 +216,12 @@ struct HomeLibraryBrowser: View {
                         }
                     }
                     Section {
-                        if !library.query.trash {
-                            if store.chosen.isEmpty {
-                                Button(words.cite) { store.copy([row.item], app: nil) }
-                                if row.canOpen { Button(words.open) { store.openReference(row.item) } }
-                            }
-                            Button(words.edit) { editor = .reference(row.item) }
-                            ForEach(row.pdfActions.indices, id: \.self) { index in
-                                Button(row.pdfActions[index].label) { store.pdfAction(row.pdfActions[index]) }
-                            }
+                        if store.chosen.isEmpty {
+                            Button(words.cite) { store.copy([row.item], app: nil) }
+                            if row.canOpen { Button(words.open) { store.openReference(row.item) } }
                         }
+                        // The reference is changed where it is kept.
+                        if let edit = row.edit { HomeActionButton(store: store, action: edit) }
                         actions(library)
                     }
                     .disabled(store.busy || store.libraryLoading || store.libraryReadError != nil)
@@ -338,61 +231,5 @@ struct HomeLibraryBrowser: View {
         } else {
             Spacer(minLength: 0)
         }
-    }
-
-    @ViewBuilder private func editorSheet(_ editor: Editor, words: HomeLibraryWords) -> some View {
-        switch editor {
-        case let .reference(item):
-            RecordFields(store: store, item: item, cancel: words.cancel)
-        case .collection:
-            HomeLibraryName(title: words.newCollection, words: words) {
-                store.changeLibrary(.createCollection(name: $0))
-            }
-        case let .rename(group):
-            HomeLibraryName(title: words.renameCollection, words: words) { name in
-                if let revision = group.revision {
-                    store.changeLibrary(.renameCollection(collection: group.id, name: name, revision: revision))
-                }
-            }
-        case .venue:
-            HomeLibraryName(title: words.venue, words: words, preview: true) { venue in
-                publication = venue
-                before = store.libraryRows.filter { store.chosen[$0.item] != nil }.prefix(5)
-                    .map { "\($0.title) · \($0.venue)" }.joined(separator: "\n")
-                preview = store.selectedItems
-            }
-        case let .savedSearch(query):
-            HomeLibraryName(title: words.saveSearch, words: words) {
-                store.changeLibrary(.saveSearch(name: $0, query: query))
-            }
-        }
-    }
-}
-
-private struct HomeLibraryName: View {
-    @Environment(\.dismiss) private var dismiss
-    let title: String
-    let words: HomeLibraryWords
-    var preview = false
-    let save: (String) -> Void
-    @State private var name = ""
-
-    var body: some View {
-        VStack(alignment: .leading) {
-            Text(title).font(.headline)
-            TextField(words.name, text: $name)
-            HStack {
-                Spacer()
-                Button(words.cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(preview ? words.preview : words.save) {
-                    save(name)
-                    dismiss()
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(!preview && name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-        }
-        .padding()
-        .frame(minWidth: 340)
     }
 }

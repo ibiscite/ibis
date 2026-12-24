@@ -212,7 +212,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             engine: engine, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries,
             updates: updates.status ?? ReviewState.requested?.updateStatus,
             useSource: { [weak self] window, source in self?.useLibrarySource(source, in: window) },
-            openLibrary: { [weak self] in self?.showHome(section: .library) },
             tryPractice: { [weak self] in
                 guard let self, !updates.restarting, !panel.pickerIsOpen else { return }
                 panel.summonPractice()
@@ -323,7 +322,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                     }
                 }
             }
-            editorRequests.start(sync: { [weak self] in self?.syncChanged($0) }, additions: { [weak self] state in
+            editorRequests.start(additions: { [weak self] state in
                 self?.statusUpdates?.cancel()
                 self?.statusUpdates = Task { [weak self] in await self?.refreshStatus() }
                 self?.statusMenu.updateAiAdditions(label: state.label, count: Int(state.count))
@@ -823,8 +822,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }, useLibrary: { [weak self] file in
             self?.useLibrary(.file(file), fromSettings: true)
         }, dropPDF: { [weak self] in _ = self?.panel.beginLookup(.lookupPdf(path: $0)) })
-        home.syncPending = syncPending
-        home.reviewSync = { [weak self] in self?.showSyncReview() }
+        home.startReferences = { [weak self] window in self?.startLibraryFile(in: window) }
         home.openPreview = { [weak self] item in
             self?.showPreview(PreviewOpenRequest(target: .item(item)))
         }
@@ -882,14 +880,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
     }
 
-    private func showSyncReview() {
-        activateAppWindow()
-        settings.show(.libraries, detail: .librarySync(folder: nil))
-    }
-
-    private var syncPending = false
-    private static let syncAlert = "ibis.sync"
-
     /// A citation's references joined a project's bibliography, or could not.
     private func projectChanged(undo: ProjectAppendUndo?, open: [ProjectOpenReference], notice: ProjectNotice?) {
         statusMenu.projectAppend = undo
@@ -899,35 +889,12 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         NoticeHUD.shared.show(notice.text)
     }
 
-    private func syncChanged(_ needed: Bool) {
-        homeWindow?.store.syncPending = needed
-        settingsWindow?.refreshSync()
-        guard needed != syncPending, Bundle.main.bundleURL.pathExtension == "app" else { return }
-        syncPending = needed
-        let center = UNUserNotificationCenter.current()
-        guard needed else {
-            center.removePendingNotificationRequests(withIdentifiers: [Self.syncAlert])
-            center.removeDeliveredNotifications(withIdentifiers: [Self.syncAlert])
-            return
-        }
-        guard !NSApp.isActive else { return }
-        Task {
-            guard (try? await center.requestAuthorization(options: [.alert])) == true,
-                  syncPending, !NSApp.isActive else { return }
-            let content = UNMutableNotificationContent()
-            content.title = PickerWords.text(.syncAlertTitle)
-            content.body = PickerWords.text(.syncAlertBody)
-            try? await center.add(UNNotificationRequest(identifier: Self.syncAlert, content: content, trigger: nil))
-        }
-    }
-
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse) async {
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
         let identifier = response.notification.request.identifier
         await MainActor.run {
             switch identifier {
-            case Self.syncAlert: showSyncReview()
             case AppUpdates.notificationID: showSettings()
             default: break
             }
@@ -939,7 +906,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         settings.show(.general)
     }
 
-    /// Settings at the zotero.org page: the key, its libraries and sync.
+    /// Settings at the zotero.org page: the key and its libraries.
     private func showZoteroWeb() {
         guard !updates.restarting else { return }
         activateAppWindow()
@@ -1123,6 +1090,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         alert.alertStyle = .informational
         alert.messageText = sheet.title
         alert.informativeText = sheet.hint
+        alert.accessoryView = managerLine(sheet.manager)
         for source in sheet.sources { alert.addButton(withTitle: source.label) }
         alert.addButton(withTitle: sheet.cancel).keyEquivalent = "\u{1b}"
         let finished: (NSApplication.ModalResponse) -> Void = { [weak self] response in
@@ -1142,15 +1110,22 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
     }
 
+    /// For someone who wants to collect and organize papers, which Ibis leaves to a reference manager.
+    private func managerLine(_ manager: SettingsManagerLine) -> NSView {
+        let view = NSHostingView(rootView: LibraryManagerLine(manager: manager).frame(width: 260))
+        view.frame.size = view.fittingSize
+        return view
+    }
+
     private func useLibrarySource(_ source: SettingsLibrarySourceId, in window: NSWindow?, extensions: [String]? = nil) {
         switch source {
-        case .myLibrary: useLibrary(.mine, fromSettings: window != nil)
         case .previousZotero: useLibrary(.zotero(restoreNightly: true), fromSettings: window != nil)
         case .zotero: useLibrary(.zotero(restoreNightly: false), fromSettings: window != nil)
         case .zoteroWeb:
             panel.choosingLibrary = false
             showZoteroWeb()
         case .file: chooseLibraryFile(missing: nil, in: window, extensions: extensions)
+        case .newFile: startLibraryFile(in: window)
         }
     }
 
@@ -1188,12 +1163,45 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         else { chooser.begin(completionHandler: finished) }
     }
 
+    /// A new, empty .bib where the person says. The engine writes it and chooses it.
+    private func startLibraryFile(in window: NSWindow?) {
+        guard !updates.restarting else { return }
+        panel.choosingLibrary = true
+        Task {
+            guard let name = try? await engine.discoverZotero().librarySources?.newFile,
+                  window?.isVisible != false else {
+                panel.choosingLibrary = false
+                return
+            }
+            let chooser = NSSavePanel()
+            chooser.offer(name, ext: "bib")
+            let finished: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+                guard let self else { return }
+                guard response == .OK, let file = chooser.url?.standardizedFileURL else {
+                    self.cancelLibraryChoice(in: window)
+                    return
+                }
+                self.useLibrary(.newFile(file), fromSettings: window != nil)
+            }
+            if let window {
+                chooser.beginSheetModal(for: window, completionHandler: finished)
+            } else {
+                activateTitledWindow()
+                chooser.begin(completionHandler: finished)
+            }
+        }
+    }
+
     /// The engine validates a chosen source before saving it.
     private func useLibrary(_ choice: LibrarySources.Choice, fromSettings: Bool) {
         guard !updates.restarting else { return }
         panel.choosingLibrary = true
+        store.libraryComing = true
         Task {
-            defer { panel.choosingLibrary = false }
+            defer {
+                panel.choosingLibrary = false
+                store.libraryComing = false
+            }
             do {
                 let saved = try await libraries.replace(with: choice, using: engine)
                 menuState.appliedSettings(saved)

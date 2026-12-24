@@ -23,7 +23,8 @@ while the installed app is open. They share the picker, and cites fall back to
    .deb separately.
 2. Open Ibis. Mac only: follow [first-run.md](first-run.md) for the one-time
    "Not Opened" prompt. Time from download to Welcome: under 2 minutes.
-3. With a fresh test profile, check that My Library is usable behind Welcome.
+3. With a fresh test profile, check that Welcome chooses no library by
+   itself, and that practice works without one.
    Opening or closing the guide must not request access or start login.
    Capture the four steps at large text and a narrow width in both themes.
    Nothing scrolls at the usual text size. Keep Back, step count and Close

@@ -143,8 +143,8 @@ fn ask(window: &mut PrivateEngine, method: &str, params: &Value) -> Option<Value
 }
 
 fn draft(title: &str) -> Value {
-    json!({"original":null,"item_type":"book",
-        "people":[{"origin":null,"role":"author","name":{"kind":"person","family":"Vale","given":"Ada"}}],
+    json!({"item_type":"book",
+        "people":[{"role":"author","name":{"kind":"person","family":"Vale","given":"Ada"}}],
         "values":[{"id":"title","value":title},{"id":"issued","value":"2026"}]})
 }
 

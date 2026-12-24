@@ -231,6 +231,13 @@ struct PreviewClient: Sendable {
         return PreviewPageInfo(value)
     }
 
+    /// What was marked where the reference is kept. Ibis only shows it.
+    func highlights(_ doc: PreviewDocumentHandle) async throws -> [PreviewWireHighlight] {
+        guard case .highlights(let value) = try await requestPreviewHighlights(PreviewWireDocRequest(doc: doc.id), document: doc)
+        else { throw PreviewClientError.invalidReply }
+        return value.highlights
+    }
+
     func outline(_ doc: PreviewDocumentHandle) async throws -> PreviewOutline {
         guard case .outline(let value) = try await requestPreviewOutline(PreviewWireDocRequest(doc: doc.id), document: doc)
         else { throw PreviewClientError.invalidReply }
@@ -329,10 +336,10 @@ struct PreviewClient: Sendable {
         }
     }
 
-    func act(_ action: PreviewAction, page: Int, field: PreviewWirePageField? = nil, selection: UInt64?, note: String? = nil,
-             review: PreviewWireReview? = nil, in doc: PreviewDocumentHandle) async throws -> PreviewWireReply {
-        let params = PreviewWireActRequest(action: action, doc: doc.id, note: note,
-                                           page: UInt64(page), pages: field, printPages: nil, review: review, selection: selection)
+    func act(_ action: PreviewAction, page: Int, field: PreviewWirePageField? = nil, selection: UInt64?,
+             in doc: PreviewDocumentHandle) async throws -> PreviewWireReply {
+        let params = PreviewWireActRequest(action: action, doc: doc.id, page: UInt64(page), pages: field,
+                                           printPages: nil, selection: selection)
         return try await requestPreviewAct(params, document: doc)
     }
 

@@ -19,12 +19,6 @@ public sealed partial class SettingsWindow
     private readonly Stack<SettingsDetailTarget> detailPath = new();
     private SettingsPageId activePage;
 
-    internal void RefreshSync()
-    {
-        if (detailPath.TryPeek(out var current) && current is SettingsDetailTargetLibrarySync)
-            DisplayDetail();
-    }
-
     private void ShowDetail(SettingsDetailTarget target)
     {
         DismissSearch();
@@ -156,14 +150,6 @@ public sealed partial class SettingsWindow
                     case SettingsDetailActionAgent agent:
                         var reply = await engine.SettingsAiChangeAsync(agent.Request, CancellationToken.None);
                         await Load(notice: reply.Outcome);
-                        break;
-                    case SettingsDetailActionPickFile { Purpose: SettingsFilePurpose.SyncFolder }:
-                        if (LibraryFilePicker.PickFolder(this, Text("settings-choose")) is { } syncFolder && view.IsLoaded)
-                        {
-                            if (detailPath.TryPeek(out var current) && current is SettingsDetailTargetLibrarySync)
-                                detailPath.Pop();
-                            ShowDetail(new SettingsDetailTargetLibrarySync(syncFolder));
-                        }
                         break;
                     case SettingsDetailActionPickFile { Purpose: SettingsFilePurpose.BackupFolder }:
                         if (LibraryFilePicker.PickFolder(this, Text("settings-choose")) is { } folder)

@@ -1012,6 +1012,26 @@ fn a_source_citation_follows_the_active_library_link_without_changing_its_identi
     assert!(named.contains("Revised Lanterns"), "{named}");
 }
 
+/// The app writes a citation, and Check Document reads it in an engine of its own.
+#[test]
+fn a_document_finds_its_reference_in_whichever_engine_opened_the_library() {
+    let (app, folder) = open(Some(LIBRARY));
+    let uri = {
+        let snapshot = app.snapshot().unwrap();
+        let item = snapshot.unique_key_owner("vale2024").unwrap();
+        let record = snapshot.get(item).unwrap().object.as_record().unwrap().clone();
+        crate::service::document::field_record(&record).unwrap().0
+    };
+    let path = folder.path().join("refs.bib");
+    let check = Engine::new().unwrap().without_file_watches();
+    check.open_file(&path, &Cancellation::default()).unwrap();
+    for engine in [&app, &check] {
+        let state = engine.state().unwrap();
+        let (record, _) = state.cited_work([uri.as_str()]).ok().unwrap();
+        assert_eq!(record.csl["title"], "Lanterns of the North");
+    }
+}
+
 #[test]
 fn word_docs_return_preserves_citation_identity_and_revised_locator() {
     let (engine, _folder) = open(None);

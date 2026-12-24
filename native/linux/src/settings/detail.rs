@@ -20,7 +20,6 @@ pub(super) struct Host {
     pub navigation: glib::WeakRef<adw::NavigationView>,
     pub pages: glib::WeakRef<adw::ViewStack>,
     pub declaration: Rc<Declaration>,
-    pub sync: Rc<RefCell<std::rc::Weak<Content>>>,
     pub settings_act: Rc<dyn Fn(SettingsAct)>,
 }
 
@@ -85,9 +84,6 @@ impl Content {
             revision: Cell::new(0),
             busy: Cell::new(false),
         });
-        if matches!(*content.target.borrow(), Target::LibrarySync { .. }) {
-            content.host.sync.replace(Rc::downgrade(&content));
-        }
         let changed = content.clone();
         search.connect_search_changed(move |_| changed.read(None));
         container.connect_map(move |_| content.read(None));
@@ -421,15 +417,10 @@ impl Content {
         let Some(window) = self.host.window.upgrade() else {
             return;
         };
-        let sync = matches!(purpose, SettingsFilePurpose::SyncFolder);
-        if sync || matches!(purpose, SettingsFilePurpose::BackupFolder) {
+        if matches!(purpose, SettingsFilePurpose::BackupFolder) {
             let dialog = gtk::FileDialog::builder()
                 .modal(true)
-                .title(word(if sync {
-                    "settings-library-sync"
-                } else {
-                    "settings-backup-folder"
-                }))
+                .title(word("settings-backup-folder"))
                 .build();
             let content = Rc::downgrade(self);
             dialog.select_folder(Some(&window), gio::Cancellable::NONE, move |response| {
@@ -439,11 +430,6 @@ impl Content {
                     .and_then(|folder| folder.path())
                     .and_then(|path| path.into_os_string().into_string().ok())
                 {
-                    if sync {
-                        content.target.replace(Target::LibrarySync { folder: Some(folder) });
-                        content.read(None);
-                        return;
-                    }
                     let request = Change::SetBackupFolder { folder: Some(folder) };
                     content.write(false, true, move |stream| {
                         stream.request_settings_change(&request).map(|result| result.notice)

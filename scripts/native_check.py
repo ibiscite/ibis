@@ -7,23 +7,21 @@ import os
 from pathlib import Path
 import re
 import shutil
-import sqlite3
 import subprocess
 import sys
 import tempfile
 from time import monotonic, sleep
 
 ROOT = Path(__file__).resolve().parents[1]
-LIBRARY = ("library-switch", "library-add", "library-edit", "library-typed", "library-import", "reader-text", "library-collection", "library-trash",
-           "library-found", "library-many", "library-large", "matches", "library-left", "library-undo", "picker-typed",
-           "picker-drop")
+LIBRARY = ("library-switch", "library-add", "library-import", "reader-text", "library-undo-import", "library-found",
+           "library-many", "library-large", "matches", "library-left", "library-undo", "picker-typed", "picker-drop")
 STEPS = ("welcome", "shortcut", "search", "cite", "undo", "home", *LIBRARY, "settings", "quit")
 # The rows of the testers' table that steps are about. A step proves only part of its row, unless the row is in WHOLE.
 ROWS = {"welcome": "G1", "shortcut": "B1", "search": "B1", "cite": "B1", "undo": "B8", "library-switch": "G1", "library-add": "E1",
-        "library-edit": "E1", "library-typed": "E1", "library-found": "E1", "library-import": "E2", "library-collection": "E4",
-        "library-trash": "E5", "library-many": "E5", "library-large": "E1", "matches": "B1", "library-left": "E6",
+        "library-found": "E1", "library-import": "E2", "library-undo-import": "E5", "library-many": "E5", "library-large": "E1",
+        "matches": "B1", "library-left": "E6",
         "library-undo": "E6", "picker-typed": "B1", "picker-drop": "E6", "settings": "G2"}
-WHOLE = {"E2", "E4", "E5"}
+WHOLE = {"E2"}
 
 # The words every app reads, so wording changes cannot strand a check.
 _FTL = (ROOT / "locales/en-US.ftl").read_text(encoding="utf-8")
@@ -140,33 +138,26 @@ def library(app, step):
     """What a tester does in the Library, the same on every system.
 
     `app` is that system's hands. Each verb waits, uses the real control and fails if it cannot:
-    menu(button, *entries), filter(shown, *entries) and act(*entries), a command on the chosen reference;
-    press(button), typing(field), type(text), fill(field, text, nth) and save(button), or Return, until the form closes;
-    pick(file), reviewed(title) and noted(message) in the review; search(words), sort(by), keep_search(name);
-    row(title, *details), gone(title), order(*titles), choose(*titles), select_all(), counted(number) chosen,
-    edit(title), back() to the list;
-    merge(keep, other), restore(), undo(button), said(message), found(words, title) in the picker, and picture(path) of its own window;
+    menu(button, *entries) and act(*entries), a command on the chosen reference;
+    press(button), typing(field), type(text), fill(field, text, nth) and save(button) until the form closes;
+    pick(file), reviewed(title) and noted(message) in the review; search(words), sort(by);
+    row(title, *details), gone(title), order(*titles), choose(*titles), select_all(), counted(number) chosen;
+    undo(button), said(message), found(words, title) in the picker, and picture(path) of its own window;
     then in the picker: picker() opens it with an empty Search, typed(text), press_down() and press_return(), listed(*titles)
     says which of them are shown, in order, chosen(citation) waits for that row's preview, told(message) for a message, rub_out() takes back a letter, and cited(seconds) is what Return
     delivered in that time, if anything. command(words) runs one of its commands, choose_library(file) answers the dialog,
     offered(*names) says whether one of these buttons is on screen, take(name) presses it, to_library() goes
     back through the picker, and library_again() turns to the Library window that is still open.
-    leave_library() closes that window where the picker would otherwise cite into it. engine_held() keeps every answer back,
-    and library_file() is where Ibis keeps its own library.
+    leave_library() closes that window where the picker would otherwise cite into it. engine_held() keeps every answer back.
     tool(name) runs a command on the library's own file, from the Library.
     drop(file) drags a file onto the picker, which a system without a way to drag from this check leaves out, and dismiss()
     is Escape until the picker is gone.
-    page_text(title) opens a paper's PDF and its Page Text, can_highlight() says whether Save Highlight can be pressed (None
-    while it is not there), select_text() selects the text, and leave_reader() closes both.
+    page_text(title, words) opens a paper's PDF and its Page Text, and waits for these words of it. leave_reader() closes both.
     """
-    title, edited, collection = "Invented lamp survey", "Invented lantern census", "Invented shelf"
-    tide, cafe, saved = "Invented tide tables", "Invented café ledger", "Invented harbour search"
-    add, collections, searches = say("verify-add"), say("home-local-collections"), say("home-local-saved-searches")
-    everything, trash, any_filter = say("home-local-all"), say("home-local-trash"), say("home-local-filter")
-    titles, family, given = say("home-local-title"), say("record-family"), say("record-given")
-
-    def changed(action, count=1):
-        app.said(f"{say(action)} · {say('home-local-changed', count=str(count))}")
+    title, tide, cafe = "Invented lamp survey", "Invented tide tables", "Invented café ledger"
+    add, titles, family, given = say("verify-add"), say("home-local-title"), say("record-family"), say("record-given")
+    shelf = app.folder / "Invented empty shelf.bib"
+    save_here = say("intake-save-to", library=shelf.stem)
 
     def switch_to(file):
         app.picker()
@@ -175,8 +166,7 @@ def library(app, step):
         app.choose_library(file)
 
     with step("library-switch", alone=True) as look:
-        # Nothing is saved in Ibis yet, so another file without references leaves the picker empty.
-        shelf = app.folder / "Invented empty shelf.bib"
+        # A file without references leaves the picker empty. Everything after this is added to it.
         shelf.write_text("", encoding="utf-8")
         undo_switch = say("picker-undo")
         opens = say("picker-native-open-library"), say("picker-open-named-source", name=shelf.stem)
@@ -186,6 +176,8 @@ def library(app, step):
         until(lambda: app.offered(undo_switch), "Undo in the picker after switching the library")
         app.take(undo_switch)
         until(lambda: not app.offered(*opens), "the library from before")
+        switch_to(shelf)
+        until(lambda: app.offered(*opens), "the empty library again")
     with step("library-add") as look:
         app.to_library()
         app.menu(add, say("home-add-reference"))
@@ -197,35 +189,8 @@ def library(app, step):
         app.fill(say("record-date"), "2031")
         app.save(say("picker-online-confirm-save"))
         app.row(title, "Vale", "2031")
+        assert title in shelf.read_text(encoding="utf-8"), "The new reference is not in the chosen file"
         look(app.picture)
-    with step("library-edit") as look:
-        app.edit(title)
-        app.typing(titles)
-        app.fill(titles, edited)
-        app.press(say("record-add-person"))
-        app.fill(family, "Hart", 1)
-        app.fill(given, "Mina", 1)
-        app.save(say("record-save"))
-        app.back()
-        app.row(edited, "Vale", "Hart", "2031")
-        app.gone(title)
-        look(app.picture)
-    with step("library-typed", alone=True) as look:
-        # Another program has Ibis's library, so the first read fails. The same words then work without typing them again.
-        app.menu(add, say("home-paste-to-add"))
-        app.fill(say("home-reference-input"), "@book{quay, title = {Invented quay logbook}, year = {2033}}")
-        other = sqlite3.connect(app.library_file(), isolation_level=None)
-        try:
-            other.execute("BEGIN EXCLUSIVE")
-            app.press(say("intake-review"))
-            sleep(8)  # Ibis waits five seconds for the other program.
-        finally:
-            other.close()
-        look(app.picture)
-        app.press(say("intake-review"))
-        app.reviewed("Invented quay logbook")
-        app.save(say("home-local-save"))
-        app.row("Invented quay logbook", "2033")
     with step("library-import") as look:
         # A real file has accents written two ways, a key used twice and an entry somebody broke.
         file = app.folder / "Invented import.bib"
@@ -246,7 +211,7 @@ def library(app, step):
             app.reviewed(twin)
         app.noted(" · ".join((say("intake-new"), say("intake-key"), file.name)))
         app.noted(say("intake-unreadable"))
-        app.save(say("home-local-save"))
+        app.save(save_here)
         app.row(tide, "Okoro", "2030")
         app.row(cafe, "Ångström", "2029")
         app.row("Invented first twin", "2028")
@@ -254,73 +219,30 @@ def library(app, step):
         app.gone("Invented gap")
         assert file.read_bytes() == before, "The import changed the person's file"
         look(app.picture)
-    with step("reader-text", alone=True) as look:
-        app.page_text(tide)
-        until(lambda: app.can_highlight() is not None, "Save Highlight in Page Text")
-        look(app.picture)
-        assert app.can_highlight() is False, "Save Highlight could be pressed with nothing selected"
-        app.select_text()
-        until(app.can_highlight, "Save Highlight once text is selected")
-        app.leave_reader()
-    with step("library-collection") as look:
-        app.menu(add, say("home-local-new-collection"))
-        app.fill(say("home-local-name"), collection)
-        app.save()
-        changed("home-local-new-collection")
-        app.choose(edited)
-        app.act(say("home-local-add-to-collection"), collection)
-        changed("home-local-add-to-collection")
-        app.filter(any_filter, collections, collection)
-        app.gone(tide)
-        app.row(edited)
-        app.filter(collection, collections, everything)
+        imported = shelf.read_text(encoding="utf-8")
         app.sort(titles)
-        app.order(cafe, edited, tide)
+        app.order(cafe, title, tide)
         app.sort(say("home-local-author"))
-        app.order(cafe, tide, edited)
+        app.order(cafe, tide, title)
         app.search("#harbour has:pdf")
         app.gone(cafe)
-        app.gone(edited)
-        app.keep_search(saved)
-        app.search("")
-        app.row(edited)
-        app.filter(any_filter, searches, saved)
-        app.gone(edited)
+        app.gone(title)
         app.row(tide)
+        app.search("")
+        app.row(title)
+    with step("reader-text", alone=True) as look:
+        app.page_text(tide, "invented notebook")
         look(app.picture)
-        app.filter(saved, searches, everything)
-        app.row(edited)
-    def undo(change):
-        return say("home-local-undo", action=say(change))
-
-    with step("library-trash") as look:
-        app.choose(edited, cafe)
-        app.merge(edited, cafe)
+        app.leave_reader()
+    with step("library-undo-import") as look:
+        # Undo takes the whole import back out of the file, and only that.
+        app.undo(say("home-local-undo", action=say("home-local-import").rstrip("…")))
+        app.gone(tide)
         app.gone(cafe)
-        app.undo(undo("local-merge"))
-        app.row(cafe)
-        app.row(edited)
-        app.choose(edited)
-        app.act(say("home-local-move-to-trash"))
-        app.gone(edited)
-        app.undo(undo("home-local-move-to-trash"))
-        app.row(edited)
-        app.choose(edited, tide)
-        app.act(say("home-local-move-to-trash"))
-        app.gone(edited)
-        app.filter(any_filter, trash)
-        app.gone(cafe)
-        app.choose(edited)
-        app.restore()
-        app.gone(edited)
-        app.undo(undo("home-local-restore"))
-        app.row(edited)
-        app.choose(edited)
-        app.restore()
-        app.gone(edited)
+        app.row(title, "Vale", "2031")
+        kept = shelf.read_text(encoding="utf-8")
+        assert title in kept and tide not in kept and len(kept) < len(imported), "Undo did not take back the import"
         look(app.picture)
-        app.filter(trash, trash)
-        app.row(edited)
     with step("library-found") as look:
         file = app.folder / "Invented matches.bib"
         file.write_text("@book{atlas, title = {Quartzite atlas}, author = {Taylor, Avery}, year = {2026}, keywords = {mineral}}\n"
@@ -330,9 +252,9 @@ def library(app, step):
         app.menu(add, say("home-local-import"))
         app.pick(file)
         app.reviewed("A quartz census")
-        app.save(say("home-local-save"))
+        app.save(save_here)
         app.row("A quartz census", "Vale", "2020")
-        app.found("lantern census", edited)
+        app.found("lamp survey", title)
         look(app.picture)
     with step("library-many", alone=True) as look:
         # The list first draws 300 references. Select All takes the ones below them too, so a click must let go of those.
@@ -344,20 +266,16 @@ def library(app, step):
         app.menu(add, say("home-local-import"))
         app.pick(file)
         app.reviewed(parcels[0])
-        app.save(say("home-local-save"))
+        app.save(save_here)
         app.said(say("intake-saved", count=str(len(parcels))))
         app.sort(titles)
         app.search("parcel")
-        app.gone(edited)
+        app.gone(title)
         app.order(*parcels[:3])
         app.select_all()
         app.counted(len(parcels))
         app.choose(parcels[1])
         app.counted(1)
-        app.act(say("home-local-move-to-trash"))
-        changed("home-local-move-to-trash")
-        app.gone(parcels[1])
-        app.row(parcels[0])
         look(app.picture)
         # A click while Select All still loads is the newer wish.
         with app.engine_held():
@@ -365,14 +283,6 @@ def library(app, step):
             app.choose(parcels[2])
         sleep(3)  # The answer that was held arrives, and must change nothing.
         app.counted(1)
-        app.act(say("home-local-move-to-trash"))
-        changed("home-local-move-to-trash")
-        app.gone(parcels[2])
-        app.row(parcels[0])
-        app.select_all()
-        app.counted(len(parcels) - 2)
-        app.act(say("home-local-move-to-trash"))
-        changed("home-local-move-to-trash", len(parcels) - 2)
         app.search("")
         app.row("A quartz census")
     with step("library-large", alone=True) as look:
@@ -386,7 +296,7 @@ def library(app, step):
         app.pick(file)
         app.reviewed(ledgers[0])
         look(app.picture)
-        app.save(say("home-local-save"))
+        app.save(save_here)
         app.said(say("intake-saved", count=str(len(ledgers))))
         app.search(ledgers[-1])
         app.row(ledgers[-1])

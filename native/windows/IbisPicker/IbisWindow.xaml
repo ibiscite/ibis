@@ -120,8 +120,6 @@
                 <TextBlock x:Name="LibraryTitle" Style="{ThemeResource TitleTextBlockStyle}" TextWrapping="Wrap"
                            AutomationProperties.HeadingLevel="Level1" />
                 <Button x:Name="LibraryRefresh" Grid.Column="1" Click="LibraryRefreshClicked" />
-                <HyperlinkButton x:Name="SyncReview" Grid.Row="1" Grid.ColumnSpan="2" Visibility="Collapsed"
-                                 AutomationProperties.LiveSetting="Polite" />
             </Grid>
             <ListView x:Name="Findings" Grid.Row="2" SelectionMode="None" Visibility="Collapsed">
                 <ListView.Header>

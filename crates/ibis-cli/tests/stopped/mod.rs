@@ -289,8 +289,8 @@ fn change(home: &Home, mut command: Command, change: &Value) -> Answer {
 }
 
 fn draft(title: &str) -> Value {
-    json!({"action":"save","draft":{"original":null,"item_type":"book",
-        "people":[{"origin":null,"role":"author","name":{"kind":"person","family":"Vale","given":"Ada"}}],
+    json!({"action":"save","draft":{"item_type":"book",
+        "people":[{"role":"author","name":{"kind":"person","family":"Vale","given":"Ada"}}],
         "values":[{"id":"title","value":title},{"id":"issued","value":"2026"}]}})
 }
 

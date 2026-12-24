@@ -304,8 +304,8 @@ fn write_bib(file: &Path, entries: &[Entry], mess: &[prop::sample::Index], broke
 }
 
 fn draft(number: u8) -> Value {
-    json!({"original":null,"item_type":"book",
-        "people":[{"origin":null,"role":"author","name":{"kind":"person","family":"Vale","given":"Ada"}}],
+    json!({"item_type":"book",
+        "people":[{"role":"author","name":{"kind":"person","family":"Vale","given":"Ada"}}],
         "values":[{"id":"title","value":title(number)},{"id":"issued","value":"2026"}]})
 }
 

@@ -123,14 +123,14 @@ struct HelpItem: Hashable, Sendable {
 }
 struct Onboarding: Hashable, Sendable {
     let choicesTitle: String
+    let choose: String
     let cite: String
     let citeUnset: String
     let demo: Demo
-    let firstPaper: String
     let foundLimit: Int
     let home: String
-    let libraryName: String
-    let libraryReady: String
+    let libraryLater: String
+    let libraryNone: String
     let libraryTitle: String
     let moves: [OnboardingTip]
     let movesTitle: String
@@ -831,19 +831,6 @@ enum SettingsDeclaration {
                             helpLine: "settings-zotero-web-row-line",
                             id: .zoteroWeb,
                             label: "settings-zotero-web",
-                            searchWords: [],
-                            settingsKey: nil,
-                            target: nil
-                        ),
-                        SettingsRow(
-                            binding: .detailLink,
-                            capability: .always,
-                            control: .detail(button: nil, target: .librarySync(folder: nil)),
-                            enabledWhen: nil,
-                            help: "settings-library-sync-line",
-                            helpLine: "settings-library-sync-line",
-                            id: .librarySync,
-                            label: "settings-library-sync",
                             searchWords: [],
                             settingsKey: nil,
                             target: nil
@@ -2469,7 +2456,6 @@ enum SettingsDeclaration {
     static let library = pages[1].groups[0].rows[0]
     static let libraryDetails = pages[1].groups[0].rows[1]
     static let zoteroWeb = pages[1].groups[0].rows[2]
-    static let librarySync = pages[1].groups[0].rows[3]
     static let onlineActions = pages[1].groups[1].rows[0]
     static let onlineServices = pages[1].groups[1].rows[1]
     static let unpaywallEmail = pages[1].groups[1].rows[2]
@@ -2582,6 +2568,7 @@ enum SettingsDeclaration {
 
     static let onboarding = Onboarding(
         choicesTitle: "settings-welcome-choices-title",
+        choose: "settings-welcome-choose",
         cite: "settings-welcome-cite",
         citeUnset: "settings-welcome-cite-unset",
         demo: Demo(
@@ -2837,11 +2824,10 @@ enum SettingsDeclaration {
             tourTitle: "demo-tour-title",
             wordUnavailable: "demo-word-unavailable"
         ),
-        firstPaper: "settings-welcome-first-paper",
         foundLimit: 2,
         home: "settings-welcome-home-mac",
-        libraryName: "home-my-library",
-        libraryReady: "settings-welcome-library-ready",
+        libraryLater: "settings-welcome-library-later",
+        libraryNone: "settings-welcome-library-none",
         libraryTitle: "settings-welcome-library-title",
         moves: [
             OnboardingTip(
@@ -2970,7 +2956,7 @@ enum SettingsDeclaration {
                 id: .settings,
                 line: "settings-welcome-settings-line",
                 next: "settings-welcome-finish",
-                other: "settings-welcome-library-button",
+                other: nil,
                 title: "settings-welcome-settings-title"
             )
         ],
@@ -3306,7 +3292,6 @@ enum SettingsDeclaration {
         "general-show-tips-label": .generalShowTipsLabel,
         "general-small-surprises-description": .generalSmallSurprisesDescription,
         "general-small-surprises-label": .generalSmallSurprisesLabel,
-        "home-my-library": .homeMyLibrary,
         "home-open": .homeOpen,
         "home-share-references": .homeShareReferences,
         "import-preflight-choose": .importPreflightChoose,
@@ -3510,8 +3495,6 @@ enum SettingsDeclaration {
         "settings-library-reload": .settingsLibraryReload,
         "settings-library-reload-line": .settingsLibraryReloadLine,
         "settings-library-source": .settingsLibrarySource,
-        "settings-library-sync": .settingsLibrarySync,
-        "settings-library-sync-line": .settingsLibrarySyncLine,
         "settings-libreoffice": .settingsLibreoffice,
         "settings-libreoffice-add": .settingsLibreofficeAdd,
         "settings-libreoffice-help": .settingsLibreofficeHelp,
@@ -3670,14 +3653,14 @@ enum SettingsDeclaration {
         "settings-view-licence": .settingsViewLicence,
         "settings-view-licences": .settingsViewLicences,
         "settings-welcome-choices-title": .settingsWelcomeChoicesTitle,
+        "settings-welcome-choose": .settingsWelcomeChoose,
         "settings-welcome-cite": .settingsWelcomeCite,
         "settings-welcome-cite-unset": .settingsWelcomeCiteUnset,
         "settings-welcome-finish": .settingsWelcomeFinish,
-        "settings-welcome-first-paper": .settingsWelcomeFirstPaper,
         "settings-welcome-home-mac": .settingsWelcomeHomeMac,
-        "settings-welcome-library-button": .settingsWelcomeLibraryButton,
+        "settings-welcome-library-later": .settingsWelcomeLibraryLater,
         "settings-welcome-library-line": .settingsWelcomeLibraryLine,
-        "settings-welcome-library-ready": .settingsWelcomeLibraryReady,
+        "settings-welcome-library-none": .settingsWelcomeLibraryNone,
         "settings-welcome-library-title": .settingsWelcomeLibraryTitle,
         "settings-welcome-moves-title": .settingsWelcomeMovesTitle,
         "settings-welcome-paste-sentence": .settingsWelcomePasteSentence,
@@ -3751,7 +3734,6 @@ enum SettingsDeclaration {
         "preview-copy": .previewCopy,
         "preview-copy-selection": .previewCopySelection,
         "preview-copy-with-citation": .previewCopyWithCitation,
-        "preview-empty-passages": .previewEmptyPassages,
         "preview-error-cloud": .previewErrorCloud,
         "preview-error-damaged": .previewErrorDamaged,
         "preview-error-image": .previewErrorImage,
@@ -3764,13 +3746,10 @@ enum SettingsDeclaration {
         "preview-error-scan": .previewErrorScan,
         "preview-error-slow": .previewErrorSlow,
         "preview-error-unavailable": .previewErrorUnavailable,
-        "preview-export-passages": .previewExportPassages,
         "preview-find": .previewFind,
         "preview-fit-width": .previewFitWidth,
         "preview-forward": .previewForward,
         "preview-go-to-page": .previewGoToPage,
-        "preview-highlight": .previewHighlight,
-        "preview-highlight-unplaced": .previewHighlightUnplaced,
         "preview-inferred": .previewInferred,
         "preview-link": .previewLink,
         "preview-link-cancel": .previewLinkCancel,
@@ -3779,7 +3758,6 @@ enum SettingsDeclaration {
         "preview-link-empty": .previewLinkEmpty,
         "preview-link-file": .previewLinkFile,
         "preview-link-id": .previewLinkId,
-        "preview-link-local": .previewLinkLocal,
         "preview-link-search": .previewLinkSearch,
         "preview-link-title": .previewLinkTitle,
         "preview-link-unavailable": .previewLinkUnavailable,
@@ -3789,7 +3767,6 @@ enum SettingsDeclaration {
         "preview-next-page": .previewNextPage,
         "preview-no-matches": .previewNoMatches,
         "preview-no-text": .previewNoText,
-        "preview-note": .previewNote,
         "preview-open": .previewOpen,
         "preview-open-elsewhere": .previewOpenElsewhere,
         "preview-open-in": .previewOpenIn,
@@ -3819,9 +3796,6 @@ enum SettingsDeclaration {
         "preview-sidebar": .previewSidebar,
         "preview-since-cited": .previewSinceCited,
         "preview-try-again": .previewTryAgain,
-        "preview-undo-highlight": .previewUndoHighlight,
-        "preview-undo-highlight-delete": .previewUndoHighlightDelete,
-        "preview-undo-highlight-note": .previewUndoHighlightNote,
         "preview-window": .previewWindow,
         "preview-zoom": .previewZoom,
         "preview-zoom-in": .previewZoomIn,

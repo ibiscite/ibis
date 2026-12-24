@@ -14,7 +14,6 @@ final class HomeStore: ObservableObject {
     @Published private(set) var library: HomeLibraryView?
     @Published private(set) var libraryReadError: String?
     @Published private(set) var libraryFilters = LibraryFilters()
-    @Published private(set) var librarySavedSearch: String?
     @Published private(set) var librarySelection: ItemRef?
     @Published private(set) var libraryLoading = false
     @Published var showingLibraryDetail = false
@@ -27,7 +26,7 @@ final class HomeStore: ObservableObject {
     private var overviewTask: Task<Void, Never>?
     private var dropTask: Task<Void, Never>?
     @Published private(set) var libraryRows: [HomeLibraryRow] = []
-    @Published private(set) var chosen: [ItemRef: HomeLibraryItem] = [:]
+    @Published private(set) var chosen: Set<ItemRef> = []
     @Published private(set) var groups: [HomeCitedGroup] = []
     @Published private(set) var citedSinceOpening = false
     @Published private(set) var reports: [HomeSection: HomeReport] = [:]
@@ -72,8 +71,7 @@ final class HomeStore: ObservableObject {
     @Published private(set) var receipt: ChangeReceipt?
     @Published private(set) var recentDocuments: [URL] = []
     weak var aiAdditions: AiAdditions?
-    @Published var syncPending = false
-    var reviewSync: (() -> Void)?
+    var startReferences: ((NSWindow?) -> Void)?
     @Published private(set) var packSource: HomePackSource?
     @Published private(set) var packTitle: String?
     @Published private(set) var reviewedPack: HomePack?
@@ -268,7 +266,7 @@ final class HomeStore: ObservableObject {
             guard scopes.indices.contains(scope) else { shareDraft(label: words.currentDraft); return }
             beginShare(.selection(items: citedItems), title: scopes[scope].title)
         case .library where !chosen.isEmpty:
-            beginShare(.selection(items: selectedItems.map(\.item)), title: words.chosenReferences)
+            beginShare(.selection(items: selectedItems), title: words.chosenReferences)
         case .library, .addedByAi:
             shareDraft(label: words.currentDraft)
         }
@@ -400,24 +398,6 @@ final class HomeStore: ObservableObject {
         }
     }
 
-    func pdfAction(_ action: LibraryPdfAction) {
-        guard !busy else { return }
-        switch action.operation {
-        case .prefer: changeLibrary(.preferPdf(file: action.target))
-        case .unlink: changeLibrary(.unlinkPdf(file: action.target))
-        case .choose:
-            guard let window else { return }
-            let panel = NSOpenPanel()
-            panel.allowedContentTypes = [.pdf]
-            panel.prompt = action.label
-            panel.beginSheetModal(for: window) { [weak self] result in
-                if result == .OK, let url = panel.url {
-                    self?.changeLibrary(.readIntake(paths: [url.path], target: action.target, text: ""))
-                }
-            }
-        }
-    }
-
     func chooseLibraryFiles() {
         chooseIntakeFiles { [weak self] in self?.importLibraryFiles($0) }
     }
@@ -439,13 +419,13 @@ final class HomeStore: ObservableObject {
         let paths = urls.filter(\.isFileURL).map(\.path)
         guard !paths.isEmpty else { return }
         if busy { pendingLibraryFiles.append(contentsOf: paths) }
-        else { changeLibrary(.readIntake(paths: paths, target: nil, text: "")) }
+        else { changeLibrary(.readIntake(paths: paths, text: "")) }
     }
 
     private var recordReply: ((RecordForm?) -> Void)?
 
-    func recordForm(item: ItemRef?, draft: RecordDraft?) async throws -> RecordForm {
-        try await engine.requestHomeRecord(.init(draft: draft, item: item, language: PickerWords.language))
+    func recordForm(draft: RecordDraft?) async throws -> RecordForm {
+        try await engine.requestHomeRecord(.init(draft: draft, language: PickerWords.language))
     }
 
     func saveRecord(_ draft: RecordDraft, reply: @escaping (RecordForm?) -> Void) {
@@ -461,55 +441,34 @@ final class HomeStore: ObservableObject {
     struct LibraryFilters: Equatable {
         var source: String?
         var year: String?
-        var collection: String?
         var pdf: HomeLibraryPdf?
         var query = ""
         var sort: HomeLibrarySort?
-        var trash = false
 
         init() {}
 
         init(_ query: HomeLibraryQuery) {
             source = query.source
             year = query.year
-            collection = query.collection
             pdf = query.pdf
             self.query = query.query
             sort = query.sort
-            trash = query.trash
         }
 
-        func request(savedSearch: String? = nil, selected: ItemRef? = nil, offset: UInt64 = 0) -> HomeLibraryQuery {
-            HomeLibraryQuery(collection: collection, offset: offset, pdf: pdf, query: query,
-                             savedSearch: savedSearch, selected: selected, sort: sort, source: source, trash: trash, year: year)
+        func request(selected: ItemRef? = nil, offset: UInt64 = 0) -> HomeLibraryQuery {
+            HomeLibraryQuery(offset: offset, pdf: pdf, query: query, selected: selected, sort: sort,
+                             source: source, year: year)
         }
-    }
-
-    var displayedLibraryFilters: LibraryFilters {
-        if let librarySavedSearch, let query = library?.query, query.savedSearch == librarySavedSearch {
-            return LibraryFilters(query)
-        }
-        return libraryFilters
     }
 
     func setLibraryFilter<Value>(_ key: WritableKeyPath<LibraryFilters, Value>, to value: Value) {
         if (key as AnyKeyPath) != \LibraryFilters.sort { resetSelection() }
-        var filters = displayedLibraryFilters
-        filters[keyPath: key] = value
-        libraryFilters = filters
-        librarySavedSearch = nil
-        readLibrary()
-    }
-
-    func selectLibrarySearch(_ id: String?) {
-        guard librarySavedSearch != id else { return }
-        resetSelection()
-        librarySavedSearch = id
+        libraryFilters[keyPath: key] = value
         readLibrary()
     }
 
     private func resetSelection() {
-        chosen = [:]
+        chosen = []
         librarySelection = nil
         showingLibraryDetail = false
     }
@@ -517,13 +476,10 @@ final class HomeStore: ObservableObject {
     func clearFilters() {
         resetSelection()
         libraryFilters = LibraryFilters()
-        librarySavedSearch = nil
         readLibrary()
     }
 
-    var selectedItems: [HomeLibraryItem] {
-        chosen.values.sorted { $0.item.key < $1.item.key }
-    }
+    var selectedItems: [ItemRef] { chosen.sorted { $0.key < $1.key } }
 
     func selectLibraryItems(_ selection: Set<ItemRef>) {
         // A click is newer than a Select All still on its way.
@@ -532,12 +488,8 @@ final class HomeStore: ObservableObject {
             selectingAll = false
             libraryLoading = false
         }
-        guard selection != Set(chosen.keys) else { return }
-        var next = chosen.filter { selection.contains($0.key) }
-        for row in libraryRows where selection.contains(row.item) && next[row.item] == nil {
-            next[row.item] = HomeLibraryItem(item: row.item, revision: row.revision)
-        }
-        chosen = next
+        guard selection != chosen else { return }
+        chosen = selection
         librarySelection = selection.count == 1 ? selection.first : nil
         showingLibraryDetail = librarySelection != nil
         if librarySelection != nil { readLibrary() }
@@ -560,12 +512,11 @@ final class HomeStore: ObservableObject {
         guard model != nil, !retired else { return }
         libraryTask?.cancel()
         var prior = library.map { LibraryFilters($0.query) }
-        prior?.sort = displayedLibraryFilters.sort
-        let loaded = more || prior == displayedLibraryFilters ? libraryRows.count : 0
+        prior?.sort = libraryFilters.sort
+        let loaded = more || prior == libraryFilters ? libraryRows.count : 0
         let filters = libraryFilters
-        let saved = librarySavedSearch
         let selected = librarySelection
-        let query = filters.request(savedSearch: saved, selected: selected, offset: more ? UInt64(loaded) : 0)
+        let query = filters.request(selected: selected, offset: more ? UInt64(loaded) : 0)
         libraryLoading = true
         selectingAll = all
         libraryTask = Task { [weak self, engine] in
@@ -574,7 +525,7 @@ final class HomeStore: ObservableObject {
                 try Task.checkCancellation()
                 var rows = more ? Self.appending(result.rows, to: self?.libraryRows ?? []) : result.rows
                 while !more && rows.count < loaded && rows.count < result.total {
-                    let next = filters.request(savedSearch: saved, selected: selected, offset: UInt64(rows.count))
+                    let next = filters.request(selected: selected, offset: UInt64(rows.count))
                     let page = try await engine.requestHomeBrowse(.init(language: PickerWords.language, query: next, selectAll: nil))
                     try Task.checkCancellation()
                     let longer = Self.appending(page.rows, to: rows)
@@ -583,12 +534,9 @@ final class HomeStore: ObservableObject {
                 }
                 guard let self else { return }
                 libraryRows = rows
-                for row in rows where chosen[row.item] != nil {
-                    chosen[row.item] = HomeLibraryItem(item: row.item, revision: row.revision)
-                }
                 library = result
                 if all {
-                    chosen = Dictionary(uniqueKeysWithValues: result.selection.map { ($0.item, $0) })
+                    chosen = Set(result.selection)
                     // One reference's details would hide that every other one is chosen too.
                     librarySelection = nil
                     showingLibraryDetail = false
@@ -642,11 +590,6 @@ final class HomeStore: ObservableObject {
         save(name: choice.file.basename, ext: choice.file.extension) { [style] in
             .exportReferences(destination: $0, format: choice.format, items: items, style: style?.id)
         }
-    }
-
-    func startReferences() {
-        guard let filename = model?.words.referencesFilename else { return }
-        save(name: filename, ext: "bib") { .startReferences(destination: $0) }
     }
 
     func copy(_ items: [ItemRef], app: String?) {
@@ -876,7 +819,7 @@ final class HomeStore: ObservableObject {
            !files.isEmpty {
             importLibraryFiles(files)
         } else if let text = board.string(forType: .string), !text.isEmpty {
-            changeLibrary(.readIntake(paths: [], target: nil, text: text))
+            changeLibrary(.readIntake(paths: [], text: text))
         } else { return false }
         return true
     }
@@ -1114,15 +1057,11 @@ final class HomeStore: ObservableObject {
             addingReference = false
             intake = nil
             recordReply?(nil)
-            chosen = [:]
+            chosen = []
             librarySelection = item
             messages[destination] = message
             readOverview()
             readLibrary()
-        case let .library(message, path):
-            useLibrary(URL(fileURLWithPath: path))
-            receipt = nil
-            messages[destination] = message
         }
         if case .checkLibrary = work, case let .report(report) = result {
             readOverview()
@@ -1164,7 +1103,7 @@ final class HomeStore: ObservableObject {
         } else if !pendingLibraryFiles.isEmpty {
             let paths = pendingLibraryFiles
             pendingLibraryFiles.removeAll()
-            changeLibrary(.readIntake(paths: paths, target: nil, text: ""))
+            changeLibrary(.readIntake(paths: paths, text: ""))
         } else if let pendingCitedScope {
             self.pendingCitedScope = nil
             showCited(sinceOpening: pendingCitedScope)

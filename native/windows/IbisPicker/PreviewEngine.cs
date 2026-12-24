@@ -137,6 +137,11 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
             ? new(result.Value.Entries.Select(entry => new WinPreviewBookmark(entry.Title,
                 checked((uint)entry.Level), Place(entry.Place))).ToArray(), result.Value.Inferred) : throw InvalidReply();
 
+    /// Where to draw what was marked in Zotero. Ibis only shows it.
+    internal async Task<PreviewWireSelectionPage[]> Highlights(ulong doc, CancellationToken token) =>
+        await PreviewHighlightsAsync(new(doc), token) is PreviewWireReplyHighlights { Value: not null } result
+            ? [.. result.Value.Highlights.SelectMany(mark => mark.Places)] : throw InvalidReply();
+
     internal async Task<PdfRenderPageText> Text(ulong doc, uint page, CancellationToken token) =>
         await PreviewTextAsync(new(doc, page), token) is PreviewWireReplyText { Value: not null } result
             ? result.Value : throw InvalidReply();
@@ -163,14 +168,14 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
         };
 
     internal async Task<PreviewWireEffect> Act(ulong doc, string action, uint? page, PreviewWirePageField? pages, ulong? selection,
-        CancellationToken token, string? note = null, PreviewWireReview? review = null) =>
-        await ActionReply(doc, action, page, pages, selection, token, note, review) is PreviewWireReplyEffect result
+        CancellationToken token) =>
+        await ActionReply(doc, action, page, pages, selection, token) is PreviewWireReplyEffect result
             ? result.Value : throw InvalidReply();
 
     internal Task<PreviewWireReply> ActionReply(ulong doc, string action, uint? page, PreviewWirePageField? pages, ulong? selection,
-        CancellationToken token, string? note = null, PreviewWireReview? review = null) =>
+        CancellationToken token) =>
         PreviewActAsync(new(PreviewWireActionConverter.Parse(action) ?? throw InvalidReply(),
-            doc, Page: page, Pages: pages, Selection: selection, Note: note, Review: review), token);
+            doc, Page: page, Pages: pages, Selection: selection), token);
 
     internal Task<PreviewWireReply> Link(PreviewWireLinkRequest request) =>
         PreviewLinkAsync(request, CancellationToken.None);

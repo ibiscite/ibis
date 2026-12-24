@@ -828,17 +828,12 @@ public sealed partial class PreviewWindow
     }
 
     /// `asShown` cites the pages on a button, whatever the field says.
-    private async Task RunAction(string action, bool quiet = false, bool asShown = false)
+    private async Task RunAction(string action, bool asShown = false)
     {
         if (document is not { Doc: > 0 } opened || cancelPageField is not null)
             return;
         try
         {
-            if (action == "highlight" && selection is { } selected)
-            {
-                await ReviewPassage(opened, selected.Id, null);
-                return;
-            }
             uint physical = place.Page;
             ulong? selectionId = action is "copy" or "copy-with-citation" or "cite" or "share" ? selection?.Id : null;
             var reply = await engine.ActionReply(opened.Doc, action, physical, asShown ? null : new(pages.Text, filledPages), selectionId, lifetime.Token);
@@ -887,25 +882,8 @@ public sealed partial class PreviewWindow
                     }
                     finally { await engine.Release(opened.Doc, print.Lease); }
                     break;
-                case PreviewWireEffectReview review:
-                    await ReviewPassage(opened, review.Id, review);
-                    break;
-                case PreviewWireEffectPassages passages:
-                    savedMarks = passages.Pages;
-                    DrawMarks();
-                    if (!quiet)
-                    {
-                        var dialog = new ContentDialog
-                        {
-                            Title = Word("preview-passages"), CloseButtonText = Word("cancel"),
-                            Content = new ScrollViewer { MaxHeight = 360, Content = new TextBlock {
-                                Text = passages.Text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true } },
-                        };
-                        if (passages.Pages.Length > 0)
-                            dialog.PrimaryButtonText = Word("preview-export-passages");
-                        if (await ShowDialog(dialog) == ContentDialogResult.Primary && opened.SameHandle(document))
-                            await RunAction("export-passages");
-                    }
+                case PreviewWireEffectPageText words:
+                    await ShowPageText(words);
                     break;
                 case PreviewWireEffectFile file:
                     await ShareFile(file.Path, file.Name);
@@ -932,39 +910,30 @@ public sealed partial class PreviewWindow
         }
     }
 
-    private async Task ReviewPassage(WinPreviewDoc opened, ulong id, PreviewWireEffectReview? review)
+    /// The page's words, to read and copy.
+    private async Task ShowPageText(PreviewWireEffectPageText words)
     {
-        var note = new TextBox { Header = Word("preview-note"), AcceptsReturn = true, IsSpellCheckEnabled = true, MaxHeight = 100,
-            TextWrapping = TextWrapping.Wrap };
-        var body = new StackPanel { Spacing = DesignTokens.GapRelated };
-        var dialog = new ContentDialog { Title = Word("preview-highlight"), Content = body,
-            PrimaryButtonText = Word("preview-highlight"), CloseButtonText = Word("cancel") };
-        TextBox? field = null;
-        if (review is not null)
+        var field = new TextBox { Text = words.Text, IsReadOnly = true, AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap, MaxHeight = 320, MinWidth = 320 };
+        var dialog = new ContentDialog { Title = Word(words.Scanned ? "preview-review-scan" : "preview-page-text"),
+            Content = field, CloseButtonText = Word("cancel") };
+        AutomationProperties.SetName(field, (string)dialog.Title);
+        await ShowDialog(dialog);
+    }
+
+    /// What was marked where the reference is kept. Zotero can be slow or closed, and the PDF reads the same without it.
+    private async Task ShowHighlights(WinPreviewDoc opened)
+    {
+        try
         {
-            dialog.Title = Word(review.Scanned ? "preview-review-scan" : "preview-page-text");
-            field = new TextBox { Text = review.Text, IsReadOnly = !review.Scanned, AcceptsReturn = true,
-                TextWrapping = TextWrapping.Wrap, MaxHeight = 320, MinWidth = 320 };
-            AutomationProperties.SetName(field, (string)dialog.Title);
-            dialog.IsPrimaryButtonEnabled = false;
-            field.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = field.SelectionLength > 0;
-            body.Children.Add(field);
+            var places = await engine.Highlights(opened.Doc, lifetime.Token);
+            if (!opened.SameHandle(document))
+                return;
+            savedMarks = places;
+            DrawMarks();
         }
-        body.Children.Add(note);
-        if (await ShowDialog(dialog) != ContentDialogResult.Primary || !opened.SameHandle(document))
-            return;
-        PreviewWireReview? range = field is null ? null : new(Start: (ulong)field.SelectionStart,
-            End: (ulong)(field.SelectionStart + field.SelectionLength), Correction: review!.Scanned ? field.Text : null);
-        if (await engine.ActionReply(opened.Doc, "highlight", null, null, id, lifetime.Token, note.Text, range)
-            is PreviewWireReplyEffect result && opened.SameHandle(document))
-        {
-            Relabel(result.Relabeled, result.Selected);
-            if (result.Value is PreviewWireEffectPassages passages)
-            {
-                savedMarks = passages.Pages;
-                DrawMarks();
-            }
-        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is PreviewFailure || PickerWindow.IsEngineError(error)) { }
     }
 
     private async Task ShareText(string text)

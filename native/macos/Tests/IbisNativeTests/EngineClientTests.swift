@@ -74,6 +74,8 @@ final class EngineClientTests: XCTestCase {
             *'"preview/page"'*)
               [ -e remembered ] || exit 5
               result='{"kind":"page","value":{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","indicator":"xiv","description":"Page xiv"}}' ;;
+            *'"preview/highlights"'*)
+              result='{"kind":"highlights","value":{"highlights":[]}}' ;;
             *'"preview/words"'*|*'"preview/keys"'*|*'"preview/outline"'*)
               result='{"kind":"empty"}' ;;
             *loose.pdf*)
@@ -83,7 +85,6 @@ final class EngineClientTests: XCTestCase {
             *'"preview/act"'*)
               case "$request" in *'"page":7'*) ;; *) exit 7 ;; esac
               case "$request" in
-                *'"action":"passages"'*) result='{"kind":"effect","relabeled":[],"value":{"kind":"passages","pages":[],"text":""}}' ;;
                 *'"action":"resume"'*) result='{"kind":"effect","relabeled":[],"value":{"kind":"added"}}' ;;
                 *'"doc":2'*) result='{"kind":"link","value":{"cancel_label":"Cancel","confirm_enabled":true,"confirm_label":"Link","count_label":"","create_enabled":true,"create_label":"Create","create_selected":true,"doc":2,"empty":"","query":"","rows":[],"search_label":"Find","title":"Link","turn":1}}' ;;
                 *'"text":"xiv"'*)

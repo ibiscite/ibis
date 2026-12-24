@@ -183,7 +183,7 @@ private struct HomeRoot: View {
                 if store.section != .thisDocument || store.reports[.thisDocument]?.tools?.pack != nil {
                     Button(words.share, systemImage: "square.and.arrow.up", action: store.shareShown)
                         .help(words.share)
-                        .disabled(store.busy || (store.section == .library && (store.chosen.isEmpty || store.library?.query.trash == true)))
+                        .disabled(store.busy || (store.section == .library && store.chosen.isEmpty))
                 }
                 Button(words.copyBibliography, systemImage: "document.on.document", action: store.copyBibliography)
                     .help(words.copyBibliography)

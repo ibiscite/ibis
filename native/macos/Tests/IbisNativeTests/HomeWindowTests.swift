@@ -36,7 +36,8 @@ final class HomeWindowTests: XCTestCase {
     func testLibraryKeepsSelectionThroughRefreshAndDocumentSwitch() async throws {
         let fixture = try Fixture()
         _ = try fixture.identifyDaemon()
-        let store = HomeStore(engine: fixture.client(), libraryFile: nil, openPicker: {},
+        let shelf = try fixture.shelf()
+        let store = HomeStore(engine: fixture.client(), libraryFile: shelf, openPicker: {},
                               useLibrary: { _ in }, dropPDF: { _ in },
                               noteRecentDocument: { _ in })
         defer { store.close() }
@@ -44,9 +45,9 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { store.library != nil }
 
         let title = "Invented marsh clocks"
-        let blank = try await store.recordForm(item: nil, draft: nil)
-        store.changeLibrary(.save(draft: RecordDraft(itemType: blank.itemType, original: nil,
-            people: [RecordPerson(name: .person(family: "Fen", given: "Rin"), origin: nil, role: .author)],
+        let blank = try await store.recordForm(draft: nil)
+        store.changeLibrary(.save(draft: RecordDraft(itemType: blank.itemType,
+            people: [RecordPerson(name: .person(family: "Fen", given: "Rin"), role: .author)],
             values: [RecordValue(id: "title", value: title), RecordValue(id: "issued", value: "2025")])))
         try await eventually { !store.busy && store.library?.selected?.title == title }
         let row = try XCTUnwrap(store.library?.selected)
@@ -64,40 +65,32 @@ final class HomeWindowTests: XCTestCase {
     }
 
     @MainActor
-    func testSavedLibrarySearchSwitchesEffectiveFiltersAndAllowsEditingThem() async throws {
+    func testLibraryFiltersFollowEachChange() async throws {
         let fixture = try Fixture()
         _ = try fixture.identifyDaemon()
-        let store = HomeStore(engine: fixture.client(), libraryFile: nil, openPicker: {},
+        let store = HomeStore(engine: fixture.client(), libraryFile: fixture.library, openPicker: {},
                               useLibrary: { _ in }, dropPDF: { _ in })
         defer { store.close() }
         await store.load()
         try await eventually { store.library != nil }
 
-        let saved = HomeLibraryQuery(collection: nil, offset: 0, pdf: .without, query: "Invented reeds",
-                                     savedSearch: nil, selected: nil, sort: .title, source: nil, trash: true, year: nil)
-        store.changeLibrary(.saveSearch(name: "Invented discarded reeds", query: saved))
-        try await eventually { !store.busy && store.library?.savedSearches.count == 1 }
-        let id = try XCTUnwrap(store.library?.savedSearches.first?.id)
-        store.selectLibrarySearch(id)
-        try await eventually { store.library?.query.savedSearch == id }
+        store.setLibraryFilter(\.query, to: "Invented reeds")
+        store.setLibraryFilter(\.sort, to: .title)
+        try await eventually { !store.libraryLoading && store.library?.query.sort == .title }
+        XCTAssertEqual(store.library?.query.query, "Invented reeds")
+        XCTAssertEqual(store.libraryRows.count, 0)
 
-        XCTAssertEqual(store.displayedLibraryFilters.query, saved.query)
-        XCTAssertEqual(store.displayedLibraryFilters.pdf, saved.pdf)
-        XCTAssertEqual(store.displayedLibraryFilters.sort, saved.sort)
-        XCTAssertTrue(store.displayedLibraryFilters.trash)
-
-        store.setLibraryFilter(\.trash, to: false)
-        try await eventually { !store.libraryLoading && store.library?.query.trash == false }
-        XCTAssertNil(store.library?.query.savedSearch)
-        XCTAssertEqual(store.library?.query.query, saved.query)
-        XCTAssertEqual(store.library?.query.pdf, saved.pdf)
+        store.clearFilters()
+        try await eventually { !store.libraryLoading && !store.libraryRows.isEmpty }
+        XCTAssertEqual(store.library?.query.query, "")
     }
 
     @MainActor
     func testSelectAllShowsEveryReferenceItChoosesAndANewerClickWins() async throws {
         let fixture = try Fixture()
         _ = try fixture.identifyDaemon()
-        let store = HomeStore(engine: fixture.client(), libraryFile: nil, openPicker: {},
+        let shelf = try fixture.shelf()
+        let store = HomeStore(engine: fixture.client(), libraryFile: shelf, openPicker: {},
                               useLibrary: { _ in }, dropPDF: { _ in })
         defer { store.close() }
         await store.load()
@@ -109,9 +102,7 @@ final class HomeWindowTests: XCTestCase {
         store.drop([file])
         try await eventually { store.intake != nil && !store.busy }
         let review = try XCTUnwrap(store.intake)
-        store.changeLibrary(.saveIntake(picks: review.rows.enumerated().map { index, row in
-            IntakePick(choice: row.choices.first?.choice, index: UInt64(index))
-        }, revision: review.revision))
+        store.changeLibrary(.saveIntake(picks: review.rows.indices.map(UInt64.init), revision: review.revision))
         try await eventually { !store.busy && !store.libraryLoading && store.library?.total == 320 }
         XCTAssertEqual(store.libraryRows.count, 300)
         // A row that moves onto the next page while the library grows is shown once.
@@ -125,7 +116,7 @@ final class HomeWindowTests: XCTestCase {
 
         store.selectAllLibraryItems()
         try await eventually { !store.libraryLoading && store.chosen.count == 320 }
-        XCTAssertEqual(Set(store.libraryRows.map(\.item)), Set(store.chosen.keys))
+        XCTAssertEqual(Set(store.libraryRows.map(\.item)), store.chosen)
     }
 
     @MainActor
@@ -147,7 +138,7 @@ final class HomeWindowTests: XCTestCase {
         earlier.orderFrontRegardless()
         let frame = earlier.frame
 
-        let next = HomeStore(engine: fixture.client(), libraryFile: nil, openPicker: {},
+        let next = HomeStore(engine: fixture.client(), libraryFile: fixture.library, openPicker: {},
                              useLibrary: { _ in }, dropPDF: { _ in })
         window.show(next)
         XCTAssertTrue(window.store === next)
@@ -174,7 +165,7 @@ final class HomeWindowTests: XCTestCase {
         _ = try fixture.identifyDaemon()
         let engine = fixture.client()
         let held = EngineClient.HomeJobs.makeStream()
-        let addition = HomeWork.libraryChange(change: .createCollection(name: "Invented Instruments"))
+        let addition = HomeWork.libraryChange(change: .undo(change: "0000000000000000"))
         var requests: [HomeStartRequest] = []
         let store = HomeStore(engine: engine, libraryFile: fixture.library, openPicker: {},
                               useLibrary: { _ in }, dropPDF: { _ in XCTFail("Expected a Library import") }, startHome: { request in
@@ -184,7 +175,7 @@ final class HomeWindowTests: XCTestCase {
                               })
         defer { store.close() }
         await store.load()
-        store.changeLibrary(.createCollection(name: "Invented Instruments"))
+        store.changeLibrary(.undo(change: "0000000000000000"))
         try await eventually { requests.count == 1 }
         store.drop([fixture.library])
         store.select(.addedByAi)
@@ -194,7 +185,7 @@ final class HomeWindowTests: XCTestCase {
                                             result: .libraryChanged(item: nil, message: "", undo: nil), running: false, status: ""))
         held.continuation.finish()
         try await eventually { requests.count == 2 && !store.busy }
-        XCTAssertEqual(requests.last?.work, .libraryChange(change: .readIntake(paths: [fixture.library.path], target: nil, text: "")))
+        XCTAssertEqual(requests.last?.work, .libraryChange(change: .readIntake(paths: [fixture.library.path], text: "")))
         XCTAssertEqual(store.section, .addedByAi)
     }
 

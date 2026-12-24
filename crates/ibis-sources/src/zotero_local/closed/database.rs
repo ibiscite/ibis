@@ -465,6 +465,7 @@ pub(super) fn annotations(
                 "color",
                 "pageLabel",
                 "sortIndex",
+                "position",
             ][..],
         ),
         ("itemAttachments", &["itemID", "parentItemID"][..]),
@@ -481,7 +482,8 @@ pub(super) fn annotations(
                 CASE WHEN octet_length(N.text)<=16384 THEN N.text END,
                 CASE WHEN octet_length(N.comment)<=16384 THEN N.comment END,
                 CASE WHEN octet_length(N.pageLabel)<=255 THEN N.pageLabel END,
-                CASE WHEN octet_length(N.color)<=16 THEN N.color END
+                CASE WHEN octet_length(N.color)<=16 THEN N.color END,
+                CASE WHEN octet_length(N.position)<=16384 THEN N.position END
          FROM itemAnnotations N
          JOIN items I ON I.itemID=N.itemID
          JOIN itemAttachments A ON A.itemID=N.parentItemID
@@ -510,6 +512,7 @@ pub(super) fn annotations(
                     text(4).ok()?.as_deref(),
                     text(5).ok()?.as_deref(),
                     text(6).ok()?.as_deref(),
+                    text(7).ok()?.as_deref(),
                 )
             }))
         })

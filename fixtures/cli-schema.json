@@ -443,11 +443,6 @@
                 "type": "string"
               },
               {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
-                "type": "string"
-              },
-              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -2362,11 +2357,6 @@
                 "type": "string"
               },
               {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
-                "type": "string"
-              },
-              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -4274,11 +4264,6 @@
                 "type": "string"
               },
               {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
-                "type": "string"
-              },
-              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -5672,11 +5657,6 @@
               {
                 "const": "project-name",
                 "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
-                "type": "string"
-              },
-              {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
                 "type": "string"
               },
               {
@@ -7639,11 +7619,6 @@
               {
                 "const": "project-name",
                 "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
-                "type": "string"
-              },
-              {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
                 "type": "string"
               },
               {
@@ -12159,11 +12134,6 @@
                 "type": "string"
               },
               {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
-                "type": "string"
-              },
-              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -13684,11 +13654,6 @@
               {
                 "const": "project-name",
                 "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
-                "type": "string"
-              },
-              {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
                 "type": "string"
               },
               {
@@ -16732,11 +16697,6 @@
                 "type": "string"
               },
               {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
-                "type": "string"
-              },
-              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -18329,11 +18289,6 @@
               {
                 "const": "project-name",
                 "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
-                "type": "string"
-              },
-              {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
                 "type": "string"
               },
               {
@@ -21089,11 +21044,6 @@
                 "type": "string"
               },
               {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
-                "type": "string"
-              },
-              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -22267,11 +22217,6 @@
                 "type": "string"
               },
               {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
-                "type": "string"
-              },
-              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -23405,11 +23350,6 @@
                 "type": "string"
               },
               {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
-                "type": "string"
-              },
-              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -24502,11 +24442,6 @@
               {
                 "const": "project-name",
                 "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
-                "type": "string"
-              },
-              {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
                 "type": "string"
               },
               {
@@ -25872,11 +25807,6 @@
                 "type": "string"
               },
               {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
-                "type": "string"
-              },
-              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -27009,11 +26939,6 @@
                 "type": "string"
               },
               {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
-                "type": "string"
-              },
-              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -28136,11 +28061,6 @@
               {
                 "const": "project-name",
                 "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
-                "type": "string"
-              },
-              {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
                 "type": "string"
               },
               {
@@ -29332,11 +29252,6 @@
               {
                 "const": "project-name",
                 "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
-                "type": "string"
-              },
-              {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
                 "type": "string"
               },
               {
@@ -30606,11 +30521,6 @@
               {
                 "const": "project-name",
                 "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
-                "type": "string"
-              },
-              {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
                 "type": "string"
               },
               {
@@ -36751,11 +36661,6 @@
               {
                 "const": "project-name",
                 "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
-                "type": "string"
-              },
-              {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
                 "type": "string"
               },
               {
