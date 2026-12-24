@@ -16,10 +16,11 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   Setup can inspect Zotero configuration and its local API greeting. When
   asked to look for libraries, it searches names and modification times of
   `.bib` files under Documents, Desktop and Downloads; it opens a file only
-  after selection. When Zotero 10 is closed, Ibis reads its database and
-  Better BibTeX’s `read-only.json` group keys from one private copy in the
-  app’s per-user cache. Ibis replaces the copy when those files change.
-  Clearing the app cache removes it. No source database is opened by SQLite or modified by Ibis.
+  after selection. When Zotero 10 is closed, or runs without sharing its
+  library with other apps, Ibis reads its database and Better BibTeX’s
+  `read-only.json` group keys where they are, and never changes or locks them.
+  While Zotero is running or did not quit cleanly, Ibis reads a copy of the
+  database in a private temporary folder and removes it after the read.
 - **Local Zotero picker:** Ibis keeps the last successful selection in
   `zotero-local.json` beside `settings.json` in the [settings folder](#local-storage-locations).
   It contains reference metadata, citation keys, collections, tags and library
@@ -32,7 +33,7 @@ device. Ibis uses Screen Recording only to capture the box you draw.
 - **Attachment text:** `ibis attachments`, `ibis read` and `ibis find` read
   the text Zotero keeps for the files it indexed: from Zotero while it runs,
   or from the `.zotero-ft-cache` file in the attachment's storage folder while
-  it is closed, with page counts from the private copy of Zotero's database.
+  it is closed, with page counts from Zotero's database.
   A PDF Zotero has not fully indexed, and a PDF named in a `.bib` file's
   `file` field, is read from the file itself: `ibis` opens it, only if it is a
   regular file on this computer of at most 256 MiB, and hands the opened file

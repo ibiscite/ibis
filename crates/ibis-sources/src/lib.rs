@@ -280,14 +280,6 @@ impl SourceCapability {
         Self::KeyAliases,
         Self::KeyConflicts,
     ];
-
-    fn zotero(attachment_text: bool) -> &'static [Self] {
-        if attachment_text {
-            Self::ZOTERO
-        } else {
-            &Self::ZOTERO[..Self::ZOTERO.len() - 1]
-        }
-    }
 }
 
 /// One immutable library plus private source ownership. Paths never serialize.

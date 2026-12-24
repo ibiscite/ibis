@@ -38,7 +38,7 @@ pub(super) struct Owners {
     // An isolated endpoint can host different profiles on the same port.
     fixed_profile: Option<LibraryId>,
     #[cfg(test)]
-    zotero_discovery: Option<(Arc<ibis_sources::zotero_source::discovery::Discovery>, PathBuf)>,
+    zotero_discovery: Option<Arc<ibis_sources::zotero_source::discovery::Discovery>>,
     /// What the last closed read listed. Apart from `zotero`, which a read
     /// holds throughout, so listing never waits for one to finish.
     closed_groups: Mutex<Option<Vec<ibis_sources::zotero_source::Group>>>,
@@ -1393,7 +1393,6 @@ mod tests {
     fn invented_profiles(home: &Path, port: u16) -> impl Fn() -> Result<Engine, EngineError> {
         use ibis_sources::zotero_source::discovery::{DiscoveryRoots, Platform, discover};
 
-        let cache = home.join("cache");
         let data = home.join("library");
         let other = home.join("other");
         let registry = home.join(".zotero/zotero");
@@ -1422,12 +1421,12 @@ mod tests {
             "../../../ibis-sources/fixtures/zotero/closed/zotero10.sql"
         ))
         .unwrap();
-        db.execute_batch("UPDATE itemDataValues SET value='Cached Zirconium' WHERE valueID=1")
+        db.execute_batch("UPDATE itemDataValues SET value='Closed Zirconium' WHERE valueID=1")
             .unwrap();
         drop(db);
         move || -> Result<Engine, EngineError> {
             let mut engine = Engine::with_zotero_port(port)?;
-            Arc::get_mut(&mut engine.resources).unwrap().zotero_discovery = Some((found.clone(), cache.clone()));
+            Arc::get_mut(&mut engine.resources).unwrap().zotero_discovery = Some(found.clone());
             Ok(engine)
         }
     }
@@ -1450,104 +1449,74 @@ mod tests {
     }
 
     #[test]
-    fn sharing_off_serves_the_chosen_private_copy_and_recovers_in_place() {
-        use ibis_sources::zotero_local::closed::ClosedReader;
+    fn sharing_off_reads_the_chosen_database_and_recovers_in_place() {
         let home = crate::test_support::scratch().unwrap();
-        let cache = home.path().join("cache");
-        let data = home.path().join("library");
-        let path = data.join("zotero.sqlite");
+        let path = home.path().join("library/zotero.sqlite");
         let server = zotero_fixture::Server::new();
         let engine = invented_profiles(home.path(), server.port);
         let cancel = Cancellation::default();
         let open = |profile| json!({"action":"open-zotero","profile":profile});
         let refusal = Some(ErrorReason::ZoteroSharingOff);
         server.sharing_off.store(true, Ordering::SeqCst);
-        assert_eq!(
-            engine()
-                .unwrap()
-                .dispatch(Method::Libraries, &open("Invented library"), &cancel)
-                .unwrap_err()
-                .reason,
-            refusal
-        );
-
-        let first = now_ms();
-        ClosedReader::for_fixture(&cache).read(&data).unwrap();
-        let last = now_ms();
-        // The open fallback cannot need a source database handle.
-        std::fs::remove_file(&path).unwrap();
         let empty = engine().unwrap();
         assert_eq!(
             empty
                 .dispatch(Method::Libraries, &open("Other library"), &cancel)
                 .unwrap_err()
                 .reason,
-            refusal
+            Some(ErrorReason::ZoteroProfileNeeded)
         );
         assert!(empty.snapshot().unwrap().objects().is_empty());
+        // Zotero's switch is the way out of a file Ibis cannot read.
+        let database = std::fs::read(&path).unwrap();
+        std::fs::write(&path, "damaged").unwrap();
+        let failed = empty.dispatch(Method::Libraries, &open("Invented library"), &cancel);
+        assert_eq!(failed.unwrap_err().reason, refusal);
+        std::fs::write(&path, database).unwrap();
 
         let engine = engine().unwrap();
         engine
             .dispatch(Method::Libraries, &open("Invented library"), &cancel)
             .unwrap();
-        let listing = engine.libraries().unwrap().libraries.remove(0);
-        assert_eq!(listing.refresh_reason, refusal);
-        assert!(!listing.capabilities.contains(&SourceCapability::AttachmentText));
-        assert!((first..=last).contains(&listing.updated_at_ms));
-        let search = |query: &str| {
-            engine
-                .dispatch(Method::Search, &json!({"query": query}), &cancel)
-                .unwrap()
-        };
-        let hits = |reply: &DispatchResult| reply.data["hits"].as_array().unwrap().len();
-        assert_eq!(hits(&search("Zirconium")), 1);
-
-        let timeout = std::time::Duration::from_secs(5);
-        let (retiring, retired) = mpsc::channel();
-        let (release, blocked) = mpsc::channel();
-        std::thread::scope(|scope| {
-            let cancellation = &cancel;
-            let engine = &engine;
-            let read = scope.spawn(move || {
-                engine.prepare_zotero_reload_guarded(false, None, None, cancellation, |retire| {
-                    retire()?;
-                    retiring.send(()).unwrap();
-                    blocked.recv_timeout(timeout).unwrap();
-                    Ok(())
-                })
-            });
-            retired.recv_timeout(timeout).unwrap();
-            assert_eq!(hits(&search("Zirconium")), 1);
-            release.send(()).unwrap();
-            engine.accept_zotero_reload(read.join().unwrap().unwrap()).unwrap();
-        });
+        let listed = || engine.libraries().unwrap().libraries.remove(0);
+        assert_eq!(listed().refresh_reason, None);
         assert_eq!(
-            engine.libraries().unwrap().libraries[0].updated_at_ms,
-            listing.updated_at_ms
+            listed().zotero_read,
+            Some(ibis_core::contract::diagnostics::ZoteroRead::Closed)
         );
+        assert!(listed().capabilities.contains(&SourceCapability::AttachmentText));
+        let hits = |query: &str| {
+            let reply = engine
+                .dispatch(Method::Search, &json!({"query": query}), &cancel)
+                .unwrap();
+            reply.data["hits"].as_array().unwrap().len()
+        };
+        let refresh = |reload| {
+            let prepared = engine.prepare_zotero_reload(reload, None, None, &cancel).unwrap();
+            engine.accept_zotero_reload(prepared)
+        };
+        assert_eq!(hits("Zirconium"), 1);
+
+        // What Zotero saves next is read at the next refresh.
+        let db = rusqlite::Connection::open(&path).unwrap();
+        db.execute_batch("UPDATE itemDataValues SET value='Closed Yttrium' WHERE valueID=1")
+            .unwrap();
+        drop(db);
+        refresh(false).unwrap();
+        assert_eq!((hits("Yttrium"), hits("Zirconium")), (1, 0));
 
         server.malformed_response.store(true, Ordering::SeqCst);
-        let prepared = engine.prepare_zotero_reload(true, None, None, &cancel).unwrap();
-        assert!(engine.accept_zotero_reload(prepared).is_err());
-        let failed = &engine.libraries().unwrap().libraries[0];
-        assert!(failed.refresh_error.is_some());
-        assert_eq!(failed.updated_at_ms, listing.updated_at_ms);
-        assert_ne!(failed.refresh_reason, refusal);
-        assert_eq!(hits(&search("Zirconium")), 1);
+        assert!(refresh(true).is_err());
+        assert!(listed().refresh_error.is_some());
+        assert_ne!(listed().refresh_reason, refusal);
+        assert_eq!(hits("Yttrium"), 1);
 
         server.malformed_response.store(false, Ordering::SeqCst);
         server.sharing_off.store(false, Ordering::SeqCst);
         *server.title.lock().unwrap() = "Current live atlas".into();
-        let prepared = engine.prepare_zotero_reload(true, None, None, &cancel).unwrap();
-        engine.accept_zotero_reload(prepared).unwrap();
-        assert_eq!(engine.libraries().unwrap().libraries[0].refresh_error, None);
-        assert!(
-            engine.libraries().unwrap().libraries[0]
-                .capabilities
-                .contains(&SourceCapability::AttachmentText)
-        );
-        assert_eq!(hits(&search("Current live")), 1);
-        assert_eq!(hits(&search("Zirconium")), 0);
+        refresh(true).unwrap();
+        assert_eq!(listed().refresh_error, None);
+        assert_eq!((hits("Current live"), hits("Yttrium")), (1, 0));
     }
 
     #[test]

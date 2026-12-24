@@ -290,22 +290,16 @@ mapping. An older local API or database prompts the person to update Zotero.
   including unsynced edits. A matching inventory skips item reads. Better
   BibTeX keys outside Zotero’s own field are checked separately. A changed
   API instance or backwards counter forces a full read.
-- **Closed:** reuse one private file set in the per-user app cache, shared by
-  the desktop and CLI. Refresh when the database, sidecars or Better BibTeX’s
-  `read-only.json` change in size, modification time or sampled SHA-256 fingerprint.
-  Refresh stages and flushes private files, checks the source stayed unchanged,
-  then renames the set with its stamp published last under one cache lease.
-  SQLite checks and reads only the cache; the live database is never opened.
-  Changed copies are retried at most three times (5A).
+- **Closed, or running without its API:** SQLite reads Zotero's database where
+  it is, as an immutable file: no lock, nothing written beside it. While
+  Zotero's log holds changes (it is running, or did not quit cleanly), SQLite
+  reads a copy of the database and its log in a private temporary folder,
+  removed after the read. A read that any change overlapped starts again, at
+  most three times. A refresh with no change since the last one reads nothing.
   Userdata schemas below 129 predate Zotero 10. Schemas above 131 read with a
   source warning after required table, column and lookup shapes validate;
   incompatible layouts are refused.
 
-The source path owner supplies the OS cache directory; the reader creates
-`ibis-zotero-closed` beneath it. All files use core's private creator (0600 on
-Unix; inherited per-user cache security on Windows). An existing lock is never
-deleted; a Windows lock Ibis cannot open reports its own error with the
-"Open Zotero, then reload" recovery.
 Missing Zotero groups fail instead of falling back; several closed profiles require a named choice. Disagreeing citation keys stay visible and block key output.
 
 Readers accept a change after two identical reads; network and unknown mounts use manual refresh and report `live-refresh-off`. Cloud placeholders (the file system's own online-only flags, or an iCloud stub name) are refused before reading with `online-only-file`, the only reason whose words ask for a download; a file still being saved reports `file-changing`, a refused open `file-permission`, a moved file `missing-file`, and any other read failure no reason. Each file load shares two seconds of waiting on filesystem calls; its own work between calls (comparing reads, settling, parsing) does not count, and a library read that delivers at least 1 MiB every two seconds keeps going, so each read at the 64 MiB limit waits at most about 130 seconds, and a reload, which reads twice, about 260. A read that runs out of time reports `file-read-timeout`. Calls share eight slots and optional attachment batches can hold at most four slots and skip immediately when capacity is unavailable, leaving availability `unknown`. Desktop loads carry the request's cancellation token through every file open and have a two-minute deadline, four per source family. Decoding is pure: the source probes attachments in one batch under the load's deadline, capped at 256, and unchecked ones stay with `unknown` availability. A failed refresh keeps the previous snapshot and reports its health; stale results cannot publish.
