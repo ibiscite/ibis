@@ -165,9 +165,21 @@ const PASSIM: usize = 5;
 /// A reporter: `U.S.`, `F.3d`, `S. Ct.`, `F. Supp. 2d`, `Cal. 4th`.
 const REPORTER: &str = r"(?:[A-Z][A-Za-z0-9.']*|\d+[a-z]{1,2})(?: (?:[A-Z][A-Za-z0-9.']*|\d+[a-z]{1,2})){0,3}";
 
-static FULL_CASE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+/// What follows a comma within a party's name: `Lamp Co., Inc.`.
+const COMPANY: &str = r"(?:Inc|Incorporated|LLC|L\.L\.C|Ltd|Limited|L\.P|LP|LLP|L\.L\.P|PLLC|P\.L\.L\.C|P\.C|P\.A|Co|Corp|N\.A|S\.A|A\.G|N\.V|B\.V|GmbH|Jr|Sr|II|III|IV|et al)\.?";
+
+static COMPANY_WORD: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(&format!("^{COMPANY},?$")).ok());
+/// A case's place in a reporter with its court and year, whatever its name.
+static REPORTED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(&format!(
-        r"(?: v\. (?P<defendant>[^,;()]{{1,120}}?)|In re (?P<subject>[^,;()]{{1,120}}?)), (?P<volume>\d{{1,4}}) (?P<reporter>{REPORTER}) (?P<page>\d{{1,5}})(?:, \d[\d\-–]*)*(?: n\.\d+)? \((?P<court>[^()]*?)(?P<year>1[6-9]\d\d|20\d\d)\)"
+        r"\d{{1,4}} {REPORTER} \d{{1,5}}[^;()]{{0,80}} \([^()]*(?:1[6-9]\d\d|20\d\d)\)"
+    ))
+    .ok()
+});
+static FULL_CASE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    let party = format!(r"[^,;()]{{1,120}}?(?:, {COMPANY}){{0,3}}");
+    Regex::new(&format!(
+        r"(?: v\. (?P<defendant>{party})|In re (?P<subject>{party})), (?P<volume>\d{{1,4}}) (?P<reporter>{REPORTER}) (?P<page>\d{{1,5}})(?:, \d[\d\-–]*)*(?: n\.\d+)? \((?P<court>[^()]*?)(?P<year>1[6-9]\d\d|20\d\d)\)"
     ))
     .ok()
 });
@@ -211,10 +223,14 @@ fn signal(word: &str) -> bool {
 /// a signal such as "See", a lowercase word or the end of a clause.
 fn first_party(before: &str) -> Option<&str> {
     let mut start = before.len();
+    let company = |word: &str| COMPANY_WORD.as_ref().is_some_and(|re| re.is_match(word));
+    let mut after = "";
     for word in before.rsplit(' ').take(8) {
-        if word.is_empty() || signal(word) || !name_word(word) || word.ends_with([';', ':', ',']) {
+        let within = word.ends_with(',') && company(after);
+        if word.is_empty() || signal(word) || !name_word(word) || word.ends_with([';', ':', ',']) && !within {
             break;
         }
+        after = word;
         start -= word.len();
         start = start.saturating_sub(1);
     }
@@ -243,6 +259,8 @@ enum Cite {
         key: (String, String),
     },
     Id,
+    /// A case that is cited in full, but not in a way that can be read.
+    Unread,
     Supra {
         name: String,
     },
@@ -284,6 +302,23 @@ fn found_in(line: &str) -> Vec<Found> {
         });
     }
     let taken = |found: &[Found], start: usize, end: usize| found.iter().any(|f| start < f.end && f.start < end);
+    let mut from = 0;
+    for whole in REPORTED.iter().flat_map(|re| re.find_iter(line)) {
+        let before = &line[from..whole.start()];
+        // Farther back, a name belongs to other prose.
+        let near = |at: &usize| before.len() - at <= 160 && !taken(&found, whole.start(), whole.end());
+        let party = |at| (at, first_party(&before[..at]).map_or(0, str::len));
+        let named = before.rfind(" v. ").map(party);
+        let named = named.or_else(|| before.rfind("In re ").map(|at| (at, 0)));
+        if let Some((named, party)) = named.filter(|(at, _)| near(at)) {
+            found.push(Found {
+                start: from + named - party,
+                end: whole.end(),
+                what: Cite::Unread,
+            });
+        }
+        from = whole.end();
+    }
     for caps in SHORT_CASE.iter().flat_map(|re| re.captures_iter(line)) {
         let Some(whole) = caps.get(0) else { continue };
         if !taken(&found, whole.start(), whole.end()) {
@@ -439,6 +474,7 @@ pub(crate) fn trace<'a>(lines: impl IntoIterator<Item = &'a str>) -> (Authoritie
                     }
                 }
                 Cite::Id => last.clone(),
+                Cite::Unread => None,
             };
             let Some(id) = named else {
                 untraced.push(Untraced {
@@ -527,6 +563,31 @@ Id. Lin, supra, does not help. 40 C.F.R. § 52.21 applies. 99 F.4th at 3.";
         let untraced: Vec<&str> = read.untraced.iter().map(|untraced| untraced.text.as_str()).collect();
         assert_eq!(untraced, ["Lin, supra", "99 F.4th at 3"]);
         assert!(read.authorities.iter().all(|authority| !authority.passim));
+    }
+
+    #[test]
+    fn a_company_keeps_its_comma_and_a_case_that_is_not_read_is_named() {
+        let brief = "\
+See Moss v. Reed, 7 F.3d 44 (1993). In Vale v. Harbor Lantern, Inc., 512 U.S. 100 (1994), the rule is set.
+Id. at 105. See Harbor Lantern Co., Inc. v. Vale, 88 F.3d 210 (2d Cir. 1996); Fen v. Lamp, L.L.C., 9 F.4th 1 (2021).
+Under Vale v. Tide, 410 U.S. 113, 93 S. Ct. 705 (1973), it stands. Id. at 3. See 88 Harv. L. Rev. 10 (1994).";
+        let read = read(brief.lines());
+        let listed: Vec<_> = read
+            .authorities
+            .iter()
+            .map(|one| (one.text.as_str(), one.places.clone()))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("Fen v. Lamp, L.L.C., 9 F.4th 1 (2021)", vec![2]),
+                ("Harbor Lantern Co., Inc. v. Vale, 88 F.3d 210 (2d Cir. 1996)", vec![2]),
+                ("Moss v. Reed, 7 F.3d 44 (1993)", vec![1]),
+                ("Vale v. Harbor Lantern, Inc., 512 U.S. 100 (1994)", vec![1, 2]),
+            ]
+        );
+        let untraced: Vec<_> = read.untraced.iter().map(|one| one.text.as_str()).collect();
+        assert_eq!(untraced, ["Vale v. Tide, 410 U.S. 113, 93 S. Ct. 705 (1973)", "Id."]);
     }
 
     #[test]
