@@ -33,6 +33,7 @@ enum AccessibilityWindow {
         struct Binding: Sendable {
             let path: String?
             let title: String?
+            var reader: WordReader?
         }
 
         private let app: NSRunningApplication
@@ -47,8 +48,14 @@ enum AccessibilityWindow {
             guard path != nil || title?.isEmpty == false else { return nil }
             self.app = app
             self.window = window
-            self.binding = Binding(path: path, title: title)
+            self.binding = Binding(path: path, title: title, reader: WordReader())
         }
+
+        func readAhead(_ binary: URL, _ configuration: URL?) {
+            binding.reader?.start(binary, configuration, Binding(path: binding.path, title: binding.title), word: app.processIdentifier)
+        }
+
+        func stopReading() { binding.reader?.stop() }
 
         var active: Binding? {
             guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,

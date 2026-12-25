@@ -27,7 +27,7 @@ final class CrashReportsTests: XCTestCase {
     func testFirstLaunchOffersNothingAndANewReportOutlastsLaunchesUntilAnswered() throws {
         let start = Date(timeIntervalSince1970: 1_000_000)
         let folder = try folder([("IbisNative-old.ips", start.addingTimeInterval(-60))])
-        let defaults = TestDefaults()
+        let defaults = MemoryPreferences()
         XCTAssertNil(CrashReports.latest(defaults: defaults, folders: [folder], now: start))
         try Data("new".utf8).write(to: folder.appendingPathComponent("IbisNative-new.ips"))
         try FileManager.default.setAttributes([.modificationDate: start.addingTimeInterval(30)],

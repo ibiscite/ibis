@@ -525,6 +525,11 @@ pub(super) fn receipt(
             counts_for_login = true;
             delivery_words(language, system, target, "picker-delivery-paste-sent", "")
         }
+        DeliveryEffect::Unknown {
+            uncertainty: PasteUncertainty::WordField,
+        } if matches!(word, Some(WordInsertion::TrackingOff {})) => {
+            crate::catalogue::say(language, "picker-word-tracking-off", &[])
+        }
         DeliveryEffect::Unknown { uncertainty } => {
             let code = crate::catalogue::id("", uncertainty);
             delivery_words(

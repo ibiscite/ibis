@@ -10,7 +10,7 @@ final class LoginOffer {
         didSet { defaults.set(Int(completedDeliveries), forKey: Self.deliveryCountKey) }
     }
 
-    init(loginItem: LoginItem, defaults: PreferenceStore = UserDefaults.standard) {
+    init(loginItem: LoginItem, defaults: PreferenceStore = OwnPreferences.store) {
         self.loginItem = loginItem
         self.defaults = defaults
         completedDeliveries = UInt64(max(0, defaults.integer(forKey: Self.deliveryCountKey)))

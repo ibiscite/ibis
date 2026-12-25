@@ -52,7 +52,7 @@ enum CrashReports {
     /// The newest report since Ibis first ran, for the picker to offer. The first
     /// launch only records the time: reports from before Ibis knew of them are not
     /// news. Finding one consumes nothing; the engine keeps which one was answered.
-    static func latest(defaults: PreferenceStore = UserDefaults.standard, folders: [URL] = folders,
+    static func latest(defaults: PreferenceStore = OwnPreferences.store, folders: [URL] = folders,
                        now: Date = .now) -> CrashReport? {
         guard let since = defaults.dictionary(forKey: sinceKey)?["date"] as? Date else {
             defaults.set(["date": now], forKey: sinceKey)

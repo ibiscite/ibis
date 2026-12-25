@@ -11,7 +11,7 @@ final class UpdateRestartTests: XCTestCase {
     @MainActor
     func testStagedUpdateInstallsOnlyWhenIbisIsIdle() {
         var citing = true, idle = false, installs = 0
-        let staged = StagedUpdate(canRestart: { !citing }, isIdle: { idle }, defaults: TestDefaults(), interval: 3600)
+        let staged = StagedUpdate(canRestart: { !citing }, isIdle: { idle }, defaults: MemoryPreferences(), interval: 3600)
         XCTAssertFalse(staged.installIfIdle())
         staged.stage { installs += 1 }
         XCTAssertTrue(staged.isStaged)
@@ -40,7 +40,7 @@ final class UpdateRestartTests: XCTestCase {
     @MainActor
     func testRestartToUpdateNeedsOnlyNoCitationInProgress() {
         var citing = true, installs = 0
-        let staged = StagedUpdate(canRestart: { !citing }, isIdle: { false }, defaults: TestDefaults(), interval: 3600)
+        let staged = StagedUpdate(canRestart: { !citing }, isIdle: { false }, defaults: MemoryPreferences(), interval: 3600)
         staged.stage { installs += 1 }
         XCTAssertFalse(staged.restartNow())
         citing = false
@@ -51,7 +51,7 @@ final class UpdateRestartTests: XCTestCase {
     @MainActor
     func testStagingLooksForIdleAfterSparkleReturnsAndNotUnderAMenu() {
         var installs = 0
-        let staged = StagedUpdate(canRestart: { true }, isIdle: { true }, defaults: TestDefaults(), interval: 3600)
+        let staged = StagedUpdate(canRestart: { true }, isIdle: { true }, defaults: MemoryPreferences(), interval: 3600)
         staged.stage { installs += 1 }
         XCTAssertEqual(installs, 0, "Sparkle's callback returns before the update installs")
         // An open menu runs the event-tracking mode.
@@ -63,7 +63,7 @@ final class UpdateRestartTests: XCTestCase {
 
     @MainActor
     func testUpdaterKeepsItsLastFailureWithoutTheMessage() throws {
-        let defaults = TestDefaults()
+        let defaults = MemoryPreferences()
         let staged = StagedUpdate(canRestart: { true }, isIdle: { false }, defaults: defaults, interval: 3600)
         let then = Date(timeIntervalSince1970: 1_000), later = Date(timeIntervalSince1970: 2_000)
         staged.failed(nil, now: then)
@@ -116,7 +116,7 @@ final class UpdateRestartTests: XCTestCase {
         let bundle = try XCTUnwrap(Bundle(url: directory))
         let subject = try XCTUnwrap(NightlyUpdater.make(
             bundle: bundle, staged: StagedUpdate(canRestart: { store.canRestartForUpdate },
-                                                 isIdle: { false }, defaults: TestDefaults())))
+                                                 isIdle: { false }, defaults: MemoryPreferences())))
         let sparkle = SPUUpdater(hostBundle: bundle, applicationBundle: bundle, userDriver: subject, delegate: subject)
         XCTAssertFalse(subject.status.isReady)
         XCTAssertEqual(subject.releaseNotes?.string, "Library access is easier to find.\nThe picker restores a saved shortcut.")

@@ -14,7 +14,7 @@ final class PickerPlacementTests: XCTestCase {
     private let header: CGFloat = 56
 
     func testOpeningRestoresEachDisplaysDragAcrossLaunches() throws {
-        let defaults = TestDefaults()
+        let defaults = MemoryPreferences()
         var placement = PickerPlacement(defaults: defaults)
         let first = CGRect(origin: CGPoint(x: 180, y: 350), size: size)
         let second = CGRect(origin: CGPoint(x: -970, y: 290), size: size)
@@ -130,7 +130,7 @@ final class PickerPlacementTests: XCTestCase {
     }
 
     func testARememberedMoveWinsUntilResetReturnsToTheChosenCorner() {
-        let defaults = TestDefaults()
+        let defaults = MemoryPreferences()
         var placement = PickerPlacement(defaults: defaults)
         let moved = CGRect(x: 500, y: 0, width: 640, height: 432)
         XCTAssertEqual(placement.remember(moved, on: docked, size: moved.size, inset: CGFloat(LayoutTokens.pickerInset)), moved)

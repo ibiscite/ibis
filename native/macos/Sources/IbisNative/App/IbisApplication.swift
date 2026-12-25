@@ -76,7 +76,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private lazy var panel: PickerPanel = {
         let panel = PickerPanel(store: store, chooseLibrary: { [weak self] missing in
             self?.chooseLibrary(missing: missing, fromPicker: true)
-        }, defaults: UserDefaults.standard)
+        }, defaults: OwnPreferences.store)
         panel.dropped = { [weak self] in _ = self?.use($0, onPicker: true) }
         panel.openSettings = { [weak self] in self?.showSettings() }
         panel.openCited = { [weak self] in self?.showHome(list: .citedSinceOpening) }
