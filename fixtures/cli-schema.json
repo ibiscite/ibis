@@ -31483,10 +31483,24 @@
                 "description": "Make an existing citation cite these, as the picker sent them back.",
                 "properties": {
                   "correct": {
-                    "items": {
-                      "$ref": "#/$defs/CorrectedCite"
+                    "additionalProperties": false,
+                    "properties": {
+                      "cites": {
+                        "items": {
+                          "$ref": "#/$defs/CorrectedCite"
+                        },
+                        "type": "array"
+                      },
+                      "unsorted": {
+                        "default": false,
+                        "description": "In this order, whatever the style sorts by.",
+                        "type": "boolean"
+                      }
                     },
-                    "type": "array"
+                    "required": [
+                      "cites"
+                    ],
+                    "type": "object"
                   }
                 },
                 "required": [

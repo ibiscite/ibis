@@ -9,10 +9,10 @@ use super::session::PickerSession;
 use crate::libreoffice::{Asked, Corrected};
 use crate::service::{CorrectedCite, Field};
 use crate::{Engine, outputs};
-use ibis_core::contract::picker::{PickerDetails, PickerRow, PickerWordReference};
+use ibis_core::contract::picker::{PickerDetails, PickerEntry, PickerRow, PickerWordReference};
 use ibis_core::contract::{ItemRef, LibraryId, LibraryObject, OutputSpec, Snapshot};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// What the picker holds of the citation while it is changed.
@@ -155,6 +155,12 @@ impl PickerSession {
         Some((correction, shown))
     }
 
+    /// Only the document has this one, so it can't be cited a second time from here.
+    pub(super) fn only_in_document(&self, item: &ItemRef) -> bool {
+        let outside = self.correction.as_ref().map(Correction::outside);
+        outside.is_some_and(|outside| outside.get(item).is_some())
+    }
+
     /// The correction and what is on the shelf, for a library read again.
     pub(super) fn take_correction(&mut self) -> Option<Correcting> {
         let correction = self.correction.take()?;
@@ -172,15 +178,19 @@ impl PickerSession {
         if entries.len() != new.len() {
             return None;
         }
+        let place = |entry: &PickerEntry| correction.places.get(&entry.edit_target.occurrence?).copied();
+        let mut used: BTreeSet<_> = entries.iter().filter_map(place).collect();
         let cites = entries
             .iter()
             .zip(new)
             .map(|(entry, new)| {
-                let shelf = entry.edit_target.occurrence;
-                let place = shelf.and_then(|id| correction.places.get(&id).copied());
                 // One removed and added again is still the document's.
-                let again = || correction.references.iter().position(|(item, _)| *item == entry.row.id);
-                match place.or_else(again) {
+                let mut again = || {
+                    let mut places = correction.references.iter().enumerate();
+                    let (place, _) = places.find(|(place, (item, _))| *item == entry.row.id && !used.contains(place))?;
+                    used.insert(place).then_some(place)
+                };
+                match place(entry).or_else(&mut again) {
                     Some(index) => CorrectedCite::Kept {
                         index,
                         was: correction.references[index].1.clone(),

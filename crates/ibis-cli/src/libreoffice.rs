@@ -128,10 +128,13 @@ fn change(
                 writer.corrects = true;
                 let field = asked_field(&writer.read()?, &corrected.asked)
                     .ok_or(Problem::Refused("citation-changed".into()))?;
-                Edit::Revise(field, ibis_engine::FieldSet::Correct {
+                Edit::Revise(
+                    field,
+                    ibis_engine::FieldSet::Correct {
                         cites: corrected.cites,
                         unsorted: corrected.unsorted,
-                    })
+                    },
+                )
             } else {
                 // An Ibis format id, as the picker sends it, names its CSL style.
                 style = Some(

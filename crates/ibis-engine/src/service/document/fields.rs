@@ -154,7 +154,8 @@ pub enum FieldSet {
         item: Option<ItemSelector>,
         locator: Option<Locator>,
     },
-    /// Make an existing citation cite these, as the picker sent them back.
+    /// Make an existing citation cite these. Each reference it has can be
+    /// named once, and there must be one.
     Correct {
         cites: Vec<CorrectedCite>,
         /// In this order, whatever the style sorts by.
@@ -1272,10 +1273,13 @@ fn revise(
             let bad = || Ok(error(ErrorCode::BadInput));
             let own = json.get_mut("citationItems").and_then(Value::as_array_mut);
             let own = own.ok_or_else(bad)?;
-            let (mut items, mut new) = (Vec::with_capacity(cites.len()), Vec::new());
+            let (mut items, mut new, mut places) = (Vec::with_capacity(cites.len()), Vec::new(), HashSet::new());
             for cite in cites {
                 match cite {
                     CorrectedCite::Kept { index, was, now } => {
+                        if !places.insert(*index) {
+                            return Err(bad());
+                        }
                         let mut item = own.get(*index).cloned().ok_or_else(bad)?;
                         correct(item.as_object_mut().ok_or_else(bad)?, was, now);
                         items.push(item);
@@ -1294,7 +1298,10 @@ fn revise(
             *own = items;
             if is_unsorted(json) != *unsorted {
                 let properties = json.entry("properties").or_insert_with(|| json!({}));
-                properties.as_object_mut().ok_or_else(bad)?.insert("unsorted".into(), json!(unsorted));
+                properties
+                    .as_object_mut()
+                    .ok_or_else(bad)?
+                    .insert("unsorted".into(), json!(unsorted));
             }
             new
         }

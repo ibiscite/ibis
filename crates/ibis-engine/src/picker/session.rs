@@ -657,7 +657,11 @@ impl PickerSession {
         let correcting = self.take_correction();
         Some(PickerResume {
             // One of the document's is never the ordinary draft.
-            citation: if correcting.is_none() { self.draft() } else { PickerDraft::default() },
+            citation: if correcting.is_none() {
+                self.draft()
+            } else {
+                PickerDraft::default()
+            },
             query: self.reference_query().to_owned(),
             query_offered: self.query_offered || dismissed_for.is_some(),
             highlight: self.moved_to().cloned(),
@@ -1332,6 +1336,7 @@ impl PickerSession {
             Repeat { occurrence } => {
                 if self.can_repeat(self.format().as_deref())
                     && let Some(entry) = self.added.iter().find(|entry| entry.occurrence == occurrence)
+                    && !self.only_in_document(&entry.row.id)
                 {
                     let row = entry.row.clone();
                     let details = self.typed_details(&row.id);

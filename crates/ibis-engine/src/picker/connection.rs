@@ -3938,11 +3938,24 @@ mod tests {
             item: shown.citation[0].row.id.clone(),
             occurrence: shown.citation[0].edit_target.occurrence,
         });
-        let second = |cites: Vec<crate::CorrectedCite>| matches!(&cites[..], [Kept { index: 1, was, now }] if was == now);
+        let second =
+            |cites: Vec<crate::CorrectedCite>| matches!(&cites[..], [Kept { index: 1, was, now }] if was == now);
         assert!(second(picker.answer_to()));
         // Also after the library was read again.
-        assert_eq!(titles(&picker.open(true).1.state), ["Island Atlas"]);
+        let read = picker.open(true).1.state;
+        assert_eq!(titles(&read), ["Island Atlas"]);
         assert!(second(picker.answer_to()));
+        // Cited again it takes the free place, and a third time it is a new one.
+        for _ in 0..2 {
+            let occurrence = read.citation[0].edit_target.occurrence.unwrap();
+            picker.act(PickerIntent::Repeat { occurrence });
+        }
+        let cites = picker.answer_to();
+        let places = cites.iter().map(|cite| match cite {
+            Kept { index, .. } => Some(*index),
+            crate::CorrectedCite::New(_) => None,
+        });
+        assert_eq!(places.collect::<Vec<_>>(), [Some(1), Some(0), None]);
     }
 
     #[test]
@@ -3954,11 +3967,15 @@ mod tests {
         let mut picker = rig.picker();
         picker.open(false);
         let (atlas, data) = cited_as(&mut picker, "atlas");
-        picker.act(PickerIntent::Type { query: "moss 12".into() });
+        picker.act(PickerIntent::Type {
+            query: "moss 12".into(),
+        });
         let own = cited(&picker.act(PickerIntent::Add));
         picker.act(PickerIntent::Dismiss);
         let mut asked = held(&json!([{"uris":[atlas], "itemData":data}]));
-        asked.code = asked.code.replace("\"noteIndex\":0", "\"noteIndex\":0,\"unsorted\":true");
+        asked.code = asked
+            .code
+            .replace("\"noteIndex\":0", "\"noteIndex\":0,\"unsorted\":true");
         asked.style = Some("nature".into());
 
         // Start Over empties it, and it is still the document's, in the document's style.
