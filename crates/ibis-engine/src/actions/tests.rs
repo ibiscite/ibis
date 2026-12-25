@@ -16,6 +16,7 @@ mod shell;
 
 #[test]
 fn declared_actions() {
+    crate::resting::wake();
     // Settings, AI apps, history and write proposals consult process-wide
     // paths. Give the whole table one private profile, even under cargo test.
     if std::env::var_os("IBIS_ACTION_TEST_CHILD").is_none() {

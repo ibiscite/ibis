@@ -615,6 +615,7 @@ fn dispatch(engine: &Engine, method: Method, params: Value) -> Value {
 
 #[test]
 fn every_online_action_refuses_before_contacting_a_server_when_online_actions_are_off() {
+    crate::resting::wake();
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), false);
@@ -676,6 +677,7 @@ fn a_pasted_reference_or_cff_file_is_looked_up_while_online_actions_is_off() {
 
 #[test]
 fn a_service_switched_off_is_never_contacted_while_online_actions_is_on() {
+    crate::resting::wake();
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), false);
@@ -1010,6 +1012,7 @@ fn undo_preserves_a_later_append_after_an_unterminated_comment() {
 
 #[test]
 fn checks_local_batches_and_archives_only_on_request() {
+    crate::resting::wake();
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), true);
@@ -1099,6 +1102,7 @@ fn checks_local_batches_and_archives_only_on_request() {
 
 #[test]
 fn wayback_never_attributes_another_page_or_an_impossible_capture_to_a_link() {
+    crate::resting::wake();
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), true);
@@ -1125,6 +1129,7 @@ fn wayback_never_attributes_another_page_or_an_impossible_capture_to_a_link() {
 
 #[test]
 fn a_wayback_check_never_sends_private_hostnames() {
+    crate::resting::wake();
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), true);
@@ -1137,6 +1142,7 @@ fn a_wayback_check_never_sends_private_hostnames() {
 
 #[test]
 fn refuses_local_links_and_stops_sending_dois_when_crossref_rate_limits() {
+    crate::resting::wake();
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), true);
@@ -2352,6 +2358,7 @@ fn explicitly_named_packages_use_only_their_own_registry() {
 
 #[test]
 fn catalogue_switches_and_hosts_have_one_owner() {
+    crate::resting::wake();
     assert!(services().eq(OnlineService::ALL.map(|service| (service, service.id()))));
     let mut hosts = BTreeSet::new();
     for source in CATALOGUES {

@@ -31,7 +31,9 @@ pub use citation::*;
 pub use envelope::*;
 pub use model::*;
 mod recovery;
+mod resting;
 pub use recovery::*;
+pub use resting::Resting;
 mod added;
 pub use added::{added_date, utc_minute};
 

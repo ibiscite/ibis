@@ -445,7 +445,7 @@ impl Session {
         let checked_documents = self.checked_documents.clone();
         std::thread::Builder::new()
             .name("ibis-home-job".into())
-            .spawn(move || {
+            .spawn(crate::catalogue::carried(move || {
                 let mut checked_path = None;
                 let mut offers = None;
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -486,7 +486,7 @@ impl Session {
                         checked_documents.observe(path, &report.citations);
                     }
                 });
-            })
+            }))
             .map_err(|_| EngineError::new(ErrorCode::ResourceLimit))?;
         self.next = id;
         if clears_document {

@@ -336,6 +336,9 @@ fn online_services(saved: &SettingsResult) -> Page {
         })
         .collect();
     let mut page = Page::new("settings-online-services", rows);
+    if !crate::resting::offered(crate::resting::Resting::Uploads) {
+        return page;
+    }
     let say = |id| crate::catalogue::say(None, id, &[]);
     let mut rows = Vec::new();
     for account in accounts::UPLOADS {
@@ -1999,6 +2002,7 @@ mod online_services_tests {
 
     #[test]
     fn service_switches_are_dimmed_while_online_actions_is_off() {
+        crate::resting::wake();
         let directory = tempfile::tempdir().unwrap();
         let owner = Owner::open(directory.path().join("settings.json"));
         let set = |on| {

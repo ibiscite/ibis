@@ -6,10 +6,10 @@
 #![cfg(test)]
 
 use crate::support::settings as fixture;
-use ibis_core::contract::Language;
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsChangeRequest, SettingsReadRequest, SettingsResult,
 };
+use ibis_core::contract::{Language, Resting};
 use ibis_engine::settings::declaration::{self, Binding, Control, Platform};
 use ibis_engine::settings::{self, native};
 use serde_json::Value;
@@ -150,6 +150,11 @@ fn every_preference_row_round_trips_through_restart_the_command_line_a_hand_edit
             }
         }
     }
-    let every: BTreeSet<_> = Preference::ALL.iter().map(|key| key.file_key()).collect();
+    let every: BTreeSet<_> = Preference::ALL
+        .iter()
+        // The draft languages rest, and their row with them.
+        .filter(|key| **key != Preference::InterfaceLanguage || Resting::DraftLanguages.offered())
+        .map(|key| key.file_key())
+        .collect();
     assert_eq!(covered, every, "every preference has a Settings row on some system");
 }

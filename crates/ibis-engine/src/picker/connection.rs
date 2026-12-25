@@ -68,11 +68,12 @@ impl Checks {
     }
 
     /// Warm the host from disk without waiting on Zotero at startup.
-    pub fn preload_zotero(&self, engine: Engine, settings: PathBuf) {
+    pub fn preload_zotero(&self, engine: Engine, settings: PathBuf) -> Option<std::thread::JoinHandle<()>> {
         let cache = self.zotero.clone();
-        let _ = std::thread::Builder::new()
+        std::thread::Builder::new()
             .name("ibis-preload-zotero".into())
-            .spawn(move || cache.preload(&engine, &settings));
+            .spawn(move || cache.preload(&engine, &settings))
+            .ok()
     }
 }
 

@@ -840,7 +840,12 @@ pub(crate) mod destinations {
     }
 
     pub(crate) fn rows() -> impl Iterator<Item = Row> {
-        DESTINATIONS.iter().rev().map(|module| module.row())
+        use crate::resting::{Resting, offered};
+        DESTINATIONS
+            .iter()
+            .rev()
+            .map(|module| module.row())
+            .filter(|row| row.id != RowId::ConnectionGoogleDocs || offered(Resting::LiveGoogleDocs))
     }
 
     pub(crate) fn integration(request: IntegrationRequest, settings: &Owner) -> Result<IntegrationResult, EngineError> {

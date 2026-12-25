@@ -417,7 +417,10 @@ pub fn command() -> Command {
         .subcommand(proposals::command())
         .subcommand(sources::command())
         .subcommand(zotero_web::command())
-        .subcommand(word::gdocs::command([&file, &group, &source, &profile]))
+        // The sidebar's build and tests use it while people are not offered it.
+        .subcommand(
+            word::gdocs::command([&file, &group, &source, &profile]).hide(!Resting::LiveGoogleDocs.offered()),
+        )
         .subcommand(word::command([&file, &group, &source, &profile]))
         .subcommand(obsidian::command())
         .subcommand(libreoffice::command())

@@ -202,6 +202,7 @@ fn a_reference_with_only_a_public_resolver_is_not_sent_as_a_title_search() {
 
 #[test]
 fn web_citations_keep_verified_captures_without_requesting_an_archive_or_visiting_the_original() {
+    crate::resting::wake();
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), true);

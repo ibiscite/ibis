@@ -294,8 +294,6 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `add` | — |
 | `undo` | — |
 | `retraction-check` | `retraction_check` |
-| `dead-link-check` | `dead_link_check` |
-| `archive-link` | `archive_link` |
 | `open-access` | `open_access` |
 | `check-identifiers` | `check_identifiers` |
 | `suggest-names` | `suggest_names` |
@@ -413,13 +411,6 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--confirm TOKEN` | Save the exact addition from an earlier preview |
 
 **`ibis undo`**: Undo an unchanged addition to BibTeX or Zotero
-
-**`ibis archive-link`**: Find a Wayback snapshot, or explicitly ask Wayback to save the link
-
-| Option | Does |
-| --- | --- |
-| `URL` | The link to find or save a snapshot of |
-| `--save` | Explicitly allow Wayback to take a public snapshot if none exists. |
 
 **`ibis project`**: Check keys, append missing references or undo an append in one project's own `.bib`
 
@@ -828,14 +819,6 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `ACTION` | key: check the API key read from stdin with zotero.org and save it in this computer's password store; list: the libraries the key reads; sync: bring the kept copies of the libraries named up to date now; forget: remove the kept copies of the libraries named, and the key with --key |
 | `LIBRARY` | A zotero.org library, user/ID or group/ID, as list shows it |
 | `--key` | With forget: remove the saved API key too |
-
-**`ibis gdocs`**: Serve the Google Docs sidebar on this computer
-
-**`ibis gdocs serve`**: Serve the Google Docs sidebar on this computer
-
-| Option | Does |
-| --- | --- |
-| `--origin HTTPS_ORIGIN` | Exact HTTPS origin of the deployed sidebar or bridge |
 
 **`ibis word`**: Cite in desktop Word with the Ibis pane
 

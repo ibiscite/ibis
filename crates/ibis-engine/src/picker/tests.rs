@@ -3973,6 +3973,7 @@ fn reference_actions_copy_each_export_format_and_open_the_doi() {
 
 #[test]
 fn flagged_rows_name_the_notice_before_a_dead_link_and_open_it() {
+    crate::resting::wake();
     use crate::online::{LinkStatus, UpdateKind, WorkUpdate, status};
     let capture = "https://web.archive.org/web/20250102030405/https://example.org/harbours";
     let (dir, engine) = library(vec![

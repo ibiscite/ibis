@@ -51,7 +51,7 @@ fn call_offers_only_public_actions_including_those_without_a_top_level_command()
     let call = root.find_subcommand("call").unwrap();
     let targets = call.get_positionals().next().unwrap().get_possible_values();
     let expected = ActionId::ALL.iter().filter_map(|id| match id.spec().route {
-        Route::Public(method) => Some(method.as_str()),
+        Route::Public(method) => method.offered().then_some(method.as_str()),
         Route::Shell(_) => None,
     });
     assert!(targets.iter().map(|value| value.get_name()).eq(expected));

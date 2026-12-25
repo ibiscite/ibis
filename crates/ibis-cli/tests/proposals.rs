@@ -226,7 +226,7 @@ fn with_search_off_an_online_check_takes_only_a_value_the_app_sends() {
         .filter(|tool| !tool["inputSchema"]["properties"]["target"].is_null())
         .map(|tool| tool["name"].as_str().unwrap().to_owned())
         .collect();
-    assert_eq!(checks.len(), 5, "{checks:?}");
+    assert_eq!(checks.len(), 4, "{checks:?}");
     for name in &checks {
         for target in [
             json!({"scope":"library"}),

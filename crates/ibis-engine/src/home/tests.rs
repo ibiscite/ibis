@@ -278,6 +278,7 @@ fn opening_checks_offline_even_when_online_actions_are_enabled() {
 
 #[test]
 fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() {
+    crate::resting::wake();
     let model = model(HomeReadRequest {
         language: Language::default(),
     });

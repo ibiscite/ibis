@@ -824,8 +824,10 @@ mod picker {
                 std::thread::sleep(Duration::from_millis(5));
             }
             self.checks = connection::Checks::default();
-            self.checks
+            let preload = self
+                .checks
                 .preload_zotero(Engine::with_zotero_port(self.server.port).unwrap(), path);
+            preload.unwrap().join().unwrap();
         }
 
         pub fn settings(&self) -> settings::Owner {
@@ -1210,7 +1212,10 @@ fn the_library_window_never_waits_for_a_read() {
         let start = Instant::now();
         let (again, _, problem, known) = window.window(false);
         assert!(again && problem.is_none());
-        assert!(known.contains(&"Invented atlas".to_owned()) && !known.contains(&harbour_title));
+        assert!(
+            known.contains(&"Invented atlas".to_owned()) && !known.contains(&harbour_title),
+            "{known:?}"
+        );
         for _ in 0..5 {
             std::thread::sleep(Duration::from_millis(100));
             let (again, _, _, titles) = window.window(true);
