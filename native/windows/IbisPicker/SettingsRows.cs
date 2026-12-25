@@ -66,6 +66,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     private static string Text(string id) => SettingsDeclaration.Text(id);
 
+    /// <summary>Repair, Remove or Reset is asking, so Escape answers it rather than closing the window.</summary>
+    internal bool DialogOpen { get; private set; }
     internal bool LibraryMenuOpen => libraryChoices.IsOpen;
     /// <summary>A shortcut recorder is listening, so Escape cancels it rather than closing the window.</summary>
     internal bool Recording => recordingOpening || recording is not null;
@@ -246,9 +248,10 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                 }
                 email.KeyDown += (_, args) =>
                 {
-                    if (args.Key != Windows.System.VirtualKey.Enter)
+                    // Escape closes the window, before the field loses the keyboard.
+                    if (args.Key is not (Windows.System.VirtualKey.Enter or Windows.System.VirtualKey.Escape))
                         return;
-                    args.Handled = true;
+                    args.Handled = args.Key == Windows.System.VirtualKey.Enter;
                     Save();
                 };
                 email.LostFocus += (_, _) => Save();
@@ -341,16 +344,15 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             state.Text = saved?.RowStates?.FirstOrDefault(shown => shown.Row == row)?.Text ?? "";
     }
 
-    private bool dialogOpen;
 
     private async void RunDialog(Func<Task> show)
     {
-        if (dialogOpen || closed)
+        if (DialogOpen || closed)
             return;
         ShowProblem(null);
-        dialogOpen = true;
+        DialogOpen = true;
         try { await show(); }
-        finally { dialogOpen = false; }
+        finally { DialogOpen = false; }
     }
 
     /// <summary>Reset asks first, as on the Mac; Cancel is the default, and Undo stays for a few seconds after.</summary>

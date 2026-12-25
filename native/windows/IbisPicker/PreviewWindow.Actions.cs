@@ -1035,6 +1035,8 @@ public sealed class PreviewNavigationRow : INotifyPropertyChanged
     }
 
     public string Title { get; private set; }
+    /// <summary>What a screen reader calls the row.</summary>
+    public override string ToString() => Title;
     public ImageSource? Thumbnail { get; private set; }
     public Visibility ThumbnailVisibility => Thumbnail is null ? Visibility.Collapsed : Visibility.Visible;
     internal WinPreviewPlace Place { get; }
