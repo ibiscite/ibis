@@ -54,9 +54,9 @@ reason-app-missing = Ibisアプリが見つかりませんでした。
 reason-not-ibis = Ibisアプリとして指定されたプログラムはIbisではありません。
 reason-no-answer = Ibisアプリは起動しましたが、応答がありませんでした。
 reason-not-taken = 挿入されませんでした。アプリが応答しませんでした。
-reason-online-actions-off = オンライン操作はオフです。「設定」＞「{ settings-libraries }」で「{ settings-online-actions }」をオンにしてください。
-reason-online-service-off = 必要なオンラインサービスがオフです。「設定」＞「{ settings-libraries }」＞「{ settings-online-services }」でオンにしてください。
-reason-unpaywall-email-missing = Unpaywallにはメールアドレスが必要です。「設定」＞「{ settings-libraries }」＞「{ settings-online-services }」で追加してください。
+reason-online-actions-off = オンライン操作はオフです。「設定」›「{ settings-libraries }」で「{ settings-online-actions }」をオンにしてください。
+reason-online-service-off = 必要なオンラインサービスがオフです。「設定」›「{ settings-libraries }」›「{ settings-online-services }」でオンにしてください。
+reason-unpaywall-email-missing = Unpaywallにはメールアドレスが必要です。「設定」›「{ settings-libraries }」›「{ settings-online-services }」で追加してください。
 reason-online-service = オンラインサービスから応答がありませんでした。あとでお試しください。
 reason-online-offline = Ibisはインターネットに接続できませんでした。接続を確認してから、もう一度お試しください。
 reason-online-limited = オンラインサービスからリクエストの頻度を下げるよう求められました。1分待ってから、もう一度お試しください。
@@ -100,7 +100,7 @@ reason-no-such-pages = 指定ページのテキストがないか、ページの
 reason-quote-not-found = PDFの同じページ内に、この語句と完全に一致する箇所がありませんでした。語句を確認するか、語句を短くしてPDFを検索してください。
 reason-quote-needs-pdf = 引用元にするPDFの添付ファイルを選んでください。
 reason-quote-multiple-pages = この語句はPDF内の複数のページにあります。PDFのページを選ぶか、引用する語句を長くしてください。
-reason-page-images-unavailable = ここではページ画像を利用できません。PDFのページを画像として表示できるのは、IbisアプリがインストールされたMac上だけです。
+reason-page-images-unavailable = ここではPDFのページを表示できません。MacまたはWindowsではIbisアプリを、LinuxではPopplerをインストールしてください。
 reason-destination-exists = 同じ名前の項目がすでにあります。Ibisは既存の項目を置き換えません。別の名前または場所を選択してください。
 reason-destination-changed = このファイルは変更されたか、以前のバージョンのIbisが書き込んだものであるため、そのまま残しました。ファイルを移動するか、別の名前を選んでください。
 reason-destination-unwritable = 指定の場所に書き込めませんでした。ディスクに空き容量があり、書き込み権限のある既存のフォルダを選択してください。
@@ -270,12 +270,12 @@ refusal-adding-disabled = { reason-ai-adding-disabled }
 refusal-zotero-authorization = { reason-zotero-add-authorization }
 refusal-zotero-write = { reason-online-zotero }
 refusal-lookup-off = オンライン操作はオフになっているため、Ibisはこの識別子を検索できません。
-    .app = 「設定」＞「{ settings-libraries }」で「オンライン操作」をオンにするか、タイトルを指定してください。
+    .app = 「設定」›「{ settings-libraries }」で「オンライン操作」をオンにするか、タイトルを指定してください。
 refusal-lookup-not-found = この識別子に一致するカタログのレコードがありません。
 refusal-lookup-unavailable = { reason-online-service }
 refusal-zotero-read-only = このZoteroグループは読み取り専用です。「マイライブラリ」または編集権限のあるグループを選択してください。
 refusal-link-moved = 選んだファイルが移動したか、リンク経由になったため、何も書き込みませんでした。
-    .app = ファイルを選び直してください。プロジェクトの場合は、「設定」＞「{ settings-projects }」で選び直してください。
+    .app = ファイルを選び直してください。プロジェクトの場合は、「設定」›「{ settings-projects }」で選び直してください。
 refusal-kept-by-better-bibtex = このファイルはBetter BibTeXがZoteroから書き出して更新するため、Ibisでは変更しません。
     .app = Zoteroで変更するか、Ibisだけが更新する .bib ファイルを選択してください。
 
@@ -483,7 +483,6 @@ settings-unpaywall-email = Unpaywall用のメールアドレス
 settings-unpaywall-email-line = Unpaywallの照会にはメールアドレスが必要です。照会時に Unpaywallにだけ送信します。
 settings-unpaywall-email-placeholder = you@example.org
 settings-permission-words = 権限 アクセシビリティ プライバシー セキュリティ 許可 アクセス
-settings-ai = AIと連携
 settings-word-title = Microsoft Word
 settings-word-fields = Wordで編集できる引用
 settings-word-fields-line = Enterキーで、Zoteroと同じように更新できる引用を挿入します。オフの場合はプレーンテキストをペーストします。
@@ -580,7 +579,7 @@ settings-zotero-better-bibtex-line = Zoteroに独自のキーがない場合はB
 settings-zotero-auto-export = .bibを最新に保つ
 settings-zotero-auto-export-how = 設定方法
 settings-zotero-auto-export-missing = Better BibTeXはインストールされていません
-settings-zotero-auto-export-missing-line = LaTeX、Pandoc、Overleafで使う .bibファイルは、Zoteroの Better BibTeXプラグインで最新の状態に保てます。Zoteroの「ツール」＞「プラグイン」からインストールしてください。
+settings-zotero-auto-export-missing-line = LaTeX、Pandoc、Overleafで使う .bibファイルは、Zoteroの Better BibTeXプラグインで最新の状態に保てます。Zoteroの「ツール」›「プラグイン」からインストールしてください。
 settings-zotero-auto-export-none = 自動書き出しは未設定
 settings-zotero-auto-export-none-line = Zoteroで、ライブラリやコレクションを Better BibLaTeXまたは Better BibTeX形式で書き出し、「更新を続ける」をオンにします。
 settings-zotero-auto-export-on = Better BibTeXで自動更新中
@@ -698,8 +697,8 @@ general-login-label =
 general-login-description = 再起動後もショートカットですぐにIbisを開けます。
 general-login-place =
     { $platform ->
-        [macos] 「システム設定」＞「一般」＞「ログイン項目と機能拡張」
-        [windows] ［設定］＞［アプリ］＞［スタートアップ］
+        [macos] 「システム設定」›「一般」›「ログイン項目と機能拡張」
+        [windows] ［設定］›［アプリ］›［スタートアップ］
        *[linux] デスクトップの自動起動アプリ設定
     }
 general-login-when =
@@ -788,7 +787,7 @@ settings-read-failed = Ibisは設定を読み取れませんでした。再度�
 settings-open-failed = Ibisの設定ファイルを開けませんでした。
 settings-choice-failed = この設定を保存できませんでした。保存済みの値を表示しています。
 settings-startup-words = 起動 開く 再起動 ログイン
-settings-windows-startup-disabled-by-user = WindowsでIbisが無効になっています。［設定］＞［アプリ］＞［スタートアップ］でオンにしてください。
+settings-windows-startup-disabled-by-user = WindowsでIbisが無効になっています。［設定］›［アプリ］›［スタートアップ］でオンにしてください。
 settings-windows-startup-disabled-by-policy = Windowsのポリシーにより、サインイン時にIbisを起動できません。
 settings-windows-startup-enabled-by-policy = Windowsのポリシーにより、サインイン時にIbisが起動します。
 settings-windows-startup-read-failed = Windowsのスタートアップ設定を読み込めませんでした。
@@ -883,7 +882,7 @@ reader-quick-look = クイックルック
 reader-printed-page = 印刷ページ番号
 reader-printed = 印刷ページ
 reader-printed-tip = ページに印刷されている番号を入力
-reader-quote = 出典付きの引用文
+reader-quote = 引用付きでコピー
 reader-quote-tip = 選択したテキストを出典付きでコピー
 reader-quote-needs = ページ番号が印刷されたページでテキストを選択
 reader-quote-copied = 引用文を出典付きでコピーしました。
@@ -1251,7 +1250,7 @@ picker-word-inserted = Wordに編集可能な引用を挿入しました。
 picker-word-insert-failed = 挿入されませんでした。Wordで引用を追加できませんでした。引用はピッカーに残っています。
 picker-word-refused =
     { $reason ->
-        [automation] 挿入されませんでした。macOSでIbisによるWordの制御がまだ許可されていません。「プライバシーとセキュリティ」＞「オートメーション」で、Ibisの下にあるMicrosoft Wordをオンにしてください。
+        [automation] 挿入されませんでした。macOSでIbisによるWordの制御がまだ許可されていません。「プライバシーとセキュリティ」›「オートメーション」で、Ibisの下にあるMicrosoft Wordをオンにしてください。
         [not-in-front] 挿入されませんでした。Wordが最前面ではなくなりました。書類をクリックして、もう一度お試しください。
         [no-document] 挿入されませんでした。Wordで書類が開かれていません。
         [changed] 挿入されませんでした。Ibisの処理中に書類が変更されました。もう一度お試しください。
@@ -1369,7 +1368,7 @@ home-edit-pack = パックを編集
 home-pack-format = パック形式
 home-pack-folder = フォルダ
 home-pack-zip = ZIP
-home-share-pack = パックを共有
+home-share-pack = 共有
 home-archive-snapshot = アーカイブのスナップショットを探す
 home-finding-snapshot = アーカイブのスナップショットを検索中…
 home-no-snapshot = Waybackにはこのリンクのスナップショットはありません。
@@ -1378,13 +1377,12 @@ home-open-document = 書類を開く
 home-reveal-file = ファイルの場所を表示
 home-edit-there = この参考文献は{ $library }で編集します。
 home-copy-file = ファイルをコピー
-home-file-copied = パックをコピーしました。「メール」、「メッセージ」、または Finderのフォルダにペーストできます。
+home-file-copied = パックをコピーしました。メール、チャット、またはフォルダにペーストできます。
 home-copy-pack = コピー
 home-list-copied = 文献リストをコピーしました。チャットやメールにペーストできます。
 home-include-reference-files = 参考文献ファイル（.bib、RIS、CSL-JSON、CSV）
 home-copy-hint-text = Returnキーで文献リストをテキストとしてコピーし、チャットやメールで使えます。
 home-copy-hint-files = Returnキーでパックを1つのファイルとしてコピーします。「メール」、「メッセージ」、または Finderのフォルダにペーストできます。
-home-recopy = 引用をコピー
 home-open-reference = 参考文献を開く
 home-refresh = 更新
 home-pack-summary = { $references ->
@@ -1611,7 +1609,7 @@ picker-commands = コマンド
 picker-keys-navigation = ナビゲーション
 picker-keys-search = 検索
 picker-keys-deliver = 引用の挿入
-palette-no-actions = 一致するアクションはありません
+palette-no-actions = 一致するコマンドはありません
 palette-running = { $action }…
 palette-added = 参考文献を追加しました。
 palette-removed = 参考文献を削除しました。
@@ -1734,7 +1732,6 @@ app-command-bibliography-unsupported = このスタイルでは次の参考文�
 
 app-settings-error-changed = 保存中に設定が変更されました。もう一度試してください。
 app-settings-error-busy = 別のIbisが設定を保存しています。保存が終わってから、もう一度お試しください。
-app-settings-error-still-saving = 設定を保存しています。少し待ってから、もう一度確認してください。
 app-settings-error-document-format = 書類のスタイルを選択してください。
 app-settings-error-key-format = LaTeX, Markdown, Obsidianのキー形式を選択してください。
 app-project-error-context-unavailable = この書類の文献リストと引用スタイルを読み込めませんでした。もう一度お試しください。
@@ -1833,7 +1830,7 @@ picker-native-use-references = 参考文献を使用
 picker-native-check-document = { $name } を確認…
 picker-native-bibliography-copied = 文献リストをコピーしました。
 picker-native-bibliography-saved = 文献リストを保存しました。
-picker-native-paste-copy-mode = Ibisが引用をコピーします。⌘Vでペーストしてください。
+picker-native-paste-copy-mode = Ibisが引用をコピーします。{ general-paste-key }でペーストしてください。
 picker-native-open-library = ライブラリを開く
 picker-native-shortcut-unavailable = Ibisのショートカットを利用できません。
 picker-native-shortcut-not-saved = Ibisはショートカットが保存されているか確認できませんでした。
@@ -1847,7 +1844,7 @@ picker-native-format = 形式
 picker-native-cite-highlight = このページを引用
 picker-native-format-value = 形式：{ $format }
 picker-native-search-hint = 著者名やタイトルなど、ライブラリ内の情報で検索できます。
-picker-type-for-actions = 「>」を入力してアクションを検索
+picker-type-for-actions = 「>」を入力してコマンドを検索
 picker-native-resumed-other-app = 作成中の引用は別のアプリで開いています。
 picker-citation-missing =
     { $count ->
@@ -1857,7 +1854,7 @@ picker-chosen-references = 選択した参考文献
 picker-chosen-count = { $count } 件を選択中
 picker-keyboard-help = キーボードショートカット
 picker-key-move = 選択位置を移動
-picker-key-run-action = アクションを実行
+picker-key-run-action = コマンドを実行
 picker-key-next-control = 次のコントロール
 picker-key-previous-control = 前のコントロール
 picker-key-close = 検索を消去、または閉じる
@@ -1947,7 +1944,7 @@ picker-native-locate-file = ファイルを探す…
 # $reason is a complete explanation without its final period.
 picker-native-library-unreadable-detail = { $reason }。
 picker-native-library-unreadable-hint = 別のライブラリファイルを選ぶか、Zoteroに接続してください。
-picker-native-zotero-sharing-off = Zoteroの「設定」＞「詳細」で「このコンピュータ上の他のアプリケーションがZoteroと通信することを許可」をオンにしてください。Ibisを開くたびに接続を再試行します。
+picker-native-zotero-sharing-off = Zoteroの「設定」›「詳細」で「このコンピュータ上の他のアプリケーションがZoteroと通信することを許可」をオンにしてください。Ibisを開くたびに接続を再試行します。
 picker-native-select-reference = 先に参考文献を選んでください。
 picker-native-no-citation = 引用する参考文献を選んでください。
 picker-native-order-unavailable = 選択順を維持するには、参考文献を2件追加し、引用スタイルを選んでください。
@@ -1985,7 +1982,7 @@ picker-native-ocr-language = Windows の設定で言語に対応する文字認�
 picker-native-ocr-unavailable = Windows で画像を読み取れませんでした。検索語を入力してください。
 picker-native-suggest-clipboard = クリップボードから文献を探す
 picker-native-snip-unavailable = Windowsの Snipping Toolを開けませんでした。Print Screenキーでスクリーンショットをコピーし、「コピーしたスクリーンショットを使用」を選んでください。
-picker-native-screen-recording-required = 範囲を指定するには、「システム設定」＞「プライバシーとセキュリティ」＞「画面収録とシステムオーディオ録音」でIbisを許可してください。または、Control＋Shift＋Command＋4キーでスクリーンショットをコピーし、「画面から検索」をもう一度選んで「コピーしたスクリーンショットを使用」を選択してください。
+picker-native-screen-recording-required = 範囲を指定するには、「システム設定」›「プライバシーとセキュリティ」›「画面収録とシステムオーディオ録音」でIbisを許可してください。または、Control＋Shift＋Command＋4キーでスクリーンショットをコピーし、「画面から検索」をもう一度選んで「コピーしたスクリーンショットを使用」を選択してください。
 picker-allow-screen-recording = 「画面収録とシステムオーディオ録音」設定を開く
 picker-use-copied-screenshot = コピーしたスクリーンショットを使用
 # macOS: Screen Recording was just allowed; the system applies it only after Ibis restarts.
@@ -2029,14 +2026,7 @@ picker-native-after-example = 強調は引用者
 picker-native-form-narrative = 著者名を文中に表示
 picker-native-copy-citation = 引用をコピー
 picker-native-copy-key = 引用キーをコピー
-picker-native-window-document = この書類
-picker-native-window-document-empty = 書類をここにドロップすると、引用を確認し、引用した参考文献を書き出せます。
-picker-native-window-cited = 引用済み
-picker-native-window-cited-empty = 作成した引用が書類やアプリごとに表示されます。
-picker-native-window-inbox = 受信トレイ
-picker-native-window-inbox-empty = MacのIbisの設定で、追加された参考文献を確認できます。
 picker-native-window-share = 共有
-picker-native-window-share-empty = 参考文献、.bibファイル、PDFをまとめて、共有用のパックを作成できます。
 picker-native-copy-references = 参考文献をコピー
 picker-native-paste-reference-list = 文献リストをペースト
 picker-native-copy-reference-list = 文献リストをコピー
@@ -2122,8 +2112,8 @@ settings-interface-language-line = { $review ->
 # The Mac's row, which opens System Settings. $review is "machine" while the
 # language is a machine translation nobody fluent has reviewed yet.
 settings-interface-language-system-line = { $review ->
-    [machine] { language-preview }システム設定の「言語と地域」＞「アプリケーション」で Ibis の言語を選んでください。
-   *[reviewed] システム設定の「言語と地域」＞「アプリケーション」で Ibis の言語を選んでください。
+    [machine] { language-preview }システム設定の「言語と地域」›「アプリケーション」で Ibis の言語を選んでください。
+   *[reviewed] システム設定の「言語と地域」›「アプリケーション」で Ibis の言語を選んでください。
 }
 settings-interface-language-open = システム設定を開く
 settings-bibliography-format = 文献リストの形式
@@ -2224,7 +2214,7 @@ ai-add-no-match = 一致するカタログのレコードが見つかりませ�
 ai-add-lookup-unavailable = この参考文献をカタログで確認できませんでした。
 ai-add-conflicting-title = カタログから、指定されたタイトルとは異なるタイトルが返されました。
 ai-add-receipt = { $app }が{ $reference }を追加しました
-ai-add-zotero-authorize = Zoteroへの追加を許可…
+ai-add-zotero-authorize = Zoteroに確認
 ai-add-zotero-authorized = IbisからZoteroに文献を追加できます。
 ai-apps-online = オンラインで照会
 ai-apps-allow-once = 一度だけ許可
@@ -2393,8 +2383,8 @@ obsidian-cited-in-none = この保管庫で { $key } を引用しているノー
 # A picker row for a DOI, arXiv ID or ISBN that no library has.
 obsidian-look-up = { $id } をオンラインで照会
 obsidian-look-up-about = ライブラリにありません。Ibisで項目を確認してから追加できます。
-obsidian-online-off = Ibis：オンラインでの照会はオフです。Ibisの「設定」＞「ライブラリ」で「オンライン操作」をオンにしてから、もう一度お試しください。
-obsidian-service-off = Ibis：照会に必要なサービスがオフです。Ibisの「設定」＞「ライブラリ」＞「オンラインサービス」でオンにしてから、もう一度お試しください。
+obsidian-online-off = Ibis：オンラインでの照会はオフです。Ibisの「設定」›「ライブラリ」で「オンライン操作」をオンにしてから、もう一度お試しください。
+obsidian-service-off = Ibis：照会に必要なサービスがオフです。Ibisの「設定」›「ライブラリ」›「オンラインサービス」でオンにしてから、もう一度お試しください。
 # A citation whose reference Ibis has but cannot write in the chosen style.
 obsidian-unwritten = Ibisはこの参考文献に指定のスタイルを適用できません。著者名が「ほか」で終わるなど、文献情報が不足している可能性があります。
 # A library file named in the plugin's settings that is not on this computer.
@@ -2506,7 +2496,6 @@ word-pane-empty-citation = 空の引用
 word-pane-manual = 手動で編集済み
 word-pane-list-edited = 文献リストが手動で編集されたため、Ibis は更新を止めています。「復元」を選ぶと、その編集が置き換えられ、新しい文献が追加されます。
 word-pane-missing = 文献情報が不足
-word-pane-locked = Zoteroでロック中
 word-pane-held = 承諾または元に戻す必要がある変更を含んでいます
 word-pane-keep = 保持
 word-pane-restore = 復元
@@ -2518,12 +2507,12 @@ word-pane-cancel = キャンセル
 word-pane-save = 保存
 word-pane-bibliography = 文献リストを挿入
 word-pane-refresh-library = 現在のライブラリから更新
-word-pane-delay-updates = ほかの変更は更新時に反映
+word-pane-delay-updates = ほかの変更は「引用を更新」を選んだときに反映
 word-pane-edit-bibliography = 参考文献一覧を編集
 word-pane-entry-text = 置き換える文献のテキスト
 word-pane-omit-entry = 項目を除外
 word-pane-restore-entry = 項目を復元
-word-pane-refresh = すべての引用を更新
+word-pane-refresh = 引用を更新
 word-pane-language = 引用の言語
 word-pane-style-language = スタイルの言語
 word-pane-unlink = 引用のリンクを解除
@@ -2733,7 +2722,7 @@ home-upload-draft = { $account } で下書きを作成
 home-upload-gist = シークレット Gist を作成
 home-review-gist = { $account } には以下のテキストファイルを送信します。Gist に PDF は含められません。この Gist は一覧に表示されませんが、リンクを知っている人なら誰でも読めます。
 home-review-draft = { $account } に未公開の下書きを送信します。公開するまでは自分だけが閲覧できます。共有の許可を得たファイルだけを含めてください。
-home-upload-setup = 設定 → ライブラリ → オンラインサービスでトークンを追加してください。
+home-upload-setup = 設定 › ライブラリ › オンラインサービスでトークンを追加してください。
 home-upload-open = サービスで開く
 home-upload-unknown = アップロードを確認できませんでした。再度アップロードする前に、下書きや Gist を確認してください。Ibis は自動で再試行しません。
 home-upload-partial = Zenodo に下書きが作成されましたが、すべてのファイルを確認できませんでした。続行する前に下書きを開いて内容を確認してください。
@@ -2893,7 +2882,6 @@ settings-default-key-format-line = LaTeX、Markdownなどのテキストエデ�
 settings-keys-word = Word
 settings-keys-more-footer = キーを割り当てていないコマンドも「{ -commands-name }」から使えます。よく使うものにキーを割り当ててください。
 settings-state-on = オン
-settings-state-off = オフ
 settings-state-paused = 一時停止中
 settings-backup = 設定のバックアップ
 settings-source-status = Ibis が検索するソースの状態です。
@@ -3119,7 +3107,7 @@ demo-step-peek-hint = 引用前に参考文献全体を確認します。
 demo-step-bibliography = 文献リストの項目をペースト
 demo-step-bibliography-hint = このキーを押して、リストから選んでください。
 demo-step-commands = コマンドを開く
-demo-step-commands-hint = すべての操作を1つのリストで検索できます。
+demo-step-commands-hint = すべてのコマンドを1つのリストで検索できます。
 demo-example = 例
 demo-example-line = AIアプリがMCPツールを通じてIbisに参考文献を求める架空の会話です。
 demo-ai-ask = Transformerを発表した論文はどれですか？ノート用にAPA形式で引用してください。
@@ -3174,8 +3162,8 @@ mcp-error-affix = { $name } が1,000文字を超えています。数語に短�
 mcp-error-quotation-lost = 項目 { $number } は直接引用ですが、この形式またはスタイルでは位置を表示できません。ページを表示できるものを選んでください。
 mcp-error-number-minimum = { $name } は0以上の整数にしてください。
 mcp-error-stale-reference = 検索後に文献が変更されました。もう一度検索して目的の文献か確認してください。
-mcp-error-attachment-text = このライブラリのファイルの読み取りはオフです。設定 → AI アプリで、このアプリとライブラリのファイルの読み取りを確認してください。
-mcp-error-highlights = ユーザーのハイライトとコメントの読み取りはオフです。設定 → AI アプリ → 「ハイライトとコメントを読み取る」をこのアプリについて確認してください。
+mcp-error-attachment-text = このライブラリのファイルの読み取りはオフです。設定 › AI アプリで、このアプリとライブラリのファイルの読み取りを確認してください。
+mcp-error-highlights = ユーザーのハイライトとコメントの読み取りはオフです。設定 › AI アプリ › 「ハイライトとコメントを読み取る」をこのアプリについて確認してください。
 mcp-error-no-library = ライブラリが開いていません。Ibisでライブラリを選ぶか、--fileまたは--zotero付きで`ibis mcp`を起動し、新しいセッションを開始するよう依頼してください。
 mcp-error-writes = { reason-ai-adding-disabled }
 mcp-error-strict = { mcp-strict-help }

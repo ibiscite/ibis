@@ -64,7 +64,7 @@ fn quote_returns_the_match_and_cites_a_confirmed_printed_page_with_permission() 
     let shown = call(&engine, &mut closed, "show", json!({"ref":"atlas2026"}))["result"].take();
     assert_eq!(shown["structuredContent"]["files"], 1, "{shown}");
     assert_eq!(shown["structuredContent"]["files_readable"], false);
-    assert!(shown["content"].to_string().contains("AI Apps → Read files"), "{shown}");
+    assert!(shown["content"].to_string().contains("AI Apps › Read files"), "{shown}");
     assert!(!shown.to_string().contains("atlas.pdf"));
     let chosen = json!([engine.libraries().unwrap().libraries[0].id]);
     let path = settings(root, chosen);

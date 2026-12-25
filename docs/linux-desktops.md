@@ -7,7 +7,7 @@ for the system module.
 ## KDE Plasma 6 on Wayland
 
 - Open Ibis from Plasma's application launcher. In the desktop shortcut prompt,
-  assign **Open Ibis**. The assigned keys appear in **Settings › Shortcuts**.
+  assign **Open Ibis**. The assigned keys appear in **Settings › General**.
   **Change Shortcut** opens Plasma's shortcut settings.
 - The System Tray hosts the Ibis icon. Check the tray's hidden items if the
   icon is tucked away.

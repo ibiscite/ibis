@@ -68,7 +68,7 @@ On Arch Linux or Omarchy (Hyprland), see [Arch, Omarchy and Hyprland](docs/arch.
    attempt to paste; when unavailable, Ibis copies and explains why. Linux
    copies. The very first Enter pastes into a practice line inside Ibis, so
    you see what it does before macOS asks for Accessibility; the permission
-   guide is in Settings › General › Pasting.
+   guide is in Settings › Citing › Pasting.
 
 The format menu offers key syntaxes and formatted citations. A remembered
 format belongs to the app you came from; an unidentified app uses the default key

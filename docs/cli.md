@@ -1127,9 +1127,9 @@ with no match has empty candidates and `decided: false`.
 
 ### Online actions
 
-Turn on **Online actions** in **Settings → Libraries**, then each service
-an action needs under **Settings › Online › Online services**: every service
-is off until switched on. The CLI and MCP read the same app settings. For a
+Turn on **Online actions** in **Settings › Libraries**, then each service
+an action needs under **Online services** there. A new profile starts with
+the basic lookups on. The CLI and MCP read the same app settings. For a
 headless profile, set `"online_actions": true` and, for example,
 `"online_services": ["crossref", "websites", "wayback"]` in its
 `settings.json`; Unpaywall also needs `"unpaywall_email"`. An action whose
@@ -1208,7 +1208,7 @@ confirmation token to save exactly that.
 If the destination already contains the reference, Ibis returns the
 existing record. Use `--to-zotero --pdf FILE` to include a dropped PDF, and
 `--library ID` to choose a Zotero group: without it, only My Library is used. Open Zotero and use
-**Authorize Zotero Additions…** in Ibis Settings to allow writes. `add` prints
+**Ask Zotero** in **Settings › Libraries** to allow writes. `add` prints
 the command that undoes it while the addition is unchanged. `undo` says what it
 removes and asks first, unless you add `--yes`. It moves a Zotero item and its
 PDF to Trash.
@@ -1565,7 +1565,7 @@ Reindex Item for a file with no text. In `.bib` libraries, plain text, Markdown,
 web pages and EPUB books are read by the document reader, without pages.
 
 AI apps need a separate choice for each library, off by default. In the Ibis
-settings file (**Settings › Advanced › Open Settings File**), set
+settings file (**Settings › General › More options › Settings file**), set
 `"attachment_text": ["lib_example_library"]` names complete opaque library
 ids from `ibis libraries --json`, including the Zotero profile's identity.
 Choosing one profile's personal library or group never opens another profile's.
@@ -1812,7 +1812,7 @@ requests finish before exit. Process exit codes do not apply per request.
 
 ## AI agents (MCP)
 
-**Settings › AI & Integrations** and `ibis agents` manage the same connections.
+**Settings › AI Apps** and `ibis agents` manage the same connections.
 The pane shows the current status for each app Ibis finds. Select its button
 to connect or remove Ibis, or review and replace a stale or different
 file-backed entry. Claude Code uses its own command to repair or replace an
@@ -2052,11 +2052,11 @@ for you to try again.
 MCP and the desktop app use one journal. `ibis proposals list` lists requests,
 `ibis proposals show ID` displays a request or receipt, and `ibis proposals
 reject ID` declines a pending request. JSON errors include the reason and
-recovery action. After approval, **Added by AI** in the Library window lets
+recovery action. After approval, **Added by AI** in the Ibis window lets
 you keep an addition or remove it if it’s still unchanged.
 
 BibTeX additions are appended atomically, tagged in `keywords` and backed up.
-Zotero 10 uses the local API after you authorize it from **Settings › AI Apps**.
+Zotero 10 uses the local API after you choose **Ask Zotero** in **Settings › Libraries**.
 Zotero adds both a tag and collection named Added by AI. Authorize that
 connection separately from confirming each addition. The system password
 store keeps reusable credentials on the device. MCP needs only the target

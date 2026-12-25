@@ -207,12 +207,8 @@ pub fn choose_with(settings: &Settings, app: Option<&AppId>, yours: Option<&Outp
 /// Projects stay out of the way until they can help: someone who saved a
 /// format of its own for this app, other than the usual one, may write more
 /// than one kind of document there. A saved project is always offered.
-pub fn offers_projects(settings: &Settings, app: Option<&AppId>) -> bool {
-    offers_projects_at(settings, app, None)
-}
-
-/// As [`offers_projects`], for `app` with the website in front in it.
-pub fn offers_projects_at(settings: &Settings, app: Option<&AppId>, site: Option<&AppId>) -> bool {
+/// `site` is the website in front in `app`.
+pub fn offers_projects(settings: &Settings, app: Option<&AppId>, site: Option<&AppId>) -> bool {
     !settings.device.writings.is_empty()
         || remembered_for(settings, app, site)
             .and_then(|id| settings.app_output(id))

@@ -526,7 +526,7 @@ fn page_images_need_the_platform_helper_and_a_current_attachment() {
         assert!(stdout.contains("page-images-unavailable"), "{stdout}{stderr}");
         let (status, _, stderr) = library.run(&["page-image", id, "1"]);
         assert_ne!(status, 0);
-        assert!(stderr.contains("Page images are unavailable here"), "{stderr}");
+        assert!(stderr.contains("draw PDF pages here"), "{stderr}");
     }
 }
 

@@ -5,7 +5,7 @@ from a native picker. If the target or permission cannot be verified, Ibis
 copies and says why. Linux 0.3.13 uses manual paste. Clipboard managers may
 retain copied text. On the
 Mac they skip a pasted citation, which stays on the clipboard unless
-Settings › General › Pasting restores what was copied before.
+Settings › Citing › More options restores what was copied before.
 
 ## Interface languages
 
@@ -103,7 +103,7 @@ shortcut instructions are available with [0.3.13](https://github.com/ibiscite/ib
 
 On Mac, open Ibis from Applications to show the picker, or click its icon in
 the menu bar and choose **Open Ibis**. Change the opening shortcut in
-**Settings → Shortcuts**; an explicitly saved shortcut is kept. If Ibis reports
+**Settings › General**; an explicitly saved shortcut is kept. If Ibis reports
 a shortcut conflict, choose **Shortcuts…** from its menu bar icon.
 
 On macOS, letter shortcuts follow the active keyboard layout and its Command
@@ -288,7 +288,7 @@ format, so Zotero and Ibis can each refresh a document the other wrote.
 | Word, any library Ibis reads | Use the Mac or Windows picker's **Insert Editable Citation**, the Word pane, or `ibis word insert`. On Mac, allow Ibis to control Word in Privacy & Security → Automation. [Details](../plugins/word/README.md) |
 | Zotero | The picker, or Zotero's own toolbar in Word or LibreOffice, in the same document. |
 | Zotero with Better BibTeX | The same. Better BibTeX supplies keys. |
-| LibreOffice, any library Ibis reads | **Settings › Connections › LibreOffice › Add to LibreOffice** hands LibreOffice the Ibis add-on, and LibreOffice asks before installing it. In Writer, the picker then inserts editable citations where you type, and the **Ibis** menu adds a bibliography or refreshes every citation. One Undo takes back each change. Flatpak and Snap LibreOffice are not covered yet. [Details](../plugins/libreoffice/README.md) |
+| LibreOffice, any library Ibis reads | **Settings › Editors › LibreOffice › Add to LibreOffice** hands LibreOffice the Ibis add-on, and LibreOffice asks before installing it. In Writer, the picker then inserts editable citations where you type, and the **Ibis** menu adds a bibliography or refreshes every citation. One Undo takes back each change. Flatpak and Snap LibreOffice are not covered yet. [Details](../plugins/libreoffice/README.md) |
 
 The picker inserts into the Word window it opened for. If the window or
 selection changes or Word refuses the insertion, reopen the picker and
@@ -300,7 +300,7 @@ only: since Word's late-2026 updates, the Ibis buttons can be gone after Word
 restarts ([office-js #6973](https://github.com/OfficeDev/office-js/issues/6973)).
 Open Ibis once from **Add-ins > Developer Add-ins** after Word starts; the
 buttons then stay until Word quits. On a Mac, macOS can also keep Ibis from
-updating Word's copy of the add-in: Settings > Word then says so, and **Show
+updating Word's copy of the add-in: Settings › Editors › Word then says so, and **Show
 Files** opens both folders so you can drag the new `ibis-word.xml` onto the old
 one in Finder.
 
@@ -339,7 +339,7 @@ Zotero reference needs a citation key, which Better BibTeX gives it.
 
 ## Editors (Cite as You Write)
 
-In **Settings › General**, turn on **Cite from your editor**. Use **Copy
+In **Settings › Editors**, turn on **Cite from your editor**. Use **Copy
 Address** and paste it into your editor extension's Cite as You Write URL
 setting. The extension requests the citation format in its query. With Ibis
 running, invoke a citation from the editor, choose a reference in the picker
@@ -432,8 +432,7 @@ citation logic of their own:
   to match; a note's `csl` and `lang` properties choose its style. If the selected
   reference changes while citing, Ibis asks you to search again and leaves the
   note alone. It runs on Obsidian's desktop apps only and is not yet in
-  Obsidian's community directory. Settings › Connections › Obsidian (Settings ›
-  Citing on the Mac), or `ibis obsidian setup --vault FOLDER`, installs the copy
+  Obsidian's community directory. Settings › Editors › Obsidian, or `ibis obsidian setup --vault FOLDER`, installs the copy
   that comes with Ibis and turns it on; Obsidian from Flathub or the Snap Store
   is found too, and `ibis obsidian update`
   keeps the copies in the vaults set up from Ibis current, looking inside no

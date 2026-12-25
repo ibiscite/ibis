@@ -173,7 +173,7 @@ The daemon is meant to be a speed-up, never a requirement.
 on its standard streams; every relay falls back to it. It never connects to
 a runtime directory or socket that is not the person's own. The engine keeps the search and
 highlight in the picker's connection. A summon less than ten minutes after
-the window hides can resume the session. With Recent citations on, picker
+the window hides can resume the session. With Citation history on, picker
 connections save added references and their details to `picker-draft.json`
 as they change, one citation for each library: another library starts with its
 own, and coming back finds the one that waited. Shells ask for `resume: true, summoned: true` on a fresh

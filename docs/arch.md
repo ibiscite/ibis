@@ -17,11 +17,11 @@ makepkg -si
 It needs GTK 4.22 and libadwaita 1.9 or later, which Arch has. For reading
 scanned PDFs, also install `tesseract` and `tesseract-data-eng`.
 Omarchy already has Tesseract. Update the same way you installed it. Ibis
-never updates itself here, and Settings › Updates says so.
+never updates itself here, and Settings › General › Updates says so.
 
 ## On Hyprland
 
-- **Shortcut.** Open **Settings › Shortcuts** and copy the binding shown
+- **Shortcut.** Open **Settings › General** and copy the binding shown
   there. In the current Hyprland Lua configuration, paste it into your own
   bindings. For `ibis-git`, the Super+I binding is
   `hl.bind("SUPER + I", hl.dsp.exec_cmd("ibis-gtk"))`.

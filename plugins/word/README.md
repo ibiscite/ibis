@@ -7,7 +7,7 @@ Citations in Word are kept in Zotero's own format:
   each citation, since Word's Undo brings back citations but not properties.
 
 Ibis can read citations made with Zotero. To let Ibis manage them, choose
-**Refresh Citations** in the pane and confirm. Declining leaves the document alone.
+**Update Citations** in the pane and confirm. Declining leaves the document alone.
 The native CLI and Office pane use the engine's fields
 method. When a citation style uses notes, Ibis creates Word footnotes.
 ([The fields method](../../docs/cli.md#citations-in-word-libreoffice-and-google-docs).)
@@ -41,7 +41,7 @@ automation.
 ### Mac picker check in Word
 
 1. In a test profile, choose `fixtures/matrix/bibtex.bib`, allow paste and
-   enable **Settings › Word › Editable citations in Word**. Open a blank Word
+   enable **Settings › Editors › Editable citations in Word**. Open a blank Word
    document and leave the Office pane closed. Allow Ibis to control Word
    when macOS prompts. Check **System Settings › Privacy & Security ›
    Automation** if access was previously denied.
@@ -112,7 +112,7 @@ fixtures from Word for Mac.
 ## The Office add-in
 
 The pane uses WordApi 1.5 on desktop Word for Mac and Windows. In the Ibis
-app, open Settings, then **AI & Integrations**, and choose **Set Up Word…**.
+app, open Settings, then **Editors**, and choose **Set Up Word…**.
 Setup makes a certificate for `localhost` and `127.0.0.1` in the Ibis
 settings folder, has this account trust it (macOS asks for your password or
 Touch ID, Windows shows its own warning), and adds the pane to Word, and to

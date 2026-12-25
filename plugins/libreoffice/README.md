@@ -2,7 +2,7 @@
 
 ## The add-on
 
-**Settings › Connections › LibreOffice › Add to LibreOffice** (or `ibis libreoffice
+**Settings › Editors › LibreOffice › Add to LibreOffice** (or `ibis libreoffice
 setup`) hands LibreOffice the Ibis add-on in `extension/`. LibreOffice asks before
 installing it; restart LibreOffice afterwards. Ibis never changes LibreOffice's
 settings. `ibis libreoffice status` says whether it is installed and current.
@@ -32,9 +32,9 @@ In Writer:
   and the bibliography into plain text. The words and formatting stay as they
   are. Track Changes won’t show this step to a reviewer. One Undo brings back
   the live citations, bibliography and document preferences.
-- **Ibis › Refresh Citations** updates citations and the bibliography from the
+- **Ibis › Update Citations** updates citations and the bibliography from the
   details the document carries.
-- **Ibis › Refresh from Current Library** first reads the library Ibis uses,
+- **Ibis › Update from Current Library** first reads the library Ibis uses,
   such as Zotero, and brings its corrections into the document. A reference it
   no longer holds keeps the details in the document.
 - **Ibis › Restyle Document** lets you choose the citation style and language
@@ -52,7 +52,7 @@ In Writer:
   leaves the open document as it is.
 
 A citation or bibliography the person changed by hand stays as they left it, and
-Ibis says so. **Refresh Citations** then offers to write it again.
+Ibis says so. **Update Citations** then offers to write it again.
 One that holds more than Ibis can write again, such as a part marked as deleted, a
 note or a picture, is never rewritten or moved.
 Writer pastes a copied citation as plain text, and the same words may be typed.
@@ -60,7 +60,7 @@ Ibis leaves both as they are and says once that they aren't live. Cite the
 reference again instead of copying a citation.
 
 Ibis can read citations made with Zotero. To let Ibis manage them, choose
-**Refresh Citations** and confirm. Declining leaves the document alone.
+**Update Citations** and confirm. Declining leaves the document alone.
 Each command groups its field and preference changes into one Undo step.
 The add-on calls the hidden `ibis libreoffice edit` helper over bounded
 standard input and output. Only a request identifier travels in the picker’s
