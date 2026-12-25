@@ -2,7 +2,6 @@
 
 import contextlib
 import io
-import json
 import os
 import subprocess
 import tempfile
@@ -63,12 +62,31 @@ class Selection(unittest.TestCase):
             for command in (command[2] for step, command in steps if "app" in step):
                 self.assertRegex(script, rf"(?m)^  (?:[\w:|]+\|)?{name}:{command}[|)]")
 
+    def test_broader_base_runs_its_checks(self):
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+            def git(command, *args):
+                return args[-2] if command == "merge-base" else str(Path(folder) / "passes")
+
+            def between(start, end):
+                if start == end:
+                    return []
+                return ["GUIDE.md"] if start == "near" else ["plugins/word/session.mjs"]
+
+            with mock.patch.multiple(verify, git=git, tree=lambda: "same", between=between), \
+                    mock.patch.object(verify, "run", return_value=True) as run:
+                verify.main(["near"])
+                run.reset_mock()
+                verify.main(["far"])
+                run.assert_called()
+
     def test_a_tree_that_passed_still_says_what_needs_a_device(self):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as said:
             passes = Path(folder) / "passes"
-            passes.write_text(json.dumps({"tree": "same", "quick": False}))
+
             with mock.patch.multiple(verify, git=lambda *args: str(passes), tree=lambda: "same",
-                                     between=lambda *trees: ["plugins/word/session.mjs"]):
+                                     between=lambda *trees: ["plugins/word/session.mjs"]), \
+                    mock.patch.object(verify, "run", return_value=True):
+                self.assertEqual(verify.main([]), 0)
                 self.assertEqual(verify.main([]), 0)
         self.assertIn("Already passed", said.getvalue())
         self.assertIn("Still needs a device: Word pane", said.getvalue())

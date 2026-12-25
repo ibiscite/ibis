@@ -55,11 +55,13 @@ class Failure(Exception):
     pass
 
 
-def expected_packages(target, names):
+def expected_packages(target, names, version):
     if target not in PLATFORMS or not target.endswith("-apple-darwin"):
         raise Failure(f"no packages are known for {target}")
     name = PLATFORMS[target][0]
     required = [f"Ibis-{name}.dmg", f"Ibis-{name}.app.tar.gz", f"ibis-{name}.tar.gz"]
+    if "-nightly." not in version:
+        required.append("ibis-mcp-macOS.mcpb")
     sums = f"SHA256SUMS-{target}.txt"
     missing = [n for n in required + [sums] if n not in names]
     if missing:
@@ -190,7 +192,7 @@ def unpack(path, into, mounts, updater_product=None):
         else:
             untar(path.read_bytes(), into)
         return into, {}
-    if name.endswith(".zip"):
+    if name.endswith((".zip", ".mcpb")):
         with zipfile.ZipFile(path) as archive:
             for member in archive.infolist():
                 if not member.is_dir():
@@ -445,6 +447,11 @@ def check_package(path, notices, options, target):
                 raise Failure(f"{path.name} could not be opened: {error}") from error
             name = path.name
             if name.startswith("ibis-"):
+                if name.endswith(".mcpb"):
+                    manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+                    server = manifest.get("server") if isinstance(manifest, dict) else None
+                    check.require(isinstance(server, dict) and server.get("entry_point") == "ibis"
+                                  and manifest.get("version") == options.version, "wrong MCP bundle manifest")
                 check.command_line(root)
             else:
                 check.notice_files(list(files(root)), "macOS app")
@@ -488,7 +495,7 @@ def check_sums(dist, target, packages):
 def verify(dist, target, notices_folder, options):
     dist = Path(dist)
     notices = load_notices(notices_folder)
-    packages = expected_packages(target, sorted(p.name for p in dist.iterdir()))
+    packages = expected_packages(target, sorted(p.name for p in dist.iterdir()), options.version)
     check_sums(dist, target, packages)
     failures = []
     app_files = []
@@ -515,7 +522,7 @@ def repack_without_notice(source, planted):
     with tempfile.TemporaryDirectory() as work:
         root, _ = unpack(source, Path(work), [])
         Path(root, "THIRD-PARTY-NOTICES.txt").unlink()
-        if planted.name.endswith(".zip"):
+        if planted.name.endswith((".zip", ".mcpb")):
             with zipfile.ZipFile(planted, "w") as archive:
                 for rel, full in files(root):
                     archive.write(full, rel)
@@ -529,7 +536,7 @@ def self_test(dist, target, notices_folder, options):
     """Planted bad copies of the real packages must each be refused."""
     dist = Path(dist)
     notices = load_notices(notices_folder)
-    packages = expected_packages(target, sorted(p.name for p in dist.iterdir()))
+    packages = expected_packages(target, sorted(p.name for p in dist.iterdir()), options.version)
     wrong = argparse.Namespace(**{**vars(options), "version": options.version + ".9", "build": options.build + ".9"})
     passed_open = []
     with tempfile.TemporaryDirectory() as work:

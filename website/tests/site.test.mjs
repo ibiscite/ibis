@@ -63,3 +63,12 @@ test("the published header file preserves page protections and preview noindex",
     ["https://:version.:subdomain.workers.dev/*", ["X-Robots-Tag: noindex"]],
   ]);
 });
+
+test("assistant tabs link to sections of the setup guide", async () => {
+  const html = await read("cli/index.html");
+  const guide = html.match(/href="([^"]+)" data-agent-guide/)[1];
+  assert.equal(guide, "https://github.com/ibiscite/ibis/blob/main/docs/connect-assistants.md");
+  const headings = [...(await read("setup.md")).matchAll(/^## (.+)$/gm)]
+    .map(([, title]) => "#" + title.toLowerCase().replaceAll(",", "").replaceAll(" ", "-"));
+  for (const [, anchor] of html.matchAll(/data-guide="([^"]+)"/g)) assert.ok(headings.includes(anchor), anchor);
+});

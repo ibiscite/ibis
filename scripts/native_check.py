@@ -385,7 +385,7 @@ def matches(app, look):
             until(lambda: app.listed(atlas, census)[:1] == [census], "the whole word first")
             app.chosen(cited[census])
         app.press_return()
-        assert (text := app.cited()) == cited[census], f"Return cited {text}, not the first row shown"
+        assert app.cited() == cited[census], "Return did not cite the first row shown"
     # A row the person moved to stays, while they finish the word and add a page, another work, or both. Then without a pause.
     for start, rest, pause in (("quar", ", p. 23", True), ("quart", "z, p. 23", True), ("quart", "z, p. 23", False),
                                ("quart", "z p. 23", False), ("mineral, quart", "z, p. 23", False),
@@ -404,7 +404,7 @@ def matches(app, look):
             app.chosen(paged)
             look(app.picture)
         app.press_return()
-        assert (text := app.cited()) == paged, f"After {start!r} and {rest!r} Return cited {text}, not the chosen row"
+        assert app.cited() == paged, f"After {start!r} and {rest!r} Return did not cite the chosen row"
     # The chosen row also stays, with another work typed after it, once its page is corrected or the results are sorted another way.
     app.picker()
     app.typed("quart, p. 23")
@@ -415,7 +415,7 @@ def matches(app, look):
     app.typed("5; okoro")
     app.press_return()
     paged = f"(Okoro, 2021; {cited[second][1:-1]}, p. 25)"
-    assert (text := app.cited()) == paged, f"With its page corrected Return cited {text}, not the chosen row"
+    assert app.cited() == paged, f"With its page corrected Return did not cite the chosen row"
     for order in ("picker-sort-by-year", "picker-sort-by-relevance"):  # The second time puts back what was there.
         app.picker()
         app.typed("mineral")
@@ -430,7 +430,7 @@ def matches(app, look):
         app.chosen(cited[second])
         app.typed("; okoro")
         app.press_return()
-        assert (text := app.cited()) == f"(Okoro, 2021; {cited[second][1:]}", f"After {say(order)} Return cited {text}, not the chosen row"
+        assert app.cited() == f"(Okoro, 2021; {cited[second][1:]}", f"After {say(order)} Return did not cite the chosen row"
     # Of two pasted keys Ibis has only one. Choosing a row for that one must not hide that the other is missing.
     app.picker()
     app.typed("@atlas @nobody2020")
@@ -439,7 +439,7 @@ def matches(app, look):
     app.typed("; okoro")
     app.told(say("picker-native-unmatched-segment", query="\u2068nobody2020\u2069"))  # The marks Fluent puts around a name.
     app.press_return()
-    assert not (text := app.cited(1.5)), f"With a key missing Return cited {text}"
+    assert not app.cited(1.5), "Return cited with a key missing"
     # Of two works that match equally well, Return right after typing cites the first or shows both, never the second.
     app.picker()
     app.typed("basalt")

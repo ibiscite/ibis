@@ -199,6 +199,8 @@ class MacOS:
 
     def picture(self, path):
         """Ibis's front window alone, never the desktop behind it, nor a file dialog with the person's own folders."""
+        if self.app is None or self.app.poll() is not None:
+            return
         if self.helper("file-dialog", self.app.pid)["found"]:
             raise RuntimeError("a file dialog is open")
         subprocess.run(["screencapture", "-o", "-x", "-l", str(self.helper("picker", self.app.pid)["window"]), str(path)],
@@ -784,8 +786,8 @@ def journey_main(args):
         passed("bundled toggle opens, hides and reopens the picker in the same native app process")
         attempt.next()
         library_steps(LibraryPage(native, folder), attempt.step)
-        report["status"] = "passed"
         exit_code = attempt.end()
+        report["status"] = "failed" if exit_code else "passed"
     except Unavailable as error:
         exit_code = attempt.end(error)
         report.update(status="unavailable", reason=str(error))

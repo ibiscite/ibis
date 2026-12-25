@@ -12,7 +12,8 @@ trap cleanup EXIT
 
 hdiutil attach -nobrowse -readonly -mountpoint "$mount" dist/Ibis-macOS-Apple-silicon.dmg
 apps=("$mount"/*.app)
-[ "${#apps[@]}" -eq 1 ] && [ -d "${apps[0]}" ]
+[ "${#apps[@]}" -eq 1 ] || exit 1
+[ -d "${apps[0]}" ] || exit 1
 installed="$scratch/${apps[0]##*/}"
 ditto "${apps[0]}" "$installed"
 hdiutil detach "$mount" || hdiutil detach -force "$mount"

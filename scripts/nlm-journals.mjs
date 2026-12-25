@@ -52,23 +52,32 @@ async function records() {
     `${EUTILS}/esearch.fcgi?db=nlmcatalog&term=ncbijournals%5Bfilter%5D&usehistory=y&retmax=0&retmode=json`,
   );
   const { count, webenv, querykey } = search.esearchresult;
+  if (!Number.isSafeInteger(Number(count)) || Number(count) < 1) throw new Error("Invalid journal count");
   const all = [];
   for (let start = 0; start < Number(count); start += BATCH) {
     const file = cache && join(cache, `${start}.json`);
     let batch;
-    if (file && existsSync(file)) {
+    const cached = file && existsSync(file);
+    if (cached) {
       batch = JSON.parse(readFileSync(file, "utf8"));
     } else {
       batch = await json(
         `${EUTILS}/esummary.fcgi?db=nlmcatalog&query_key=${querykey}&WebEnv=${webenv}&retstart=${start}&retmax=${BATCH}&retmode=json`,
       );
+    }
+    const uids = batch.result?.uids;
+    if (!Array.isArray(uids) || uids.length !== Math.min(BATCH, count - start) ||
+        uids.some((uid) => !batch.result[uid] || batch.result[uid].error)) {
+      throw new Error(`Incomplete journal batch at ${start}`);
+    }
+    if (!cached) {
       if (file) {
         mkdirSync(cache, { recursive: true });
         writeFileSync(file, JSON.stringify(batch));
       }
       await sleep(400);
     }
-    for (const uid of batch.result?.uids ?? []) all.push(batch.result[uid]);
+    for (const uid of uids) all.push(batch.result[uid]);
     process.stderr.write(`\r${all.length} of ${count}`);
   }
   process.stderr.write("\n");
