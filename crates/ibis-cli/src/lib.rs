@@ -1515,10 +1515,9 @@ fn open_libraries_using(
         && let Some(check) = matches.subcommand_matches("check")
         // Beside the real manuscript, wherever the person's link to it is.
         && let Some(document) = commands::chosen(check, "document")?
-        && let Some(own) = ibis_engine::own_bibliography(&document)
     {
-        files.push(own);
-        named = true;
+        files.extend(ibis_engine::own_bibliography(&document));
+        named = !files.is_empty();
     }
     // Named libraries replace the app's; servers read the app's only when asked. A
     // preloaded engine never reads the app's settings, and says so if asked to.

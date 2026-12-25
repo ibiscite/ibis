@@ -177,12 +177,15 @@ static REPORTED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     .ok()
 });
 static FULL_CASE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    let pin = r"(?:, \d[\d\-–]*)*(?: (?:& )?n\. ?\d+)?";
     let party = format!(r"[^,;()]{{1,120}}?(?:, {COMPANY}){{0,3}}");
     Regex::new(&format!(
-        r"(?: v\. (?P<defendant>{party})|In re (?P<subject>{party})), (?P<volume>\d{{1,4}}) (?P<reporter>{REPORTER}) (?P<page>\d{{1,5}})(?:, \d[\d\-–]*)*(?: n\.\d+)? \((?P<court>[^()]*?)(?P<year>1[6-9]\d\d|20\d\d)\)"
+        r"(?: v\. (?P<defendant>{party})|In re (?P<subject>{party})), (?P<volume>\d{{1,4}}) (?P<reporter>{REPORTER}) (?P<page>\d{{1,5}}){pin}(?P<parallel>(?:, \d{{1,4}} {REPORTER} \d{{1,5}}{pin})*) \((?P<court>[^()]*?)(?P<year>1[6-9]\d\d|20\d\d)\)"
     ))
     .ok()
 });
+static PARALLEL: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(&format!(r", (\d{{1,4}}) ({REPORTER}) (\d{{1,5}})")).ok());
 static SHORT_CASE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(&format!(r"(?P<volume>\d{{1,4}}) (?P<reporter>{REPORTER}) at \d+")).ok());
 static ID: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\b[Ii]d\.").ok());
@@ -251,7 +254,7 @@ struct Found {
 
 enum Cite {
     Full {
-        key: (String, String),
+        keys: Vec<Reported>,
         text: String,
         name: String,
     },
@@ -291,12 +294,18 @@ fn found_in(line: &str) -> Vec<Found> {
             let start = whole.start() - party.len();
             (start, format!("{party} v. {}", caps["defendant"].trim()))
         };
+        let mut keys = vec![(volume.to_owned(), reporter.to_owned())];
+        let mut text = format!("{name}, {volume} {reporter} {page}");
+        for other in PARALLEL.iter().flat_map(|re| re.captures_iter(&caps["parallel"])) {
+            keys.push((other[1].to_owned(), other[2].to_owned()));
+            text.push_str(&other[0]);
+        }
         found.push(Found {
             start,
             end: whole.end(),
             what: Cite::Full {
-                key: (volume.to_owned(), reporter.to_owned()),
-                text: format!("{name}, {volume} {reporter} {page} ({paren})"),
+                keys,
+                text: format!("{text} ({paren})"),
                 name,
             },
         });
@@ -409,7 +418,17 @@ fn found_in(line: &str) -> Vec<Found> {
 /// The authorities `text` cites, with `lines` counting from 1. Each item
 /// of `lines` is one line, or one paragraph of a Word document.
 pub fn read<'a>(lines: impl IntoIterator<Item = &'a str>) -> Authorities {
-    trace(lines).0
+    // Word traces the original paragraphs. Only text briefs carry emphasis marks.
+    static EMPHASIS: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(
+        r#"\\(?:emph|textit)\{([^{}]+)\}|\*+([^*]+)\*+|_+([^_]+)_+|<i>([^<]+)</i>|<span class="nocase">([^<]+)</span>"#
+    ).ok()
+    });
+    trace(lines.into_iter().map(|line| match EMPHASIS.as_ref() {
+        Some(re) => re.replace_all(line, "$1$2$3$4$5"),
+        None => std::borrow::Cow::Borrowed(line),
+    }))
+    .0
 }
 
 /// Where a citation that names an authority ends: its line, counting from
@@ -423,11 +442,11 @@ pub(crate) struct Traced {
 }
 
 /// [`read`], with where each traced citation ends.
-pub(crate) fn trace<'a>(lines: impl IntoIterator<Item = &'a str>) -> (Authorities, Vec<Traced>) {
+pub(crate) fn trace(lines: impl IntoIterator<Item = impl AsRef<str>>) -> (Authorities, Vec<Traced>) {
     let mut traced = Vec::new();
     let mut table: BTreeMap<(AuthorityKind, String), Authority> = BTreeMap::new();
     // Each full case: its volume and reporter, its name and its table entry.
-    let mut cases: Vec<(Reported, String, Entry)> = Vec::new();
+    let mut cases: Vec<(Vec<Reported>, String, Entry)> = Vec::new();
     let mut untraced = Vec::new();
     let mut last: Option<(AuthorityKind, String)> = None;
     let cite = |table: &mut BTreeMap<_, Authority>, kind: AuthorityKind, text: &str, place: usize| {
@@ -444,20 +463,21 @@ pub(crate) fn trace<'a>(lines: impl IntoIterator<Item = &'a str>) -> (Authoritie
         (kind, sort)
     };
     for (index, line) in lines.into_iter().enumerate() {
+        let line = line.as_ref();
         let place = index + 1;
         for found in found_in(line) {
             let end = found.end;
             let named = match found.what {
-                Cite::Full { key, text, name } => {
+                Cite::Full { keys, text, name } => {
                     let id = cite(&mut table, AuthorityKind::Cases, &text, place);
                     if !cases.iter().any(|(_, _, known)| *known == id) {
-                        cases.push((key, name, id.clone()));
+                        cases.push((keys, name, id.clone()));
                     }
                     Some(id)
                 }
                 Cite::Other { kind, text } => Some(cite(&mut table, kind, &text, place)),
                 Cite::Short { key } => {
-                    let named: Vec<_> = cases.iter().filter(|(known, _, _)| *known == key).collect();
+                    let named: Vec<_> = cases.iter().filter(|(known, _, _)| known.contains(&key)).collect();
                     match named.as_slice() {
                         [(_, _, id)] => Some(id.clone()),
                         _ => None,
@@ -524,6 +544,46 @@ Cf. Okafor v. Lin, 7 F. Supp. 3d 44, 50 (S.D.N.Y. 2014); U.S. Const. amend. XIV,
 Id. Lin, supra, does not help. 40 C.F.R. § 52.21 applies. 99 F.4th at 3.";
 
     #[test]
+    fn parallel_reporters_and_note_pins_trace_to_the_case() {
+        let table = read([
+            "Moss v. Reed, 7 F.3d 44 (1993).",
+            "Vale v. Harbor, 410 U.S. 113, 93 S. Ct. 705, 35 L. Ed. 2d 147 (1973).",
+            "Id. at 120.",
+            "410 U.S. at 120. 93 S. Ct. at 709.",
+            "Vale v. Twill Corp., 550 U.S. 544, 555-56 & n.3 (2007).",
+        ]);
+        assert_eq!(table.authorities.len(), 3);
+        assert_eq!(table.authorities[1].places, [2, 3, 4]);
+        assert_eq!(
+            table.authorities[1].text,
+            "Vale v. Harbor, 410 U.S. 113, 93 S. Ct. 705, 35 L. Ed. 2d 147 (1973)"
+        );
+        assert!(table.untraced.is_empty());
+    }
+
+    #[test]
+    fn emphasized_cases_keep_their_names_and_lines() {
+        for name in [
+            "*Vale v. Harbor Lantern Co.*",
+            "_Vale v. Harbor Lantern Co._",
+            r"\emph{Vale v. Harbor Lantern Co.}",
+            r"\textit{Vale v. Harbor Lantern Co.}",
+            "<i>Vale v. Harbor Lantern Co.</i>",
+        ] {
+            let line = format!("{name}, 512 U.S. 100 (1994).");
+            let table = read(["", &line, "Id. at 104."]);
+            assert_eq!(table.authorities.len(), 1, "{name}");
+            assert_eq!(
+                table.authorities[0].text,
+                "Vale v. Harbor Lantern Co., 512 U.S. 100 (1994)"
+            );
+            assert_eq!(table.authorities[0].places, [2, 3]);
+        }
+        let table = read([r#"<span class="nocase">Élan</span> v. Лампа, 7 F.3d 44 (1993)."#]);
+        assert_eq!(table.authorities[0].text, "Élan v. Лампа, 7 F.3d 44 (1993)");
+    }
+
+    #[test]
     fn a_brief_lists_its_cases_statutes_and_other_authorities_with_their_lines() {
         let read = read(BRIEF.lines());
         let listed: Vec<(AuthorityKind, &str, Vec<usize>)> = read
@@ -570,7 +630,7 @@ Id. Lin, supra, does not help. 40 C.F.R. § 52.21 applies. 99 F.4th at 3.";
         let brief = "\
 See Moss v. Reed, 7 F.3d 44 (1993). In Vale v. Harbor Lantern, Inc., 512 U.S. 100 (1994), the rule is set.
 Id. at 105. See Harbor Lantern Co., Inc. v. Vale, 88 F.3d 210 (2d Cir. 1996); Fen v. Lamp, L.L.C., 9 F.4th 1 (2021).
-Under Vale v. Tide, 410 U.S. 113, 93 S. Ct. 705 (1973), it stands. Id. at 3. See 88 Harv. L. Rev. 10 (1994).";
+Under Vale v. Tide, 410 U.S. 113, 93 S. Ct. ??? (1973), it stands. Id. at 3. See 88 Harv. L. Rev. 10 (1994).";
         let read = read(brief.lines());
         let listed: Vec<_> = read
             .authorities
@@ -587,7 +647,7 @@ Under Vale v. Tide, 410 U.S. 113, 93 S. Ct. 705 (1973), it stands. Id. at 3. See
             ]
         );
         let untraced: Vec<_> = read.untraced.iter().map(|one| one.text.as_str()).collect();
-        assert_eq!(untraced, ["Vale v. Tide, 410 U.S. 113, 93 S. Ct. 705 (1973)", "Id."]);
+        assert_eq!(untraced, ["Vale v. Tide, 410 U.S. 113, 93 S. Ct. ??? (1973)", "Id."]);
     }
 
     #[test]

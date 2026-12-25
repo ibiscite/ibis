@@ -8,8 +8,12 @@ use std::path::{Path, PathBuf};
 /// Manuscripts larger than this are not read for their bibliography.
 const MAX_TEXT: u64 = 8 << 20;
 
-/// The first existing `.bib` the manuscript at `document` names.
-pub fn own_bibliography(document: &Path) -> Option<PathBuf> {
+/// The existing `.bib` files the manuscript at `document` names.
+pub fn own_bibliography(document: &Path) -> Vec<PathBuf> {
+    read_names(document).unwrap_or_default()
+}
+
+fn read_names(document: &Path) -> Option<Vec<PathBuf>> {
     let extension = document.extension()?.to_str()?.to_ascii_lowercase();
     if std::fs::metadata(document).ok()?.len() > MAX_TEXT {
         return None;
@@ -22,7 +26,9 @@ pub fn own_bibliography(document: &Path) -> Option<PathBuf> {
         _ => Vec::new(),
     };
     let folder = document.parent()?;
-    names.into_iter().find_map(|name| {
+    let mut files = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for path in names.into_iter().filter_map(|name| {
         let name = name.trim();
         if name.is_empty() || name.contains("://") {
             return None;
@@ -32,7 +38,12 @@ pub fn own_bibliography(document: &Path) -> Option<PathBuf> {
             path.set_extension("bib");
         }
         (path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")) && path.is_file()).then_some(path)
-    })
+    }) {
+        if seen.insert(path.clone()) {
+            files.push(path);
+        }
+    }
+    Some(files)
 }
 
 /// Names in `\addbibresource[…]{…}` and `\bibliography{a,b}`, outside comments.
@@ -92,14 +103,33 @@ fn front_matter(text: &str) -> Vec<String> {
     names
 }
 
-/// The first string argument of `bibliography(…)`, outside `//` comments.
+/// The file or file list in the first argument of `bibliography(…)`, outside `//` comments.
 fn typst(text: &str) -> Vec<String> {
-    text.lines()
+    let code = text
+        .lines()
         .map(|line| line.split("//").next().unwrap_or_default())
-        .flat_map(|line| line.split("bibliography(").skip(1))
-        .filter_map(|rest| {
-            let rest = rest.trim_start().strip_prefix('"')?;
-            rest.split_once('"').map(|(name, _)| name.to_owned())
+        .collect::<Vec<_>>()
+        .join("\n");
+    code.split("bibliography(")
+        .skip(1)
+        .flat_map(|rest| {
+            let mut rest = rest.trim_start();
+            let list = rest.starts_with('(');
+            if list {
+                rest = &rest[1..];
+            }
+            let mut names = Vec::new();
+            while let Some((name, after)) = rest.trim_start().strip_prefix('"').and_then(|s| s.split_once('"')) {
+                names.push(name.to_owned());
+                if !list {
+                    break;
+                }
+                let Some(next) = after.trim_start().strip_prefix(',') else {
+                    break;
+                };
+                rest = next;
+            }
+            names
         })
         .collect()
 }
@@ -107,6 +137,32 @@ fn typst(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn all_named_bibliographies_are_read() {
+        let folder = tempfile::tempdir().unwrap();
+        let names = [
+            "one.bib",
+            "二 本.bib",
+            "<i>lamp</i>.bib",
+            r#"<span class="nocase">X</span>.bib"#,
+        ];
+        for name in &names[..2] {
+            std::fs::write(folder.path().join(name), "").unwrap();
+        }
+        for (kind, text) in [
+            ("tex", r"\bibliography{one,二 本}"),
+            ("md", "---\nbibliography: [one.bib, '二 本.bib']\n---"),
+            ("typ", r#"#bibliography(("one.bib","二 本.bib"), style: "apa")"#),
+            ("typ", "#bibliography((\n \"one.bib\", // first\n \"二 本.bib\",\n))"),
+        ] {
+            let draft = folder.path().join(format!("draft.{kind}"));
+            std::fs::write(&draft, text).unwrap();
+            let files = own_bibliography(&draft);
+            assert_eq!(files, [folder.path().join(names[0]), folder.path().join(names[1])]);
+        }
+        assert_eq!(latex(&format!("\\bibliography{{{}}}", names.join(","))), names);
+    }
 
     #[test]
     fn each_manuscript_kind_names_its_bibliography() {
@@ -139,8 +195,8 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let draft = folder.path().join("draft.tex");
         std::fs::write(&draft, "\\bibliography{gone,refs}\n").unwrap();
-        assert_eq!(own_bibliography(&draft), None);
+        assert!(own_bibliography(&draft).is_empty());
         std::fs::write(folder.path().join("refs.bib"), "").unwrap();
-        assert_eq!(own_bibliography(&draft), Some(folder.path().join("refs.bib")));
+        assert_eq!(own_bibliography(&draft), [folder.path().join("refs.bib")]);
     }
 }
