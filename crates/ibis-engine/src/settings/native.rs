@@ -1230,13 +1230,7 @@ pub fn settings_backup(
 }
 
 /// The state words of the rows that open a page of their own.
-fn row_states(
-    preferences: &Preferences,
-    editor_on: bool,
-    pause_ai: bool,
-    folder: Option<&SettingsBackupFolder>,
-) -> Vec<SettingsRowState> {
-    let word = |on: bool| if on { "settings-state-on" } else { "settings-state-off" };
+fn row_states(pause_ai: bool, folder: Option<&SettingsBackupFolder>) -> Vec<SettingsRowState> {
     declaration::LINK_ROWS
         .into_iter()
         .map(|row| {
@@ -1252,11 +1246,8 @@ fn row_states(
                     };
                     return SettingsRowState { row, text };
                 }
-                SettingsRowId::AiPermission if pause_ai => "settings-state-paused",
-                SettingsRowId::AiPermission => "settings-state-on",
-                SettingsRowId::OnlinePermission => word(preferences.online_actions),
-                SettingsRowId::EditorPermission => word(editor_on),
-                _ => word(pause_ai),
+                _ if pause_ai => "settings-state-paused",
+                _ => "settings-state-on",
             };
             SettingsRowState {
                 row,
@@ -1408,12 +1399,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Result<S
         library_sources: None,
         recommended_login: None,
         online_services: portable.online_services().into_iter().collect(),
-        row_states: row_states(
-            &preferences,
-            editor_on,
-            settings.device.pause_ai,
-            backup_folder.as_ref(),
-        ),
+        row_states: row_states(settings.device.pause_ai, backup_folder.as_ref()),
         first_run: settings.portable.library.is_none(),
         unpaywall_email: portable.unpaywall_email.clone(),
         kept_bib: settings.device.kept_bib.as_ref().map(|file| file.display().to_string()),
@@ -2540,20 +2526,8 @@ mod tests {
             )
             .unwrap()
         };
-        let state = |saved: &SettingsResult| {
-            saved
-                .row_states
-                .iter()
-                .find(|state| state.row == SettingsRowId::OnlinePermission)
-                .map(|state| state.text.clone())
-        };
         let saved = set(true);
         assert_eq!(saved.online_services, OnlineService::LOOKUP);
-        assert_eq!(
-            state(&saved).as_deref(),
-            Some("On"),
-            "the Privacy row says what it opens"
-        );
         change_settings(
             SettingsChangeRequest::SetOnlineService {
                 service: OnlineService::Crossref,
@@ -2564,7 +2538,7 @@ mod tests {
             |_, _| Ok(0),
         )
         .unwrap();
-        assert_eq!(state(&set(false)).as_deref(), Some("Off"));
+        set(false);
         let saved = set(true);
         assert!(
             !saved.online_services.contains(&OnlineService::Crossref),
