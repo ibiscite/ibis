@@ -34,7 +34,7 @@ pub(super) struct Browser {
     pub waiting: Cell<bool>,
     pub reading: Cell<bool>,
     pub pending: RefCell<Vec<String>>,
-    pub saving: RefCell<Option<adw::Dialog>>,
+    pub saving: RefCell<Option<(adw::Dialog, gtk::Label)>>,
     updating_search: Cell<bool>,
 }
 

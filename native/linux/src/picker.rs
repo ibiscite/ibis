@@ -688,6 +688,38 @@ mod tests {
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
+    fn large_results_fit_four_whole_rows() {
+        adw::init().unwrap();
+        let app = adw::Application::builder()
+            .flags(gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(gio::Cancellable::NONE).unwrap();
+        let PickerWindow { window, picker } = Picker::new_window(&app, None);
+        picker.fit_frame();
+        for _ in 0..10 {
+            let (row, _) = reference_row(&invented_row("2026"), None, None, false);
+            row.set_height_request(109);
+            picker.results.append(&row);
+        }
+        window.present();
+        let until = Instant::now() + Duration::from_secs(2);
+        let view = picker.results.ancestor(gtk::ScrolledWindow::static_type()).unwrap();
+        let fits = || {
+            (3..10).any(|i| {
+                let row = picker.results.row_at_index(i).unwrap();
+                row.compute_bounds(&view)
+                    .is_some_and(|r| r.height() >= 109. && (r.y() + r.height() - view.height() as f32).abs() < 1.)
+            })
+        };
+        while !fits() && Instant::now() < until {
+            glib::MainContext::default().iteration(false);
+        }
+        assert!(fits(), "viewport {}", view.height());
+        window.destroy();
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
     fn a_message_comes_and_goes_without_moving_the_search_or_the_citation() {
         adw::init().unwrap();
         let app = adw::Application::builder()

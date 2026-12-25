@@ -2914,7 +2914,8 @@ public sealed partial record IntakeRow(
     [property: JsonPropertyName("details"), JsonRequired] RecordProperty[] Details,
     [property: JsonPropertyName("reason"), JsonRequired] string Reason,
     [property: JsonPropertyName("state"), JsonRequired] IntakeState State,
-    [property: JsonPropertyName("title"), JsonRequired] string Title);
+    [property: JsonPropertyName("title"), JsonRequired] string Title,
+    [property: JsonPropertyName("existing")] ItemRef? Existing = null);
 
 [JsonConverter(typeof(IntakeStateConverter))]
 public enum IntakeState { Selected, Available, Blocked }
@@ -5364,8 +5365,10 @@ public abstract partial record PreviewWireEffect;
 public sealed partial record PreviewWireEffectCopy(
     [property: JsonPropertyName("text"), JsonRequired] string Text,
     [property: JsonPropertyName("html")] string? Html = null,
+    [property: JsonPropertyName("notice")] string? Notice = null,
     [property: JsonPropertyName("rtf")] string? Rtf = null) : PreviewWireEffect;
-public sealed partial record PreviewWireEffectAdded : PreviewWireEffect;
+public sealed partial record PreviewWireEffectAdded(
+    [property: JsonPropertyName("notice")] string? Notice = null) : PreviewWireEffect;
 public sealed partial record PreviewWireEffectPrint(
     [property: JsonPropertyName("lease"), JsonRequired] ulong Lease,
     [property: JsonPropertyName("path"), JsonRequired] string Path) : PreviewWireEffect;

@@ -395,9 +395,9 @@ pub fn peek(
                         return;
                     };
                     match effect {
-                        Ok(Effect::Added {}) => updated(),
+                        Ok(Effect::Added { .. }) => updated(),
                         Ok(Effect::Page { .. }) => expand(true),
-                        Ok(Effect::Copy { text, html, rtf }) => copy(&parent.clipboard(), &text, html, rtf),
+                        Ok(Effect::Copy { text, html, rtf, .. }) => copy(&parent.clipboard(), &text, html, rtf),
                         Ok(Effect::Uri { uri }) => {
                             gtk::UriLauncher::new(&uri).launch(Some(&parent), gio::Cancellable::NONE, |_| {})
                         }
@@ -688,7 +688,6 @@ pub fn open(
     for child in [
         find_bar.clone().upcast::<gtk::Widget>(),
         scroll.clone().upcast(),
-        status.clone().upcast(),
         retry_page.clone().upcast(),
         toolbar.upcast(),
         change_selection.clone().upcast(),
@@ -698,6 +697,7 @@ pub fn open(
     split.set_content(Some(&reader_content));
     let body = adw::ToolbarView::new();
     body.add_top_bar(&header);
+    body.add_bottom_bar(&status);
     body.set_content(Some(&split));
     let layout = adw::BreakpointBin::new();
     layout.set_child(Some(&body));
@@ -2242,13 +2242,18 @@ impl Reader {
                     reader.say(&word("preview-error-print"));
                 }
                 Effect::PageText { scanned, text } => reader.show_page_text(&window, &text, scanned),
-                Effect::Copy { text, html, rtf } => {
+                Effect::Copy {
+                    text,
+                    html,
+                    rtf,
+                    notice,
+                } => {
                     copy(&window.clipboard(), &text, html, rtf);
-                    reader.say(&word("preview-copied"));
+                    reader.say(&notice.unwrap_or_else(|| word("preview-copied")));
                 }
-                Effect::Added {} => {
+                Effect::Added { notice } => {
                     (reader.picker_updated)();
-                    reader.say(&word("palette-added"));
+                    reader.say(&notice.unwrap_or_else(|| word("palette-added")));
                 }
                 Effect::Uri { uri } => {
                     gtk::UriLauncher::new(&uri).launch(Some(&window), gio::Cancellable::NONE, |_| {})

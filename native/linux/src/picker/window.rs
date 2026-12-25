@@ -548,6 +548,22 @@ impl Picker {
             shown_item_type: Cell::new(true),
             shown_practice: Cell::new(false),
         });
+        // A changed viewport or font gives GTK new row allocations. Wait
+        // until allocation finishes before asking for a different size.
+        let fit = glib::clone!(
+            #[weak]
+            picker,
+            move |_: &gtk::Adjustment| {
+                glib::idle_add_local_once(glib::clone!(
+                    #[weak]
+                    picker,
+                    move || picker.fit_rows()
+                ));
+            }
+        );
+        let adjustment = scrolled.vadjustment();
+        adjustment.connect_changed(fit.clone());
+        adjustment.connect_value_changed(fit);
         picker.bind();
         picker.install_keys(app, &window);
         PickerWindow { window, picker }
@@ -1242,6 +1258,56 @@ impl Picker {
                 tool.set_tooltip_text(Some(&action.description));
                 tool.update_property(&[gtk::accessible::Property::Label(&action.accessible_name)]);
             }
+        }
+    }
+
+    fn fit_rows(&self) {
+        let Some(window) = self.search.root().and_downcast::<adw::ApplicationWindow>() else {
+            return;
+        };
+        let Some(view) = self.results.ancestor(gtk::ScrolledWindow::static_type()) else {
+            return;
+        };
+        if !view.is_mapped() {
+            return;
+        }
+        let available = view.height() + view.margin_bottom();
+        let mut bottom = 0;
+        let mut needed = 0;
+        let offset = self.results.adjustment().map_or(0, |a| a.value() as i32);
+        let first = self.results.row_at_y(offset).map_or(0, |row| row.index());
+        for index in first.. {
+            let Some(row) = self.results.row_at_index(index) else {
+                break;
+            };
+            let Some(bounds) = row.compute_bounds(&view) else { break };
+            let end = (bounds.y() + bounds.height()).ceil() as i32;
+            if first == 0 && index < 4 {
+                needed = end;
+            }
+            if end <= available {
+                bottom = end;
+            } else if index >= 3 {
+                break;
+            }
+        }
+        if needed > available {
+            let mut height = window.height() + needed - available;
+            if let Some(monitor) = window.surface().and_then(|s| s.display().monitor_at_surface(&s)) {
+                height = height.min(monitor.geometry().height());
+            }
+            if height > window.height() && height != window.default_height() {
+                window.set_default_height(height);
+            }
+        }
+        // Leave spare pixels below the viewport, outside the scrolling list.
+        let margin = if bottom > 0 && self.results.height() > available {
+            available - bottom
+        } else {
+            0
+        };
+        if view.margin_bottom() != margin {
+            view.set_margin_bottom(margin);
         }
     }
 

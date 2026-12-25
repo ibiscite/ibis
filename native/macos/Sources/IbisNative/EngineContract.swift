@@ -3141,6 +3141,7 @@ struct IntakeReview: Codable, Hashable, Sendable {
 
 struct IntakeRow: Codable, Hashable, Sendable {
     let details: [RecordProperty]
+    let existing: ItemRef?
     let reason: String
     let state: IntakeState
     let title: String
@@ -5427,8 +5428,8 @@ struct PreviewWireDocument: Codable, Hashable, Sendable {
 }
 
 enum PreviewWireEffect: Codable, Hashable, Sendable {
-    case copy(html: String?, rtf: String?, text: String)
-    case added
+    case copy(html: String?, notice: String?, rtf: String?, text: String)
+    case added(notice: String?)
     case print(lease: UInt64, path: String)
     case pageText(scanned: Bool, text: String)
     case file(name: String, path: String)
@@ -5439,6 +5440,7 @@ enum PreviewWireEffect: Codable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case kind = "kind"
         case html = "html"
+        case notice = "notice"
         case rtf = "rtf"
         case text = "text"
         case lease = "lease"
@@ -5452,8 +5454,8 @@ enum PreviewWireEffect: Codable, Hashable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .kind) {
-        case "copy": self = .copy(html: try container.decodeIfPresent(String.self, forKey: .html), rtf: try container.decodeIfPresent(String.self, forKey: .rtf), text: try container.decode(String.self, forKey: .text))
-        case "added": self = .added
+        case "copy": self = .copy(html: try container.decodeIfPresent(String.self, forKey: .html), notice: try container.decodeIfPresent(String.self, forKey: .notice), rtf: try container.decodeIfPresent(String.self, forKey: .rtf), text: try container.decode(String.self, forKey: .text))
+        case "added": self = .added(notice: try container.decodeIfPresent(String.self, forKey: .notice))
         case "print": self = .print(lease: try container.decode(UInt64.self, forKey: .lease), path: try container.decode(String.self, forKey: .path))
         case "page-text": self = .pageText(scanned: try container.decode(Bool.self, forKey: .scanned), text: try container.decode(String.self, forKey: .text))
         case "file": self = .file(name: try container.decode(String.self, forKey: .name), path: try container.decode(String.self, forKey: .path))
@@ -5467,13 +5469,15 @@ enum PreviewWireEffect: Codable, Hashable, Sendable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case let .copy(html, rtf, text):
+        case let .copy(html, notice, rtf, text):
             try container.encode("copy", forKey: .kind)
             try container.encodeIfPresent(html, forKey: .html)
+            try container.encodeIfPresent(notice, forKey: .notice)
             try container.encodeIfPresent(rtf, forKey: .rtf)
             try container.encode(text, forKey: .text)
-        case .added:
+        case let .added(notice):
             try container.encode("added", forKey: .kind)
+            try container.encodeIfPresent(notice, forKey: .notice)
         case let .print(lease, path):
             try container.encode("print", forKey: .kind)
             try container.encode(lease, forKey: .lease)

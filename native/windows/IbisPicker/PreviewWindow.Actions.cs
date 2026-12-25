@@ -869,14 +869,15 @@ public sealed partial class PreviewWindow
                     await ShareText(shared.Text);
                     break;
                 case PreviewWireEffectCopy { Text: { Length: > 0 } text } copy:
-                    if (Copying.Put(text, copy.Html, copy.Rtf)) SetNotice(Word("preview-copied"));
+                    if (Copying.Put(text, copy.Html, copy.Rtf)) SetNotice(copy.Notice ?? Word("preview-copied"));
                     else ShowProblem(Word("requestFailed"));
                     break;
                 case PreviewWireEffectPage { Problem: var wanted }:
                     AskPages(wanted);
                     break;
-                case PreviewWireEffectAdded:
+                case PreviewWireEffectAdded added:
                     refreshPicker?.Invoke();
+                    if (added.Notice is { } notice) SetNotice(notice);
                     break;
                 case PreviewWireEffectUri link:
                     if (!await PickerWindow.LaunchAsync(link.Uri, action == "open" ? physical : null))

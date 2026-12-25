@@ -962,6 +962,7 @@ enum PickerWord {
     case previewSidebar
     case previewSinceCited
     case previewTryAgain
+    case previewUnverified
     case previewWindow
     case previewZoom
     case previewZoomIn
@@ -1997,6 +1998,7 @@ enum PickerWords {
             .previewSidebar: "إظهار الشريط الجانبي أو إخفاؤه",
             .previewSinceCited: "من آخر استشهاد لك حتى هذه الصفحة",
             .previewTryAgain: "حاول مجددًا",
+            .previewUnverified: "Ibis used the page you entered but couldn’t verify the passage on that page.",
             .previewWindow: "معاينة",
             .previewZoom: "التكبير والتصغير",
             .previewZoomIn: "تكبير",
@@ -2964,6 +2966,7 @@ enum PickerWords {
             .previewSidebar: "Toggle Sidebar",
             .previewSinceCited: "From your last citation through this page",
             .previewTryAgain: "Try Again",
+            .previewUnverified: "Ibis used the page you entered but couldn’t verify the passage on that page.",
             .previewWindow: "Preview",
             .previewZoom: "Zoom",
             .previewZoomIn: "Zoom In",
@@ -3931,6 +3934,7 @@ enum PickerWords {
             .previewSidebar: "Mostrar u ocultar la barra lateral",
             .previewSinceCited: "Desde tu última cita hasta esta página",
             .previewTryAgain: "Volver a intentarlo",
+            .previewUnverified: "Ibis used the page you entered but couldn’t verify the passage on that page.",
             .previewWindow: "Vista previa",
             .previewZoom: "Zoom",
             .previewZoomIn: "Acercar",
@@ -4898,6 +4902,7 @@ enum PickerWords {
             .previewSidebar: "サイドバーを表示／非表示",
             .previewSinceCited: "前回の引用箇所からこのページまで",
             .previewTryAgain: "再試行",
+            .previewUnverified: "Ibis used the page you entered but couldn’t verify the passage on that page.",
             .previewWindow: "プレビュー",
             .previewZoom: "ズーム",
             .previewZoomIn: "拡大",
@@ -5865,6 +5870,7 @@ enum PickerWords {
             .previewSidebar: "显示或隐藏边栏",
             .previewSinceCited: "从上次引用处到此页",
             .previewTryAgain: "重试",
+            .previewUnverified: "Ibis used the page you entered but couldn’t verify the passage on that page.",
             .previewWindow: "预览",
             .previewZoom: "缩放",
             .previewZoomIn: "放大",

@@ -94,11 +94,12 @@ impl Home {
         }
         let group = adw::PreferencesGroup::new();
         page.add(&group);
+        let error = sheet_body(&view, &page);
         let weak = dialog.downgrade();
         let apply = move |home: &Rc<Home>, change| {
             if let Some(dialog) = weak.upgrade() {
                 dialog.set_can_close(false);
-                home.library.saving.replace(Some(dialog));
+                home.library.saving.replace(Some((dialog, error.clone())));
                 home.change_library(change);
             }
         };
@@ -117,6 +118,21 @@ impl Home {
                     .subtitle(&row.reason)
                     .build();
                 list.append(&exp);
+                if let Some(item) = row.existing {
+                    let open = button(&words.open_reference, false);
+                    open.set_valign(gtk::Align::Center);
+                    open.connect_clicked(glib::clone!(
+                        #[weak(rename_to=home)]
+                        self,
+                        #[weak]
+                        dialog,
+                        move |_| {
+                            dialog.close();
+                            home.run(HomeWork::OpenReference { item: item.clone() });
+                        }
+                    ));
+                    exp.add_suffix(&open);
+                }
                 let check = gtk::CheckButton::new();
                 check.update_property(&[gtk::accessible::Property::Label(&row.title)]);
                 exp.add_prefix(&check);
@@ -245,7 +261,6 @@ impl Home {
                 )
             });
         }
-        view.set_content(Some(&page));
         dialog.set_child(Some(&view));
         dialog.present(Some(&self.window));
     }
