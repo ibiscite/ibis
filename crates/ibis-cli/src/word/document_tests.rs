@@ -1,20 +1,33 @@
 #![allow(clippy::unwrap_used)]
 
 use super::*;
+use ibis_core::contract::{Locator, LocatorTerm};
 use ibis_engine::request::ItemSelector;
 use ibis_engine::{Cancellation, Engine};
 use std::path::Path;
 
 /// A stand-in for Word: fields written in place, each in the text or alone in
 /// a footnote at its place.
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Paper {
+    track_after_insert: bool,
+    written: Vec<FieldEdit>,
     confirm_zotero: bool,
     name: String,
     pieces: Vec<(String, String)>,
     fields: Vec<(String, String)>,
     /// Which fields sit in a footnote, by position.
     noted: Vec<bool>,
+    /// Which fields are held, by position.
+    held: Vec<bool>,
+    /// Where `placeholder` inserts instead of the end.
+    insert_at: Option<usize>,
+    /// Whether the next placeholder lands held.
+    new_held: bool,
+    /// Fixed placeholder text reported by `shown`, as Word puts in a new field.
+    placeholder_text: Option<&'static str>,
+    /// Suffix appended to a new placeholder's code, as Writer does.
+    writer_suffix: Option<&'static str>,
     /// Something changes the document after this many reads.
     meddle_after: Option<usize>,
     reads: usize,
@@ -77,6 +90,9 @@ impl Paper {
         self.fields
             .push((" ADDIN ZOTERO_ITEM CSL_CITATION {} ".to_owned(), "typed".to_owned()));
         self.noted.push(false);
+        if !self.held.is_empty() {
+            self.held.push(false);
+        }
     }
 
     fn index(&self, id: &str) -> usize {
@@ -115,10 +131,11 @@ impl Document for Paper {
                 code: code.clone(),
                 text: text.clone(),
                 fixed: false,
-                held: false,
+                held: self.held.get(index).copied().unwrap_or(false),
             })
             .collect();
         Ok(Snapshot {
+            tracked: self.track_after_insert && self.insertions > 0,
             notes: self.noted.iter().filter(|noted| **noted).count() + self.blank_notes,
             ..Snapshot::new(self.name.clone(), self.pieces.clone(), fields)
         })
@@ -126,7 +143,7 @@ impl Document for Paper {
 
     fn placeholder(&mut self, insert: Insertion) -> Result<String, Problem> {
         self.insertions += 1;
-        let (code, footnote) = match insert {
+        let (mut code, footnote) = match insert {
             Insertion::Citation { code, footnote, raised } => {
                 self.raised.push(raised);
                 (code, footnote)
@@ -136,30 +153,51 @@ impl Document for Paper {
                 (code, false)
             }
         };
-        self.fields
-            .push((code, self.typed_into_new.take().unwrap_or_default().into()));
-        self.noted.push(footnote);
-        Ok(self.id(self.fields.len() - 1))
+        if let Some(suffix) = self.writer_suffix {
+            code = format!("{code} {suffix}");
+        }
+        let text = self
+            .typed_into_new
+            .take()
+            .or(self.placeholder_text)
+            .unwrap_or_default()
+            .to_owned();
+        let at = self.insert_at.take().unwrap_or(self.fields.len());
+        self.held.resize(self.fields.len(), false);
+        self.fields.insert(at, (code, text));
+        self.noted.insert(at, footnote);
+        self.held.insert(at, std::mem::take(&mut self.new_held));
+        Ok(self.id(at))
     }
 
     fn shown(&self) -> Option<&str> {
-        Some("")
+        self.writer_suffix
+            .is_none()
+            .then(|| self.placeholder_text.unwrap_or(""))
     }
 
     fn remove(&mut self, id: &str, code: &str) -> Result<(), Problem> {
         let index = self.index(id);
+        let expected = self
+            .writer_suffix
+            .map_or_else(|| code.to_owned(), |suffix| format!("{code} {suffix}"));
+        let empty = self.placeholder_text.unwrap_or("");
         if self
             .fields
             .get(index)
-            .is_some_and(|(now, text)| now == code && text.is_empty())
+            .is_some_and(|(now, text)| *now == expected && text == empty)
         {
             self.fields.remove(index);
             self.noted.remove(index);
+            if index < self.held.len() {
+                self.held.remove(index);
+            }
         }
         Ok(())
     }
 
     fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<(), Problem> {
+        self.written = edits.iter().map(|edit| edit.source.clone()).collect();
         if let Some(problem) = self.write_error.take() {
             return Err(problem);
         }
@@ -734,4 +772,363 @@ fn a_link_that_only_names_zotero_does_not_stop_a_refresh() {
     assert!(matches!(done, Outcome::Written { unresolved: None, .. }), "{done:?}");
     assert_eq!(paper.fields[0], link);
     assert_eq!(paper.fields.len(), citations + 1);
+}
+
+#[test]
+fn inserting_when_projection_cannot_be_reused_formats_twice() {
+    let engine = engine();
+    let count_insert = |paper: &mut Paper, cites: Vec<FieldCite>, style: Option<&str>| {
+        let mut asks = 0;
+        let mut set_asks = 0;
+        let mut working = ask(&engine);
+        let result = run(paper, Command::Insert(cites), style, false, &mut |request| {
+            asks += 1;
+            if request.fields.iter().any(|field| field.set.is_some()) {
+                set_asks += 1;
+            }
+            working(request)
+        });
+        (result, asks, set_asks)
+    };
+
+    // In the middle of an in-text paper.
+    let mut middle = Paper::new();
+    for key in ["vale2024", "muller2019"] {
+        run(
+            &mut middle,
+            Command::Insert(cite(key)),
+            Some("apa"),
+            false,
+            &mut ask(&engine),
+        )
+        .unwrap();
+    }
+    middle.insert_at = Some(1);
+    let (result, asks, _) = count_insert(&mut middle, cite("kim2018"), Some("apa"));
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(asks, 2);
+
+    // In a footnote (note style).
+    let mut footnote = Paper::new();
+    let (result, asks, _) = count_insert(&mut footnote, cite("vale2024"), NOTES);
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(asks, 2);
+    assert_eq!(footnote.noted, [true]);
+
+    // With a bibliography field after it.
+    let mut before_bib = cited(&engine);
+    before_bib.insert_at = Some(2);
+    let (result, asks, _) = count_insert(&mut before_bib, cite("muller2019"), Some("apa"));
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(asks, 2);
+    assert!(
+        before_bib.fields[3].1.contains("Gazetteer"),
+        "{}",
+        before_bib.fields[3].1
+    );
+
+    // With a held field.
+    let mut held = Paper::new();
+    run(
+        &mut held,
+        Command::Insert(cite("vale2024")),
+        Some("apa"),
+        false,
+        &mut ask(&engine),
+    )
+    .unwrap();
+    held.new_held = true;
+    let (result, asks, _) = count_insert(&mut held, cite("muller2019"), Some("apa"));
+    assert!(matches!(result, Ok(Outcome::Written { held: 1, .. })), "{result:?}");
+    assert_eq!(asks, 2);
+
+    // After a refusal: fallback `ask(&snapshot)` must not be reused for `next`.
+    let mut refused = Paper::new();
+    run(
+        &mut refused,
+        Command::Insert(cite("vale2024")),
+        Some("nature"),
+        false,
+        &mut ask(&engine),
+    )
+    .unwrap();
+    let mut with_page = cite("muller2019");
+    with_page[0].locator = Some(Locator {
+        term: LocatorTerm::Page,
+        value: "9".to_owned(),
+    });
+    let (result, asks, set_asks) = count_insert(&mut refused, with_page, Some("nature"));
+    assert_eq!(result, Err(Problem::Refused("locator-not-printed".to_owned())));
+    assert_eq!(set_asks, 2);
+    assert_eq!(asks, 3);
+}
+
+fn invented() -> (tempfile::TempDir, Engine) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("works.bib");
+    let mut books = String::new();
+    for i in 0..101 {
+        let given = ["Mira", "Mira", "Mina", "Marta", "Leo"][i % 5];
+        books.push_str(&format!(
+            "@book{{book{i},author={{Vale, {given}}},title={{Harbour {i}}},publisher={{North}},year={{2020}}}}\n"
+        ));
+    }
+    std::fs::write(&path, books).unwrap();
+    let engine = Engine::new().unwrap().without_file_watches();
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
+    (dir, engine)
+}
+
+// Build the starting paper in one engine call, outside the timing.
+fn starting_paper(engine: &Engine, app: FieldsApp, style: &str, keys: &[usize], notes: bool) -> Paper {
+    let mut paper = Paper::new();
+    for i in 0..keys.len() {
+        let code = if app == FieldsApp::Word {
+            PLACEHOLDER.to_owned()
+        } else {
+            format!("ZOTERO_ITEM CSL_CITATION {{}} RNDold{i}")
+        };
+        paper.fields.push((code, String::new()));
+        paper.noted.push(notes);
+    }
+    let snapshot = paper.read().unwrap();
+    let request = FieldsRequest {
+        adopt_zotero: false,
+        current_library: false,
+        app,
+        prefs: None,
+        style: Some(style.into()),
+        default_style: true,
+        locale: None,
+        places: None,
+        fields: snapshot
+            .fields()
+            .zip(keys)
+            .map(|(mut field, key)| {
+                field.set = Some(FieldSet::Citation(cite(&format!("book{key}"))));
+                field
+            })
+            .collect(),
+    };
+    let answer = match answered(ask(engine)(&request).unwrap()) {
+        Ok(answer) => answer,
+        Err(Problem::Refused(reason))
+            if style != "apa" && matches!(reason.as_str(), "citation" | "style-cannot-write") =>
+        {
+            // Start with existing citations and ask for the refusing style on insertion.
+            let mut existing = starting_paper(engine, app, "apa", keys, notes);
+            existing.pieces.clear();
+            return existing;
+        }
+        Err(error) => panic!("{style}: {error:?}"),
+    };
+    store(&mut paper, &snapshot, &answer, None).unwrap();
+    paper.written.clear();
+    paper.writer_suffix = (app == FieldsApp::Libreoffice).then_some("RNDdeadbeef");
+    paper.placeholder_text = (app == FieldsApp::Word).then_some("0/0/00 0:00:00 AM");
+    paper
+}
+
+fn insert_trial(
+    engine: &Engine,
+    app: FieldsApp,
+    mut paper: Paper,
+    at: usize,
+    twice: bool,
+    style: &str,
+) -> Result<(Paper, usize, std::time::Duration), Problem> {
+    paper.insert_at = Some(at);
+    // Changing tracking forces the original second request with identical engine input.
+    paper.track_after_insert = twice;
+    let mut calls = 0;
+    let mut elapsed = std::time::Duration::ZERO;
+    run_in(
+        &mut paper,
+        app,
+        Command::Insert(cite("book100")),
+        Some(style),
+        false,
+        &mut |request| {
+            calls += 1;
+            let start = std::time::Instant::now();
+            let result = ask(engine)(request);
+            elapsed += start.elapsed();
+            result
+        },
+    )?;
+    Ok((paper, calls, elapsed))
+}
+
+// Only the new random citationID may differ. Keep even JSON whitespace and key order.
+fn edit_bytes(mut paper: Paper, at: usize) -> Vec<u8> {
+    let id = paper.id(at);
+    let new = paper.written.iter_mut().find(|edit| edit.id == id).unwrap();
+    let start = new.code.find("\"citationID\":\"").unwrap() + "\"citationID\":\"".len();
+    assert_eq!(new.code.as_bytes()[start + 10], b'"');
+    new.code.replace_range(start..start + 10, "0000000000");
+    serde_json::to_vec(&paper.written).unwrap()
+}
+
+fn compare_styles(all: bool) {
+    let parts = if all { 6 } else { 1 };
+    let totals = std::thread::scope(|scope| {
+        let runs: Vec<_> = (0..parts)
+            .map(|part| scope.spawn(move || compare_part(all, part, parts)))
+            .collect();
+        runs.into_iter()
+            .map(|run| run.join().unwrap())
+            .fold([0; 4], |sum, one| std::array::from_fn(|i| sum[i] + one[i]))
+    });
+    let [comparisons, reused, differences, refused] = totals;
+    eprintln!("{comparisons} comparisons, {reused} reused, {differences} differences, {refused} matching refusals");
+    assert!(reused > 0);
+    assert_eq!(differences, 0);
+}
+
+fn compare_part(all: bool, part: usize, parts: usize) -> [usize; 4] {
+    let (_dir, engine) = invented();
+    let catalog = engine
+        .styles(&ibis_engine::request::StylesRequest {
+            limit: 20000,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(catalog.total, catalog.styles.len());
+    let mut seed = 12345 + u32::try_from(part).unwrap();
+    let mut random = || {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        (seed >> 8) as usize
+    };
+    let (mut comparisons, mut reused, mut differences) = (0, 0, 0);
+    let mut refused = 0;
+    for style in catalog
+        .styles
+        .iter()
+        .filter(|s| s.parent.is_none())
+        .skip(part)
+        .step_by(parts)
+    {
+        if !all && !["apa", "ieee", "chicago-notes-bibliography", "chicago-author-date"].contains(&style.id.as_str()) {
+            continue;
+        }
+        let n = if all { 5 + random() % 36 } else { 5 };
+        let mut keys = vec![0, 0, 1, 2, 0];
+        keys.extend((5..n).map(|_| random() % 20));
+        for (app, notes) in [(FieldsApp::Word, false), (FieldsApp::Libreoffice, true)] {
+            let base = starting_paper(&engine, app, &style.id, &keys, notes);
+            for at in [0, n / 2, n] {
+                let trial = |twice| insert_trial(&engine, app, base.clone(), at, twice, &style.id);
+                let (one, calls, _) = match trial(false) {
+                    Ok(result) => result,
+                    Err(error @ Problem::Refused(_)) if all => {
+                        assert_eq!(trial(true).err(), Some(error), "{}", style.id);
+                        if at == 0 {
+                            eprintln!("refused {} {app:?}", style.id);
+                        }
+                        refused += 1;
+                        continue;
+                    }
+                    Err(error) => panic!("{}: {error:?}", style.id),
+                };
+                let (two, full, _) = trial(true).unwrap();
+                assert_eq!(full, 2);
+                assert_eq!(calls, if at == n && !one.noted[at] { 1 } else { 2 });
+                reused += usize::from(calls == 1);
+                comparisons += 1;
+                if edit_bytes(one, at) != edit_bytes(two, at) {
+                    differences += 1;
+                    eprintln!("difference {} {app:?} {at}/{n} calls={calls}", style.id);
+                }
+            }
+        }
+    }
+    [comparisons, reused, differences, refused]
+}
+
+#[test]
+fn insertion_sample() {
+    compare_styles(false);
+}
+
+#[test]
+#[ignore = "all independent CSL styles"]
+fn insertion_all_styles() {
+    compare_styles(true);
+}
+
+#[test]
+#[ignore = "release timing"]
+fn insertion_time() {
+    let (_dir, engine) = invented();
+    let app = FieldsApp::Libreoffice;
+    for fresh in [true, false] {
+        for n in [10, 40, 100] {
+            let paper = starting_paper(&engine, app, "apa", &(0..n).collect::<Vec<_>>(), false);
+            let mut timings = [Vec::new(), Vec::new()];
+            for _ in 0..5 {
+                for (i, values) in timings.iter_mut().enumerate() {
+                    let other = fresh.then(invented);
+                    let trial = other.as_ref().map_or(&engine, |(_, engine)| engine);
+                    let (_, calls, time) = insert_trial(trial, app, paper.clone(), n, i == 0, "apa").unwrap();
+                    assert_eq!(calls, 2 - i);
+                    values.push(time);
+                }
+            }
+            for values in &mut timings {
+                values.sort();
+            }
+            eprintln!("fresh={fresh} {n}: {:?} -> {:?}", timings[0][2], timings[1][2]);
+        }
+    }
+}
+
+#[test]
+fn only_field_numbers_and_the_new_placeholder_can_change() {
+    let mut projected = Snapshot::new("paper".into(), vec![], vec![]);
+    for id in ["b1", "pending"] {
+        projected.fields.push(DocField {
+            id: id.into(),
+            at: 0,
+            note: 0,
+            code: PLACEHOLDER.into(),
+            text: String::new(),
+            fixed: false,
+            held: false,
+        });
+    }
+    let mut placed = projected.clone();
+    placed.fields[0].id = "b3".into();
+    placed.fields[1].id = "b4".into();
+    let reuse = |next: &Snapshot| {
+        projected.reuse(
+            next,
+            "b4",
+            FieldsApp::Word,
+            PLACEHOLDER,
+            FieldsAnswer {
+                unprinted: vec!["b1".into(), "pending".into()],
+                ..FieldsAnswer::default()
+            },
+        )
+    };
+    assert_eq!(reuse(&placed).unwrap().unprinted, ["b3", "b4"]);
+    let changes: &[fn(&mut Snapshot)] = &[
+        |s| s.notes += 1,
+        |s| s.tracked = true,
+        |s| s.prefs = Some("changed".into()),
+        |s| s.fields[0].fixed = true,
+        |s| s.fields[0].held = true,
+        |s| s.fields[0].note = 1,
+        |s| s.fields[0].id = "e1.1".into(),
+        |s| s.fields[0].id = "b4".into(),
+        |s| s.fields[0].code.push(' '),
+        |s| s.fields[0].text.push('x'),
+        |s| s.fields[1].code.push(' '),
+        |s| s.fields[1].fixed = true,
+    ];
+    for change in changes {
+        let mut next = placed.clone();
+        change(&mut next);
+        assert!(reuse(&next).is_none(), "{next:?}");
+    }
 }
