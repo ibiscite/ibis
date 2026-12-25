@@ -81,7 +81,7 @@ pub(super) fn outline<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
 pub(super) fn declare_highlights(method: Method, subcommand: Command) -> Command {
     let flag = flags(method);
     subcommand
-    .about("Print the highlights and notes made on a reference in Ibis and Zotero")
+    .about("Print the highlights and notes made on a reference in Zotero")
     .after_help(
         "Each marked passage comes with its page and a citation ready to paste, 100 at a time.\n\n\
          Examples:\n  ibis highlights vale2024lanterns\n  ibis highlights vale2024lanterns --style chicago-author-date --from 100",
@@ -189,7 +189,7 @@ pub(super) fn declare_page_image(method: Method, subcommand: Command) -> Command
     let flag = flags(method);
     subcommand
         .after_help(
-            "Only the Mac app's helper draws pages.\n\nExample:\n  ibis page-image ATTACHMENT 3 --width 1200 --json",
+            "Draws pages wherever Ibis can: on Linux that takes Poppler.\n\nExample:\n  ibis page-image ATTACHMENT 3 --width 1200 --json",
         )
         .arg(attachment_arg())
         .arg(

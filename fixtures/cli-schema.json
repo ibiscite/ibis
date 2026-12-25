@@ -1494,7 +1494,7 @@
                 "$ref": "#/$defs/WarningCode"
               },
               "entry": {
-                "description": "The entry's citation key, or its title when no key is available. Like\n`key`, this is source text for the person's diagnostics, never MCP.\nDisplay labels are bounded to 256 characters.",
+                "description": "The entry's citation key, or its title when no key is available. Like\n`key`, this is source text: a search answer never holds it, and the\nlibrary list gives it to an AI app as library text, with its marks.\nDisplay labels are bounded to 256 characters.",
                 "type": [
                   "string",
                   "null"
@@ -26535,7 +26535,7 @@
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "description": "Ibis and Zotero highlights and notes on a reference's attachments.",
+        "description": "Zotero highlights and notes on a reference's attachments.",
         "properties": {
           "from": {
             "default": null,
@@ -41533,7 +41533,7 @@
                 "$ref": "#/$defs/WarningCode"
               },
               "entry": {
-                "description": "The entry's citation key, or its title when no key is available. Like\n`key`, this is source text for the person's diagnostics, never MCP.\nDisplay labels are bounded to 256 characters.",
+                "description": "The entry's citation key, or its title when no key is available. Like\n`key`, this is source text: a search answer never holds it, and the\nlibrary list gives it to an AI app as library text, with its marks.\nDisplay labels are bounded to 256 characters.",
                 "type": [
                   "string",
                   "null"
