@@ -290,7 +290,9 @@ impl Frames {
     }
     /// The body refers to a Word note here.
     pub fn refer(&mut self, note: String) {
-        if self.current().is_some_and(|index| self.paragraphs[index].part != Part::Hidden)
+        if self
+            .current()
+            .is_some_and(|index| self.paragraphs[index].part != Part::Hidden)
             && let Some(here) = self.here()
         {
             self.notes.insert(note, here);

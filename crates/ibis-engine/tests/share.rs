@@ -833,7 +833,7 @@ fn a_pack_reports_a_reference_whose_date_ris_could_not_write() {
     std::fs::write(
         &library,
         json!([
-            {"id": "ancient", "type": "book", "title": "Ancient tides",
+            {"id": "ancient", "citation-key":"ancient", "type": "book", "title": "Ancient tides",
              "author": [{"family": "Vale", "given": "Ada"}], "issued": {"date-parts": [[-44]]}},
         ])
         .to_string(),
@@ -847,7 +847,7 @@ fn a_pack_reports_a_reference_whose_date_ris_could_not_write() {
             &Cancellation::default(),
         )
         .unwrap();
-    let result = share(&engine, json!({})).unwrap();
+    let result = share(&engine, json!({"items":[{"by":"key","value":"ancient"}]})).unwrap();
     assert_eq!(result.ris_dates_shortened, [0]);
     assert!(!result.complete());
 }

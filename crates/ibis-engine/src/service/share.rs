@@ -210,8 +210,7 @@ impl Engine {
         if ibis_sources::openable_file(&destination).is_some_and(|existing| existing == source) {
             return Ok(());
         }
-        let mut staged =
-            ibis_os::atomic_file::AtomicFile::shared(&destination).map_err(|failure| written(&failure))?;
+        let mut staged = ibis_os::atomic_file::AtomicFile::shared(&destination).map_err(|failure| written(&failure))?;
         cancel.check()?;
         std::io::copy(&mut original, staged.file_mut()).map_err(|failure| written(&failure))?;
         let stored = staged.stored().map_err(|failure| written(&failure))?;
@@ -1566,10 +1565,23 @@ mod tests {
         std::fs::create_dir_all(library_dir.join("papers")).unwrap();
         std::fs::write(library_dir.join("papers/aster.pdf"), b"%PDF-1.4\n%%EOF\n").unwrap();
         let bib = library_dir.join("refs.bib");
-        std::fs::write(&bib, "@book{aster2026, title={Invented}, file={:papers/aster.pdf:PDF}}\n").unwrap();
+        std::fs::write(
+            &bib,
+            "@book{aster2026, title={Invented}, file={:papers/aster.pdf:PDF}}\n",
+        )
+        .unwrap();
         let engine = Engine::new().unwrap().without_file_watches();
         engine.open_file(&bib, &cancel).unwrap();
-        let item = engine.snapshot().unwrap().objects()[0].object.id().clone();
+        let state = engine.state().unwrap();
+        let item = select(
+            state.index.snapshot(),
+            &state.libraries,
+            &ItemSelector::Key("aster2026".into()),
+        )
+        .unwrap()
+        .object
+        .id()
+        .clone();
 
         let copy = folder.path().join("saved.pdf");
         engine.save_pdf_copy(&item, &copy, &cancel).unwrap();

@@ -164,7 +164,7 @@ fn included_files_that_were_not_read_are_named() {
         ),
     );
     assert_eq!(
-        read(fixture.check(&tex, None)).unread_files,
+        read(fixture.check(&tex, None)).unread_files.as_ref(),
         ["chapters/intro", "chapters/methods", "chapters/results"]
     );
     let typ = fixture.file(
@@ -172,7 +172,7 @@ fn included_files_that_were_not_read_are_named() {
         "// #include \"old.typ\"\n#include \"chapters/intro.typ\"\n#include(\"chapters/methods.typ\")\n@vale2024\n",
     );
     assert_eq!(
-        read(fixture.check(&typ, None)).unread_files,
+        read(fixture.check(&typ, None)).unread_files.as_ref(),
         ["chapters/intro.typ", "chapters/methods.typ"]
     );
     let qmd = fixture.file(
@@ -180,7 +180,7 @@ fn included_files_that_were_not_read_are_named() {
         "`{{< include _code.qmd >}}`\n{{{< include _escaped.qmd >}}}\n{{< include _intro.qmd >}}\n{{< include \"chapters/part 2.qmd\" >}}\n[@vale2024]\n",
     );
     assert_eq!(
-        read(fixture.check(&qmd, None)).unread_files,
+        read(fixture.check(&qmd, None)).unread_files.as_ref(),
         ["_intro.qmd", "chapters/part 2.qmd"]
     );
 }

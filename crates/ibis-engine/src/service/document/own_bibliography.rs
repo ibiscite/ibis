@@ -10,7 +10,11 @@ const MAX_TEXT: u64 = 8 << 20;
 
 /// The existing `.bib` files the manuscript at `document` names.
 pub fn own_bibliography(document: &Path) -> Vec<PathBuf> {
-    read_names(document).unwrap_or_default().into_iter().filter(|file| file.is_file()).collect()
+    read_names(document)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|file| file.is_file())
+        .collect()
 }
 
 pub(crate) struct Bibliography {
@@ -29,7 +33,11 @@ impl crate::Engine {
     ) -> Result<Bibliography, ibis_core::contract::EngineError> {
         let files = read_names(document).unwrap_or_default();
         if files.is_empty() {
-            return Ok(Bibliography { engine: None, first: None, failed: Vec::new() });
+            return Ok(Bibliography {
+                engine: None,
+                first: None,
+                failed: Vec::new(),
+            });
         }
         let engine = self.isolated()?;
         let first = files.first().cloned();
@@ -73,7 +81,9 @@ fn read_names(document: &Path) -> Option<Vec<PathBuf>> {
         if path.extension().is_none() {
             path.set_extension("bib");
         }
-        path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")).then_some(path)
+        path.extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("bib"))
+            .then_some(path)
     }) {
         if seen.insert(path.clone()) {
             files.push(path);
@@ -202,9 +212,14 @@ mod tests {
 
     #[test]
     fn each_manuscript_kind_names_its_bibliography() {
-        assert_eq!(latex(r"egin{verbatim}\end{document}ibliography{bad}\end{verbatim}
+        assert_eq!(
+            latex(
+                r"\begin{verbatim}\end{document}\bibliography{bad}\end{verbatim}
 % \end{document}
-ibliography{real}\end {document}ibliography{late}"), ["real"]);
+\bibliography{real}\end {document}\bibliography{late}"
+            ),
+            ["real"]
+        );
         assert_eq!(
             latex("\\bibliographystyle{plain}\n% \\bibliography{old}\n\\bibliography{refs, more}\n"),
             ["refs", " more"]

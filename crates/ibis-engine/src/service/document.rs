@@ -186,8 +186,8 @@ pub struct Read {
     /// `\nocite{*}`: every entry of the bibliography counts as cited.
     pub cites_everything: bool,
     /// Included files that were not read, in document order.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub unread_files: Vec<String>,
+    #[serde(default, skip_serializing_if = "<[String]>::is_empty")]
+    pub unread_files: Box<[String]>,
     /// File names only. Checking through MCP never follows a bibliography.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bibliography: Vec<String>,
@@ -638,7 +638,7 @@ impl Scanned {
             findings: self.findings.clone(),
             complete: self.manuscript.complete(),
             cites_everything: self.manuscript.cites_everything,
-            unread_files: self.manuscript.unread_files.clone(),
+            unread_files: self.manuscript.unread_files.clone().into_boxed_slice(),
             bibliography: Vec::new(),
         }
     }
@@ -790,13 +790,12 @@ impl Engine {
     /// The window checks citations, links and DOI metadata against the `.bib`
     /// files the manuscript names (else the open library), and lists the
     /// citations it read in document order.
-    pub(crate) fn check_with_links(
-        &self,
-        path: &Path,
-        cancel: &Cancellation,
-    ) -> Result<DocumentCheck, EngineError> {
-        let own_bibliography::Bibliography { engine: own, first: additions_file, failed } =
-            self.own_bibliography_engine(path, cancel)?;
+    pub(crate) fn check_with_links(&self, path: &Path, cancel: &Cancellation) -> Result<DocumentCheck, EngineError> {
+        let own_bibliography::Bibliography {
+            engine: own,
+            first: additions_file,
+            failed,
+        } = self.own_bibliography_engine(path, cancel)?;
         let checker = own.as_ref().unwrap_or(self);
         let scanned = checker.scan_manuscript_with_links(path, true, cancel)?;
         let online = scanned.as_ref().ok().map(Scanned::online);

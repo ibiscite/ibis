@@ -712,7 +712,10 @@ fn check_report(result: &CheckResult) -> String {
     let mut coverage = if checked.bibliography.is_empty() {
         cli("home-check-open-library", &[])
     } else {
-        cli("home-check-bibliography", &[("files", &field(&checked.bibliography.join(", ")))])
+        cli(
+            "home-check-bibliography",
+            &[("files", &field(&checked.bibliography.join(", ")))],
+        )
     };
     if !checked.unread_files.is_empty() {
         let files = checked

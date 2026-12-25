@@ -184,8 +184,14 @@ fn season_numbers_are_not_written_as_months() {
         assert!(written.contains(",2020,"), "{written}");
         assert!(!written.contains(&format!("2020-{season}")), "{written}");
     }
-    assert_eq!(date(&serde_json::json!({"date-parts": [[2019, 21], [2021, 24]]})), "2019/2021");
-    assert_eq!(date(&serde_json::json!({"date-parts": [[2020, 22]], "circa": true})), "~2020");
+    assert_eq!(
+        date(&serde_json::json!({"date-parts": [[2019, 21], [2021, 24]]})),
+        "2019/2021"
+    );
+    assert_eq!(
+        date(&serde_json::json!({"date-parts": [[2020, 22]], "circa": true})),
+        "~2020"
+    );
 }
 
 #[test]

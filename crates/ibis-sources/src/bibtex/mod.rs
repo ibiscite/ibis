@@ -425,7 +425,10 @@ fn drop_copies(
             let spelling = *spellings.entry(key.to_lowercase()).or_insert(key);
             if spelling != key {
                 // Case-sensitive tools can cite both. This is only a portability warning.
-                repeats.push(SourceWarning { code: WarningCode::KeyCase, ..warning.for_entry(Some(spelling)) });
+                repeats.push(SourceWarning {
+                    code: WarningCode::KeyCase,
+                    ..warning.for_entry(Some(spelling))
+                });
             }
             return true;
         };

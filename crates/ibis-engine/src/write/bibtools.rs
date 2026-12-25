@@ -445,14 +445,12 @@ fn key_findings(path: &Path, text: &str) -> Vec<Finding> {
         .collect()
 }
 
+type Renames = (Vec<(String, String)>, Vec<String>);
+
 /// New keys for every entry that does not follow `style`, never one in use
 /// or listed by a group in a `@comment` block. Also returns the keys kept
 /// because a `@comment` block lists them.
-fn renames(
-    path: &Path,
-    file: &BibFile<'_>,
-    style: KeyStyle,
-) -> Result<(Vec<(String, String)>, Vec<String>), EngineError> {
+fn renames(path: &Path, file: &BibFile<'_>, style: KeyStyle) -> Result<Renames, EngineError> {
     let records: BTreeMap<String, CitableFields> = records(path)?.into_iter().collect();
     let in_comment = tools::comment_mentions(file);
     let mut taken: BTreeSet<String> = BTreeSet::new();

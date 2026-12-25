@@ -214,11 +214,17 @@ impl Work {
         let path = stage.path().join(&filename);
         let mut review = crate::service::PackReview::default();
         let own = match document.as_deref() {
-            Some(path) => self.engine.own_bibliography_engine(path, &self.cancel)
-                .map_err(|error| self.words.error(error))?.engine,
+            Some(path) => {
+                self.engine
+                    .own_bibliography_engine(path, &self.cancel)
+                    .map_err(|error| self.words.error(error))?
+                    .engine
+            }
             None => None,
         };
-        let pack = own.as_ref().unwrap_or(&self.engine)
+        let pack = own
+            .as_ref()
+            .unwrap_or(&self.engine)
             .share_with_review(
                 &ShareRequest {
                     items,
@@ -256,10 +262,7 @@ impl Work {
             );
         }
         for title in review.ris_dates_shortened {
-            exclusions.push(
-                self.words
-                    .with("home-pack-ris-date-shortened", &[("title", &title)]),
-            );
+            exclusions.push(self.words.with("home-pack-ris-date-shortened", &[("title", &title)]));
         }
         for (id, titles) in [
             ("home-pack-no-files", review.missing),

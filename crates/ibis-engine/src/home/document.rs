@@ -242,12 +242,18 @@ impl Work {
         let mut notes = Vec::new();
         if !failed.is_empty() {
             let path_parent = path.parent().unwrap_or(path);
-            let files = failed.iter().map(|path| path.strip_prefix(path_parent).unwrap_or(path).display().to_string())
-                .collect::<Vec<_>>().join(", ");
+            let files = failed
+                .iter()
+                .map(|path| path.strip_prefix(path_parent).unwrap_or(path).display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
             notes.push(self.words.with("home-check-bib-failed", &[("files", &files)]));
         }
         if !read.bibliography.is_empty() {
-            notes.push(self.words.with("home-check-bibliography", &[("files", &read.bibliography.join(", "))]));
+            notes.push(
+                self.words
+                    .with("home-check-bibliography", &[("files", &read.bibliography.join(", "))]),
+            );
         } else if failed.is_empty() {
             notes.push(self.words.get("home-check-open-library"));
         }
@@ -785,7 +791,11 @@ fn additions(bibliography: Option<&Path>, findings: &[Finding]) -> Option<(std::
 }
 
 pub(super) fn export_summary(words: Words, mut summary: String, records: &CitationResult) -> String {
-    let count = records.losses.iter().filter(|loss| loss.field == ibis_core::contract::LossField::PublicationDate).count();
+    let count = records
+        .losses
+        .iter()
+        .filter(|loss| loss.field == ibis_core::contract::LossField::PublicationDate)
+        .count();
     if count > 0 {
         summary.push(' ');
         summary.push_str(&words.counted("home-export-short-dates", &[("count", count)]));

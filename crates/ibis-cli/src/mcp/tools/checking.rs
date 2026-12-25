@@ -155,9 +155,7 @@ pub(super) fn check(
                 answer["bibliography"] = json!(read.bibliography);
             }
             if !read.unread_files.is_empty() {
-                answer["unread_files"] = json!(
-                    read.unread_files.iter().take(MAX_FINDINGS).collect::<Vec<_>>()
-                );
+                answer["unread_files"] = json!(read.unread_files.iter().take(MAX_FINDINGS).collect::<Vec<_>>());
             }
             if !set_offers.is_empty() {
                 answer["set_offers"] = json!(

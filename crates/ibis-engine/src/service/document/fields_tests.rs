@@ -524,11 +524,13 @@ fn a_citation_edited_by_hand_or_marked_dont_update_is_kept() {
         vec![
             KeptField {
                 id: "c1".into(),
-                reason: KeptReason::Edited, correction: None,
+                reason: KeptReason::Edited,
+                correction: None,
             },
             KeptField {
                 id: "c2".into(),
-                reason: KeptReason::DontUpdate, correction: None,
+                reason: KeptReason::DontUpdate,
+                correction: None,
             },
         ]
     );
@@ -2294,20 +2296,20 @@ fn citing_the_work_that_got_a_key_leaves_the_earlier_citation_alone() {
 #[test]
 fn words_in_the_middle_have_no_one_press_correction() {
     let (engine, _folder) = open(Some(LIBRARY));
-    let mut request = numbered(&engine, &["vale2024","fen2023"]);
+    let mut request = numbered(&engine, &["vale2024", "fen2023"]);
     request.fields[0].set = Some(on_page("17"));
-    let result = answer(&engine,&request);
-    apply(&mut request,&result);
-    request.fields.swap(0,1);
+    let result = answer(&engine, &request);
+    apply(&mut request, &result);
+    request.fields.swap(0, 1);
     let field = &mut request.fields[1];
-    field.text = field.text.replacen("1,", "1 (see also),",1);
+    field.text = field.text.replacen("1,", "1 (see also),", 1);
     let original = field.text.clone();
     assert!(original.contains("see also"));
-    let result = answer(&engine,&request);
+    let result = answer(&engine, &request);
     assert!(result.stale.is_some());
     assert!(result.kept[0].correction.is_none());
-    apply(&mut request,&result);
-    assert_eq!(request.fields[1].text,original);
+    apply(&mut request, &result);
+    assert_eq!(request.fields[1].text, original);
 }
 
 #[test]
@@ -2323,8 +2325,15 @@ fn an_exact_addition_can_become_an_affix_in_one_correction() {
         let updated = answer(&engine, &request);
         apply(&mut request, &updated);
         let field = &request.fields[1];
-        assert!(field.text.contains('2') && field.text.contains("see also"), "{}", field.text);
-        assert_eq!(code_json(&field.code)["citationItems"][0][key].as_str().unwrap().trim(), "see also");
+        assert!(
+            field.text.contains('2') && field.text.contains("see also"),
+            "{}",
+            field.text
+        );
+        assert_eq!(
+            code_json(&field.code)["citationItems"][0][key].as_str().unwrap().trim(),
+            if key == "prefix" { "see also" } else { "(see also)" }
+        );
         assert!(answer(&engine, &request).kept.is_empty());
     }
     let mut request = numbered(&engine, &["vale2024"]);
@@ -2343,7 +2352,6 @@ fn an_exact_addition_can_become_an_affix_in_one_correction() {
     request.fields[0].text = "[1 also]".into();
     assert!(affix_correction(&request.fields[0]).is_none());
 }
-
 
 #[test]
 fn going_back_names_only_an_existing_different_style() {

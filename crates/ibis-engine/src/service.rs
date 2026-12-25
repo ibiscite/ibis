@@ -58,7 +58,6 @@ mod shorthand;
 pub use bibfile::*;
 pub use choices::Choices;
 pub use clues::{ClueCandidate, CluesRequest, CluesResult};
-pub(crate) use document::{DocumentCheck, OnlineDocument};
 pub use document::{
     CheckRequest, CheckResult, Checked as DocumentChecked, CitationPlace, CorrectedCite, ExportRequest, ExportResult,
     Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest,
@@ -69,6 +68,7 @@ pub use document::{
     WordStep, citation_spaces, missing_work, own_bibliography, plan_placement, plan_word_placement,
 };
 pub(crate) use document::{CitedInField, bibliography_heading};
+pub(crate) use document::{DocumentCheck, OnlineDocument};
 pub use ibis_sources::project::{Doubt, EntryRefusal, KeyCheck, ProjectProblem, ProjectRead};
 pub use project::{
     EntryResult, ProjectAssessment, ProjectAssessmentState, ProjectKey, ProjectMutation, ProjectResult,

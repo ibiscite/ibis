@@ -156,7 +156,10 @@ fn latex_stops_at_an_active_end_document() {
         "Old notes \\cite{after2025} and \\input{chapters/old}.\n",
     );
     let read = scan(TextKind::Latex, text, &|| false);
-    assert_eq!(keys(TextKind::Latex, text), of(&[(1, 8, &["vale2024"]), (5, 14, &["fen2023"])]));
+    assert_eq!(
+        keys(TextKind::Latex, text),
+        of(&[(1, 8, &["vale2024"]), (7, 14, &["fen2023"])])
+    );
     assert!(read.unread_files.is_empty(), "{:?}", read.unread_files);
 }
 

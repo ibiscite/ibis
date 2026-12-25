@@ -216,7 +216,9 @@ pub(crate) fn page_range(value: &str) -> Option<(&str, &str)> {
 /// Ranges, approximate dates and seasons fall back to `first_year` / `date_text`.
 fn exact_date(value: &Value, complete: bool) -> Option<String> {
     if value.get("circa").is_some_and(|v| v != false && v != 0)
-        || value.get("season").is_some() || date_text(value).is_some() {
+        || value.get("season").is_some()
+        || date_text(value).is_some()
+    {
         return None;
     }
     let [parts] = value.get("date-parts")?.as_array()?.as_slice() else {

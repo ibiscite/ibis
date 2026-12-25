@@ -383,7 +383,14 @@ impl Engine {
         };
         let save_pins = || {
             if let Some(bytes) = &pins_after {
-                write_if_same(AtomicFile::new, &pins_path, saved.as_deref(), bytes, MAX_PINS_BYTES as u64, cancel)?;
+                write_if_same(
+                    AtomicFile::new,
+                    &pins_path,
+                    saved.as_deref(),
+                    bytes,
+                    MAX_PINS_BYTES as u64,
+                    cancel,
+                )?;
             }
             Ok::<_, EngineError>(())
         };
@@ -391,7 +398,14 @@ impl Engine {
             save_pins()?;
         }
         if before.as_deref() != Some(after.as_bytes()) && (!forgetting || before.is_some()) {
-            write_if_same(AtomicFile::export, &path, before.as_deref(), after.as_bytes(), MAX_SET_BYTES, cancel)?;
+            write_if_same(
+                AtomicFile::export,
+                &path,
+                before.as_deref(),
+                after.as_bytes(),
+                MAX_SET_BYTES,
+                cancel,
+            )?;
         }
         if forgetting {
             save_pins()?;
@@ -523,14 +537,14 @@ impl Engine {
     }
 }
 
-#[cfg(all(test,unix))]
+#[cfg(all(test, unix))]
 #[test]
 fn project_pins_stay_private_on_creation_and_replacement() {
     use std::os::unix::fs::PermissionsExt;
     let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("project-keys.json");
-    for before in [None,Some(b"{}".as_slice())] {
-        write_if_same(AtomicFile::new,&path,before,b"{}",1024,&Cancellation::default()).unwrap();
-        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,0o600);
+    let path = folder.path().canonicalize().unwrap().join("project-keys.json");
+    for before in [None, Some(b"{}".as_slice())] {
+        write_if_same(AtomicFile::new, &path, before, b"{}", 1024, &Cancellation::default()).unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
     }
 }

@@ -557,7 +557,8 @@ impl Outcome {
     pub(crate) fn nothing() -> Self {
         Self::Written {
             written: 0,
-            kept: 0, style_back: None,
+            kept: 0,
+            style_back: None,
             edited: 0,
             held: 0,
             stale: None,
@@ -868,7 +869,8 @@ pub(crate) fn carry(document: &mut dyn Document, app: FieldsApp) -> Result<Outco
     }
     Ok(Outcome::Written {
         written: edits.len(),
-        kept: 0, style_back: None,
+        kept: 0,
+        style_back: None,
         edited: 0,
         held: 0,
         stale: None,

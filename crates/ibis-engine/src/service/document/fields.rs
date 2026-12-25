@@ -218,35 +218,61 @@ struct FieldReview {
 // Only an addition on one side of the entire old result can become an
 // affix. A sorted or collapsed cluster has no reliable first or last item.
 fn affix_correction(field: &Field) -> Option<(FieldSet, &str)> {
-    let Read::Citation { json, .. } = Read::parse(&field.code)? else { return None };
+    let Read::Citation { json, .. } = Read::parse(&field.code)? else {
+        return None;
+    };
     let properties = json.get("properties")?;
     if properties.get("custom").is_some() || properties["dontUpdate"] == true || field.held {
         return None;
     }
     let old = properties.get("plainCitation")?.as_str()?;
     let open = old.chars().next()?;
-    let close = match open { '[' => ']', '(' => ')', _ => return None };
+    let close = match open {
+        '[' => ']',
+        '(' => ')',
+        _ => return None,
+    };
     let inside = old.strip_prefix(open)?.strip_suffix(close)?;
     let shown = field.text.strip_prefix(open)?.strip_suffix(close)?;
-    if inside.is_empty() || shown.find(inside)? != shown.rfind(inside)? { return None; }
+    if inside.is_empty() || shown.find(inside)? != shown.rfind(inside)? {
+        return None;
+    }
     let items = json.get("citationItems")?.as_array()?;
     let unsorted = is_unsorted(&json);
-    if items.len() > 1 && (!unsorted || inside.split("; ").count() != items.len()) { return None; }
+    if items.len() > 1 && (!unsorted || inside.split("; ").count() != items.len()) {
+        return None;
+    }
     let (at, key, piece) = if let Some(tail) = shown.strip_prefix(inside) {
         (items.len().checked_sub(1)?, "suffix", tail)
     } else {
         (0, "prefix", shown.strip_suffix(inside)?)
     };
     // A digit touching the old number could be a correction to that number.
-    let boundary = if key == "suffix" { piece.chars().next()? } else { piece.chars().next_back()? };
-    if boundary.is_alphanumeric() || piece.trim().is_empty() || items.get(at)?.get(key).is_some() { return None; }
-    let cites = (0..items.len()).map(|index| {
-        let mut now = PickerDetails::default();
-        if index == at {
-            if key == "suffix" { now.suffix = Some(piece.into()); } else { now.prefix = Some(piece.into()); }
-        }
-        CorrectedCite::Kept { index, was: PickerDetails::default(), now }
-    }).collect();
+    let boundary = if key == "suffix" {
+        piece.chars().next()?
+    } else {
+        piece.chars().next_back()?
+    };
+    if boundary.is_alphanumeric() || piece.trim().is_empty() || items.get(at)?.get(key).is_some() {
+        return None;
+    }
+    let cites = (0..items.len())
+        .map(|index| {
+            let mut now = PickerDetails::default();
+            if index == at {
+                if key == "suffix" {
+                    now.suffix = Some(piece.into());
+                } else {
+                    now.prefix = Some(piece.into());
+                }
+            }
+            CorrectedCite::Kept {
+                index,
+                was: PickerDetails::default(),
+                now,
+            }
+        })
+        .collect();
     Some((FieldSet::Correct { cites, unsorted }, piece))
 }
 
@@ -1052,7 +1078,8 @@ fn refresh(
                 // Recheck the exact correction against the original field and
                 // require the style to actually print the added words.
                 let kept_as = if matches!(field.set, Some(FieldSet::Correct { .. }))
-                    && affix_correction(field).is_some_and(|(set, piece)| field.set.as_ref() == Some(&set) && plain.contains(piece.trim()))
+                    && affix_correction(field)
+                        .is_some_and(|(set, piece)| field.set.as_ref() == Some(&set) && plain.contains(piece.trim()))
                 {
                     None
                 } else if field.held {
@@ -1262,7 +1289,8 @@ fn refresh(
         if previous == prefs.written.style {
             return None;
         }
-        let title = crate::settings::custom_styles::document_info(&previous).map(|(name, _)| name)
+        let title = crate::settings::custom_styles::document_info(&previous)
+            .map(|(name, _)| name)
             .or_else(|| ibis_csl::style_title(&previous).ok().map(str::to_owned))?;
         Some(crate::catalogue::say(None, "document-style-back", &[("style", &title)]))
     });

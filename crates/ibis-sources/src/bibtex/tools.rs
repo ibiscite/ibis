@@ -1073,7 +1073,7 @@ mod tests {
         let ordered = sorted(&read(text));
         assert!(ordered.contains("vale2024,title={South}") && ordered.contains("Vale2024,title={North}"));
         let (changed, _) = rekey(&read(&ordered), &[("Vale2024".into(), "coast".into())]);
-        assert_eq!(changed, ordered.replace("Vale2024","coast"));
+        assert_eq!(changed, ordered.replace("Vale2024", "coast"));
     }
 
     #[test]

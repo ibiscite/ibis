@@ -142,7 +142,10 @@ fn push_unread(out: &mut Vec<String>, raw: &str, latex: bool) {
         || path.len() > 1024
         || path.chars().any(char::is_control)
         || (latex && path.contains('\\'))
-        || path.as_bytes().windows(2).any(|pair| matches!(pair, [b'#', b'1'..=b'9']))
+        || path
+            .as_bytes()
+            .windows(2)
+            .any(|pair| matches!(pair, [b'#', b'1'..=b'9']))
     {
         return;
     }
@@ -401,7 +404,10 @@ const VERBATIM: [&str; 6] = ["verbatim", "verbatim*", "lstlisting", "minted", "c
 /// Active LaTeX only, for reading the bibliography commands under the same
 /// comment, verbatim and end-of-document rules as the citation reader.
 pub fn active_latex(text: &str) -> Option<String> {
-    mask_latex(text, &mut Work::new(text.len().max(marker::MAX_MARKER_BYTES), &|| false))
+    mask_latex(
+        text,
+        &mut Work::new(text.len().max(marker::MAX_MARKER_BYTES), &|| false),
+    )
 }
 
 fn mask_latex(text: &str, work: &mut Work<'_>) -> Option<String> {

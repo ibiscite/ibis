@@ -294,7 +294,6 @@ mod tests {
         CitableFields::new(map)
     }
 
-
     #[test]
     fn languages_are_a_code_list_and_a_missing_title_is_refused() {
         for untitled in [

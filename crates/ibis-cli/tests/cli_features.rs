@@ -363,13 +363,14 @@ fn bib_export_reports_left_out_titles_on_stderr_for_all_document_and_piped_expor
             .output()?;
         let stdout = String::from_utf8(output.stdout)?;
         let stderr = String::from_utf8(output.stderr)?;
-        assert!(output.status.success(), "{stdout}{stderr}");
+        let expected = if extra.contains(&"--all") { 1 } else { 0 };
+        assert_eq!(output.status.code(), Some(expected), "{stdout}{stderr}");
         Ok((stdout, stderr))
     };
 
     // --all piped (stdout is clean BibTeX, stderr names omitted keyless and doubled titles).
     let (stdout, stderr) = run_export(&[&lib1, &lib2], &["--all"])?;
-    assert!(stdout.contains("@book{vale2024,"), "{stdout}");
+    assert!(!stdout.contains("@book{vale2024,"), "{stdout}");
     assert!(!stdout.contains("Maps Without a Key"), "{stdout}");
     assert!(stderr.contains("Maps Without a Key"), "{stderr}");
     assert!(stderr.contains("(vale2024)"), "{stderr}");
@@ -390,5 +391,34 @@ fn bib_export_reports_left_out_titles_on_stderr_for_all_document_and_piped_expor
     let (stdout, stderr) = run_export(&[&lib1, &lib3], &["--document", draft.to_str().unwrap()])?;
     assert!(stdout.contains("@book{vale2024,"), "{stdout}");
     assert!(stdout.contains("@book{VALE2024,"), "{stdout}{stderr}");
+    Ok(())
+}
+
+#[test]
+fn sorting_then_renaming_preserves_both_case_distinct_keys() -> Result {
+    let home = ibis_engine::test_support::TestHome::new()?;
+    let path = home.path().join("refs.bib");
+    std::fs::write(
+        &path,
+        "@book{vale2024,title={South},author={Fen, Rui},year={2023}}\n@book{Vale2024,title={North},author={Lee, Jo},year={2022}}\n",
+    )?;
+    for (args, keys) in [
+        (&["--sort"][..], ["vale2024", "Vale2024"]),
+        (&["--key-style", "author-year"][..], ["fen2023", "lee2022"]),
+    ] {
+        let output = home
+            .command(env!("CARGO_BIN_EXE_ibis"))
+            .args(["bib", "fix"])
+            .arg(&path)
+            .args(args)
+            .arg("--yes")
+            .output()?;
+        assert!(output.status.success(), "{output:?}");
+        let text = std::fs::read_to_string(&path)?;
+        assert_eq!(text.matches("@book{").count(), 2, "{text}");
+        for (key, title) in keys.into_iter().zip(["South", "North"]) {
+            assert!(text.contains(&format!("@book{{{key},title={{{title}}}")), "{text}");
+        }
+    }
     Ok(())
 }

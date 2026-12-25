@@ -272,7 +272,12 @@ fn opening_checks_offline_even_when_online_actions_are_enabled() {
     let Some(HomeResult::Report { report }) = opened.result else {
         panic!("{}", opened.status)
     };
-    assert!(report.note.unwrap().contains(&Words(Language::default()).get("home-local-first")));
+    assert!(
+        report
+            .note
+            .unwrap()
+            .contains(&Words(Language::default()).get("home-local-first"))
+    );
     assert_eq!(report.citations[0].works, ["An Invented Lantern"]);
 }
 
@@ -490,7 +495,10 @@ fn an_unwritten_ris_date_names_the_reference_in_the_pack_review() {
     fs::write(&path, "Read [@ancient].").unwrap();
     let job = fixture.run(HomeWork::Share {
         source: HomePackSource::Document { path },
-        options: HomePackOptions::default(),
+        options: HomePackOptions {
+            reference_files: true,
+            ..Default::default()
+        },
     });
     let Some(HomeResult::Pack { pack }) = job.result else {
         panic!("{}", job.status)
@@ -1156,7 +1164,11 @@ fn a_check_uses_the_manuscripts_own_bibliography_and_names_it() {
     )
     .unwrap();
     let path = fixture.path("draft.tex");
-    fs::write(&path, "\\cite{paper2025} and \\cite{lantern2026}.\n\\bibliography{refs}\n").unwrap();
+    fs::write(
+        &path,
+        "\\cite{paper2025} and \\cite{lantern2026}.\n\\bibliography{refs}\n",
+    )
+    .unwrap();
 
     let report = fixture.report(HomeWork::CheckDocumentLocal { path });
     assert!(

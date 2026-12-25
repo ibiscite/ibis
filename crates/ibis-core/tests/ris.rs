@@ -158,10 +158,7 @@ fn ranged_seasonal_approximate_and_text_dates_keep_what_ris_allows_and_report_om
         "issued": {"literal": "Spring 2023"}
     })))
     .unwrap();
-    assert_eq!(
-        text_with_year.text,
-        "TY  - ELEC\r\nPY  - 2023\r\nER  - \r\n"
-    );
+    assert_eq!(text_with_year.text, "TY  - ELEC\r\nPY  - 2023\r\nER  - \r\n");
     assert!(text_with_year.date_shortened);
 
     let text_only = ris::record(&fields(json!({

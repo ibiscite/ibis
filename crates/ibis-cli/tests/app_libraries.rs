@@ -695,8 +695,8 @@ fn doctor_lists_saved_web_libraries() {
 fn with_pdf_words() -> (Home, PathBuf, PathBuf) {
     let home = Home::new();
     let settings = home.choose(PROFILE, &home.library("quiet.bib"));
-    let (code,out,err) = home.run(&["settings","get","online_actions"]);
-    assert_eq!(code,0,"{out}{err}");
+    let (code, out, err) = home.run(&["settings", "get", "online_actions"]);
+    assert_eq!(code, 0, "{out}{err}");
     let words = home.home.config_dir().join("cache/com.ibiscite.ibis/pdf-words");
     std::fs::create_dir_all(&words).unwrap();
     std::fs::write(words.join("a".repeat(64)), "invented pdf words").unwrap();
@@ -706,8 +706,8 @@ fn with_pdf_words() -> (Home, PathBuf, PathBuf) {
 #[test]
 fn settings_set_retires_pdf_words_without_a_running_app() {
     let (home, _, words) = with_pdf_words();
-    let (code,out,err) = home.run(&["settings","set","library.zotero","user"]);
-    assert_eq!(code,0,"{out}{err}");
+    let (code, out, err) = home.run(&["settings", "set", "library.zotero", "user"]);
+    assert_eq!(code, 0, "{out}{err}");
     assert!(!words.exists());
 }
 
@@ -715,7 +715,7 @@ fn settings_set_retires_pdf_words_without_a_running_app() {
 fn removal_between_processes_retires_pdf_words_on_the_next_open() {
     let (home, settings, words) = with_pdf_words();
     std::fs::write(settings, r#"{"schema_version":2}"#).unwrap();
-    let (code,out,err) = home.run(&["settings","get","online_actions"]);
-    assert_eq!(code,0,"{out}{err}");
+    let (code, out, err) = home.run(&["settings", "get", "online_actions"]);
+    assert_eq!(code, 0, "{out}{err}");
     assert!(!words.exists());
 }
