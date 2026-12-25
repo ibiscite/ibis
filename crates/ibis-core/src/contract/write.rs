@@ -55,6 +55,8 @@ pub enum WriteProblem {
     LinkMoved,
     /// None of the free PDFs a change would save could be downloaded.
     NotDownloaded,
+    /// The library was not changed, and files renamed for it could not be named back.
+    NotPutBack,
 }
 
 impl WriteProblem {
@@ -76,6 +78,7 @@ impl WriteProblem {
             | Self::BackupFailed
             | Self::NotWritten
             | Self::NotDownloaded
+            | Self::NotPutBack
             | Self::ZoteroWrite
             | Self::LookupUnavailable => R::Retry,
             Self::Decided | Self::Cancelled => R::Close,
@@ -107,6 +110,7 @@ impl WriteProblem {
         match self {
             Self::TooMany => info = info.argument("count", MAX_PENDING.to_string()),
             Self::TooLarge => info = info.argument("kib", (MAX_PROPOSAL_BYTES / 1024).to_string()),
+            Self::NotPutBack => info = info.argument("files", ""),
             _ => {}
         }
         Problem { code, info }

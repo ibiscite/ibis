@@ -176,6 +176,7 @@ fn review_page(
     authorized: impl FnOnce() -> bool,
 ) -> Result<AiAdditionState, WriteError> {
     let store = Proposals::beside(settings_path);
+    super::files::settle_all(&store);
     let entries = store.list()?;
     let entries = if entries.iter().any(|proposal| {
         proposal.status == Status::Writing

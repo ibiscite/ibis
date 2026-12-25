@@ -131,6 +131,42 @@ impl StoredFile {
     }
 }
 
+/// Give the file `from` the name `to` in the same file system, unless
+/// something has that name: then it stays, with `AlreadyExists`. A disk that
+/// has no such rename, as most USB sticks, gets a last look and an ordinary one.
+pub fn rename_free(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    let renamed = move_new(from, to);
+    #[cfg(not(windows))]
+    let renamed = rename_new(from, to);
+    rename_free_after(renamed, from, to)
+}
+
+fn rename_free_after(renamed: io::Result<()>, from: &Path, to: &Path) -> io::Result<()> {
+    match renamed {
+        Err(error) if unsupported(&error) => match fs::symlink_metadata(to) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => fs::rename(from, to),
+            Err(error) => Err(error),
+            Ok(_) => Err(io::ErrorKind::AlreadyExists.into()),
+        },
+        done => done,
+    }
+}
+
+/// Without the flag to replace, Windows refuses a name that is taken.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn move_new(from: &Path, to: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
+    let [from, to] = [from, to].map(|path| path.as_os_str().encode_wide().chain([0]).collect::<Vec<u16>>());
+    // SAFETY: both paths are NUL-terminated and outlive the call.
+    if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 /// A rename that refuses an existing destination, through the system call
 /// that guarantees it.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -281,6 +317,33 @@ mod tests {
         assert_eq!(failure.map(|error| error.kind()), Some(io::ErrorKind::AlreadyExists));
         assert_eq!(fs::read(&path)?, b"invented");
         assert_eq!(fs::read_dir(directory.path())?.count(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn a_file_takes_a_new_name_and_never_the_place_of_another() -> io::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let [old, new, other] = ["old.pdf", "new.pdf", "other.pdf"].map(|name| folder.path().join(name));
+        for native in [true, false] {
+            fs::write(&old, b"mine")?;
+            fs::write(&other, b"theirs")?;
+            let go = |to: &Path| {
+                if native {
+                    rename_free(&old, to)
+                } else {
+                    rename_free_after(refused(&old, to), &old, to)
+                }
+            };
+            assert_eq!(go(&other).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+            assert_eq!(
+                (fs::read(&old)?, fs::read(&other)?),
+                (b"mine".to_vec(), b"theirs".to_vec())
+            );
+            go(&new)?;
+            assert!(!old.exists());
+            assert_eq!(fs::read(&new)?, b"mine");
+            fs::remove_file(&new)?;
+        }
         Ok(())
     }
 

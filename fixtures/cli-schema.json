@@ -15546,6 +15546,11 @@
                 "const": "not-downloaded",
                 "description": "None of the free PDFs a change would save could be downloaded.",
                 "type": "string"
+              },
+              {
+                "const": "not-put-back",
+                "description": "The library was not changed, and files renamed for it could not be named back.",
+                "type": "string"
               }
             ]
           }
@@ -42462,6 +42467,11 @@
               {
                 "const": "not-downloaded",
                 "description": "None of the free PDFs a change would save could be downloaded.",
+                "type": "string"
+              },
+              {
+                "const": "not-put-back",
+                "description": "The library was not changed, and files renamed for it could not be named back.",
                 "type": "string"
               }
             ]

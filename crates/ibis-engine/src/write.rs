@@ -357,6 +357,21 @@ impl WriteError {
         }
     }
 
+    /// The change was not made, and `files` are not where the library has them.
+    fn not_put_back<'a>(files: impl Iterator<Item = &'a str>) -> Self {
+        let kind = WriteProblem::NotPutBack;
+        let files = files.take(5).map(clean_label).collect::<Vec<_>>().join(", ");
+        let Problem { code, info } = kind.problem();
+        Self {
+            kind,
+            problem: Box::new(Problem {
+                code,
+                info: info.argument("files", files),
+            }),
+            credential: None,
+        }
+    }
+
     pub fn problem(&self) -> &Problem {
         &self.problem
     }

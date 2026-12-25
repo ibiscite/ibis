@@ -253,7 +253,7 @@ fn text(proposal: &Proposal) -> Result<Vec<u8>, WriteError> {
 }
 
 /// Unique on this computer, and saying nothing about what was proposed.
-fn new_id(content: &[u8], attempt: u64) -> String {
+pub(super) fn new_id(content: &[u8], attempt: u64) -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
