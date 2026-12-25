@@ -3078,6 +3078,7 @@ picker-native-access-title = Allow { $app } to paste
 picker-native-access-why = { $app } needs Accessibility access to press ⌘V in the app you came from. It never reads what you type.
 picker-native-move-earlier = Move Earlier
 picker-native-repeat-reference = Cite This Reference Again
+picker-reference-has-page = This work is already in the citation with its own page. Change it there.
 picker-reference-already-added = This work is already in the citation. Choose { picker-native-repeat-reference } to add it again.
 picker-only-in-document = Your library doesn’t have this work, so Ibis can’t cite it again.
 picker-native-move-later = Move Later
