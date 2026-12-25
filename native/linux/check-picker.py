@@ -1371,7 +1371,13 @@ def first_run(binary, look):
                 welcome = welcome_frame()
                 look()
                 assert named(welcome, say("settings-welcome-library-none")), "Welcome did not say that nothing is chosen"
-                wait(lambda: named(welcome, say("choice-library-file")), "Welcome did not offer a library file")
+                take_way(welcome, say("choice-library-file"))
+                dialog = wait(lambda: output("xdotool", "search", "--onlyvisible", "--name", f"^{say('picker-open-library')}$"),
+                              "Return on a way to a library did not open the file dialog")
+                output("xdotool", "windowactivate", "--sync", dialog)
+                key("Escape")
+                wait(lambda: subprocess.run(["xdotool", "search", "--onlyvisible", "--name", f"^{say('picker-open-library')}$"],
+                                            stdout=subprocess.DEVNULL).returncode, "the file dialog did not close")
                 click(welcome, say("onboarding-card-close"))
                 wait(lambda: not welcome.getState().contains(pyatspi.STATE_SHOWING), "Welcome did not close")
                 wait(lambda: named(desktop, say("picker-native-app"), pyatspi.ROLE_FRAME),
