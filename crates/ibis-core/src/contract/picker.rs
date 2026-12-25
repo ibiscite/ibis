@@ -870,9 +870,6 @@ pub struct PickerDeliveryReceiptRequest {
 #[serde(tag = "outcome", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum WordInsertion {
     Written {
-        /// Other citations left as they were because their text changed while
-        /// Ibis worked.
-        changed: usize,
         /// Other citations left with the text the person gave them.
         edited: usize,
     },
@@ -1432,6 +1429,9 @@ pub enum PickerIntent {
     },
     Move {
         step: i32,
+        /// The revision on screen when the arrow was pressed.
+        #[serde(default)]
+        shown: Option<u64>,
     },
     /// Read the screen again, with the highlighted citation formatted.
     Preview,

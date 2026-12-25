@@ -154,7 +154,7 @@ pub enum Turn {
     PracticeOpen,
     Practice(PickerPracticeRequest),
     Search(String),
-    Move(i32),
+    Move(i32, Option<u64>),
     Highlight(ItemRef),
     UseFormat(String),
     FormatMenu(u64, PickerFormatMenuRequest),
@@ -330,7 +330,7 @@ impl Stream {
                 .map(Box::new)
                 .map(Reply::Practice),
             Turn::Search(query) => self.act(&PickerIntent::Type { query }),
-            Turn::Move(step) => self.act(&PickerIntent::Move { step }),
+            Turn::Move(step, shown) => self.act(&PickerIntent::Move { step, shown }),
             Turn::Highlight(item) => self.act(&PickerIntent::Highlight { item }),
             Turn::Recover(words) => self
                 .request_picker_format(&PickerFormatRequest {})

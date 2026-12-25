@@ -1451,9 +1451,9 @@ fn write_zip(destination: &Path, files: &[(String, Content)], cancel: &Cancellat
         .sync_all()
         .map_err(|failure| written(&failure))?;
     cancel.check()?;
-    staged
-        .persist_noclobber(destination)
-        .map_err(|failure| destination_error(destination, &failure.error))?;
+    let staged = staged.into_temp_path();
+    ibis_os::atomic_file::rename_free(&staged, destination)
+        .map_err(|failure| destination_error(destination, &failure))?;
     Ok(())
 }
 
@@ -1478,7 +1478,8 @@ fn write_folder(destination: &Path, files: &[(String, Content)], cancel: &Cancel
         file.sync_all().map_err(|failure| written(&failure))?;
     }
     cancel.check()?;
-    publish_folder(staged.path(), destination).map_err(|failure| destination_error(destination, &failure))?;
+    ibis_os::atomic_file::rename_free(staged.path(), destination)
+        .map_err(|failure| destination_error(destination, &failure))?;
     let _ = staged.keep();
     Ok(())
 }
@@ -1490,26 +1491,28 @@ fn write_content(content: &Content, out: &mut impl Write, cancel: &Cancellation)
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-fn publish_folder(staged: &Path, destination: &Path) -> std::io::Result<()> {
-    use rustix::fs::{CWD, RenameFlags, renameat_with};
-    Ok(renameat_with(CWD, staged, CWD, destination, RenameFlags::NOREPLACE)?)
-}
-
-#[cfg(windows)]
-fn publish_folder(staged: &Path, destination: &Path) -> std::io::Result<()> {
-    // Windows rename cannot replace an existing directory with a directory.
-    std::fs::rename(staged, destination)
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
-fn publish_folder(_staged: &Path, _destination: &Path) -> std::io::Result<()> {
-    Err(std::io::ErrorKind::Unsupported.into())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packs_publish_once_on_a_writable_disk() {
+        let folder = tempfile::tempdir().unwrap();
+        let cancel = Cancellation::default();
+        let files = [("refs.bib".to_owned(), Content::Bytes(b"invented".to_vec()))];
+        let dir = folder.path().join("two books");
+        let zip = folder.path().join("書.zip");
+        let packed = write_zip(&zip, &files, &cancel);
+        let unpacked = write_folder(&dir, &files, &cancel);
+        assert!(packed.is_ok() && unpacked.is_ok(), "{packed:?} {unpacked:?}");
+        assert!(write_zip(&zip, &[], &cancel).is_err());
+        assert!(write_folder(&dir, &[], &cancel).is_err());
+        assert_eq!(std::fs::read(dir.join("refs.bib")).unwrap(), b"invented");
+        assert_eq!(
+            zip::ZipArchive::new(std::fs::File::open(zip).unwrap()).unwrap().len(),
+            1
+        );
+    }
 
     #[cfg(windows)]
     #[test]

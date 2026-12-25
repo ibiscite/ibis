@@ -413,18 +413,17 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
         self.ask(json!({ "action": "remove", "id": id })).map(drop)
     }
 
-    fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[document::Edit]) -> Result<Vec<String>, Problem> {
-        let changed = self.ask(json!({
+    fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[document::Edit]) -> Result<(), Problem> {
+        self.ask(json!({
             "action": "write",
             "prefs": prefs,
             "edits": edits.iter().map(|edit| &edit.source).collect::<Vec<_>>(),
         }))?;
-        let changed: Vec<String> = serde_json::from_value(changed).map_err(|_| Problem::Word(None))?;
-        if let Some(id) = self.placed.take().filter(|id| !changed.contains(id)) {
+        if let Some(id) = self.placed.take() {
             // Typing goes on after the new citation; where the cursor ends is no failure.
             let _ = self.ask(json!({ "action": "after", "id": id }));
         }
-        Ok(changed)
+        Ok(())
     }
 
     fn places(&mut self, notes: bool, ids: &[String]) -> Result<Vec<CitationPlace>, Problem> {
