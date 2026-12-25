@@ -777,8 +777,9 @@ mod picker {
             assert_eq!(card.title, "2 references selected in Zotero");
             assert_eq!(card.excerpt, "Invented harbour charts · Invented atlas");
             let cited = picker.act(PickerIntent::CiteSuggestion);
+            // The style sorts the citation, and the rows follow it.
             let titles: Vec<_> = cited.citation.iter().map(|entry| entry.row.title.as_str()).collect();
-            assert_eq!(titles, ["Invented harbour charts", "Invented atlas"]);
+            assert_eq!(titles, ["Invented atlas", "Invented harbour charts"]);
             assert!(cited.can_undo);
             assert_restored(&picker.act(PickerIntent::Undo), state.citation);
 
