@@ -45,13 +45,15 @@ fn flavors<'a>(content: ClipboardContent<'a>, transient: bool) -> Vec<Flavor<'a>
 /// HWND's ownership between closing the write and proving its sequence.
 /// Without a sequence for a paste ticket, an unchanged transient write
 /// is republished as an ordinary copy under the same lock. `pressed` is the
-/// sequence at Return: a clipboard changed since is left alone.
+/// sequence at Return: a clipboard changed since is left alone. `replacing`
+/// runs just before the write, with the clipboard held open.
 #[cfg(target_os = "windows")]
 pub fn write(
     owner: usize,
     content: ClipboardContent<'_>,
     transient: bool,
     pressed: Option<u32>,
+    replacing: impl FnOnce(),
 ) -> Result<Option<u32>, String> {
     let owner = owner as clipboard_win::types::HWND;
     use clipboard_win::Clipboard;
@@ -61,6 +63,7 @@ pub fn write(
     if !super::untouched_since_press(pressed, sequence()) {
         return Err(FAILED.to_string());
     }
+    replacing();
     let formats = publish(content, transient)?;
     // CloseClipboard can advance the sequence again when Windows adds
     // synthesized text formats.
@@ -79,6 +82,56 @@ pub fn write(
         publish(content, false)?;
     }
     Ok(completed)
+}
+
+/// Whether the open clipboard's app asked other programs to keep no copy, as
+/// password managers and private browser windows do.
+#[cfg(target_os = "windows")]
+pub(super) fn private() -> bool {
+    use clipboard_win::raw;
+    let there = |name| raw::register_format(name).is_some_and(|format| raw::is_format_avail(format.get()));
+    let refused = |name| {
+        there(name)
+            && raw::register_format(name).is_some_and(|format| {
+                let mut value = Vec::new();
+                raw::get_vec(format.get(), &mut value).is_err() || value.iter().take(4).all(|byte| *byte == 0)
+            })
+    };
+    there("ExcludeClipboardContentFromMonitorProcessing")
+        || there("Clipboard Viewer Ignore")
+        || refused("CanIncludeInClipboardHistory")
+        || refused("CanUploadToCloudClipboard")
+}
+
+/// Put what was copied before a citation back over it, while the clipboard
+/// still holds the write counted `written`. Clipboard history has it already.
+/// Returns the new sequence, or `None` when someone wrote since.
+#[cfg(target_os = "windows")]
+pub(super) fn put(owner: usize, written: u32, saved: &[(u32, Vec<u8>)]) -> Option<u32> {
+    use clipboard_win::{Clipboard, raw};
+    let owner = owner as clipboard_win::types::HWND;
+    let open = Clipboard::new_attempts_for(owner, 20).ok()?;
+    if sequence() != Some(written) {
+        return None;
+    }
+    raw::empty().ok()?;
+    let mut formats = Vec::new();
+    let marks = TRANSIENT_FORMATS.iter().filter_map(|flavor| match flavor {
+        Flavor::Bytes(name, data) => Some((raw::register_format(name)?.get(), *data)),
+        Flavor::Html(_) | Flavor::Text(_) => None,
+    });
+    for (format, data) in marks.chain(saved.iter().map(|(format, data)| (*format, data.as_slice()))) {
+        // One that is refused leaves the others.
+        if raw::set_without_clear(format, data).is_ok() {
+            formats.push(format);
+        }
+    }
+    let put = WindowsWrite {
+        formats,
+        sequence: sequence(),
+    };
+    drop(open);
+    windows_sequence(owner, &put)
 }
 
 /// Publish while the clipboard is open for the owner.
@@ -153,14 +206,15 @@ impl WindowsWrite {
 
     fn completed_sequence(&self, sequence: Option<u32>, formats: &[u32]) -> Option<u32> {
         // Closing a Unicode-text write can add CF_TEXT (1), CF_OEMTEXT (7)
-        // and CF_LOCALE (16), each advancing the sequence. Account only for
+        // and CF_LOCALE (16), and a picture the other two of CF_BITMAP (2),
+        // CF_DIB (8) and CF_DIBV5 (17), each advancing the sequence. Account only for
         // these native additions, never a fixed increment per copy.
         if self.formats.iter().any(|format| !formats.contains(format)) {
             return None;
         }
         let mut synthesized = 0;
         for format in formats.iter().filter(|format| !self.formats.contains(format)) {
-            if !matches!(format, 1 | 7 | 16) {
+            if !matches!(format, 1 | 2 | 7 | 8 | 16 | 17) {
                 return None;
             }
             synthesized += 1;
@@ -327,6 +381,7 @@ mod tests {
             },
             true,
             None,
+            || {},
         )?;
         let sequence = sequence.ok_or("clipboard sequence")?;
         // The receipt must match the completed write, including any sequence
@@ -424,6 +479,7 @@ mod tests {
             },
             false,
             None,
+            || {},
         )?;
         let next_sequence = next_sequence.ok_or("next clipboard sequence")?;
         assert_ne!(next_sequence, sequence);

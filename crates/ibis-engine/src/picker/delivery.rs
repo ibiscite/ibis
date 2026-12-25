@@ -877,7 +877,7 @@ pub(super) fn deliver(
             );
         }
         let give_back = plan.action == DeliveryAction::Paste
-            && context.system == System::Macos
+            && matches!(context.system, System::Macos | System::Windows)
             && saved.is_some_and(|settings| settings.portable.give_back_clipboard());
         if word.is_some() {
             label_word_field(&mut plan, context.language);
@@ -1196,7 +1196,7 @@ mod tests {
         ] {
             let grant = desktop_grant(system, id, "apa", None, None, return_to(DeliveryAction::Paste), None);
             assert_eq!(grant.text, "(Vale, 2024)");
-            assert_eq!(grant.give_back, system == System::Macos && expected_paste);
+            assert_eq!(grant.give_back, system != System::Linux && expected_paste);
             assert_eq!(grant.word.is_some(), id == "WINWORD.EXE", "{id}");
             assert_eq!(
                 grant.plan.action == DeliveryAction::Paste,
@@ -1257,9 +1257,11 @@ mod tests {
             } else {
                 DeliveryIntent::Copy {}
             };
-            let grant = desktop_grant(System::Macos, "com.apple.TextEdit", "apa", None, setting, intent, None);
-            assert_eq!(grant.plan.action == DeliveryAction::Paste, paste, "{setting:?}");
-            assert_eq!(grant.give_back, expected, "{setting:?}, paste {paste}");
+            for (system, id) in [(System::Macos, "com.apple.TextEdit"), (System::Windows, "notepad.exe")] {
+                let grant = desktop_grant(system, id, "apa", None, setting, intent, None);
+                assert_eq!(grant.plan.action == DeliveryAction::Paste, paste, "{setting:?}");
+                assert_eq!(grant.give_back, expected, "{setting:?}, paste {paste}");
+            }
         }
     }
 

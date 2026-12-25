@@ -332,6 +332,10 @@ def journey(app, env, step):
     if any(driver.kind(w) == "Notepad" for w in driver.windows(visible=False)):
         raise check.native_check.Unavailable()
     sequence = driver.user32.GetClipboardSequenceNumber
+
+    def clipboard(*command):
+        return subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", *command], capture_output=True, text=True,
+                              check=True, timeout=30, creationflags=subprocess.CREATE_NO_WINDOW).stdout.strip()
     shortcut = (check.CTRL, check.SHIFT, 0x59)
     library = Path(env["HOME"]) / "Lanterns.bib"
 
@@ -494,8 +498,11 @@ def journey(app, env, step):
                 wait(process, selected, "the correct citation after a miss")
                 look(picture(picker))
             with step("cite"):
+                copied = "Invented words copied before"
+                clipboard("Set-Clipboard", f"'{copied}'")
                 press(picker, check.ENTER)
                 wait(process, lambda: editor.matches(citation), "one citation in Notepad")
+                wait(process, lambda: clipboard("Get-Clipboard", "-Raw") == copied, "what was copied before on the clipboard again")
             with step("undo"):
                 editor.press(check.CTRL, 0x5A, suffix=citation)
                 wait(process, editor.matches, "one Undo in Notepad")
