@@ -94,6 +94,45 @@ fn names(reply: &serde_json::Value) -> Vec<String> {
 }
 
 #[test]
+fn mcp_paused_client_keeps_only_its_granted_tools() {
+    let home = Home::new();
+    let dir = home.home.config_dir().join(ibis_engine::settings::PROFILE);
+    std::fs::create_dir_all(&dir).unwrap();
+    let args = ["mcp", "--app-libraries", "--settings-client", "claude-code"];
+    let start = |paused, denied: Value| {
+        let saved = json!({"schema_version":2,"pause_ai":paused,"ai_search_denied":denied,
+            "ai_grants":{"claude-code":{"adding_denied":true}}});
+        std::fs::write(dir.join("settings.json"), saved.to_string()).unwrap();
+        home.mcp(&args, &[list(1), propose(2)])
+    };
+    for denied in [json!([]), json!(["claude-code"])] {
+        let paused = start(true, denied.clone());
+        let instructions = paused[0]["result"]["instructions"].as_str().unwrap();
+        assert!(
+            instructions.starts_with("The user has paused Ibis") && instructions.contains("Resume AI Access"),
+            "{instructions}"
+        );
+        assert_eq!(
+            paused[2]["result"]["structuredContent"]["error"]["code"],
+            "invalid-paused"
+        );
+        let listed = names(&paused[1]);
+        assert!(!listed.iter().any(|name| name == "add_reference"));
+        assert_eq!(listed.iter().any(|name| name == "search"), denied == json!([]));
+        let resumed = start(false, denied);
+        assert_eq!(listed, names(&resumed[1]));
+        if !listed.iter().any(|name| name == "search") {
+            assert!(
+                resumed[0]["result"]["instructions"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("Search and cite is off")
+            );
+        }
+    }
+}
+
+#[test]
 fn agents_propose_and_the_command_line_shows_and_rejects_but_never_applies() {
     let home = Home::new();
     let replies = home.mcp(&["mcp", "--file", "refs.bib"], &[list(1), propose(2)]);

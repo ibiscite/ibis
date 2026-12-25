@@ -883,6 +883,29 @@ fn revoked_additions_refuse_before_resolving_a_project_reference() {
 }
 
 #[test]
+fn mcp_structured_show_names_the_files_switch_without_repeating_the_record() {
+    let (_dir, engine) = library("refs.bib", "@book{atlas, title={Invented atlas}, file={atlas.pdf}}");
+    let shown = tool(&engine, "show", json!({"ref":"atlas"}));
+    let guidance = &shown["structuredContent"]["guidance"];
+    assert!(
+        guidance.as_str().is_some_and(|s| s.contains("AI Apps › Read files")),
+        "{shown}"
+    );
+    assert!(!guidance.to_string().contains("Invented atlas"));
+    let listed = handle(&engine, &modern(1, "tools/list", json!({}))).unwrap();
+    let show = listed["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "show")
+        .unwrap();
+    assert_eq!(
+        show["outputSchema"]["oneOf"][0]["properties"]["guidance"]["type"],
+        "string"
+    );
+}
+
+#[test]
 fn paused_tools_stay_listed_and_say_that_ibis_is_paused() {
     let (dir, engine) = engine();
     let path = dir.path().join("settings.json");

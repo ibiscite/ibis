@@ -8,6 +8,7 @@
 //! reads them (`original-title: …` lines, or `{:title: …}`) are bibliographic
 //! data the user wrote to be printed, so they become ordinary fields first,
 //! filling only fields the record lacks, as Zotero's citations do.
+use crate::contract::{Loss, LossField, LossReason};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
@@ -25,6 +26,8 @@ pub type FieldProjection = fn(Map<String, Value>) -> CitableFields;
 #[derive(Debug, serde::Serialize)]
 #[serde(transparent)]
 pub struct CitableFields {
+    #[serde(skip)]
+    withheld: Vec<LossField>,
     fields: Map<String, Value>,
     #[serde(skip)]
     plain: Map<String, Value>,
@@ -39,8 +42,7 @@ pub struct CitableFields {
 }
 
 impl CitableFields {
-    /// Apply note overrides, remove private fields and links, and reject embedded
-    /// device references or malformed shapes hiding data inside a CSL variable.
+    /// Apply note overrides and withhold private fields, links and device locations.
     pub fn new(fields: Map<String, Value>) -> Self {
         Self::with_path_filter(fields, |_| false)
     }
@@ -52,26 +54,12 @@ impl CitableFields {
 
     /// A reference stored in a file that can travel to another installation.
     pub fn for_shared_file(fields: Map<String, Value>) -> Self {
-        Self::shared_file(fields, false)
+        Self::with_projection(fields, false, named_home)
     }
 
     /// Project multiline bibliographic text for a share pack's CSV.
     pub fn for_shared_csv(fields: Map<String, Value>) -> Self {
-        Self::shared_file(fields, true)
-    }
-
-    fn shared_file(fields: Map<String, Value>, preserve_line_breaks: bool) -> Self {
-        Self::with_projection(fields, preserve_line_breaks, |word| {
-            word.strip_prefix('~')
-                .and_then(|rest| rest.split_once('/'))
-                .is_some_and(|(user, tail)| {
-                    !tail.is_empty()
-                        && user.starts_with(|c: char| c.is_alphabetic() || c == '_')
-                        && user
-                            .chars()
-                            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'))
-                })
-        })
+        Self::with_projection(fields, true, named_home)
     }
 
     /// Apply an output's extra path check to decoded metadata as it is projected.
@@ -84,8 +72,9 @@ impl CitableFields {
         preserve_line_breaks: bool,
         is_private_path: fn(&str) -> bool,
     ) -> Self {
-        let project =
-            |value: &mut Value, keep_markup| project_scalar(value, keep_markup, preserve_line_breaks, is_private_path);
+        let project = |value: &mut Value, keep_markup| {
+            project_scalar(value, keep_markup, preserve_line_breaks, is_private_path, false)
+        };
         // A record's own id never leaves: an export's id is its key.
         fields.remove("id");
         fields.remove("annote");
@@ -109,6 +98,14 @@ impl CitableFields {
                 fields.insert(canonical.into(), value);
             }
         }
+        let mut withheld = Vec::new();
+        let mut prose = |value: &mut Value, field| {
+            let parts = project_scalar(value, true, preserve_line_breaks, is_private_path, true);
+            if parts.is_none() && !withheld.contains(&field) {
+                withheld.push(field);
+            }
+            parts
+        };
         let mut rich = BTreeMap::new();
         let mut export_names = BTreeMap::new();
         let scalar = |value: &mut Value| project(value, false).is_some();
@@ -119,7 +116,9 @@ impl CitableFields {
                 let Value::Array(names) = value else { return false };
                 names.retain_mut(|name| {
                     let Value::Object(parts) = name else { return false };
-                    parts.retain(|name, value| NAME_PARTS.contains(&name.as_str()) && scalar(value));
+                    parts.retain(|name, value| {
+                        NAME_PARTS.contains(&name.as_str()) && prose(value, LossField::Name).is_some()
+                    });
                     !parts.is_empty()
                 });
                 export_names.insert(
@@ -135,7 +134,14 @@ impl CitableFields {
                 let Value::Object(parts) = value else { return false };
                 normalize_date(parts, normalize_date_parts, scalar)
             } else if matches!(value, Value::String(_) | Value::Number(_)) {
-                let Some(projected) = project(value, true) else {
+                let parts = match name.as_str() {
+                    "publisher" => prose(value, LossField::Publisher),
+                    "original-publisher" => prose(value, LossField::OriginalPublisher),
+                    "event" => prose(value, LossField::Event),
+                    name if name.contains("title") => prose(value, LossField::Title),
+                    _ => project(value, true),
+                };
+                let Some(projected) = parts else {
                     return false;
                 };
                 if value.is_string() && RICH_TEXT.contains(&name.as_str()) {
@@ -191,7 +197,17 @@ impl CitableFields {
             doi,
             identifiers,
             names: export_names,
+            withheld,
         }
+    }
+
+    /// Report withheld fields without copying private text into a diagnostic.
+    pub fn losses(&self, item: usize) -> impl Iterator<Item = Loss> + '_ {
+        self.withheld.iter().map(move |&field| Loss {
+            item: Some(item),
+            field,
+            reason: LossReason::Unsupported,
+        })
     }
 
     /// Decoded inline text already checked by the privacy projection. Consumers
@@ -232,12 +248,13 @@ fn project_scalar(
     keep_markup: bool,
     preserve_line_breaks: bool,
     is_private_path: fn(&str) -> bool,
+    prose: bool,
 ) -> Option<Vec<TextPart>> {
     match value {
         Value::String(source) => {
             let projected = Projection::new(source, preserve_line_breaks);
-            if points_to_device_with(&projected.plain, is_private_path)
-                || points_to_device_with(&projected.attributes, is_private_path)
+            if points_to_device_with(&projected.plain, is_private_path, prose)
+                || points_to_device_with(&projected.attributes, is_private_path, false)
             {
                 return None;
             }
@@ -302,7 +319,7 @@ pub(crate) fn date_for_display(date: &Value) -> Map<String, Value> {
     normalize_date(
         &mut parts,
         |value| valid_date_parts(value).is_some(),
-        |value| project_scalar(value, false, false, |_| false).is_some(),
+        |value| project_scalar(value, false, false, |_| false, false).is_some(),
     );
     parts
 }
@@ -369,7 +386,7 @@ fn integer_date_part(part: &mut Value) -> Option<i64> {
         return Some(number);
     }
     // Only a whole number survives, so an output's extra path check has nothing to add.
-    project_scalar(part, false, false, |_| false)?;
+    project_scalar(part, false, false, |_| false, false)?;
     let number = part.as_str()?.trim().parse().ok()?;
     *part = json!(number);
     Some(number)
@@ -476,17 +493,88 @@ fn is_variable(name: &str) -> bool {
 
 /// Inspect the fully decoded projection, refusing values beyond the decoding bound.
 pub(crate) fn points_to_device(value: &str) -> bool {
-    points_to_device_with(value, |_| false)
+    points_to_device_with(value, |_| false, false)
 }
 
-fn points_to_device_with(value: &str, is_private_path: fn(&str) -> bool) -> bool {
+fn named_home(word: &str) -> bool {
+    let Some(rest) = word.strip_prefix('~') else {
+        return false;
+    };
+    if !rest.starts_with(|c: char| c.is_alphabetic() || c == '_') {
+        return false;
+    }
+    rest.trim_start_matches(|c: char| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'))
+        .strip_prefix('/')
+        .is_some_and(|tail| !tail.is_empty())
+}
+
+/// Places every computer has and that name nobody. Exact words only: a pattern
+/// such as "any file in /etc" would let someone's own file name out.
+const PUBLIC_PLACES: [&str; 30] = [
+    "/bin",
+    "/bin/bash",
+    "/bin/sh",
+    "/dev",
+    "/dev/null",
+    "/dev/random",
+    "/dev/urandom",
+    "/dev/zero",
+    "/e/OS",
+    "/etc",
+    "/etc/fstab",
+    "/etc/group",
+    "/etc/hosts",
+    "/etc/passwd",
+    "/etc/shadow",
+    "/proc",
+    "/sbin",
+    "/sys",
+    "/usr",
+    "/usr/bin",
+    "/usr/bin/env",
+    "/usr/lib",
+    "/usr/local",
+    "/usr/local/bin",
+    "/usr/share",
+    "~/.bashrc",
+    "~/.gitconfig",
+    "~/.profile",
+    "~/.vimrc",
+    "~/.zshrc",
+];
+
+/// Whether a value may keep its public places: no other word looks like a file
+/// or a folder, so none of them can be the start of a private name with spaces.
+fn only_public(value: &str) -> bool {
+    value.split_whitespace().all(|word| {
+        let around = |c: char| "\"'“”‘’()[],:;!?".contains(c);
+        // A dot in front begins a file name; one at the end ends a sentence.
+        let word = word
+            .trim_start_matches(around)
+            .trim_end_matches(|c| c == '.' || around(c));
+        public_word(word) || !word.contains(['/', '\\', '.', '~'])
+    })
+}
+
+fn public_word(word: &str) -> bool {
+    PUBLIC_PLACES.contains(&word.trim_end_matches([':', ';']))
+}
+
+fn points_to_device_with(value: &str, is_private_path: fn(&str) -> bool, prose: bool) -> bool {
     let Some(value) = text::decode_for_privacy(value) else {
         return true;
     };
-    let path = |word: &str, next: Option<&str>, continued| {
+    let public = prose && only_public(&value);
+    let path = |word: &str, next: Option<&str>, continued: bool| {
+        if is_private_path(word) {
+            return true;
+        }
+        // A continuation can make a public-looking word part of a private path.
+        if public && !continued && public_word(word) {
+            return false;
+        }
         let bytes = word.as_bytes();
         (word.starts_with('/') && !slashed(word, next, continued) || word.starts_with("~/")) && word.len() > 2
-            || is_private_path(word)
             || word.starts_with("\\\\")
             || (bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && matches!(&bytes[1..3], b":\\" | b":/"))
             || word
@@ -538,6 +626,7 @@ fn points_to_device_with(value: &str, is_private_path: fn(&str) -> bool) -> bool
                 !rest.is_empty() && ["http", "https", "ftp"].iter().any(|s| scheme.eq_ignore_ascii_case(s))
             });
         path(word, next, continued)
+            || prose && word.contains("~/") && !(public && public_word(word))
             || word.char_indices().any(|(index, c)| {
                 let rest = &word[index + c.len_utf8()..];
                 // Escaped tags remain literal text in this projection.
@@ -934,6 +1023,144 @@ mod tests {
     }
 
     #[test]
+    fn public_words_in_bibliographic_prose() {
+        for title in [
+            "Why /etc/passwd is world-readable",
+            "Writing to /dev/null: a memoir",
+            "/proc /sys /bin /sbin /usr/bin /usr/lib /usr/share explained.",
+            "~/.bashrc explained",
+            "Why %2Fetc%2Fpasswd is world-readable",
+            "The perception of /r/ and /l/",
+            "/r/–/l/",
+            "/e/OS",
+            "Reading r/Science daily",
+            "and/or 1/2 TCP/IP",
+        ] {
+            let fields = json!({"title":title,"container-title":title,"author":[{"literal":title}],"publisher":title,"event":title,"collection-title":title});
+            assert_eq!(citable(fields.clone()), fields);
+        }
+    }
+
+    #[test]
+    fn private_words_are_withheld_and_reported() {
+        for title in [
+            r"Draft C:\Clients\Smith\case.pdf",
+            r"Draft D:\OneDrive\Payroll.xlsx",
+            "Draft D:/Dropbox/Clients/Smith.pdf",
+            "Notes [/mnt/team/Smith.pdf]",
+            r#"Notes "/media/USB/Smith.pdf""#,
+            "Notes <i>/srv/clients/Smith.pdf</i>",
+            "Notes %2Ftmp%2FSmith.pdf",
+            "Notes /root/clients/Smith.pdf",
+            "Notes /private/var/folders/Smith.pdf",
+            "Notes zotero://select/library/items/ABC123",
+            "Draft from /Users//ada/Clients/Smith.pdf",
+            "~/.Acme Merger.xlsx",
+            "~/.client-Smith-HIV.pdf",
+            "%7E%2F.client-Smith-HIV.pdf",
+            "~/.netrc",
+            "~/.gitconfig Acme Payroll.xlsx",
+            "~/.gitconfig My Clients/Smith",
+            "~/.gitconfig ~Acme-Payroll.xlsx",
+            "~/.gitconfig Acme Payroll .xlsx",
+            "/etc/hosts /Acme.xlsx",
+            r"/etc My Own Clients\Smith",
+            "/dev/null (Acme) Payroll.xlsx",
+            "~/.bashrc/private",
+            "/etc/Acme Payroll.conf",
+            "/etc/Smith-oncology.conf",
+            "/etc Payroll.xlsx",
+            r"/etc Holdings\Payroll",
+            "/etc/passwd,/Users/ada/a",
+            "/etc/passwd—~/Clients/a",
+            r"/r/Acme Holdings\Payroll.xlsx",
+            "Notes from ~/Clients/Smith.pdf",
+            "Notes from %7E%2FClients%2FSmith.pdf",
+            "/dev/null and /tmp/private",
+            "中文 /目录/文件",
+            "path=C:/private",
+            "كتاب /home/ جديد",
+            "Mounting /home on NFS",
+            "The /home/ of the brave",
+            r"C:\Windows and other places",
+            "/usr/group Journal",
+            "/etc/team/private",
+            "/r/ private notes.pdf",
+            "/r/My Papers/notes",
+            "/etc/My Papers/notes",
+            "Notes about~/Clients/Smith.pdf",
+            r"Microsoft Word - C:\Users\ada\Clients\Smith\letter.docx",
+            "/Users/ada/My Papers",
+            "/Volumes/Work Drive",
+            "Notes /mnt/c/Users/ada/doc",
+            "中文 %2FUs<i>ers</i>%2Fada%2Fnotes",
+            "كتاب fi<i>le</i>:%2Ftmp%2Fprivate",
+            "文件file:///tmp/notes.pdf",
+            r"C:\Users\ada\a b.docx",
+            "~/资料/草稿",
+            "/Users",
+            "/tmp/a",
+            "/secret.pdf",
+            "file:///tmp/report",
+            "zotero://select/items/A",
+            "<i>/home/مجلد</i>",
+            "%2Ftmp%2Fa.pdf",
+        ] {
+            let data = json!({"title":title,"author":[{"family":title}]});
+            let fields = CitableFields::new(data.as_object().unwrap().clone());
+            assert!(fields.plain().is_empty(), "{title}");
+            assert_eq!(fields.losses(0).count(), 2, "{title}");
+        }
+        assert_eq!(
+            citable(json!({"archive":"see /tmp/private","source":"see ~/secret"})),
+            json!({})
+        );
+    }
+
+    #[test]
+    fn prose_preserves_parent_path_refusals() {
+        for root in [
+            "/Users/ada",
+            "/Volumes/Work",
+            "/home/ada",
+            "/mnt/team",
+            "/tmp",
+            "/private/var",
+            r"C:\Clients",
+            "D:/Payroll",
+            r"\\host\share",
+            "~/Files",
+        ] {
+            let path = format!("{root}/draft.pdf");
+            for word in [
+                path.clone(),
+                format!("[{path}]"),
+                format!("'{path}'"),
+                format!("<i>{path}</i>"),
+                path.replace('/', "%2F").replace('\\', "%5C"),
+            ] {
+                for before in ["", "Draft ", "/etc/passwd "] {
+                    for after in ["", " today", " /dev/null"] {
+                        let title = format!("{before}{word}{after}");
+                        if points_to_device(&Projection::new(&title, false).plain) {
+                            assert_eq!(citable(json!({"title":title})), json!({}), "{title}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn withheld_publication_fields_are_named() {
+        for field in ["publisher", "original-publisher", "event"] {
+            let fields = CitableFields::new(json!({field:"/Users/ada/Private Press"}).as_object().unwrap().clone());
+            assert!(fields.plain().is_empty());
+            assert_eq!(json!(fields.losses(0).collect::<Vec<_>>())[0]["field"], field);
+        }
+    }
+
+    #[test]
     fn overrides_fill_only_missing_fields() {
         let note = "Invented prose first\noriginal-title: Invented earlier title\ntitle: Ignored title\n{:publisher-place: Invented City}\nauthor: Doe || Jane\nauthor: Invented Group\nissued: 1859\nMore invented prose\ngenre: after prose is ignored";
         assert_eq!(
@@ -991,14 +1218,12 @@ mod tests {
     fn shared_files_omit_named_home_paths_in_bibliographic_fields() {
         let fields = json!({
             "type": "book",
-            "title": "Invented title",
+            "title": "Notes at ~invented/confidential-source",
+            "author": [{"literal":"Notes—%7Einv<i>ented</i>%2Fprivate"}],
             "abstract": "Invented memo ~invented/confidential-source"
         });
         let shared = CitableFields::for_shared_file(fields.as_object().unwrap().clone());
-        assert_eq!(
-            serde_json::to_value(shared).unwrap(),
-            json!({"type":"book","title":"Invented title"})
-        );
+        assert_eq!(serde_json::to_value(shared).unwrap(), json!({"type":"book"}));
     }
 
     #[test]

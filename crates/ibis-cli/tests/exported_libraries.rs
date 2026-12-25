@@ -87,3 +87,43 @@ fn ris_and_csv_references_format_and_key_output_refuses_them() {
     assert_eq!(code, 0);
     assert!(text.contains("Invented tides of the northern lake"), "{text}");
 }
+
+#[test]
+fn ris_names_the_unrepresentable_author() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("reef.json");
+    std::fs::write(&file,r#"[{"id":"reef","citation-key":"reef","type":"book","title":"Tides","author":[{"literal":"Ministry of Reefs, Tides and Shores"}]}]"#).unwrap();
+    let (code, _, error) = run(&[
+        "ibis",
+        "cite",
+        "reef",
+        "--format",
+        "ris",
+        "--file",
+        file.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 1, "{error}");
+    assert!(
+        error.contains("reef") && error.contains("RIS") && error.contains("name"),
+        "{error}"
+    );
+}
+
+#[test]
+fn bibtex_reports_a_withheld_title_by_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("reef.json");
+    std::fs::write(&file,r#"[{"id":"reef","citation-key":"reef","type":"book","title":"/home/ada/private.pdf","author":[{"family":"Fen"}]}]"#).unwrap();
+    let (code, text, error) = run(&[
+        "ibis",
+        "cite",
+        "reef",
+        "--format",
+        "bibtex",
+        "--file",
+        file.to_str().unwrap(),
+    ]);
+    assert_ne!(code, 0);
+    assert!(error.contains("reef") && error.contains("title"), "{error}");
+    assert!(text.contains("Fen") && !text.contains("private") && !error.contains("private"));
+}

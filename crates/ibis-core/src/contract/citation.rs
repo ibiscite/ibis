@@ -161,6 +161,23 @@ pub struct CitationItem {
     pub expected_annotation_cite: Option<Fingerprint>,
 }
 
+impl CitationItem {
+    /// This reference and nothing else.
+    pub fn new(item: ItemRef) -> Self {
+        Self {
+            item,
+            expected_cite: None,
+            form: None,
+            locator: None,
+            prefix: Vec::new(),
+            suffix: Vec::new(),
+            suppress_author: false,
+            annotation: None,
+            expected_annotation_cite: None,
+        }
+    }
+}
+
 /// The CSL style a citation is written in when nothing names an output, for the
 /// command line, MCP and the picker alike: formatted text reads in any app.
 pub const DEFAULT_STYLE: &str = "apa";
@@ -262,6 +279,11 @@ impl JsonSchema for ItemOutcome {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum LossField {
+    Title,
+    Publisher,
+    OriginalPublisher,
+    Event,
+    Name,
     Locator,
     Prefix,
     Suffix,

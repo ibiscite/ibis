@@ -1577,15 +1577,9 @@ impl View {
             keep_order: false,
             output: cx.output.clone().unwrap_or_else(crate::outputs::usual),
             items: vec![CitationItem {
-                item,
                 locator,
                 expected_cite: info.source.cite.clone(),
-                form: None,
-                prefix: Default::default(),
-                suffix: Default::default(),
-                suppress_author: false,
-                annotation: None,
-                expected_annotation_cite: None,
+                ..CitationItem::new(item)
             }],
             input_language: None,
             output_locale: cx.output_locale.clone(),

@@ -345,7 +345,7 @@ class App:
 class WordApp(App):
     """Microsoft Word, with the live citations Ibis puts in through Word's own scripting."""
 
-    offer, makes_notes, program = "Insert", True, "Microsoft Word"
+    offer, makes_notes, program, tried = "Insert", True, "Microsoft Word", "word-mac"
     bundle = Path("/Applications/Microsoft Word.app")
     STYLES = {"apa": "apa", "ieee": "ieee", "chicago-notes-bibliography": "chicago notes"}
 
@@ -607,7 +607,7 @@ function run(argv) {
 class TexApp(App):
     """TeXShop, with keys for biblatex. The person compiles; Ibis only writes the commands."""
 
-    offer, makes_notes, program = "Paste", False, "TeXShop"
+    offer, makes_notes, program, tried = "Paste", False, "TeXShop", "latex"
     bundle = Path("/Applications/TeX/TeXShop.app")
     STYLES = {"apa": "authoryear", "ieee": "numeric", "chicago-notes-bibliography": "verbose"}
 
@@ -867,6 +867,7 @@ def main():
                     app.abandon()
             finally:
                 desk.close()
+    run.finish()
 
 
 if __name__ == "__main__":
