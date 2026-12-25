@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::io::Write;
 use std::os::unix::fs::symlink;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Stdio;
 
 const BIB: &str = "@book{zeta2026,\n  title = {Invented Tides},\n  year = {2026}\n}\n";
@@ -96,20 +96,9 @@ fn a_typed_path_reads_and_changes_the_real_file_and_leaves_the_link() {
     }
 }
 
-/// The tools an AI app names a file to, under `path` or in a `target`.
+/// The tools an AI app names a file to, always under `path`.
 const LOCAL: [&str; 2] = ["check", "bib_check"];
 const ONLINE: [&str; 4] = ["retraction_check", "open_access", "check_identifiers", "suggest_names"];
-
-/// `tool` asked about the file at `path`.
-fn about(tool: &str, path: &Path) -> Value {
-    if LOCAL.contains(&tool) {
-        json!({"path": path})
-    } else if path.extension().is_some_and(|kind| kind == "bib") {
-        json!({"target": {"scope": "bib", "path": path}})
-    } else {
-        json!({"target": {"scope": "manuscript", "document": path}})
-    }
-}
 
 /// What an AI app is told of each `(tool, path)`, with `library` open:
 /// whether Ibis read the file.
@@ -147,7 +136,7 @@ fn asked(files: &Files, library: &str, calls: &[(&str, &str)]) -> Vec<bool> {
             input,
             "{}",
             json!({"jsonrpc": "2.0", "id": id + 1, "method": "tools/call", "params": {
-                "name": tool, "arguments": about(tool, &files.root.join(path))
+                "name": tool, "arguments": {"path": files.root.join(path)}
             }})
         )
         .unwrap();
@@ -300,9 +289,8 @@ fn every_file_an_ai_app_can_name_is_one_the_link_tests_try() {
     }
     let tried = LOCAL
         .iter()
-        .map(|tool| (*tool, "path"))
-        .chain(ONLINE.iter().flat_map(|tool| [(*tool, "document"), (*tool, "path")]))
-        .map(|(tool, name)| (tool.to_owned(), name.to_owned()));
+        .chain(&ONLINE)
+        .map(|tool| ((*tool).to_owned(), "path".to_owned()));
     assert_eq!(named, tried.collect());
 }
 

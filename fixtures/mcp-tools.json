@@ -15,23 +15,6 @@
     "description": "Find references by typing anything known about them, including creators, titles, dates, journals, collections or identifiers. Every citation needs a ref from here.",
     "inputSchema": {
       "additionalProperties": false,
-      "anyOf": [
-        {
-          "required": [
-            "query"
-          ]
-        },
-        {
-          "required": [
-            "tag"
-          ]
-        },
-        {
-          "required": [
-            "collection"
-          ]
-        }
-      ],
       "properties": {
         "collection": {
           "description": "A Zotero collection name or key. For a shared key, use library/key from the collection matches.",
@@ -45,7 +28,7 @@
           "type": "integer"
         },
         "query": {
-          "description": "Ordinary words in any order, dates, quoted phrases or exact identifiers. Optional filters include a:author, #tag, in:collection, type:book, has:pdf and sort:-year.",
+          "description": "Needed unless tag or collection is given. Ordinary words in any order, dates, quoted phrases or exact identifiers. Optional filters include a:author, #tag, in:collection, type:book, has:pdf and sort:-year.",
           "minLength": 1,
           "type": "string"
         },
@@ -328,18 +311,6 @@
     "description": "Cite refs from search, in order, with optional locators. Use the returned text unchanged and tell the user about notices, losses and warnings.",
     "inputSchema": {
       "additionalProperties": false,
-      "oneOf": [
-        {
-          "required": [
-            "items"
-          ]
-        },
-        {
-          "required": [
-            "records"
-          ]
-        }
-      ],
       "properties": {
         "for_app": {
           "description": "A macOS bundle ID or Windows executable: use the output Ibis uses there.",
@@ -388,7 +359,7 @@
           "type": "string"
         },
         "items": {
-          "description": "The references, in order.",
+          "description": "The references, in order. Give items or records.",
           "items": {
             "additionalProperties": false,
             "properties": {
@@ -1992,19 +1963,6 @@
     "description": "Check the citations in a manuscript's text against the user's library and, with set, a reference set: each key no library holds, damaged citation or changed record, at its line and column.",
     "inputSchema": {
       "additionalProperties": false,
-      "oneOf": [
-        {
-          "required": [
-            "text",
-            "kind"
-          ]
-        },
-        {
-          "required": [
-            "path"
-          ]
-        }
-      ],
       "properties": {
         "kind": {
           "description": "Use markdown for Markdown or R Markdown, quarto for Quarto, latex for LaTeX, or typst for Typst.",
@@ -2029,7 +1987,7 @@
           "type": "array"
         },
         "text": {
-          "description": "The manuscript's whole text, as saved. Needs kind.",
+          "description": "The manuscript's whole text, as saved, with its kind. Give text or path.",
           "minLength": 1,
           "type": "string"
         }
@@ -2260,33 +2218,24 @@
     },
     "description": "Find CSL style ids by journal or style name, and the locales cite accepts.",
     "inputSchema": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
-      "description": "A page of the style list: the curated styles first, then the rest by id.",
       "properties": {
         "limit": {
           "default": 100,
-          "format": "uint",
           "maximum": 20000,
           "minimum": 1,
           "type": "integer"
         },
         "offset": {
           "default": 0,
-          "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "query": {
-          "default": null,
           "description": "Words from a style's title or id; every word must match.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": "string"
         }
       },
-      "title": "StylesRequest",
       "type": "object"
     },
     "name": "styles",
@@ -2449,37 +2398,24 @@
     },
     "description": "Check citations, a reference list or your own answer's references before relying on them: each is matched against the user's library, then with online against DOI registries (and with search, by title on Crossref and OpenAlex), and every matched DOI is checked for retractions. Not found means no source Ibis may ask knows it, not that it is fake. A row with problems needs review. Never adds a reference.",
     "inputSchema": {
-      "$defs": {
-        "RelatedDirection": {
+      "additionalProperties": false,
+      "properties": {
+        "online": {
+          "default": false,
+          "description": "Resolve missing DOIs and case citations online, and check every matched DOI for retractions, if Online actions are enabled.",
+          "type": "boolean"
+        },
+        "related": {
+          "description": "With `online` and one explicit DOI, ask OpenAlex for up to 25 works it references or that cite it. Requires a separate choice for each lookup.",
           "enum": [
             "references",
             "cited-by"
           ],
           "type": "string"
-        }
-      },
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "additionalProperties": false,
-      "properties": {
-        "online": {
-          "default": false,
-          "description": "Resolve missing DOIs and case citations online, and check every matched\nDOI for retractions, if Online actions are enabled.",
-          "type": "boolean"
-        },
-        "related": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/RelatedDirection"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "With `online` and one explicit DOI, ask OpenAlex for up to 25 works it\nreferences or that cite it. Requires a separate choice for each lookup."
         },
         "search": {
           "default": false,
-          "description": "With `online`: also search Crossref, then OpenAlex, by title for\nreferences that have no identifier or whose DOI no registry knows.",
+          "description": "With `online`: also search Crossref, then OpenAlex, by title for references that have no identifier or whose DOI no registry knows.",
           "type": "boolean"
         },
         "text": {
@@ -2490,7 +2426,6 @@
       "required": [
         "text"
       ],
-      "title": "VerifyRequest",
       "type": "object"
     },
     "name": "verify",
@@ -3729,10 +3664,7 @@
     },
     "description": "Check queued, ready and failed PDF text jobs and progress recognizing scanned pages.",
     "inputSchema": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
-      "description": "The `outputs` method takes no parameters.",
-      "title": "OutputsRequest",
       "type": "object"
     },
     "name": "index_status",
@@ -3898,9 +3830,7 @@
     },
     "description": "Read up to 5 pages or 32 KiB of an attachment's text. Cite a page only from cite_page; when it is null, ask the user.",
     "inputSchema": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
-      "description": "The text of an attachment `attachments` listed: at most five pages or 32 KiB,\neach page marked. `next` in the answer gives the arguments that go on.",
       "properties": {
         "attachment": {
           "description": "An attachment id from `attachments`.",
@@ -3908,19 +3838,16 @@
         },
         "first_page": {
           "description": "The first page, from 1; only when pages are known. Omitted, page 1.",
-          "format": "uint32",
           "minimum": 1,
           "type": "integer"
         },
         "last_page": {
           "description": "The last page, at most four after the first.",
-          "format": "uint32",
           "minimum": 1,
           "type": "integer"
         },
         "offset": {
-          "description": "Where to start within the first page, or within the text when pages\nare not known: a byte offset a `next` gave.",
-          "format": "uint",
+          "description": "Where to start within the first page, or within the text when pages are not known: a byte offset a `next` gave.",
           "minimum": 0,
           "type": "integer"
         }
@@ -3928,7 +3855,6 @@
       "required": [
         "attachment"
       ],
-      "title": "ReadRequest",
       "type": "object"
     },
     "name": "read",
@@ -4010,9 +3936,7 @@
     },
     "description": "Find a phrase in an attachment using its id from outline. Returns up to 10 passages in reading order, the parent citekey, zero-based PDF page indices, verified printed page labels, and exact words for quote.",
     "inputSchema": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
-      "description": "Short passages of an attachment that hold some words, with their pages.",
       "properties": {
         "attachment": {
           "description": "An attachment id from `attachments`.",
@@ -4029,7 +3953,6 @@
         "attachment",
         "query"
       ],
-      "title": "FindInRequest",
       "type": "object"
     },
     "name": "find",
@@ -4242,9 +4165,7 @@
     },
     "description": "Find exact words on a PDF page and return paste-ready text when the printed page is known. When cite_page is null, ask the user for the printed page and pass it as page. Never use pdf_page as the printed page.",
     "inputSchema": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
-      "description": "Copyable quotation and citation from one reference's PDF attachment.",
       "properties": {
         "attachment": {
           "description": "The attachment id from `attachments`. It identifies both the reference and the PDF.",
@@ -4256,7 +4177,6 @@
         },
         "pdf_page": {
           "description": "The physical PDF page, from 1, to choose a match when it occurs more than once.",
-          "format": "uint32",
           "minimum": 1,
           "type": "integer"
         },
@@ -4275,7 +4195,6 @@
         "attachment",
         "quote"
       ],
-      "title": "QuoteRequest",
       "type": "object"
     },
     "name": "quote",
@@ -4368,9 +4287,7 @@
     },
     "description": "See one page of a PDF attachment as an image, to read figures, tables, equations or scanned pages that text misses. pdf_page counts from the start of the file; it is not the printed page.",
     "inputSchema": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
-      "description": "One page of a PDF attachment `attachments` listed, drawn as a PNG.",
       "properties": {
         "attachment": {
           "description": "An attachment id from `attachments`.",
@@ -4378,13 +4295,11 @@
         },
         "pdf_page": {
           "description": "The file's own page number, from 1.",
-          "format": "uint32",
           "minimum": 1,
           "type": "integer"
         },
         "width": {
           "description": "The image's width in pixels, brought within 200 to 1600. Omitted, 800.",
-          "format": "uint32",
           "maximum": 1600,
           "minimum": 200,
           "type": "integer"
@@ -4394,7 +4309,6 @@
         "attachment",
         "pdf_page"
       ],
-      "title": "PageImageRequest",
       "type": "object"
     },
     "name": "page_image",
@@ -4660,7 +4574,6 @@
     },
     "description": "Look up an identifier, public URL or search phrase, or read a pasted citation or reference.",
     "inputSchema": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
       "properties": {
         "identifier": {
@@ -4676,7 +4589,6 @@
       "required": [
         "identifier"
       ],
-      "title": "LookupRequest",
       "type": "object"
     },
     "name": "lookup",
@@ -4856,105 +4768,26 @@
       "openWorldHint": true,
       "readOnlyHint": true
     },
-    "description": " Check a DOI, library or manuscript for updates listed by Crossref.",
+    "description": "Check Crossref for retractions, corrections and expressions of concern: one DOI, a manuscript or .bib file, or a library.",
     "inputSchema": {
-      "$defs": {
-        "CheckScope": {
-          "oneOf": [
-            {
-              "additionalProperties": false,
-              "properties": {
-                "scope": {
-                  "const": "one",
-                  "type": "string"
-                },
-                "value": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "scope",
-                "value"
-              ],
-              "type": "object"
-            },
-            {
-              "additionalProperties": false,
-              "properties": {
-                "library": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/$defs/LibraryId"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "scope": {
-                  "const": "library",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "scope"
-              ],
-              "type": "object"
-            },
-            {
-              "additionalProperties": false,
-              "properties": {
-                "document": {
-                  "type": "string"
-                },
-                "scope": {
-                  "const": "manuscript",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "scope",
-                "document"
-              ],
-              "type": "object"
-            },
-            {
-              "additionalProperties": false,
-              "description": "A `.bib` or other library file, read without opening it.",
-              "properties": {
-                "path": {
-                  "type": "string"
-                },
-                "scope": {
-                  "const": "bib",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "scope",
-                "path"
-              ],
-              "type": "object"
-            }
-          ]
+      "additionalProperties": false,
+      "properties": {
+        "identifier": {
+          "description": "One DOI or doi.org link.",
+          "minLength": 1,
+          "type": "string"
         },
-        "LibraryId": {
-          "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
-          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+        "library": {
+          "description": "A library id from libraries. With no argument, every open library is checked.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "path": {
+          "description": "The absolute path of a saved manuscript or .bib file; it is never changed.",
+          "minLength": 1,
           "type": "string"
         }
       },
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "additionalProperties": false,
-      "properties": {
-        "target": {
-          "$ref": "#/$defs/CheckScope"
-        }
-      },
-      "required": [
-        "target"
-      ],
-      "title": "CheckOnlineRequest",
       "type": "object"
     },
     "name": "retraction_check",
@@ -5078,105 +4911,26 @@
       "openWorldHint": true,
       "readOnlyHint": true
     },
-    "description": " Where Unpaywall finds a free copy of a DOI, library or manuscript's works.",
+    "description": "Find a free, legal copy with Unpaywall for one DOI, or for the works of a manuscript, .bib file or library.",
     "inputSchema": {
-      "$defs": {
-        "CheckScope": {
-          "oneOf": [
-            {
-              "additionalProperties": false,
-              "properties": {
-                "scope": {
-                  "const": "one",
-                  "type": "string"
-                },
-                "value": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "scope",
-                "value"
-              ],
-              "type": "object"
-            },
-            {
-              "additionalProperties": false,
-              "properties": {
-                "library": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/$defs/LibraryId"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "scope": {
-                  "const": "library",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "scope"
-              ],
-              "type": "object"
-            },
-            {
-              "additionalProperties": false,
-              "properties": {
-                "document": {
-                  "type": "string"
-                },
-                "scope": {
-                  "const": "manuscript",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "scope",
-                "document"
-              ],
-              "type": "object"
-            },
-            {
-              "additionalProperties": false,
-              "description": "A `.bib` or other library file, read without opening it.",
-              "properties": {
-                "path": {
-                  "type": "string"
-                },
-                "scope": {
-                  "const": "bib",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "scope",
-                "path"
-              ],
-              "type": "object"
-            }
-          ]
+      "additionalProperties": false,
+      "properties": {
+        "identifier": {
+          "description": "One DOI or doi.org link.",
+          "minLength": 1,
+          "type": "string"
         },
-        "LibraryId": {
-          "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
-          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+        "library": {
+          "description": "A library id from libraries. With no argument, every open library is checked.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "path": {
+          "description": "The absolute path of a saved manuscript or .bib file; it is never changed.",
+          "minLength": 1,
           "type": "string"
         }
       },
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "additionalProperties": false,
-      "properties": {
-        "target": {
-          "$ref": "#/$defs/CheckScope"
-        }
-      },
-      "required": [
-        "target"
-      ],
-      "title": "CheckOnlineRequest",
       "type": "object"
     },
     "name": "open_access",
@@ -5310,105 +5064,21 @@
       "openWorldHint": true,
       "readOnlyHint": true
     },
-    "description": " Check every DOI and ISBN of a library or .bib file and suggest fixes, without writing them.",
+    "description": "Check every DOI and ISBN of a library or .bib file, and suggest fixes without writing them.",
     "inputSchema": {
-      "$defs": {
-        "CheckScope": {
-          "oneOf": [
-            {
-              "additionalProperties": false,
-              "properties": {
-                "scope": {
-                  "const": "one",
-                  "type": "string"
-                },
-                "value": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "scope",
-                "value"
-              ],
-              "type": "object"
-            },
-            {
-              "additionalProperties": false,
-              "properties": {
-                "library": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/$defs/LibraryId"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "scope": {
-                  "const": "library",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "scope"
-              ],
-              "type": "object"
-            },
-            {
-              "additionalProperties": false,
-              "properties": {
-                "document": {
-                  "type": "string"
-                },
-                "scope": {
-                  "const": "manuscript",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "scope",
-                "document"
-              ],
-              "type": "object"
-            },
-            {
-              "additionalProperties": false,
-              "description": "A `.bib` or other library file, read without opening it.",
-              "properties": {
-                "path": {
-                  "type": "string"
-                },
-                "scope": {
-                  "const": "bib",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "scope",
-                "path"
-              ],
-              "type": "object"
-            }
-          ]
+      "additionalProperties": false,
+      "properties": {
+        "library": {
+          "description": "A library id from libraries. With no argument, every open library is checked.",
+          "minLength": 1,
+          "type": "string"
         },
-        "LibraryId": {
-          "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
-          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+        "path": {
+          "description": "The absolute path of a saved .bib file; it is never changed.",
+          "minLength": 1,
           "type": "string"
         }
       },
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "additionalProperties": false,
-      "properties": {
-        "target": {
-          "$ref": "#/$defs/CheckScope"
-        }
-      },
-      "required": [
-        "target"
-      ],
-      "title": "CheckOnlineRequest",
       "type": "object"
     },
     "name": "check_identifiers",
@@ -5653,105 +5323,21 @@
       "openWorldHint": true,
       "readOnlyHint": true
     },
-    "description": " Suggest fuller author names from ORCID for a library or .bib file, without writing them.",
+    "description": "Suggest fuller author names from ORCID for a library or .bib file, without writing them.",
     "inputSchema": {
-      "$defs": {
-        "CheckScope": {
-          "oneOf": [
-            {
-              "additionalProperties": false,
-              "properties": {
-                "scope": {
-                  "const": "one",
-                  "type": "string"
-                },
-                "value": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "scope",
-                "value"
-              ],
-              "type": "object"
-            },
-            {
-              "additionalProperties": false,
-              "properties": {
-                "library": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/$defs/LibraryId"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "scope": {
-                  "const": "library",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "scope"
-              ],
-              "type": "object"
-            },
-            {
-              "additionalProperties": false,
-              "properties": {
-                "document": {
-                  "type": "string"
-                },
-                "scope": {
-                  "const": "manuscript",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "scope",
-                "document"
-              ],
-              "type": "object"
-            },
-            {
-              "additionalProperties": false,
-              "description": "A `.bib` or other library file, read without opening it.",
-              "properties": {
-                "path": {
-                  "type": "string"
-                },
-                "scope": {
-                  "const": "bib",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "scope",
-                "path"
-              ],
-              "type": "object"
-            }
-          ]
+      "additionalProperties": false,
+      "properties": {
+        "library": {
+          "description": "A library id from libraries. With no argument, every open library is checked.",
+          "minLength": 1,
+          "type": "string"
         },
-        "LibraryId": {
-          "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
-          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+        "path": {
+          "description": "The absolute path of a saved .bib file; it is never changed.",
+          "minLength": 1,
           "type": "string"
         }
       },
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "additionalProperties": false,
-      "properties": {
-        "target": {
-          "$ref": "#/$defs/CheckScope"
-        }
-      },
-      "required": [
-        "target"
-      ],
-      "title": "CheckOnlineRequest",
       "type": "object"
     },
     "name": "suggest_names",
@@ -5999,29 +5585,17 @@
     "description": "Propose a new reference by DOI, arXiv ID, ISBN, PubMed ID or CSL-JSON fields. Even a catalog match waits for confirmation in Ibis. Existing references never change.",
     "inputSchema": {
       "additionalProperties": false,
-      "anyOf": [
-        {
-          "required": [
-            "identifier"
-          ]
-        },
-        {
-          "required": [
-            "fields"
-          ]
-        }
-      ],
       "properties": {
         "fields": {
           "description": "Optional CSL-JSON metadata, with a title if no identifier resolves.",
           "type": "object"
         },
         "identifier": {
-          "description": "DOI, arXiv ID, ISBN or PubMed ID.",
+          "description": "DOI, arXiv ID, ISBN or PubMed ID. Needed unless fields is given.",
           "type": "string"
         },
         "library": {
-          "description": "A library ID from additions. Required if multiple writable libraries are open.",
+          "description": "A library id from additions. Needed when several libraries can be added to.",
           "type": "string"
         }
       },

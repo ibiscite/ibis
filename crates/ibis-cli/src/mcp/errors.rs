@@ -49,6 +49,7 @@ pub(super) enum ToolProblem {
     Affix,
     Set,
     BibPath,
+    Target,
 }
 impl ToolProblem {
     pub(super) fn problem(self, args: &[(&str, &str)]) -> (ErrorCode, Problem) {
@@ -96,7 +97,8 @@ impl ToolProblem {
             | Self::ManuscriptPath
             | Self::Quotation
             | Self::Set
-            | Self::BibPath => (ErrorCode::BadInput, R::EditInput),
+            | Self::BibPath
+            | Self::Target => (ErrorCode::BadInput, R::EditInput),
         };
         let name = serde_json::to_value(self)
             .ok()

@@ -87,7 +87,7 @@ impl Engine {
             if !cited.contains_key(page) {
                 cited.insert(
                     page.clone(),
-                    self.page_citation(&state, id, page, request.style.as_deref(), cancel)?,
+                    self.page_citation(&state, id, page.clone(), request.style.as_deref(), None, cancel)?,
                 );
             }
             mark.citation = Some(format!("“{words}” {}", cited[page]));
@@ -134,22 +134,25 @@ impl Engine {
         Ok(found)
     }
 
-    /// The reference cited at one page, in `style`.
-    fn page_citation(
+    /// The reference cited at one page, in `style`. A fault in another entry of
+    /// the library does not stop it; one in this reference, a library that could
+    /// not be read again or a style that leaves something out does.
+    pub(super) fn page_citation(
         &self,
         state: &State,
         item: &ItemRef,
-        page: &str,
+        page: String,
         style: Option<&str>,
+        expected_cite: Option<Fingerprint>,
         cancel: &Cancellation,
     ) -> Result<String, EngineError> {
-        let citation = CitationRequest {
+        let mut citation = CitationRequest {
             items: vec![CitationItem {
                 item: item.clone(),
-                expected_cite: None,
+                expected_cite,
                 locator: Some(Locator {
                     term: LocatorTerm::Page,
-                    value: page.to_owned(),
+                    value: page,
                 }),
                 form: None,
                 prefix: vec![],
@@ -161,7 +164,7 @@ impl Engine {
             output: OutputSpec::Csl {
                 style: style.unwrap_or("apa").to_owned(),
             },
-            strict: true,
+            strict: false,
             form: CitationForm::Normal,
             keep_order: false,
             input_language: None,
@@ -169,11 +172,20 @@ impl Engine {
         };
         let context = receipt::CitationContext::capture(state, &citation);
         let cited = self.cite_snapshot(&context, &citation, cancel)?;
-        Ok(cited
-            .copy_content(1)
-            .ok_or_else(|| error(ErrorCode::Internal))?
-            .text
-            .to_owned())
+        if let Some(copy) = cited.copy_content(1)
+            && context.source_failure.is_none()
+            && cited.losses.is_empty()
+            && cited
+                .warnings
+                .iter()
+                .all(|warning| warning.code != CitationWarningCode::SourceField)
+        {
+            return Ok(copy.text.to_owned());
+        }
+        // The strict answer says which of them it was.
+        citation.strict = true;
+        self.cite_snapshot(&context, &citation, cancel)?;
+        Err(error(ErrorCode::Internal))
     }
 }
 

@@ -67,35 +67,15 @@ impl Engine {
             |(first, last)| Some(format!("{first}-{last}")),
         );
         let text = if let Some(page) = locator {
-            let citation = CitationRequest {
-                items: vec![CitationItem {
-                    item: parent.object.id().clone(),
-                    expected_cite: request.expected_cite.clone(),
-                    locator: Some(Locator {
-                        term: LocatorTerm::Page,
-                        value: page,
-                    }),
-                    form: None,
-                    prefix: vec![],
-                    suffix: vec![],
-                    suppress_author: false,
-                    annotation: None,
-                    expected_annotation_cite: None,
-                }],
-                output: OutputSpec::Csl {
-                    style: request.style.clone().unwrap_or_else(|| "apa".into()),
-                },
-                strict: true,
-                form: CitationForm::Normal,
-                keep_order: false,
-                input_language: None,
-                output_locale: None,
-            };
-            // Match and cite against the same library snapshot.
-            let context = receipt::CitationContext::capture(&state, &citation);
-            let cited = self.cite_snapshot(&context, &citation, cancel)?;
-            let copy = cited.copy_content(1).ok_or_else(|| error(ErrorCode::Internal))?;
-            Some(format!("“{quote}” {}", copy.text))
+            let cited = self.page_citation(
+                &state,
+                &parent.object.id().clone(),
+                page,
+                request.style.as_deref(),
+                request.expected_cite.clone(),
+                cancel,
+            )?;
+            Some(format!("“{quote}” {cited}"))
         } else {
             None
         };
