@@ -1,0 +1,240 @@
+//! Disposable search text. The lock generation prevents an extraction started
+//! before a purge from putting the words back afterwards.
+use super::*;
+use ibis_core::search::PageWords;
+use ibis_os::{
+    atomic_file::{AtomicFile, lock_within, open_private},
+    paths::{open_private_file, private_cache_folder, private_folder},
+};
+use ibis_sources::{identity::cache_dir, pdf::PdfReader};
+use std::{
+    fs::{self, File},
+    io::{self, Read},
+    path::Path,
+};
+
+const LIMIT: u64 = 64 * 1024 * 1024;
+const ENTRY: u64 = 20 * 1024 * 1024;
+const VERSION: &str = "page-words-1";
+
+pub(super) struct Session {
+    root: PathBuf,
+    generation: u64,
+}
+
+fn locked(root: &Path) -> io::Result<(File, u64)> {
+    // All processes keep the same lock inode. Its length is the purge counter.
+    let file = open_private(&root.join("pdf-words.lock"))?;
+    lock_within(&file, Duration::from_secs(5))?;
+    let generation = file.metadata()?.len();
+    Ok((file, generation))
+}
+
+pub(super) fn open(libraries: &[(PathBuf, LibraryId)]) -> Option<Session> {
+    let root = cache_dir()?;
+    private_folder(&root).ok()?;
+    let root = root.canonicalize().ok()?;
+    for (path, _) in libraries {
+        let file = path.canonicalize().ok()?;
+        if root.starts_with(file.parent()?) || file.starts_with(root.join("pdf-words")) {
+            return None;
+        }
+    }
+    let (_lock, generation) = locked(&root).ok()?;
+    private_cache_folder(&root.join("pdf-words")).ok()?;
+    Some(Session { root, generation })
+}
+
+fn owned(entry: &fs::DirEntry) -> bool {
+    entry.file_name().to_str().is_some_and(|name| {
+        let base = match name.split_once(".tmp-") {
+            Some((name, n)) if n.parse::<u16>().is_ok() => name,
+            _ => name,
+        };
+        base.len() == 64 && base.bytes().all(|b| b.is_ascii_hexdigit())
+    })
+}
+
+pub(super) fn clear() {
+    let Some(root) = cache_dir() else { return };
+    if !fs::symlink_metadata(&root).is_ok_and(|m| m.is_dir()) {
+        return;
+    }
+    let Ok((lock, generation)) = locked(&root) else { return };
+    let _ = lock.set_len(generation.wrapping_add(1));
+    let dir = root.join("pdf-words");
+    if fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir())
+        && let Ok(entries) = fs::read_dir(&dir)
+    {
+        for entry in entries.flatten().filter(owned) {
+            let _ = fs::remove_file(entry.path());
+        }
+        let _ = fs::remove_dir(dir);
+    }
+}
+
+impl Session {
+    fn lock(&self) -> Option<File> {
+        let (lock, generation) = locked(&self.root).ok()?;
+        (generation == self.generation && fs::symlink_metadata(self.root.join("pdf-words")).ok()?.is_dir())
+            .then_some(lock)
+    }
+
+    fn read(&self, path: &Path, revision: &str) -> Option<Vec<String>> {
+        let _lock = self.lock()?;
+        let meta = fs::symlink_metadata(path).ok()?;
+        let decode = || {
+            if !meta.is_file() || meta.len() > ENTRY {
+                return None;
+            }
+            let mut data = String::new();
+            open_private_file(path)
+                .ok()?
+                .take(ENTRY + 1)
+                .read_to_string(&mut data)
+                .ok()?;
+            let (header, body) = data.split_once('\n')?;
+            if header
+                != format!(
+                    "{VERSION} {revision} {}",
+                    Fingerprint::of_bytes(body.as_bytes()).as_str()
+                )
+            {
+                return None;
+            }
+            serde_json::from_str(body).ok()
+        };
+        let pages = decode();
+        if pages.is_none() {
+            let _ = fs::remove_file(path);
+        }
+        pages
+    }
+
+    fn write(&self, path: &Path, revision: &str, pages: &[String]) -> Option<()> {
+        let body = serde_json::to_string(pages).ok()?;
+        let data = format!(
+            "{VERSION} {revision} {}\n{body}",
+            Fingerprint::of_bytes(body.as_bytes()).as_str()
+        );
+        let mut total = data.len() as u64;
+        if total > ENTRY {
+            return None;
+        }
+        let _lock = self.lock()?;
+        let mut entries = Vec::new();
+        for entry in fs::read_dir(path.parent()?).ok()? {
+            let entry = entry.ok()?;
+            if !owned(&entry) {
+                continue;
+            }
+            let meta = entry.metadata().ok()?;
+            if entry.path() == path || entry.file_name().to_str()?.contains(".tmp") {
+                fs::remove_file(entry.path()).ok()?;
+                continue;
+            }
+            total = total.checked_add(meta.len())?;
+            entries.push((meta.modified().ok()?, entry.path(), meta.len()));
+        }
+        if total > LIMIT {
+            entries.sort_unstable();
+        }
+        for (_, file, len) in entries {
+            if total <= LIMIT {
+                break;
+            }
+            fs::remove_file(file).ok()?;
+            total -= len;
+        }
+        AtomicFile::new(path, data.as_bytes()).ok()?.replace_unflushed().ok()
+    }
+}
+
+pub(super) fn pages(
+    cache: Option<&Session>,
+    id: &ItemRef,
+    reader: &PdfReader,
+    path: &Path,
+    stop: Arc<dyn Fn() -> bool + Send + Sync>,
+) -> Result<Vec<String>, Refusal> {
+    let bytes = PdfReader::attachment_bytes(path, stop.clone())?;
+    let revision = Fingerprint::of_bytes(&bytes);
+    let file = cache.map(|cache| {
+        let name = Fingerprint::of_bytes(format!("{}:{}", id.library.as_str(), id.key).as_bytes());
+        (cache, cache.root.join("pdf-words").join(name.as_str()))
+    });
+    if let Some((cache, file)) = &file
+        && let Some(pages) = cache.read(file, revision.as_str())
+    {
+        return Ok(pages);
+    }
+    let raw = reader.snapshot_text(Arc::new(bytes), &*stop)?;
+    let mut pages = Vec::new();
+    for page in raw {
+        if stop() {
+            return Err(Refusal::TimedOut);
+        }
+        pages.push(PageWords::new(&page).text);
+    }
+    if let Some((cache, file)) = file {
+        let _ = cache.write(&file, revision.as_str(), &pages);
+    }
+    Ok(pages)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn processes_share_the_bound_and_purge_invalidates_old_writers() {
+        let dir = tempfile::tempdir().unwrap();
+        if std::env::var_os("IBIS_CACHE_CHILD").is_none() {
+            let mut children: Vec<_> = (0..2)
+                .map(|i| {
+                    let test = concat!(
+                        "service::search_content::cache::tests::",
+                        "processes_share_the_bound_and_purge_invalidates_old_writers"
+                    );
+                    std::process::Command::new(std::env::current_exe().unwrap())
+                        .env("IBIS_CONFIG_DIR", dir.path())
+                        .env("IBIS_CACHE_CHILD", i.to_string())
+                        .args(["--exact", test])
+                        .spawn()
+                        .unwrap()
+                })
+                .collect();
+            for child in &mut children {
+                assert!(child.wait().unwrap().success());
+            }
+            let words = dir.path().join("cache/com.ibiscite.ibis/pdf-words");
+            assert!(words.read_dir().unwrap().count() > 0);
+            return;
+        }
+        let session = open(&[]).unwrap();
+        let words = session.root.join("pdf-words");
+        let file = words.join("a".repeat(64));
+        if std::env::var("IBIS_CACHE_CHILD").unwrap() == "1" {
+            for _ in 0..12 {
+                let _ = session.write(&file, "v", &["words".into()]);
+            }
+            return;
+        }
+        let library = session.root.join("library.bib");
+        fs::write(&library, []).unwrap();
+        assert!(open(&[(library, LibraryId::new("sample").unwrap())]).is_none());
+        let large = words.join("b".repeat(64));
+        {
+            let _lock = session.lock().unwrap();
+            File::create(&large).unwrap().set_len(LIMIT).unwrap();
+        }
+        session.write(&file, "v", &["words".into()]).unwrap();
+        assert!(!large.exists());
+        assert_eq!(session.read(&file, "v").unwrap(), ["words"]);
+        clear();
+        assert!(session.write(&file, "v", &["stale".into()]).is_none());
+        let fresh = open(&[]).unwrap();
+        fresh.write(&file, "v", &["words".into()]).unwrap();
+    }
+}

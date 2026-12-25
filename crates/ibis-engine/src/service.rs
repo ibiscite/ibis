@@ -37,6 +37,7 @@ mod prepared;
 mod receipt;
 mod search_content;
 pub use prepared::{CitationCommitError, PreparedCitation};
+pub(crate) use search_content::pdf_search_changed;
 pub(crate) mod accounts;
 pub(crate) mod answers;
 pub use answers::MethodSchema;
@@ -72,6 +73,7 @@ pub use project::{
     WritingCitation, project_name,
 };
 pub use reading::*;
+pub use search_content::{UnreadPdfs, UnreadReason, no_matches_unread, unread_summary};
 pub use share::*;
 pub use zotero_web::{ZoteroWebAccount, ZoteroWebChoice};
 
@@ -239,8 +241,16 @@ pub struct PastedList {
 pub struct SearchResult {
     pub snapshot: Fingerprints,
     pub hits: Vec<SearchHit>,
-    /// True when every match is included; independent of library source health.
+    /// True when every match is included and no PDF went unread; independent of library source health.
     pub complete: bool,
+    /// True when more references matched than `limit` allowed.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub more_hits: bool,
+    /// PDFs this search did not look in, by reason and count.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<UnreadPdfs>,
+
     #[serde(skip_serializing_if = "Option::is_none")]
     pub list: Option<PastedList>,
     /// When several collections match the filter, these are the ones searched.
@@ -930,6 +940,7 @@ impl Engine {
         };
         parsed.apply_picker_sort(turn.sort);
         let jump = !jumped.is_empty();
+        let (content, unread) = self.search_content(&state, scope, turn.access);
         let (mut hits, total, list) = match (pasted, media_hits) {
             _ if jump => {
                 let total = jumped.len();
@@ -973,10 +984,6 @@ impl Engine {
                         crate::service::now_ms() / 1000,
                     );
                 }
-                let content = match turn.access {
-                    TextAccess::Agent(libraries) if libraries.is_empty() => None,
-                    _ => self.search_content(&state),
-                };
                 let options = SearchOptions {
                     affinities: affinities.as_ref(),
                     content: content.as_deref(),
@@ -1032,13 +1039,18 @@ impl Engine {
                     .join(" · ")
             })
         };
+        let hint = match (hint, unread_summary(&unread, crate::catalogue::language())) {
+            (Some(hint), Some(line)) => Some(format!("{hint} · {line}")),
+            (hint, line) => hint.or(line),
+        };
         let parsed_query = parsed.explanation();
         let ignored = if jump || list.is_some() {
             Vec::new()
         } else {
             parsed.issues
         };
-        let complete = list.is_some() || total <= request.limit;
+        let more_hits = list.is_none() && total > request.limit;
+        let complete = !more_hits && unread.is_empty();
         if list.is_none() {
             hits.truncate(request.limit);
         }
@@ -1072,6 +1084,8 @@ impl Engine {
             (updates, dead)
         };
         let result = SearchResult {
+            more_hits,
+            unread,
             complete,
             snapshot: state.index.snapshot().fingerprints().clone(),
             list,
@@ -1568,7 +1582,11 @@ impl Shared {
         {
             next.zotero_search = Some((Arc::new(reading), port));
         }
+        let removed = old.libraries.keys().any(|id| !next.libraries.contains_key(id));
         *self.state.write().map_err(|_| error(ErrorCode::Internal))? = Arc::new(next);
+        if removed {
+            pdf_search_changed(true);
+        }
         self.notify()
     }
     fn begin_zotero_read(&self) -> Result<(), EngineError> {

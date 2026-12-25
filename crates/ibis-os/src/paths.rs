@@ -341,6 +341,57 @@ pub fn settings_too_large() -> io::Error {
     io::Error::new(io::ErrorKind::FileTooLarge, "settings file exceeds 1 MiB")
 }
 
+/// New files in this directory must inherit access for their owner alone.
+pub fn private_cache_folder(folder: &Path) -> io::Result<()> {
+    private_folder(folder)?;
+    #[cfg(windows)]
+    owner_access(folder)?;
+    Ok(())
+}
+
+#[cfg(windows)]
+#[allow(
+    unsafe_code,
+    reason = "Apply a protected, inheritable owner-only DACL to the cache directory."
+)]
+fn owner_access(folder: &Path) -> io::Result<()> {
+    use std::{os::windows::ffi::OsStrExt, ptr};
+    use windows_sys::Win32::{
+        Foundation::LocalFree,
+        Security::{
+            Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1},
+            DACL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, SetFileSecurityW,
+        },
+    };
+    let path: Vec<_> = folder.as_os_str().encode_wide().chain([0]).collect();
+    let mut descriptor = ptr::null_mut();
+    // SAFETY: Both strings are NUL terminated. The converted descriptor
+    // remains live through SetFileSecurityW and is released exactly once.
+    unsafe {
+        if ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            windows_sys::core::w!("D:P(A;OICI;FA;;;OW)"),
+            SDDL_REVISION_1,
+            &mut descriptor,
+            ptr::null_mut(),
+        ) == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        let result = if SetFileSecurityW(
+            path.as_ptr(),
+            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+            descriptor,
+        ) == 0
+        {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(())
+        };
+        LocalFree(descriptor);
+        result
+    }
+}
+
 #[cfg(all(test, unix))]
 #[allow(clippy::unwrap_used)]
 mod tests {

@@ -85,6 +85,9 @@ an answer with an unknown field or another version is refused.
 
 ## What Ibis keeps
 
+For file libraries, Ibis keeps up to 64 MiB of extracted PDF text in the private
+`pdf-words` folder in its cache on this computer. Removing a library or turning off
+**Search inside PDFs in file libraries** clears that cache.
 The adapter only says what its manager holds; Ibis keeps every promise it
 makes for its own readers. The library id is a keyed digest of the adapter's
 name and `scope`; a handle is that id and the record's `id`, never matched by

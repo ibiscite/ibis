@@ -650,11 +650,19 @@ impl Engine {
             Arc::new(move || cancel.is_cancelled())
         };
         let found = self.attachment_paths(state, picks, any, self.outside_library(), cancel)?;
+        let private = ibis_sources::identity::cache_dir().and_then(|root| root.join("pdf-words").canonicalize().ok());
         let mut sized = Vec::with_capacity(found.len());
         for (mut expected, paths) in found {
             let mut pdfs: Vec<PackPdf> = Vec::new();
             for (path, pdf) in paths {
                 cancel.check()?;
+                // Even an explicit outside-files grant excludes Ibis's own search text.
+                if private
+                    .as_ref()
+                    .is_some_and(|dir| path.canonicalize().is_ok_and(|p| p.starts_with(dir)))
+                {
+                    continue;
+                }
                 // Two attachments naming one file pack it once.
                 if pdfs.iter().any(|pdf| pdf.path == path) {
                     expected = expected.saturating_sub(1);

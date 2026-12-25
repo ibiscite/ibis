@@ -479,6 +479,15 @@ fn library(saved: &SettingsResult, better_bibtex: &BetterBibtex, allowed: impl F
             .help(crate::catalogue::say(None, "settings-zotero-web-line", &[]))
             .key("library.zotero-web")
             .button("settings-choose", navigate(Target::ZoteroWeb {})),
+        Row::new("search-pdfs", crate::catalogue::say(None, "search-pdfs-label", &[]))
+            .help(crate::catalogue::say(None, "search-pdfs-help", &[]))
+            .key("search_pdfs")
+            .toggle(
+                saved.search_pdfs,
+                Some(change(Change::SetSearchPdfs {
+                    enabled: !saved.search_pdfs,
+                })),
+            ),
         Row::new(
             "outside-files",
             crate::catalogue::say(None, "attachment-text-outside-label", &[]),

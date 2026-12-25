@@ -4106,3 +4106,30 @@ intake-saved = References saved: { $count }
 intake-save-to = Save to { $library }
 intake-zotero-limit = Ibis saves up to { $count } references to Zotero at a time. Choose fewer.
 intake-skipped = Ibis skipped files or folders it couldn’t read locally.
+
+## Search coverage when some PDFs were not searched.
+search-unread-still-reading = { $count ->
+    [one] 1 PDF (still reading)
+   *[other] { $count } PDFs (still reading)
+}
+search-unread-too-large = { $count ->
+    [one] 1 PDF (too large)
+   *[other] { $count } PDFs (too large)
+}
+search-unread-could-not-open = { $count ->
+    [one] 1 PDF (couldn’t be opened)
+   *[other] { $count } PDFs (couldn’t be opened)
+}
+search-unread-outside-library = { $count ->
+    [one] 1 PDF (outside the library’s folder)
+   *[other] { $count } PDFs (outside the library’s folder)
+}
+search-unread-switched-off = { $count ->
+    [one] 1 PDF (reading switched off)
+   *[other] { $count } PDFs (reading switched off)
+}
+search-unread-line = Ibis hasn’t searched { $reasons }.
+search-no-matches-reading = No matches yet. { $coverage }
+search-no-matches-partial = No matches in what was searched. { $coverage }
+search-pdfs-label = Search inside PDFs in file libraries
+search-pdfs-help = Ibis keeps the words in its cache on this computer. Turning this off clears the saved words.

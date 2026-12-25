@@ -1129,6 +1129,31 @@ impl ZoteroReading {
         }
     }
 
+    pub fn search_pdfs(&self, mut visit: impl FnMut(ItemRef, ItemRef)) {
+        for (id, _) in &self.libraries {
+            let item = |key: &str| ItemRef {
+                library: id.clone(),
+                key: key.into(),
+            };
+            if let Some(children) = self.search_children.get(id) {
+                for (parent, key, _, pdf) in &children.attachments {
+                    if *pdf {
+                        visit(item(key), item(parent));
+                    }
+                }
+            }
+            if let Some(parents) = self.closed.as_ref().and_then(|closed| closed.get(id)) {
+                for (parent, attachments) in parents {
+                    for a in attachments {
+                        if a.content_type.eq_ignore_ascii_case("application/pdf") {
+                            visit(item(&a.key), item(parent));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// Feed a local search index with Zotero's already indexed attachment
     /// text. This runs off the search thread, with a shared budget.
     pub fn index_search_text(
@@ -1136,6 +1161,7 @@ impl ZoteroReading {
         transport: LocalZotero,
         content: &mut ibis_core::search::SearchContent,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+        mut searched: impl FnMut(ItemRef, bool),
     ) {
         let mut transport = transport.with_byte_budget(32 * 1024 * 1024);
         let item = |library: &LibraryId, key: &str| ItemRef {
@@ -1149,12 +1175,12 @@ impl ZoteroReading {
             match self.mode {
                 Some(ZoteroMode::Live) => {
                     if let Some(children) = self.search_children.get(id) {
-                        for (parent, key, _) in &children.attachments {
+                        for (parent, key, _, _) in &children.attachments {
                             if cancelled() || !content.has_room() {
                                 return;
                             }
                             if let Ok(Some(indexed)) = fulltext::indexed(&mut transport, *library, key) {
-                                content.add_attachment(item(id, parent), &indexed.text);
+                                searched(item(id, key), content.add_attachment(item(id, parent), &indexed.text));
                             }
                         }
                     }
@@ -1173,7 +1199,10 @@ impl ZoteroReading {
                                 if let Ok(Some(text)) =
                                     closed::read_text_cache(data, &attachment.key, cancelled.clone())
                                 {
-                                    content.add_attachment(item(id, parent), &text);
+                                    searched(
+                                        item(id, &attachment.key),
+                                        content.add_attachment(item(id, parent), &text),
+                                    );
                                 }
                             }
                         }

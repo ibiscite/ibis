@@ -43,11 +43,19 @@ pub(super) fn with_summary(
 }
 
 /// The search's rows, or what it means that there are none.
-fn search_summary(hits: &[record::Row], holdings: Holdings, out: Out) -> Option<String> {
+fn search_summary(
+    hits: &[record::Row],
+    holdings: Holdings,
+    unread: &[ibis_engine::UnreadPdfs],
+    out: Out,
+) -> Option<String> {
     if hits.is_empty() {
         return match holdings {
             Holdings::NoLibrary => Some(cli("cli-no-library", &[])),
             Holdings::Empty => catalogue::text("cli-no-references", None, &[]),
+            Holdings::References if !unread.is_empty() => {
+                ibis_engine::no_matches_unread(unread, ibis_core::contract::Language::English)
+            }
             Holdings::References if out.width.is_some() => Some(cli("cli-search-no-match-terminal", &[])),
             Holdings::References => Some(cli("cli-search-no-match", &[])),
         };
@@ -99,7 +107,7 @@ fn summary_reply(
                 )
             });
             let rows = hits.iter().map(projection::hit).collect::<Option<Vec<_>>>()?;
-            let summary = search_summary(&rows, holdings, out)?;
+            let summary = search_summary(&rows, holdings, &data.unread, out)?;
             let mut lines = data.collections.iter().map(collection_match).collect::<Vec<_>>();
             lines.push(format!("{}{summary}", read.unwrap_or_default()));
             if let Some(list) = &data.list {
@@ -1471,6 +1479,8 @@ fn test_search(hits: Vec<ibis_engine::SearchHit>) -> Response {
         snapshot: Snapshot::new(vec![]).unwrap().fingerprints().clone(),
         hits,
         complete: true,
+        more_hits: false,
+        unread: Vec::new(),
         list: None,
         collections: vec![],
         shorthand: None,
@@ -1670,6 +1680,18 @@ mod terminal_tests {
         assert_eq!(
             summary_reply(&test_search(vec![]), Holdings::References, &BTreeMap::new(), out).as_deref(),
             Some("No references matched. Try a shorter query.")
+        );
+        let mut unfinished = test_search(vec![]);
+        if let Response::Engine(Reply::Search(ref mut data)) = unfinished {
+            data.complete = false;
+            data.unread = vec![ibis_engine::UnreadPdfs {
+                reason: ibis_engine::UnreadReason::StillReading,
+                count: 3,
+            }];
+        }
+        assert_eq!(
+            summary_reply(&unfinished, Holdings::References, &BTreeMap::new(), out).as_deref(),
+            Some("No matches yet. Ibis hasn’t searched 3 PDFs (still reading).")
         );
         let libraries = test_libraries(vec![test_library("one", 1), test_library("two", 165)]);
         let names = BTreeMap::from([("one".into(), "甲文".into()), ("two".into(), "Zotero".into())]);

@@ -65,7 +65,8 @@ pub(super) fn search<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     let Response::Engine(Reply::Search(search)) = &result.data else {
         return Err(EngineError::new(ErrorCode::Internal).into());
     };
-    let complete = search.complete;
+    let more_hits = search.more_hits;
+    let unread = &search.unread;
     // A failed refresh has its own note below. A library that left entries out gets the
     // general note, which explains the exit status; a field warning stays in `libraries`.
     let left_out = search.source_health.findings.iter().any(|finding| match finding {
@@ -97,6 +98,12 @@ pub(super) fn search<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
             .iter()
             .map(|issue| format!("{} {}", issue.message(), human::quoted(&issue.token))),
     );
+    if !unread.is_empty()
+        && (!search.hits.is_empty() || args.get_flag("keys"))
+        && let Some(line) = ibis_engine::unread_summary(unread, ibis_core::contract::Language::English)
+    {
+        notes.push(line);
+    }
 
     let mut result = if args.get_flag("keys") {
         notes.extend(search.collections.iter().map(human::collection_match));
@@ -155,7 +162,7 @@ pub(super) fn search<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     } else {
         human::with_summary(result, matches.get_flag("json"), holdings(engine), names, out)
     };
-    if mode.stderr_terminal() && !complete {
+    if mode.stderr_terminal() && more_hits {
         notes.push(if limit < 1000 {
             cli(
                 "cli-search-more",

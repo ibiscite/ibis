@@ -85,6 +85,9 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   Zotero's PDFs, and attachment text after ranking metadata. It prepares a bounded in-memory
   index in the background from Zotero and, when the PDF reader is available, from PDFs
   inside a file library’s folder. Search replies give the matching field.
+  For file libraries, Ibis keeps up to 64 MiB of extracted PDF text in the private
+  `pdf-words` folder in its cache on this computer. Removing a library or turning off
+  **Search inside PDFs in file libraries** clears that cache.
   Marked words and comments never go to disk. MCP search never uses them or your notes, and
   uses attachment matches only with the library’s attachment grant.
 - **A folder of PDFs:** `ibis sources keep --file FOLDER` reads each new PDF

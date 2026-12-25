@@ -132,3 +132,39 @@ fn a_pdf_that_cannot_be_read_says_why() {
     // An owner's password only limits printing and copying.
     assert_eq!(text(&protect("")), ["Invented lantern."]);
 }
+
+#[test]
+fn search_finds_a_word_divided_across_pdf_lines() {
+    use ibis_engine::{Cancellation, Engine, UnreadReason};
+    use std::time::{Duration, Instant};
+
+    if !has_pdfium() {
+        return;
+    }
+    let root = scratch().unwrap();
+    let bib = root.path().join("coast.bib");
+    std::fs::write(&bib, "@book{coast,title={Coast},file={coast.pdf}}").unwrap();
+    std::fs::write(
+        root.path().join("coast.pdf"),
+        invented_pdf(&["A light-\nhouse on the shore."], None),
+    )
+    .unwrap();
+    let engine = Engine::new()
+        .unwrap()
+        .without_file_watches()
+        .with_pdf_reader(PdfReader::new(env!("CARGO_BIN_EXE_ibis").into()));
+    let cancel = Cancellation::default();
+    engine.open_file_id(&bib, &cancel).unwrap();
+    let request = serde_json::from_value(serde_json::json!({"query":"lighthouse"})).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let result = engine.search(&request, &cancel).unwrap();
+        if result.complete {
+            assert_eq!(result.hits.len(), 1);
+            break;
+        }
+        assert_eq!(result.unread[0].reason, UnreadReason::StillReading);
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}

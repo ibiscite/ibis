@@ -101,7 +101,7 @@ fn paths(result: &ShareResult) -> Vec<(String, u64)> {
 }
 
 /// Each file of a written zip, by name, read by the zip crate's own reader.
-fn unzip(path: &Path) -> Vec<(String, Vec<u8>)> {
+pub(crate) fn unzip(path: &Path) -> Vec<(String, Vec<u8>)> {
     let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
     (0..archive.len())
         .map(|index| {

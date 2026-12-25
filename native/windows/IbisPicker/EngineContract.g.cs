@@ -6269,6 +6269,7 @@ public sealed partial record SettingsCatalogueResult(
 [JsonDerivedType(typeof(SettingsChangeRequestAskZotero), "ask-zotero")]
 [JsonDerivedType(typeof(SettingsChangeRequestEnter), "enter")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetZoteroBetterBibtex), "set-zotero-better-bibtex")]
+[JsonDerivedType(typeof(SettingsChangeRequestSetSearchPdfs), "set-search-pdfs")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetOutsideFiles), "set-outside-files")]
 [JsonDerivedType(typeof(SettingsChangeRequestUndoReset), "undo-reset")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetBackupFolder), "set-backup-folder")]
@@ -6386,6 +6387,8 @@ public sealed partial record SettingsChangeRequestEnter(
     [property: JsonPropertyName("purpose"), JsonRequired] SettingsEntryPurpose Purpose,
     [property: JsonPropertyName("text"), JsonRequired] string Text) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSetZoteroBetterBibtex(
+    [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled) : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestSetSearchPdfs(
     [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSetOutsideFiles(
     [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled) : SettingsChangeRequest;
@@ -6970,6 +6973,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("pause_ai"), JsonRequired] bool PauseAi,
     [property: JsonPropertyName("pinned_styles"), JsonRequired] SettingsCatalogueOption[] PinnedStyles,
     [property: JsonPropertyName("preferences"), JsonRequired] SettingsPreferences Preferences,
+    [property: JsonPropertyName("search_pdfs"), JsonRequired] bool SearchPdfs,
     [property: JsonPropertyName("tray_library"), JsonRequired] TrayLibrary TrayLibrary,
     [property: JsonPropertyName("tray_paste"), JsonRequired] TrayPaste TrayPaste,
     [property: JsonPropertyName("version"), JsonRequired] string Version,

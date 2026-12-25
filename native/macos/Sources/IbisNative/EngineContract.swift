@@ -6509,6 +6509,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case askZotero
     case enter(purpose: SettingsEntryPurpose, text: String)
     case setZoteroBetterBibtex(enabled: Bool)
+    case setSearchPdfs(enabled: Bool)
     case setOutsideFiles(enabled: Bool)
     case undoReset(token: UInt64)
     case setBackupFolder(folder: String?)
@@ -6606,6 +6607,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "ask-zotero": self = .askZotero
         case "enter": self = .enter(purpose: try container.decode(SettingsEntryPurpose.self, forKey: .purpose), text: try container.decode(String.self, forKey: .text))
         case "set-zotero-better-bibtex": self = .setZoteroBetterBibtex(enabled: try container.decode(Bool.self, forKey: .enabled))
+        case "set-search-pdfs": self = .setSearchPdfs(enabled: try container.decode(Bool.self, forKey: .enabled))
         case "set-outside-files": self = .setOutsideFiles(enabled: try container.decode(Bool.self, forKey: .enabled))
         case "undo-reset": self = .undoReset(token: try container.decode(UInt64.self, forKey: .token))
         case "set-backup-folder": self = .setBackupFolder(folder: try container.decodeIfPresent(String.self, forKey: .folder))
@@ -6779,6 +6781,9 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
             try container.encode(text, forKey: .text)
         case let .setZoteroBetterBibtex(enabled):
             try container.encode("set-zotero-better-bibtex", forKey: .operation)
+            try container.encode(enabled, forKey: .enabled)
+        case let .setSearchPdfs(enabled):
+            try container.encode("set-search-pdfs", forKey: .operation)
             try container.encode(enabled, forKey: .enabled)
         case let .setOutsideFiles(enabled):
             try container.encode("set-outside-files", forKey: .operation)
@@ -7520,6 +7525,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let recommendedLogin: Bool?
     let resetUndo: SettingsUndo?
     let rowStates: [SettingsRowState]?
+    let searchPdfs: Bool
     let shortcut: String?
     let trayLibrary: TrayLibrary
     let trayPaste: TrayPaste
@@ -7569,6 +7575,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case recommendedLogin = "recommended_login"
         case resetUndo = "reset_undo"
         case rowStates = "row_states"
+        case searchPdfs = "search_pdfs"
         case shortcut = "shortcut"
         case trayLibrary = "tray_library"
         case trayPaste = "tray_paste"
