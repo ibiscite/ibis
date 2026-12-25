@@ -480,6 +480,14 @@ impl Engine {
         Ok(parent.object.id().library.clone())
     }
 
+    /// How many files are attached to `item`, without opening any.
+    pub fn attached(&self, item: &ibis_core::contract::ItemRef) -> Result<usize, EngineError> {
+        let state = self.state()?;
+        let snapshot = state.index.snapshot();
+        let parent = snapshot.get(item).ok_or_else(|| error(ErrorCode::NotFound))?.clone();
+        Ok(self.listed(&state, &self.owner(&state, &parent)?, &parent)?.len())
+    }
+
     /// Whether the person let AI apps read `library`'s attachment text.
     pub fn attachment_text_allowed(
         &self,

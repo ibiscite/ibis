@@ -1142,6 +1142,8 @@ fn show_output() -> Value {
     let mut shown = record_output();
     shown["properties"]["fields"] = json!({"type": "object"});
     shown["properties"]["citation_keys"] = json!({"type": "array", "items": {"type": "object"}});
+    shown["properties"]["files"] = json!({"type": "integer"});
+    shown["properties"]["files_readable"] = json!({"type": "boolean"});
     shown["properties"]["provenance"] = json!({"type": "string"});
     shown["properties"]["library_notes"] = json!({"type": "array", "items": {"type": "string"}});
     shown["properties"]["source_health"] = health_output(false);
@@ -1149,7 +1151,12 @@ fn show_output() -> Value {
     shown
 }
 
-fn show(engine: &Engine, _: &Session, arguments: &Map<String, Value>, cancel: &Cancellation) -> Result<Value, Refusal> {
+fn show(
+    engine: &Engine,
+    session: &Session,
+    arguments: &Map<String, Value>,
+    cancel: &Cancellation,
+) -> Result<Value, Refusal> {
     let Checked {
         value: shown,
         source_health,
@@ -1166,6 +1173,12 @@ fn show(engine: &Engine, _: &Session, arguments: &Map<String, Value>, cancel: &C
                 .is_ok_and(|key| key.is_some_and(|key| snapshot.unique_key_owner(key).is_some()))
             {
                 data.insert("citation_keys".into(), json!(record.citation_keys));
+            }
+            // An app that may not read files still says that there is one.
+            let item = shown.object.id();
+            if let Ok(files @ 1..) = engine.attached(item) {
+                data.insert("files".into(), json!(files));
+                data.insert("files_readable".into(), json!(reading::allowed(engine, session, &item.library)));
             }
             data.insert("provenance".into(), json!(PROVENANCE));
             noted(
