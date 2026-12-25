@@ -152,6 +152,25 @@ impl Work {
             target: CheckScope::Library { library: None },
         };
         let mut findings = Vec::new();
+        let open = bib
+            .filter(|path| path.is_absolute() && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")))
+            .and_then(Path::to_str)
+            .map(|path| self.action(Target::OpenDocument { path: path.into() }));
+        if open.is_some() {
+            let libraries = self.engine.libraries().map_err(|error| self.words.error(error))?;
+            for warning in libraries.libraries.iter().flat_map(|library| &library.warnings) {
+                if warning.code == ibis_sources::WarningCode::Syntax
+                    && let Some(line) = warning.line
+                {
+                    let text = self.words.with("home-bib-damaged-at", &[("line", &line.to_string())]);
+                    let mut finding = self.library_finding(HomeFindingKind::Document, text, None);
+                    finding.action = open.clone();
+                    findings.push(finding);
+                }
+            }
+        }
+        // The writer refuses a damaged file. Show its suggestions as findings.
+        let bib = bib.filter(|_| findings.is_empty());
         let mut notes = Vec::new();
         let mut suggested: Vec<SuggestedChange> = Vec::new();
         // Read before the checks, which can take minutes: a fix is only for what
@@ -189,7 +208,38 @@ impl Work {
             }
         }
         suggested.extend(self.reviewed(review, HomeFindingKind::Identifier, bib, &mut findings));
-        findings.extend(self.twice());
+        for mut finding in self.twice() {
+            finding.action = open.clone();
+            findings.push(finding);
+        }
+        let snapshot = self.engine.snapshot().map_err(|error| self.words.error(error))?;
+        for row in snapshot.objects() {
+            let LibraryObject::Attachment(file) = &row.object else {
+                continue;
+            };
+            if file.media_type != "application/pdf" || file.availability != Availability::BrokenLink {
+                continue;
+            }
+            let Some(record) = file
+                .parent
+                .as_ref()
+                .and_then(|id| snapshot.get(id))
+                .and_then(|row| row.object.as_record())
+            else {
+                continue;
+            };
+            let name = record
+                .citation_key()
+                .ok()
+                .flatten()
+                .map(str::to_owned)
+                .or_else(|| record.summary().title)
+                .unwrap_or_default();
+            let text = format!("{name} · {}", self.words.get("reason-zotero-pdf-missing"));
+            let mut finding = self.library_finding(HomeFindingKind::Link, text, None);
+            finding.action = open.clone();
+            findings.push(finding);
+        }
 
         // The local review already explains the global switch. Keep service-specific failures.
         let service_error = |error: EngineError, notes: &mut Vec<String>| {
@@ -295,7 +345,7 @@ impl Work {
     }
 
     /// Papers one library holds more than once. Each copy has a key of its own,
-    /// so citing both prints one work twice. Ibis only names them.
+    /// so citing both prints one work twice.
     fn twice(&self) -> Vec<HomeFinding> {
         let Ok(snapshot) = self.engine.snapshot() else {
             return Vec::new();
@@ -432,9 +482,12 @@ impl Browse {
         let words = Words(request.language);
         let query = request.query;
         text(&query.query, 4096)?;
-        let snapshot = match engine {
-            Some(engine) => engine.snapshot()?,
-            None => Arc::new(Snapshot::new(vec![]).map_err(|_| ErrorCode::Internal)?),
+        let (snapshot, health) = match engine {
+            Some(engine) => engine.snapshot_with_health()?,
+            None => (
+                Arc::new(Snapshot::new(vec![]).map_err(|_| ErrorCode::Internal)?),
+                crate::health::SourceHealth::of([]),
+            ),
         };
         if cache
             .as_ref()
@@ -635,6 +688,22 @@ impl Browse {
             words.get("home-local-no-matches")
         } else {
             words.get("home-local-empty")
+        };
+        let warnings: usize = health
+            .findings
+            .iter()
+            .filter_map(|finding| match finding {
+                crate::health::SourceFinding::SourceWarnings { count, .. } => Some(*count),
+                _ => None,
+            })
+            .sum();
+        let matches = if warnings > 0 && problem.is_none() {
+            format!(
+                "{matches} · {}",
+                crate::health::entries_to_check(request.language, warnings)
+            )
+        } else {
+            matches
         };
         Ok(HomeLibraryView {
             can_add: problem.is_none() && engine.as_ref().is_some_and(|engine| engine.add_library().is_some()),

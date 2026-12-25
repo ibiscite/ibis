@@ -243,7 +243,7 @@ pub(crate) struct Picker {
     /// Try Sample References, the empty list's primary action.
     sample_button: gtk::Button,
     empty_others: [gtk::Button; 2],
-    empty_other_actions: [Cell<Option<PickerActionId>>; 2],
+    empty_other_actions: [RefCell<Option<PickerAction>>; 2],
     empty_icon: gtk::Image,
     empty_card: gtk::Box,
     empty_actions: adw::WrapBox,

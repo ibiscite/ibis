@@ -1125,6 +1125,7 @@ picker-find-source-unnamed = Localizar…
 picker-open-library = Abrir biblioteca
 picker-matched-in =
     { $field ->
+        [author] Coincidencia en los autores
         [doi] Coincidencia en el DOI
         [keyword] Coincidencia en las palabras clave
         [container] Coincidencia en la revista o el libro

@@ -402,6 +402,20 @@ impl ScreenInput<'_> {
                 ),
                 Some(_) => (E::NewLibrary, w("picker-native-search-hint"), None, None, None),
             };
+            let retry = self
+                .query
+                .trim()
+                .strip_prefix('-')
+                .filter(|text| {
+                    text.starts_with(char::is_alphabetic)
+                        && !text.split_whitespace().next().unwrap_or_default().contains(':')
+                })
+                .filter(|_| matches!(kind, E::NoMatches));
+            let (primary, secondary) = if retry.is_some() {
+                (Some(ClearSearch), primary)
+            } else {
+                (primary, secondary)
+            };
             let action = |id| {
                 let mut action = actions.iter().find(|action| action.id == id)?.clone();
                 let original = action.label.clone();
@@ -412,6 +426,12 @@ impl ScreenInput<'_> {
                     (E::Unreadable, OpenSource) => action.label = w("picker-open-zotero"),
                     (E::Missing, ChooseLibrary) => action.label = w("picker-native-settings-replace-library"),
                     (E::PracticeOffer | E::PracticeSearch, ChooseLibrary) => action.label = w("picker-use-own-library"),
+                    (E::NoMatches, ClearSearch) if let Some(query) = retry => {
+                        action.keys.clear();
+                        action.intent = Some(Box::new(PickerIntent::Type { query: query.into() }));
+                        action.label =
+                            crate::catalogue::say(lang, "word-pane-cite-again", &[("title", &bounded(query, 60))]);
+                    }
                     (E::NoMatches, LookupOnline) => action.label = lookup_label(lang, self.query.trim()),
                     _ => {}
                 }

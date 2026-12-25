@@ -994,6 +994,31 @@ fn picker_web_date_keeps_numeric_and_string_circa_flags() {
 }
 
 #[test]
+fn picker_title_keeps_comparisons_and_drops_formatting() {
+    let (_dir, engine) = library(vec![json!({"id":"shore","type":"book",
+        "title":"<span class = \"nocase\">X</span> <i>Sea birds</i> <I >海鳥</I> p < 0.05"})]);
+    let result = find(&engine, "birds", &[], Language::English);
+    assert_eq!(result.sections[0].rows[0].title, "X Sea birds 海鳥 p < 0.05");
+}
+
+#[test]
+fn search_explains_an_author_hidden_by_et_al() {
+    let (_dir, engine) = library(vec![json!({
+        "id":"birds", "title":"Invented birds", "type":"book",
+        "author":[{"family":"Rook"},{"family":"Vale"},{"family":"林"},{"family":"Müller"}]
+    })]);
+    let reasons = |q| {
+        find(&engine, q, &[], Language::English).sections[0].rows[0]
+            .match_reasons
+            .clone()
+    };
+    assert!(reasons("rook").is_empty());
+    assert_eq!(reasons("muller"), ["Matched in the authors"]);
+    assert_eq!(reasons("author:muller"), ["Matched in the authors"]);
+    assert_eq!(reasons("rook muller"), ["Matched in the authors"]);
+}
+
+#[test]
 fn search_explains_unexpected_matches_without_labelling_ordinary_rows() {
     let (_dir, engine) = library(vec![json!({
         "id": "invented", "title": "Invented lanterns", "type": "article-journal",
@@ -2337,6 +2362,22 @@ fn picker_screen_does_not_offer_paste_without_a_citation() {
         .unwrap();
     assert!(!deliver.enabled);
     assert_eq!(deliver.refusal.as_ref().unwrap().cause, PickerProblemKind::NoSelection);
+}
+
+#[test]
+fn no_matches_offers_search_without_a_leading_minus() {
+    let (_dir, engine) = library(vec![json!({"id":"birds", "title":"Invented birds", "type":"book",
+        "author":[{"family":"Rook"}], "issued":{"date-parts":[[1999]]}})]);
+    let mut picker = session(&engine, "apa");
+    let missed = act(&mut picker, &engine, json!({"intent":"type","query":"-rook 1999"}));
+    let action = missed.screen.empty.unwrap().primary.unwrap();
+    assert_eq!(crate::catalogue::unmarked(&action.label), "Search for rook 1999");
+    let found = act(
+        &mut picker,
+        &engine,
+        serde_json::to_value(action.intent.unwrap()).unwrap(),
+    );
+    assert_eq!(found.screen.sections[0].rows[0].title, "Invented birds");
 }
 
 #[test]
@@ -4099,7 +4140,8 @@ fn zoteros_retraction_mark_flags_a_row_offline_and_crossref_wins() {
 fn a_term_that_also_names_the_type_is_explained_by_the_other_field() {
     use ibis_core::search::MatchField::{Container, ItemType};
     let english = Language::default();
-    let said = |matched: &[ibis_core::search::MatchField]| super::match_reasons(matched, None, false, false, english);
+    let said =
+        |matched: &[ibis_core::search::MatchField]| super::match_reasons(matched, None, false, false, false, english);
     assert_eq!(said(&[ItemType, Container]), ["Matched in the journal or book"]);
     assert_eq!(said(&[ItemType]), ["Matched in the reference type"]);
 }

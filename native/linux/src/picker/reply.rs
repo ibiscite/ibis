@@ -125,12 +125,12 @@ impl Picker {
             for (button, slot) in self.empty_others.iter().zip(&self.empty_other_actions) {
                 let other = others.next();
                 button.set_visible(other.is_some());
-                slot.set(other.map(|action| action.id));
+                slot.replace(other.cloned());
                 if let Some(action) = other {
                     button.set_label(&action.label);
                     button.set_sensitive(action.enabled);
                 }
-                style(button, slot.get());
+                style(button, other.map(|action| action.id));
             }
         } else {
             self.choose_library.remove_css_class("suggested-action");

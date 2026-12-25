@@ -337,6 +337,7 @@ picker-find-source-unnamed = 查找…
 picker-open-library = 打开文献库
 picker-matched-in =
     { $field ->
+        [author] 在作者中匹配
         [doi] 在 DOI 中匹配
         [keyword] 在关键词中匹配
         [container] 在期刊或书籍中匹配
