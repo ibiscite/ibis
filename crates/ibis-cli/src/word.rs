@@ -423,10 +423,14 @@ fn edit(
             result if with_app => {
                 let (insertion, code) = match result {
                     Ok(Outcome::Written {
-                        changed, edited, held, ..
+                        changed,
+                        edited,
+                        held,
+                        stale,
+                        ..
                     }) => {
                         let edited = edited + held;
-                        (WordInsertion::Written { changed, edited }, ExitCode::Ok)
+                        (WordInsertion::Written { changed, edited, stale }, ExitCode::Ok)
                     }
                     Err(problem) => (problem.insertion(), ExitCode::Findings),
                 };
@@ -453,6 +457,7 @@ fn edit(
                 unresolved,
                 outdated,
                 tracked,
+                stale,
                 ..
             } => {
                 let done = match name {
@@ -468,6 +473,9 @@ fn edit(
                         )?;
                     } else if let Some(unresolved) = unresolved {
                         writeln!(output, "{unresolved}")?;
+                    }
+                    if let Some(stale) = stale {
+                        writeln!(output, "{stale}")?;
                     }
                     if restyle && tracked {
                         writeln!(output, "Track Changes doesn't show this.")?;

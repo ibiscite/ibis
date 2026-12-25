@@ -32132,6 +32132,13 @@
                 "description": "The style cites with raised numbers, which stand right after their word.",
                 "type": "boolean"
               },
+              "stale": {
+                "description": "Names the citations worded by hand that Ibis would write another way by\nnow, such as one whose number moved, and what it would write.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "steps": {
                 "description": "Carry these out in order, then write the edits. Last place first, so no\nstep moves a place still to come. The fields keep their order, and a\ncitation no step names stays where it is.",
                 "items": {
@@ -37116,6 +37123,13 @@
               "raised": {
                 "description": "The style cites with raised numbers, which stand right after their word.",
                 "type": "boolean"
+              },
+              "stale": {
+                "description": "Names the citations worded by hand that Ibis would write another way by\nnow, such as one whose number moved, and what it would write.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "steps": {
                 "description": "Carry these out in order, then write the edits. Last place first, so no\nstep moves a place still to come. The fields keep their order, and a\ncitation no step names stays where it is.",

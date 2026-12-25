@@ -907,7 +907,9 @@ class WriterLiveTest(unittest.TestCase):
         self.command("refresh")
         asked = self.ask_to_edit()
         said = self.correct(asked, {"kept": {"index": 0, "was": {}, "now": {"prefix": "see "}}})
-        self.assertEqual(said, [self.words["kept-edited"]])
+        self.assertEqual(len(said), 1)
+        self.assertIn("see Vale", said[0])
+        self.assertTrue(said[0].endswith(self.words["kept-edited"]), said)
         self.assertIn("VALE", self.mark().getString())
 
     def test_editing_away_from_a_citation_does_not_ask_for_the_main_text(self):

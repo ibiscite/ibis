@@ -7762,7 +7762,8 @@ internal sealed class WordEffectConverter : JsonConverter<WordEffect>
 public abstract partial record WordInsertion;
 public sealed partial record WordInsertionWritten(
     [property: JsonPropertyName("changed"), JsonRequired] ulong Changed,
-    [property: JsonPropertyName("edited"), JsonRequired] ulong Edited) : WordInsertion;
+    [property: JsonPropertyName("edited"), JsonRequired] ulong Edited,
+    [property: JsonPropertyName("stale")] string? Stale = null) : WordInsertion;
 public sealed partial record WordInsertionRefused(
     [property: JsonPropertyName("reason"), JsonRequired] WordRefusal Reason) : WordInsertion;
 public sealed partial record WordInsertionUnconfirmed : WordInsertion;

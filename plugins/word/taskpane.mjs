@@ -709,7 +709,7 @@ export function mountPane(page, office, word, host, platform) {
     };
   }
 
-  function report({ written, kept, listKept, changed, unresolved, outdated, damaged }) {
+  function report({ written, kept, listKept, changed, stale, unresolved, outdated, damaged }) {
     // One is swapped, and the next one still stops the document.
     if (damaged !== undefined) {
       return tell(fill("refusalNamed", { message: words.refusals["unreadable-field"], citation: damaged }), "warning");
@@ -718,6 +718,7 @@ export function mountPane(page, office, word, host, platform) {
     const held = kept.filter(({ reason }) => reason === "held").length;
     const citationsKept = kept.length - held - Number(Boolean(listKept));
     if (citationsKept) parts.push(words.kept(citationsKept));
+    if (stale) parts.push(stale);
     if (held) parts.push(words.keptHeld(held));
     if (listKept) parts.push(words.listEdited);
     if (changed.length) parts.push(words.changed);

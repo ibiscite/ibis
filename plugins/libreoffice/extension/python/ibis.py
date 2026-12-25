@@ -289,8 +289,10 @@ def edit(command, *args):
     elif done.get("held") and (once(document, "kept-held") or not new):
         say(WORDS["kept-held"])
     elif done.get("edited") and command == "refresh":
-        if ask(WORDS["restore-edited"]):
+        if ask("\n\n".join(filter(None, [done.get("stale"), WORDS["restore-edited"]]))):
             edit("restore")
+    elif done.get("stale") and (once(document, "stale") or not new):
+        say(done["stale"] + "\n\n" + WORDS["kept-edited"])
     elif done.get("edited") and (once(document, "kept-edited") or not new):
         say(WORDS["kept-edited"])
     # Writer pastes a copied citation as text only, and the same words may be typed.

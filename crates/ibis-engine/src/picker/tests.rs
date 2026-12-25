@@ -3155,19 +3155,31 @@ fn a_word_receipt_gives_words_own_reason_and_never_advises_fixed_text() {
     assert!(denied.fix == Some(PickerFix::AllowAutomation));
     assert!(denied.text.contains("Automation"), "{}", denied.text);
 
-    let written = |changed, edited| {
+    let written = |changed, edited, stale: Option<&str>| {
         let receipt = told(
             System::Windows,
             Language::English,
-            WordInsertion::Written { changed, edited },
+            WordInsertion::Written {
+                changed,
+                edited,
+                stale: stale.map(str::to_owned),
+            },
         );
         (crate::catalogue::unmarked(&receipt.text), receipt.needs_attention)
     };
-    assert_eq!(written(0, 0), ("Inserted an editable citation in Word.".into(), false));
-    let (text, attention) = written(3, 1);
+    assert_eq!(
+        written(0, 0, None),
+        ("Inserted an editable citation in Word.".into(), false)
+    );
+    let (text, attention) = written(3, 1, None);
     assert!(attention && text.contains("3 other citations"), "{text}");
-    let (text, attention) = written(0, 1);
+    let (text, attention) = written(0, 1, None);
     assert!(!attention && text.contains("1 other citation "), "{text}");
+    let (text, attention) = written(0, 1, Some("“[1] (see also)” would now be “[2]”."));
+    assert!(
+        attention && text.ends_with("“[1] (see also)” would now be “[2]”."),
+        "{text}"
+    );
 }
 
 #[test]
