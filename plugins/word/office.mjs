@@ -122,19 +122,16 @@ async function untracked(context, mode, work) {
   return done;
 }
 
-/**
- * Whether each range is text that only the other `version` of the tracked
- * document has: a deletion is not in the "Current" one, an insertion not in
- * the "Original". Word that cannot say leaves every citation as it reads.
- */
+// An empty string is meaningful. A failed read cannot authorize a write.
+function reviewed({ value }) {
+  if (typeof value !== "string") throw new WordActionError("actionAutomationFailed");
+  return value;
+}
+
 async function missingFrom(context, version, ranges) {
-  try {
-    const texts = ranges.map((range) => range.getReviewedText(version));
-    await context.sync();
-    return texts.map(({ value }, at) => !value && Boolean(ranges[at].text));
-  } catch {
-    return ranges.map(() => false);
-  }
+  const texts = ranges.map((range) => range.getReviewedText(version));
+  await context.sync();
+  return texts.map((text, at) => !reviewed(text) && Boolean(ranges[at].text));
 }
 
 const letters = (text) => text.replace(/[\s\p{C}]/gu, "");
@@ -145,23 +142,15 @@ const letters = (text) => text.replace(/[\s\p{C}]/gu, "");
  * part, so such a citation is held as it is. One only inserted whole is not.
  */
 async function trackedParts(context, ranges, reload) {
-  try {
-    const texts = ranges.map((range) => ["Current", "Original"].map((version) => range.getReviewedText(version)));
-    reloadFields(reload);
-    await context.sync();
-    const parts = texts.map(([current, original], at) => [current.value, original.value, ranges[at].text]);
-    return {
-      deleted: parts.map(([current, , text]) => !current && Boolean(text)),
-      held: parts.map(([current, original, text]) => Boolean(current)
-        && (original ? current !== original : letters(current) !== letters(text))),
-    };
-  } catch {
-    if (reload.length) {
-      reloadFields(reload);
-      await context.sync();
-    }
-    return { deleted: ranges.map(() => false), held: ranges.map(() => false) };
-  }
+  const texts = ranges.map((range) => ["Current", "Original"].map((version) => range.getReviewedText(version)));
+  reloadFields(reload);
+  await context.sync();
+  const parts = texts.map(([current, original], at) => [reviewed(current), reviewed(original), ranges[at].text]);
+  return {
+    deleted: parts.map(([current, , text]) => !current && Boolean(text)),
+    held: parts.map(([current, original, text]) => Boolean(current)
+      && (original ? current !== original : letters(current) !== letters(text))),
+  };
 }
 
 /** Every field with its Word object, in document order; a note's at its reference. */

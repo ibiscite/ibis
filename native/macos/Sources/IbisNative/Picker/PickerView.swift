@@ -874,6 +874,7 @@ extension PickerRowFlagKind {
         switch self {
         case .retraction: "exclamationmark.triangle"
         case .correction: "info.circle"
+        case .unfinished: "pencil"
         case .deadLink: "personalhotspot.slash"
         }
     }

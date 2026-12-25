@@ -894,6 +894,22 @@ pub(crate) fn flag(
         };
         return Some((flag, url));
     }
+    if record
+        .csl
+        .get("title")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(crate::online::lookup_input::identifier_title)
+    {
+        return Some((
+            PickerRowFlag {
+                kind: PickerRowFlagKind::Unfinished,
+                title: crate::catalogue::say(language, "picker-flag-unfinished", &[]),
+                line: crate::catalogue::say(language, "picker-flag-needs-title", &[]),
+                action: None,
+            },
+            None,
+        ));
+    }
     if !crate::resting::offered(crate::resting::Resting::LinkChecks) {
         return None;
     }
