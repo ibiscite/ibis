@@ -145,7 +145,8 @@ pub fn change(profile: Option<&Path>, folder: &Path, setup: bool) -> Result<Vaul
     if setup {
         let known = chosen().contains(&folder);
         enabled_list(&folder)?;
-        if !known && community_install(&folder) {
+        let existing = has_plugin_files(&folder);
+        if existing && !ours(&folder, known) {
             return Err(enabled_list_failure(&folder));
         }
         // Remembered first: a crash after this leaves files Ibis knows are its own.
@@ -156,7 +157,9 @@ pub fn change(profile: Option<&Path>, folder: &Path, setup: bool) -> Result<Vaul
         })?;
         if let Err(error) = change_plugin(&folder, true) {
             if !known {
-                let _ = change_plugin(&folder, false);
+                if !existing && enabled_list(&folder).is_ok() {
+                    let _ = remove_files(&folder);
+                }
                 let _ = change_chosen(|vaults| vaults.retain(|path| path != &folder));
             }
             return Err(error);
@@ -248,7 +251,8 @@ pub fn set_up_vaults() -> Vec<(PathBuf, bool)> {
 
 /// Takes the plugin out of a vault and turns it off there, as `ibis obsidian remove` does.
 pub fn take_out(vault: &Path) -> Result<(), Error> {
-    if !chosen().iter().any(|path| path == vault) {
+    enabled_list(vault)?;
+    if !ours(vault, chosen().iter().any(|path| path == vault)) {
         return Err(enabled_list_failure(vault));
     }
     change_plugin(vault, false)?;
@@ -258,7 +262,7 @@ pub fn take_out(vault: &Path) -> Result<(), Error> {
 /// Puts this Ibis's plugin files back in a vault, as `ibis obsidian update` does.
 pub fn bring_up_to_date(vault: &Path) -> Result<(), Error> {
     enabled_list(vault)?;
-    if !chosen().iter().any(|path| path == vault) || !describe(vault, false).installed {
+    if !chosen().iter().any(|path| path == vault) || !ours(vault, true) {
         return Err(enabled_list_failure(vault));
     }
     write_files(vault)
@@ -403,6 +407,9 @@ fn enabled_list(vault: &Path) -> Result<Vec<String>, Error> {
         config.join("plugins"),
         plugin_folder(vault),
         enabled_list_path(vault),
+        plugin_folder(vault).join("manifest.json"),
+        plugin_folder(vault).join("main.js"),
+        plugin_folder(vault).join("styles.css"),
     ]
     .iter()
     .any(|path| path.is_symlink())
@@ -418,15 +425,43 @@ fn enabled_list(vault: &Path) -> Result<Vec<String>, Error> {
 
 /// Whether plugin files are there already. Setting up grants access to a vault,
 /// never ownership of what someone else put in it.
-fn community_install(vault: &Path) -> bool {
-    FILES.iter().any(|(name, _)| plugin_folder(vault).join(name).exists())
+fn has_plugin_files(vault: &Path) -> bool {
+    FILES
+        .iter()
+        .any(|(name, _)| plugin_folder(vault).join(name).try_exists().unwrap_or(true))
+}
+
+// A synced installation must identify itself before we replace or remove
+// any files. Neither a folder name nor a previous choice proves ownership.
+fn ours(vault: &Path, known: bool) -> bool {
+    let folder = plugin_folder(vault);
+    if !folder.join("manifest.json").is_file() {
+        return false;
+    }
+    let Ok(text) = fs::read_to_string(folder.join("manifest.json")) else {
+        return false;
+    };
+    let Ok(manifest) = serde_json::from_str::<Value>(without_bom(&text)) else {
+        return false;
+    };
+    manifest["id"] == ID
+        && manifest["name"] == "Ibis"
+        && manifest["author"] == "Ibis contributors"
+        && manifest["version"].as_str().is_some_and(|v| !v.is_empty())
+        && folder.join("main.js").is_file()
+        // A known copy can need repair. For a new one also check the plugin
+        // itself, in case only the manifest has synced into a foreign folder.
+        && (known || fs::read_to_string(folder.join("main.js")).is_ok_and(|js|
+            js.contains("class IbisPlugin extends Plugin") && js.contains("module.exports = IbisPlugin")))
 }
 
 fn change_plugin(vault: &Path, on: bool) -> Result<(), Error> {
     // Never through a linked directory outside the vault.
     enabled_list(vault)?;
     if on {
-        write_files(vault)?;
+        if !newer(&plugin_folder(vault)) {
+            write_files(vault)?;
+        }
     } else {
         remove_files(vault)?;
     }
@@ -474,7 +509,7 @@ mod tests {
         let folder = plugin_folder(vault);
         fs::create_dir_all(&folder)?;
         fs::write(folder.join("main.js"), "community")?;
-        assert!(community_install(vault));
+        assert!(has_plugin_files(vault));
         assert_eq!(fs::read_to_string(folder.join("main.js"))?, "community");
         assert!(!enabled_list_path(vault).exists());
         Ok(())

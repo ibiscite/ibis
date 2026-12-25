@@ -849,7 +849,7 @@ test("Cmd+Enter opens the paper at its page, from the library it is in", async (
   const asked = [];
   resolveCommand = (file, args) => {
     asked.push(args);
-    return [process.execPath, ["-e", "console.log('ibis 0')"]];
+    return [process.execPath, ["-e", "require('node:fs').writeSync(1, 'ibis 0')"]];
   };
   plugin.fileOf = { shared: "/invented/library.bib" };
   const item = { id: { library: "shared" }, key: "vale2024", locator: { term: "page", value: "12" } };
@@ -1631,4 +1631,111 @@ test("a link to a note named @key is a link, with or without other words", needs
   const { citations } = await IbisPlugin.written(plugin, text);
   assert.deepEqual(citations.flatMap((one) => one.missing), []);
   assert.doesNotMatch(await plugin.api.v1.finished(text), /\[\(Dale, 2025\)\]/);
+});
+
+test("finishing rereads a corrected library", async () => {
+  const { plugin } = await modal({});
+  plugin.choices = { style: "apa" };
+  let title = "Before";
+  plugin.engine.call = async () => ({ outcome: "checked", complete: true, written: { citations: [], entries: [{ content: [{ text: title }] }] } });
+  const finish = () => plugin.api.v1.finished("[@vale]");
+  assert.match(await finish(), /Before/);
+  title = "After";
+  assert.match(await finish(), /After/);
+});
+
+test("copy offers to visit unformatted citations", async (t) => {
+  const { plugin, editor } = await modal({});
+  plugin.choices = { style: "apa" };
+  editor.getValue = () => "See [@lost]";
+  plugin.engine.call = async () => ({ outcome: "checked", cited: [{ cites: [{ key: "lost" }], place: { line: 1, column: 5 }, end: { line: 1, column: 12 } }], written: { citations: [null] } });
+  let dialog;
+  t.mock.method(Modal.prototype, "open", function () { dialog = this; });
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText() { assert.fail("copied without warning"); } } });
+  t.after(() => delete navigator.clipboard);
+  const view = { editor };
+  await plugin.commands.find(c => c.id === "copy-note-formatted").editorCallback(editor, view);
+  const [one] = dialog.getSuggestions("");
+  assert.equal(one.source, "[@lost]");
+  editor.getLine = editor.getValue;
+  editor.setCursor = pos => { editor.selection = pos; };
+  editor.scrollIntoView = () => {};
+  plugin.app.workspace.setActiveLeaf = () => {};
+  dialog.onChooseSuggestion(one);
+  assert.deepEqual(editor.selection, { line: 0, ch: 4 });
+});
+
+test("opening a shared key asks and uses the selected id and locator", needsIbis, async t => {
+  const dir = await mkdtemp(join(tmpdir(), "ibis-shared-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const files = ["Lamps", "Charts"].map(title => join(dir, title + ".bib"));
+  for (const [index, file] of files.entries()) await writeFile(file, `@book{vale,title={${index ? "Charts" : "Lamps"}},year={2020}}`);
+  const { plugin } = await modal({ file: files.join("\n") });
+  const editor = editorWith("[@vale, p. 23]", { line: 0, ch: 3 });
+  const call = plugin.engine.call.bind(plugin.engine);
+  await plugin.engine.start();
+  const links = [];
+  plugin.engine.call = async (method, params) => {
+    if (method === "libraries") return { libraries: Object.keys(plugin.fileOf).map(id => ({ id, kind: "zotero" })) };
+    if (method === "zotero-link") {
+      links.push(params);
+      return { uri: "zotero://select/library/items/INVENTED" };
+    }
+    return call(method, params);
+  };
+  let dialog;
+  t.mock.method(Modal.prototype, "open", function () { dialog = this; });
+  window.open = () => {};
+  t.after(() => delete window.open);
+  await plugin.commands.find(c => c.id === "open-reference").editorCallback(editor);
+  assert.deepEqual(links, []);
+  const options = await dialog.getSuggestions("");
+  assert.equal(options.length, 2);
+  const charts = options.find(item => item.title === "Charts");
+  assert.equal(plugin.fileOf[charts.id.library], files[1]);
+  await dialog.onChooseSuggestion(charts);
+  assert.deepEqual(links, [{ item: { by: "id", value: charts.id }, target: { kind: "printed", printed: "23" } }]);
+});
+
+test("highlights keep the words, skip notes and already quoted text, and cite only known pages", needsIbis, async t => {
+  const { plugin } = await modal({ file: references });
+  const editor = editorWith("[@dale2025]", { line: 0, ch: 3 });
+  editor.getLine = line => editor.value.split("\n")[line];
+  editor.replaceRange = (text, from) => editor.apply([{ from, to: from, text }]);
+  const call = plugin.engine.call.bind(plugin.engine);
+  const pages = [];
+  plugin.engine.call = async (method, params) => {
+    if (method !== "highlights") return call(method, params);
+    pages.push(params.from);
+    return params.from === 0 ? { highlights: [
+      { kind: "highlight", text: "* [@fake]  end", page: "2", comment: "My words" },
+      { kind: "note", text: "Never quote this" },
+    ], next: 2 } : { highlights: [
+      { kind: "highlight", text: "Two\r\nlines", page: "iv" },
+      { kind: "highlight", text: "No label", page: null },
+    ] };
+  };
+  let dialog;
+  t.mock.method(Modal.prototype, "open", function () { dialog = this; });
+  const open = () => plugin.commands.find(c => c.id === "insert-highlights").editorCallback(editor);
+  await open();
+  assert.deepEqual(pages, [0, 2]);
+  const rows = dialog.getSuggestions("");
+  assert.equal(rows.length, 4);
+  await dialog.onChooseSuggestion(rows[1]);
+  assert.equal(editor.value, "[@dale2025]\n\n“\\* \\[\\@fake\\]  end” [@dale2025, p. 2]\n\nMy words");
+  await open();
+  await dialog.onChooseSuggestion(dialog.getSuggestions("")[0]);
+  assert.equal(editor.value.match(/@fake/g).length, 1);
+  assert.match(editor.value, /“Two lines” \[@dale2025, p\. iv\]\n\n“No label” \[@dale2025\]/);
+  assert.deepEqual((await IbisPlugin.cited(plugin, editor.value)).rows.map(row => row.key), ["dale2025"]);
+  assert.match(notices.pop(), /no page/);
+  editor.value = "[@dale2025]";
+  await open();
+  const values = dialog.getSuggestions("");
+  dialog.chooser = { values, selectedItem: 1 };
+  dialog.keys.get("Shift+Enter")({ preventDefault() {} });
+  await dialog.onChooseSuggestion(values[2]);
+  assert.match(editor.value, /My words\n\n“Two lines”/);
+  assert.doesNotMatch(editor.value, /No label/);
 });

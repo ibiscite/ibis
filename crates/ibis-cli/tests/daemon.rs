@@ -2686,8 +2686,15 @@ fn desktop_editor_delivery_obeys_claims_disconnects_and_revocation() {
     picker.call("library/open", json!({"language":"en-US"}));
     picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
     picker.call("picker/act", json!({"intent":"add"}));
+    let abandoned = editor_http(port, "format=pandoc", "");
+    assert!(desktop_event(&mut wait, "editor")["request"].is_string());
+    drop(abandoned);
+    assert!(desktop_event(&mut wait, "editor")["request"].is_null());
     let mut editor = editor_http(port, "format=citet&clipboard=1", "");
     editor.shutdown(std::net::Shutdown::Write).unwrap();
+    let mut interim = [0; b"HTTP/1.1 102 Processing\r\n\r\n".len()];
+    editor.read_exact(&mut interim).unwrap();
+    assert_eq!(&interim, b"HTTP/1.1 102 Processing\r\n\r\n");
     let request = desktop_event(&mut wait, "editor");
     assert!(request["request"].is_string(), "{request}");
     assert!(http_reply(editor_http(port, "format=pandoc", "")).starts_with("HTTP/1.1 409 "));
@@ -2728,10 +2735,24 @@ fn desktop_editor_delivery_obeys_claims_disconnects_and_revocation() {
     assert_eq!(grant["plan"]["action"], "send-to-editor");
     assert_eq!(grant["give_back"], false);
     editor.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
-    assert!(editor.read(&mut [0]).is_err_and(|error| matches!(
-        error.kind(),
-        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
-    )));
+    // Only interim responses may arrive before the shell acknowledges the copy.
+    loop {
+        match editor.peek(&mut [0]) {
+            Ok(1) => {
+                editor.read_exact(&mut interim).unwrap();
+                assert_eq!(&interim, b"HTTP/1.1 102 Processing\r\n\r\n");
+            }
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                ) =>
+            {
+                break;
+            }
+            other => panic!("unexpected editor read: {other:?}"),
+        }
+    }
     editor.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
     assert_eq!(picker.finish_editor_delivery()["result"], true);
     assert!(http_reply(editor).ends_with("\r\n\r\n\\citet{lantern}"));
