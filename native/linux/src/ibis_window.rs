@@ -528,6 +528,10 @@ impl Home {
         let home = Rc::downgrade(self);
         self.window.connect_close_request(move |_| {
             if let Some(home) = home.upgrade() {
+                if !home.library.saves.borrow().is_empty() || home.library.saving.borrow().is_some() {
+                    return glib::Propagation::Stop;
+                }
+                home.library.clear_requests();
                 home.generation.set(home.generation.get() + 1);
                 home.cancel_job.take();
                 home.stream.take();
@@ -1191,6 +1195,7 @@ impl Home {
             self.busy.set(false);
             self.review_bibliography(destination, bibliography_items);
         } else if let Some(offer) = fixes
+            && self.library.saves.borrow().is_empty()
             && self.section.get() == destination
             && self.pending_document.borrow().is_none()
         {
@@ -1408,17 +1413,21 @@ impl Home {
         }
         self.busy.set(false);
         self.job.replace(None);
-        let paths = self.library.pending.take();
-        if !paths.is_empty() {
+        let save = self.library.saves.borrow_mut().pop_front();
+        if let Some((dialog, error, change)) = save {
+            self.save_from(dialog, error, change);
+        } else if !self.library.pending.borrow().is_empty() {
+            let paths = self.library.pending.take();
             self.import_paths(paths);
         } else if let Some(path) = self.pending_document.take() {
             self.open(path);
         } else if let Some(run) = self.next.take() {
             run(self);
-        } else if self.section.get() != destination
-            || (self.section.get() == HomeSection::Library && (self.library.stale.get() || self.overview_stale.get()))
-        {
-            self.refresh();
+        } else {
+            if self.section.get() != destination {
+                self.library.stale.set(true);
+            }
+            self.resume_list();
         }
         self.render();
         self.show_pending_share();
@@ -1849,6 +1858,27 @@ mod tests {
         home.new_reference();
         let form = home.window.visible_dialog().unwrap();
         assert!(form.is_sensitive());
+        home.library.reading.set(true);
+        use ibis_core::contract::home::{HomeLibraryChange, RecordDraft, RecordValue};
+        let change = HomeLibraryChange::Save {
+            draft: RecordDraft {
+                item_type: "book".into(),
+                people: vec![],
+                values: vec![RecordValue {
+                    id: "title".into(),
+                    value: "Invented reference".into(),
+                }],
+            },
+        };
+        home.save_from(form.clone(), gtk::Label::new(None), change);
+        home.after_reading(|| Box::new(|_| {}));
+        home.window.close();
+        assert!(home.window.is_visible());
+        assert!(home.library.saving.borrow().is_none());
+        let (_, _, change) = home.library.saves.borrow_mut().pop_front().unwrap();
+        assert!(matches!(change, HomeLibraryChange::Save { draft } if draft.values[0].value == "Invented reference"));
+        home.next.take();
+        home.library.reading.set(false);
         form.force_close();
         home.busy.set(false);
         for section in SECTIONS {
