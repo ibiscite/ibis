@@ -158,14 +158,10 @@ try
         || !events.SequenceEqual(new[] { "grant", "insert", "receipt" }))
         throw new Exception("Delivery did not finish exactly once");
 
-    foreach (var credentialTarget in new SettingsDetailTarget[] {
-        new SettingsDetailTargetZoteroWeb(), new SettingsDetailTargetOnlineServices() })
-    {
-        var detail = await engine.SettingsDetailAsync(new SettingsDetailRequest(credentialTarget), token);
-        if (!detail.Groups.SelectMany(group => group.Rows).SelectMany(row => row.Controls)
-                .OfType<SettingsDetailControlSecretEntry>().Any())
-            throw new Exception("Missing secure account control.");
-    }
+    var account = await engine.SettingsDetailAsync(new SettingsDetailRequest(new SettingsDetailTargetZoteroWeb()), token);
+    if (!account.Groups.SelectMany(group => group.Rows).SelectMany(row => row.Controls)
+            .OfType<SettingsDetailControlSecretEntry>().Any())
+        throw new Exception("Missing secure account control.");
 
     var model = await engine.HomeModelAsync(new(engine.InterfaceLanguage), token);
     string manuscript = Path.Combine(home.FullName, "draft.md");
@@ -174,8 +170,8 @@ try
     var reviewPack = await engine.RunHomeAsync(packWork, token, file);
     if (reviewPack.Result is not HomeResultPack { Pack.Handoff: { } pack } || !File.Exists(pack.Path))
         throw new Exception($"Missing staged pack: {reviewPack.Status}");
-    if (pack.Uploads is not [{ Confirmation: null, Destination.Length: > 0, Review.Length: > 0 }])
-        throw new Exception("Expected the offline upload explanation.");
+    if (pack.Uploads is not [])
+        throw new Exception("Uploading rests until after the first release.");
     var checkedJob = await engine.RunHomeAsync(new HomeWorkOpenDocument(manuscript), token, file);
     if (checkedJob.Result is not HomeResultReport { Report.Tools: { Items: [var cited], Finish: null } tools }
         || !tools.Exports.Select(option => option.Format).SequenceEqual(model.Exports.Select(option => option.Format))

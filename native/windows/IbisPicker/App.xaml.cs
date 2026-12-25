@@ -268,11 +268,9 @@ public partial class App : Application
 #endif
         UseAccent(Accent.System);
         picker = new PickerWindow();
+        WordPane.StartServer();  // Where Word was never set up, it says so and ends.
         if (!WindowsLoginItem.TestProfile)
-        {
-            WordPane.StartServer();
             _ = GoogleDocs.ServeAsync();
-        }
         void Dispatch(PickerLaunch? request)
         {
             if (picker is not { } window) return;

@@ -8,9 +8,8 @@ public sealed partial class IbisWindow
 {
     private HomeLibraryOverview? overview;
     private bool readingAgain;
+    private string libraryReportTitle = "";
     private string? BibFile => overview?.Bibliography;
-
-    private async void LibraryRefreshClicked(object sender, RoutedEventArgs args) => await RunAsync(ReadLibraryAsync);
 
     internal void LibrarySourcesChanged()
     {
@@ -38,17 +37,6 @@ public sealed partial class IbisWindow
     {
         if (sender is Button { DataContext: RecentDocument recent })
             await OpenPathAsync(recent.Path);
-    }
-
-    private void DrawActions(PickerFooter controls, HomeAction[] actions)
-    {
-        controls.Children.Clear();
-        foreach (var action in actions)
-        {
-            var button = new Button { Content = action.Label };
-            BindAction(button, action);
-            controls.Children.Add(button);
-        }
     }
 
     // Zotero is still being read: the page shows what was last known and asks again.
@@ -88,7 +76,6 @@ public sealed partial class IbisWindow
         catch
         {
             overview = null;
-            librarySourceAvailable = false;
             ClearLibraryReport();
             throw;
         }
@@ -96,23 +83,14 @@ public sealed partial class IbisWindow
         if (previous?.Path != overview.Path || previous?.Name != overview.Name || overview.Problem is not null)
             ClearLibraryReport();
 
-        LibraryName.Text = overview.Name;
-        LibraryLocation.Text = overview.Path ?? overview.Kind;
-        ToolTipService.SetToolTip(LibraryLocation, LibraryLocation.Text);
-        LibraryLocation.Visibility = LibraryLocation.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        LibraryReferences.Text = overview.References ?? "";
-        LibraryReferences.Visibility = overview.References is null ? Visibility.Collapsed : Visibility.Visible;
-        LibraryChecked.Text = overview.Checked;
         LibraryProblem.Message = overview.Problem ?? "";
         LibraryProblem.IsOpen = overview.Problem is not null;
-        DrawActions(LibraryActions, overview.Actions);
-        LibrarySource.Visibility = Visibility.Visible;
-        librarySourceAvailable = overview.Kind.Length > 0 || overview.Actions.Length > 0 || overview.Problem is not null;
+        DrawSelection();
         if (overview.ReadAgainMs is { } wait)
             _ = ReadLibraryAgainAsync(client, wait);
     }
 
-    private async Task CheckLibraryAsync(PickerEngine client)
+    private async Task CheckLibraryAsync(PickerEngine client, string title)
     {
         if (overview is not { } source)
             return;
@@ -128,28 +106,36 @@ public sealed partial class IbisWindow
         LibraryReportNote.Visibility = report.Note is null ? Visibility.Collapsed : Visibility.Visible;
         foreach (var finding in report.Findings)
         {
-            var label = ReviewText(finding.Text);
-            LibraryFindings.Children.Add(label);
+            var found = new StackPanel { Spacing = DesignTokens.GapTight };
+            found.Children.Add(ReviewText(finding.Text));
             if (finding.Action is { } action)
             {
                 var button = new Button { Content = action.Label };
                 BindAction(button, action);
-                LibraryFindings.Children.Add(button);
+                found.Children.Add(button);
             }
+            LibraryFindings.Children.Add(found);
         }
-        LibraryReport.Visibility = Visibility.Visible;
+        ShowReport(title);
         FrameworkElementAutomationPeer.CreatePeerForElement(LibraryReportMessage)
             ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
         if (report.Fixes is { } fixes)
             await PreviewAsync(client, fixes);
     }
 
+    private void ShowReport(string title)
+    {
+        libraryReported = true;
+        libraryReportTitle = title;
+        ShowLibraryPane(LibraryPaneKind.Check);
+    }
+
     private async Task PreviewLibraryAsync(PickerEngine client, HomeAction action, HomeOffer offer)
     {
         ClearLibraryReport();
-        LibraryReportMessage.Text = action.Label;
+        LibraryReportMessage.Text = "";
         LibraryReportNote.Visibility = Visibility.Collapsed;
-        LibraryReport.Visibility = Visibility.Visible;
+        ShowReport(action.Label.TrimEnd('…'));
         try { await PreviewAsync(client, offer); }
         catch (PickerRequestException)
         {
