@@ -192,7 +192,7 @@ impl Work {
         findings.extend(self.twice());
 
         // The local review already explains the global switch. Keep service-specific failures.
-        let mut service_error = |error: EngineError| {
+        let service_error = |error: EngineError, notes: &mut Vec<String>| {
             if offline && error.reason == Some(ErrorReason::OnlineActionsOff) {
                 return;
             }
@@ -203,14 +203,30 @@ impl Work {
         };
         self.phase("home-checking-names")?;
         match self.engine.call::<SuggestNames>(all(), &self.cancel) {
-            Ok(names) => suggested.extend(self.reviewed(names.data, HomeFindingKind::Name, bib, &mut findings)),
+            Ok(names) => {
+                if names.data.not_checked > 0 {
+                    let service = self.words.get("settings-online-service-orcid");
+                    let left = self
+                        .words
+                        .counted("review-not-checked", &[("count", names.data.not_checked)]);
+                    notes.push(format!("{service} · {left}"));
+                }
+                suggested.extend(self.reviewed(names.data, HomeFindingKind::Name, bib, &mut findings));
+            }
             Err(error) if error.code == ErrorCode::Cancelled => return Err(self.words.error(error)),
-            Err(error) => service_error(error),
+            Err(error) => service_error(error, &mut notes),
         }
 
         self.phase("home-checking-free-copies")?;
         match self.engine.call::<OpenAccess>(all(), &self.cancel) {
             Ok(free) => {
+                if free.data.not_checked > 0 {
+                    let service = self.words.get("settings-online-service-unpaywall");
+                    let left = self
+                        .words
+                        .counted("review-not-checked", &[("count", free.data.not_checked)]);
+                    notes.push(format!("{service} · {left}"));
+                }
                 let titles = self.titles_by_doi();
                 for check in free.data.checks {
                     let Some(found) = check.open_access.filter(|found| found.is_oa) else {
@@ -231,7 +247,7 @@ impl Work {
                 }
             }
             Err(error) if error.code == ErrorCode::Cancelled => return Err(self.words.error(error)),
-            Err(error) => service_error(error),
+            Err(error) => service_error(error, &mut notes),
         }
 
         let mut fixes = crate::online::fixes(&suggested);
@@ -545,15 +561,6 @@ impl Browse {
             let has_pdf = pdfs.contains(&record.id);
             let key = record.citation_key().ok().flatten().unwrap_or_default().to_owned();
             let venue = field(record, "container-title").to_owned();
-            let pdf = if has_pdf { "PDF" } else { "" };
-            let mut told_apart = vec![
-                capped(&author, 240),
-                year.clone(),
-                capped(&venue, 240),
-                key.clone(),
-                pdf.into(),
-            ];
-            told_apart.retain(|part| !part.is_empty());
             let home = libraries.get(&record.id.library);
             HomeLibraryRow {
                 can_open: has_pdf || Links::can_open(record, zotero),
@@ -572,7 +579,6 @@ impl Browse {
                 } else {
                     vec![]
                 },
-                told_apart: told_apart.join(" · "),
                 key,
                 venue,
                 sources: home

@@ -74,12 +74,6 @@ pub fn config_dir() -> Option<PathBuf> {
     }
 }
 
-/// Where the library Ibis keeps itself lives: on this computer, never in a
-/// folder that travels between computers.
-pub fn data_dir() -> Option<PathBuf> {
-    guarded(Kept::Data)
-}
-
 /// What Ibis can make again.
 pub fn cache_dir() -> Option<PathBuf> {
     guarded(Kept::Cache)

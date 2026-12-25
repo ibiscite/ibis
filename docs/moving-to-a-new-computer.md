@@ -5,7 +5,7 @@ own, but it can use a folder that one of yours syncs.
 
 ## Keep settings in a synced folder
 
-Choose Settings › Advanced › Backup and sync › Backup folder › Set Up…, then Choose Folder…,
+Choose Settings › Settings backups › Backup folder, then Choose Folder…,
 and pick a folder that iCloud Drive, Dropbox, OneDrive or a similar service
 syncs. From a terminal, run `ibis settings set backup_folder ~/Dropbox/Ibis`.
 
@@ -18,10 +18,10 @@ the folder and leaves the file for your other computers.
 
 ## Move a backup by hand
 
-1. On the old computer, choose Settings › Advanced › Export Settings ›
+1. On the old computer, choose Settings › Settings backups › Export settings ›
    Export… or run `ibis settings export "Ibis settings.json"`.
 2. Move the backup and your library files to the new computer.
-3. Choose Settings › Advanced › Import Settings › Import…, inspect the
+3. Choose Settings › Settings backups › Import settings › Import…, inspect the
    changes and confirm. Cancel changes nothing.
    From a terminal, preview with
    `ibis settings import "Ibis settings.json" --dry-run`, then omit

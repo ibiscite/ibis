@@ -169,7 +169,7 @@ export const WINDOWS_PICKER_WORDS = ["open", "bibliographyCopied", "choose", "se
   "resetConfirm", "resetConfirmLine", "resetConfirmButton", "cancel", "copyDiagnostics", "diagnosticsCopied",
   "app", "aboutMission", "aboutLinks", "aboutWebsite", "aboutSource", "aboutProblem", "aboutFree", "aboutVersion", "whatsNew",
   "add", "copyInstead", "largerPicker", "search", "searchFormats", "noFormats", "copyCitation",
-  "copyKey", "openIbisWindow", "windowDocument", "windowDocumentEmpty", "windowCited", "windowCitedEmpty", "windowInbox", "windowInboxEmpty", "windowShare", "windowShareEmpty",
+  "copyKey", "openIbisWindow", "windowShare",
   "pickerWindow", "settingsWindow", "searchResults", "formatLabel", "actionsTitle", "editCopy"];
 
 /** Check literal native lookups after resolving the same words the shells receive. */

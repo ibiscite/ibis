@@ -235,16 +235,6 @@ impl ProjectRead {
         ProjectBibliography::from_text(path, &text).map(|read| (Arc::new(read), text))
     }
 
-    /// Whether every answer stays the same, so nobody needs to ask again.
-    pub fn same_answers(&self, other: &Self) -> bool {
-        let same_file = match (&self.read, &other.read) {
-            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
-            (None, None) => true,
-            _ => false,
-        };
-        same_file && self.path == other.path && self.problem == other.problem
-    }
-
     /// Lines that could not be read, so a person can find them.
     pub fn damaged_lines(&self) -> &[usize] {
         self.read.as_ref().map_or(&[], |read| &read.keys.damaged)

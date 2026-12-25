@@ -1710,6 +1710,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case onlineActionsOff = "online-actions-off"
     case onlineService = "online-service"
     case onlineNotFound = "online-not-found"
+    case onlineDoiRegistry = "online-doi-registry"
     case onlineInput = "online-input"
     case onlinePdf = "online-pdf"
     case onlineZotero = "online-zotero"
@@ -2374,7 +2375,6 @@ struct HomeLibraryRow: Codable, Hashable, Sendable {
     let sources: [String]
     let title: String
     let toReview: HomeLibraryReview?
-    let toldApart: String
     let venue: String
     let year: String
 
@@ -2390,7 +2390,6 @@ struct HomeLibraryRow: Codable, Hashable, Sendable {
         case sources = "sources"
         case title = "title"
         case toReview = "to_review"
-        case toldApart = "told_apart"
         case venue = "venue"
         case year = "year"
     }
@@ -2908,7 +2907,6 @@ struct HomeWords: Codable, Hashable, Sendable {
     let packNumbered: String
     let packZip: String
     let pasteToAdd: String
-    let recopy: String
     let referenceInput: String
     let referencesFilename: String
     let refresh: String
@@ -2974,7 +2972,6 @@ struct HomeWords: Codable, Hashable, Sendable {
         case packNumbered = "pack_numbered"
         case packZip = "pack_zip"
         case pasteToAdd = "paste_to_add"
-        case recopy = "recopy"
         case referenceInput = "reference_input"
         case referencesFilename = "references_filename"
         case refresh = "refresh"
@@ -7035,9 +7032,7 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
     case aboutVersion
     case diagnostics
     case pauseAi
-    case onlineGrant
     case onlineServices
-    case editorGrant
     case clearHistory
     case clearSearchHistory
     case resetPickerKeys
@@ -7084,9 +7079,7 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
         case "about-version": self = .aboutVersion
         case "diagnostics": self = .diagnostics
         case "pause-ai": self = .pauseAi
-        case "online-grant": self = .onlineGrant
         case "online-services": self = .onlineServices
-        case "editor-grant": self = .editorGrant
         case "clear-history": self = .clearHistory
         case "clear-search-history": self = .clearSearchHistory
         case "reset-picker-keys": self = .resetPickerKeys
@@ -7166,12 +7159,8 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
             try container.encode("diagnostics", forKey: .kind)
         case .pauseAi:
             try container.encode("pause-ai", forKey: .kind)
-        case .onlineGrant:
-            try container.encode("online-grant", forKey: .kind)
         case .onlineServices:
             try container.encode("online-services", forKey: .kind)
-        case .editorGrant:
-            try container.encode("editor-grant", forKey: .kind)
         case .clearHistory:
             try container.encode("clear-history", forKey: .kind)
         case .clearSearchHistory:
@@ -7596,8 +7585,6 @@ struct SettingsResult: Codable, Hashable, Sendable {
 enum SettingsRowId: String, Codable, Hashable, Sendable {
     case shortcut = "shortcut"
     case generalShortcut = "general-shortcut"
-    case shortcutSettings = "shortcut-settings"
-    case aboutUpdates = "about-updates"
     case aboutDiagnostics = "about-diagnostics"
     case reloadLibrary = "reload-library"
     case libraryDetails = "library-details"
@@ -7617,8 +7604,6 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case pickerPlacement = "picker-placement"
     case shortcutPortal = "shortcut-portal"
     case aiPermission = "ai-permission"
-    case onlinePermission = "online-permission"
-    case editorPermission = "editor-permission"
     case resetPickerKeys = "reset-picker-keys"
     case importSettings = "import-settings"
     case exportSettings = "export-settings"
@@ -7676,7 +7661,6 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case resetSettings = "reset-settings"
     case repairIbis = "repair-ibis"
     case removeIbis = "remove-ibis"
-    case openPicker = "open-picker"
     case wordPane = "word-pane"
     case obsidianVaults = "obsidian-vaults"
     case editorEndpoint = "editor-endpoint"
