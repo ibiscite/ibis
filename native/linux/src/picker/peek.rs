@@ -161,7 +161,7 @@ impl Picker {
     }
 
     /// The engine's citation and reference-list entry for the reference Peek shows,
-    /// in the chosen format and with its styling.
+    /// in the chosen format and with its styling, and where it was cited before.
     pub(super) fn show_peek_text(&self, peek: &PickerPeek) {
         let Some(section) = self.peek_section.borrow().clone() else {
             return;
@@ -169,15 +169,30 @@ impl Picker {
         while let Some(child) = section.first_child() {
             section.remove(&child);
         }
-        for shown in [peek.citation.as_ref(), peek.entry.as_ref()].into_iter().flatten() {
+        let head = |label: &str| {
             section.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
             section.append(
                 &gtk::Label::builder()
-                    .label(&shown.label)
+                    .label(label)
                     .xalign(0.0)
                     .css_classes(["caption-heading", "dim-label"])
                     .build(),
             );
+        };
+        let line = |text: &str, classes: &[&str]| {
+            section.append(
+                &gtk::Label::builder()
+                    .label(text)
+                    .wrap(true)
+                    .wrap_mode(pango::WrapMode::WordChar)
+                    .xalign(0.0)
+                    .max_width_chars(36)
+                    .css_classes(classes.to_vec())
+                    .build(),
+            );
+        };
+        for shown in [peek.citation.as_ref(), peek.entry.as_ref()].into_iter().flatten() {
+            head(&shown.label);
             let text = gtk::Label::builder()
                 .wrap(true)
                 .wrap_mode(pango::WrapMode::WordChar)
@@ -193,16 +208,13 @@ impl Picker {
             section.append(&text);
         }
         if let Some(note) = &peek.note {
-            section.append(
-                &gtk::Label::builder()
-                    .label(note)
-                    .wrap(true)
-                    .wrap_mode(pango::WrapMode::WordChar)
-                    .xalign(0.0)
-                    .max_width_chars(36)
-                    .css_classes(["caption", "dim-label"])
-                    .build(),
-            );
+            line(note, &["caption", "dim-label"]);
+        }
+        if let Some(places) = peek.history.as_ref().filter(|places| !places.is_empty()) {
+            head(&word("reader-recently-cited"));
+            for place in places {
+                line(place, &[]);
+            }
         }
     }
 }

@@ -752,7 +752,7 @@ impl<'a> Connection<'a> {
         }
         for include_pdf in [false, true] {
             if let Some((revision, item, mut peek)) = self.session.take_peek(include_pdf) {
-                self.show_peek_history(&item, &mut peek, true);
+                self.show_peek_history(&item, &mut peek);
                 events.push((
                     revision,
                     Event::Peek {
@@ -1295,10 +1295,9 @@ impl<'a> Connection<'a> {
             }
             ShellMethod::Peek => answer::<shell_methods::Peek>(params, |request| {
                 let item = request.item.clone();
-                let include_history = request.include_pdf == Some(true);
                 let mut reply = self.session.peek(&self.engine, request)?;
                 if !reply.pending {
-                    self.show_peek_history(&item, &mut reply, include_history);
+                    self.show_peek_history(&item, &mut reply);
                 }
                 Ok(reply)
             }),
@@ -1780,15 +1779,12 @@ impl<'a> Connection<'a> {
         self.services.histories.of(&self.settings)
     }
 
-    fn show_peek_history(&self, item: &ItemRef, peek: &mut PickerPeek, include_deliveries: bool) {
+    fn show_peek_history(&self, item: &ItemRef, peek: &mut PickerPeek) {
         let history = self.history();
         if !history.enabled(&self.settings) {
             return;
         }
         history.checked_documents.show(self.language, item, peek);
-        if !include_deliveries {
-            return;
-        }
         let groups = history.refs.lock();
         let titles = groups
             .groups()
