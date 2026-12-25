@@ -135,6 +135,11 @@ loss-prefix = el texto anterior a la cita
 loss-suffix = el texto posterior a la cita
 loss-author-suppression = el autor omitido
 loss-rich-text = el formato del texto
+loss-publisher = la editorial
+loss-original-publisher = la editorial original
+loss-event = el evento
+loss-title = el título
+loss-name = el nombre de un colaborador
 loss-order = el orden de las referencias
 notice-needs-document-context = Este estilo numera las citas o añade notas a lo largo de todo el documento. Ibis no tiene acceso al documento completo. Comprueba el resultado en tu documento.
 notice-reference-entry = Esta es la referencia bibliográfica completa.
@@ -1292,12 +1297,6 @@ picker-word-refused =
         [too-large] No se insertó. { word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
-picker-word-inserted-changed =
-    { picker-word-inserted } { $count ->
-        [one] Otra cita no se actualizó porque su texto cambió.
-        [many] Otras { $count } citas no se actualizaron porque su texto cambió.
-       *[other] Otras { $count } citas no se actualizaron porque su texto cambió.
-    }
 picker-word-inserted-edited =
     { picker-word-inserted } { $count ->
         [one] Otra cita conserva el texto que le diste.
@@ -1393,6 +1392,7 @@ home-open-with = Abrir con…
 home-continue-without-files = Continuar sin los archivos
 home-pack-total = { $summary } · { $files } archivos · { $bytes } bytes
 home-pack-unresolved = Cita sin resolver omitida — { $key }
+pack-withheld = Ibis omitió { $what } de { $reference } para evitar incluir una ruta privada en el paquete.
 home-pack-excluded = Se omitió de { $file } — { $title }
 home-pack-no-files = Sin adjuntos disponibles — { $title }
 home-pack-some-files = Algunos adjuntos no están disponibles — { $title }
@@ -1737,6 +1737,8 @@ problem-conflicting-key = Esta referencia tiene claves de cita contradictorias.
     .app = Conserva una sola clave en tu biblioteca o elige un estilo.
 problem-invalid-key = Este formato no admite la clave de cita de esta referencia.
     .named = La clave de cita de { $reference } tiene caracteres que { $output } no puede escribir.
+problem-ris-name = RIS no puede representar un nombre de esta referencia sin dividirlo en la coma.
+    .named = RIS no puede representar un nombre de { $reference } sin dividirlo en la coma.
 problem-unsupported-output = Este formato de cita no está disponible.
     .named = No existe un estilo con el nombre { $output }.
 problem-unsupported-timestamp = Este formato de cita no puede incluir una marca de tiempo. Elige un formato diferente.
@@ -2604,7 +2606,6 @@ word-pane-no-clues = No se encontraron marcadores de posición.
 word-pane-invalid-clue-empty-reference = Cada parte de un marcador de posición necesita una referencia.
 word-pane-invalid-clue-too-long = Este marcador de posición es demasiado largo.
 word-pane-invalid-clue-too-many-references = Hay demasiadas referencias en este marcador de posición.
-word-pane-changed = Algunas citas cambiaron en Word. Actualiza la lista y vuelve a intentarlo.
 word-pane-unavailable = Ibis no pudo responder. Abre Ibis y vuelve a intentarlo.
 word-pane-nothing-added = No se añadió nada. A Ibis se le acabó el tiempo, algo que puede ocurrir en un documento largo. Vuelve a intentarlo.
 word-pane-no-library = Elige una biblioteca en Ibis y vuelve a intentarlo.

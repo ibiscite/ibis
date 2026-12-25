@@ -220,6 +220,11 @@ loss-prefix = the text before
 loss-suffix = the text after
 loss-author-suppression = the omitted author
 loss-rich-text = text formatting
+loss-publisher = the publisher
+loss-original-publisher = the original publisher
+loss-event = the event
+loss-title = the title
+loss-name = a contributor’s name
 loss-order = the order of the references
 notice-needs-document-context = This style numbers citations or places notes across the whole document, which Ibis doesn’t see. Check the result in your document.
 notice-reference-entry = This is the full reference entry.
@@ -1687,12 +1692,6 @@ picker-word-refused =
         [too-large] Not inserted. { word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
-# $count: citations elsewhere in the document whose text changed while Ibis worked.
-picker-word-inserted-changed =
-    { picker-word-inserted } { $count ->
-        [one] 1 other citation wasn’t updated because its text changed.
-       *[other] { $count } other citations weren’t updated because their text changed.
-    }
 # $count: citations elsewhere in the document that the person rewrote by hand.
 picker-word-inserted-edited =
     { picker-word-inserted } { $count ->
@@ -1831,6 +1830,7 @@ home-open-with = Open With…
 home-continue-without-files = Continue Without Files
 home-pack-total = { $summary } · { $files } files · { $bytes } bytes
 home-pack-unresolved = Unresolved citation left out — { $key }
+pack-withheld = Ibis left out { $what } for { $reference } to keep a private path out of the pack.
 home-pack-excluded = Left out of { $file } — { $title }
 home-pack-no-files = No available attachments — { $title }
 home-pack-some-files = Some attachments unavailable — { $title }
@@ -2309,6 +2309,8 @@ problem-conflicting-key = This reference has conflicting citation keys.
 problem-invalid-key = This output can’t write the reference’s citation key.
     .named = The citation key of { $reference } has characters { $output } can’t write.
     .agent = Use a style, or ask the person to change the key.
+problem-ris-name = RIS can’t represent a name in this reference without splitting it at a comma.
+    .named = RIS can’t represent a name in { $reference } without splitting it at a comma.
 problem-unsupported-output = This citation output is unavailable.
     .named = There is no style { $output }.
     .cli = List the styles with: ibis styles
@@ -3787,7 +3789,6 @@ word-pane-no-clues = No placeholders found.
 word-pane-invalid-clue-empty-reference = Every part of a placeholder needs a reference.
 word-pane-invalid-clue-too-long = This placeholder is too long.
 word-pane-invalid-clue-too-many-references = There are too many references in this placeholder.
-word-pane-changed = Some citations changed in Word. Refresh the list and try again.
 word-pane-unavailable = Ibis couldn’t answer. Open Ibis, then try again.
 word-pane-nothing-added = Nothing was added. Ibis ran out of time, which can happen in a long document. Try again.
 word-pane-no-library = Choose a library in Ibis, then try again.

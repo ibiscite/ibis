@@ -23,17 +23,7 @@ fn sample() -> (Snapshot, CitationRequest) {
     })])
     .unwrap();
     let request = CitationRequest {
-        items: vec![CitationItem {
-            item: id,
-            expected_cite: None,
-            form: None,
-            locator: None,
-            prefix: vec![],
-            suffix: vec![],
-            suppress_author: false,
-            annotation: None,
-            expected_annotation_cite: None,
-        }],
+        items: vec![CitationItem::new(id)],
         form: CitationForm::Normal,
         keep_order: false,
         output: OutputSpec::Csl { style: "apa".into() },
@@ -466,6 +456,35 @@ fn selection(snapshot: &Snapshot, style: &str, bibliography: bool) -> CitationRe
         })
         .collect();
     request
+}
+
+#[test]
+fn apa_keeps_prose_and_reports_withheld_fields() {
+    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let formatter = Formatter::new().unwrap();
+    let snapshot = library(&[
+        json!({"type":"book","title":"Why /etc/passwd is world-readable","author":[{"family":"Fen","given":"Ada"}],"issued":{"date-parts":[[2001]]}}),
+    ]);
+    let result = formatter.format(&snapshot, &selection(&snapshot, "apa", true)).unwrap();
+    assert!(result.text.contains("/etc/passwd"), "{}", result.text);
+    assert!(result.losses.is_empty());
+    let snapshot = library(&[
+        json!({"type":"book","title":"/home/ada/draft.pdf","author":[{"family":"Fen","given":"~/private"}],"issued":{"date-parts":[[2001]]}}),
+    ]);
+    for bibliography in [false, true] {
+        let result = formatter
+            .format(&snapshot, &selection(&snapshot, "apa", bibliography))
+            .unwrap();
+        for field in [LossField::Name, LossField::Title] {
+            assert!(
+                result
+                    .losses
+                    .iter()
+                    .any(|loss| loss.item == Some(0) && loss.field == field),
+                "{result:?}"
+            );
+        }
+    }
 }
 
 #[test]

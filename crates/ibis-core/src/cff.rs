@@ -104,7 +104,8 @@ fn reference(out: &mut String, lead: &str, fields: &CitableFields) -> Result<(),
     let year = csl.get("issued").and_then(|date| {
         // An ISO date that was kept as written: `2020-05-04`, `2019/2021`.
         let raw = || date.get("raw")?.as_str()?.split(['-', '/']).next().map(str::to_owned);
-        crate::same_paper::year(date).or_else(raw)?.trim().parse::<u16>().ok()
+        let written = || raw()?.trim().parse().ok();
+        crate::summary::issued_year(Some(date)).or_else(written)
     });
     if let Some(year @ 1..=9999) = year {
         let _ = writeln!(out, "{indent}year: {year}");

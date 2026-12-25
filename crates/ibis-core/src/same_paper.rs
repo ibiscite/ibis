@@ -3,6 +3,7 @@
 
 use crate::contract::Csl;
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 /// Facts whose text says which part of a work, or which form of it, is meant.
 const PARTS: [&str; 8] = [
@@ -55,7 +56,7 @@ impl Description {
             title: words(&text("title")),
             authors: names(if csl.contains_key("author") { "author" } else { "editor" }),
             translators: names("translator"),
-            year: csl.get("issued").and_then(year),
+            year: crate::summary::issued_year(csl.get("issued")).map(|year| year.to_string()),
             edition: edition(&text("edition")),
             // A document is what a source calls anything it has no name for.
             kind: Some(text("type")).filter(|kind| kind != "document").unwrap_or_default(),
@@ -72,6 +73,10 @@ impl Description {
     /// The title's words, by which descriptions worth comparing are found.
     pub fn title(&self) -> &[String] {
         &self.title
+    }
+
+    pub fn doi(&self) -> Option<&str> {
+        self.doi.as_deref()
     }
 
     /// Whether they name different works, even under one key and one DOI:
@@ -163,6 +168,32 @@ impl Description {
             && !(self.authors.is_empty() && (self.pages.is_empty() || other.pages.is_empty()))
             && !self.contradicts(other)
     }
+}
+
+/// The papers described more than once, each with all its copies in the order given.
+pub fn copies<T>(works: impl IntoIterator<Item = (T, Description)>) -> Vec<Vec<T>> {
+    let mut alike: BTreeMap<Vec<String>, Vec<(T, Description)>> = BTreeMap::new();
+    for (work, description) in works {
+        if !description.title.is_empty() {
+            let title = description.title.clone();
+            alike.entry(title).or_default().push((work, description));
+        }
+    }
+    let mut found = Vec::new();
+    for mut rest in alike.into_values() {
+        while rest.len() > 1 {
+            let (first, described) = rest.remove(0);
+            let others: Vec<_> = rest.extract_if(.., |(_, other)| described.likely(other)).collect();
+            if !others.is_empty() {
+                found.push(
+                    std::iter::once(first)
+                        .chain(others.into_iter().map(|(work, _)| work))
+                        .collect(),
+                );
+            }
+        }
+    }
+    found
 }
 
 /// Words that a journal's short name leaves out.
@@ -296,20 +327,6 @@ pub fn words(text: &str) -> Vec<String> {
         .filter(|word| !word.is_empty())
         .map(str::to_owned)
         .collect()
-}
-
-/// The year of a CSL date, also of one kept as its source wrote it.
-pub fn year(date: &Value) -> Option<String> {
-    let part = date.pointer("/date-parts/0/0");
-    part.and_then(|year| {
-        year.as_i64()
-            .map(|year| year.to_string())
-            .or_else(|| year.as_str().map(str::to_owned))
-    })
-    .or_else(|| {
-        let text = date.get("literal").or_else(|| date.get("raw"))?.as_str()?;
-        crate::citable::literal_year(text).map(|(year, _)| year.to_string())
-    })
 }
 
 #[cfg(test)]

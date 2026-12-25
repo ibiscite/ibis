@@ -384,6 +384,7 @@
             "ambiguous-key",
             "conflicting-key",
             "invalid-key",
+            "ris-name",
             "unsupported-output",
             "unsupported-timestamp",
             "invalid-locale",
@@ -2018,6 +2019,11 @@
         {
           "type": "string",
           "enum": [
+            "title",
+            "publisher",
+            "original-publisher",
+            "event",
+            "name",
             "locator",
             "prefix",
             "suffix",
