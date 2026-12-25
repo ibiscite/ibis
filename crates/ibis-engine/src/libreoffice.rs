@@ -280,6 +280,7 @@ const WORDS: &[&str] = &[
     "step-refresh",
     "step-change",
     "no-entries",
+    "unlink-body",
     "left-out",
     "no-ibis",
     "no-picker",
@@ -357,6 +358,10 @@ fn extension() -> Vec<u8> {
         ("adopt-zotero", "word-pane-adopt-zotero"),
         ("style", "word-pane-style"),
         ("step-entries", "word-pane-edit-bibliography"),
+        ("step-unlink", "word-pane-unlink"),
+        ("unlink-title", "word-pane-unlink-title"),
+        ("unlink-tracked", "word-pane-unlink-tracked"),
+        ("unlink-confirm", "word-pane-unlink-confirm"),
         ("entry-text", "word-pane-entry-text"),
         ("omit-entry", "word-pane-omit-entry"),
         ("restore-entry", "word-pane-restore-entry"),
@@ -418,6 +423,7 @@ fn extension() -> Vec<u8> {
                 .replace("@RESTYLE@", &xml(addon("restyle")))
                 .replace("@CHANGE@", &xml(addon("change")))
                 .replace("@ENTRIES@", &xml(word("word-pane-edit-bibliography") + "…"))
+                .replace("@UNLINK@", &xml(word("word-pane-unlink") + "…"))
                 .replace("@SAVE_FOR_WORD@", &xml(addon("save-for-word")))
                 .replace("@REFRESH@", &xml(addon("refresh")))
                 .replace("@REFRESH_LIBRARY@", &xml(word("word-pane-refresh-library")));

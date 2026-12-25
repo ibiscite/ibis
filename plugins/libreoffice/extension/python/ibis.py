@@ -14,7 +14,7 @@ from com.sun.star.io import IOException
 from com.sun.star.ui.dialogs.TemplateDescription import FILESAVE_AUTOEXTENSION
 from ibis_build import WORDS
 from ibis_session import Lent, Step, hidden, ibis_command, message_box, once, run, watch_front
-from ibis_writer import Writer, WriterError, from_word, property_value, remember
+from ibis_writer import Writer, WriterError, from_word, has_marks, property_value, remember
 
 
 def say(text):
@@ -57,13 +57,13 @@ def writer_document():
 class Dialog:
     """A dialog of Ibis's own, in the middle of the document's window."""
 
-    def __init__(self, title, width, height):
+    def __init__(self, title, width, height, confirm="apply"):
         self.model = self.create("UnoControlDialogModel")
         self.model.Title, self.model.Width, self.model.Height = WORDS[title], width, height
         self.window = self.create("UnoControlDialog")
         for x, name, options in (
-                (width - 139, "cancel", {"PushButtonType": 2}),
-                (width - 70, "apply", {"PushButtonType": 1, "DefaultButton": True})):
+                (width - 139, "cancel", {"PushButtonType": 2, "DefaultButton": confirm != "apply"}),
+                (width - 70, confirm, {"PushButtonType": 1, "DefaultButton": confirm == "apply"})):
             self.add(name, "Button", x, height - 23, 62, Label=WORDS[name], **options)
 
     @staticmethod
@@ -324,6 +324,41 @@ def edit_bibliography(*_):
     edit("entries")
 
 
+def unlink_dialog(text):
+    shown = Dialog("unlink-title", 280, 110, "unlink-confirm")
+    shown.add("message", "FixedText", 8, 8, 264, 74, Label=text, MultiLine=True)
+    shown.run(lambda: shown.control("cancel").setFocus(), lambda: None)
+
+
+def unlink(*_):
+    document = writer_document()
+    if document is None:
+        say(WORDS["open-first"])
+        return
+    step = failed = None
+    try:
+        if document.isReadonly():
+            raise WriterError("read-only")
+        if not has_marks(document) and not from_word(document):
+            raise WriterError("refusal-no-citations")
+        text = WORDS["unlink-body"]
+        if document.RecordChanges:
+            text += "\n\n" + WORDS["unlink-tracked"]
+        unlink_dialog(text)
+        # The document may have changed while the question was open.
+        step = Step(document, WORDS["step-unlink"])
+        Writer(document, context=XSCRIPTCONTEXT.getComponentContext()).unlink()  # noqa: F821
+    except WriterError as error:
+        failed = str(error)
+    except Exception:
+        failed = "failed"
+    finally:
+        if step:
+            failed = step.end(failed)
+    if failed and failed != "cancelled":
+        say(WORDS[failed])
+
+
 def restyle(*_):
     edit("restyle")
 
@@ -391,5 +426,5 @@ def open_picker():
         say(WORDS["no-picker"])
 
 
-g_exportedScripts = (add_citation, add_bibliography, change_citation, edit_bibliography, refresh, refresh_library, insert,
-                     restyle, save_for_word)
+g_exportedScripts = (add_citation, add_bibliography, change_citation, edit_bibliography, unlink, refresh,
+                     refresh_library, insert, restyle, save_for_word)

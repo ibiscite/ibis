@@ -968,9 +968,7 @@ class Writer:
                 self.lend([(edit["code"], fields[edit["id"]][1]) for edit in whole])
             else:
                 fields = {id: (field, self.trim(field, obj)) for id, (field, obj) in fields.items()}
-                codes = [code for code, _ in self.survey.word]
-                if any(codes):
-                    self.document.getUndoManager().addUndoAction(UndoCodes(self.document, codes))
+                self.keep_codes(self.survey.word)
                 commented = any(edit["expect"] in self.survey.commented for edit in edits)
                 comments = Comments(self.document) if commented else None
                 for edit in edits:
@@ -979,11 +977,44 @@ class Writer:
                     comments.answer()
             self.survey = None
             if prefs is not None:
-                before = read_prefs(self.properties)
-                # Undo knows the old ones before the first of them goes.
-                self.document.getUndoManager().addUndoAction(UndoPreferences(self.properties, before, prefs))
-                set_prefs(self.properties, prefs)
+                self.write_prefs(prefs)
             return []
+
+    def keep_codes(self, fields):
+        codes = [code for code, _ in fields]
+        if any(codes):
+            self.document.getUndoManager().addUndoAction(UndoCodes(self.document, codes))
+
+    def write_prefs(self, prefs):
+        before = read_prefs(self.properties)
+        # Undo knows the old ones before the first of them goes.
+        self.document.getUndoManager().addUndoAction(UndoPreferences(self.properties, before, prefs))
+        set_prefs(self.properties, prefs)
+
+    def unlink(self):
+        """Take off the marks and wrappers without writing any text."""
+        document = self.document
+        if document.isReadonly():
+            raise WriterError("read-only")
+        fields = fields_from_word(document)
+        pasted = from_word(document, fields)
+        if not pasted and not has_marks(document):
+            raise WriterError("refusal-no-citations")
+        with self.changing():
+            if pasted:
+                self.keep_codes(fields)
+                for _, field in reversed(pasted):
+                    self.unwrap(field)
+            sections = document.getTextSections()
+            for name in sections.getElementNames():
+                if name.startswith(BIBLIOGRAPHY):
+                    self.unwrap(sections.getByName(name))
+            # One prefix takes them all, even when one name starts with another.
+            if any(name.startswith(CITATION) for name in document.getReferenceMarks().getElementNames()):
+                self.delete_marks(CITATION)
+            if has_marks(document) or pasted and from_word(document):
+                raise WriterError("failed")
+            self.write_prefs([])
 
     @contextmanager
     def without_undo(self):
@@ -1153,16 +1184,19 @@ class Writer:
 
     def loosen(self, obj):
         """Takes a citation's mark off its text, which stays as it is."""
-        dispatch = self.context.ServiceManager.createInstanceWithContext(
-            "com.sun.star.frame.DispatchHelper", self.context)
         marks = self.document.getReferenceMarks()
         old = obj.Name
         if any(name != old and name.startswith(old) for name in marks.getElementNames()):
             raise WriterError("field-changed")
-        dispatch.executeDispatch(self.document.getCurrentController().getFrame(), ".uno:DeleteFields", "", 0,
-                                 (property_value("TypeName", "SetRef"), property_value("NamePrefix", old)))
+        self.delete_marks(old)
         if marks.hasByName(old):
             raise WriterError("field-changed")
+
+    def delete_marks(self, prefix):
+        dispatch = self.context.ServiceManager.createInstanceWithContext(
+            "com.sun.star.frame.DispatchHelper", self.context)
+        dispatch.executeDispatch(self.document.getCurrentController().getFrame(), ".uno:DeleteFields", "", 0,
+                                 (property_value("TypeName", "SetRef"), property_value("NamePrefix", prefix)))
 
     def write(self, obj, edit, comments=None):
         bibliography = edit["code"].startswith(BIBLIOGRAPHY)

@@ -3226,6 +3226,7 @@ libreoffice-addon-step-bibliography = Add Bibliography
 libreoffice-addon-step-refresh = Refresh Citations
 libreoffice-addon-step-change = Edit Citation
 libreoffice-addon-no-entries = This document has no bibliography with entries yet. Cite a reference, then choose Add Bibliography.
+libreoffice-addon-unlink-body = Every citation and the bibliography become plain text. Ibis and Zotero can no longer update them. Writer’s Undo brings them back.
 libreoffice-addon-left-out = Left out: { $entry }
 libreoffice-addon-no-ibis = Ibis isn’t installed, or this add-on can’t find it. Install Ibis from ibiscite.org, then try again.
 libreoffice-addon-no-picker = Ibis couldn’t open its picker. Open Ibis, then press its shortcut.

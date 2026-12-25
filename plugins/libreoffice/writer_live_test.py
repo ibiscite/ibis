@@ -15,6 +15,7 @@ from tempfile import TemporaryDirectory
 import time
 import types
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
 sys.dont_write_bytecode = True
@@ -526,6 +527,138 @@ class WriterLiveTest(unittest.TestCase):
         before = self.everything()
         self.assertEqual(self.edit_entries(lambda _: None), ([self.words["kept-edited"]], None))
         self.assertEqual(self.everything(), before)
+
+    def unlink(self, confirm=True, meanwhile=None):
+        def window(text):
+            self.said.append(text)
+            if meanwhile:
+                meanwhile()
+            if not confirm:
+                raise self.writer.WriterError("cancelled")
+
+        with patch.object(self.menu, "unlink_dialog", window):
+            return self.command("unlink")
+
+    def test_unlink_asks_only_when_there_is_something_to_unlink(self):
+        self.assertEqual(self.unlink(), [self.words["refusal-no-citations"]])
+        self.paste_from_word()
+        self.document.setModified(False)
+        undo = self.document.getUndoManager()
+
+        def state():
+            return self.writer.Writer(self.document).read(), self.body.getString(), undo.getAllUndoActionTitles()
+
+        before = state()
+        self.assertEqual(self.unlink(confirm=False), [self.words["unlink-body"]])
+        self.assertEqual(state(), before)
+        self.assertFalse(self.document.isModified())
+
+    def test_unlink_keeps_the_paper_and_one_undo_brings_back_every_link(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.type(" as shown.")
+        for kind in ("Footnote", "Endnote"):
+            note = self.document.createInstance("com.sun.star.text." + kind)
+            self.body.insertTextContent(self.body.getEnd(), note, False)
+            self.view().gotoRange(note.getEnd(), False)
+            self.assertEqual(self.cite(FEN), [])
+        cell = self.table()
+        self.view().gotoRange(cell.getEnd(), False)
+        self.assertEqual(self.cite(VALE), [])
+        self.view().gotoRange(self.body.getEnd(), False)
+        self.assertEqual(self.command("add_bibliography"), [])
+        body = self.writer.Writer(self.document).fields()[0][1].getAnchor()
+        self.within(body, 5).String = " here"
+        name = self.within(body, 1, 4)
+        name.CharWeight = 150.0
+        name.ParaLeftMargin = 1270
+        bookmark = self.document.createInstance("com.sun.star.text.Bookmark")
+        bookmark.Name = "Author"
+        self.body.insertTextContent(name, bookmark, True)
+        self.comment(self.within(body, 1, 4), "Which edition?")
+        self.document.RecordChanges = True
+        self.within(body, 7, 2).String = ""
+
+        def paper():
+            author = self.document.getBookmarks().getByName("Author").getAnchor()
+            return (self.shown(), cell.getString(), self.document.getFootnotes().getByIndex(0).getString(),
+                    self.document.getEndnotes().getByIndex(0).getString(), self.comments(), self.document.RecordChanges,
+                    author.String, author.CharWeight, author.ParaLeftMargin)
+
+        before = paper()
+        self.assertIn("[", before[0])
+        live = self.writer.Writer(self.document).read()
+        self.assertEqual(len(live["fields"]), 5)
+        self.assertTrue(live["properties"])
+        self.assertEqual(self.unlink(), [self.words["unlink-body"] + "\n\n" + self.words["unlink-tracked"]])
+        plain = self.writer.Writer(self.document).read()
+        self.assertEqual((plain["fields"], plain["properties"]), ([], []))
+        self.assertEqual(paper(), before)
+        undo = self.document.getUndoManager()
+        undo.undo()
+        self.assertEqual(self.writer.Writer(self.document).read(), live)
+        self.assertEqual(paper(), before)
+        undo.redo()
+        self.assertEqual(self.writer.Writer(self.document).read(), plain)
+        self.assertEqual(paper(), before)
+
+    def test_unlink_takes_a_word_field_and_a_mark_added_while_the_question_is_open(self):
+        self.paste_from_word()
+        other = self.document.createInstance("com.sun.star.text.Fieldmark")
+        self.body.insertTextContent(self.body.getStart(), other, False)
+        self.writer.set_code(other, "ADDIN Other")
+        original = self.names()[0]
+
+        def codes():
+            return [code for code, _ in self.writer.fields_from_word(self.document)]
+
+        live = codes()
+
+        def meanwhile():
+            self.type(" and my words")
+            last = self.body.createTextCursorByRange(self.body.getEnd())
+            last.goLeft(len("my words"), True)
+            self.writer.Writer(self.document).attach(last, original + "more", False)
+
+        self.assertEqual(self.unlink(meanwhile=meanwhile), [self.words["unlink-body"]])
+        self.assertEqual(self.names(), ())
+        self.assertIn("(Fen, 2023) and my words", self.body.getString())
+        self.assertEqual(codes(), ["ADDIN Other"])
+        undo = self.document.getUndoManager()
+        undo.undo()
+        self.assertEqual(set(self.names()), {original, original + "more"})
+        self.assertEqual(codes(), live)
+        undo.redo()
+        self.assertEqual(codes(), ["ADDIN Other"])
+        self.assertEqual(self.names(), ())
+
+    def test_unlink_leaves_other_marks_sections_and_properties(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        writer = self.writer.Writer(self.document)
+        writer.attach(self.within(self.body.getStart(), 0, 5), "Claim", False)
+        writer.attach(self.body.getStart(), "Chapter", True)
+        writer.properties.addProperty("Editor", self.writer.REMOVABLE, "Lee")
+        before = self.body.getString()
+        self.assertEqual(self.unlink(), [self.words["unlink-body"]])
+        self.assertEqual(self.names(), ("Claim",))
+        self.assertEqual(self.document.getTextSections().getElementNames(), ("Chapter",))
+        self.assertEqual(writer.properties.getPropertyValue("Editor"), "Lee")
+        self.assertEqual(self.body.getString(), before)
+
+    def test_a_failed_unlink_puts_everything_back(self):
+        self.paste_from_word()
+        before = self.writer.Writer(self.document).read(), self.body.getString()
+        set_prefs = self.writer.set_prefs
+
+        def fail_after_removal(properties, prefs):
+            set_prefs(properties, prefs)
+            if not prefs:
+                raise RuntimeError
+
+        with patch.object(self.writer, "set_prefs", fail_after_removal):
+            self.assertEqual(self.unlink(), [self.words["unlink-body"], self.words["failed"]])
+        self.assertEqual((self.writer.Writer(self.document).read(), self.body.getString()), before)
 
     def ask_to_edit(self, index=0):
         """Edit Citation on one of the citations: what the picker opens on."""

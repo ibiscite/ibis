@@ -28,6 +28,10 @@ In Writer:
   bibliography is written again. They are plain text, without italics.
 - A document has one bibliography. Asked for a second, Ibis says so and leaves
   the first as it is.
+- **Ibis › Unlink Citations** asks before turning every Ibis and Zotero citation
+  and the bibliography into plain text. The words and formatting stay as they
+  are. Track Changes won’t show this step to a reviewer. One Undo brings back
+  the live citations, bibliography and document preferences.
 - **Ibis › Refresh Citations** updates citations and the bibliography from the
   details the document carries.
 - **Ibis › Refresh from Current Library** first reads the library Ibis uses,
