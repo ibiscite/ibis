@@ -739,6 +739,7 @@ final class PickerStore: ObservableObject {
                 updateNoticeContext()
                 if resumed { revealHighlight() }
                 let pending = pendingReturn.take()
+                if let wordDestination { engine.readAhead(wordDestination) }
                 if let intent = pendingLookup.take() {
                     send(intent)
                 } else {
@@ -797,6 +798,7 @@ final class PickerStore: ObservableObject {
         openingTask?.cancel()
         libraryLoading = false
         if wasOpen { hiddenDraft = wasEditor ? .empty : .unconfirmed }
+        if !forDelivery { wordDestination?.stopReading() }
         if wasOpen && !forDelivery {
             let previousDismissal = dismissal
             let openingTask = openingTask
@@ -1678,6 +1680,8 @@ final class PickerStore: ObservableObject {
             var reopen = false
             defer {
                 waiting?.cancel()
+                // A copy, or a paste refused before it began, never took it.
+                wordDestination?.stopReading()
                 if delivery == nil || delivery == attempt { waitingFor = nil }
             }
             do {

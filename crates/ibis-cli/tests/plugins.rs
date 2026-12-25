@@ -140,6 +140,13 @@ fn uninstall_plans_writer_cleanup_and_gives_recovery_when_the_extension_tool_is_
     assert!(ok);
     assert_eq!(step.unwrap()["outcome"], "planned");
     let (ok, step) = run(&["--yes"]);
+    assert!(ok, "{step:?}");
+    assert_eq!(step.unwrap()["outcome"], "done");
+    assert!(description.is_file());
+
+    // Writer is present but its extension manager is missing.
+    std::fs::write(home.path().join("missing-soffice"), "invented").unwrap();
+    let (ok, step) = run(&["--yes"]);
     assert!(!ok);
     let step = step.unwrap();
     assert_eq!(step["outcome"], "failed");

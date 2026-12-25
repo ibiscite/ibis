@@ -35,7 +35,7 @@ pub trait TicketDesk {
     fn picker_hidden(&self) -> bool;
     fn restore(&self, window: &Self::Window, pid: i32) -> bool;
     fn window_in_front(&self, window: &Self::Window) -> bool;
-    fn clipboard_sequence(&self) -> Option<u32>;
+    fn check_clipboard(&self, ticket: i64) -> Result<(), CopyReason>;
     /// Check the ticket after any injection lock/recovery wait, immediately
     /// before sending fresh key-downs. Releasing old keys needs no ticket.
     /// `last` runs after every other check and probe, as the very last step:
@@ -63,8 +63,7 @@ impl<D: TicketDesk> TicketDeskGuard<'_, D> {
         if self.desk.generation() != self.ticket.target.presentation.wrapping_add(1) || !self.desk.picker_hidden() {
             return Err(CopyReason::TargetChanged);
         }
-        let sequence = self.desk.clipboard_sequence().ok_or(CopyReason::PasteUnavailable)?;
-        super::check_clipboard(self.ticket.clipboard, Some(i64::from(sequence)))
+        self.desk.check_clipboard(self.ticket.clipboard)
     }
 
     fn in_front(&self) -> bool {
@@ -176,8 +175,7 @@ impl<D: TicketDesk> Desk for TicketDeskGuard<'_, D> {
         // re-querying mutable evidence and inventing a different refusal reason.
         let refused = std::cell::Cell::new(None);
         let last = || {
-            let sequence = self.desk.clipboard_sequence().map(i64::from);
-            let result = if super::check_clipboard(self.ticket.clipboard, sequence).is_err() {
+            let result = if self.desk.check_clipboard(self.ticket.clipboard).is_err() {
                 Some(PostResult::ClipboardChanged)
             } else if !self.in_front() {
                 Some(PostResult::TargetChanged)

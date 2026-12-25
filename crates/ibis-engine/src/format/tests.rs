@@ -115,14 +115,14 @@ fn a_writing_chosen_for_the_app_beats_the_apps_format_and_says_its_name() {
 fn projects_are_offered_once_an_app_has_a_second_format_or_one_exists() {
     let word = app(Macos, "com.microsoft.word");
     let mut settings = Settings::default();
-    assert!(!offers_projects(&settings, Some(&word)) && !offers_projects(&settings, None));
+    assert!(!offers_projects(&settings, Some(&word), None) && !offers_projects(&settings, None, None));
     // A second one, chosen in Word, beside your usual APA.
     // An id this Ibis does not list is no format, as `choose` reads it.
     settings.remember_app_output(&word, "invented-output".into());
-    assert!(!offers_projects(&settings, Some(&word)));
+    assert!(!offers_projects(&settings, Some(&word), None));
     settings.remember_app_output(&word, "modern-language-association".into());
-    assert!(offers_projects(&settings, Some(&word)));
-    assert!(!offers_projects(&settings, Some(&app(Macos, "md.obsidian"))));
+    assert!(offers_projects(&settings, Some(&word), None));
+    assert!(!offers_projects(&settings, Some(&app(Macos, "md.obsidian")), None));
     // A saved project is never hidden, in any app or none.
     let mut settings = Settings::default();
     settings.device.writings.push(Writing {
@@ -135,7 +135,7 @@ fn projects_are_offered_once_an_app_has_a_second_format_or_one_exists() {
         },
         bibliography: None,
     });
-    assert!(offers_projects(&settings, None));
+    assert!(offers_projects(&settings, None, None));
 }
 
 fn site(address: &str) -> AppId {
@@ -196,7 +196,7 @@ fn a_format_chosen_on_a_site_stays_with_that_site() {
         at(&settings, &safari, Some(&site("https://eu.overleaf.com/x"))).0,
         "natbib"
     );
-    assert!(offers_projects_at(&settings, Some(&chrome), Some(&overleaf)));
+    assert!(offers_projects(&settings, Some(&chrome), Some(&overleaf)));
     forget_at(&mut settings, Some(&chrome), Some(&overleaf));
     assert!(settings.device.app_outputs.is_empty());
     assert_eq!(at(&settings, &chrome, Some(&overleaf)).1, FormatFrom::Suggestion);

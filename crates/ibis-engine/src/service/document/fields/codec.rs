@@ -238,7 +238,7 @@ impl Prefs {
                 r#"<style id="{prefix}{style}" hasBibliography="1" bibliographyStyleHasBeenSet="0"/>"#,
                 r#"<prefs><pref name="fieldType" value="{field_type}"/>{note}"#,
                 r#"<pref name="includeURL" value="false"/>"#,
-                r#"<pref name="automaticJournalAbbreviations" value="false"/>"#,
+                r#"<pref name="automaticJournalAbbreviations" value="true"/>"#,
                 r#"<pref name="{written}" value="{noted}"/></prefs></data>"#
             ),
             session = quick_xml::escape::escape(session),

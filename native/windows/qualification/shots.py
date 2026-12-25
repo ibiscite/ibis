@@ -42,9 +42,12 @@ def show_window(driver, process, title):
                      if driver.owner(item) == process.pid and driver.title(item) == title), None)
 
     window = wait(process, visible, title)
-    if driver.foreground() != window:
-        driver.bring_forward(window)
-    wait(process, lambda: driver.foreground() == window, f"{title} in the foreground")
+
+    def in_front():
+        # A window that is just closing can take the front back once.
+        return driver.foreground() == window or driver.bring_forward(window)
+
+    wait(process, in_front, f"{title} in the foreground")
     return window
 
 

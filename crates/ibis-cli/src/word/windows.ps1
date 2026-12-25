@@ -274,7 +274,13 @@ function Remove-Placeholder($doc, $request) {
       ($note.Range.Text -replace '^[\s\x02]+|[\s\x02]+$') -ceq $request.placeholderText) {
     $note.Delete()
   } else {
+    $start = $entry.field.Code.Start - 1
     $entry.field.Delete()
+    $space = [string]$request.space
+    if (!$note -and $space -and $start -ge $space.Length) {
+      $gap = $doc.Range($start - $space.Length, $start)
+      if ($gap.Text -ceq $space) { $null = $gap.Delete() }
+    }
   }
 }
 
@@ -452,14 +458,20 @@ $undo = $null
     $window = $word.ActiveWindow
     $doc = $window.Document
     $switched = $identity -and $doc.FullName -cne $identity
-    if ($null -ne $request.window) {
+    if ($request.action -ceq 'remove') {
+      # What Ibis began is taken back in its document, whatever is in front now.
+      $doc = @($word.Documents) | Where-Object { $_.FullName -ceq $identity } | Select-Object -First 1
+      $switched = !$doc
+    } elseif ($null -ne $request.window) {
       if (!('Ibis.WordFocus' -as [type])) {
         Add-Type -Namespace Ibis -Name WordFocus -MemberDefinition '
           [System.Runtime.InteropServices.DllImport("user32.dll")]
           public static extern System.IntPtr GetForegroundWindow();'
       }
+      # Once its place is taken, the person may go to another app.
       $switched = $switched -or $window.Hwnd -ne $request.window -or
-        [Ibis.WordFocus]::GetForegroundWindow().ToInt32() -ne $request.window
+        ($request.action -in 'placement', 'placeholder' -and
+          [Ibis.WordFocus]::GetForegroundWindow().ToInt32() -ne $request.window)
     }
     if ($switched) {
       [Console]::Out.WriteLine('{"switched":true}')

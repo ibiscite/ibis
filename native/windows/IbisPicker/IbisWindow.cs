@@ -259,8 +259,11 @@ public sealed partial class IbisWindow : Window
     {
         if (receipt is not { } undo)
             return;
-        await RunAsync(async client =>
+        // The list may still be reading. The press waits for it.
+        await QueueFilesAsync(async client =>
         {
+            if (!ReferenceEquals(receipt, undo))
+                return;
             ClearPreview();
             switch (undo)
             {
@@ -565,7 +568,8 @@ public sealed partial class IbisWindow : Window
         if (!closing.IsCancellationRequested) await action();
     }
 
-    private async Task RunAsync(Func<PickerEngine, Task> operation)
+    /// <summary>Only a command replaces the last message. Reading the list can end after it, and leaves it.</summary>
+    private async Task RunAsync(Func<PickerEngine, Task> operation, bool reading = false)
     {
         if (busy || closing.IsCancellationRequested)
             return;
@@ -574,7 +578,7 @@ public sealed partial class IbisWindow : Window
         ShowSlowJob(++jobs);
         JobStatus.Text = "";
         LibraryStatus.Text = "";
-        Problem.IsOpen = false;
+        if (!reading) Problem.IsOpen = false;
         RefreshControls();
         try
         {
@@ -775,7 +779,6 @@ public sealed partial class IbisWindow : Window
         foreach (var button in ReviewControls.Children.OfType<Button>())
             button.IsEnabled = tools?.Review.Primary.Kind != ReviewKind.Bibliography || documentList is not null;
         DocumentActions.IsEnabled = !busy;
-        UndoChange.IsEnabled = !busy;
         Activity.Visibility = busy && slow ? Visibility.Visible : Visibility.Collapsed;
         Progress.IsActive = busy;
         CancelButton.Visibility = canCancel ? Visibility.Visible : Visibility.Collapsed;

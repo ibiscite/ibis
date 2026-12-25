@@ -23,7 +23,7 @@ struct Paper {
     headings: Vec<String>,
     /// Whether each new citation was said to be a raised number.
     raised: Vec<bool>,
-    unconfirmed_write: bool,
+    write_error: Option<Problem>,
     /// Word stops answering after this many changes, counting each move, each
     /// field written and the preferences.
     stops_after: Option<usize>,
@@ -32,6 +32,9 @@ struct Paper {
     /// Another document comes to the front just before the first move.
     switched_before_moves: bool,
     switched: bool,
+    switched_before_write: bool,
+    /// What the person types into the new field before the citation is written.
+    typed_into_new: Option<&'static str>,
     /// Word makes the first note and never puts the citation in it.
     stops_in_a_note: bool,
     blank_notes: usize,
@@ -133,9 +136,14 @@ impl Document for Paper {
                 (code, false)
             }
         };
-        self.fields.push((code, String::new()));
+        self.fields
+            .push((code, self.typed_into_new.take().unwrap_or_default().into()));
         self.noted.push(footnote);
         Ok(self.id(self.fields.len() - 1))
+    }
+
+    fn shown(&self) -> Option<&str> {
+        Some("")
     }
 
     fn remove(&mut self, id: &str, code: &str) -> Result<(), Problem> {
@@ -152,8 +160,11 @@ impl Document for Paper {
     }
 
     fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<Vec<String>, Problem> {
-        if self.unconfirmed_write {
-            return Err(Problem::ChangeUnconfirmed);
+        if let Some(problem) = self.write_error.take() {
+            return Err(problem);
+        }
+        if std::mem::take(&mut self.switched_before_write) {
+            return Err(Problem::Switched);
         }
         let mut changed = Vec::new();
         for edit in edits {
@@ -303,7 +314,7 @@ fn a_new_citation_is_placed_as_the_style_prints_it() {
 fn an_unconfirmed_word_change_does_not_remove_its_placeholder() {
     let engine = engine();
     let mut paper = Paper {
-        unconfirmed_write: true,
+        write_error: Some(Problem::ChangeUnconfirmed),
         ..Paper::new()
     };
     let result = run(
@@ -587,6 +598,63 @@ fn a_restyle_that_word_stops_halfway_says_how_to_go_back() {
     }
     assert!(changes > 4, "two moves, the preferences and the fields: {changes}");
     assert!(Problem::Halfway.sentence().contains("Choose Undo"));
+}
+
+#[test]
+fn a_citation_refused_before_it_is_written_leaves_no_field() {
+    let engine = engine();
+    let mut paper = cited(&engine);
+    let before = paper.fields.clone();
+    paper.switched_before_write = true;
+    let insert = |paper: &mut Paper| {
+        run(
+            paper,
+            Command::Insert(cite("vale2024")),
+            Some("apa"),
+            false,
+            &mut ask(&engine),
+        )
+    };
+    assert_eq!(insert(&mut paper), Err(Problem::Switched));
+    assert_eq!(paper.fields, before);
+    assert!(insert(&mut paper).is_ok());
+}
+
+#[test]
+fn the_picker_hears_when_word_may_have_left_tracking_off() {
+    let engine = engine();
+    let mut paper = Paper {
+        write_error: Some(Problem::TrackingOff),
+        ..Paper::new()
+    };
+    let problem = run(
+        &mut paper,
+        Command::Insert(cite("vale2024")),
+        Some("apa"),
+        false,
+        &mut ask(&engine),
+    )
+    .unwrap_err();
+    assert_eq!(
+        problem.insertion(),
+        ibis_core::contract::picker::WordInsertion::TrackingOff {}
+    );
+}
+
+#[test]
+fn words_typed_into_the_new_field_are_kept() {
+    let engine = engine();
+    let mut paper = cited(&engine);
+    paper.typed_into_new = Some("see Vale");
+    let result = run(
+        &mut paper,
+        Command::Insert(cite("vale2024")),
+        Some("apa"),
+        false,
+        &mut ask(&engine),
+    );
+    assert!(result.is_err());
+    assert!(paper.fields.iter().any(|(_, text)| text == "see Vale"));
 }
 
 #[test]
