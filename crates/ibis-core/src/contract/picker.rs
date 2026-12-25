@@ -1484,7 +1484,15 @@ pub enum PickerIntent {
         run_action: bool,
     },
     /// Stage all pending references and clear the search. Never removes one.
-    Add,
+    Add {
+        shown: Option<u64>,
+        /// The reference whose details were open.
+        details: Option<ItemRef>,
+    },
+    /// A fresh press in an empty search.
+    Backspace {
+        shown: u64,
+    },
     /// Open a reference: its PDF, else its link. Without `item`, the one
     /// highlighted once earlier input is answered.
     OpenReference {

@@ -6,6 +6,8 @@ pub(super) struct Shown {
     query: String,
     highlight: Option<ItemRef>,
     rows: Vec<ItemRef>,
+    added: Vec<u64>,
+    pending: Vec<ItemRef>,
     /// Where a click or the arrows went from this screen, before the next one was drawn.
     moved_to: Option<ItemRef>,
     /// What the delivery button said it does, where there was one.
@@ -106,6 +108,17 @@ impl PickerSession {
             } else {
                 self.rows().map(|row| row.id.clone()).collect()
             },
+            added: state
+                .citation
+                .iter()
+                .filter_map(|entry| entry.edit_target.occurrence)
+                .collect(),
+            pending: state
+                .citation
+                .iter()
+                .filter(|entry| !entry.added)
+                .map(|entry| entry.row.id.clone())
+                .collect(),
             moved_to: None,
             plan: state
                 .screen
@@ -121,6 +134,24 @@ impl PickerSession {
                 .map(|list| (list.plan.action, list.plan.reason)),
             offer: Offer::of(state),
         });
+    }
+
+    /// Two presses before a redraw take two rows from the same screen.
+    pub(super) fn backspace(&mut self, shown: u64) {
+        if let Some(screen) = self.shown.iter_mut().rfind(|s| s.revision == shown)
+            && let Some(id) = screen.added.pop()
+            && let Some(index) = self.added.iter().position(|entry| entry.occurrence == id)
+        {
+            self.remove_added(index);
+        }
+    }
+
+    pub(super) fn proposed_on(&self, shown: Option<u64>, item: &ItemRef) -> bool {
+        self.shown
+            .iter()
+            .rfind(|s| Some(s.revision) == shown)
+            .is_some_and(|s| s.pending.contains(item))
+            && self.pending().iter().any(|entry| !entry.added && entry.row.id == *item)
     }
 
     /// An arrow after a click starts from the row that was clicked.

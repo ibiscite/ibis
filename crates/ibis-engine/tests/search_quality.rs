@@ -371,6 +371,14 @@ fn check_learning(fixture: &Fixture) {
     };
     assert_eq!(type_query(&mut picker, query), id("old"));
     assert_eq!(type_query(&mut picker, "recurrent neural networks"), id("rnn"));
-    picker.act(&engine, PickerIntent::Add).unwrap();
+    picker
+        .act(
+            &engine,
+            PickerIntent::Add {
+                shown: None,
+                details: None,
+            },
+        )
+        .unwrap();
     assert_eq!(type_query(&mut picker, query), id("undated"));
 }

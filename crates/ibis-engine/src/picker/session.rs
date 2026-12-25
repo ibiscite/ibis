@@ -1131,7 +1131,7 @@ impl PickerSession {
         match (self.refused, intent) {
             (
                 Some(refused),
-                Add | OpenReference { .. } | Toggle { .. } | Move { .. } | Highlight { .. } | Enter { .. },
+                Add { .. } | OpenReference { .. } | Toggle { .. } | Move { .. } | Highlight { .. } | Enter { .. },
             ) => Err(refused),
             _ => Ok(()),
         }
@@ -1355,8 +1355,12 @@ impl PickerSession {
                     }
                 }
             }
-            Add if self.palette_input().is_none() => self.add_pending(engine, false)?,
-            Add => {}
+            Backspace { shown } => self.backspace(shown),
+            Add { shown, details } => {
+                if self.palette_input().is_none() && details.as_ref().is_none_or(|item| self.proposed_on(shown, item)) {
+                    self.add_pending(engine, false)?;
+                }
+            }
             CiteSuggestion => {
                 self.expire_suggestion();
                 if let Some(card) = self.suggestion_card.take() {
