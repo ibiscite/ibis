@@ -442,7 +442,7 @@ fn prepare_with(
     let mut items = Vec::new();
     let mut cites = Vec::new();
     let mut ids = BTreeMap::<ItemRef, String>::new();
-    let mut citable = BTreeMap::<ItemRef, serde_json::Map<String, Value>>::new();
+    let mut citable = BTreeMap::new();
     let mut outcomes = Vec::new();
     let mut losses = Vec::new();
     let mut notices = Vec::new();
@@ -470,14 +470,15 @@ fn prepare_with(
             item: index,
             code: *code,
         }));
-        let record = match citable.entry(pick.item.clone()) {
+        let (record, withheld) = match citable.entry(pick.item.clone()) {
             Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => {
                 let bytes = bounded_json(&record.csl, remaining)?;
                 remaining = remaining.saturating_sub(bytes.len());
                 let value: serde_json::Map<String, Value> =
                     serde_json::from_slice(&bytes).map_err(|_| FormatError::InvalidRequest)?;
-                let mut record = processor_fields(&project_fields(value))?;
+                let fields = project_fields(value);
+                let mut record = processor_fields(&fields)?;
                 let options = resolved.document_options.filter(|_| document);
                 if traits.short_journals {
                     with_medline_abbreviation(&mut record, options.map(|options| options.journal_abbreviations));
@@ -485,9 +486,13 @@ fn prepare_with(
                 if let Some(options) = options {
                     options.apply(&mut record);
                 }
-                entry.insert(record)
+                entry.insert((record, fields.losses(index).collect::<Vec<_>>()))
             }
         };
+        losses.extend(withheld.iter().map(|loss| Loss {
+            item: Some(index),
+            ..*loss
+        }));
         if style.sentence_titles
             && bibliography
             && record

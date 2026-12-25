@@ -2256,6 +2256,65 @@ fn a_pasted_list_cites_every_key_in_order() {
 }
 
 #[test]
+fn one_identifier_gives_one_citation_when_a_library_has_the_paper_twice() {
+    let fog = |id: &str, given: &str, title: &str| {
+        json!({"id":id, "citation-key":id, "type":"article-journal", "title":title,
+            "author":[{"family":"Orr","given":given}], "issued":{"date-parts":[[2015]]},
+            "DOI":"10.5555/fog.1", "ISBN":"9780306406157"})
+    };
+    let other = json!({"id":"rook", "citation-key":"rook", "type":"book", "title":"A clock for the tides",
+        "author":[{"family":"Rook","given":"Tam"}], "DOI":"10.5555/tides"});
+    let (_dir, engine) = library(vec![
+        fog("one", "Sam", "A study of fog"),
+        fog("two", "S.", "A Study of Fog."),
+        other,
+    ]);
+    let cited =
+        |state: &PickerState| -> Vec<_> { state.citation.iter().map(|entry| entry.row.id.key.clone()).collect() };
+    for query in [
+        "10.5555/fog.1",
+        "https://doi.org/10.5555/FOG.1",
+        "ISBN 978-0-306-40615-7",
+    ] {
+        let mut picker = session(&engine, "apa");
+        let state = typed(&mut picker, &engine, query);
+        assert_eq!(cited(&state), ["record:one"], "{query}");
+        assert!(state.citation_decided, "{query}");
+        assert_eq!(titles(&state).len(), 2, "both are offered: {query}");
+        let said = state.reads_as.as_deref().unwrap_or_default();
+        assert!(said.contains("in this library more than once"), "{query}: {said}");
+        // The person can take the other copy instead.
+        let state = choose(&mut picker, &engine, &state, "A Study of Fog.");
+        assert_eq!(cited(&state), ["record:two"], "{query}");
+    }
+    let mut picker = session(&engine, "apa");
+    let state = typed(&mut picker, &engine, "10.5555/fog.1 10.5555/tides");
+    assert_eq!(cited(&state), ["record:one", "record:rook"]);
+    let state = typed(&mut picker, &engine, "10.5555/fog.1; rook");
+    assert_eq!(cited(&state), ["record:one", "record:rook"]);
+    let state = typed(&mut picker, &engine, "10.5555/tides");
+    assert_eq!(cited(&state), ["record:rook"]);
+    assert_eq!(state.reads_as, None);
+}
+
+#[test]
+fn one_identifier_of_two_works_waits_for_a_choice() {
+    let part = |id: &str, title: &str, family: &str| {
+        json!({"id":id, "citation-key":id, "type":"chapter", "title":title,
+            "author":[{"family":family}], "DOI":"10.5555/tides"})
+    };
+    let (_dir, engine) = library(vec![
+        part("low", "Low water", "Vale"),
+        part("high", "High water", "Fen"),
+    ]);
+    let mut picker = session(&engine, "apa");
+    let state = typed(&mut picker, &engine, "10.5555/tides");
+    assert_eq!(state.citation.len(), 1);
+    assert!(!state.citation_decided, "neither is taken unseen");
+    assert_eq!(state.reads_as, None);
+}
+
+#[test]
 fn picker_screen_distinguishes_an_empty_library_from_first_run() {
     let (_dir, engine) = library(Vec::new());
     let mut picker = PickerSession::default();

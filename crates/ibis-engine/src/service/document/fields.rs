@@ -1763,18 +1763,15 @@ fn read_cite(
     let flag = |key: &str| entry.get(key).and_then(Value::as_bool).unwrap_or(false);
     let locator = read_locator(entry)?;
     let item = CitationItem {
-        item: ibis_core::contract::ItemRef {
-            library: library.clone(),
-            key: String::new(),
-        },
-        expected_cite: None,
         form: flag("author-only").then_some(CitationForm::AuthorOnly),
         locator,
         prefix: runs(text("prefix")),
         suffix: runs(text("suffix")),
         suppress_author: flag("suppress-author"),
-        annotation: None,
-        expected_annotation_cite: None,
+        ..CitationItem::new(ibis_core::contract::ItemRef {
+            library: library.clone(),
+            key: String::new(),
+        })
     };
     Some((item, work))
 }

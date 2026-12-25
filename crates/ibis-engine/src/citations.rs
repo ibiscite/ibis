@@ -172,15 +172,12 @@ pub(crate) fn draft_request(draft: Draft) -> Result<CitationRequest, SessionErro
                 ),
             };
             Ok(CitationItem {
-                item: item.id,
                 expected_cite: Some(item.cite),
                 form: item.form.filter(|form| *form != CitationForm::Normal),
-                suppress_author: false,
                 locator,
                 prefix: literal(item.prefix),
                 suffix: literal(item.suffix),
-                annotation: None,
-                expected_annotation_cite: None,
+                ..CitationItem::new(item.id)
             })
         })
         .collect::<Result<_, SessionError>>()?;
@@ -475,15 +472,8 @@ impl Worker {
     fn session_item(&self, snapshot: &Snapshot, id: &ItemRef) -> Option<CitationItem> {
         let object = snapshot.get(id)?;
         matches!(object.object, LibraryObject::Record(_)).then(|| CitationItem {
-            item: id.clone(),
             expected_cite: Some(object.fingerprints.cite.clone()),
-            form: None,
-            suppress_author: false,
-            locator: None,
-            prefix: vec![],
-            suffix: vec![],
-            annotation: None,
-            expected_annotation_cite: None,
+            ..CitationItem::new(id.clone())
         })
     }
 
