@@ -274,15 +274,12 @@ impl<'a> Connection<'a> {
         self.services.histories.of(&self.settings)
     }
 
-    pub(super) fn show_peek_history(&self, item: &ItemRef, peek: &mut PickerPeek, include_deliveries: bool) {
+    pub(super) fn show_peek_history(&self, item: &ItemRef, peek: &mut PickerPeek) {
         let history = self.history();
         if !history.enabled(&self.settings) {
             return;
         }
         history.checked_documents.show(self.language, item, peek);
-        if !include_deliveries {
-            return;
-        }
         let groups = history.refs.lock();
         let titles = groups
             .groups()

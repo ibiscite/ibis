@@ -510,15 +510,6 @@ picker-word-refused =
         [too-large] لم يُدرج. { word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
-picker-word-inserted-changed =
-    { picker-word-inserted } { $count ->
-        [zero] لم تتغيّر استشهادات أخرى.
-        [one] لم يُحدَّث استشهاد آخر لأن نصه تغيّر.
-        [two] لم يُحدَّث استشهادان آخران لأن نصهما تغيّر.
-        [few] لم تُحدَّث { $count } استشهادات أخرى لأن نصها تغيّر.
-        [many] لم يُحدَّث { $count } استشهادًا آخر لأن نصها تغيّر.
-       *[other] لم يُحدَّث { $count } استشهاد آخر لأن نصها تغيّر.
-    }
 picker-word-inserted-edited =
     { picker-word-inserted } { $count ->
         [zero] لم تتغيّر استشهادات أخرى.
@@ -1607,7 +1598,6 @@ word-pane-no-clues = لم يُعثر على عناصر نائبة.
 word-pane-invalid-clue-empty-reference = يحتاج كل جزء من العنصر النائب إلى مرجع.
 word-pane-invalid-clue-too-long = هذا العنصر النائب طويل جدًا.
 word-pane-invalid-clue-too-many-references = في هذا العنصر النائب مراجع كثيرة جدًا.
-word-pane-changed = تغيّرت بعض الاستشهادات في Word. حدّث القائمة وحاول مجددًا.
 word-pane-unavailable = تعذّر على Ibis الإجابة. افتح Ibis، ثم حاول مجددًا.
 word-pane-nothing-added = لم يُضَف شيء. نفد الوقت المتاح لـ Ibis، وقد يحدث هذا في مستند طويل. حاول مجددًا.
 word-pane-no-library = اختر مكتبة في Ibis، ثم حاول مجددًا.
@@ -1717,13 +1707,11 @@ obsidian-missing-count =
 
 obsidian-no-matches = لا مراجع مطابقة
 obsidian-type-to-search = اكتب للبحث في مراجعك
-obsidian-too-long = هذه الملاحظة أطول مما تقرؤه اللوحة دفعة واحدة (64 كيلوبايت)، لذا لا تُسرد استشهاداتها.
 obsidian-update-ibis = Ibis: يحتاج هذا إلى أمر ibis أحدث. حدّث Ibis، ثم حاول مجددًا.
 obsidian-not-installed = Ibis: لم يُعثر على الأمر ibis. ثبّت Ibis من ibiscite.org، أو اضبط مسار الأمر في إعدادات هذا المكوّن الإضافي.
 obsidian-failed = Ibis: { $reason }
 obsidian-no-citation = Ibis: لا استشهاد لهذا المرجع
 obsidian-untitled = بلا عنوان
-obsidian-paragraph-too-long = Ibis: هذه الفقرة أطول من أن تُقرأ دفعة واحدة.
 obsidian-paragraph-unreadable = تعذّر على Ibis قراءة استشهادات هذه الفقرة.
 obsidian-not-in-libraries = Ibis: { $key } ليس في مكتباتك.
 obsidian-not-in-libraries-to-edit = Ibis: { $key } ليس في مكتباتك، لذا لا يمكن تعديل هذا الاستشهاد هنا.
@@ -1781,7 +1769,6 @@ obsidian-notes-heading = ملاحظات
 obsidian-copy-list = انسخ قائمة المراجع
 obsidian-list-copied = Ibis: نُسخت قائمة المراجع.
 obsidian-insert-list-text = أدرج قائمة المراجع كنص
-obsidian-written-in-full = مكتوب كاملًا.
 obsidian-partly-read = الملاحظة أطول مما يقرؤه Ibis دفعة واحدة؛ لا تُسرد الاستشهادات اللاحقة.
 obsidian-note-link = ملاحظة
 obsidian-template-not-found = Ibis: لم يُعثر على القالب { $path }.

@@ -1292,12 +1292,6 @@ picker-word-refused =
         [too-large] No se insertó. { word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
-picker-word-inserted-changed =
-    { picker-word-inserted } { $count ->
-        [one] Otra cita no se actualizó porque su texto cambió.
-        [many] Otras { $count } citas no se actualizaron porque su texto cambió.
-       *[other] Otras { $count } citas no se actualizaron porque su texto cambió.
-    }
 picker-word-inserted-edited =
     { picker-word-inserted } { $count ->
         [one] Otra cita conserva el texto que le diste.
@@ -2330,13 +2324,11 @@ bib-change-none = Sin cambios.
 
 obsidian-no-matches = No hay referencias coincidentes
 obsidian-type-to-search = Escribe para buscar tus referencias
-obsidian-too-long = Esta nota es más larga de lo que el panel lee de una vez (64 KB), por lo que sus citas no figuran en la lista.
 obsidian-update-ibis = Ibis: esta función necesita una versión más reciente del comando ibis. Actualiza Ibis y vuelve a intentarlo.
 obsidian-not-installed = Ibis: no se ha encontrado el comando ibis. Instala Ibis desde ibiscite.org o indica la ruta del comando en los ajustes del complemento.
 obsidian-failed = Ibis: { $reason }
 obsidian-no-citation = Ibis: no hay cita para esta referencia
 obsidian-untitled = Sin título
-obsidian-paragraph-too-long = Ibis: este párrafo es demasiado largo para leerlo de una vez.
 obsidian-paragraph-unreadable = Ibis no pudo leer las citas de este párrafo.
 obsidian-not-in-libraries = Ibis: { $key } no está en tus bibliotecas.
 obsidian-not-in-libraries-to-edit = Ibis: { $key } no está en tus bibliotecas, por lo que esta cita no se puede editar aquí.
@@ -2394,7 +2386,6 @@ obsidian-notes-heading = Notas
 obsidian-copy-list = Copiar lista de referencias
 obsidian-list-copied = Ibis: lista de referencias copiada.
 obsidian-insert-list-text = Insertar lista de referencias como texto
-obsidian-written-in-full = Se ha generado la lista completa.
 obsidian-partly-read = La nota supera el tamaño que Ibis puede leer de una vez. La lista solo incluye las citas de la parte que se ha leído.
 obsidian-note-link = nota
 obsidian-template-not-found = Ibis: no se encontró la plantilla { $path }.
@@ -2607,7 +2598,6 @@ word-pane-no-clues = No se encontraron marcadores de posición.
 word-pane-invalid-clue-empty-reference = Cada parte de un marcador de posición necesita una referencia.
 word-pane-invalid-clue-too-long = Este marcador de posición es demasiado largo.
 word-pane-invalid-clue-too-many-references = Hay demasiadas referencias en este marcador de posición.
-word-pane-changed = Algunas citas cambiaron en Word. Actualiza la lista y vuelve a intentarlo.
 word-pane-unavailable = Ibis no pudo responder. Abre Ibis y vuelve a intentarlo.
 word-pane-nothing-added = No se añadió nada. A Ibis se le acabó el tiempo, algo que puede ocurrir en un documento largo. Vuelve a intentarlo.
 word-pane-no-library = Elige una biblioteca en Ibis y vuelve a intentarlo.
