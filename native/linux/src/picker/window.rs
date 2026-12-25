@@ -1332,6 +1332,8 @@ impl Picker {
         let offset = self.results.adjustment().map_or(0, |a| a.value().round() as i32);
         // Measured in the list, which scrolling does not move. The offset is ahead of the rows' places in the view.
         let bounds = |i| self.results.row_at_index(i)?.compute_bounds(&self.results);
+        // Its own padding stands above the first row.
+        let above = self.results.compute_bounds(&self.results).map_or(0., |list| -list.y()) as i32;
         let end = |i| bounds(i).map(|r| (r.y() + r.height()).ceil() as i32);
         // GTK's default size includes the decorations. A different size is a manual resize.
         let size = window.default_size();
@@ -1343,7 +1345,7 @@ impl Picker {
             let needed = (0..)
                 .map_while(|i| {
                     let top = if i < 4 {
-                        0
+                        -above
                     } else {
                         bounds(i - 3)?.y().floor() as i32
                     };
@@ -1363,7 +1365,7 @@ impl Picker {
         }
         let first = self.results.row_at_y(offset).map_or(0, |row| row.index());
         let bottom = (first..)
-            .map_while(|i| Some(end(i)? - offset))
+            .map_while(|i| Some(end(i)? + above - offset))
             .take_while(|&y| y <= available)
             .last()
             .unwrap_or_default();
