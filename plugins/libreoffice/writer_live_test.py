@@ -468,6 +468,31 @@ class WriterLiveTest(unittest.TestCase):
         self.document.getUndoManager().undo()
         self.assertEqual(self.body.getString().splitlines()[-1], own)
 
+    def test_a_comment_never_moves_to_another_works_entry(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.type(" And")
+        self.cite(FEN)
+        self.type(" Also")
+        self.cite(reference("Reed, Una", "Rain over Hills", 2022))
+        self.command("add_bibliography")
+        listed = self.document.getTextSections().getByIndex(0).getAnchor()
+        self.comment(self.within(listed, 0, 3), "Wrong year?")
+
+        def marked():
+            return [field.getAnchor().String for field in self.writer.iterate(self.document.getTextFields())
+                    if field.supportsService("com.sun.star.text.textfield.Annotation")]
+
+        self.assertEqual(marked(), ["Fen"])
+        self.assertEqual(self.edit_entries(lambda words: words.write(0, "My own words."))[0], [])
+        self.assertEqual(marked(), ["My own words."])
+        # With its entry left out, it is on the whole list.
+        self.assertEqual(self.edit_entries(lambda words: words.write(0, ""))[0], [])
+        self.assertEqual(self.comments(), ["Wrong year?"])
+        rest = self.document.getTextSections().getByIndex(0).getAnchor().String
+        self.assertTrue("Reed" in rest and "Vale" in rest and "Fen" not in rest)
+        self.assertEqual(marked(), [rest])
+
     def test_looking_at_the_entries_leaves_word_fields_pasted_elsewhere(self):
         self.type("First.")
         self.command("add_bibliography")

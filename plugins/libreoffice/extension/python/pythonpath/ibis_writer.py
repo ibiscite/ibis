@@ -305,6 +305,15 @@ PARAGRAPH = ("Para",)
 CHARACTER = ("Char", "HyperLinkURL", "HyperLinkTarget", "HyperLinkName")
 
 
+def entries_in(place):
+    """The paragraphs of a place, without the numbers a style puts before them."""
+    return [entry.rpartition("\t")[2] for entry in place.String.replace("\r\n", "\n").split("\n")]
+
+
+def closest(paragraph, entries):
+    return max(entries, key=lambda entry: SequenceMatcher(None, paragraph, entry, False).ratio())
+
+
 class Comment:
     """A comment as it was, and the citations it starts and ends in, if any."""
 
@@ -354,23 +363,31 @@ class Comments:
             paragraph.gotoEndOfParagraph(True)
             comment.paragraph = paragraph.String
             lifted.append(comment)
+        listed = entries_in(place) if lifted else []
         for comment in lifted:
+            its = closest(comment.paragraph, listed)
+            comment.others = [entry for entry in listed if entry != its]
             comment.field.dispose()
         return lifted
 
     def put(self, comment, place):
         """Puts a comment back on the same words of the new text, or else on
-        the entry most like its own, or on the citation."""
+        the entry most like its own, or on the citation. When its entry is
+        gone it goes on the whole list, never on another work."""
         text = place.getText()
         begins, ends = comment.outside
         paragraphs = place.String.replace("\r\n", "\n").split("\n")
-        best = max(range(len(paragraphs)), key=lambda index: SequenceMatcher(
-            None, comment.paragraph, paragraphs[index], False).ratio()) if len(paragraphs) > 1 else 0
-        skip = sum(length(before) + 1 for before in paragraphs[:best])
-        words, at = paragraphs[best], 0
-        if comment.words and comment.words in words:
-            at, words = length(words[:words.index(comment.words)]), comment.words
-        target = part(text, place.getStart(), skip + at, length(words))
+        left = [entry for entry in entries_in(place) if entry not in comment.others]
+        if left:
+            best = entries_in(place).index(closest(comment.paragraph, left))
+            skip = sum(length(before) + 1 for before in paragraphs[:best])
+            words, at = paragraphs[best], 0
+            if comment.words and comment.words in words:
+                at, words = length(words[:words.index(comment.words)]), comment.words
+            target = part(text, place.getStart(), skip + at, length(words))
+        else:
+            comment.ranged = True
+            target = text.createTextCursorByRange(place)
         if begins or ends:
             start = comment.before if begins else place.getStart()
             stop = comment.after if ends else place.getEnd()
