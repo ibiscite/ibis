@@ -4238,7 +4238,8 @@ public sealed partial record PickerIntentZoteroRows(
 public sealed partial record PickerIntentHighlight(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : PickerIntent;
 public sealed partial record PickerIntentMove(
-    [property: JsonPropertyName("step"), JsonRequired] long Step) : PickerIntent;
+    [property: JsonPropertyName("step"), JsonRequired] long Step,
+    [property: JsonPropertyName("shown")] ulong? Shown = null) : PickerIntent;
 public sealed partial record PickerIntentPreview : PickerIntent;
 public sealed partial record PickerIntentEnter(
     [property: JsonPropertyName("run_action"), JsonRequired] bool RunAction,
@@ -7761,7 +7762,6 @@ internal sealed class WordEffectConverter : JsonConverter<WordEffect>
 [JsonDerivedType(typeof(WordInsertionTrackingOff), "tracking-off")]
 public abstract partial record WordInsertion;
 public sealed partial record WordInsertionWritten(
-    [property: JsonPropertyName("changed"), JsonRequired] ulong Changed,
     [property: JsonPropertyName("edited"), JsonRequired] ulong Edited) : WordInsertion;
 public sealed partial record WordInsertionRefused(
     [property: JsonPropertyName("reason"), JsonRequired] WordRefusal Reason) : WordInsertion;
