@@ -282,23 +282,32 @@ def edit(command, *args):
     new = command == "insert" and not (done or {}).get("corrected")
     if failed:
         say(WORDS.get(failed, WORDS["failed"]))
-    elif done.get("outdated"):
-        say(WORDS["library-kept"])
-    elif done.get("unresolved"):
-        say(done["unresolved"])
-    elif done.get("held") and (once(document, "kept-held") or not new):
-        say(WORDS["kept-held"])
-    elif done.get("edited") and command == "refresh":
-        if ask("\n\n".join(filter(None, [done.get("stale"), WORDS["restore-edited"]]))):
-            edit("restore")
-    elif done.get("stale") and (once(document, "stale") or not new):
-        say(done["stale"] + "\n\n" + WORDS["kept-edited"])
-    elif done.get("edited") and (once(document, "kept-edited") or not new):
-        say(WORDS["kept-edited"])
+        return False
+    # All of it in one message: each names something else to settle.
+    told = []
+    if done.get("outdated"):
+        told.append(WORDS["library-kept"])
+    if done.get("unresolved"):
+        told.append(done["unresolved"])
+    if done.get("held") and (once(document, "kept-held") or not new):
+        told.append(WORDS["kept-held"])
     # Writer pastes a copied citation as text only, and the same words may be typed.
-    elif survey.copied and (command == "refresh" or any([once(document, text) for text in survey.copied])):
-        say(WORDS["copied"])
-    return not failed
+    if survey.copied and (any([once(document, text) for text in survey.copied]) or command == "refresh"):
+        told.append(WORDS["copied"])
+    edited = done.get("edited")
+    if edited and done.get("stale") and (once(document, "stale") or not new):
+        told.append(done["stale"])
+        once(document, "kept-edited")
+        told.append(WORDS["kept-edited"])
+    elif edited and (once(document, "kept-edited") or not new):
+        told.append(WORDS["kept-edited"])
+    if edited and command == "refresh":
+        # The question says it too.
+        if ask("\n\n".join([*told[:-1], WORDS["restore-edited"]])):
+            edit("restore")
+    elif told:
+        say("\n\n".join(told))
+    return True
 
 
 # The Ibis picker sends a citation here, with the time of its Return and how many

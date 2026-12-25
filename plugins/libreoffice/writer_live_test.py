@@ -1040,6 +1040,19 @@ class WriterLiveTest(unittest.TestCase):
         self.assertEqual(self.restyle("APA"), [])  # Said once.
         self.assertEqual(self.command("refresh"), [self.words["copied"]])  # And when asked to look.
 
+    def test_a_copied_number_is_named_beside_the_other_notices(self):
+        self.type("Claim.")
+        self.cite(VALE, style="ieee")
+        self.type(" The same is said later [1].")
+        self.view().gotoRange(self.body.getStart(), False)
+        self.assertEqual(self.cite(FEN, style="ieee"), [self.words["copied"]])
+        self.assertEqual(self.body.getString().count("[1]"), 2)
+        self.within(self.mark(), 1, 1).setString("one")
+        told = self.command("refresh")
+        self.assertEqual(len(told), 1)
+        self.assertIn(self.words["copied"], told[0])
+        self.assertTrue(told[0].endswith(self.words["restore-edited"]), told)
+
     def test_words_after_a_moved_citation_in_a_note_stay(self):
         self.type("Claim.")
         self.cite(VALE)

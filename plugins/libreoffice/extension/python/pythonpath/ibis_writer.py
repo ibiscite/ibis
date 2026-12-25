@@ -291,12 +291,16 @@ def own(code, text):
 seen = {}
 
 
+NUMBERED = re.compile(r"\[\d.*\]")
+
+
 def remember(document):
     """The citations seen so far, whose text is enough to know a copy by."""
     known = seen.setdefault(document.RuntimeUID, {})
     for mark in entries(document.getReferenceMarks()):
         text = printed(mark.Name) if mark.Name.startswith(CITATION) else ""
-        if len(text) >= 5 and any(sign.isalpha() for sign in text):
+        # A bare or raised number may be anything; one in square brackets is a citation.
+        if len(text) >= 5 and any(sign.isalpha() for sign in text) or NUMBERED.fullmatch(text):
             known[text] = mark.Name
     return known
 

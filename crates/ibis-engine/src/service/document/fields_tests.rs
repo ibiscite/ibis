@@ -568,6 +568,27 @@ fn a_citation_edited_by_hand_is_named_once_its_number_moved() {
 }
 
 #[test]
+fn a_list_stands_straight_after_a_style_change_and_is_the_persons_otherwise() {
+    let (engine, _folder) = open(None);
+    let mut request = word_fixture("apa");
+    let mut indent = |style: Option<&str>| {
+        request.style = style.map(str::to_owned);
+        for field in &mut request.fields {
+            field.set = (field.id == "bib" && style.is_none()).then_some(FieldSet::Restore);
+        }
+        let answered = answer(&engine, &request);
+        let list = answered.edits.iter().find(|edit| edit.id == "bib").unwrap();
+        let indent = list.indent.as_ref().map(|indent| indent.left_points);
+        apply(&mut request, &answered);
+        indent
+    };
+    assert_eq!(indent(None), Some(36));
+    assert_eq!(indent(Some("vancouver")), Some(0));
+    assert_eq!(indent(None), None);
+    assert_eq!(indent(Some("apa")), Some(36));
+}
+
+#[test]
 fn a_copied_citation_gets_its_own_id_and_a_restyle_rewrites_every_citation() {
     let (engine, _folder) = open(None);
     let mut request = word_fixture("apa");

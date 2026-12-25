@@ -594,6 +594,7 @@ fn refresh(
         (None, Some(style)) => (Prefs::fresh(style, request.app, &random_id(8)), None),
         (None, None) => return Ok(Err(FieldsRefusal::NoStyle)),
     };
+    let restyled = style.is_some();
     let locale = request.locale.as_deref();
     let Some(prefs) = Prefs::read(&xml, request.app, Some(Change { style, locale, options })) else {
         return Ok(Err(FieldsRefusal::UnreadablePrefs));
@@ -1181,9 +1182,18 @@ fn refresh(
                         code,
                         paragraphs,
                         text,
-                        indent: hanging_indent.then_some(FieldIndent {
-                            left_points: 36,
-                            first_line_points: -36,
+                        // A list that hung in its last style stands straight in
+                        // one that doesn't. Otherwise its look is the person's.
+                        indent: (hanging_indent || restyled).then_some(if hanging_indent {
+                            FieldIndent {
+                                left_points: 36,
+                                first_line_points: -36,
+                            }
+                        } else {
+                            FieldIndent {
+                                left_points: 0,
+                                first_line_points: 0,
+                            }
                         }),
                         code_only: false,
                     });
