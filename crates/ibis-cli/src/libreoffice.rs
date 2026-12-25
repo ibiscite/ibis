@@ -17,6 +17,7 @@ use ibis_engine::libreoffice::{State, Status, status};
 use ibis_engine::{CitationPlace, Engine, FieldsApp, MoveStep, WordInsertion, citation_spaces, libreoffice, protocol};
 use serde_json::{Value, json};
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
 
 pub(super) fn command() -> Command {
@@ -36,6 +37,7 @@ pub(super) fn command() -> Command {
                         .about("The citation the picker sent, at the cursor"),
                 )
                 .subcommand(Command::new("bibliography").about("A bibliography at the cursor"))
+                .subcommand(Command::new("entries").about("The person's own words for entries of the bibliography"))
                 .subcommand(Command::new("restyle"))
                 .subcommand(Command::new("change").about("The citation at the cursor, for the picker to open on"))
                 .subcommand(Command::new("refresh").about("Every citation and bibliography brought up to date"))
@@ -116,6 +118,21 @@ fn change(
     params: &ArgMatches,
     writer: &mut Writer<impl BufRead, impl Write>,
 ) -> Result<document::Outcome, Problem> {
+    let libraries = Libraries::new(engine, matches, defaults);
+    let output = writer.output;
+    let mut fields = |request: &ibis_engine::FieldsRequest| {
+        let mut request = request.clone();
+        if name == "restore" {
+            for field in &mut request.fields {
+                field.set = field.corrected().then_some(ibis_engine::FieldSet::Restore);
+            }
+        }
+        // Nobody to hear it is no reason to stop.
+        let mut moved = |done, total| {
+            let _ = protocol::write_frame(&mut *output.borrow_mut(), &json!({ "moved": [done, total] }));
+        };
+        libraries.fields(&request, &mut moved).map_err(|_| Problem::Engine)
+    };
     let mut style = None;
     let command = match name {
         "insert" => {
@@ -168,25 +185,20 @@ fn change(
             Edit::Refresh
         }
         "change" => return writer.hand_over(),
+        "entries" => {
+            let (list, entries) = document::entries(&writer.read()?, FieldsApp::Libreoffice, &mut fields)?;
+            let changes = writer.ask(json!({"action":"entries", "entries":entries}))?;
+            let changes: BTreeMap<String, Option<String>> =
+                serde_json::from_value(changes).map_err(|_| Problem::Word(None))?;
+            if changes.is_empty() {
+                return Ok(document::Outcome::nothing());
+            }
+            Edit::Revise(list, ibis_engine::FieldSet::EditBibliography(changes))
+        }
         "to-word" => return document::carry(writer, FieldsApp::Word),
         "to-writer" => return document::carry(writer, FieldsApp::Libreoffice),
         "refresh-library" => Edit::RefreshFromLibrary,
         _ => Edit::Refresh,
-    };
-    let libraries = Libraries::new(engine, matches, defaults);
-    let output = writer.output;
-    let mut fields = |request: &ibis_engine::FieldsRequest| {
-        let mut request = request.clone();
-        if name == "restore" {
-            for field in &mut request.fields {
-                field.set = field.corrected().then_some(ibis_engine::FieldSet::Restore);
-            }
-        }
-        // Nobody to hear it is no reason to stop.
-        let mut moved = |done, total| {
-            let _ = protocol::write_frame(&mut *output.borrow_mut(), &json!({ "moved": [done, total] }));
-        };
-        libraries.fields(&request, &mut moved).map_err(|_| Problem::Engine)
     };
     document::run_in(
         writer,
@@ -376,6 +388,9 @@ fn sentence(problem: &Problem) -> String {
                     | "read-only"
                     | "no-citation"
                     | "citation-changed"
+                    | "no-entries"
+                    | "kept-edited"
+                    | "kept-held"
             ) =>
         {
             reason.clone()

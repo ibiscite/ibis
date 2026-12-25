@@ -412,6 +412,72 @@ class WriterLiveTest(unittest.TestCase):
         self.assertEqual(self.command("restyle"), [])
         self.assertEqual(self.mark().getString(), "(Vale)")
 
+    def edit_entries(self, change):
+        """Edit Bibliography, where `change` is what the person does in its window."""
+        seen = []
+
+        def window(entries):
+            words = self.menu.Wording(entries)
+            seen.append([entry[1:] for entry in entries])
+            change(words)
+            return words.changes()
+
+        self.addCleanup(setattr, self.menu, "entries_dialog", self.menu.entries_dialog)
+        self.menu.entries_dialog = window
+        said = self.command("edit_bibliography")
+        return said, seen[0] if seen else None
+
+    def test_entries_of_the_bibliography_can_be_left_out_and_reworded(self):
+        nothing = [self.words["no-entries"]]
+        self.assertEqual(self.edit_entries(lambda _: None), (nothing, None))
+        self.type("Claim.")
+        self.cite(VALE)
+        self.type(" And")
+        self.cite(FEN)
+        self.assertEqual(self.edit_entries(lambda _: None), (nothing, None))
+        self.command("add_bibliography")
+        first = self.body.getString()
+        fen, vale = first.splitlines()[-2:]
+        self.assertTrue(fen.startswith("Fen") and vale.startswith("Vale"))
+
+        # Looking changes nothing.
+        before = self.everything()
+        self.assertEqual(self.edit_entries(lambda _: None), ([], [[fen, None], [vale, None]]))
+        self.assertEqual(self.everything(), before)
+
+        def reword(words):
+            words.write(0, "Fen, R., in\nher own words.")
+            words.write(1, "")
+            self.assertEqual(words.listed()[1], self.words["left-out"].format(entry=vale))
+            self.assertTrue(words.can_omit(1) and not words.can_omit(0))
+
+        self.assertEqual(self.edit_entries(reword)[0], [])
+        own = "Fen, R., in her own words."
+        self.assertEqual(self.body.getString().splitlines()[-1], own)
+        self.assertNotIn(vale, self.body.getString())
+        self.assertIn("(Vale, 2024)", self.body.getString())
+        # They stay through a refresh, and one Undo takes them back.
+        self.assertEqual(self.command("refresh"), [])
+        self.assertEqual(self.body.getString().splitlines()[-1], own)
+
+        def restore(words):
+            words.own = [None, None]
+
+        self.assertEqual(self.edit_entries(restore), ([], [[fen, own], [vale, ""]]))
+        self.assertEqual(self.body.getString(), first)
+        self.document.getUndoManager().undo()
+        self.assertEqual(self.body.getString().splitlines()[-1], own)
+
+    def test_a_bibliography_changed_by_hand_is_not_written_over_by_one_entry(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.command("add_bibliography")
+        paragraphs = [each for each in self.writer.every_paragraph(self.document) if each.getString().startswith("Vale")]
+        self.body.insertString(paragraphs[0].getEnd(), " By hand.", False)
+        before = self.everything()
+        self.assertEqual(self.edit_entries(lambda _: None), ([self.words["kept-edited"]], None))
+        self.assertEqual(self.everything(), before)
+
     def ask_to_edit(self, index=0):
         """Edit Citation on one of the citations: what the picker opens on."""
         self.view().gotoRange(self.within(self.mark(index), 3), False)

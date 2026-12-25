@@ -23,6 +23,9 @@ In Writer:
   if it changed or is gone, Ibis says so and changes nothing.
 - **Ibis › Add Bibliography** adds a heading and a bibliography after the
   cursor, with the style’s hanging indent.
+- **Ibis › Edit Bibliography…** lists its entries. Give one your own words, leave
+  it out, or restore what the style writes. Your words stay when the
+  bibliography is written again. They are plain text, without italics.
 - A document has one bibliography. Asked for a second, Ibis says so and leaves
   the first as it is.
 - **Ibis › Refresh Citations** updates citations and the bibliography from the
