@@ -1680,7 +1680,7 @@ palette-search-formats = Buscar formatos
 palette-no-formats = No hay formatos coincidentes
 picker-format-pin = Fijar formato
 picker-format-unpin = Dejar de fijar el formato
-picker-format-remember-app = Guardar para esta app
+picker-format-remember-app = Usar por omisión para esta app
 picker-format-menu-remembered = Formato guardado para esta app: { $format }
 picker-format-options = Opciones de formato
 picker-format-back-to-references = Volver a las referencias
@@ -2131,7 +2131,6 @@ picker-peek-unavailable = No se pudo preparar la vista previa.
 picker-native-paste-short = Pegar
 picker-native-linux-paste-destination = la app anterior
 
-picker-native-remember-format = Guardar formato para { $app }
 picker-native-format-project = Proyecto: { $name }
 picker-native-use-usual = Volver a usar { $format }
 picker-native-forget-format = Borrar el formato guardado para { $app }
