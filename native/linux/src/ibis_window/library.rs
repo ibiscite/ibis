@@ -753,6 +753,13 @@ impl Home {
         list.add_controller(keys);
     }
 
+    /// The keyboard in the search field, with its words selected to type over.
+    pub(super) fn find_in_library(&self) {
+        if let Some(widgets) = self.library.widgets.get() {
+            widgets.search.grab_focus();
+        }
+    }
+
     fn choose_nothing(self: &Rc<Self>) {
         self.library.choosing_all.set(false);
         self.library.chosen.borrow_mut().clear();

@@ -539,6 +539,17 @@ impl Home {
                 })),
             ));
         }
+        let home = Rc::downgrade(self);
+        keys.add_shortcut(gtk::Shortcut::new(
+            gtk::ShortcutTrigger::parse_string("<Control>f"),
+            Some(gtk::CallbackAction::new(move |_, _| {
+                if let Some(home) = home.upgrade() {
+                    home.select(HomeSection::Library);
+                    home.find_in_library();
+                }
+                glib::Propagation::Stop
+            })),
+        ));
         self.window.add_controller(keys);
         self.accept_files();
         self.intake_inputs();

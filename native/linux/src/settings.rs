@@ -570,6 +570,28 @@ impl Settings {
         navigation.add(&adw::NavigationPage::new(&split, &word("shortcuts-command-settings")));
         toast.set_child(Some(&navigation));
         window.set_content(Some(&toast));
+        // On a page inside another, Escape goes back; on the first it closes Settings.
+        let back = gtk::ShortcutController::new();
+        back.set_propagation_phase(gtk::PropagationPhase::Capture);
+        back.add_shortcut(gtk::Shortcut::new(
+            gtk::ShortcutTrigger::parse_string("Escape"),
+            Some(gtk::CallbackAction::new(glib::clone!(
+                #[weak]
+                window,
+                #[weak]
+                navigation,
+                #[upgrade_or]
+                glib::Propagation::Proceed,
+                move |_, _| {
+                    if window.visible_dialog().is_none() && navigation.pop() {
+                        glib::Propagation::Stop
+                    } else {
+                        glib::Propagation::Proceed
+                    }
+                }
+            ))),
+        ));
+        window.add_controller(back);
 
         Self {
             window,
