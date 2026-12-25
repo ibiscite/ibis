@@ -137,6 +137,8 @@ Module._load = function (request, ...rest) {
 };
 const IbisPlugin = createRequire(import.meta.url)("./main.js");
 
+const needsIbis = { skip: !process.env.IBIS && "IBIS is not set" };
+
 // Every plugin's `ibis serve` stops when the tests end, as on Obsidian's unload.
 const plugins = [];
 after(() => plugins.forEach((plugin) => plugin.onunload()));
@@ -875,8 +877,8 @@ test("a note's references are listed once each, with the lines citing them", { s
   const text = "# Draft\n\nAs [@taylor2026, p. 3] and @missing2020.\n\nAgain @taylor2026.\n";
   const { rows, complete } = await IbisPlugin.cited(plugin, text);
   assert.ok(complete);
-  assert.deepEqual(rows.map((row) => [row.key || row.citation, row.status, row.lines]), [
-    ["taylor2026", "found-in-library", [3, 5]],
+  assert.deepEqual(rows.map((row) => [row.key, row.status, row.lines]), [
+    ["taylor2026", "found", [3, 5]],
     ["missing2020", "not-found", [3]],
   ]);
   assert.equal(rows[0].record.csl.title, "Synthetic signals");
@@ -885,14 +887,14 @@ test("a note's references are listed once each, with the lines citing them", { s
 
 test("a note's reference list comes in the chosen style, as Markdown too", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
   const { plugin } = await modal({ file: references });
-  const { rows } = await IbisPlugin.cited(plugin, "As [@taylor2026, p. 3] and @dale2025 and @missing2020.");
-  const entries = await IbisPlugin.bibliography(plugin, rows);
+  const text = "As [@taylor2026, p. 3] and @dale2025 and @missing2020.";
+  const { entries } = await IbisPlugin.cited(plugin, text);
   // APA orders by author: Dale before Taylor; the missing key has no entry.
   assert.deepEqual(entries.map((entry) => entry.row.key), ["dale2025", "taylor2026"]);
   assert.equal(IbisPlugin.markdown(entries[0].runs), "Dale, M. (2025). *Invented data*. Imaginary Press.");
   plugin.settings.style = "chicago-notes-bibliography";
-  const chicago = await IbisPlugin.bibliography(plugin, rows);
-  assert.match(IbisPlugin.markdown(chicago[0].runs), /^Dale, Morgan\. \*Invented Data\*\./);
+  const chicago = await IbisPlugin.cited(plugin, text);
+  assert.match(IbisPlugin.markdown(chicago.entries[0].runs), /^Dale, Morgan\. \*Invented Data\*\./);
 });
 
 test("a note's citations read in the chosen style, as the whole note numbers them", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
@@ -1000,15 +1002,47 @@ test("the references base lists the notes folder's reference notes, newest first
   assert.doesNotMatch(IbisPlugin.referencesBase("/"), /inFolder/);
 });
 
-test("a note too long for one reading says so instead of listing part of it", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
-  const { plugin } = await modal({ file: references });
-  const long = "[@taylor2026] ".repeat(5000) + "\n".repeat(20000);
-  await assert.rejects(IbisPlugin.cited(plugin, long), /longer than the panel reads at once/);
-  const huge = "x".repeat(2 * 1024 * 1024);
-  await assert.rejects(IbisPlugin.cited(plugin, huge), /longer than the panel reads at once/);
-  // The server is still there for the next note.
-  const { rows } = await IbisPlugin.cited(plugin, "As [@taylor2026].");
-  assert.equal(rows[0].key, "taylor2026");
+test("the panel lists every reference of a long note, as the status bar counts them", needsIbis, async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), "ibis-obsidian-"));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const keys = Array.from({ length: 150 }, (_, index) => `work${index + 1}`);
+  const file = join(folder, "long.bib");
+  await writeFile(file, keys.map((key, index) => `@book{${key}, title={Invented work ${index + 1}}, author={Vale, Ada}, year={2020}}`).join("\n"));
+  const { plugin } = await modal({ file });
+  const words = "Invented words between the citations. ".repeat(15);
+  const text = `---\naliases: ["@alias2020"]\n---\n${keys.map((key) => `${words}[@${key}]`).join("\n\n")}\n\n@gone2020`;
+  assert.ok(Buffer.byteLength(text) > 80 * 1024);
+  const { rows, entries, complete } = await IbisPlugin.cited(plugin, text);
+  assert.deepEqual([rows.length, rows.at(-1).key, rows.at(-1).status, entries.length, complete], [151, "gone2020", "not-found", 150, true]);
+  plugin.note = { editor: { getValue: () => text } };
+  await plugin.count();
+  assert.equal(plugin.statusEl.text, "150 cited · 1 missing");
+  // More than Ibis reads at once is refused before it is sent, and Ibis goes on.
+  const running = plugin.engine.child;
+  await assert.rejects(IbisPlugin.cited(plugin, "x".repeat(2 * 1024 * 1024)), /longer than Ibis reads at once/);
+  assert.equal((await IbisPlugin.cited(plugin, "As [@work1].")).rows[0].key, "work1");
+  assert.equal(plugin.engine.child, running);
+});
+
+test("a key two references have says so, never that it is missing or written out", needsIbis, async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), "ibis-obsidian-"));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const copy = join(folder, "project.bib");
+  await copyFile(references, copy);
+  const { plugin } = await modal({ file: `${references}\n${copy}` });
+  const { rows } = await IbisPlugin.cited(plugin, "See [@dale2025, p. 3].");
+  assert.deepEqual(rows.map(({ key, status, record }) => [key, status, record]), [["dale2025", "ambiguous", null]]);
+});
+
+test("a search keeps its page and signal when the running Ibis cannot answer", needsIbis, async () => {
+  const { opened, plugin, editor } = await modal({ file: references });
+  plugin.engine.call = async () => {
+    throw new Error("stopped");
+  };
+  const [found] = await opened.getSuggestions("see synthetic signals p 12");
+  assert.deepEqual([found.key, found.prefix, found.typed], ["taylor2026", "see", "p 12"]);
+  await opened.onChooseSuggestion(found);
+  assert.equal(editor.value, "See [see @taylor2026, p. 12].");
 });
 
 test("a note's counts take the language's plural forms", () => {
@@ -1329,7 +1363,6 @@ for (const [from, named] of [["the Ibis app's library", false], ["the plugin's o
   assert.equal(notices.at(-1), "Removed \u2068@lin2025\u2069 again.");
 });
 
-const needsIbis = { skip: !process.env.IBIS && "IBIS is not set" };
 /** What each citation of `text` shows as in APA; null for one shown as written. */
 async function shownIn(plugin, text) {
   const found = await IbisPlugin.written(plugin, text);
