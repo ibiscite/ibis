@@ -4,11 +4,7 @@ import Foundation
 
 enum PickerWord {
     case about
-    case aboutLinks
     case aboutMission
-    case aboutProblem
-    case aboutSource
-    case aboutWebsite
     case accessTitle
     case accessWhy
     case actionsTitle
@@ -964,11 +960,7 @@ enum PickerWords {
     private static let words: [Language: [PickerWord: String]] = [
         .ar: [
             .about: "حول Ibis",
-            .aboutLinks: "الروابط",
             .aboutMission: "اختصار واحد للاستشهاد من مكتبتك في أي تطبيق.",
-            .aboutProblem: "أبلغ عن مشكلة",
-            .aboutSource: "الشيفرة المصدرية",
-            .aboutWebsite: "الموقع الإلكتروني",
             .accessTitle: "اسمح لـ \u{2068}{IBIS_VALUE}\u{2069} باللصق",
             .accessWhy: "يحتاج \u{2068}{IBIS_VALUE}\u{2069} إلى إذن تسهيلات الاستخدام ليضغط ⌘V في التطبيق الذي أتيت منه. لا يقرأ أبدًا ما تكتبه.",
             .actionsTitle: "الأوامر",
@@ -1856,11 +1848,7 @@ enum PickerWords {
         ],
         .enUS: [
             .about: "About Ibis",
-            .aboutLinks: "Links",
             .aboutMission: "One shortcut to cite from your library in any app.",
-            .aboutProblem: "Report a Problem",
-            .aboutSource: "Source Code",
-            .aboutWebsite: "Website",
             .accessTitle: "Allow \u{2068}{IBIS_VALUE}\u{2069} to paste",
             .accessWhy: "\u{2068}{IBIS_VALUE}\u{2069} needs Accessibility access to press ⌘V in the app you came from. It never reads what you type.",
             .actionsTitle: "Commands",
@@ -2748,11 +2736,7 @@ enum PickerWords {
         ],
         .es: [
             .about: "Acerca de Ibis",
-            .aboutLinks: "Enlaces",
             .aboutMission: "Un atajo para citar desde tu biblioteca en cualquier app.",
-            .aboutProblem: "Informar de un problema",
-            .aboutSource: "Código fuente",
-            .aboutWebsite: "Sitio web",
             .accessTitle: "Permitir que \u{2068}{IBIS_VALUE}\u{2069} pegue",
             .accessWhy: "\u{2068}{IBIS_VALUE}\u{2069} necesita permiso de Accesibilidad para pulsar ⌘V en la app desde la que lo abriste. Nunca lee lo que escribes.",
             .actionsTitle: "Comandos",
@@ -3640,11 +3624,7 @@ enum PickerWords {
         ],
         .ja: [
             .about: "Ibisについて",
-            .aboutLinks: "リンク",
             .aboutMission: "1つのショートカットで、どのアプリからでもライブラリの参考文献を引用できます。",
-            .aboutProblem: "問題を報告する",
-            .aboutSource: "ソースコード",
-            .aboutWebsite: "ウェブサイト",
             .accessTitle: "\u{2068}{IBIS_VALUE}\u{2069} にペーストを許可",
             .accessWhy: "\u{2068}{IBIS_VALUE}\u{2069} が元のアプリで ⌘V を押すには、アクセシビリティへのアクセスが必要です。入力した内容は読み取りません。",
             .actionsTitle: "コマンド",
@@ -4532,11 +4512,7 @@ enum PickerWords {
         ],
         .zhHans: [
             .about: "关于 Ibis",
-            .aboutLinks: "链接",
             .aboutMission: "一个快捷键，在任意应用中从你的文献库引用。",
-            .aboutProblem: "报告问题",
-            .aboutSource: "源代码",
-            .aboutWebsite: "网站",
             .accessTitle: "允许 \u{2068}{IBIS_VALUE}\u{2069} 粘贴",
             .accessWhy: "\u{2068}{IBIS_VALUE}\u{2069} 需要辅助功能权限，才能在你来自的应用中按 ⌘V。它绝不会读取你输入的内容。",
             .actionsTitle: "命令",

@@ -34,8 +34,6 @@ pub(super) trait Desk {
     /// Ibis may post key events (macOS PostEvent, independent of AX trust;
     /// Windows requires no permission).
     fn may_post(&self) -> bool;
-    /// Show where to give that permission; at most once per run.
-    fn ask_to_post(&self);
     fn stage(&self, _stage: &'static str) {}
     /// Windows retains its existing restoration settle. macOS waits for the
     /// captured document/surface instead, without an unconditional sleep.
@@ -66,6 +64,7 @@ pub(super) trait Desk {
     fn wait(&self, time: Duration);
 }
 
+#[derive(Clone)]
 #[cfg_attr(not(any(target_os = "macos", target_os = "windows", test)), allow(dead_code))]
 pub(super) struct DeliveryRequest {
     pub(super) pid: i32,
@@ -105,10 +104,6 @@ pub(super) fn deliver<D: Desk>(
         return copied(CopyReason::PasteUnavailable);
     }
     match delivery_decision(captured, permission) {
-        Decision::Copy(reason @ (CopyReason::NoPermission | CopyReason::AccessibilityRequired)) => {
-            desk.ask_to_post();
-            copied(reason)
-        }
         Decision::Copy(reason) => copied(reason),
         Decision::Paste => {
             let Some(proof) = proof else {
@@ -177,11 +172,8 @@ pub(super) fn deliver<D: Desk>(
                     desk.stage("post.queue");
                     let result = desk.finish(
                         DeliveryRequest {
-                            pid,
-                            id: id.unwrap_or_default().to_owned(),
-                            #[cfg(any(target_os = "macos", test))]
-                            began,
                             deadline,
+                            ..request.clone()
                         },
                         proof,
                     );
@@ -209,14 +201,8 @@ pub(super) fn deliver<D: Desk>(
                 PostResult::SelectionNotShown => copied(CopyReason::SelectionNotShown),
                 PostResult::CitationNotSelected => copied(CopyReason::CitationNotSelected),
                 PostResult::ClipboardChanged => copied(CopyReason::ClipboardChanged),
-                PostResult::AccessibilityRequired => {
-                    desk.ask_to_post();
-                    copied(CopyReason::AccessibilityRequired)
-                }
-                PostResult::NoPermission => {
-                    desk.ask_to_post();
-                    copied(CopyReason::NoPermission)
-                }
+                PostResult::AccessibilityRequired => copied(CopyReason::AccessibilityRequired),
+                PostResult::NoPermission => copied(CopyReason::NoPermission),
                 PostResult::SecureField => copied(CopyReason::SecureField),
                 #[cfg(any(target_os = "windows", test))]
                 PostResult::KeyReleaseFailed => key_release_failed(),

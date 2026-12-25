@@ -105,12 +105,9 @@ fn front(window: &w::HWND, capture: bool) -> Option<Front> {
         id,
         app_identity,
         pid: i32::try_from(pid).ok()?,
-        window: None,
-        focus_failure: None,
         name,
         elevated: capture && above_ibis(&process),
-        selection: Selection::Unknown,
-        search: None,
+        ..Front::default()
     })
 }
 
@@ -406,8 +403,6 @@ impl<H: Host> TicketDesk for Win<'_, H> {
     fn may_post(&self) -> bool {
         true
     }
-
-    fn ask_to_post(&self) {}
 
     /// `None` also while another window, even of the same app, is in front,
     /// while a key from the picker is still held and while another process

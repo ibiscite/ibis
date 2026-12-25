@@ -92,22 +92,15 @@ pub fn read_with<S: Source, T>(
     )
 }
 
-/// [`read_with`] on this system.
 #[cfg(target_os = "macos")]
-pub fn read<T>(own: i32, capture: impl FnOnce() -> (T, Option<CapturedWindow>)) -> (Option<Front>, T) {
-    read_with(&macos::Native, own, capture)
-}
+use macos::Native;
+#[cfg(target_os = "windows")]
+use windows::Native;
 
 /// [`read_with`] on this system.
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub fn read<T>(own: i32, capture: impl FnOnce() -> (T, Option<CapturedWindow>)) -> (Option<Front>, T) {
-    read_with(&windows::Native, own, capture)
-}
-
-/// Linux has no permission-free source, so there a browser is one app.
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-pub fn read<T>(_own: i32, capture: impl FnOnce() -> (T, Option<CapturedWindow>)) -> (Option<Front>, T) {
-    (None, capture().0)
+    read_with(&Native, own, capture)
 }
 
 #[cfg(target_os = "macos")]

@@ -95,7 +95,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
         panel.checkDocument = { [weak self] file in
             self?.showHome(section: .thisDocument)
-            self?.homeWindow?.store.openAndCheck(file)
+            self?.homeWindow?.store.open(file, checkOnline: true)
         }
         panel.checkClipboardCitations = { [weak self] in self?.checkClipboardCitations() }
         store.needsPasteAccess = { PermissionHelper.shared.showAtPaste() }
@@ -793,7 +793,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             if !historyEnabled { homeWindow?.store.hideHistory() }
             statusMenu.update()
         }
-        if let apps = try? await aiSettingsEngine.readAiSettings(), !Task.isCancelled {
+        if let apps = try? await aiSettingsEngine.requestSettingsAi(.init()), !Task.isCancelled {
             let connected = apps.apps.contains(where: \.connected)
             if connectedAssistant != connected { connectedAssistant = connected; statusMenu.update() }
         }

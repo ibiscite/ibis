@@ -1,7 +1,7 @@
 //! Inspect the journal shared by the MCP server and Ibis.
 
 use clap::{Arg, ArgMatches, Command};
-use ibis_core::contract::{ErrorCode, ExitCode, Language};
+use ibis_core::contract::{ErrorCode, Language};
 use ibis_engine::write::{Proposal, Proposals};
 use ibis_engine::{Cancellation, DispatchResult};
 use serde_json::json;
@@ -62,12 +62,7 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<DispatchResult, Failure> {
         }
         _ => return Err(Failure::new(ErrorCode::Usage, "Name an action: list, show or reject.")),
     };
-    Ok(DispatchResult {
-        data,
-        text: Some(text),
-        source_findings: false,
-        exit_code: ExitCode::Ok,
-    })
+    Ok(crate::success(data, Some(text)))
 }
 
 fn line(proposal: &Proposal) -> String {

@@ -127,8 +127,7 @@ impl Picker {
         }
         if self.format.reference_query() != state.query {
             self.fit_frame();
-            self.stream.set(Some(stream));
-            self.next();
+            self.resume_turns(stream);
             return;
         }
 
@@ -309,7 +308,7 @@ impl Picker {
             self.shown_notice.set(Some((notice.opening, prompt)));
             self.pending
                 .borrow_mut()
-                .push_back(Input::NoticeShown(notice.opening, prompt));
+                .push_back(Input::Ask(Turn::NoticeShown(notice.opening, prompt)));
         }
         self.show_notice_controls(notice.as_ref());
         self.schedule_notice_refresh(notice.as_ref());

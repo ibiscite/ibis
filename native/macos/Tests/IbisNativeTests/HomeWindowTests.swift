@@ -214,7 +214,7 @@ final class HomeWindowTests: XCTestCase {
         defer { controller.close() }
         try await eventually { store.model != nil }
 
-        store.didChooseDocument(manuscript)
+        store.open(manuscript)
         try await eventually(details: "Opening should check the document and render its bibliography.",
                              observed: store.messages[.thisDocument]) { !store.busy && store.bibliography != nil }
         XCTAssertEqual(requests, [.openDocument(path: manuscript.path),
@@ -354,7 +354,7 @@ final class HomeWindowTests: XCTestCase {
                                   if request.work == .checkDocument(path: draft.path) { checks += 1 }
                                   return try await engine.startHome(request)
                               }, noteRecentDocument: { _ in })
-        store.openAndCheck(draft)
+        store.open(draft, checkOnline: true)
         try await eventually { !store.busy }
         let report = try XCTUnwrap(store.reports[.thisDocument])
         let index = try XCTUnwrap(report.findings.firstIndex {
@@ -463,7 +463,7 @@ final class HomeWindowTests: XCTestCase {
         let recents = try await home.readSettings().recentCopies
         XCTAssertEqual(recents?.map(\.action.bibliography), [false, true])
         for copy in recents ?? [] {
-            let result = try await home.systemAction(.init(action: .recent(copy: copy.action),
+            let result = try await home.requestSystemAction(.init(action: .recent(copy: copy.action),
                                                            file: fixture.library.path, language: .enUS))
             guard case let .citation(content) = result else { return XCTFail("Expected a citation") }
             XCTAssertEqual(content.text, copy.action.bibliography ? preview.entry?.text : preview.text)

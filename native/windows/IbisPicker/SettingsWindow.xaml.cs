@@ -66,13 +66,7 @@ public sealed partial class SettingsWindow : Window
         if (previewShortcuts is not { } section || keys.Count == 0)
             return;
         section.Children.Clear();
-        var title = new TextBlock
-        {
-            Text = Text("preview-shortcuts"), Style = Style("BodyStrongTextBlockStyle"),
-            Margin = new Thickness(0, DesignTokens.GapGroup, 0, DesignTokens.GapTight),
-        };
-        AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
-        section.Children.Add(title);
+        section.Children.Add(Themed.Heading(Text("preview-shortcuts")));
         foreach (var key in keys)
         {
             var card = new CommunityToolkit.WinUI.Controls.SettingsCard { Header = key.Title };
@@ -115,7 +109,7 @@ public sealed partial class SettingsWindow : Window
             choose.IsEnabled = false;
             try
             {
-                using var engine = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), true, SettingsDeclaration.Language);
+                using var engine = SettingsDeclaration.OpenEngine();
                 if (await engine.SystemActionAsync(new SystemActionSpotlightLibraries(), CancellationToken.None)
                     is not SystemActionResultSpotlightLibraries result || Rows.IsClosed)
                     return;
@@ -127,7 +121,7 @@ public sealed partial class SettingsWindow : Window
                     {
                         try
                         {
-                            using var client = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), true, SettingsDeclaration.Language);
+                            using var client = SettingsDeclaration.OpenEngine();
                             await client.SystemSpotlightChangeAsync(new SpotlightChangeRequest(item.IsChecked, library.Id), CancellationToken.None);
                         }
                         catch (Exception error) when (PickerWindow.IsEngineError(error)) { Failed(error); }
@@ -152,7 +146,6 @@ public sealed partial class SettingsWindow : Window
 
     private void BuildPages()
     {
-        Rows.Navigate = ShowPage;
         Rows.ShowDetail = ShowDetail;
         Rows.CopyDiagnostics = async () =>
         {
@@ -208,14 +201,7 @@ public sealed partial class SettingsWindow : Window
                 }
                 else if (group.Title is { } groupTitle)
                 {
-                    var subheading = new TextBlock
-                    {
-                        Text = Text(groupTitle),
-                        Style = Style("BodyStrongTextBlockStyle"),
-                        Margin = new Thickness(0, DesignTokens.GapGroup, 0, DesignTokens.GapTight),
-                    };
-                    AutomationProperties.SetHeadingLevel(subheading, AutomationHeadingLevel.Level2);
-                    content.Children.Add(subheading);
+                    content.Children.Add(Themed.Heading(Text(groupTitle)));
                 }
                 SettingsPreference? previous = null;
                 foreach (var row in group.Rows)

@@ -167,7 +167,7 @@ export const WINDOWS_PICKER_WORDS = ["open", "bibliographyCopied", "choose", "se
   "addNamed", "removeNamed", "peekNamed", "currentFormat",
   "detailsAdd", "references", "formatBackToReferences", "formatOptions", "pinFormat", "unpinFormat", "useOnce",
   "resetConfirm", "resetConfirmLine", "resetConfirmButton", "cancel", "copyDiagnostics", "diagnosticsCopied",
-  "app", "aboutMission", "aboutLinks", "aboutWebsite", "aboutSource", "aboutProblem", "whatsNew",
+  "app", "aboutMission", "whatsNew",
   "add", "copyInstead", "search", "searchFormats", "noFormats", "copyCitation",
   "copyKey", "openIbisWindow", "windowShare",
   "pickerWindow", "settingsWindow", "searchResults", "formatLabel", "actionsTitle", "editCopy"];

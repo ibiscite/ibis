@@ -9,7 +9,6 @@ struct Fake {
     app_id: &'static str,
     may_post: bool,
     post_event_granted: Cell<bool>,
-    asked: Cell<u32>,
     fronts: RefCell<Vec<i32>>,
     returning_windows: RefCell<Vec<Option<u32>>>,
     after_return_wait: Option<fn(&Fake)>,
@@ -60,7 +59,6 @@ impl Fake {
             app_id: "com.microsoft.word",
             may_post: true,
             post_event_granted: Cell::new(true),
-            asked: Cell::new(0),
             fronts: RefCell::new(vec![42]),
             returning_windows: RefCell::new(Vec::new()),
             after_return_wait: None,
@@ -105,15 +103,10 @@ impl Fake {
 
     fn front(&self) -> Option<Front> {
         self.fronts.borrow().first().map(|&pid| Front {
-            app_identity: None,
             id: Some(self.app_id.into()),
             pid,
             window: self.window.get(),
-            focus_failure: None,
-            name: None,
-            elevated: false,
-            selection: Selection::Unknown,
-            search: None,
+            ..Front::default()
         })
     }
 }
@@ -135,9 +128,6 @@ impl Desk for Fake {
 
     fn may_post(&self) -> bool {
         self.may_post
-    }
-    fn ask_to_post(&self) {
-        self.asked.set(self.asked.get() + 1);
     }
     fn frontmost(&self) -> Result<Option<Front>, CopyReason> {
         if self.busy_returning.get() > 0 {
@@ -448,7 +438,6 @@ fn the_paste_setting_is_read_when_delivery_decides_and_again_before_the_final_po
         };
         assert_eq!(super::deliver(&desk, Some(&proof), consent), copied(expected));
         assert!(desk.posts.borrow().is_empty(), "nothing posted after {answers:?}");
-        assert_eq!(desk.asked.get(), 0);
         assert_eq!(reads.get(), answers.len());
     }
     let desk = Fake::new();
@@ -546,15 +535,10 @@ fn granting_access_cannot_repair_a_failed_capture_without_a_fresh_external_activ
         let desk = Fake::new(); // both authorizations are now present
         let last = LastTarget::default();
         let external = || Front {
-            app_identity: None,
             id: Some("com.microsoft.word".into()),
             pid: 42,
-            window: None,
-            focus_failure: None,
             name: Some("Writer".into()),
-            elevated: false,
-            selection: Selection::Unknown,
-            search: None,
+            ..Front::default()
         };
         let failed = macos::capture_front(Some(external()), 7, false, |_| Err(reason));
         last.begin_presentation(capture::captured(System::Macos, failed, 7));
@@ -569,9 +553,6 @@ fn granting_access_cannot_repair_a_failed_capture_without_a_fresh_external_activ
             assert_eq!(deliver(&desk, Some(&proof), consent(true)), copied(message));
             assert_eq!(desk.change_count.get(), proof.clipboard);
             assert!(desk.posts.borrow().is_empty());
-        }
-        if reason == CopyReason::AccessibilityRequired {
-            assert_eq!(desk.asked.get(), 2);
         }
         let valid = macos::capture_front(Some(external()), 7, false, |_| Ok((100, Selection::Unknown, None)));
         last.begin_presentation(capture::captured(System::Macos, valid, 7));
@@ -927,7 +908,6 @@ fn terminals_and_missing_postevent_permission_keep_the_existing_flow() {
         ..Fake::new()
     };
     assert_eq!(deliver(&desk, Some(&proof()), consent(true)), copied("no-permission"));
-    assert_eq!(desk.asked.get(), 1);
     assert!(desk.posts.borrow().is_empty());
 }
 

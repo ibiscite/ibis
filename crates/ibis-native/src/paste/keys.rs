@@ -1,7 +1,5 @@
-#[cfg(any(target_os = "windows", test))]
 use std::time::Duration;
 
-#[cfg(any(target_os = "windows", test))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PasteEvent {
     ControlDown,
@@ -12,14 +10,12 @@ pub enum PasteEvent {
 
 /// Keys left down by Ibis's own injection. Windows keeps one process-wide
 /// instance under a mutex, serializing injections and retaining failed key-ups.
-#[cfg(any(target_os = "windows", test))]
 #[derive(Default)]
 pub struct PasteKeys {
     pub control: bool,
     pub v: bool,
 }
 
-#[cfg(any(target_os = "windows", test))]
 impl PasteKeys {
     pub fn pending(&self) -> bool {
         self.control || self.v

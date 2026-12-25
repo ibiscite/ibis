@@ -20,17 +20,40 @@ use serde::{Deserialize, Serialize};
 /// How old a clipboard write may be when its paste is posted.
 const LATE: Duration = Duration::from_millis(PASTE_DEADLINE_MS);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+enum PostResult {
+    Pasted,
+    Refused,
+    SecureInput,
+    Unavailable,
+    Expired,
+    TargetChanged,
+    SelectionNotShown,
+    CitationNotSelected,
+    ClipboardChanged,
+    AccessibilityRequired,
+    NoPermission,
+    SecureField,
+    #[cfg(any(target_os = "windows", test))]
+    KeyReleaseFailed,
+}
+
 pub mod capture;
 mod delivery;
 mod destination;
+#[cfg(any(target_os = "macos", test))]
 mod input_fence;
+#[cfg(any(target_os = "windows", test))]
 pub mod keys;
 #[cfg(target_os = "macos")]
 pub mod macos;
 #[cfg(all(test, target_os = "windows"))]
 #[allow(clippy::panic, clippy::unwrap_used)]
 mod notepad_test;
+#[cfg(any(target_os = "windows", test, feature = "fixtures"))]
 pub mod queries;
+#[cfg(any(target_os = "windows", test))]
 pub mod tickets;
 #[cfg(target_os = "windows")]
 pub mod windows;
@@ -47,7 +70,7 @@ use capture::Selection;
 use delivery::key_release_failed;
 use delivery::{DeliveryRequest, Desk, deliver};
 pub use destination::{delivery_decision, intended_paste, policy_decision};
-use input_fence::PostResult;
+
 #[cfg(any(target_os = "macos", test))]
 use input_fence::{InputPress, PendingPost, PostDesk, PostRequest, check_input_since, checked_post};
 #[cfg(test)]
@@ -204,23 +227,11 @@ impl LastTarget {
         Self(Mutex::default(), write_token, Mutex::new(()))
     }
 
-    /// Serialize successful policy changes with ticket publication and native
-    /// posting. Detached workers keep a revocable epoch after taking their ticket.
-    pub fn change_destination<T>(
-        &self,
-        revoke: bool,
-        change: impl FnOnce(Option<&Captured>) -> Result<T, String>,
-    ) -> Result<T, String> {
-        let mut last = self.0.lock().map_err(|_| "the destination is unavailable")?;
-        #[cfg(not(target_os = "windows"))]
-        let captured = last.captured.as_ref();
-        #[cfg(target_os = "windows")]
-        let captured = last.target.as_ref().and_then(|target| target.captured.as_ref());
-        let result = change(captured)?;
-        if revoke {
+    /// Revoke detached workers under the same lock as ticket publication and posting.
+    pub fn revoke_destination(&self) {
+        if let Ok(mut last) = self.0.lock() {
             last.invalidate_policy();
         }
-        Ok(result)
     }
 
     /// Read the capture under the same lock as delivery; `None` if it is unavailable.
@@ -241,8 +252,8 @@ impl LastTarget {
 
     /// The exact window retained for paste after capture publication. A
     /// rejected older capture must compare against the window we kept.
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     pub fn captured_window(&self) -> Option<crate::site::CapturedWindow> {
-        #[cfg(any(target_os = "macos", target_os = "windows"))]
         let last = self.0.lock().ok()?;
         #[cfg(target_os = "macos")]
         {
@@ -253,8 +264,6 @@ impl LastTarget {
             let window = last.target.as_ref()?.window.as_ref()?.0.lock().ok()?;
             Some(crate::site::CapturedWindow::Windows(window.ptr() as usize))
         }
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-        None
     }
 
     /// Freeze the destination, policy and time at request entry, before
@@ -692,7 +701,6 @@ impl Desk for CopyOnly {
     fn may_post(&self) -> bool {
         false
     }
-    fn ask_to_post(&self) {}
     fn frontmost(&self) -> Result<Option<Front>, CopyReason> {
         Ok(None)
     }

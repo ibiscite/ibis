@@ -75,7 +75,6 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     internal const string TypeSample = "Aa";
     internal Action? OnSaved { get; set; }
     internal Action<bool>? WritingSaved { get; set; }
-    internal Action<SettingsPageId>? Navigate { get; set; }
     internal Action<SettingsDetailTarget>? ShowDetail { get; set; }
     internal Action? CopyDiagnostics { get; set; }
     /// <summary>Opens the zotero.org page, where the key and libraries are chosen.</summary>
@@ -210,7 +209,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                 if (detail.Button is { } buttonLabel && ShowDetail is { } show)
                     card.Content = focus = Button(Text(buttonLabel), () => show(detail.Target));
                 else if (row.Binding is SettingsBinding.DetailLink)
-                    focus = Link(card, row.Target, () => ShowDetail?.Invoke(detail.Target), row.Id);
+                    focus = Link(card, () => ShowDetail?.Invoke(detail.Target), row.Id);
             },
             onIntegration: integration => focus = integration.App switch
             {
@@ -223,8 +222,6 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             {
                 if (row.Binding is SettingsBinding.Native { Key: SettingsNative.Updates })
                     focus = updates.Status(card, label, helpLine, status.States);
-                else if (row.Target is { } target)
-                    focus = Link(card, target, null, null);
             },
             onText: text =>
             {
@@ -307,9 +304,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     private readonly List<(SettingsRowId Row, TextBlock State)> rowStates = [];
 
-    /// <summary>A card that opens a page, as Windows Settings does: its state dimmed, then a chevron.
-    /// It opens the target page where there is one, and the row's detail otherwise.</summary>
-    private SettingsCard Link(PressCard card, SettingsPageId? target, Action? detail, SettingsRowId? stated)
+    /// <summary>A card that opens the row's detail, with its state dimmed beside a chevron.</summary>
+    private SettingsCard Link(PressCard card, Action detail, SettingsRowId row)
     {
         var state = new TextBlock
         {
@@ -317,15 +313,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             VerticalAlignment = VerticalAlignment.Center,
         };
         card.Content = state;
-        if (stated is { } id)
-            rowStates.Add((id, state));
-        card.Press = () =>
-        {
-            if (target is { } page && Navigate is { } navigate)
-                navigate(page);
-            else
-                detail?.Invoke();
-        };
+        rowStates.Add((row, state));
+        card.Press = detail;
         return card;
     }
 
@@ -364,8 +353,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         ShowProblem(null);
         try
         {
-            using var engine = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
-                interfaceLanguage: SettingsDeclaration.Language);
+            using var engine = SettingsDeclaration.OpenEngine();
             var plan = await engine.SystemMaintenanceAsync(new MaintenanceRequest(action), CancellationToken.None);
             if (closed)
                 return;
@@ -782,13 +770,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     /// <summary>Libraries other reference managers have open (JabRef), under the library row, each one click away. The engine fills them on a discovery read.</summary>
     private StackPanel FoundPanel()
     {
-        var heading = new TextBlock
-        {
-            Text = Text("settings-found-title"),
-            Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
-            Margin = new Thickness(0, DesignTokens.GapGroup, 0, DesignTokens.GapTight),
-        };
-        AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
+        var heading = Themed.Heading(Text("settings-found-title"));
         return foundPanel = new StackPanel { Spacing = DesignTokens.GapTight, Visibility = Visibility.Collapsed, Children = { heading } };
     }
 

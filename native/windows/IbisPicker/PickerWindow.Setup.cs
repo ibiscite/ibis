@@ -293,8 +293,7 @@ public sealed partial class PickerWindow
             {
                 try
                 {
-                    using var watcher = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
-                        interfaceLanguage: SettingsDeclaration.Language);
+                    using var watcher = SettingsDeclaration.OpenEngine();
                     ulong generation = 0;
                     while (!watch.IsCancellationRequested)
                     {

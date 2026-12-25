@@ -69,6 +69,10 @@ fn notify(id: &str, text: &str) {
     }
 }
 
+fn local_path(file: gio::File) -> Option<String> {
+    file.path()?.into_os_string().into_string().ok()
+}
+
 fn word(id: &str) -> String {
     catalogue::text(id, None, &[]).unwrap_or_default()
 }

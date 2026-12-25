@@ -5,7 +5,6 @@ use std::collections::VecDeque;
 struct Fake {
     may_post: bool,
     stamp: Cell<SafetyStamp>,
-    asked: Cell<u32>,
     /// Front-most process after each wait.
     fronts: RefCell<Vec<i32>>,
     front_id: Cell<&'static str>,
@@ -43,7 +42,6 @@ impl Fake {
                 epoch: 1,
                 elapsed: Duration::ZERO,
             }),
-            asked: Cell::new(0),
             fronts: RefCell::new(vec![42]),
             front_id: Cell::new("winword.exe"),
             clipboard_reads: Cell::new(0),
@@ -136,9 +134,6 @@ impl TicketDesk for Fake {
     }
     fn may_post(&self) -> bool {
         self.may_post
-    }
-    fn ask_to_post(&self) {
-        self.asked.set(self.asked.get() + 1);
     }
     fn frontmost(&self) -> Option<Front> {
         self.front_queries.set(self.front_queries.get() + 1);
@@ -283,7 +278,6 @@ fn enter_posts_exactly_one_paste_to_the_captured_app_once_it_is_back_in_front() 
         );
         assert_eq!(*desk.restores.borrow(), [(100, 42)]);
         assert_eq!(*desk.posts.borrow(), [(42, 0x09)]);
-        assert_eq!(desk.asked.get(), 0);
     }
 }
 

@@ -34,7 +34,7 @@ impl Home {
                         .await
                         && let Ok(files) = value.get::<gdk::FileList>()
                     {
-                        home.import_paths(files.files().into_iter().filter_map(library::local_path).collect());
+                        home.import_paths(files.files().into_iter().filter_map(crate::local_path).collect());
                     } else if let Ok(Some(text)) = clip.read_text_future().await {
                         home.change_library(HomeLibraryChange::ReadIntake {
                             paths: vec![],
@@ -230,7 +230,7 @@ impl Home {
             self.on_click(&folder, move |home| {
                 let set = set.clone();
                 gtk::FileDialog::new().select_folder(Some(&home.window), gio::Cancellable::NONE, move |picked| {
-                    if let Some(path) = picked.ok().and_then(library::local_path) {
+                    if let Some(path) = picked.ok().and_then(crate::local_path) {
                         set(vec![path]);
                     }
                 });

@@ -1046,7 +1046,6 @@ about-fact-scarlet = A scarlet ibis gets its color from the shrimp and crabs it 
 about-fact-bill = An ibis finds food by touch, probing mud with its long curved bill.
 about-fact-flight = Ibises fly in a V, taking turns at the front.
 about-fact-label = Ibis fact
-about-links = Links
 about-website = Website
 about-source = Source Code
 about-problem = Report a Problem
@@ -2472,8 +2471,6 @@ cli-app-settings-repair = Open { $app } to repair its settings
 cli-app-settings-zotero-invalid = its settings file isn’t valid (Zotero library entry { $position })
 cli-app-settings-newer = its settings were written by a newer version of Ibis (format { $version })
 cli-settings-no-folder = this computer has no folder for app settings (HOME or APPDATA isn’t set).
-cli-settings-action-needed = choose export or import; see: ibis settings --help
-cli-settings-backup-needed = name the backup file to restore.
 cli-settings-exported = Backed up { $app }’s settings to { $name }.
     Paste approvals and window places stay on this computer.
 settings-backup-no-settings = there are no settings on this computer yet; open Ibis and choose some first.

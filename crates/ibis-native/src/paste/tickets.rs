@@ -1,16 +1,11 @@
-#[cfg(any(target_os = "windows", test))]
 use std::time::{Duration, Instant};
 
-#[cfg(any(target_os = "windows", test))]
 use ibis_core::destination::CopyReason;
 
-#[cfg(any(target_os = "windows", test))]
 use super::capture::Front;
-#[cfg(any(target_os = "windows", test))]
 use super::{Delivered, DeliveryRequest, DeliveryTicket, Desk, PostResult, SafetyFailure, SafetyStamp, deliver};
 
 /// Windows checks that can be exercised with fake HWNDs on every host.
-#[cfg(any(target_os = "windows", test))]
 pub trait TicketDesk {
     type Window;
     fn stamp(&self) -> SafetyStamp {
@@ -22,7 +17,6 @@ pub trait TicketDesk {
     fn release_keys(&self) -> bool;
     fn keys_unreleased(&self) -> bool;
     fn may_post(&self) -> bool;
-    fn ask_to_post(&self);
     fn frontmost(&self) -> Option<Front>;
     /// UI Automation checks the focused field in the target process. Failure
     /// or timeout is unproven, not evidence of a password field.
@@ -47,13 +41,11 @@ pub trait TicketDesk {
     }
 }
 
-#[cfg(any(target_os = "windows", test))]
 struct TicketDeskGuard<'a, D: TicketDesk> {
     desk: &'a D,
     ticket: &'a DeliveryTicket<D::Window>,
 }
 
-#[cfg(any(target_os = "windows", test))]
 impl<D: TicketDesk> TicketDeskGuard<'_, D> {
     fn current(&self) -> Result<(), CopyReason> {
         if !self.ticket.policy.current() {
@@ -111,7 +103,6 @@ impl<D: TicketDesk> TicketDeskGuard<'_, D> {
     }
 }
 
-#[cfg(any(target_os = "windows", test))]
 impl<D: TicketDesk> Desk for TicketDeskGuard<'_, D> {
     type Window = D::Window;
 
@@ -130,10 +121,6 @@ impl<D: TicketDesk> Desk for TicketDeskGuard<'_, D> {
     fn app_choice(&self, captured: &super::Captured) -> Result<Option<ibis_core::destination::AppPaste>, CopyReason> {
         self.desk.app_choice(captured)
     }
-    fn ask_to_post(&self) {
-        self.desk.ask_to_post();
-    }
-
     fn prepare(&self) -> Result<(), CopyReason> {
         self.current()?;
         if self
@@ -210,7 +197,6 @@ impl<D: TicketDesk> Desk for TicketDeskGuard<'_, D> {
     }
 }
 
-#[cfg(any(target_os = "windows", test))]
 pub fn deliver_ticket<D: TicketDesk>(
     desk: &D,
     ticket: &DeliveryTicket<D::Window>,
