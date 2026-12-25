@@ -427,6 +427,13 @@ export function checkUnchanged(now, snapshot) {
 async function store(doc, snapshot, answer, beginWrite) {
   checkUnchanged(await doc.read(), snapshot);
   const result = await whole(doc, snapshot, () => doc.apply(snapshot, answer, beginWrite));
+  for (const kept of result.kept ?? []) {
+    if (!kept.correction) continue;
+    const field = snapshot.fields.find(({ id }) => id === kept.id);
+    const code = answer.edits.find(({ id }) => id === kept.id)?.code ?? field.code;
+    kept.original = { ...field, code, unsorted: kept.correction.correct.unsorted };
+  }
+  if (answer.style_back) result.styleBack = answer.style_back;
   if (answer.unresolved) result.unresolved = answer.unresolved;
   if (listKept(snapshot, answer)) result.listKept = true;
   if (answer.outdated) result.outdated = true;

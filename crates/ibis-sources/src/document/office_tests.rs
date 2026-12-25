@@ -569,6 +569,28 @@ fn hidden_word_runs_neither_add_citations_nor_change_visible_marker_offsets() {
 }
 
 #[test]
+fn moved_word_text_and_fallback_text_boxes_are_not_counted() {
+    let original = docx(concat!(
+        r#"<w:p><w:r><w:t xml:space="preserve">See </w:t></w:r>"#,
+        r#"<w:moveFrom w:id="1" w:author="Ada"><w:r><w:t>[@moved]</w:t></w:r></w:moveFrom>"#,
+        r#"<w:r><w:t>[@vale2024]</w:t></w:r>"#,
+        r#"<w:r><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">"#,
+        r#"<mc:Choice Requires="wps"><w:txbxContent><w:p><w:r><w:t>[@box]</w:t></w:r></w:p></w:txbxContent></mc:Choice>"#,
+        r#"<mc:Fallback><w:txbxContent><w:p><w:r><w:t>[@box]</w:t></w:r></w:p></w:txbxContent></mc:Fallback>"#,
+        r#"</mc:AlternateContent></w:r></w:p>"#,
+    ));
+    let scanned = scan(&original).unwrap();
+    assert_eq!(scanned.citations.len(), 1);
+    assert_eq!(scanned.citations[0].cites[0].key, "vale2024");
+    assert_eq!(scanned.citations[0].place.column, 5);
+    assert_eq!(scanned.left.len(), 1, "{:?}", scanned.left);
+    assert_eq!(scanned.left[0].text, "[@box]");
+    let written = write(&original, &[vec![run("(Vale, 2024)")]], &[entry("Lanterns")], true).unwrap();
+    assert_eq!(body(&written)[0], "See (Vale, 2024)");
+    assert!(part(&written, "word/document.xml").contains("<w:t>[@moved]</w:t>"));
+}
+
+#[test]
 fn online_links_read_visible_dois_and_hyperlink_targets_locally() {
     let body = r#"<text:p>10.5555/invented <text:a xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="https://example.invalid/lamp?a=1&amp;b=2">a lamp</text:a></text:p>"#;
     let reader = DocumentReader::in_process();

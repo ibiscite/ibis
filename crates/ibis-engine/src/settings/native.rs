@@ -517,15 +517,6 @@ pub fn change_settings(
                 .map_err(EngineError::from)?;
             return result(&saved, owner.path(), opened);
         }
-        SettingsChangeRequest::SetSearchPdfs { enabled } => {
-            let (saved, ()) = owner
-                .change(|settings| {
-                    settings.device.search_pdfs = (!enabled).then_some(false);
-                    Ok::<_, SettingsError>(())
-                })
-                .map_err(EngineError::from)?;
-            return result(&saved, owner.path(), opened);
-        }
         SettingsChangeRequest::SetOutsideFiles { enabled } => {
             let (saved, ()) = owner
                 .change(|settings| {
@@ -1387,7 +1378,6 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Result<S
             _ => None,
         },
         zotero_better_bibtex: settings.device.zotero_better_bibtex.unwrap_or(true),
-        search_pdfs: settings.device.search_pdfs.unwrap_or(true),
         outside_files: settings.device.attachment_text_outside_library,
         app_formats,
         pause_ai: settings.device.pause_ai,
@@ -1524,7 +1514,6 @@ pub fn get_key(owner: &Owner, key: &str) -> Result<serde_json::Value, EngineErro
             ));
         }
         "ai_log_queries" => return Ok(serde_json::Value::Bool(saved.device.ai_log_queries)),
-        "search_pdfs" => return Ok(serde_json::Value::Bool(saved.device.search_pdfs.unwrap_or(true))),
         "attachment_text_outside_library" => {
             return Ok(serde_json::Value::Bool(saved.device.attachment_text_outside_library));
         }
@@ -1567,7 +1556,6 @@ pub fn set_key(owner: &Owner, key: &str, value: serde_json::Value) -> Result<(),
             "citation_locale" => SettingsChangeRequest::SetCitationLocale { locale: choice()? },
             "zotero_profile" => SettingsChangeRequest::SetZoteroProfile { profile: choice()? },
             "zotero_better_bibtex" => SettingsChangeRequest::SetZoteroBetterBibtex { enabled: boolean()? },
-            "search_pdfs" => SettingsChangeRequest::SetSearchPdfs { enabled: boolean()? },
             "attachment_text_outside_library" => SettingsChangeRequest::SetOutsideFiles { enabled: boolean()? },
             "pause_ai" => SettingsChangeRequest::PauseAi { paused: boolean()? },
             "ai_log_queries" => SettingsChangeRequest::SetAiQueryLog { enabled: boolean()? },
@@ -1720,7 +1708,6 @@ fn structured_key(key: &str) -> bool {
             | "app_outputs"
             | "library.zotero"
             | "zotero_better_bibtex"
-            | "search_pdfs"
             | "attachment_text_outside_library"
             | "ai_log_queries"
             | "attachment_text"
@@ -2627,7 +2614,6 @@ mod tests {
                 | SettingsChangeRequest::SetCitationLocale { .. }
                 | SettingsChangeRequest::SetZoteroProfile { .. }
                 | SettingsChangeRequest::SetZoteroBetterBibtex { .. }
-                | SettingsChangeRequest::SetSearchPdfs { .. }
                 | SettingsChangeRequest::SetOutsideFiles { .. }
                 | SettingsChangeRequest::KeepBib { .. }
                 | SettingsChangeRequest::ReplaceKeptBib { .. }

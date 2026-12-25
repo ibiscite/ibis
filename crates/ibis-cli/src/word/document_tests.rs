@@ -389,6 +389,8 @@ fn a_citation_joins_a_document_that_keeps_them_in_its_own_style() {
         Outcome::Written {
             written: 1,
             kept: 0,
+            warnings: Vec::new(),
+            style_back: None,
             edited: 0,
             held: 0,
             unresolved: None,
@@ -483,6 +485,8 @@ fn a_bibliography_lists_what_the_document_cites() {
         Outcome::Written {
             written: 0,
             kept: 0,
+            warnings: Vec::new(),
+            style_back: None,
             edited: 0,
             held: 0,
             unresolved: None,

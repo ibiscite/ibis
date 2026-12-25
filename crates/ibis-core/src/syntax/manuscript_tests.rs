@@ -145,6 +145,22 @@ and \\parencite[see][p.~4]{fen2023, okafor2031}, also \\autocites(all)[p.~1]{val
 }
 
 #[test]
+fn latex_stops_at_an_active_end_document() {
+    let text = concat!(
+        "Before \\cite{vale2024}.\n",
+        "% \\end{document}\n",
+        "\\begin{verbatim}\n\\end{document}\n\\end{verbatim}\n",
+        "\\verb|\\end{document}| \\\\end{document}\n",
+        "Still active \\cite{fen2023}.\n",
+        "\\end{document}\n",
+        "Old notes \\cite{after2025} and \\input{chapters/old}.\n",
+    );
+    let read = scan(TextKind::Latex, text, &|| false);
+    assert_eq!(keys(TextKind::Latex, text), of(&[(1, 8, &["vale2024"]), (5, 14, &["fen2023"])]));
+    assert!(read.unread_files.is_empty(), "{:?}", read.unread_files);
+}
+
+#[test]
 fn an_unclosed_latex_citation_is_a_problem() {
     let read = scan(TextKind::Latex, "Fine \\cite{vale2024}. Broken \\cite{fen2023", &|| {
         false

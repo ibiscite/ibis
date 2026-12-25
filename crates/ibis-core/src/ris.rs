@@ -7,104 +7,106 @@ use serde_json::{Map, Value};
 
 use crate::citable::{CitableFields, ExportName};
 
+/// One written RIS record and whether the publication date lost detail.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Written {
+    pub text: String,
+    pub date_shortened: bool,
+}
+
 /// A reference the pack must leave out of its RIS file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum ExportError {
-    #[error("the reference type is unsupported in RIS")]
-    UnsupportedType,
     #[error("RIS would split the contributor's name at a comma")]
     AmbiguousName,
 }
 
 #[derive(Clone, Copy)]
-enum Kind {
-    Journal,
-    Magazine,
-    Newspaper,
+enum Group {
+    Article,
     Book,
-    Chapter,
+    Part,
     ConferencePaper,
-    Webpage,
-    Generic,
-    Manuscript,
-    Report,
-    Thesis,
+    Web,
+    Other,
 }
 
-impl Kind {
-    fn from_csl(csl: Option<&Value>) -> Result<Self, ExportError> {
-        Ok(match csl.and_then(Value::as_str) {
-            Some("article-journal") => Self::Journal,
-            Some("article-magazine") => Self::Magazine,
-            Some("article-newspaper") => Self::Newspaper,
-            Some("book") => Self::Book,
-            Some("chapter") => Self::Chapter,
-            Some("paper-conference") => Self::ConferencePaper,
-            Some("webpage") => Self::Webpage,
-            // Zotero's preprint is an unclassified article in CSL.
-            Some("article" | "document") => Self::Generic,
-            Some("manuscript") => Self::Manuscript,
-            Some("report") => Self::Report,
-            Some("thesis") => Self::Thesis,
-            _ => return Err(ExportError::UnsupportedType),
-        })
-    }
-
-    fn tag(self) -> &'static str {
-        match self {
-            Self::Journal => "JOUR",
-            Self::Magazine => "MGZN",
-            Self::Newspaper => "NEWS",
-            Self::Book => "BOOK",
-            Self::Chapter => "CHAP",
-            // CONF can mean a whole proceedings volume in some readers.
-            Self::ConferencePaper => "CPAPER",
-            Self::Webpage => "ELEC",
-            Self::Generic => "GEN",
-            Self::Manuscript => "UNPB",
-            Self::Report => "RPRT",
-            Self::Thesis => "THES",
-        }
+fn kind(csl: &Map<String, Value>) -> (&'static str, Group) {
+    use Group::*;
+    match csl.get("type").and_then(Value::as_str) {
+        Some("article-journal") => ("JOUR", Article),
+        Some("article-magazine") => ("MGZN", Article),
+        Some("article-newspaper") => ("NEWS", Article),
+        Some("book") => ("BOOK", Book),
+        Some("chapter") => ("CHAP", Part),
+        Some("entry-encyclopedia") => ("ENCYC", Part),
+        Some("entry-dictionary") => ("DICT", Part),
+        // CONF can mean a whole proceedings volume in some readers.
+        Some("paper-conference") => ("CPAPER", ConferencePaper),
+        Some("webpage") => ("ELEC", Web),
+        Some("post-weblog") => ("BLOG", Web),
+        Some("software") => ("COMP", Other),
+        Some("dataset") => ("DATA", Other),
+        Some("patent") => ("PAT", Other),
+        Some("motion_picture") => ("VIDEO", Other),
+        Some("broadcast") if csl.get("medium").and_then(Value::as_str) == Some("Video") => ("VIDEO", Other),
+        Some("broadcast" | "song") => ("SOUND", Other),
+        Some("legal_case") => ("CASE", Other),
+        Some("legislation" | "regulation" | "treaty") => ("STAT", Other),
+        Some("bill") => ("BILL", Other),
+        Some("hearing") => ("HEAR", Other),
+        Some("manuscript") => ("UNPB", Other),
+        Some("report") => ("RPRT", Other),
+        Some("thesis") => ("THES", Other),
+        Some("map") => ("MAP", Other),
+        Some("standard") => ("STAND", Other),
+        Some("graphic") => ("ART", Other),
+        Some("figure") => ("FIGURE", Other),
+        Some("personal_communication") => ("PCOMM", Other),
+        Some("pamphlet") => ("PAMP", Other),
+        Some("musical_score") => ("MUSIC", Other),
+        Some("classic") => ("CLSWK", Other),
+        _ => ("GEN", Other),
     }
 }
 
 /// Write one UTF-8 RIS record, including its terminating CRLF. An error lets
 /// the caller report the omission while including the reference elsewhere.
-pub fn record(fields: &CitableFields) -> Result<String, ExportError> {
+pub fn record(fields: &CitableFields) -> Result<Written, ExportError> {
     let csl = fields.plain();
-    let kind = Kind::from_csl(csl.get("type"))?;
+    let (tag, group) = kind(csl);
     let mut output = String::new();
-    line(&mut output, "TY", kind.tag());
+    line(&mut output, "TY", tag);
     scalar(&mut output, csl, "title", "TI");
     for (role, tag) in [("author", "AU"), ("editor", "ED")] {
         for name in fields.names(role) {
             field(&mut output, tag, &person(name)?);
         }
     }
-    match kind {
-        Kind::Journal | Kind::Magazine | Kind::Newspaper => {
+    match group {
+        Group::Article => {
             scalar(&mut output, csl, "container-title", "T2");
             scalar(&mut output, csl, "container-title-short", "J2");
             scalar(&mut output, csl, "ISSN", "SN");
         }
-        Kind::Book => {
+        Group::Book => {
             scalar(&mut output, csl, "collection-title", "T2");
             scalar(&mut output, csl, "ISBN", "SN");
         }
-        Kind::Chapter => {
+        Group::Part => {
             scalar(&mut output, csl, "container-title", "T2");
             scalar(&mut output, csl, "collection-title", "T3");
             scalar(&mut output, csl, "ISBN", "SN");
         }
-        Kind::ConferencePaper => {
+        Group::ConferencePaper => {
             // Zotero distinguishes the event from the published proceedings.
             scalar(&mut output, csl, "event-title", "T2");
             scalar(&mut output, csl, "container-title", "C3");
             scalar(&mut output, csl, "collection-title", "T3");
             scalar(&mut output, csl, "ISBN", "SN");
         }
-        Kind::Webpage => scalar(&mut output, csl, "container-title", "T2"),
-        Kind::Generic | Kind::Manuscript | Kind::Report | Kind::Thesis => {
+        Group::Web => scalar(&mut output, csl, "container-title", "T2"),
+        Group::Other => {
             scalar(&mut output, csl, "container-title", "T2");
             scalar(&mut output, csl, "genre", "M3");
             scalar(&mut output, csl, "number", "AN");
@@ -123,7 +125,7 @@ pub fn record(fields: &CitableFields) -> Result<String, ExportError> {
     ] {
         scalar(&mut output, csl, name, tag);
     }
-    if matches!(kind, Kind::Book) {
+    if matches!(group, Group::Book) {
         scalar(&mut output, csl, "number-of-pages", "SP");
     } else if let Some(page) = csl.get("page") {
         match page.as_str().and_then(page_range) {
@@ -134,18 +136,28 @@ pub fn record(fields: &CitableFields) -> Result<String, ExportError> {
             None => scalar(&mut output, csl, "page", "SP"),
         }
     }
-    // Zotero fills absent access-date parts with January or day one on import.
-    for (name, tag, complete) in [("issued", "DA", false), ("accessed", "Y2", true)] {
-        if let Some(date) = csl.get(name).and_then(|value| date(value, complete)) {
+    let mut date_shortened = false;
+    if let Some(issued) = csl.get("issued") {
+        if let Some(date) = exact_date(issued, false) {
             // EndNote takes the year from its own tag.
-            if tag == "DA" {
-                field(&mut output, "PY", &date[..4]);
+            field(&mut output, "PY", &date[..4]);
+            field(&mut output, "DA", &date);
+        } else {
+            date_shortened = true;
+            if let Some(year) = first_year(issued) {
+                field(&mut output, "PY", &format!("{year:04}"));
             }
-            field(&mut output, tag, &date);
         }
     }
+    // An incomplete access date would invent January or day one on import.
+    if let Some(date) = csl.get("accessed").and_then(|value| exact_date(value, true)) {
+        field(&mut output, "Y2", &date);
+    }
     line(&mut output, "ER", "");
-    Ok(output)
+    Ok(Written {
+        text: output,
+        date_shortened,
+    })
 }
 
 fn scalar(output: &mut String, fields: &Map<String, Value>, name: &str, tag: &str) {
@@ -200,10 +212,11 @@ pub(crate) fn page_range(value: &str) -> Option<(&str, &str)> {
     (page(start) && page(end)).then_some((start, end))
 }
 
-/// RIS holds one calendar date. Ranges, approximate dates and seasons could
-/// be mistaken for a single exact publication or access date, so skip them.
-fn date(value: &Value, complete: bool) -> Option<String> {
-    if value.get("circa").and_then(Value::as_bool) == Some(true) || value.get("season").is_some() {
+/// One exact calendar date in RIS's `YYYY[/MM[/DD]]` form.
+/// Ranges, approximate dates and seasons fall back to `first_year` / `date_text`.
+fn exact_date(value: &Value, complete: bool) -> Option<String> {
+    if value.get("circa").is_some_and(|v| v != false && v != 0)
+        || value.get("season").is_some() || date_text(value).is_some() {
         return None;
     }
     let [parts] = value.get("date-parts")?.as_array()?.as_slice() else {
@@ -217,7 +230,7 @@ fn date(value: &Value, complete: bool) -> Option<String> {
         let _ = write!(result, "/{month:02}");
     }
     if let Some(day) = parts.get(2) {
-        let day = day.as_i64()?;
+        let day = day.as_i64().filter(|day| (1..=31).contains(day))?;
         let _ = write!(result, "/{day:02}");
     } else if complete {
         return None;
@@ -225,15 +238,72 @@ fn date(value: &Value, complete: bool) -> Option<String> {
     Some(result)
 }
 
-/// RIS has no escaping for a field separator inside a value. Flatten it here
-/// so data can never create another tag or terminate the record.
-fn field(output: &mut String, tag: &str, value: &str) {
-    let value = value
+fn first_year(value: &Value) -> Option<i64> {
+    if let Some(year) = value
+        .get("date-parts")
+        .and_then(Value::as_array)
+        .and_then(|dates| dates.first())
+        .and_then(Value::as_array)
+        .and_then(|parts| parts.first())
+        .and_then(Value::as_i64)
+        .filter(|year| (1..=9999).contains(year))
+    {
+        return Some(year);
+    }
+    if let Some(year) = crate::summary::issued_year(Some(value))
+        .map(i64::from)
+        .filter(|year| (1..=9999).contains(year))
+    {
+        return Some(year);
+    }
+    text_year(&date_text(value)?)
+}
+
+fn text_year(text: &str) -> Option<i64> {
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_digit() {
+            let start = i;
+            while i < bytes.len() && bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+            let negative = start > 0 && bytes[start - 1] == b'-';
+            if !negative
+                && i - start == 4
+                && let Ok(year) = text[start..i].parse::<i64>()
+                && (1..=9999).contains(&year)
+            {
+                return Some(year);
+            }
+        } else {
+            i += 1;
+        }
+    }
+    None
+}
+
+fn date_text(value: &Value) -> Option<String> {
+    ["literal", "raw"]
+        .into_iter()
+        .filter_map(|key| value.get(key).and_then(Value::as_str))
+        .map(flatten)
+        .find(|text| !text.is_empty())
+}
+
+fn flatten(value: &str) -> String {
+    value
         .split(|c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
         .map(str::trim)
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
-        .join(" ");
+        .join(" ")
+}
+
+/// RIS has no escaping for a field separator inside a value. Flatten it here
+/// so data can never create another tag or terminate the record.
+fn field(output: &mut String, tag: &str, value: &str) {
+    let value = flatten(value);
     if !value.is_empty() {
         line(output, tag, &value);
     }

@@ -950,6 +950,8 @@ fn search_output() -> Value {
         "properties": {
             "hits": {"type": "array", "items": hit},
             "complete": {"type": "boolean", "description": "False: more match; use more distinctive words."},
+            "empty_message":{"type":"string"},
+            "unread":{"type":"array","items":{"type":"object","properties":{"reason":{"type":"string"},"count":{"type":"integer"}},"required":["reason","count"]}},
             "missing": {"type": "array", "items": {"type": "string"}, "description": "Pasted keys or identifiers the library lacks."},
             "public_links": {"type": "array", "items": {"type": "string"}, "description": "Public resolver links for unmatched identifiers."},
             "collections": {"type": "array", "items": {"type": "object", "properties": {
@@ -1061,6 +1063,15 @@ fn search(
     }
     let hits_shown = hits.len();
     let mut answer = json!({"hits": hits, "complete": complete, "provenance": PROVENANCE});
+    if !result.unread.is_empty() {
+        answer["unread"] = json!(result.unread);
+        if hits_shown == 0 {
+            answer["empty_message"] = json!(ibis_engine::no_matches_unread(
+                &result.unread,
+                ibis_core::contract::Language::English
+            ));
+        }
+    }
     if !result.ignored.is_empty() {
         answer["ignored"] = json!(
             result

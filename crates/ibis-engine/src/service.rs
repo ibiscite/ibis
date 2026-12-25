@@ -37,7 +37,7 @@ mod prepared;
 mod receipt;
 mod search_content;
 pub use prepared::{CitationCommitError, PreparedCitation};
-pub(crate) use search_content::pdf_search_changed;
+pub(crate) use search_content::{observe_library, pdf_search_changed};
 pub(crate) mod accounts;
 pub(crate) mod answers;
 pub use answers::MethodSchema;
@@ -56,7 +56,7 @@ mod share;
 mod shorthand;
 pub use bibfile::*;
 pub use clues::{ClueCandidate, CluesRequest, CluesResult};
-pub(crate) use document::OnlineDocument;
+pub(crate) use document::{DocumentCheck, OnlineDocument};
 pub use document::{
     CheckRequest, CheckResult, Checked as DocumentChecked, CitationPlace, CorrectedCite, ExportRequest, ExportResult,
     Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest,
@@ -241,12 +241,8 @@ pub struct PastedList {
 pub struct SearchResult {
     pub snapshot: Fingerprints,
     pub hits: Vec<SearchHit>,
-    /// True when every match is included and no PDF went unread; independent of library source health.
+    /// True when every match is included; independent of library source health.
     pub complete: bool,
-    /// True when more references matched than `limit` allowed.
-    #[serde(skip)]
-    #[schemars(skip)]
-    pub more_hits: bool,
     /// PDFs this search did not look in, by reason and count.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread: Vec<UnreadPdfs>,
@@ -1039,7 +1035,12 @@ impl Engine {
                     .join(" · ")
             })
         };
-        let hint = match (hint, unread_summary(&unread, crate::catalogue::language())) {
+        let coverage = if hits.is_empty() || unread.iter().any(|u| u.reason == UnreadReason::StillReading) {
+            unread_summary(&unread, crate::catalogue::language())
+        } else {
+            None
+        };
+        let hint = match (hint, coverage) {
             (Some(hint), Some(line)) => Some(format!("{hint} · {line}")),
             (hint, line) => hint.or(line),
         };
@@ -1049,8 +1050,7 @@ impl Engine {
         } else {
             parsed.issues
         };
-        let more_hits = list.is_none() && total > request.limit;
-        let complete = !more_hits && unread.is_empty();
+        let complete = list.is_some() || total <= request.limit;
         if list.is_none() {
             hits.truncate(request.limit);
         }
@@ -1084,7 +1084,6 @@ impl Engine {
             (updates, dead)
         };
         let result = SearchResult {
-            more_hits,
             unread,
             complete,
             snapshot: state.index.snapshot().fingerprints().clone(),

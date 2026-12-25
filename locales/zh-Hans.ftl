@@ -688,8 +688,7 @@ picker-allow-paste = 打开粘贴…
 picker-native-secure-input-shortcut = “安全键盘输入”已打开。快捷键可能不可用。
 picker-native-access-title = 允许 { $app } 粘贴
 picker-native-access-why = { $app } 需要辅助功能权限，才能在你来自的应用中按 ⌘V。它绝不会读取你输入的内容。
-picker-native-access-turn-on = 在列表中打开 { $app }
-picker-native-access-drag = 列表中没有？请将此图标拖入。
+picker-native-access-readd = 如果 { $app } 已开启，请在列表中选中它，点按减号按钮（−），然后重新添加。
 picker-native-move-earlier = 前移
 picker-native-main-menu = 主菜单
 picker-native-move-later = 后移
@@ -3568,3 +3567,37 @@ intake-saved = 已保存的参考文献数：{ $count }
 intake-save-to = 保存到 { $library }
 intake-zotero-limit = Ibis 每次最多可向 Zotero 保存 { $count } 条参考文献。请减少所选数量。
 intake-skipped = Ibis 已跳过无法在本地读取的文件或文件夹。
+
+search-unread-still-reading = { $count } 个 PDF（正在读取）
+search-unread-too-large = { $count } 个 PDF（文件过大）
+search-unread-could-not-open = { $count } 个 PDF（无法打开）
+search-unread-outside-library = { $count } 个 PDF（位于文献库文件夹之外）
+search-unread-switched-off = { $count } 个 PDF（已关闭读取功能）
+search-unread-line = Ibis 尚未搜索以下文件：{ $reasons }。
+search-no-matches-reading = 暂时没有匹配项。 { $coverage }
+search-no-matches-partial = 已搜索的内容中没有匹配项。 { $coverage }
+
+citation-outdated-edit = “{ $shown }”保留了你的文字，但引文已过时。请在 Ibis 窗格中还原，或手动更正。
+home-check-bib-case-duplicate = 参考文献中有仅大小写不同的键（{ $key } 和 { $current }）
+home-check-bib-not-closed = 参考文献第 { $line } 行的条目未闭合
+cli-check-bib-case-duplicate = 参考文献中有仅大小写不同的键（{ $key } 和 { $current }）
+cli-check-bib-not-closed = 参考文献第 { $line } 行的条目未闭合
+bib-export-untitled = 无标题文献
+
+document-style-back = 要恢复原样，请重新选择 { $style }。
+
+home-pack-ris-date-shortened = References.ris 简化或省略了《{ $title }》的出版日期。
+
+cli-share-ris-dates-shortened = RIS 简化或省略了 { $keys } 的出版日期。
+
+home-check-open-library = 已对照打开的文献库检查。
+
+home-check-bib-failed = 无法打开 { $files }。Ibis 使用了当前打开的文献库。
+home-check-bibliography = 已对照 { $files } 检查。
+check-unread-files = { $count } · 未读取以下引入的文件：{ $files }。
+
+loss-publication-date = 出版日期
+
+source-warning-key-case = 两个引用键仅大小写不同。Ibis 保留了两条文献。
+
+home-export-short-dates = RIS 简化或省略了 { $count } 条文献的出版日期。

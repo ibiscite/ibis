@@ -1,7 +1,7 @@
 //! The `.bib` a manuscript names as its own: `\addbibresource{refs.bib}` or
 //! `\bibliography{refs}` in LaTeX, `bibliography:` in Markdown front
-//! matter, `#bibliography("refs.bib")` in Typst. Only a file that exists
-//! beside the manuscript counts.
+//! matter, `#bibliography("refs.bib")` in Typst. Paths are relative to the manuscript.
+//! The app also needs the names of files it could not open.
 
 use std::path::{Path, PathBuf};
 
@@ -10,7 +10,43 @@ const MAX_TEXT: u64 = 8 << 20;
 
 /// The existing `.bib` files the manuscript at `document` names.
 pub fn own_bibliography(document: &Path) -> Vec<PathBuf> {
-    read_names(document).unwrap_or_default()
+    read_names(document).unwrap_or_default().into_iter().filter(|file| file.is_file()).collect()
+}
+
+pub(crate) struct Bibliography {
+    pub engine: Option<crate::Engine>,
+    pub first: Option<PathBuf>,
+    pub failed: Vec<PathBuf>,
+}
+
+impl crate::Engine {
+    /// A partial bibliography would turn real citations into missing ones.
+    /// Keep the open library intact and name every failed file to the window.
+    pub(crate) fn own_bibliography_engine(
+        &self,
+        document: &Path,
+        cancel: &crate::Cancellation,
+    ) -> Result<Bibliography, ibis_core::contract::EngineError> {
+        let files = read_names(document).unwrap_or_default();
+        if files.is_empty() {
+            return Ok(Bibliography { engine: None, first: None, failed: Vec::new() });
+        }
+        let engine = self.isolated()?;
+        let first = files.first().cloned();
+        let mut failed = Vec::new();
+        for file in files {
+            cancel.check()?;
+            if !file.is_file() || engine.open_file(&file, cancel).is_err() {
+                cancel.check()?;
+                failed.push(file);
+            }
+        }
+        Ok(Bibliography {
+            engine: failed.is_empty().then_some(engine),
+            first: first.filter(|_| failed.is_empty()),
+            failed,
+        })
+    }
 }
 
 fn read_names(document: &Path) -> Option<Vec<PathBuf>> {
@@ -20,8 +56,8 @@ fn read_names(document: &Path) -> Option<Vec<PathBuf>> {
     }
     let text = std::fs::read_to_string(document).ok()?;
     let names = match extension.as_str() {
-        "tex" => latex(&text),
-        "md" | "qmd" | "rmd" => front_matter(&text),
+        "tex" | "ltx" => latex(&text),
+        "md" | "markdown" | "qmd" | "rmd" => front_matter(&text),
         "typ" => typst(&text),
         _ => Vec::new(),
     };
@@ -37,7 +73,7 @@ fn read_names(document: &Path) -> Option<Vec<PathBuf>> {
         if path.extension().is_none() {
             path.set_extension("bib");
         }
-        (path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")) && path.is_file()).then_some(path)
+        path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")).then_some(path)
     }) {
         if seen.insert(path.clone()) {
             files.push(path);
@@ -49,8 +85,8 @@ fn read_names(document: &Path) -> Option<Vec<PathBuf>> {
 /// Names in `\addbibresource[…]{…}` and `\bibliography{a,b}`, outside comments.
 fn latex(text: &str) -> Vec<String> {
     let mut names = Vec::new();
-    for line in text.lines() {
-        let line = line.split('%').next().unwrap_or_default();
+    let active = ibis_core::syntax::manuscript::active_latex(text).unwrap_or_default();
+    for line in active.lines() {
         for command in ["\\addbibresource", "\\bibliography"] {
             for rest in line.split(command).skip(1) {
                 // `\bibliographystyle` is another command.
@@ -166,6 +202,9 @@ mod tests {
 
     #[test]
     fn each_manuscript_kind_names_its_bibliography() {
+        assert_eq!(latex(r"egin{verbatim}\end{document}ibliography{bad}\end{verbatim}
+% \end{document}
+ibliography{real}\end {document}ibliography{late}"), ["real"]);
         assert_eq!(
             latex("\\bibliographystyle{plain}\n% \\bibliography{old}\n\\bibliography{refs, more}\n"),
             ["refs", " more"]

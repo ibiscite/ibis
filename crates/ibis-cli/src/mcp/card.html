@@ -123,7 +123,7 @@ function show(result) {
       item.append(button);
       list.append(item);
     });
-    say([hits.length ? "Pick a reference to cite it." : "No references match.", checks(result)].filter(Boolean).join("\n"));
+    say([hits.length ? "Pick a reference to cite it." : data.empty_message || "No references match.", checks(result)].filter(Boolean).join("\n"));
   } else if (typeof data.text === "string") {
     shown(result);
     $("style").disabled = $("form").disabled = !restylable(input);

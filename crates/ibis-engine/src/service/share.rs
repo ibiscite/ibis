@@ -47,6 +47,7 @@ pub(crate) struct PackReview {
     pub upload: UploadPlan,
     pub titles: Vec<String>,
     pub omitted: Vec<(&'static str, String)>,
+    pub ris_dates_shortened: Vec<String>,
     pub withheld: Vec<(LossField, String)>,
     pub unresolved: Vec<String>,
     pub missing: Vec<String>,
@@ -87,6 +88,9 @@ pub struct ShareResult {
     /// References omitted from RIS: their zero-based places in items.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_in_ris: Vec<usize>,
+    /// References written to RIS with a shortened or omitted publication date: their zero-based places in items.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ris_dates_shortened: Vec<usize>,
     /// References omitted from the CSL-JSON reference set.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_in_set: Vec<usize>,
@@ -113,6 +117,7 @@ impl ShareResult {
         self.not_in_list.is_empty()
             && self.not_in_bibtex.is_empty()
             && self.not_in_ris.is_empty()
+            && self.ris_dates_shortened.is_empty()
             && self.not_in_set.is_empty()
             && self.not_in_csv.is_empty()
             && self.losses.is_empty()
@@ -205,15 +210,15 @@ impl Engine {
         if ibis_sources::openable_file(&destination).is_some_and(|existing| existing == source) {
             return Ok(());
         }
-        let parent = destination.parent().ok_or_else(|| error(ErrorCode::Internal))?;
-        let mut staged = tempfile::NamedTempFile::new_in(parent).map_err(|failure| written(&failure))?;
+        let mut staged =
+            ibis_os::atomic_file::AtomicFile::shared(&destination).map_err(|failure| written(&failure))?;
         cancel.check()?;
-        std::io::copy(&mut original, staged.as_file_mut()).map_err(|failure| written(&failure))?;
-        staged.as_file().sync_all().map_err(|failure| written(&failure))?;
+        std::io::copy(&mut original, staged.file_mut()).map_err(|failure| written(&failure))?;
+        let stored = staged.stored().map_err(|failure| written(&failure))?;
         cancel.check()?;
-        staged
-            .persist(&destination)
-            .map_err(|failure| destination_error(&destination, &failure.error))?;
+        stored
+            .replace()
+            .map_err(|failure| destination_error(&destination, &failure))?;
         Ok(())
     }
 
@@ -453,10 +458,16 @@ impl Engine {
             });
         let mut ris = String::new();
         let mut not_in_ris = Vec::new();
+        let mut ris_dates_shortened = Vec::new();
         for (at, fields) in fields.iter().enumerate() {
             cancel.check()?;
             match ibis_core::ris::record(fields) {
-                Ok(record) => ris.push_str(&record),
+                Ok(record) => {
+                    ris.push_str(&record.text);
+                    if record.date_shortened {
+                        ris_dates_shortened.push(at);
+                    }
+                }
                 Err(_) => not_in_ris.push(at),
             }
         }
@@ -479,10 +490,10 @@ impl Engine {
             .collect();
         let found: Vec<Vec<PackPdf>> = found.into_iter().map(|(_, files)| files).collect();
         let data = request.reference_files;
-        let (bibtex, not_in_ris, not_in_csv) = if data {
-            (bibtex, not_in_ris, not_in_csv)
+        let (bibtex, not_in_ris, ris_dates_shortened, not_in_csv) = if data {
+            (bibtex, not_in_ris, ris_dates_shortened, not_in_csv)
         } else {
-            (None, Vec::new(), Vec::new())
+            (None, Vec::new(), Vec::new(), Vec::new())
         };
         let has = Holds {
             bibtex: bibtex.is_some(),
@@ -543,6 +554,7 @@ impl Engine {
             not_in_list: place(&list.items),
             not_in_bibtex: if data { place(&in_bibtex) } else { Vec::new() },
             not_in_ris: not_in_ris.iter().map(|&at| picks[at].0).collect(),
+            ris_dates_shortened: ris_dates_shortened.iter().map(|&at| picks[at].0).collect(),
             not_in_set: if data { place(&in_set) } else { Vec::new() },
             not_in_csv,
             losses: picks
@@ -594,6 +606,7 @@ impl Engine {
             ] {
                 review.omitted.extend(indices.iter().map(|i| (name, titles[i].clone())));
             }
+            review.ris_dates_shortened = result.ris_dates_shortened.iter().map(|i| titles[i].clone()).collect();
             review.withheld = result
                 .losses
                 .iter()
@@ -1456,10 +1469,10 @@ fn copy_pdf(planned: &PackPdf, out: &mut impl Write, cancel: &Cancellation) -> R
 
 /// Publish only a finished pack, taking its name without replacing anything.
 fn write_zip(destination: &Path, files: &[(String, Content)], cancel: &Cancellation) -> Result<(), EngineError> {
-    let parent = destination.parent().ok_or_else(|| error(ErrorCode::Internal))?;
-    let mut staged = tempfile::NamedTempFile::new_in(parent).map_err(|failure| written(&failure))?;
+    let mut staged = ibis_os::atomic_file::AtomicFile::shared(destination)
+        .map_err(|failure| destination_error(destination, &failure))?;
     let unwritable = || EngineError::because(ErrorCode::BadInput, ErrorReason::DestinationUnwritable);
-    let mut zip = zip::ZipWriter::new(staged.as_file_mut());
+    let mut zip = zip::ZipWriter::new(staged.file_mut());
     let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Stored)
         .last_modified_time(zip::DateTime::default())
@@ -1469,27 +1482,17 @@ fn write_zip(destination: &Path, files: &[(String, Content)], cancel: &Cancellat
         zip.start_file(name.as_str(), options).map_err(|_| unwritable())?;
         write_content(content, &mut zip, cancel)?;
     }
-    zip.finish()
-        .map_err(|_| unwritable())?
-        .sync_all()
-        .map_err(|failure| written(&failure))?;
+    let _ = zip.finish().map_err(|_| unwritable())?;
+    let stored = staged.stored().map_err(|failure| written(&failure))?;
     cancel.check()?;
-    let staged = staged.into_temp_path();
-    ibis_os::atomic_file::rename_free(&staged, destination)
+    stored
+        .create()
         .map_err(|failure| destination_error(destination, &failure))?;
     Ok(())
 }
 
 fn write_folder(destination: &Path, files: &[(String, Content)], cancel: &Cancellation) -> Result<(), EngineError> {
-    let parent = destination.parent().ok_or_else(|| error(ErrorCode::Internal))?;
-    let mut stage = tempfile::Builder::new();
-    stage.prefix(".ibis-pack-");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        stage.permissions(std::fs::Permissions::from_mode(0o700));
-    }
-    let staged = stage.tempdir_in(parent).map_err(|failure| written(&failure))?;
+    let staged = ibis_os::atomic_file::StagedDir::new(destination).map_err(|failure| written(&failure))?;
     let pdfs = staged.path().join(PDF_FOLDER);
     if files.iter().any(|(_, content)| matches!(content, Content::Pdf(_))) {
         std::fs::create_dir(&pdfs).map_err(|failure| written(&failure))?;
@@ -1501,9 +1504,9 @@ fn write_folder(destination: &Path, files: &[(String, Content)], cancel: &Cancel
         file.sync_all().map_err(|failure| written(&failure))?;
     }
     cancel.check()?;
-    ibis_os::atomic_file::rename_free(staged.path(), destination)
+    staged
+        .create()
         .map_err(|failure| destination_error(destination, &failure))?;
-    let _ = staged.keep();
     Ok(())
 }
 
@@ -1535,6 +1538,46 @@ mod tests {
             zip::ZipArchive::new(std::fs::File::open(zip).unwrap()).unwrap().len(),
             1
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn packs_and_saved_pdf_copies_use_ordinary_permissions_and_keep_replaced_ones() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let folder = tempfile::tempdir().unwrap();
+        let cancel = Cancellation::default();
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+
+        let plain_file = folder.path().join("ordinary.txt");
+        std::fs::write(&plain_file, b"ordinary").unwrap();
+        let plain_dir = folder.path().join("ordinary-dir");
+        std::fs::create_dir(&plain_dir).unwrap();
+
+        let files = [("refs.bib".to_owned(), Content::Bytes(b"invented".to_vec()))];
+        let zip = folder.path().join("pack.zip");
+        let dir = folder.path().join("pack");
+        write_zip(&zip, &files, &cancel).unwrap();
+        write_folder(&dir, &files, &cancel).unwrap();
+        assert_eq!(mode(&zip), mode(&plain_file));
+        assert_eq!(mode(&dir), mode(&plain_dir));
+
+        let library_dir = folder.path().join("library");
+        std::fs::create_dir_all(library_dir.join("papers")).unwrap();
+        std::fs::write(library_dir.join("papers/aster.pdf"), b"%PDF-1.4\n%%EOF\n").unwrap();
+        let bib = library_dir.join("refs.bib");
+        std::fs::write(&bib, "@book{aster2026, title={Invented}, file={:papers/aster.pdf:PDF}}\n").unwrap();
+        let engine = Engine::new().unwrap().without_file_watches();
+        engine.open_file(&bib, &cancel).unwrap();
+        let item = engine.snapshot().unwrap().objects()[0].object.id().clone();
+
+        let copy = folder.path().join("saved.pdf");
+        engine.save_pdf_copy(&item, &copy, &cancel).unwrap();
+        assert_eq!(mode(&copy), mode(&plain_file));
+
+        std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o640)).unwrap();
+        engine.save_pdf_copy(&item, &copy, &cancel).unwrap();
+        assert_eq!(mode(&copy), 0o640);
     }
 
     #[cfg(windows)]

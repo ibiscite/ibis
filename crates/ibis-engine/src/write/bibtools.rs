@@ -445,15 +445,28 @@ fn key_findings(path: &Path, text: &str) -> Vec<Finding> {
         .collect()
 }
 
-/// New keys for every entry that does not follow `style`, never one in use.
-fn renames(path: &Path, file: &BibFile<'_>, style: KeyStyle) -> Result<Vec<(String, String)>, EngineError> {
+/// New keys for every entry that does not follow `style`, never one in use
+/// or listed by a group in a `@comment` block. Also returns the keys kept
+/// because a `@comment` block lists them.
+fn renames(
+    path: &Path,
+    file: &BibFile<'_>,
+    style: KeyStyle,
+) -> Result<(Vec<(String, String)>, Vec<String>), EngineError> {
     let records: BTreeMap<String, CitableFields> = records(path)?.into_iter().collect();
+    let in_comment = tools::comment_mentions(file);
     let mut taken: BTreeSet<String> = BTreeSet::new();
+    let mut kept = Vec::new();
     let mut pending = Vec::new();
     for entry in file.entries() {
         match records.get(&entry.key) {
             Some(fields) if KeyStyle::applies(fields) && !style.matches(fields, &entry.key) => {
-                pending.push((entry.key.clone(), fields))
+                if in_comment(&entry.key) {
+                    taken.insert(entry.key.to_lowercase());
+                    kept.push(entry.key.clone());
+                } else {
+                    pending.push((entry.key.clone(), fields));
+                }
             }
             _ => {
                 taken.insert(entry.key.to_lowercase());
@@ -462,13 +475,15 @@ fn renames(path: &Path, file: &BibFile<'_>, style: KeyStyle) -> Result<Vec<(Stri
     }
     let mut renames = Vec::new();
     for (key, fields) in pending {
-        let new = style.key(fields, |candidate| taken.contains(&candidate.to_lowercase()));
+        let new = style.key(fields, |candidate| {
+            taken.contains(&candidate.to_lowercase()) || in_comment(candidate)
+        });
         taken.insert(new.to_lowercase());
         if new != key {
             renames.push((key, new));
         }
     }
-    Ok(renames)
+    Ok((renames, kept))
 }
 
 /// `edits` made to the entries they name, each key after any rename. A value
@@ -758,8 +773,13 @@ impl Engine {
                 }
                 if let Some(pattern) = keys {
                     let file = BibFile::read(before).map_err(|_| bad_input())?;
-                    let renames = renames(path, &file, KeyStyle::from(*pattern))?;
-                    let (after, kept) = tools::rekey(&file, &renames);
+                    let (renames, mut kept) = renames(path, &file, KeyStyle::from(*pattern))?;
+                    let (after, more_kept) = tools::rekey(&file, &renames);
+                    for key in more_kept {
+                        if !kept.contains(&key) {
+                            kept.push(key);
+                        }
+                    }
                     plan.after = after;
                     plan.kept = kept;
                     plan.in_place = true;
@@ -1775,5 +1795,58 @@ mod tests {
         };
         assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Undone {})));
         assert_eq!(std::fs::read_to_string(&path).unwrap_or_default(), FILE);
+    }
+
+    #[test]
+    fn renaming_keys_never_gives_another_entry_a_group_kept_key() {
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let dir = real(&dir);
+        let path = dir.join("refs.bib");
+        let before = "@comment{jabref-meta: grouping:\n0 AllEntriesGroup:;\n1 StaticGroup:Lamps\\;0\\;vale2024\\;;\n}\n\
+            @comment{BibDesk Static Groups{\n<string>fen2023</string>\n}}\n\
+            @article{vale2024, title = {Bridges}, author = {Sedge, Ana}, year = 2022}\n\
+            @article{other1, title = {Lanterns}, author = {Vale, Mira}, year = 2024}\n\
+            @article{other2, title = {Clouds}, author = {Fen, Tavi}, year = 2023}\n";
+        std::fs::write(&path, before).unwrap_or_else(|error| panic!("{error}"));
+        let engine = engine(&dir);
+        let cancel = Cancellation::default();
+        let fix = |apply| BibRequest::Fix {
+            path: path.clone(),
+            keys: Some(KeyPattern::AuthorYear),
+            documents: Vec::new(),
+            journals: false,
+            capitals: false,
+            sort: false,
+            files: false,
+            pdfs: false,
+            set: Vec::new(),
+            apply,
+        };
+        let preview = change(
+            engine
+                .bib(&fix(None), &cancel)
+                .unwrap_or_else(|error| panic!("{error:?}")),
+        );
+        assert_eq!(preview.kept, ["vale2024"]);
+        let renamed: Vec<(&str, &str)> = preview
+            .renamed
+            .iter()
+            .map(|rename| (rename.key.as_str(), rename.new_key.as_str()))
+            .collect();
+        assert_eq!(renamed, [("other1", "vale2024a"), ("other2", "fen2023a")]);
+        change(
+            engine
+                .bib(&fix(Some(preview.changes.confirm)), &cancel)
+                .unwrap_or_else(|error| panic!("{error:?}")),
+        );
+        let written = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(written.contains("@article{vale2024,"), "{written}");
+        assert!(written.contains("@article{vale2024a,"), "{written}");
+        assert!(written.contains("@article{fen2023a,"), "{written}");
+        assert!(
+            !tools::check(written.as_bytes())
+                .iter()
+                .any(|finding| finding.code == FindingCode::DuplicateKey)
+        );
     }
 }

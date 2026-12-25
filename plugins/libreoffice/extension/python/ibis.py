@@ -278,6 +278,9 @@ def edit(command, *args):
     # Nothing waited from the picker: it took its citation back and pasted it.
     if failed in ("no-citation", "cancelled") or failed == "no-ibis" and command == "insert":
         return False
+    if not failed:
+        for warning in done.get("warnings", []):
+            say(warning)
     # A new citation says what stays as it is only once in a document.
     new = command == "insert" and not (done or {}).get("corrected")
     if failed:
@@ -296,6 +299,8 @@ def edit(command, *args):
     # Writer pastes a copied citation as text only, and the same words may be typed.
     elif survey.copied and (command == "refresh" or any([once(document, text) for text in survey.copied])):
         say(WORDS["copied"])
+    if not failed and done.get("style_back"):
+        say(done["style_back"])
     return not failed
 
 

@@ -2222,7 +2222,12 @@ impl PickerSession {
         let found = self.found.as_ref()?;
         let language = self.language;
         let current = found.segments.last().filter(|segment| !segment.complete);
-        let mut parts: Vec<_> = found.hint.iter().cloned().collect();
+        let mut parts: Vec<_> = found
+            .hint
+            .iter()
+            .filter(|_| found.empty_search.is_none())
+            .cloned()
+            .collect();
         if let Some(locator) = current.and_then(|segment| segment.locator.as_ref()) {
             let term = crate::catalogue::say(language, &catalogue::id("locator", locator.term), &[]);
             parts.push(crate::catalogue::say(
@@ -2806,6 +2811,13 @@ impl PickerSession {
             size: self.choices.picker_size,
         }
         .screen();
+        if let Some(empty) = screen.empty.as_mut()
+            && matches!(empty.kind, PickerEmptyKind::NoMatches)
+            && let Some(message) = self.found.as_ref().and_then(|found| found.empty_search.as_ref())
+        {
+            empty.title.clone_from(message);
+            empty.detail = None;
+        }
         self.notice_prompt = notice.as_ref().and_then(|notice| notice.prompt);
         let mut sections = self
             .found

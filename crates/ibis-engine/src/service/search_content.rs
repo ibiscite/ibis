@@ -1,5 +1,6 @@
 //! Publish searchable text and the remaining PDF counts together.
 mod cache;
+pub(crate) use cache::observe_library;
 
 use super::*;
 use ibis_core::search::{Passage, SearchContent};
@@ -161,15 +162,6 @@ impl Engine {
         Some(indexing.ready.is_some())
     }
 
-    fn file_search_enabled(&self) -> bool {
-        self.pdf.is_some()
-            && self.settings_path().is_none_or(|path| {
-                crate::settings::load_at_once(path)
-                    .cites()
-                    .is_ok_and(|s| s.device.search_pdfs.unwrap_or(true))
-            })
-    }
-
     pub(super) fn search_content(
         &self,
         state: &Arc<State>,
@@ -195,7 +187,7 @@ impl Engine {
             previous.cancel.cancel();
             wake = previous.wake.take();
         }
-        let enabled = files && self.file_search_enabled();
+        let enabled = files && self.pdf.is_some();
         let mut pdfs = Coverage::new();
         for a in state.index.pdfs() {
             if let Some(parent) = &a.parent {
@@ -213,7 +205,7 @@ impl Engine {
             }
         }
         if let Some((z, _)) = &state.zotero_search {
-            z.search_pdfs(|id, parent| {
+            z.visit_pdf_attachments(|id, parent| {
                 pdfs.insert(id, (parent, Some(UnreadReason::StillReading)));
             });
         }
@@ -347,7 +339,7 @@ impl Engine {
             return content;
         }
         let cache = cache::open(&folders);
-        if stop() || !self.file_search_enabled() {
+        if stop() {
             return content;
         }
         for (path, parents) in parents {

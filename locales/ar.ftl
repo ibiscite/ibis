@@ -759,8 +759,7 @@ picker-allow-paste = فعّل اللصق…
 picker-native-secure-input-shortcut = إدخال لوحة المفاتيح الآمن مفعّل. قد لا يعمل الاختصار.
 picker-native-access-title = اسمح لـ { $app } باللصق
 picker-native-access-why = يحتاج { $app } إلى إذن تسهيلات الاستخدام ليضغط ⌘V في التطبيق الذي أتيت منه. لا يقرأ أبدًا ما تكتبه.
-picker-native-access-turn-on = فعّل { $app } في القائمة
-picker-native-access-drag = غير موجود؟ اسحب هذه الأيقونة إليها.
+picker-native-access-readd = إذا كان { $app } مفعّلًا بالفعل، فحدّده في القائمة وانقر على زر الطرح (−)، ثم أضفه من جديد.
 picker-native-move-earlier = انقل إلى الأمام
 picker-native-main-menu = القائمة الرئيسية
 picker-native-move-later = انقل إلى الخلف
@@ -3936,3 +3935,51 @@ intake-saved = المراجع المحفوظة: { $count }
 intake-save-to = احفظ في { $library }
 intake-zotero-limit = يحفظ Ibis في Zotero ما يصل إلى { $count } من المراجع في المرة الواحدة. اختر عددًا أقل.
 intake-skipped = تخطّى إيبيس الملفات أو المجلدات التي تعذّرت قراءتها محليًا.
+
+search-unread-still-reading = { $count } من ملفات PDF (القراءة جارية)
+search-unread-too-large = { $count } من ملفات PDF (الحجم كبير جدًا)
+search-unread-could-not-open = { $count } من ملفات PDF (تعذّر فتحها)
+search-unread-outside-library = { $count } من ملفات PDF (خارج مجلد المكتبة)
+search-unread-switched-off = { $count } من ملفات PDF (القراءة متوقفة)
+search-unread-line = لم يبحث Ibis في { $reasons }.
+search-no-matches-reading = لا نتائج حتى الآن. { $coverage }
+search-no-matches-partial = لا نتائج في المحتوى الذي شمله البحث. { $coverage }
+
+citation-outdated-edit = احتفظ الاقتباس «{ $shown }» بكلماتك لكنه لم يعد محدّثًا. استعده في لوحة Ibis أو صحّحه بنفسك.
+home-check-bib-case-duplicate = تختلف مفاتيح المراجع في حالة الأحرف فقط ({ $key } و{ $current })
+home-check-bib-not-closed = يوجد في السطر { $line } من قائمة المراجع مدخل غير مغلق
+cli-check-bib-case-duplicate = تختلف مفاتيح المراجع في حالة الأحرف فقط ({ $key } و{ $current })
+cli-check-bib-not-closed = يوجد في السطر { $line } من قائمة المراجع مدخل غير مغلق
+bib-export-untitled = مرجع بلا عنوان
+
+document-style-back = للرجوع، اختر { $style } مرة أخرى.
+
+home-pack-ris-date-shortened = اختصر ملف References.ris تاريخ نشر «{ $title }» أو حذفه.
+
+cli-share-ris-dates-shortened = اختصر RIS تاريخ نشر { $keys } أو حذفه.
+
+home-check-open-library = تم التحقق بالرجوع إلى المكتبة المفتوحة.
+
+home-check-bib-failed = تعذّر فتح { $files }. استخدم Ibis المكتبة المفتوحة.
+home-check-bibliography = تم التحقق بالرجوع إلى { $files }.
+check-unread-files = { $count ->
+    [zero] لم تُقرأ ملفات مضمّنة: { $files }.
+    [one] لم يُقرأ الملف المضمّن: { $files }.
+    [two] لم يُقرأ الملفان المضمّنان: { $files }.
+    [few] لم تُقرأ الملفات المضمّنة التالية: { $files }.
+    [many] لم تُقرأ الملفات المضمّنة التالية: { $files }.
+   *[other] لم تُقرأ الملفات المضمّنة التالية: { $files }.
+}
+
+loss-publication-date = تاريخ النشر
+
+source-warning-key-case = يختلف مفتاحا الاقتباس في حالة الأحرف فقط. احتفظ Ibis بالمرجعين.
+
+home-export-short-dates = { $count ->
+    [zero] لم يتغير أي تاريخ نشر.
+    [one] اختصر RIS تاريخ نشر واحدًا أو حذفه.
+    [two] اختصر RIS تاريخَي نشر أو حذفهما.
+    [few] اختصر RIS تواريخ النشر أو حذفها في { $count } مراجع.
+    [many] اختصر RIS تواريخ النشر أو حذفها في { $count } مرجعًا.
+   *[other] اختصر RIS تواريخ النشر أو حذفها في { $count } مرجع.
+}

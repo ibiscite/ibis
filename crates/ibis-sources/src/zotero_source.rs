@@ -1129,7 +1129,7 @@ impl ZoteroReading {
         }
     }
 
-    pub fn search_pdfs(&self, mut visit: impl FnMut(ItemRef, ItemRef)) {
+    pub fn visit_pdf_attachments(&self, mut visit: impl FnMut(ItemRef, ItemRef)) {
         for (id, _) in &self.libraries {
             let item = |key: &str| ItemRef {
                 library: id.clone(),

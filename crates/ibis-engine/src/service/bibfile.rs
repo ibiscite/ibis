@@ -121,8 +121,8 @@ pub struct ExportBibResult {
     /// another reference already has, or no BibTeX entry.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left_out: Vec<usize>,
-    /// Labels for the command line, in request order.
-    #[serde(skip)]
+    /// Titles and keys of omitted references, in request order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left_out_labels: Vec<String>,
     /// The entries of references in Zotero came from Better BibTeX, written
     /// with the person's Better BibTeX settings.
@@ -195,6 +195,15 @@ impl Engine {
         let snapshot = state.index.snapshot();
         // Each reference once; sorted by its key, so the order never depends on the request.
         let mut picks: Vec<(usize, String, SnapshotObject)> = Vec::new();
+        let label = |item: &SnapshotObject, key: Option<&str>| match (
+            plain_title(item).filter(|t| !t.trim().is_empty()),
+            key,
+        ) {
+            (Some(title), Some(key)) => format!("{title} ({key})"),
+            (Some(title), None) => title,
+            (None, Some(key)) => key.to_owned(),
+            (None, None) => crate::catalogue::say(None, "bib-export-untitled", &[]),
+        };
         let mut omitted = Vec::new();
         let mut taken = std::collections::HashMap::new();
         for (index, selector) in selectors.iter().enumerate() {
@@ -203,12 +212,12 @@ impl Engine {
                 return Err(error(ErrorCode::NotFound));
             };
             let Ok(Some(key)) = record.citation_key().map(|key| key.map(str::to_owned)) else {
-                omitted.push((index, format!("#{}", index + 1)));
+                omitted.push((index, label(selected, None)));
                 continue;
             };
             match taken.get(&key) {
                 Some(first) if first == selected.object.id() => {}
-                Some(_) => omitted.push((index, key)),
+                Some(_) => omitted.push((index, label(selected, Some(&key)))),
                 None => {
                     taken.insert(key.clone(), selected.object.id().clone());
                     picks.push((index, key, selected.clone()));
@@ -294,7 +303,7 @@ impl Engine {
             ) {
                 Ok(rendered) => rendered.value,
                 Err(failure) if failure.citation_error.is_some() => {
-                    omitted.extend(part.iter().map(|(index, key, _)| (*index, key.clone())));
+                    omitted.extend(part.iter().map(|(index, key, pick)| (*index, label(pick, Some(key)))));
                     continue;
                 }
                 Err(failure) => return Err(failure),
@@ -315,11 +324,11 @@ impl Engine {
                 let split = split_entries(&rendered.text).ok_or_else(|| error(ErrorCode::Internal))?;
                 keyed.extend(split);
             }
-            for (at, (index, key, _)) in part.iter().enumerate() {
+            for (at, (index, key, pick)) in part.iter().enumerate() {
                 if shown.contains(&at) {
                     keys.push(key.clone());
                 } else {
-                    omitted.push((*index, key.clone()));
+                    omitted.push((*index, label(pick, Some(key))));
                 }
             }
         }
@@ -574,7 +583,7 @@ impl Destination {
     ) -> Result<(), EngineError> {
         let failed = |failure: std::io::Error| written(&failure);
         let changed = || refused(ErrorReason::DestinationChanged);
-        let staged = AtomicFile::new(&self.path, bytes)
+        let staged = AtomicFile::export(&self.path, bytes)
             .and_then(AtomicFile::stored)
             .map_err(failed)?;
         let _lock = settings.map(lock).transpose().map_err(failed)?;

@@ -509,7 +509,7 @@ pub(super) fn receipt(
         }
         DeliveryEffect::WordInserted {} => {
             counts_for_login = true;
-            word_inserted(language, word)
+            word_inserted(language, word.as_ref())
         }
         DeliveryEffect::DestinationSent { send, copied } => {
             counts_for_login = send == DestinationSend::Confirmed;
@@ -586,12 +586,20 @@ pub(super) fn receipt(
 }
 
 /// The insertion, and what it left alone elsewhere in the document.
-fn word_inserted(language: Language, word: Option<WordInsertion>) -> String {
-    let (id, count) = match word {
-        Some(WordInsertion::Written { edited }) if edited > 0 => ("picker-word-inserted-edited", edited),
-        _ => return crate::catalogue::say(language, "picker-word-inserted", &[]),
+fn word_inserted(language: Language, word: Option<&WordInsertion>) -> String {
+    let Some(WordInsertion::Written { edited, warnings }) = word else {
+        return crate::catalogue::say(language, "picker-word-inserted", &[]);
     };
-    crate::catalogue::count_in(language, id, count).unwrap_or_default()
+    let mut message = if *edited > 0 {
+        crate::catalogue::count_in(language, "picker-word-inserted-edited", *edited).unwrap_or_default()
+    } else {
+        crate::catalogue::say(language, "picker-word-inserted", &[])
+    };
+    for warning in warnings {
+        message.push(' ');
+        message.push_str(warning);
+    }
+    message
 }
 
 /// How long the paste keys may still be pressed. Nothing checks where the person

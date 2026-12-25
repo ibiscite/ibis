@@ -422,9 +422,11 @@ fn edit(
             // The app puts what happened, unread, in the picker's receipt.
             result if with_app => {
                 let (insertion, code) = match result {
-                    Ok(Outcome::Written { edited, held, .. }) => {
+                    Ok(Outcome::Written {
+                        edited, held, warnings, ..
+                    }) => {
                         let edited = edited + held;
-                        (WordInsertion::Written { edited }, ExitCode::Ok)
+                        (WordInsertion::Written { edited, warnings }, ExitCode::Ok)
                     }
                     Err(problem) => (problem.insertion(), ExitCode::Findings),
                 };
@@ -446,6 +448,8 @@ fn edit(
             Outcome::Written {
                 written,
                 kept,
+                warnings,
+                style_back,
                 held,
                 unresolved,
                 outdated,
@@ -475,11 +479,13 @@ fn edit(
                             "Left {held} field(s) as they were: a tracked change inside waits to be accepted or rejected."
                         )?;
                     }
+                    for warning in warnings { writeln!(output, "{warning}")?; }
                     let kept = kept - held;
-                    if kept == 0 {
-                        return Ok(());
+                    if kept > 0 {
+                        writeln!(output, "Left {kept} field(s) as they were: edited by hand.")?;
                     }
-                    writeln!(output, "Left {kept} field(s) as they were: edited by hand.")
+                    if let Some(back) = style_back { writeln!(output, "{back}")?; }
+                    Ok(())
                 })
             }
         }

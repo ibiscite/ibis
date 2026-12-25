@@ -408,24 +408,30 @@ fn drop_copies(
     keys: &mut BTreeMap<String, Vec<SourceWarning>>,
     repeats: &mut Vec<SourceWarning>,
 ) -> HashSet<*const u8> {
-    let mut first = HashMap::new();
+    let mut spellings = HashMap::new();
+    let mut first: HashMap<&str, &str> = HashMap::new();
     let mut later = HashSet::new();
     blocks.retain(|block| {
         let entry = !matches!(block.kind.as_str(), "comment" | "preamble" | "string");
         let Some(key) = entry.then(|| header_key(block.body)).flatten() else {
             return true;
         };
+        let warning = SourceWarning {
+            key: Some(crate::diagnostic_label(key)),
+            ..SourceWarning::at(WarningCode::RepeatedKey, Some(block.line))
+        };
         let Some(kept) = first.get(key) else {
-            first.insert(key.to_owned(), block.text);
+            first.insert(key, block.text);
+            let spelling = *spellings.entry(key.to_lowercase()).or_insert(key);
+            if spelling != key {
+                // Case-sensitive tools can cite both. This is only a portability warning.
+                repeats.push(SourceWarning { code: WarningCode::KeyCase, ..warning.for_entry(Some(spelling)) });
+            }
             return true;
         };
         if block.text.split_whitespace().eq(kept.split_whitespace()) {
             return false;
         }
-        let warning = SourceWarning {
-            key: Some(crate::diagnostic_label(key)),
-            ..SourceWarning::at(WarningCode::RepeatedKey, Some(block.line))
-        };
         keys.entry(key.to_owned()).or_default().push(warning.clone());
         repeats.push(warning);
         later.insert(block.text.as_ptr());
@@ -587,5 +593,28 @@ mod tests {
                 .collect::<Vec<_>>(),
             [(Some(4), Some("one"))]
         );
+    }
+
+    #[test]
+    fn keys_differing_only_in_case_warn_and_load_both() {
+        let result = load_str(
+            &LibraryId::digest(b"case-duplicate"),
+            "@book{Vale2024, title = {First}}\n@book{vale2024, title = {Second}}\n",
+        );
+        assert_eq!(
+            result
+                .records
+                .iter()
+                .map(|record| record.id.key.as_str())
+                .collect::<Vec<_>>(),
+            ["record:Vale2024", "record:vale2024"]
+        );
+        assert_eq!(
+            result.warnings,
+            [SourceWarning::at(WarningCode::KeyCase, Some(2))
+                .for_entry(Some("Vale2024"))
+                .with_key("vale2024")]
+        );
+        assert!(result.duplicate_keys.is_empty());
     }
 }

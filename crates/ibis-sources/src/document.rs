@@ -337,6 +337,7 @@ fn checked(manuscript: Manuscript, text: &str) -> Result<Manuscript, Refusal> {
     if manuscript.citations.len() > MAX_CITATIONS
         || references > MAX_CITATIONS
         || manuscript.problems.len() > MAX_CITATIONS
+        || manuscript.unread_files.len() > MAX_CITATIONS
     {
         return Err(Refusal::TooLarge);
     }
@@ -352,7 +353,12 @@ fn checked(manuscript: Manuscript, text: &str) -> Result<Manuscript, Refusal> {
                 .cites
                 .iter()
                 .all(|cite| !cite.key.is_empty() && cite.key.len() <= MAX_KEY_BYTES.min(text.len()))
-    }) && manuscript.problems.iter().all(|problem| fits(&problem.place));
+    }) && manuscript.problems.iter().all(|problem| fits(&problem.place))
+        && manuscript.unread_files.iter().all(|file| {
+            !file.is_empty()
+                && file.len() <= MAX_KEY_BYTES.min(text.len())
+                && !file.chars().any(char::is_control)
+        });
     if !sound {
         return Err(Refusal::Damaged);
     }

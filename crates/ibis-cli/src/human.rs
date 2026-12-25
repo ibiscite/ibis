@@ -276,6 +276,7 @@ pub(super) fn share_report(
         ("cli-share-not-in-list", &share.not_in_list),
         ("cli-share-not-in-bibtex", &share.not_in_bibtex),
         ("cli-share-not-in-ris", &share.not_in_ris),
+        ("cli-share-ris-dates-shortened", &share.ris_dates_shortened),
         ("cli-share-not-in-set", &share.not_in_set),
         ("cli-share-not-in-csv", &share.not_in_csv),
         ("cli-share-without-pdf", &share.without_pdf),
@@ -703,6 +704,29 @@ fn check_report(result: &CheckResult) -> String {
     if checked.cites_everything {
         report.push(cli("cli-check-cites-everything", &[]));
     }
+    let mut coverage = if checked.bibliography.is_empty() {
+        cli("home-check-open-library", &[])
+    } else {
+        cli("home-check-bibliography", &[("files", &field(&checked.bibliography.join(", ")))])
+    };
+    if !checked.unread_files.is_empty() {
+        let files = checked
+            .unread_files
+            .iter()
+            .map(|name| field(name))
+            .collect::<Vec<_>>()
+            .join(", ");
+        coverage.push(' ');
+        coverage.push_str(
+            &catalogue::counted(
+                "check-unread-files",
+                &[("files", &files)],
+                &[("count", checked.unread_files.len())],
+            )
+            .unwrap_or_else(|| "check-unread-files".to_owned()),
+        );
+    }
+    report.push(coverage);
     report.extend(offers.iter().map(|offer| match offer {
         ibis_engine::SetOffer::Mint { key } => cli("cli-set-offer-mint", &[("key", &field(key))]),
         ibis_engine::SetOffer::MintItem { item } => {
@@ -823,6 +847,7 @@ fn trials_report(read: &ibis_engine::trials::Trials) -> String {
 }
 
 fn check_finding(finding: &Finding) -> String {
+    let key = finding.key.as_deref().map(field).unwrap_or_default();
     let current = finding.current.as_deref().map(field).unwrap_or_default();
     let pages = finding
         .pages
@@ -849,21 +874,24 @@ fn check_finding(finding: &Finding) -> String {
         DocumentProblem::TwiceInSet => cli("cli-check-twice-in-set", &[]),
         DocumentProblem::Uncompared => cli("cli-check-uncompared", &[]),
         DocumentProblem::Renamed => cli("cli-check-renamed", &[("current", &current)]),
-        DocumentProblem::ProjectKeyChanged => cli(
-            "cli-set-key-changed",
-            &[("key", &field(finding.key.as_deref().unwrap_or_default()))],
-        ),
+        DocumentProblem::ProjectKeyChanged => cli("cli-set-key-changed", &[("key", &key)]),
         DocumentProblem::CitesEverything => cli("cli-check-cites-everything", &[]),
         DocumentProblem::QuoteNotFound => cli("cli-check-quote-not-found", &[]),
         DocumentProblem::QuoteOnOtherPage => cli("cli-check-quote-on-other-page", &[("pages", &pages)]),
         DocumentProblem::QuotePageUnknown => cli("cli-check-quote-page-unknown", &[]),
         DocumentProblem::QuoteUnchecked => cli("cli-check-quote-unchecked", &[]),
         DocumentProblem::QuoteWithoutLocator => cli("cli-check-quote-without-locator", &[]),
+        DocumentProblem::BibliographyCaseDuplicate => {
+            cli("cli-check-bib-case-duplicate", &[("key", &key), ("current", &current)])
+        }
+        DocumentProblem::BibliographyNotClosed => cli(
+            "cli-check-bib-not-closed",
+            &[("line", &finding.line.unwrap_or_default().to_string())],
+        ),
     };
     let place = finding
         .place
         .map_or_else(|| "-".to_owned(), |place| format!("{}:{}", place.line, place.column));
-    let key = finding.key.as_deref().map(field).unwrap_or_default();
     let mut line = format!("{place}\t{key}\t{problem}");
     if let Some(help) = &finding.help {
         if !help.near_keys.is_empty() {
@@ -1028,7 +1056,7 @@ pub(crate) fn entry_warning(warning: &SourceWarning) -> String {
             _ => cli("cli-warning-fields-kept", &[("subject", &subject)]),
         },
         ibis_engine::WarningCode::DuplicateKey => cli("cli-warning-duplicate-key", &[]),
-        ibis_engine::WarningCode::RepeatedKey => {
+        ibis_engine::WarningCode::RepeatedKey | ibis_engine::WarningCode::KeyCase => {
             catalogue::sentence("source-warning", warning.code, Audience::Cli, &[])
         }
         ibis_engine::WarningCode::Syntax => {
@@ -1108,6 +1136,7 @@ pub(super) fn warning_line(warning: &SourceWarning) -> String {
             // In CSL-JSON this is the record's `id`, which is never a citation key.
             cli("cli-warning-duplicate-key-named", &[("key", &key)])
         }
+        (ibis_engine::WarningCode::KeyCase, _) => cli("source-warning-key-case", &[]),
         (ibis_engine::WarningCode::RepeatedKey, Some(key)) => cli("cli-warning-repeated-key", &[("key", &key)]),
         (ibis_engine::WarningCode::ZoteroNewerThanTested, _) => catalogue::sentence(
             "source-warning",
@@ -1479,7 +1508,6 @@ fn test_search(hits: Vec<ibis_engine::SearchHit>) -> Response {
         snapshot: Snapshot::new(vec![]).unwrap().fingerprints().clone(),
         hits,
         complete: true,
-        more_hits: false,
         unread: Vec::new(),
         list: None,
         collections: vec![],
@@ -1683,7 +1711,6 @@ mod terminal_tests {
         );
         let mut unfinished = test_search(vec![]);
         if let Response::Engine(Reply::Search(ref mut data)) = unfinished {
-            data.complete = false;
             data.unread = vec![ibis_engine::UnreadPdfs {
                 reason: ibis_engine::UnreadReason::StillReading,
                 count: 3,

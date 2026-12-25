@@ -2005,8 +2005,7 @@ picker-allow-paste = ペーストをオンにする…
 picker-native-secure-input-shortcut = 「セキュアキーボード入力」がオンになっています。ショートカットを使用できない場合があります。
 picker-native-access-title = { $app } にペーストを許可
 picker-native-access-why = { $app } が元のアプリで ⌘V を押すには、アクセシビリティへのアクセスが必要です。入力した内容は読み取りません。
-picker-native-access-turn-on = リストで{ $app }をオンにする
-picker-native-access-drag = リストに表示されていない場合は、このアイコンをリストにドラッグしてください。
+picker-native-access-readd = { $app } がすでにオンの場合は、リストで選択し、マイナスボタン（−）をクリックしてから、もう一度追加してください。
 picker-native-move-earlier = 前に移動
 picker-native-main-menu = メインメニュー
 picker-native-move-later = 後ろに移動
@@ -3745,3 +3744,37 @@ intake-saved = 保存した参考文献：{ $count }
 intake-save-to = { $library }に保存
 intake-zotero-limit = IbisがZoteroに一度に保存できる参考文献は{ $count }件までです。選択を減らしてください。
 intake-skipped = このデバイスで読み込めないファイルやフォルダをスキップしました。
+
+search-unread-still-reading = PDF { $count } 件（読み込み中）
+search-unread-too-large = PDF { $count } 件（サイズ超過）
+search-unread-could-not-open = PDF { $count } 件（開けませんでした）
+search-unread-outside-library = PDF { $count } 件（ライブラリフォルダの外）
+search-unread-switched-off = PDF { $count } 件（読み込みがオフ）
+search-unread-line = 検索対象外のファイルは { $reasons } です。
+search-no-matches-reading = まだ一致する結果はありません。 { $coverage }
+search-no-matches-partial = 検索した範囲に一致する結果はありません。 { $coverage }
+
+citation-outdated-edit = 「{ $shown }」には編集した文言が残っていますが、引用が古くなっています。Ibis ウィンドウで復元するか、ご自身で修正してください。
+home-check-bib-case-duplicate = 文献目録に大文字と小文字だけが異なるキーがあります（{ $key } と { $current }）
+home-check-bib-not-closed = 文献目録の { $line } 行目の項目が閉じられていません
+cli-check-bib-case-duplicate = 文献目録に大文字と小文字だけが異なるキーがあります（{ $key } と { $current }）
+cli-check-bib-not-closed = 文献目録の { $line } 行目の項目が閉じられていません
+bib-export-untitled = 無題の文献
+
+document-style-back = 元に戻すには、もう一度 { $style } を選択してください。
+
+home-pack-ris-date-shortened = References.ris では「{ $title }」の出版日を短縮または省略しました。
+
+cli-share-ris-dates-shortened = RIS では { $keys } の出版日を短縮または省略しました。
+
+home-check-open-library = 開いているライブラリと照合しました。
+
+home-check-bib-failed = { $files } を開けなかったため、開いているライブラリを使いました。
+home-check-bibliography = { $files } と照合しました。
+check-unread-files = { $count } · 読み込んでいない挿入ファイル：{ $files }。
+
+loss-publication-date = 出版日
+
+source-warning-key-case = 大文字と小文字だけが異なる引用キーがあります。Ibis は両方の文献を保持しました。
+
+home-export-short-dates = RIS では { $count } 件の文献の出版日を短縮または省略しました。

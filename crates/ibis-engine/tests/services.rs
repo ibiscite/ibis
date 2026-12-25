@@ -384,7 +384,7 @@ fn words_that_name_a_title_stay_search_text_and_a_comma_asks_for_the_page() {
 }
 
 #[test]
-fn search_reports_unread_reasons_and_never_claims_complete_when_unfinished() {
+fn unread_pdfs_do_not_imply_more_results() {
     let dir = tempfile::tempdir().unwrap();
     let bib = dir.path().join("refs.bib");
     let pdf = dir.path().join("paper.pdf");
@@ -410,7 +410,7 @@ fn search_reports_unread_reasons_and_never_claims_complete_when_unfinished() {
     let switched_off = Engine::new().unwrap().without_file_watches();
     switched_off.open_file_id(&bib, &cancel).unwrap();
     let reply = switched_off.search(&request("unmatchedword"), &cancel).unwrap();
-    assert!(!reply.complete);
+    assert!(reply.complete);
     assert_eq!(
         reply.unread,
         vec![ibis_engine::UnreadPdfs {
@@ -442,7 +442,7 @@ fn search_reports_unread_reasons_and_never_claims_complete_when_unfinished() {
     let agent = switched_off
         .search_for_agent(&request("unmatchedword"), &denied, &cancel)
         .unwrap();
-    assert!(!agent.complete);
+    assert!(agent.complete);
     assert_eq!(agent.unread[0].reason, ibis_engine::UnreadReason::SwitchedOff);
     assert_eq!(agent.unread[0].count, 1);
 }
@@ -546,7 +546,7 @@ fn pdf_word_cache_survives_restart_and_reports_failures() {
             {
                 break reply;
             }
-            assert!(!reply.complete);
+            assert!(reply.complete);
             assert!(Instant::now() < deadline, "indexing did not finish");
             std::thread::sleep(Duration::from_millis(15));
         }
@@ -573,7 +573,8 @@ fn pdf_word_cache_survives_restart_and_reports_failures() {
     let finished = finish(&engine);
     assert_eq!(finished.hits.len(), 1);
     assert_eq!(finished.hits[0].item.object.id().key, "record:k003");
-    assert!(!finished.complete, "outside, too-large and damaged PDFs remain unread");
+    assert!(finished.complete);
+    assert!(finished.hint.is_none());
     assert!(finished.unread.contains(&ibis_engine::UnreadPdfs {
         reason: ibis_engine::UnreadReason::OutsideLibrary,
         count: 1,
@@ -677,9 +678,14 @@ fn pdf_word_cache_survives_restart_and_reports_failures() {
     choose(Some(ibis_engine::settings::LibrarySetting::Bibtex(bib.clone())));
     assert!(finish(&restarted).hits.is_empty());
     assert!(words.exists());
-    ibis_engine::settings::native::set_key(&owner, "search_pdfs", json!(false)).unwrap();
-    assert!(!cache.join("pdf-words").exists());
-    let off = restarted.search(&req, &cancel).unwrap();
-    assert_eq!(off.unread[0].reason, ibis_engine::UnreadReason::SwitchedOff);
-    assert!(off.hits.is_empty());
+    // The CLI replaces the saved file through settings set.
+    ibis_engine::settings::native::set_key(&owner, "library.zotero", json!("user")).unwrap();
+    assert!(!words.exists());
+    choose(Some(ibis_engine::settings::LibrarySetting::Bibtex(bib.clone())));
+    finish(&restarted);
+    assert!(words.exists());
+    drop(owner);
+    std::fs::write(&settings, r#"{"schema_version":2}"#).unwrap();
+    let _next = ibis_engine::settings::Owner::open(settings);
+    assert!(!words.exists());
 }

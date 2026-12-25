@@ -761,14 +761,16 @@ pub fn cite_with_fields(
                 let ris = if caps.syntax == "ris" && !linked.contains(&record.id) {
                     let fields = crate::citable::CitableFields::for_shared_file(record.csl.to_map());
                     let ris = match crate::ris::record(&fields) {
-                        Ok(ris) => ris,
-                        Err(error) => {
+                        Ok(ris) => {
+                            if ris.date_shortened {
+                                losses.push(Loss { item: Some(index), field: LossField::PublicationDate, reason: LossReason::Flattened });
+                            }
+                            ris.text
+                        }
+                        Err(crate::ris::ExportError::AmbiguousName) => {
                             outcomes.push(ItemOutcome::Refused {
                                 item: index,
-                                error: match error {
-                                    crate::ris::ExportError::AmbiguousName => CitationError::RisName,
-                                    crate::ris::ExportError::UnsupportedType => CitationError::UnsupportedOutput,
-                                },
+                                error: CitationError::RisName,
                             });
                             continue;
                         }

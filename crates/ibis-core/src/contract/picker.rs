@@ -866,12 +866,14 @@ pub struct PickerDeliveryReceiptRequest {
 }
 
 /// What became of a citation held for Word.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum WordInsertion {
     Written {
         /// Other citations left with the text the person gave them.
         edited: usize,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        warnings: Vec<String>,
     },
     /// Nothing was written.
     Refused { reason: WordRefusal },

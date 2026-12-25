@@ -11,9 +11,8 @@ enum PickerWord {
     case aboutSource
     case aboutVersion
     case aboutWebsite
-    case accessDrag
+    case accessReadd
     case accessTitle
-    case accessTurnOn
     case accessWhy
     case actionsTitle
     case add
@@ -1046,9 +1045,8 @@ enum PickerWords {
             .aboutSource: "الشيفرة المصدرية",
             .aboutVersion: "الإصدار \u{2068}{IBIS_VALUE}\u{2069}",
             .aboutWebsite: "الموقع الإلكتروني",
-            .accessDrag: "غير موجود؟ اسحب هذه الأيقونة إليها.",
+            .accessReadd: "إذا كان \u{2068}{IBIS_VALUE}\u{2069} مفعّلًا بالفعل، فحدّده في القائمة وانقر على زر الطرح (−)، ثم أضفه من جديد.",
             .accessTitle: "اسمح لـ \u{2068}{IBIS_VALUE}\u{2069} باللصق",
-            .accessTurnOn: "فعّل \u{2068}{IBIS_VALUE}\u{2069} في القائمة",
             .accessWhy: "يحتاج \u{2068}{IBIS_VALUE}\u{2069} إلى إذن تسهيلات الاستخدام ليضغط ⌘V في التطبيق الذي أتيت منه. لا يقرأ أبدًا ما تكتبه.",
             .actionsTitle: "الأوامر",
             .add: "أضف إلى الاستشهاد",
@@ -2013,9 +2011,8 @@ enum PickerWords {
             .aboutSource: "Source Code",
             .aboutVersion: "Version \u{2068}{IBIS_VALUE}\u{2069}",
             .aboutWebsite: "Website",
-            .accessDrag: "Not there? Drag this icon in.",
+            .accessReadd: "If \u{2068}{IBIS_VALUE}\u{2069} is already on, select it in the list, click the minus button (−), then add it again.",
             .accessTitle: "Allow \u{2068}{IBIS_VALUE}\u{2069} to paste",
-            .accessTurnOn: "Turn on \u{2068}{IBIS_VALUE}\u{2069} in the list",
             .accessWhy: "\u{2068}{IBIS_VALUE}\u{2069} needs Accessibility access to press ⌘V in the app you came from. It never reads what you type.",
             .actionsTitle: "Commands",
             .add: "Add to Citation",
@@ -2980,9 +2977,8 @@ enum PickerWords {
             .aboutSource: "Código fuente",
             .aboutVersion: "Versión \u{2068}{IBIS_VALUE}\u{2069}",
             .aboutWebsite: "Sitio web",
-            .accessDrag: "Si no está en la lista, arrastra este icono hasta ella.",
+            .accessReadd: "Si \u{2068}{IBIS_VALUE}\u{2069} ya está activado, selecciónalo en la lista, haz clic en el botón menos (−) y vuelve a añadirlo.",
             .accessTitle: "Permitir que \u{2068}{IBIS_VALUE}\u{2069} pegue",
-            .accessTurnOn: "Activa \u{2068}{IBIS_VALUE}\u{2069} en la lista",
             .accessWhy: "\u{2068}{IBIS_VALUE}\u{2069} necesita permiso de Accesibilidad para pulsar ⌘V en la app desde la que lo abriste. Nunca lee lo que escribes.",
             .actionsTitle: "Comandos",
             .add: "Añadir a la cita",
@@ -3947,9 +3943,8 @@ enum PickerWords {
             .aboutSource: "ソースコード",
             .aboutVersion: "バージョン \u{2068}{IBIS_VALUE}\u{2069}",
             .aboutWebsite: "ウェブサイト",
-            .accessDrag: "リストに表示されていない場合は、このアイコンをリストにドラッグしてください。",
+            .accessReadd: "\u{2068}{IBIS_VALUE}\u{2069} がすでにオンの場合は、リストで選択し、マイナスボタン（−）をクリックしてから、もう一度追加してください。",
             .accessTitle: "\u{2068}{IBIS_VALUE}\u{2069} にペーストを許可",
-            .accessTurnOn: "リストで\u{2068}{IBIS_VALUE}\u{2069}をオンにする",
             .accessWhy: "\u{2068}{IBIS_VALUE}\u{2069} が元のアプリで ⌘V を押すには、アクセシビリティへのアクセスが必要です。入力した内容は読み取りません。",
             .actionsTitle: "コマンド",
             .add: "引用に追加",
@@ -4914,9 +4909,8 @@ enum PickerWords {
             .aboutSource: "源代码",
             .aboutVersion: "版本 \u{2068}{IBIS_VALUE}\u{2069}",
             .aboutWebsite: "网站",
-            .accessDrag: "列表中没有？请将此图标拖入。",
+            .accessReadd: "如果 \u{2068}{IBIS_VALUE}\u{2069} 已开启，请在列表中选中它，点按减号按钮（−），然后重新添加。",
             .accessTitle: "允许 \u{2068}{IBIS_VALUE}\u{2069} 粘贴",
-            .accessTurnOn: "在列表中打开 \u{2068}{IBIS_VALUE}\u{2069}",
             .accessWhy: "\u{2068}{IBIS_VALUE}\u{2069} 需要辅助功能权限，才能在你来自的应用中按 ⌘V。它绝不会读取你输入的内容。",
             .actionsTitle: "命令",
             .add: "添加到引用",

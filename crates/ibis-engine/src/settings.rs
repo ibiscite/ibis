@@ -571,8 +571,6 @@ pub struct Device {
     /// grant, so it stays on this computer, as paste approvals do.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachment_text: Vec<ibis_core::contract::LibraryId>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub search_pdfs: Option<bool>,
     /// Allow attachment text tools (CLI and MCP) to read files outside the
     /// library file's folder or Zotero's storage folder, on this computer only.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -1350,12 +1348,8 @@ fn write_settings_checked(
         return Err(SettingsError::Changed);
     }
     owner::writing(|| replacement.replace())?;
-    if before.settings.device.search_pdfs != settings.device.search_pdfs
-        || before.settings.portable.library != settings.portable.library
-    {
-        crate::service::pdf_search_changed(
-            settings.device.search_pdfs == Some(false) || before.settings.portable.library.is_some(),
-        );
+    if before.settings.portable.library != settings.portable.library {
+        crate::service::pdf_search_changed(before.settings.portable.library.is_some());
     }
     owner::committed(expected.clone(), json);
     Ok(backed_up)

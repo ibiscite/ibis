@@ -215,6 +215,41 @@ struct FieldReview {
     actions: Vec<FieldSet>,
 }
 
+// Only an addition on one side of the entire old result can become an
+// affix. A sorted or collapsed cluster has no reliable first or last item.
+fn affix_correction(field: &Field) -> Option<(FieldSet, &str)> {
+    let Read::Citation { json, .. } = Read::parse(&field.code)? else { return None };
+    let properties = json.get("properties")?;
+    if properties.get("custom").is_some() || properties["dontUpdate"] == true || field.held {
+        return None;
+    }
+    let old = properties.get("plainCitation")?.as_str()?;
+    let open = old.chars().next()?;
+    let close = match open { '[' => ']', '(' => ')', _ => return None };
+    let inside = old.strip_prefix(open)?.strip_suffix(close)?;
+    let shown = field.text.strip_prefix(open)?.strip_suffix(close)?;
+    if inside.is_empty() || shown.find(inside)? != shown.rfind(inside)? { return None; }
+    let items = json.get("citationItems")?.as_array()?;
+    let unsorted = is_unsorted(&json);
+    if items.len() > 1 && (!unsorted || inside.split("; ").count() != items.len()) { return None; }
+    let (at, key, piece) = if let Some(tail) = shown.strip_prefix(inside) {
+        (items.len().checked_sub(1)?, "suffix", tail)
+    } else {
+        (0, "prefix", shown.strip_suffix(inside)?)
+    };
+    // A digit touching the old number could be a correction to that number.
+    let boundary = if key == "suffix" { piece.chars().next()? } else { piece.chars().next_back()? };
+    if boundary.is_alphanumeric() || piece.trim().is_empty() || items.get(at)?.get(key).is_some() { return None; }
+    let cites = (0..items.len()).map(|index| {
+        let mut now = PickerDetails::default();
+        if index == at {
+            if key == "suffix" { now.suffix = Some(piece.into()); } else { now.prefix = Some(piece.into()); }
+        }
+        CorrectedCite::Kept { index, was: PickerDetails::default(), now }
+    }).collect();
+    Some((FieldSet::Correct { cites, unsorted }, piece))
+}
+
 fn kept_reason(properties: &Value, text: &str) -> Option<KeptReason> {
     if properties["dontUpdate"] == true {
         Some(KeptReason::DontUpdate)
@@ -382,6 +417,8 @@ pub struct FieldsAnswer {
     pub edits: Vec<FieldEdit>,
     /// Fields left as they are, and why.
     pub kept: Vec<KeptField>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style_back: Option<String>,
     /// Names the references the library did not match, which keep the details
     /// the document carries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -436,6 +473,11 @@ pub struct FieldIndent {
 pub struct KeptField {
     pub id: String,
     pub reason: KeptReason,
+    /// The style now writes something different from the last automatic text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub correction: Option<FieldSet>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -983,6 +1025,8 @@ fn refresh(
         let keep = |reason| KeptField {
             id: field.id.clone(),
             reason,
+            warning: None,
+            correction: None,
         };
         let convert = request.app.needs_conversion(&field.code);
         match read {
@@ -994,20 +1038,35 @@ fn refresh(
                 let plain: String = runs.iter().map(|run| run.text.as_str()).collect();
                 let old = json.get("properties").cloned().unwrap_or_else(|| json!({}));
                 // A locator or replacement changes the embedded references.
-                // Only an explicit restore may discard the person's result.
+                // Only Restore may discard the person's words.
                 let new = matches!(
                     field.set,
                     Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_) | FieldSet::Restore)
                 );
                 let old_plain = old.get("plainCitation").and_then(Value::as_str);
-                let kept_as = if field.held {
+                // Recheck the exact correction against the original field and
+                // require the style to actually print the added words.
+                let kept_as = if matches!(field.set, Some(FieldSet::Correct { .. }))
+                    && affix_correction(field).is_some_and(|(set, piece)| field.set.as_ref() == Some(&set) && plain.contains(piece.trim()))
+                {
+                    None
+                } else if field.held {
                     Some(KeptReason::Held)
                 } else {
                     kept_reason(&old, &field.text)
                 };
                 if defer || kept_as.is_some() {
                     if let Some(reason) = kept_as {
-                        kept.push(keep(reason));
+                        let mut entry = keep(reason);
+                        if reason == KeptReason::Edited && old_plain.is_some_and(|was| was != plain) {
+                            entry.correction = affix_correction(field).map(|(set, _)| set);
+                            entry.warning = Some(crate::catalogue::say(
+                                None,
+                                "citation-outdated-edit",
+                                &[("shown", &field.text)],
+                            ));
+                        }
+                        kept.push(entry);
                     }
                     // The person's text stays, but a copy needs its own identity
                     // and every citation of a work carries its newest record, or
@@ -1184,7 +1243,16 @@ fn refresh(
         .locale
         .as_deref()
         .map(ibis_core::contract::Language::of_document);
+    let style_back = style.and_then(|_| {
+        let previous = Prefs::read(&xml, request.app, None)?.written.style;
+        if previous == prefs.written.style {
+            return None;
+        }
+        let title = ibis_csl::style_title(&previous).ok()?;
+        Some(crate::catalogue::say(None, "document-style-back", &[("style", title)]))
+    });
     Ok(Ok(FieldsAnswer {
+        style_back,
         lost,
         bibliography_heading: bibliography_heading(Some(&prefs.written.style), notes, language),
         // Refreshing doesn't take away what tells that they were lost.

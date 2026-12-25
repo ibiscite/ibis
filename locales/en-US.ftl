@@ -1933,6 +1933,12 @@ home-checked =
 home-local-check = Checked offline. Turn on Online actions to check DOIs too.
 home-local-first = Checked offline. Choose { home-check-document } to check DOIs too.
 home-incomplete-check = Part of the document couldn’t be checked.
+home-check-bibliography = Checked against { $files }.
+check-unread-files =
+    { $count ->
+        [one] Included file wasn’t read: { $files }.
+       *[other] Included files weren’t read: { $files }.
+    }
 home-check-marker = Unreadable citation marker
 home-check-field = Citation with damaged details. Insert it again
 home-check-missing = { $key } isn’t in your library
@@ -1946,6 +1952,8 @@ home-check-ambiguous = { $key } matches more than one reference
 home-check-damaged = The entry for { $key } can’t be read
 home-check-renamed = { $key } is now { $current }
 home-check-everything = Cites the whole bibliography
+home-check-bib-case-duplicate = The bibliography has keys that differ only in letter case ({ $key } and { $current })
+home-check-bib-not-closed = The bibliography has an entry on line { $line } that never closes
 home-check-quote-page = Quotation without a page number
 home-check-review = Check the citation for { $key }
 home-check-doi = Invalid DOI for { $key }
@@ -2597,6 +2605,7 @@ cli-export-bib-written =
     }
 cli-export-bib-unchanged = { $path } is already up to date.
 cli-export-bib-left-out = left out, with no usable citation key or a key another reference has: { $keys }
+bib-export-untitled = untitled reference
 cli-outline-none = This reference has no attachments.
 cli-highlights-none = This reference has no highlights or notes.
 cli-highlights-more = Showing { $shown } of { $total }. Run again with --from { $next } for more.
@@ -2785,6 +2794,8 @@ cli-check-changed = The record changed since the reference set was written
 cli-check-twice-in-set = The reference set holds this key twice
 cli-check-uncompared = The record couldn’t be compared with the reference set
 cli-check-renamed = An old key: the library now calls this reference { $current }
+cli-check-bib-case-duplicate = The bibliography has keys that differ only in letter case ({ $key } and { $current })
+cli-check-bib-not-closed = The bibliography has an entry on line { $line } that never closes
 cli-set-saved = Saved to the reference set: { $key }.
 cli-set-forgotten = Removed { $key } from the reference set.
 cli-set-key-changed = The set’s key { $key } needs review. Forget it before saving the reference again.
@@ -3102,8 +3113,7 @@ picker-allow-paste = Turn On Pasting…
 picker-native-secure-input-shortcut = Secure Keyboard Entry is on. The shortcut may be unavailable.
 picker-native-access-title = Allow { $app } to paste
 picker-native-access-why = { $app } needs Accessibility access to press ⌘V in the app you came from. It never reads what you type.
-picker-native-access-turn-on = Turn on { $app } in the list
-picker-native-access-drag = Not there? Drag this icon in.
+picker-native-access-readd = If { $app } is already on, select it in the list, click the minus button (−), then add it again.
 picker-native-move-earlier = Move Earlier
 picker-native-repeat-reference = Cite This Reference Again
 picker-reference-already-added = This work is already in the citation. Choose { picker-native-repeat-reference } to add it again.
@@ -4131,5 +4141,24 @@ search-unread-switched-off = { $count ->
 search-unread-line = Ibis hasn’t searched { $reasons }.
 search-no-matches-reading = No matches yet. { $coverage }
 search-no-matches-partial = No matches in what was searched. { $coverage }
-search-pdfs-label = Search inside PDFs in file libraries
-search-pdfs-help = Ibis keeps the words in its cache on this computer. Turning this off clears the saved words.
+
+citation-outdated-edit = “{ $shown }” keeps your words but the citation is out of date. Restore it in the Ibis pane or correct it yourself.
+
+document-style-back = To go back, choose { $style } again.
+
+home-pack-ris-date-shortened = References.ris shortened or omitted the publication date for { $title }.
+
+cli-share-ris-dates-shortened = RIS shortened or omitted the publication date for { $keys }.
+
+home-check-open-library = Checked against the open library.
+
+home-check-bib-failed = Couldn’t open { $files }. Ibis used the open library.
+
+loss-publication-date = the publication date
+
+source-warning-key-case = Two citation keys differ only in letter case. Ibis kept both references.
+
+home-export-short-dates = { $count ->
+    [one] RIS shortened or omitted one publication date.
+   *[other] RIS shortened or omitted { $count } publication dates.
+}

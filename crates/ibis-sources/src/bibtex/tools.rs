@@ -88,10 +88,12 @@ fn required(kind: &str) -> &'static [&'static [&'static str]] {
 
 /// The text inside a value's outer delimiters, when it is one literal.
 fn inner(written: &str) -> Option<&str> {
-    let first = written.chars().next()?;
-    matches!(first, '{' | '"')
-        .then(|| written.get(1..written.len().checked_sub(1)?))
-        .flatten()
+    let close = match written.as_bytes().first()? {
+        b'{' => '}',
+        b'"' => '"',
+        _ => return None,
+    };
+    super::lexer::single_literal(written, close)
 }
 
 /// A value as plain words: delimiters and braces dropped, parts joined.
@@ -524,6 +526,13 @@ fn parents(file: &BibFile<'_>) -> BTreeSet<String> {
 /// Entries by key, those another entry inherits from last as BibTeX needs.
 fn order<'f>(file: &'f BibFile<'_>, entries: impl Iterator<Item = (usize, &'f Entry<'f>)>) -> Vec<usize> {
     let parents = parents(file);
+    order_with_parents(&parents, entries)
+}
+
+fn order_with_parents<'f>(
+    parents: &BTreeSet<String>,
+    entries: impl Iterator<Item = (usize, &'f Entry<'f>)>,
+) -> Vec<usize> {
     let mut sorted: Vec<_> = entries.collect();
     sorted.sort_by_key(|(index, entry)| {
         (
@@ -535,14 +544,37 @@ fn order<'f>(file: &'f BibFile<'_>, entries: impl Iterator<Item = (usize, &'f En
     sorted.into_iter().map(|(index, _)| index).collect()
 }
 
-/// Entries sorted by key in the places entries stood; nothing else moves.
+/// Entries sorted by key within each `@string`-delimited section, in the places
+/// entries stood; `@string`, `@comment` and `@preamble` blocks stay where they
+/// are, so no entry moves above a macro it uses.
 pub fn sorted(file: &BibFile<'_>) -> String {
-    let order = order(file, file.entries().iter().enumerate());
-    let replaced: Vec<_> = order
+    let entries = file.entries();
+    let parents = parents(file);
+    let base = file.text().as_ptr() as usize;
+    let strings: Vec<usize> = split_blocks(file.text())
+        .0
         .into_iter()
-        .enumerate()
-        .map(|(slot, index)| (slot, file.entries()[index].text().to_owned()))
+        .filter(|block| block.kind == "string")
+        .map(|block| block.text.as_ptr() as usize - base)
         .collect();
+    let epoch = |entry: &Entry<'_>| strings.partition_point(|&at| at < entry.place().start);
+    let mut replaced = Vec::with_capacity(entries.len());
+    let mut start = 0;
+    while start < entries.len() {
+        let section = epoch(&entries[start]);
+        let mut end = start + 1;
+        while end < entries.len() && epoch(&entries[end]) == section {
+            end += 1;
+        }
+        let ordered = order_with_parents(
+            &parents,
+            entries[start..end].iter().enumerate().map(|(i, e)| (start + i, e)),
+        );
+        for (slot, index) in (start..end).zip(ordered) {
+            replaced.push((slot, entries[index].text().to_owned()));
+        }
+        start = end;
+    }
     file.with_entries(&replaced)
 }
 
@@ -561,25 +593,47 @@ fn relinked(entry: &Entry<'_>, new_key: impl Fn(&str) -> Option<String>) -> Opti
     })
 }
 
+/// Whether a key (in any letter case) appears as a whole token inside a
+/// `@comment` block, as JabRef and BibDesk groups list their members.
+pub fn comment_mentions(file: &BibFile<'_>) -> impl Fn(&str) -> bool {
+    fn is_key_char(c: char) -> bool {
+        c.is_alphanumeric() || "-_:./".contains(c)
+    }
+    let comments: Vec<String> = split_blocks(file.text())
+        .0
+        .into_iter()
+        .filter(|block| block.kind == "comment")
+        .map(|block| block.text.to_lowercase())
+        .collect();
+    let tokens: BTreeSet<String> = comments
+        .iter()
+        .flat_map(|comment| comment.split(|c| !is_key_char(c)))
+        .filter(|token| !token.is_empty())
+        .map(str::to_owned)
+        .collect();
+    move |key: &str| {
+        let needle = key.to_lowercase();
+        if needle.is_empty() {
+            return false;
+        }
+        if needle.chars().all(is_key_char) {
+            return tokens.contains(&needle);
+        }
+        let edge = |c: Option<char>| c.is_none_or(|c| !is_key_char(c));
+        comments.iter().any(|comment| {
+            comment.match_indices(&needle).any(|(at, _)| {
+                edge(comment[..at].chars().next_back()) && edge(comment[at + needle.len()..].chars().next())
+            })
+        })
+    }
+}
+
 /// Keys renamed, with every field naming them, such as `crossref`. A key that
 /// a `@comment` block names, as a group lists its members, is not renamed:
 /// the group would lose it. Returns the text and the keys left as they were.
 pub fn rekey(file: &BibFile<'_>, renames: &[(String, String)]) -> (String, Vec<String>) {
-    let comments: Vec<&str> = split_blocks(file.text())
-        .0
-        .into_iter()
-        .filter(|block| block.kind == "comment")
-        .map(|block| block.text)
-        .collect();
-    let named = |key: &str| {
-        comments.iter().any(|comment| {
-            comment.match_indices(key).any(|(at, _)| {
-                let edge = |c: Option<char>| c.is_none_or(|c| !(c.is_alphanumeric() || "-_:./".contains(c)));
-                edge(comment[..at].chars().next_back()) && edge(comment[at + key.len()..].chars().next())
-            })
-        })
-    };
-    let (kept, renames): (Vec<_>, Vec<_>) = renames.iter().partition(|(old, _)| named(old));
+    let named = comment_mentions(file);
+    let (kept, renames): (Vec<_>, Vec<_>) = renames.iter().partition(|(old, to)| named(old) || named(to));
     let new_key = |old: &str| {
         renames
             .iter()
@@ -1011,5 +1065,63 @@ mod tests {
         assert_eq!(rekeyed, text.replace("two", "new2024"));
         let (extracted, _) = extract(&read(text), &["both".into()]);
         assert!(extracted.contains("@book{two,"), "{extracted}");
+    }
+
+    #[test]
+    fn sorting_keeps_entries_after_macros_and_comments_beside_them() {
+        let text = "@book{zebra2020, title = {Zebra}, year = {2020}}\n\n\
+            % Journal abbreviations\n\
+            @string{jis = {Journal of Invented Studies}}\n\n\
+            @article{vale2024, title = {Vale}, journal = jis, year = {2024}}\n\n\
+            @article{alpha2024, title = {Alpha}, journal = jis, year = {2024}}\n\n\
+            @string{jis = {Journal of Other Studies}}\n\n\
+            @article{beta2025, title = {Beta}, journal = jis, year = {2025}}\n";
+        let out = sorted(&read(text));
+        assert!(keeps_directives(text, &out), "{out}");
+        assert!(
+            out.contains("% Journal abbreviations\n@string{jis = {Journal of Invented Studies}}"),
+            "{out}"
+        );
+        let first_macro = out.find("@string{jis = {Journal of Invented Studies}}").unwrap();
+        let second_macro = out.find("@string{jis = {Journal of Other Studies}}").unwrap();
+        let alpha = out.find("@article{alpha2024,").unwrap();
+        let vale = out.find("@article{vale2024,").unwrap();
+        let beta = out.find("@article{beta2025,").unwrap();
+        assert!(
+            first_macro < alpha && alpha < vale && vale < second_macro && second_macro < beta,
+            "{out}"
+        );
+        let parsed = crate::bibtex::load_str(&LibraryId::digest(b"sorted"), &out);
+        assert!(parsed.warnings.is_empty(), "{:?}", parsed.warnings);
+        let journal = |key: &str| {
+            parsed
+                .records
+                .iter()
+                .find(|record| record.citation_key().ok().flatten() == Some(key))
+                .and_then(|record| record.csl.get("container-title")?.as_str())
+        };
+        assert_eq!(journal("alpha2024"), Some("Journal of Invented Studies"));
+        assert_eq!(journal("beta2025"), Some("Journal of Other Studies"));
+    }
+
+    #[test]
+    fn protecting_capitals_leaves_macro_concatenation_untouched() {
+        let text = "@string{myOrg = {Invented Institute}}\n\
+            @article{macro2024,\n  title = \"Lanterns and \" # myOrg # \" in 2024\",\n  author = {Vale, Mira},\n  year = 2024,\n}\n\
+            @article{tail2024,\n  title = \"Lanterns and \" # myOrg,\n  author = {Vale, Mira},\n  year = 2024,\n}\n\
+            @article{plain2024,\n  title = \"Lanterns and DNA\",\n  author = {Vale, Mira},\n  year = 2024,\n}\n";
+        let out = protect_capitals(&read(text));
+        assert!(
+            out.contains("title = \"Lanterns and \" # myOrg # \" in 2024\","),
+            "{out}"
+        );
+        assert!(out.contains("title = \"Lanterns and \" # myOrg,"), "{out}");
+        assert!(out.contains("title = \"Lanterns and {DNA}\","), "{out}");
+        let capital_keys: Vec<_> = check(text.as_bytes())
+            .into_iter()
+            .filter(|finding| finding.code == FindingCode::UnprotectedCapitals)
+            .filter_map(|finding| finding.key)
+            .collect();
+        assert_eq!(capital_keys, ["plain2024"]);
     }
 }

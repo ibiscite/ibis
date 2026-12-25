@@ -2056,8 +2056,7 @@ picker-allow-paste = Activar el pegado…
 picker-native-secure-input-shortcut = “Entrada de teclado segura” está activada. Es posible que el atajo no funcione.
 picker-native-access-title = Permitir que { $app } pegue
 picker-native-access-why = { $app } necesita permiso de Accesibilidad para pulsar ⌘V en la app desde la que lo abriste. Nunca lee lo que escribes.
-picker-native-access-turn-on = Activa { $app } en la lista
-picker-native-access-drag = Si no está en la lista, arrastra este icono hasta ella.
+picker-native-access-readd = Si { $app } ya está activado, selecciónalo en la lista, haz clic en el botón menos (−) y vuelve a añadirlo.
 picker-native-move-earlier = Mover a una posición anterior
 picker-native-main-menu = Menú principal
 picker-native-move-later = Mover a una posición posterior
@@ -3859,3 +3858,43 @@ intake-saved = Referencias guardadas: { $count }
 intake-save-to = Guardar en { $library }
 intake-zotero-limit = Ibis guarda hasta { $count } referencias en Zotero a la vez. Elige menos.
 intake-skipped = Ibis omitió los archivos o carpetas que no pudo leer en este dispositivo.
+
+search-unread-still-reading = { $count } PDF (lectura en curso)
+search-unread-too-large = { $count } PDF (tamaño excesivo)
+search-unread-could-not-open = { $count } PDF (error al abrir)
+search-unread-outside-library = { $count } PDF (fuera de la carpeta de la biblioteca)
+search-unread-switched-off = { $count } PDF (lectura desactivada)
+search-unread-line = Ibis no ha buscado en { $reasons }.
+search-no-matches-reading = Aún no hay coincidencias. { $coverage }
+search-no-matches-partial = No hay coincidencias en el contenido consultado. { $coverage }
+
+citation-outdated-edit = «{ $shown }» conserva tus palabras, pero la cita está desactualizada. Restáurala en el panel de Ibis o corrígela a mano.
+home-check-bib-case-duplicate = La bibliografía contiene claves que solo difieren en mayúsculas y minúsculas ({ $key } y { $current })
+home-check-bib-not-closed = La entrada de la línea { $line } de la bibliografía no se cierra
+cli-check-bib-case-duplicate = La bibliografía contiene claves que solo difieren en mayúsculas y minúsculas ({ $key } y { $current })
+cli-check-bib-not-closed = La entrada de la línea { $line } de la bibliografía no se cierra
+bib-export-untitled = referencia sin título
+
+document-style-back = Para volver atrás, elige { $style } de nuevo.
+
+home-pack-ris-date-shortened = References.ris ha abreviado u omitido la fecha de publicación de { $title }.
+
+cli-share-ris-dates-shortened = RIS ha abreviado u omitido la fecha de publicación de { $keys }.
+
+home-check-open-library = Se comprobó con la biblioteca abierta.
+
+home-check-bib-failed = No se pudo abrir { $files }. Ibis usó la biblioteca abierta.
+home-check-bibliography = Se comprobó con { $files }.
+check-unread-files = { $count ->
+    [one] No se leyó el archivo incluido: { $files }.
+   *[other] No se leyeron los archivos incluidos: { $files }.
+}
+
+loss-publication-date = la fecha de publicación
+
+source-warning-key-case = Dos claves solo se diferencian por las mayúsculas. Ibis conservó ambas referencias.
+
+home-export-short-dates = { $count ->
+    [one] RIS abrevió u omitió una fecha de publicación.
+   *[other] RIS abrevió u omitió { $count } fechas de publicación.
+}

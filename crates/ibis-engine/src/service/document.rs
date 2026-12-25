@@ -185,6 +185,12 @@ pub struct Read {
     pub complete: bool,
     /// `\nocite{*}`: every entry of the bibliography counts as cited.
     pub cites_everything: bool,
+    /// Included files that were not read, in document order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread_files: Vec<String>,
+    /// File names only. Checking through MCP never follows a bibliography.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bibliography: Vec<String>,
 }
 
 impl Read {
@@ -208,9 +214,13 @@ pub struct Finding {
     pub place: Option<Place>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
-    /// For a renamed key, the key the library uses now.
+    /// For a renamed key, the key the library uses now; for a case-only
+    /// duplicate key in a bibliography, the second spelling.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub current: Option<String>,
+    /// For a bibliography problem, the 1-based line in the bibliography file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<usize>,
     pub problem: Problem,
     /// For a quotation found on other pages, the printed pages it is on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -274,6 +284,10 @@ pub enum Problem {
     /// A quotation is cited without a page or other locator, which every
     /// common style asks for.
     QuoteWithoutLocator,
+    /// A `.bib` library holds two keys that differ only in letter case.
+    BibliographyCaseDuplicate,
+    /// A `.bib` library has an entry that never closes.
+    BibliographyNotClosed,
 }
 
 impl From<ScanProblem> for Problem {
@@ -433,10 +447,39 @@ fn add_live(
 fn resolve(
     state: Arc<State>,
     kind: ManuscriptKind,
-    manuscript: Manuscript,
+    mut manuscript: Manuscript,
     live: &HashMap<String, Result<ResolvedKey, Problem>>,
     cancel: &Cancellation,
 ) -> Result<Result<Scanned, Refusal>, EngineError> {
+    if kind == ManuscriptKind::Markdown {
+        let mut absent = HashMap::<String, bool>::new();
+        for cited in &mut manuscript.citations {
+            if cited.scan || cited.live.is_some() {
+                continue;
+            }
+            let mut kept = Vec::with_capacity(cited.cites.len());
+            for cite in std::mem::take(&mut cited.cites) {
+                if ibis_core::syntax::manuscript::cross_reference(&cite.key) {
+                    let missing = match absent.get(&cite.key) {
+                        Some(&missing) => missing,
+                        None => {
+                            cancel.check()?;
+                            let missing = select_cited(&state, &cite, false)
+                                .is_err_and(|failure| key_problem(&failure) == Problem::Missing);
+                            absent.insert(cite.key.clone(), missing);
+                            missing
+                        }
+                    };
+                    if missing {
+                        continue;
+                    }
+                }
+                kept.push(cite);
+            }
+            cited.cites = kept;
+        }
+        manuscript.citations.retain(|cited| !cited.cites.is_empty());
+    }
     let mut findings: Vec<Finding> = manuscript
         .problems
         .iter()
@@ -444,6 +487,7 @@ fn resolve(
             place: Some(problem.place),
             key: None,
             current: None,
+            line: None,
             problem: problem.kind.into(),
             pages: Vec::new(),
             help: None,
@@ -479,6 +523,7 @@ fn resolve(
                 place: Some(cited.place),
                 key: Some(cite.key.clone()),
                 current,
+                line: None,
                 problem,
                 pages: Vec::new(),
                 help: None,
@@ -495,13 +540,51 @@ fn resolve(
                 place: Some(cited.place),
                 key: Some(first.key.clone()),
                 current: None,
+                line: None,
                 problem: Problem::QuoteWithoutLocator,
                 pages: Vec::new(),
                 help: None,
             });
         }
     }
-    findings.sort_by_key(|finding| finding.place);
+    let mut case_duplicates = BTreeSet::new();
+    let mut unclosed_lines = BTreeSet::new();
+    for info in state.libraries.values() {
+        for warning in &info.warnings {
+            if warning.code == ibis_sources::WarningCode::KeyCase
+                && let (Some(first), Some(second)) = (warning.entry.as_deref(), warning.key.as_deref())
+                && case_duplicates.insert((first.to_owned(), second.to_owned()))
+            {
+                findings.push(Finding {
+                    place: None,
+                    key: Some(first.to_owned()),
+                    current: Some(second.to_owned()),
+                    line: warning.line,
+                    problem: Problem::BibliographyCaseDuplicate,
+                    pages: Vec::new(),
+                    help: None,
+                });
+            }
+        }
+        for warning in info.warnings.iter().chain(info.damaged_keys.values()) {
+            if warning.code == ibis_sources::WarningCode::Syntax
+                && warning.cause == Some(ibis_sources::WarningCause::NotClosed)
+                && let Some(line) = warning.line
+                && unclosed_lines.insert(line)
+            {
+                findings.push(Finding {
+                    place: None,
+                    key: None,
+                    current: None,
+                    line: Some(line),
+                    problem: Problem::BibliographyNotClosed,
+                    pages: Vec::new(),
+                    help: None,
+                });
+            }
+        }
+    }
+    findings.sort_by_key(|finding| (finding.place.is_none(), finding.place, finding.line));
     Ok(Ok(Scanned {
         state,
         kind,
@@ -555,6 +638,8 @@ impl Scanned {
             findings: self.findings.clone(),
             complete: self.manuscript.complete(),
             cites_everything: self.manuscript.cites_everything,
+            unread_files: self.manuscript.unread_files.clone(),
+            bibliography: Vec::new(),
         }
     }
     /// Each resolved record once, in the order the manuscript cited it.
@@ -650,7 +735,7 @@ fn write_export(input: &Path, destination: &Path, bytes: &[u8], cancel: &Cancell
         Ok(None) => {}
         Err(_) => return Err(unwritable()),
     }
-    let staged = ibis_os::atomic_file::AtomicFile::new(&destination, bytes)
+    let staged = ibis_os::atomic_file::AtomicFile::export(&destination, bytes)
         .and_then(|file| file.stored())
         .map_err(|_| unwritable())?;
     cancel.check()?;
@@ -668,6 +753,14 @@ pub(crate) struct OnlineDocument {
     pub items: Option<BTreeSet<ItemRef>>,
     pub links: ibis_sources::document::DirectLinks,
     pub unresolved: usize,
+}
+
+pub(crate) struct DocumentCheck {
+    pub result: CheckResult,
+    pub online: Option<OnlineDocument>,
+    pub citations: Vec<DocumentCitation>,
+    pub additions_file: Option<PathBuf>,
+    pub failed: Vec<PathBuf>,
 }
 
 impl Scanned {
@@ -694,21 +787,31 @@ impl Engine {
         Ok(scanned.online())
     }
 
-    /// The window checks citations, links and DOI metadata against one read,
-    /// and lists the citations it read in document order.
+    /// The window checks citations, links and DOI metadata against the `.bib`
+    /// files the manuscript names (else the open library), and lists the
+    /// citations it read in document order.
     pub(crate) fn check_with_links(
         &self,
         path: &Path,
         cancel: &Cancellation,
-    ) -> Result<(CheckResult, Option<OnlineDocument>, Vec<DocumentCitation>), EngineError> {
-        let scanned = self.scan_manuscript_with_links(path, true, cancel)?;
+    ) -> Result<DocumentCheck, EngineError> {
+        let own_bibliography::Bibliography { engine: own, first: additions_file, failed } =
+            self.own_bibliography_engine(path, cancel)?;
+        let checker = own.as_ref().unwrap_or(self);
+        let scanned = checker.scan_manuscript_with_links(path, true, cancel)?;
         let online = scanned.as_ref().ok().map(Scanned::online);
         let citations = scanned.as_ref().map(Scanned::citations).unwrap_or_default();
-        Ok((
-            self.checked(scanned, None, false, false, None, cancel)?.value,
+        let help_from = own.is_some().then(|| self.state()).transpose()?;
+        let result = checker
+            .checked_with_help(scanned, None, false, false, None, help_from.as_deref(), cancel)?
+            .value;
+        Ok(DocumentCheck {
+            result,
             online,
             citations,
-        ))
+            additions_file,
+            failed,
+        })
     }
 
     /// Read `document` and look up every key it cites. Word and OpenDocument
@@ -851,6 +954,7 @@ impl Engine {
                 })
                 .collect(),
             cites_everything: false,
+            unread_files: Vec::new(),
         };
         let kind = match kind {
             ibis_sources::document::Kind::Docx => ManuscriptKind::Docx,
@@ -935,11 +1039,12 @@ impl Engine {
                     .filter(|(_, key)| key.is_err())
                     .map(|(key, _)| key.clone()),
             );
-        } else if scanned
-            .findings
-            .iter()
-            .any(|finding| finding.problem != Problem::QuoteWithoutLocator)
-        {
+        } else if scanned.findings.iter().any(|finding| {
+            !matches!(
+                finding.problem,
+                Problem::QuoteWithoutLocator | Problem::BibliographyCaseDuplicate | Problem::BibliographyNotClosed
+            )
+        }) {
             return Err(unresolved());
         }
         if scanned.found().is_empty() {
@@ -983,6 +1088,20 @@ impl Engine {
         quotes: bool,
         cited: bool,
         style: Option<(&str, Option<&str>)>,
+        cancel: &Cancellation,
+    ) -> Result<health::Checked<CheckResult>, EngineError> {
+        self.checked_with_help(scanned, set, quotes, cited, style, None, cancel)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn checked_with_help(
+        &self,
+        scanned: Result<Scanned, Refusal>,
+        set: Option<Result<Vec<Value>, Refusal>>,
+        quotes: bool,
+        cited: bool,
+        style: Option<(&str, Option<&str>)>,
+        help_from: Option<&State>,
         cancel: &Cancellation,
     ) -> Result<health::Checked<CheckResult>, EngineError> {
         let checked = |value| {
@@ -1050,15 +1169,26 @@ impl Engine {
         if quotes {
             let mut findings = self.quotes(&scanned, cancel)?;
             scanned.findings.append(&mut findings);
-            scanned.findings.sort_by_key(|finding| finding.place);
+            scanned
+                .findings
+                .sort_by_key(|finding| (finding.place.is_none(), finding.place, finding.line));
         }
-        missing::help(&scanned.state, &mut scanned.findings, cancel)?;
+        missing::help(&scanned.state, help_from, &mut scanned.findings, cancel)?;
         let written = match style {
             Some((style, locale)) => Some(self.written(&scanned, style, locale, cancel)?),
             None => None,
         };
+        let mut read = scanned.read();
+        for library in scanned.state.libraries.keys() {
+            if let Some(path) = self.file_path(library)?
+                && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib"))
+                && let Some(name) = path.file_name()
+            {
+                read.bibliography.push(name.to_string_lossy().into_owned());
+            }
+        }
         checked(CheckResult::Checked(Checked {
-            read: scanned.read(),
+            read,
             set_offers,
             written,
             cited: if cited {
@@ -1123,6 +1253,7 @@ impl Engine {
                     place: Some(cited.place),
                     key: Some(key.to_owned()),
                     current: None,
+                    line: None,
                     problem,
                     pages,
                     help: None,
@@ -1163,6 +1294,7 @@ impl Engine {
                 place: None,
                 key: None,
                 current: None,
+                line: None,
                 problem: Problem::CitesEverything,
                 pages: Vec::new(),
                 help: None,
@@ -1321,6 +1453,7 @@ impl Engine {
                             place: Some(cited.place),
                             key: None,
                             current: None,
+                            line: None,
                             problem: Problem::NotInSet,
                             pages: Vec::new(),
                             help: None,
@@ -1341,6 +1474,7 @@ impl Engine {
                         place: Some(cited.place),
                         key: Some(name.to_owned()),
                         current: None,
+                        line: None,
                         problem,
                         pages: Vec::new(),
                         help: None,

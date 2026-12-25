@@ -52,7 +52,7 @@ pub(super) struct CheckedOutput(PathBuf);
 impl CheckedOutput {
     pub(super) fn create(self, bytes: &[u8], cancel: &Cancellation) -> Result<(), CopyError> {
         cancel.check().map_err(CopyError::Engine)?;
-        AtomicFile::new(&self.0, bytes)
+        AtomicFile::export(&self.0, bytes)
             .and_then(|file| {
                 #[cfg(test)]
                 BEFORE_COMMIT.with(|hook| {

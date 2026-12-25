@@ -9,7 +9,6 @@ const VALUE_2: &str = "{IBIS_VALUE_2}";
 pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
     let fixed = [
         ("app", "picker-native-app"),
-        ("accessDrag", "picker-native-access-drag"),
         ("about", "settings-about"),
         ("copyVersion", "about-copy-version"),
         ("versionCopied", "about-version-copied"),
@@ -613,7 +612,7 @@ fn with_args() -> Vec<(&'static str, &'static str, &'static str, &'static str)> 
         ("paste", "picker-bar-paste", "app", VALUE),
         ("accessTitle", "picker-native-access-title", "app", VALUE),
         ("accessWhy", "picker-native-access-why", "app", VALUE),
-        ("accessTurnOn", "picker-native-access-turn-on", "app", VALUE),
+        ("accessReadd", "picker-native-access-readd", "app", VALUE),
         ("token", "picker-native-token", "citation", VALUE),
         ("settingsNoResults", "settings-no-results", "query", VALUE),
         (

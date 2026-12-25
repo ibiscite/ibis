@@ -209,9 +209,10 @@ impl PickerSession {
             }
             return;
         }
-        let Some(row) = self.local_match(engine, source, text) else {
+        let mut unread = None;
+        let Some(row) = self.local_match(engine, source, text, &mut unread) else {
             if source == Clipboard {
-                self.set_remark(catalogue::say(self.language, "picker-no-matches", &[]));
+                self.set_remark(unread.unwrap_or_else(|| catalogue::say(self.language, "picker-no-matches", &[])));
             }
             return;
         };
@@ -233,7 +234,13 @@ impl PickerSession {
         });
     }
 
-    fn local_match(&self, engine: &Engine, source: PickerSuggestionKind, text: &str) -> Option<PickerRow> {
+    fn local_match(
+        &self,
+        engine: &Engine,
+        source: PickerSuggestionKind,
+        text: &str,
+        unread: &mut Option<String>,
+    ) -> Option<PickerRow> {
         use ibis_core::identifier;
         if text.len() > 2048 || text.trim().chars().any(char::is_control) {
             return None;
@@ -270,6 +277,7 @@ impl PickerSession {
                 &Cancellation::default(),
             )
             .ok()?;
+        *unread = crate::no_matches_unread(&found.unread, self.language);
         if !found.complete {
             return None;
         }

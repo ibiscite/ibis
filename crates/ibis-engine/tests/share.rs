@@ -544,7 +544,7 @@ fn a_reference_without_a_usable_key_stays_in_the_list_and_out_of_the_bib() {
             {"id": "two", "type": "book", "title": "Keyless clouds",
              "author": [{"family": "Fen", "given": "Ola"}], "issued": {"date-parts": [[2025]]}},
             {"id": "data", "type": "dataset", "title": "Tides measured in the field",
-             "author": [{"family": "Cove", "given": "Ari"}], "issued": {"date-parts": [[2026]]}},
+             "author": [{"literal": "Cove, Ari Institute"}], "issued": {"date-parts": [[2026]]}},
         ])
         .to_string(),
     )
@@ -824,4 +824,30 @@ fn a_bibdesk_linked_file_is_found_and_packed() {
     .unwrap();
     assert!(result.without_pdf.is_empty(), "{:?}", result.without_pdf);
     assert!(result.complete());
+}
+
+#[test]
+fn a_pack_reports_a_reference_whose_date_ris_could_not_write() {
+    let directory = tempfile::tempdir().unwrap();
+    let library = directory.path().join("refs.json");
+    std::fs::write(
+        &library,
+        json!([
+            {"id": "ancient", "type": "book", "title": "Ancient tides",
+             "author": [{"family": "Vale", "given": "Ada"}], "issued": {"date-parts": [[-44]]}},
+        ])
+        .to_string(),
+    )
+    .unwrap();
+    let engine = Engine::new().unwrap().without_file_watches();
+    engine
+        .dispatch(
+            Method::Libraries,
+            &json!({"action": "open-file", "path": library}),
+            &Cancellation::default(),
+        )
+        .unwrap();
+    let result = share(&engine, json!({})).unwrap();
+    assert_eq!(result.ris_dates_shortened, [0]);
+    assert!(!result.complete());
 }

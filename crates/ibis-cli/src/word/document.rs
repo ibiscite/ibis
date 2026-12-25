@@ -523,6 +523,10 @@ pub(crate) enum Outcome {
     Written {
         written: usize,
         kept: usize,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        warnings: Vec<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        style_back: Option<String>,
         /// Those of `kept` whose text the person changed.
         #[serde(skip_serializing_if = "is_zero")]
         edited: usize,
@@ -547,6 +551,8 @@ impl Outcome {
         Self::Written {
             written: 0,
             kept: 0,
+            warnings: Vec::new(),
+            style_back: None,
             edited: 0,
             held: 0,
             unresolved: None,
@@ -856,6 +862,8 @@ pub(crate) fn carry(document: &mut dyn Document, app: FieldsApp) -> Result<Outco
     Ok(Outcome::Written {
         written: edits.len(),
         kept: 0,
+        warnings: Vec::new(),
+        style_back: None,
         edited: 0,
         held: 0,
         unresolved: None,
@@ -898,10 +906,18 @@ fn store(
             Ok(()) => {}
         }
     }
-    let kept = |reason| answer.kept.iter().filter(|field| field.reason == reason).count();
+    let kept = |reason| {
+        answer
+            .kept
+            .iter()
+            .filter(|field| field.reason == reason && field.warning.is_none())
+            .count()
+    };
     Ok(Outcome::Written {
         written: edits.len(),
-        kept: answer.kept.len(),
+        kept: answer.kept.iter().filter(|field| field.warning.is_none()).count(),
+        style_back: answer.style_back.clone(),
+        warnings: answer.kept.iter().filter_map(|field| field.warning.clone()).collect(),
         edited: kept(KeptReason::Edited),
         held: kept(KeptReason::Held),
         unresolved: answer.unresolved.clone(),

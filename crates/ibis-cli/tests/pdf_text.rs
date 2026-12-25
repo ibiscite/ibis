@@ -159,7 +159,7 @@ fn search_finds_a_word_divided_across_pdf_lines() {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         let result = engine.search(&request, &cancel).unwrap();
-        if result.complete {
+        if result.unread.is_empty() {
             assert_eq!(result.hits.len(), 1);
             break;
         }

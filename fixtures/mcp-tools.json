@@ -88,6 +88,9 @@
             "complete": {
               "type": "boolean"
             },
+            "empty_message": {
+              "type": "string"
+            },
             "hits": {
               "items": {
                 "properties": {
@@ -172,6 +175,24 @@
             },
             "source_health": {
               "type": "object"
+            },
+            "unread": {
+              "items": {
+                "properties": {
+                  "count": {
+                    "type": "integer"
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason",
+                  "count"
+                ],
+                "type": "object"
+              },
+              "type": "array"
             }
           },
           "required": [
@@ -681,6 +702,9 @@
                   },
                   "key": {
                     "type": "string"
+                  },
+                  "line": {
+                    "type": "integer"
                   },
                   "place": {
                     "properties": {

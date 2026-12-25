@@ -28,6 +28,34 @@ impl AtomicFile {
         Ok(staged)
     }
 
+    /// Stage a file for someone to open or share, not Ibis's own state.
+    /// A new file gets an ordinary save's permissions (the umask); replacing an
+    /// existing file stages privately and keeps the target's permissions.
+    pub fn shared(path: &Path) -> io::Result<Self> {
+        let existing = permissions(path)?;
+        let (temporary, file) = create_numbered_with(path, ".tmp", existing.is_some())?;
+        Ok(Self {
+            file,
+            temporary: Temporary {
+                path: temporary,
+                placed: false,
+            },
+            path: path.to_path_buf(),
+        })
+    }
+
+    /// A complete file at a destination chosen by the person.
+    pub fn export(path: &Path, bytes: &[u8]) -> io::Result<Self> {
+        let mut staged = Self::shared(path)?;
+        staged.file.write_all(bytes)?;
+        Ok(staged)
+    }
+
+    /// The staged file, to stream bytes into before [`Self::stored`].
+    pub fn file_mut(&mut self) -> &mut File {
+        &mut self.file
+    }
+
     /// Wait for the disk now, before the caller's last look at the destination.
     pub fn stored(self) -> io::Result<StoredFile> {
         self.keep_permissions()?;
@@ -131,6 +159,55 @@ impl StoredFile {
     }
 }
 
+/// A staged directory beside `destination`, with an ordinary folder's
+/// permissions (the umask). Dropping it before publication removes it.
+pub struct StagedDir {
+    staged: PathBuf,
+    destination: PathBuf,
+    placed: bool,
+}
+
+impl StagedDir {
+    pub fn new(destination: &Path) -> io::Result<Self> {
+        destination.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+        for number in 1..=1000 {
+            let staged = destination.with_file_name(format!(".ibis-stage-{number}"));
+            match fs::create_dir(&staged) {
+                Ok(()) => {
+                    return Ok(Self {
+                        staged,
+                        destination: destination.to_path_buf(),
+                        placed: false,
+                    });
+                }
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        Err(io::ErrorKind::AlreadyExists.into())
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.staged
+    }
+
+    /// Publish the staged directory without replacing an existing entry.
+    pub fn create(mut self) -> io::Result<()> {
+        rename_free(&self.staged, &self.destination)?;
+        self.placed = true;
+        sync_directory(&self.destination);
+        Ok(())
+    }
+}
+
+impl Drop for StagedDir {
+    fn drop(&mut self) {
+        if !self.placed {
+            let _ = fs::remove_dir_all(&self.staged);
+        }
+    }
+}
+
 /// Give the file `from` the name `to` in the same file system, unless
 /// something has that name: then it stays, with `AlreadyExists`. A disk that
 /// has no such rename, as most USB sticks, gets a last look and an ordinary one.
@@ -216,6 +293,10 @@ pub fn create_private(path: &Path) -> io::Result<File> {
     private_options().create_new(true).open(path)
 }
 
+fn create_shared(path: &Path) -> io::Result<File> {
+    fs::OpenOptions::new().write(true).create_new(true).open(path)
+}
+
 /// Open a reusable private lock without changing existing bytes or permissions.
 /// Refuse Unix symlinks.
 pub fn open_private(path: &Path) -> io::Result<File> {
@@ -253,12 +334,21 @@ fn private_options() -> fs::OpenOptions {
 
 /// Exclusively create `path{suffix}-N`, trying 1 through 1000 in order.
 pub fn create_numbered(path: &Path, suffix: &str) -> io::Result<(PathBuf, File)> {
+    create_numbered_with(path, suffix, true)
+}
+
+fn create_numbered_with(path: &Path, suffix: &str, private: bool) -> io::Result<(PathBuf, File)> {
     let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
     for number in 1..=1000 {
         let mut name = name.to_os_string();
         name.push(format!("{suffix}-{number}"));
         let path = path.with_file_name(name);
-        match create_private(&path) {
+        let created = if private {
+            create_private(&path)
+        } else {
+            create_shared(&path)
+        };
+        match created {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
             file => return Ok((path, file?)),
         }
@@ -364,6 +454,47 @@ mod tests {
         assert_eq!(failure.map(|error| error.kind()), Some(io::ErrorKind::AlreadyExists));
         assert_eq!(fs::read(&path)?, b"invented");
         assert_eq!(fs::read_dir(directory.path())?.count(), 1);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn shared_writes_follow_the_umask_keep_replaced_permissions_and_keep_private_writes_private() -> io::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempfile::tempdir()?;
+        let mode = |path: &Path| -> io::Result<u32> { Ok(fs::metadata(path)?.permissions().mode() & 0o777) };
+
+        let plain_file = directory.path().join("ordinary.txt");
+        fs::write(&plain_file, b"ordinary")?;
+        let plain_dir = directory.path().join("ordinary-dir");
+        fs::create_dir(&plain_dir)?;
+
+        let exported = directory.path().join("references.bib");
+        AtomicFile::export(&exported, b"exported")?.create()?;
+        assert_eq!(mode(&exported)?, mode(&plain_file)?);
+
+        let shared = directory.path().join("shared.txt");
+        let mut staged = AtomicFile::shared(&shared)?;
+        staged.file_mut().write_all(b"shared")?;
+        staged.stored()?.create()?;
+        assert_eq!(mode(&shared)?, mode(&plain_file)?);
+
+        fs::set_permissions(&shared, Permissions::from_mode(0o640))?;
+        let mut replacement = AtomicFile::shared(&shared)?;
+        replacement.file_mut().write_all(b"replaced")?;
+        replacement.stored()?.replace()?;
+        assert_eq!(mode(&shared)?, 0o640);
+
+        let folder = directory.path().join("shared-dir");
+        let dir = StagedDir::new(&folder)?;
+        fs::write(dir.path().join("inside.txt"), b"inside")?;
+        dir.create()?;
+        assert_eq!(mode(&folder)?, mode(&plain_dir)?);
+
+        let private = directory.path().join("private.json");
+        AtomicFile::new(&private, b"secret")?.replace()?;
+        assert_eq!(mode(&private)?, 0o600);
         Ok(())
     }
 }

@@ -402,6 +402,7 @@ pub(crate) struct PickerSearchResult {
     pub count_label: Option<String>,
     pub status: Vec<PickerStatus>,
     pub segments: Vec<PickerSegment>,
+    pub empty_search: Option<String>,
     pub hint: Option<String>,
     /// What found these rows: the search without the prefix and locator read around it.
     pub words: String,
@@ -1254,6 +1255,7 @@ pub(crate) fn search(
         }
         segments.push(finished);
     }
+    let mut empty_search = None;
     let mut hint = None;
     let mut words = query.to_owned();
     let mut pages: HashMap<ItemRef, Locator> = HashMap::new();
@@ -1283,6 +1285,9 @@ pub(crate) fn search(
         let (result, total) = search_one(query, sort)?;
         if let Some(read) = &result.shorthand {
             words.clone_from(&read.search);
+        }
+        if result.hits.is_empty() {
+            empty_search = crate::no_matches_unread(&result.unread, language);
         }
         hint = result
             .hint
@@ -1354,6 +1359,7 @@ pub(crate) fn search(
     status.extend(source_status(health, language));
     Ok(PickerSearchResult {
         sections,
+        empty_search,
         hint,
         count_label: total.and_then(|count| catalogue::count_in(language, "picker-result-count", count)),
         status,

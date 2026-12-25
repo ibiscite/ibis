@@ -61,6 +61,53 @@ pub(super) fn clear() {
         return;
     }
     let Ok((lock, generation)) = locked(&root) else { return };
+    purge(&root, &lock, generation);
+}
+
+// Remember only the fingerprint of the selected file. If settings changed
+// outside Ibis, the next opening retires its words under the writers' lock.
+pub(crate) fn observe_library(path: &Path, saved: &crate::settings::Loaded) {
+    if ibis_os::paths::settings_file().as_deref() != Some(path) {
+        return;
+    }
+    let Some(root) = cache_dir() else { return };
+    let marker = root.join("pdf-words.library");
+    let current = match saved.cites() {
+        Ok(settings) => match &settings.portable.library {
+            Some(crate::settings::LibrarySetting::Bibtex(file)) => {
+                Some(Fingerprint::of_bytes(file.as_os_str().as_encoded_bytes()))
+            }
+            _ => None,
+        },
+        Err(_) if !path.exists() => None,
+        Err(_) => return,
+    };
+    if current.is_none() && !marker.exists() {
+        return;
+    }
+    if private_folder(&root).is_err() {
+        return;
+    }
+    let Ok((lock, generation)) = locked(&root) else { return };
+    if marker.exists() {
+        let mut previous = String::new();
+        if let Ok(file) = open_private_file(&marker) {
+            let _ = file.take(65).read_to_string(&mut previous);
+        }
+        if current.as_ref().is_some_and(|id| id.as_str() == previous) {
+            return;
+        }
+        purge(&root, &lock, generation);
+        SETTINGS.fetch_add(1, Ordering::Release);
+    }
+    if let Some(id) = current {
+        let _ = AtomicFile::new(&marker, id.as_str().as_bytes()).and_then(AtomicFile::replace);
+    } else {
+        let _ = fs::remove_file(marker);
+    }
+}
+
+fn purge(root: &Path, lock: &File, generation: u64) {
     let _ = lock.set_len(generation.wrapping_add(1));
     let dir = root.join("pdf-words");
     if fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir())
