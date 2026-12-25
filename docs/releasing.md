@@ -24,7 +24,10 @@ releases. A Mac release with both certificate and Sparkle signing configured
 then moves its channel's signed Sparkle feed
 (`stable/` or `nightly/`) on the `updates` branch, which ibiscite.org serves to
 the Mac app. Its build number is the release time, so it rises across channels.
-Numbered releases also publish the MCP bundles and register them.
+Numbered releases also publish the MCP bundles and list them in the
+[MCP Registry](https://registry.modelcontextprotocol.io), whose own check runs
+before anything is public (`scripts/mcp-registry.sh`).
+If only the listing fails, choose **Re-run failed jobs** on that run.
 Check that listing and its bundle links afterwards.
 Numbered releases update the Homebrew formula. Nightly has none.
 
@@ -43,6 +46,9 @@ plugin changes, raise `version` in `plugins/obsidian/manifest.json`, run
 commit and push, then publish a release tagged with the version alone, such as
 `0.3.14`, with `main.js`, `manifest.json` and `styles.css` attached. The
 repository's Attest release workflow then attests those files.
+
+When `plugins/ibis` changes, raise `version` in its `plugin.json`. The Claude
+manifest names no version, so Claude Code takes each commit as a new one.
 
 Versions follow [SemVer](https://semver.org/). Dependabot sends security
 updates only. Keep signing keys private. Ask before changing secrets or removing releases

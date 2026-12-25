@@ -987,6 +987,11 @@
                 "long": "client",
                 "longAliases": [],
                 "possibleValues": {
+                  "antigravity": {
+                    "aliases": [],
+                    "help": null,
+                    "hidden": false
+                  },
                   "claude-code": {
                     "aliases": [],
                     "help": null,
@@ -1012,6 +1017,11 @@
                     "help": null,
                     "hidden": false
                   },
+                  "devin": {
+                    "aliases": [],
+                    "help": null,
+                    "hidden": false
+                  },
                   "gemini": {
                     "aliases": [],
                     "help": null,
@@ -1023,11 +1033,6 @@
                     "hidden": false
                   },
                   "vscode": {
-                    "aliases": [],
-                    "help": null,
-                    "hidden": false
-                  },
-                  "windsurf": {
                     "aliases": [],
                     "help": null,
                     "hidden": false
@@ -1179,6 +1184,11 @@
                 "long": "client",
                 "longAliases": [],
                 "possibleValues": {
+                  "antigravity": {
+                    "aliases": [],
+                    "help": null,
+                    "hidden": false
+                  },
                   "claude-code": {
                     "aliases": [],
                     "help": null,
@@ -1204,6 +1214,11 @@
                     "help": null,
                     "hidden": false
                   },
+                  "devin": {
+                    "aliases": [],
+                    "help": null,
+                    "hidden": false
+                  },
                   "gemini": {
                     "aliases": [],
                     "help": null,
@@ -1215,11 +1230,6 @@
                     "hidden": false
                   },
                   "vscode": {
-                    "aliases": [],
-                    "help": null,
-                    "hidden": false
-                  },
-                  "windsurf": {
                     "aliases": [],
                     "help": null,
                     "hidden": false
@@ -1403,6 +1413,11 @@
                 "long": "client",
                 "longAliases": [],
                 "possibleValues": {
+                  "antigravity": {
+                    "aliases": [],
+                    "help": null,
+                    "hidden": false
+                  },
                   "claude-code": {
                     "aliases": [],
                     "help": null,
@@ -1428,6 +1443,11 @@
                     "help": null,
                     "hidden": false
                   },
+                  "devin": {
+                    "aliases": [],
+                    "help": null,
+                    "hidden": false
+                  },
                   "gemini": {
                     "aliases": [],
                     "help": null,
@@ -1439,11 +1459,6 @@
                     "hidden": false
                   },
                   "vscode": {
-                    "aliases": [],
-                    "help": null,
-                    "hidden": false
-                  },
-                  "windsurf": {
                     "aliases": [],
                     "help": null,
                     "hidden": false
@@ -9181,7 +9196,7 @@
           }
         },
         "argumentsRequiredElseHelp": false,
-        "description": "Print the highlights and notes made on a reference in Ibis and Zotero",
+        "description": "Print the highlights and notes made on a reference in Zotero",
         "groups": {},
         "hidden": false,
         "longFlag": null,
@@ -11090,6 +11105,11 @@
             "long": "settings-client",
             "longAliases": [],
             "possibleValues": {
+              "antigravity": {
+                "aliases": [],
+                "help": null,
+                "hidden": false
+              },
               "claude-code": {
                 "aliases": [],
                 "help": null,
@@ -11115,6 +11135,11 @@
                 "help": null,
                 "hidden": false
               },
+              "devin": {
+                "aliases": [],
+                "help": null,
+                "hidden": false
+              },
               "gemini": {
                 "aliases": [],
                 "help": null,
@@ -11126,11 +11151,6 @@
                 "hidden": false
               },
               "vscode": {
-                "aliases": [],
-                "help": null,
-                "hidden": false
-              },
-              "windsurf": {
                 "aliases": [],
                 "help": null,
                 "hidden": false

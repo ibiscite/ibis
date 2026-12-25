@@ -74,7 +74,7 @@ pub struct Sample {
 impl Sample {
     pub fn from_result(result: PickerFormatPreviewResult) -> Option<Self> {
         let markup = |line: &ibis_core::contract::picker::PickerPeekText| {
-            crate::display_markup(&line.display, &line.text)
+            crate::picker::rows::display_markup(&line.display, &line.text)
                 .unwrap_or_else(|| glib::markup_escape_text(&line.text).to_string())
         };
         let citation = result.citation?;
@@ -804,7 +804,7 @@ impl Selector {
         } else {
             "picker-format-pin"
         });
-        let pin = crate::row_action(
+        let pin = crate::picker::rows::row_action(
             if entry.pinned {
                 "starred-symbolic"
             } else {

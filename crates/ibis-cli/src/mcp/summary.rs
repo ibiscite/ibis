@@ -18,15 +18,7 @@ pub(super) fn text(tool: &str, data: &Value) -> String {
         "show" => show(data),
         "cite" => cite(data),
         "styles" => styles(data),
-        "libraries" => vec![format!(
-            "{} open librar{}; see libraries for each one's health.",
-            data.get("libraries").and_then(Value::as_array).map_or(0, Vec::len),
-            if data.get("libraries").and_then(Value::as_array).map_or(0, Vec::len) == 1 {
-                "y"
-            } else {
-                "ies"
-            }
-        )],
+        "libraries" => libraries(data),
         "check" => check(data),
         "verify" | "index_status" | "index_pdfs" => data
             .get("message")
@@ -74,37 +66,6 @@ pub(super) fn text(tool: &str, data: &Value) -> String {
     };
     for note in strings(data.get("library_notes")) {
         lines.push(note);
-    }
-    if let Some(findings) = data
-        .get("source_health")
-        .and_then(|health| health["findings"].as_array())
-        .filter(|findings| !findings.is_empty())
-    {
-        lines.push(format!(
-            "Library health: {} finding(s); see source_health and tell the user.",
-            findings.len()
-        ));
-        for finding in findings {
-            let library = finding.get("library").and_then(scalar).unwrap_or_default();
-            match finding["code"].as_str() {
-                Some("refresh-failed") => {
-                    let problem = ["error", "reason"]
-                        .iter()
-                        .filter_map(|name| finding.get(*name).and_then(scalar))
-                        .collect::<Vec<_>>()
-                        .join("; ");
-                    let next = finding["recovery"]["action"].as_str().map(line).unwrap_or_else(|| "review-library".into());
-                    lines.push(format!(
-                        "Library {library}: refresh failed ({problem}); using its last successful read. Next: {next}."
-                    ));
-                }
-                Some("source-warnings") => lines.push(format!(
-                    "Library {library}: {} source warning(s); results may be incomplete. Run ibis libraries to inspect them.",
-                    finding["count"].as_u64().unwrap_or_default()
-                )),
-                _ => {}
-            }
-        }
     }
     if data.contains_key("provenance") {
         lines.push(DATA.to_owned());
@@ -416,19 +377,46 @@ fn added(data: &Map<String, Value>) -> Vec<String> {
 }
 
 fn additions(data: &Map<String, Value>) -> Vec<String> {
-    let mut lines = array(data, "additions")
-        .iter()
-        .filter_map(Value::as_object)
-        .flat_map(added)
-        .collect::<Vec<_>>();
-    let libraries = array(data, "libraries");
-    for library in libraries {
+    let additions = array(data, "additions");
+    if additions.is_empty() {
+        return vec!["This app has asked to add nothing yet.".to_owned()];
+    }
+    additions.iter().filter_map(Value::as_object).flat_map(added).collect()
+}
+
+/// Each library on a line, then its problems, so the agent can say which entry to repair.
+fn libraries(data: &Map<String, Value>) -> Vec<String> {
+    let mut lines = vec![];
+    for library in array(data, "libraries").iter().filter_map(Value::as_object) {
+        let text = |name: &str| library.get(name).and_then(scalar).unwrap_or_default();
+        let count = |name: &str| library.get(name).and_then(Value::as_u64).unwrap_or_default();
+        let add = if library.get("can_add") == Some(&Value::Bool(true)) {
+            " · can_add"
+        } else {
+            ""
+        };
         lines.push(format!(
-            "Library {}: {}, {} references.",
-            library.get("library").and_then(scalar).unwrap_or_default(),
-            library.get("kind").and_then(scalar).unwrap_or_default(),
-            library.get("references").and_then(Value::as_u64).unwrap_or_default()
+            "{} · {} · {} · references: {}{add}",
+            text("name"),
+            text("kind"),
+            text("id"),
+            count("references")
         ));
+        let problems = strings(library.get("problems"));
+        let more = count("problems_total").saturating_sub(problems.len() as u64);
+        lines.extend(problems.into_iter().map(|problem| format!("- {problem}")));
+        if more > 0 {
+            lines.push(format!(
+                "- {more} more; `ibis libraries` lists all of them for the user."
+            ));
+        }
+    }
+    if lines.is_empty() {
+        lines.push("No library is open. Ask the user to choose one in Ibis.".to_owned());
+    }
+    let projects = strings(data.get("projects"));
+    if !projects.is_empty() {
+        lines.push(format!("Projects that take additions: {}.", projects.join(", ")));
     }
     lines
 }

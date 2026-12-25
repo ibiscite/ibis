@@ -15,17 +15,15 @@ For Claude Code, run `claude plugin install ibis --marketplace ibiscite/ibis`.
 
 Run `codex mcp add ibis -- ibis mcp --app-libraries --settings-client codex`.
 
-## Cursor
+The ChatGPT desktop app uses the same setup.
 
-Use **Copy Manual Setup** in Ibis to add the local MCP server.
+## Cursor, VS Code, Google Antigravity, Gemini CLI, Devin Desktop, LM Studio, Zed and Cline
 
-## VS Code
+`ibis agents setup` adds Ibis to each one it finds. For any other app, use
+**Copy Manual Setup** in Ibis to add the local MCP server.
 
-Use **Copy Manual Setup** for the local MCP server.
+## Afterwards
 
-## ChatGPT desktop
-
-Use the same local setup as Codex.
 Test search with a reference the person knows. Ask before changing their
 settings, adding a reference or sharing library or document
 content outside their computer. Read the [CLI details](cli.md#ai-agents-mcp).

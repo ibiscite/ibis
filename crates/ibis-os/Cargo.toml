@@ -30,6 +30,7 @@ keyring = { version = "3.6", default-features = false, features = ["windows-nati
 windows-sys = { version = "0.61.2", features = [
     "Win32_Foundation",
     "Win32_Security",
+    "Win32_Storage_FileSystem",
     "Win32_System_RestartManager",
     "Win32_System_Threading",
     "Win32_UI_Shell",
@@ -50,7 +51,7 @@ zbus = { version = "5.19.0", default-features = false, features = ["p2p"] }
 tempfile = "3.27.0"
 
 # Deny unsafe except in the scoped boundary: asking the system which app holds a folder, how many windows one has,
-# and where the person's home is.
+# where the person's home is, and to rename a file without replacing another.
 [lints.rust]
 unsafe_code = "deny"
 

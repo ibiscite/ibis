@@ -205,11 +205,12 @@ pub(crate) fn undo(
         (!added.is_empty() && super::saved::token(&text, &added) == *expected).then_some(Undone::Saved(added))
     })?;
     let renamed = match &change {
-        Undone::Renamed => super::files::rename(path, &super::files::differences(&current, &before))?,
+        Undone::Renamed => super::files::differences(&current, &before),
         _ => Vec::new(),
     };
-    put_back(store, &target, &current, &backup, &before, cancel)
-        .inspect_err(|_| super::files::undo_renames(&renamed))?;
+    super::files::rename_and(store, path, renamed, || {
+        put_back(store, &target, &current, &backup, &before, cancel)
+    })?;
     if let Undone::Saved(added) = change {
         super::saved::remove(&added);
     }

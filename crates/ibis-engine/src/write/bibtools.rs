@@ -627,6 +627,9 @@ impl Engine {
     /// Answer one [`BibRequest`].
     pub fn bib(&self, request: &BibRequest, cancel: &Cancellation) -> Result<BibResult, EngineError> {
         cancel.check()?;
+        if let Ok(store) = self.project_store() {
+            files::settle_all(&store);
+        }
         match request {
             BibRequest::Check { path } => {
                 let (path, bytes) = self.asked_bib(path, cancel)?;
@@ -1054,10 +1057,10 @@ fn write(
         Alongside::Renamed([]) => bib::replace(store, &target, before, after, cancel),
         Alongside::Renamed(renamed) => {
             bib::check_write(&target, before, cancel)?;
-            let done = files::rename(path, renamed)?;
-            bib::replace(store, &target, before, after, cancel)
-                .map(|token| files::token(&token))
-                .inspect_err(|_| files::undo_renames(&done))
+            files::rename_and(store, path, renamed.to_vec(), || {
+                bib::replace(store, &target, before, after, cancel)
+            })
+            .map(|token| files::token(&token))
         }
         Alongside::Saved(downloaded) => {
             bib::check_write(&target, before, cancel)?;
@@ -1231,6 +1234,106 @@ mod tests {
     }
 
     #[test]
+    fn a_renaming_that_breaks_off_leaves_every_link_whole_and_replaces_no_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = real(&dir);
+        let path = folder.join("refs.bib");
+        let store = Proposals::beside(&folder.join("settings.json"));
+        let _ = store.lock().unwrap();
+        let entry = |name: &str| format!("@book{{lee2026,\n  title = {{Atlas}},\n  file = {{{name}}},\n}}\n");
+        let (old, new) = (folder.join("scan.pdf"), folder.join("Lee.pdf"));
+        let rename = |bib: &dyn Fn() -> Result<(), WriteError>| {
+            let renamed = RenamedFile {
+                key: "lee2026".into(),
+                from: "scan.pdf".into(),
+                to: "Lee.pdf".into(),
+            };
+            files::rename_and(&store, &path, vec![renamed], bib)
+        };
+        let notes = || {
+            std::fs::read_dir(store.dir())
+                .unwrap()
+                .flatten()
+                .filter(|entry| entry.file_name().to_str().unwrap().starts_with("renames-"))
+        };
+        let start = || {
+            let _ = std::fs::remove_file(&new);
+            std::fs::write(&old, "atlas").unwrap();
+            std::fs::write(&path, entry("scan.pdf")).unwrap();
+        };
+        let crash = |written: bool| {
+            start();
+            let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                rename(&|| {
+                    if written {
+                        std::fs::write(&path, entry("Lee.pdf")).unwrap();
+                    }
+                    panic!("Ibis stops here")
+                })
+            }));
+            assert!(stopped.is_err() && new.exists() && !old.exists());
+            assert_eq!(notes().count(), 1);
+        };
+
+        // Before the library was written, the file gets its old name back.
+        crash(false);
+        files::settle_all(&store);
+        assert_eq!((old.exists(), new.exists(), notes().count()), (true, false, 0));
+        // After it, the file keeps its new one, also when the disk lost that.
+        crash(true);
+        std::fs::rename(&new, &old).unwrap();
+        files::settle_all(&store);
+        assert_eq!((old.exists(), new.exists(), notes().count()), (false, true, 0));
+        // Also when another reference wants the old name by now.
+        crash(true);
+        let other = entry("scan.pdf").replace("lee2026", "vale2024");
+        std::fs::write(&path, entry("Lee.pdf") + &other).unwrap();
+        files::settle_all(&store);
+        assert_eq!((old.exists(), new.exists(), notes().count()), (false, true, 0));
+        // While the library can't be read, nothing moves.
+        crash(false);
+        let away = folder.join("away.bib");
+        std::fs::rename(&path, &away).unwrap();
+        files::settle_all(&store);
+        assert_eq!((old.exists(), new.exists(), notes().count()), (false, true, 1));
+        std::fs::rename(&away, &path).unwrap();
+        // Nor while the file is away, and never a file that is not the one noted.
+        std::fs::rename(&new, &away).unwrap();
+        for found in [false, true] {
+            if found {
+                std::fs::write(&new, "another atlas").unwrap();
+            }
+            files::settle_all(&store);
+            assert_eq!((old.exists(), new.exists(), notes().count()), (false, found, 1));
+        }
+        std::fs::rename(&away, &new).unwrap();
+        files::settle_all(&store);
+        assert_eq!((old.exists(), new.exists(), notes().count()), (true, false, 0));
+        // A library that names neither any more has nothing to put right.
+        crash(false);
+        std::fs::write(&path, entry("other.pdf")).unwrap();
+        files::settle_all(&store);
+        assert_eq!((old.exists(), new.exists(), notes().count()), (false, true, 0));
+
+        // A refused change names the file back, and says so when it can't:
+        // another file came to its place, and stays.
+        start();
+        let refused = rename(&|| Err(WriteProblem::NotWritten.into())).unwrap_err();
+        assert_eq!(refused.kind(), WriteProblem::NotWritten);
+        assert!(old.exists() && !new.exists());
+        let refused = rename(&|| {
+            std::fs::write(&old, "restored").unwrap();
+            Err(WriteProblem::NotWritten.into())
+        })
+        .unwrap_err();
+        assert_eq!(refused.kind(), WriteProblem::NotPutBack);
+        assert_eq!(refused.problem().info.message.args["files"], "Lee.pdf");
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "restored");
+        assert_eq!(std::fs::read_to_string(&new).unwrap(), "atlas");
+        assert_eq!(notes().count(), 0);
+    }
+
+    #[test]
     fn attached_files_take_their_references_names_never_replacing_one_and_undo_names_them_back() {
         const LINKED: &str = "@article{lee2026,\n  title = {An Invented Atlas},\n  author = {Lee, Ana},\n  year = 2026,\n  file = {:papers/scan_001.pdf:PDF},\n}\n\n\
             @article{vale2024,\n  title = {Lanterns},\n  author = {Vale, Mira},\n  year = 2024,\n  file = {papers/shared.pdf},\n}\n\n\
@@ -1249,6 +1352,42 @@ mod tests {
             ("refs.bib", LINKED),
         ] {
             std::fs::write(dir.path().join(name), bytes).unwrap_or_else(|error| panic!("{error}"));
+        }
+        // One reference names a shared file from the library's folder, the other in full.
+        let full = std::fs::read_to_string(&path).unwrap().replacen(
+            "file = {papers/shared.pdf}",
+            &format!(
+                "file = {{{}}}",
+                papers.join("shared.pdf").display().to_string().replace('\\', "/")
+            ),
+            1,
+        );
+        let second = |written: &str| {
+            let (first, last) = LINKED.rsplit_once("file = {papers/shared.pdf}").unwrap();
+            format!("{first}{written}{last}")
+        };
+        let bibdesk = "bdsk-file-1 = {YnBsaXN0MDDRAQJccmVsYXRpdmVQYXRoXxARcGFwZXJzL3NoYXJlZC5wZGYICxgAAAAAAAABAQAAAAAAAAADAAAAAAAAAAAAAAAAAAAALA==}";
+        let many = format!("file = {{{}papers/shared.pdf}}", "none.pdf;".repeat(256));
+        let parts = "file = \"papers/\" # \"shared.pdf\"";
+        for (name, text, renamed) in [
+            ("full.bib", full, 1),
+            ("dotted.bib", second("file = {./papers/shared.pdf}"), 1),
+            ("bibdesk.bib", second(bibdesk), 1),
+            // Which files it names can't all be told, so none is renamed.
+            ("many.bib", second(&many), 0),
+            ("parts.bib", second(parts), 0),
+        ] {
+            let path = path.with_file_name(name);
+            std::fs::write(&path, &text).unwrap();
+            let named: Vec<_> = files::plan(&path, &text).1.into_iter().map(|file| file.key).collect();
+            assert_eq!(named, ["lee2026"][..renamed], "{name}");
+        }
+        #[cfg(unix)]
+        {
+            std::fs::create_dir(papers.join("sub")).unwrap();
+            std::os::unix::fs::symlink(papers.join("sub"), dir.path().join("alias")).unwrap();
+            let named = files::plan(&path, &second("file = {alias/../shared.pdf}")).1;
+            assert_eq!(named.len(), 1, "{named:?}");
         }
         let engine = engine(dir.path());
         let cancel = Cancellation::default();

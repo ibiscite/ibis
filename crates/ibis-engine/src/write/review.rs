@@ -31,7 +31,7 @@ impl Proposals {
                 self.save(proposal)?;
                 continue;
             }
-            if proposal.status != Status::Writing {
+            if proposal.status != Status::Writing && !proposal.broke_off() {
                 continue;
             }
             let published = match (&proposal.target, proposal.receipt.as_ref()) {
@@ -43,13 +43,31 @@ impl Proposals {
                             .is_ok_and(|current| Fingerprint::of_bytes(current.text().as_bytes()) == *entry))
                     }),
                 (Destination::Zotero { route, zotero, .. }, Some(Receipt::Zotero { key, version, .. })) => {
-                    // Absence cannot disprove a delayed commit. A later edit
-                    // must never become our version for Undo.
-                    if !matches!(zotero::existing(settings,zotero_root, route, *zotero, key), Ok(Some(seen)) if seen == *version)
-                    {
-                        continue;
+                    match zotero::existing(settings, zotero_root, route, *zotero, key) {
+                        Ok(Some(seen)) if seen == *version => Ok(true),
+                        // Absence cannot disprove a delayed commit, so the next
+                        // try takes the same key. An AI app's request waits for
+                        // the person again.
+                        Ok(None) if proposal.source.is_some() && proposal.status == Status::Writing => {
+                            proposal.status = Status::Pending;
+                            self.save(proposal)?;
+                            continue;
+                        }
+                        // A later edit must never become our version for Undo.
+                        // What an AI app added is the person's by then.
+                        Ok(Some(_)) if proposal.source.is_some() => {
+                            proposal.status = Status::Kept;
+                            self.save(proposal)?;
+                            continue;
+                        }
+                        // It came, and is in the bin.
+                        Err(error) if error.kind() == WriteProblem::Changed => {
+                            proposal.status = Status::Undone;
+                            self.save(proposal)?;
+                            continue;
+                        }
+                        _ => continue,
                     }
-                    Ok(true)
                 }
                 _ => continue,
             };
@@ -158,9 +176,12 @@ fn review_page(
     authorized: impl FnOnce() -> bool,
 ) -> Result<AiAdditionState, WriteError> {
     let store = Proposals::beside(settings_path);
+    super::files::settle_all(&store);
     let entries = store.list()?;
     let entries = if entries.iter().any(|proposal| {
-        proposal.status == Status::Writing || proposal.status == Status::Pending && proposal.source.is_none()
+        proposal.status == Status::Writing
+            || proposal.broke_off()
+            || proposal.status == Status::Pending && proposal.source.is_none()
     }) {
         let _lock = store.lock()?;
         store.recover(
@@ -308,6 +329,10 @@ impl Engine {
         match decision {
             Add { id } => {
                 let mut proposal = store.get(&id)?;
+                if proposal.broke_off() {
+                    let settled = store.recover(vec![proposal], settings, &self.zotero_root())?;
+                    proposal = settled.into_iter().next().ok_or(WriteProblem::UnknownProposal)?;
+                }
                 if proposal.status != Status::Pending || proposal.source.is_none() {
                     return Err(WriteProblem::Decided.into());
                 }
@@ -316,6 +341,7 @@ impl Engine {
                     let identity = Identity::new(&proposal.fields);
                     match self.plan_add(settings, &proposal, Some(&identity), None, cancel)? {
                         Planned::New(plan) => {
+                            proposal.receipt = plan.untaken(proposal.receipt.take())?;
                             self.commit_add(settings, &store, &mut proposal, *plan, cancel)?;
                             let library = proposal.target.library();
                             let _ = self.reload_libraries(Some(library), &Cancellation::default());

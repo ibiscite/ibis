@@ -103,15 +103,41 @@ impl Plan {
         serde_json::to_string_pretty(&self.item).unwrap_or_default()
     }
 
-    pub(super) fn receipt(&self, client: &Client) -> Result<Receipt, WriteError> {
+    /// The keys this addition takes: those `tried` kept for it, or free ones.
+    pub(super) fn receipt(&self, client: &Client, tried: Option<Receipt>) -> Result<Receipt, WriteError> {
         let steps = if self.marked && self.collection.is_none() { 2 } else { 1 };
         let version = self.version.checked_add(steps).ok_or(WriteProblem::ZoteroWrite)?;
+        let (key, attachment) = match tried {
+            Some(Receipt::Zotero { key, attachment, .. }) => (Some(key), attachment),
+            _ => (None, None),
+        };
+        let free = |key: Option<String>| key.map_or_else(|| client.free_key(self.library), Ok);
         Ok(Receipt::Zotero {
-            key: client.free_key(self.library)?,
+            key: free(key)?,
             version,
-            attachment: self.pdf.as_ref().map(|_| client.free_key(self.library)).transpose()?,
+            attachment: self.pdf.as_ref().map(|_| free(attachment)).transpose()?,
             attachment_version: None,
         })
+    }
+
+    /// `tried`, if its item never reached Zotero. Its key is used again: Zotero
+    /// makes one item of a key, even when the first try arrives after all.
+    pub(super) fn untaken(&self, client: &Client, tried: Receipt) -> Result<Option<Receipt>, WriteError> {
+        let Receipt::Zotero { key, .. } = &tried else {
+            return Ok(None);
+        };
+        match client.item_version(self.library, key)? {
+            None => Ok(Some(tried)),
+            Some(_) => Err(WriteProblem::AlreadyInLibrary.into()),
+        }
+    }
+
+    /// Whether Zotero has the item `receipt` names as Ibis wrote it.
+    pub(super) fn unchanged(&self, client: &Client, receipt: &Receipt) -> Result<bool, WriteError> {
+        let Receipt::Zotero { key, version, .. } = receipt else {
+            return Ok(false);
+        };
+        Ok(client.item_version(self.library, key)? == Some(*version))
     }
 }
 
@@ -300,6 +326,7 @@ pub(crate) fn connect(settings: &Path, root: &str, route: &Route, library: Libra
     })
 }
 
+/// [`Client::item_version`] of an addition Ibis lost the reply to.
 pub(super) fn existing(
     settings: &Path,
     root: &str,
@@ -375,13 +402,24 @@ impl Client {
             });
         }
         let item_fields = item.as_object_mut().ok_or(WriteProblem::Invalid)?;
-        let mut extra = Vec::new();
+        // Under what Zotero has no field for: the original date, the court.
+        let mut extra: Vec<String> = item_fields
+            .get("extra")
+            .and_then(Value::as_str)
+            .map_or_else(Vec::new, |text| text.lines().map(str::to_owned).collect());
         for (source, name) in [("DOI", "DOI"), ("ISBN", "ISBN"), ("PMID", "PMID"), ("PMCID", "PMCID")] {
+            let stated = |line: &String| line.split_once(':').is_some_and(|(label, _)| label == name);
             if !template.contains_key(name)
+                && !extra.iter().any(stated)
                 && let Some(value) = fields.get(source).and_then(Value::as_str)
             {
                 extra.push(format!("{name}: {value}"));
             }
+        }
+        if !template.contains_key("originalDate")
+            && let Some(date) = item_fields.get("originalDate").and_then(Value::as_str)
+        {
+            extra.push(format!("original-date: {date}"));
         }
         // Zotero has a field for it since version 8. Before, Better BibTeX reads
         // it from Extra, and Zotero moves it from there when it is updated.
@@ -723,6 +761,8 @@ impl Client {
         }
     }
 
+    /// `key`'s version, none when Zotero has no such item, and
+    /// [`WriteProblem::Changed`] when it is in the bin.
     fn item_version(&self, library: Library, key: &str) -> Result<Option<u64>, WriteError> {
         if !valid_key(key) {
             return Err(WriteProblem::Invalid.into());
@@ -732,13 +772,12 @@ impl Client {
             return Ok(None);
         }
         let item: Value = read_json(response)?;
-        if item["key"] != key || item["data"]["deleted"] == true || item["data"]["deleted"] == 1 {
+        let version = item["version"].as_u64().filter(|_| item["key"] == key);
+        let version = version.ok_or(WriteProblem::ZoteroWrite)?;
+        if item["data"]["deleted"] == true || item["data"]["deleted"] == 1 {
             return Err(WriteProblem::Changed.into());
         }
-        item["version"]
-            .as_u64()
-            .map(Some)
-            .ok_or_else(|| WriteProblem::Changed.into())
+        Ok(Some(version))
     }
 
     /// The item that already has this DOI. Search results are candidates only.
@@ -1841,6 +1880,10 @@ pub(super) mod tests {
                     assert_eq!(payload[0]["key"], item_key);
                     assert_eq!(payload[0]["version"], 0);
                     assert_eq!(payload[0]["title"], "Invented atlas");
+                    // What Zotero has no field for keeps its line, each once.
+                    let extra =
+                        "PMID: 123\njurisdiction: us\nDOI: 10.1234/atlas\nISBN: 9780000000002\noriginal-date: 1887";
+                    assert_eq!(payload[0]["extra"], extra);
                     assert_eq!(payload[0]["tags"], json!([{"tag":MARKER}]));
                     assert_eq!(payload[0]["collections"], json!(["ABCD2345"]));
                     (
@@ -1876,13 +1919,16 @@ pub(super) mod tests {
         });
         let library = Library::Group(42);
         let version = client.library_version(library).unwrap();
-        let fields = json!({"type":"book","title":"Invented atlas","author":[{"family":"Vale"}]});
+        let fields = json!({
+            "type":"book","title":"Invented atlas","author":[{"family":"Vale"}],"DOI":"10.1234/atlas",
+            "PMID":"123","ISBN":"9780000000002","jurisdiction":"us","original-date":{"date-parts":[[1887]]},
+        });
         let plan = client
             .prepare(library, version, fields.as_object().unwrap(), None, true, None)
             .unwrap();
         // Only the route and receipt go in the review journal. The
         // reusable key belongs to the native store and authenticated client.
-        let receipt = plan.receipt(&client).unwrap();
+        let receipt = plan.receipt(&client, None).unwrap();
         let journal = serde_json::to_string(&(&client.route, &receipt)).unwrap();
         assert!(!journal.contains(&client.key));
         let Receipt::Zotero {
@@ -2060,7 +2106,7 @@ pub(super) mod tests {
             key,
             attachment: Some(attachment),
             ..
-        } = plan.receipt(&client).unwrap()
+        } = plan.receipt(&client, None).unwrap()
         else {
             panic!("the receipt names the attachment")
         };

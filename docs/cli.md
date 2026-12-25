@@ -600,7 +600,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--page LABEL` | A printed page supplied by the reader when the PDF's label is unknown. |
 | `--style STYLE` | The CSL style for the citation. Omitted uses APA. |
 
-**`ibis highlights`**: Print the highlights and notes made on a reference in Ibis and Zotero
+**`ibis highlights`**: Print the highlights and notes made on a reference in Zotero
 
 | Option | Does |
 | --- | --- |
@@ -1354,7 +1354,7 @@ biblatex fields or entry types. Otherwise it is classic BibTeX: `journal` and
 `year` fields, with accents, Greek letters and maths written as TeX commands,
 so natbib, BibTeX styles and pdfLaTeX (Overleaf’s default) read them. Text in
 scripts TeX has no command for, such as Chinese, stays as written and needs
-XeLaTeX or LuaLaTeX. `--bibtex` or `--biblatex` chooses. `ibis share` writes
+XeLaTeX or LuaLaTeX. `--bibtex` or `--biblatex` chooses. `ibis pack` writes
 its `References.bib` by the same rule and takes the same two options. One export takes up to 100,000 references, within the 16 MiB
 bound on one result; past it, export a document’s keys or a smaller list.
 
@@ -1599,8 +1599,7 @@ Coauthors only need Quarto or Pandoc to build. To import into a reference
 manager, use `References.bib` or `References.ris`. `References.json` is the
 pack's [reference set](reference-set.md). For a course reading list
 or library reserves system, upload `References.ris`, or `References.csv` in
-[Ibis's CSV template](compatibility.md#csv-template). `ibis pack` is
-the same command. RIS includes supported
+[Ibis's CSV template](compatibility.md#csv-template). RIS includes supported
 references without citation keys and uses the generic `GEN` type for preprints.
 HTML and Markdown flag entries omitted from RIS. Ibis omits unsupported
 reference types and entries whose contributor names RIS would split. Add `--pdfs` (or `--attachments`)
@@ -1804,8 +1803,8 @@ ibis agents remove           # undo; other servers stay
 ```
 
 Setup finds Claude Code, Claude Desktop, Codex and the ChatGPT desktop app,
-Cursor, VS Code, Gemini CLI, Windsurf and LM Studio, using
-`ibis mcp --app-libraries`, and lists what it would write where before it asks.
+Cursor, VS Code, Google Antigravity, Gemini CLI, Devin Desktop (Windsurf until
+2026), LM Studio, Zed and Cline, using `ibis mcp --app-libraries`, and lists what it would write where before it asks.
 Claude Code uses its own `mcp add` command. Codex, its IDE extension and the
 ChatGPT desktop app share `~/.codex/config.toml` (or `$CODEX_HOME`), which gets
 one `[mcp_servers.ibis]` table, keeping its comments and other servers. VS Code
@@ -1814,7 +1813,8 @@ tool on. Other apps get a JSON merge that preserves other servers and settings.
 Ibis keeps a private `<file>.ibis-backup-N` for each direct edit to an
 existing file. A `<file>.ibis-lock` serializes Ibis writes to that file. Ibis
 refuses links, unreadable files and changes based on an outdated connection.
-Claude Desktop and LM Studio need a durable full CLI path. The Ibis plugin
+Claude Desktop, Antigravity, Devin Desktop, LM Studio, Zed and Cline need a
+durable full CLI path. The Ibis plugin
 already connects Claude Code, so setup adds nothing there.
 
 Status reports `connected`, `not-connected`, `stale`, `different` or
@@ -1839,13 +1839,13 @@ as its command is: `bib_check` is `ibis bib check`, `attachments` is
 
 | Tool | Input and result |
 | --- | --- |
-| `libraries` | No input; the open libraries with each one's health and warnings, to explain an empty search. |
+| `libraries` | No input; each open library's `id`, `name`, `kind`, `references`, whether references can be added (`can_add`) and its `problems` in words with their lines, at most 25 of `problems_total`; and the `projects` that take additions. Never a path. |
 | `search` | `query`, optional `limit` (1–25, default 10), `shorthand` for a signal and locator; short hits with checked `ref` values, `complete` and `source_health`; shorthand adds `cited_with` and `searched_for`. |
 | `show` | `ref`; bibliographic fields and `source_health`. |
 | `cite` | Items with `ref` and optional locator/affixes/author omission and `quotation` (which needs a locator), or caller [records](#records-you-send); a key or template `format` or any CSL `style`, locale, form, order, optional `for_app` and `strict`; citation text, notices, losses, warnings, `source_health` and the receipt. |
 | `check` | A manuscript's `text` and its `kind` (`markdown`, `quarto`, `latex` or `typst`), or the absolute `path` of a saved `.md`, `.qmd`, `.Rmd`, `.tex`, `.typ`, `.docx` or `.odt` file; optional `set` (a [reference set](reference-set.md)'s records); `settled`, citations and keys read, and each finding with its `place`, `key` and `problem`, at most 200. A path is read under the local-file rules and its text never comes back; words in a broken citation that no key could be are left out, leaving their place. Quotations cited without a locator are named; looking quotations up in PDFs is `ibis check --quotes`. |
 | `bib_check` | The absolute `path` of a saved `.bib` file; at most 200 findings, each with its `code`, `line`, `key` and `field`, and `more`. The file is never changed. |
-| `styles` | Optional `query`, `limit` and `offset`; matching styles, total and locales. |
+| `styles` | Optional `query`, `limit` and `offset`; matching styles and total; without a `query` also the locales. |
 | `verify` | Citations or a reference list as `text`, optionally `online` to resolve explicit DOIs; each checked against the library, with a `message` and never an added reference. |
 | `index_status` | No input; queued, ready and failed PDF text jobs and scan-recognition progress. |
 | `attachments` | `ref`; the reference's attachments, each with an `id` for `read`, `find` and `quote` and whether its text can be read. |
@@ -1853,7 +1853,7 @@ as its command is: `bib_check` is `ibis bib check`, `attachments` is
 | `find` | `attachment` and `query`; up to 10 passages, each with `pdf_page`, `cite_page` and the matched words in `quote`. `complete` says whether there are more. |
 | `index_pdfs` | `ref`; queues the reference's local PDFs for background text indexing, read through `index_status`. |
 | `quote` | `attachment` and `quote`, with optional `pdf_page`, `page` and `style`. Returns the quote, its pages, a notice and paste-ready `text` when the printed page is known or the person supplied it in `page`. |
-| `page_image` | `attachment`, `pdf_page` and optional `width` (200 to 1600 pixels, 800 by default); the page as a PNG image, for figures, tables, equations and scans. Listed only where the system draws pages (macOS and Windows). |
+| `page_image` | `attachment`, `pdf_page` and optional `width` (200 to 1600 pixels, 800 by default); the page as a PNG image, for figures, tables, equations and scans. Listed only where Ibis can draw pages; on Linux that takes Poppler. |
 | `attachment_file` | `attachment`; the attachment's whole file, of any type and at most 16 MiB, as an embedded resource with its media type and a name made from its title. |
 
 `attachments`, `read`, `find`, `quote`, `page_image` and `attachment_file` are listed only when the person lets AI apps
@@ -2019,14 +2019,14 @@ for you to try again.
 
 | Tool | Input and result |
 | --- | --- |
-| `add_reference` | `identifier` (DOI, arXiv, ISBN or PubMed), optional CSL-JSON `fields` and the `library` ID when several libraries are open. Returns an addition ID and status. |
-| `project_append` | An existing `ref` and the name of a saved project that allows BibTeX additions. Returns an addition ID and status. |
-| `additions` | Lists library IDs and statuses for the connected app’s recent additions. |
+| `add_reference` | `identifier` (DOI, arXiv, ISBN or PubMed), optional CSL-JSON `fields` and the `library` id from `libraries` when several can be added to. Returns an addition ID and status. |
+| `project_append` | An existing `ref` and one of the `projects` from `libraries`. Returns an addition ID and status. |
+| `additions` | No input; what became of the connected app’s recent additions. |
 
 MCP and the desktop app use one journal. `ibis proposals list` lists requests,
 `ibis proposals show ID` displays a request or receipt, and `ibis proposals
 reject ID` declines a pending request. JSON errors include the reason and
-recovery action. After approval, **Settings › AI Apps › Added by AI** lets
+recovery action. After approval, **Added by AI** in the Library window lets
 you keep an addition or remove it if it’s still unchanged.
 
 BibTeX additions are appended atomically, tagged in `keywords` and backed up.

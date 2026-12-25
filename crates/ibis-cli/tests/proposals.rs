@@ -323,15 +323,47 @@ fn mcp_keeps_the_choose_library_recovery_until_a_library_is_named() {
 
     let listed = home.mcp(
         &mcp,
-        &[json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "additions", "arguments": {}}})],
+        &[json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "libraries", "arguments": {}}})],
     );
     let libraries = listed[1]["result"]["structuredContent"]["libraries"]
         .as_array()
         .unwrap();
     assert_eq!(libraries.len(), 2);
-    call["params"]["arguments"]["library"] = libraries[0]["library"].clone();
+    call["params"]["arguments"]["library"] = libraries[0]["id"].clone();
     let replies = home.mcp(&mcp, &[call]);
     assert_eq!(replies[1]["result"]["structuredContent"]["status"], "pending");
+}
+
+/// The app is told which projects it may add to, and only those.
+#[test]
+fn an_unknown_project_is_answered_with_the_ones_that_take_additions() {
+    let home = Home::new();
+    let settings = home.home.config_dir().join(ibis_engine::settings::PROFILE);
+    std::fs::create_dir_all(&settings).unwrap();
+    let bib = home.home.path().join("refs.bib");
+    let ask = |writings: Value| {
+        let saved = json!({"schema_version":2, "writings":writings});
+        std::fs::write(settings.join("settings.json"), saved.to_string()).unwrap();
+        let call = |id, name: &str, arguments: Value| json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":name,"arguments":arguments}});
+        let replies = home.mcp(
+            &["mcp", "--file", "refs.bib"],
+            &[
+                call(1, "libraries", json!({})),
+                call(2, "project_append", json!({"project":"Unknown","ref":"lee2024"})),
+            ],
+        );
+        (
+            replies[1]["result"]["structuredContent"]["projects"].clone(),
+            replies[2]["result"]["content"][0]["text"].as_str().unwrap().to_owned(),
+        )
+    };
+    let project = |name: &str, appends: bool| json!({"name":name,"format":"pandoc","bibliography":bib,"append_to_bibliography":appends});
+    let (projects, said) = ask(json!([project("Thesis", true), project("Private", false)]));
+    assert_eq!(projects, json!(["Thesis"]));
+    assert!(said.contains("Thesis") && !said.contains("Private"), "{said}");
+    let (projects, said) = ask(json!([project("Private", false)]));
+    assert_eq!(projects, json!([]));
+    assert!(!said.contains("Private"), "{said}");
 }
 
 #[test]
