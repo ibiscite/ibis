@@ -54,7 +54,6 @@ delivery to an invented editor.
   that Return copies without sending keys to the shell.
 - Turn **Start at Login** on and off across fresh desktop logins.
 - Capture the picker, Settings and tray in light and dark at
-  `/mnt/project-files/design-polish/linux-desktops/`, or in the machine's test
-  kit. Compare with the GNOME captures, including the system accent, font,
+  `.local/shots/`. Compare with the GNOME captures, including the system accent, font,
   window-button layout and tray icon at 22–24 px. Keep containers and VMs
   under the test kit and record their versions and launch commands in its README.
