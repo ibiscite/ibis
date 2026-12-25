@@ -125,6 +125,107 @@ impl Snapshot {
         Ok(answer)
     }
 
+    /// Reuses a projected insertion's `answer` for `next` when the new field
+    /// `id` landed at the end with the projected flags and every other field
+    /// kept its order and flags.
+    fn reuse(
+        &self,
+        next: &Self,
+        id: &str,
+        app: FieldsApp,
+        code: &str,
+        mut answer: FieldsAnswer,
+    ) -> Option<FieldsAnswer> {
+        if next.notes != self.notes
+            || next.tracked != self.tracked
+            || next.name != self.name
+            || next.prefs != self.prefs
+            || next.fields.len() != self.fields.len()
+        {
+            return None;
+        }
+        let (added, rest) = next.fields.split_last()?;
+        let (pending, before) = self.fields.split_last()?;
+        if added.id != id
+            || added.note != pending.note
+            || added.fixed != pending.fixed
+            || added.held != pending.held
+            || added.id.starts_with('e')
+        {
+            return None;
+        }
+        let suffix = if added.code == code {
+            None
+        } else if app == FieldsApp::Libreoffice {
+            Some(writer_suffix(&added.code, code)?)
+        } else {
+            return None;
+        };
+        if rest.iter().zip(before).any(|(now, before)| {
+            now.code != before.code
+                || now.text != before.text
+                || now.note != before.note
+                || now.fixed != before.fixed
+                || now.held != before.held
+                || now.id.starts_with('e') != before.id.starts_with('e')
+        }) {
+            return None;
+        }
+        let mut seen = std::collections::HashSet::with_capacity(next.fields.len());
+        if !next.fields.iter().all(|field| seen.insert(field.id.as_str())) {
+            return None;
+        }
+        let ids: std::collections::HashMap<_, _> = self
+            .fields
+            .iter()
+            .zip(&next.fields)
+            .map(|(before, now)| (before.id.as_str(), now))
+            .collect();
+        if ids.len() != self.fields.len() {
+            return None;
+        }
+        let map_id = |old: &mut String| {
+            old.clone_from(&ids.get(old.as_str())?.id);
+            Some(())
+        };
+        for edit in &mut answer.edits {
+            let now = ids.get(edit.id.as_str())?;
+            edit.id.clone_from(&now.id);
+            edit.expect.clone_from(&now.code);
+            if edit.id == id
+                && let Some(suffix) = suffix
+            {
+                let (base, tail) = edit.code.rsplit_once(" RND")?;
+                if tail.is_empty() || !tail.bytes().all(|b| b.is_ascii_alphanumeric()) {
+                    return None;
+                }
+                edit.code = format!("{base} {suffix}");
+            }
+        }
+        for kept in &mut answer.kept {
+            map_id(&mut kept.id)?;
+        }
+        for field in answer
+            .move_fields
+            .iter_mut()
+            .chain(&mut answer.unprinted)
+            .chain(&mut answer.damaged)
+        {
+            map_id(field)?;
+        }
+        for step in &mut answer.steps {
+            match step {
+                MoveStep::ToNote { id, .. } => map_id(id)?,
+                MoveStep::ToText { citations } => {
+                    for citation in citations {
+                        map_id(&mut citation.id)?;
+                    }
+                }
+            }
+        }
+        Some(answer)
+    }
+
     /// What a write must find unchanged: the preferences, and each field's
     /// id, code, text and note, but not where it sits.
     fn shape(&self) -> Shape<'_> {
@@ -139,6 +240,12 @@ impl Snapshot {
 }
 
 type Shape<'a> = (&'a Option<String>, Vec<(&'a str, &'a str, &'a str, u32)>);
+
+fn writer_suffix<'a>(now: &'a str, bare: &str) -> Option<&'a str> {
+    let suffix = now.strip_prefix(bare)?.strip_prefix(' ')?;
+    let id = suffix.strip_prefix("RND")?;
+    (!id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric())).then_some(suffix)
+}
 
 /// One write, as the desktop scripts take it: the text with `\r` between
 /// paragraphs and its formatting as `(start, end, flags)` spans counted in
@@ -652,8 +759,8 @@ fn run_steps(
         FieldsApp::Libreoffice | FieldsApp::GoogleDocs => code.trim().trim_start_matches("ADDIN "),
     };
     // Resolve the new references, and hear any refusal, before Word can change
-    // the selection or add a space. The final formatting still uses the
-    // field's actual position because it can change what the style prints.
+    // the selection or add a space. When the new citation lands at the end as
+    // projected, reuse this answer instead of formatting again.
     let mut projected = snapshot.clone();
     let id = "pending";
     projected.fields.push(DocField {
@@ -665,22 +772,22 @@ fn run_steps(
         fixed: false,
         held: false,
     });
-    let planned = match ask(&projected, Some((id, set.clone())), false) {
+    let (planned, projected_ok) = match ask(&projected, Some((id, set.clone())), false) {
         Err(Problem::Refused(reason))
             if matches!(
                 reason.as_str(),
                 "citation" | "locator-not-printed" | "style-cannot-write"
             ) =>
         {
-            ask(&snapshot, None, false)?
+            (ask(&snapshot, None, false)?, false)
         }
-        planned => planned?,
+        planned => (planned?, true),
     };
     let insert = match set {
         // A new bibliography goes under a heading of its own, as the style names its list.
         FieldSet::Bibliography => Insertion::Bibliography {
             code: code.into(),
-            heading: planned.bibliography_heading,
+            heading: planned.bibliography_heading.clone(),
         },
         _ => Insertion::Citation {
             code: code.into(),
@@ -688,6 +795,9 @@ fn run_steps(
             raised: planned.raised,
         },
     };
+    let planned =
+        (projected_ok && !matches!(set, FieldSet::Bibliography) && !planned.notes && app != FieldsApp::GoogleDocs)
+            .then_some(planned);
     let id = document.placeholder(insert)?;
     let written = (|| {
         let next = document.read()?;
@@ -709,7 +819,10 @@ fn run_steps(
         if next.fields.iter().any(typed) {
             return Err(Problem::Changed);
         }
-        let answer = ask(&next, Some((&id, set)), false)?;
+        let answer = match planned.and_then(|planned| projected.reuse(&next, &id, app, code, planned)) {
+            Some(answer) => answer,
+            None => ask(&next, Some((&id, set)), false)?,
+        };
         store(document, &next, &answer, Some(&id))
     })();
     // A timed-out Apple Event may still write the field. Leave it for review.
