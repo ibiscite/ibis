@@ -972,7 +972,7 @@ fn refresh(
 
     // During an insertion or revision, leave the other fields untouched.
     // An explicit refresh has no set operations and settles the whole document.
-    let delayed = (waits || prefs.delay_updates) && count != 0;
+    let delayed = (waits || prefs.options.delay_updates) && count != 0;
     let mut edits = Vec::new();
     let mut kept = Vec::new();
     let mut stale = Vec::new();

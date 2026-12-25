@@ -420,7 +420,7 @@ class WriterLiveTest(unittest.TestCase):
         before = self.writer.Writer(self.document).read()
         self.assertEqual(self.restyle(language="German (Germany)"), [])
         self.assertEqual(self.preferences, {"style": "APA", "language": "",
-                                            "include_url": False, "journal_abbreviations": True})
+                                            "include_url": False, "journal_abbreviations": True, "delay_updates": False})
         for text in (self.mark().getString(), self.listed()):
             self.assertIn("o. J.", " ".join(text.split()))
         self.assertEqual(self.restyle(), [])
@@ -457,6 +457,18 @@ class WriterLiveTest(unittest.TestCase):
         self.assertEqual(self.restyle(include_url=False, journal_abbreviations=True), [])
         self.assertFalse(self.preferences["journal_abbreviations"])
         self.assertEqual(prefs(), xml)
+
+    def test_other_citations_wait_when_updates_are_delayed(self):
+        self.type("Claim.")
+        self.cite(VALE, style="ieee")
+        self.assertEqual(self.restyle(delay_updates=True), [])
+        self.view().gotoRange(self.body.getStart(), False)
+        self.assertEqual(self.cite(FEN, style="ieee"), [])
+        self.assertEqual(self.body.getString().count("[1]"), 2)
+        self.assertEqual(self.command("refresh"), [])
+        self.assertIn("[2]", self.body.getString())
+        self.assertEqual(self.restyle(), [])
+        self.assertTrue(self.preferences["delay_updates"])
 
     def test_unchanged_apply_and_cancel_leave_even_pasted_fields_alone(self):
         self.paste_from_word()

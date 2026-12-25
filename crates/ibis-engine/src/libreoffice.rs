@@ -361,6 +361,7 @@ fn extension() -> Vec<u8> {
         ("style-language", "word-pane-style-language"),
         ("include_url", "word-pane-include-paginated-urls"),
         ("journal_abbreviations", "word-pane-use-medline-abbreviations"),
+        ("delay_updates", "word-pane-delay-updates"),
         ("step-entries", "word-pane-edit-bibliography"),
         ("step-unlink", "word-pane-unlink"),
         ("unlink-title", "word-pane-unlink-title"),

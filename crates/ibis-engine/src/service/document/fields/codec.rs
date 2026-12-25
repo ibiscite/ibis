@@ -113,7 +113,6 @@ pub(super) struct Prefs {
     /// The style and language Ibis last wrote here.
     note: Option<String>,
     pub(super) options: DocumentOptions,
-    pub(super) delay_updates: bool,
     /// The request takes the document out of a note style.
     pub(super) left_notes: bool,
     /// Writer kept these citations itself. A Word file that still says so was
@@ -265,7 +264,6 @@ impl Prefs {
             },
             note: None,
             options: DocumentOptions::default(),
-            delay_updates: false,
             left_notes: false,
             from_writer: false,
         };
@@ -278,6 +276,7 @@ impl Prefs {
         let mut noted = None;
         let mut urls = Vec::new();
         let mut journals = Vec::new();
+        let mut delays = Vec::new();
         let mut changes = Vec::new();
         loop {
             let start = reader.buffer_position() as usize;
@@ -368,7 +367,10 @@ impl Prefs {
                                     }
                                     continue;
                                 }
-                                "delayCitationUpdates" => result.delay_updates = enabled,
+                                "delayCitationUpdates" => {
+                                    result.options.delay_updates = enabled;
+                                    delays.push(attr("value")?.2.clone());
+                                }
                                 "includeURL" => {
                                     result.options.include_url = enabled;
                                     urls.push(attr("value")?.2.clone());
@@ -415,6 +417,12 @@ impl Prefs {
                     journals,
                     result.options.journal_abbreviations,
                     options.journal_abbreviations,
+                ),
+                (
+                    "delayCitationUpdates",
+                    delays,
+                    result.options.delay_updates,
+                    options.delay_updates,
                 ),
             ] {
                 if old != wanted {

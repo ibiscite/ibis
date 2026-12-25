@@ -243,6 +243,7 @@ struct Selection {
     language: usize,
     include_url: bool,
     journal_abbreviations: bool,
+    delay_updates: bool,
 }
 
 /// A document can name a style or language outside the list.
@@ -287,6 +288,7 @@ impl<R: BufRead, W: Write> Writer<'_, R, W> {
             language: selected(&mut languages, locale.as_deref().unwrap_or_default()),
             include_url: options.include_url,
             journal_abbreviations: options.journal_abbreviations,
+            delay_updates: options.delay_updates,
         };
         let answer = self.ask(json!({
             "action":"dialog", "selected":shown,
@@ -302,6 +304,7 @@ impl<R: BufRead, W: Write> Writer<'_, R, W> {
         let options = DocumentOptions {
             include_url: chosen.include_url,
             journal_abbreviations: chosen.journal_abbreviations,
+            delay_updates: chosen.delay_updates,
         };
         // Wait until Apply to turn fields pasted from Word into Writer marks.
         let pasted = snapshot

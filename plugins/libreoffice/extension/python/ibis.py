@@ -100,12 +100,12 @@ class Dialog:
 
 
 def dialog(styles, languages, selected):
-    shown = Dialog("step-restyle", 300, 148)
+    shown = Dialog("step-restyle", 300, 169)
     languages[0] = WORDS["style-language"]
     for y, name, entries in ((7, "style", styles), (42, "language", languages)):
         shown.add(name + "-label", "FixedText", 8, y, 284, Label=WORDS[name])
         shown.add(name, "ListBox", 8, y + 14, 284, Dropdown=True, StringItemList=tuple(entries))
-    checks = ("include_url", "journal_abbreviations")
+    checks = ("include_url", "journal_abbreviations", "delay_updates")
     for index, name in enumerate(checks):
         shown.add(name, "CheckBox", 8, 77 + index * 21, 284, 20,
                   Label=WORDS[name], MultiLine=True, State=int(selected[name]))

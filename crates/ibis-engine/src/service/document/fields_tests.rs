@@ -334,7 +334,7 @@ fn writer_changes_only_the_chosen_preferences() {
             r#"<prefs><pref name="automaticJournalAbbreviations" value="true"/>"#,
         );
     assert_eq!(on.xml, expected);
-    assert!(on.options.journal_abbreviations && on.delay_updates);
+    assert!(on.options.journal_abbreviations && on.options.delay_updates);
     options.include_url = false;
     let off = Prefs::read(&on.xml, app, Some(change(options, None))).unwrap();
     assert_eq!(off.xml, expected.replace("value='1'", r#"value="false""#));
@@ -348,6 +348,7 @@ fn writer_renders_both_options_in_the_same_refresh() {
     let options = DocumentOptions {
         include_url: true,
         journal_abbreviations: true,
+        ..DocumentOptions::default()
     };
     let FieldsResult::Refreshed(on) = engine
         .document_fields_with_options(&request, Some(options), &Cancellation::default(), &mut |_, _| ())
