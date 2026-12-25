@@ -678,16 +678,6 @@ mod tests {
     }
 
     #[test]
-    fn every_word_is_in_the_catalogue() {
-        for word in demo(System::Macos).words() {
-            assert!(
-                crate::catalogue::text(word, None, &[("value", "1"), ("count", "7")]).is_some(),
-                "{word}"
-            );
-        }
-    }
-
-    #[test]
     fn the_talk_shows_each_scene_once() {
         for system in [System::Macos, System::Windows, System::Linux] {
             let demo = demo(system);

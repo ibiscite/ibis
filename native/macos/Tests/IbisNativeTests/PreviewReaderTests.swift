@@ -18,6 +18,23 @@ private func looseDocument() -> PreviewDocumentInfo {
 }
 
 final class PreviewReaderTests: XCTestCase {
+    func testIncompleteSearchNeverClaimsNoMatchesOrAFinalCount() {
+        for total in [0, 3] {
+            let label = PreviewReader.matchCount(total: total, index: nil, searching: false, failed: true,
+                                                 empty: false) { id, _ in id }
+            XCTAssertTrue(label.contains("find-incomplete"))
+            XCTAssertFalse(label.contains("no-matches"))
+            XCTAssertEqual(label.contains("find-count"), total > 0)
+        }
+    }
+
+    func testFitIncludesBothScaledMargins() {
+        for width: CGFloat in [480, 900, 1200] {
+            let scale = PreviewCanvasZoom.fit(viewport: width, page: 612, margin: 16)
+            XCTAssertEqual(scale * 644, width, accuracy: 0.001)
+        }
+    }
+
     func testPreviewLooseFileKeepsExplicitLibrary() {
         let loose = PreviewOpenRequest(target: .file(path: "tides.pdf"), libraryFile: "references.bib")
         XCTAssertEqual(loose.withLibraryFallback("default.bib").libraryFile, "references.bib")

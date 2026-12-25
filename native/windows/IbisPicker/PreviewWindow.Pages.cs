@@ -277,7 +277,7 @@ public sealed partial class PreviewWindow
     private void DrawPageFailure(uint number)
     {
         var info = pageInfo.GetValueOrDefault(number) ?? new WinPreviewPage(number, estimateWidth,
-            estimateHeight, 0, null, null, Phrase("preview-pdf-page", ("page", Number(number))), "");
+            estimateHeight, 0, null, null, "", Phrase("preview-pdf-page", ("page", Number(number))), "");
         var visible = RealizePage(info);
         ClearTiles(visible);
         visible.Failed = true;

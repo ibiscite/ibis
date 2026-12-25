@@ -69,8 +69,7 @@ pub fn listed(id: &str) -> Option<OutputRef> {
     outputs::find(id).map(OutputRef::from_entry)
 }
 
-/// The output a stored id means: an id this Ibis does not list, or none,
-/// fails closed to the engine's default.
+/// Keep unavailable saved ids so the editor cannot cite in a different style.
 pub fn stored(id: Option<&str>) -> OutputRef {
     OutputRef::from_entry(outputs::or_default(id))
 }

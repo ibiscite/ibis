@@ -932,7 +932,12 @@ fn record_output() -> Value {
         "properties": {
             "ref": {"type": "string", "description": "Pass unchanged to show or cite."},
             "type": {}, "title": {}, "year": {}, "container": {}, "doi": {},
-            "authors": {"type": "array", "items": {"type": "string"}}
+            "authors": {"type": "array", "items": {"type": "string"}},
+            "losses": {"type": "array", "description": "Fields withheld from this reference and why.", "items": {
+                "type": "object",
+                "properties": {"item": {"type": "integer"}, "field": {"type": "string"}, "reason": {"type": "string"}},
+                "required": ["item", "field", "reason"]
+            }}
         },
         "required": ["ref"]
     })

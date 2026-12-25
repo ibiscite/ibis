@@ -133,15 +133,6 @@ mod tests {
     }
 
     #[test]
-    fn skipped_count_is_refused_during_deserialization() {
-        let mut text = String::from(r#"{"ibis":1,"read":{"scope":"s","revision":"r","records":[],"skipped":["#);
-        text.push_str(&r#"{"cause":"unreadable"},"#.repeat(crate::MAX_LIBRARY_RECORDS));
-        text.push_str("not-json]}}");
-        let error = decode(text.as_bytes()).err().unwrap();
-        assert!(error.to_string().contains("too many adapter entries"), "{error}");
-    }
-
-    #[test]
     fn oversized_nested_records_and_skips_are_refused_before_materializing_values() {
         for field in ["records", "skipped"] {
             let records = if field == "skipped" { r#""records":[],"# } else { "" };

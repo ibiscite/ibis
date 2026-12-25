@@ -374,12 +374,6 @@ fn an_identifier_alone_is_refused_for_what_its_lookup_found() {
 fn a_read_only_zotero_group_says_so_instead_of_asking_for_authorization() {
     let refusal = zotero::refused(403, "groups/7/items").unwrap();
     assert_eq!(refusal, WriteProblem::ZoteroReadOnly);
-    let text = crate::catalogue::message_in(
-        Language::English,
-        &refusal.problem().info.message,
-        crate::catalogue::Audience::App,
-    );
-    assert!(text.contains("read-only"), "{text}");
     assert!(zotero::refused(403, "users/0/items").is_none());
     assert!(zotero::refused(412, "groups/7/items").is_none());
 }

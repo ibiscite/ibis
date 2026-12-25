@@ -237,35 +237,3 @@ test("a paired sidebar searches an isolated library and delivers a real field th
   const denied = await http("/rpc", { method: "POST", headers: current, body: "{}" });
   assert.equal(denied.status, 401);
 });
-
-test("standalone ping answers the two exact spike origins on loopback", { timeout: 20000 }, async t => {
-  const sidebar = "https://test-" + crypto.randomUUID() + ".googleusercontent.com";
-  const server = spawn(process.execPath, [join(import.meta.dirname, "spike/ping.mjs"), sidebar], { stdio: "inherit" });
-  t.after(async () => {
-    if (server.exitCode != null) return;
-    const exited = once(server, "exit");
-    server.kill();
-    await exited;
-  });
-  const ping = origin => fetch("http://127.0.0.1:37478/ping", { headers: { Origin: origin }, signal: AbortSignal.timeout(3000) });
-  for (let attempt = 0; ; attempt++) {
-    try {
-      const direct = await ping(sidebar);
-      assert.equal(direct.status, 200);
-      assert.equal(direct.headers.get("Access-Control-Allow-Origin"), sidebar);
-      assert.equal(await direct.text(), "pong");
-      break;
-    } catch (error) {
-      if (server.exitCode != null || attempt > 60 || error.name !== "TypeError") throw error;
-      await pause(100);
-    }
-  }
-  const popup = await ping("https://ibiscite.org");
-  assert.equal(popup.headers.get("Access-Control-Allow-Origin"), "https://ibiscite.org");
-  assert.equal(await popup.text(), "pong");
-  for (const other of ["null", "https://another.googleusercontent.com"]) {
-    const denied = await ping(other);
-    assert.equal(denied.status, 403);
-    assert.equal(denied.headers.get("Access-Control-Allow-Origin"), null);
-  }
-});

@@ -60,14 +60,14 @@ impl Work {
             system: crate::SYSTEM,
             id,
         });
-        let choice = crate::format::choose(saved, app.as_ref()).id;
-        let output = outputs::or_default(choice.as_deref());
-        let output = if output.exports_records || output.zotero_items {
+        let choice = crate::format::choose(saved, app.as_ref());
+        let output = if outputs::named(&choice.output).is_some_and(|entry| entry.exports_records || entry.zotero_items)
+        {
             OutputSpec::Csl {
                 style: outputs::DEFAULT_STYLE.into(),
             }
         } else {
-            output.output.clone()
+            choice.output
         };
         let count = items.len();
         let citation = self.cite(

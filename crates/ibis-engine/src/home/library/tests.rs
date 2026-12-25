@@ -579,6 +579,13 @@ fn a_reference_the_file_has_is_not_typed_in_again() {
 }
 
 #[test]
+fn library_rows_show_the_pickers_entry_warning() {
+    let mut page =
+        Page::new("@book{a,title={Invented Shore}}\n@book{b,title={Invented Bay}}\n@book{broken,title={Unclosed\n");
+    assert_eq!(page.all().matches, "2 references · 1 entry to check");
+}
+
+#[test]
 fn the_library_says_how_many_entries_it_left_out() {
     let lantern = "@book{lantern,title={Invented Lantern}}";
     let mut page = Page::new(&format!(
@@ -753,6 +760,36 @@ fn intake_says_on_the_reference_that_its_pdf_is_missing() {
     assert!(review.rows[0].reason.contains("PDF"), "{said}");
     let message = review.message.unwrap();
     assert!(message.contains("read: 0") && message.contains("open: 1"), "{message}");
+}
+
+#[test]
+fn intake_recognizes_the_attached_file_even_under_another_name() {
+    let mut page = Page::new("@book{moon,title={Invented moon},file={moon.pdf}}\n");
+    read_papers(page.dir.path(), &mut page.work);
+    let original = PathBuf::from(paper(page.dir.path(), "moon", "Other metadata", "10.5555/moon"));
+    let other = page.path("copy.pdf");
+    std::fs::copy(&original, &other).unwrap();
+    for path in [original, other] {
+        let review = page.files(&[&path]);
+        let row = &review.rows[0];
+        assert!(row.state == IntakeState::Available);
+        assert!(row.reason.contains("Invented moon"), "{}", row.reason);
+        assert_eq!(row.existing.as_ref(), Some(&page.record("moon").id));
+        if path == page.path("copy.pdf") {
+            assert!(
+                matches!(
+                    page.change(SaveIntake {
+                        revision: review.revision,
+                        picks: vec![0]
+                    }),
+                    HomeResult::LibraryChanged { .. }
+                ),
+                "{}",
+                page.text()
+            );
+            assert_eq!(page.all().total, 2);
+        }
+    }
 }
 
 /// The PDFs go beside the library, under its own entry, and Undo takes both.
@@ -999,15 +1036,6 @@ fn intake_keeps_every_decision_when_it_is_read_again() {
             ("Invented hills", true)
         ]
     );
-}
-
-#[test]
-fn intake_sends_no_prose_before_it_is_asked() {
-    let page = Page::new("");
-    page.settings(json!({"online_actions":true}));
-    let prose = page.pasted("An invented finding nobody has published");
-    assert!(prose.look_up.is_some());
-    assert_eq!(titles(&prose), ["An invented finding nobody has published"]);
 }
 
 /// Answers a DOI and finds nothing else, and tells every request it got.
@@ -1474,7 +1502,14 @@ fn the_list_shows_what_an_ai_app_added_until_the_person_looked_at_it() {
         .engine
         .add_from_ai(&settings, Some("codex"), "Invented", request, &stop)
         .unwrap();
-    if page.all().lists.last().unwrap().count == 0 {
+    assert_eq!(page.all().lists.last().unwrap().count, 1);
+    if !page.text().contains("Invented Harbour") {
+        let pending = page.read(HomeLibraryQuery {
+            list: Some(HomeLibraryListId::AddedByAi {}),
+            ..Default::default()
+        });
+        assert!(pending.rows.is_empty());
+        assert_eq!(pending.matches, "One reference from an AI app waits for your answer");
         page.work
             .engine
             .review_ai_addition(

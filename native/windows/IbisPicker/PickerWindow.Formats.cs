@@ -406,6 +406,15 @@ public sealed partial class PickerWindow
             AutomationProperties.SetLiveSetting(sentenceText, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
             page.Children.Add(sentenceText);
 
+            if (sample?.NoteMark is { } noteMark)
+            {
+                var note = new Paragraph();
+                ShowDisplay(note.Inlines, citation.Display, citation.Text, singleLine: false);
+                note.Inlines.Insert(0, new Run { Text = noteMark + " " });
+                var separator = Themed.Divided();
+                separator.Child = SampleText("FormatPreviewNote", note);
+                page.Children.Add(separator);
+            }
             if (result.Entry is { } entry)
             {
                 if (sample?.Heading is { } title)
@@ -421,15 +430,6 @@ public sealed partial class PickerWindow
                     page.Children.Add(heading);
                 }
                 page.Children.Add(SampleBibliography(entry, sample?.HangingIndent == true));
-            }
-            if (sample?.NoteMark is { } noteMark)
-            {
-                var note = new Paragraph();
-                ShowDisplay(note.Inlines, citation.Display, citation.Text, singleLine: false);
-                note.Inlines.Insert(0, new Run { Text = noteMark + " " });
-                var separator = Themed.Divided();
-                separator.Child = SampleText("FormatPreviewNote", note);
-                page.Children.Add(separator);
             }
 
             var scroll = new ScrollViewer

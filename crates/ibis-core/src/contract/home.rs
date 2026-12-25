@@ -716,6 +716,7 @@ pub enum IntakeState {
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct IntakeRow {
+    pub existing: Option<ItemRef>,
     pub title: String,
     pub state: IntakeState,
     pub reason: String,

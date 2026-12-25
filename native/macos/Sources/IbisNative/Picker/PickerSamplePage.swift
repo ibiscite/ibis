@@ -2,8 +2,7 @@ import AppKit
 import SwiftUI
 
 /// A small page in the chosen format: the engine's invented sentence with the
-/// citation marked, then the bibliography under the style's heading, or the
-/// citation as a footnote for notes styles. The shell only lays it out.
+/// citation marked or shown as a footnote, then the bibliography.
 struct PickerSamplePage: View {
     @Environment(\.pickerLayout) private var scale
     let sample: PickerFormatSample
@@ -22,6 +21,10 @@ struct PickerSamplePage: View {
     private var page: some View {
         VStack(alignment: .leading, spacing: scale.spacing) {
             PickerPageText(text: sentence)
+            if let mark = sample.noteMark {
+                Divider()
+                PickerPageText(text: footnote(mark))
+            }
             if let heading = sample.heading, let entry {
                 Text(heading)
                     .font(.system(size: scale.bodyPoints, weight: .semibold, design: .serif))
@@ -34,11 +37,6 @@ struct PickerSamplePage: View {
                 if entry.display.nodes.isEmpty {
                     PickerPageText(text: Self.page([], fallback: entry.text, scale: scale, hanging: sample.hangingIndent))
                 }
-            }
-            if let mark = sample.noteMark {
-                Spacer(minLength: scale.spacing)
-                Divider()
-                PickerPageText(text: footnote(mark))
             }
         }
     }

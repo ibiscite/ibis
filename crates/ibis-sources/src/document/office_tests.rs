@@ -474,30 +474,16 @@ fn replacements_that_do_not_fit_the_text_are_refused() {
 }
 
 #[test]
-fn the_office_child_refuses_marker_counts_before_returning_an_answer() {
-    let body = "<text:p>[@a]</text:p>".repeat(super::super::MAX_CITATIONS + 1);
-    let request = super::super::frame(&super::super::Command::ScanOffice, &odt(&body)).unwrap();
-    let mut answer = Vec::new();
-    assert_eq!(super::super::child::serve(&request[..], &mut answer), 0);
-    assert!(matches!(
-        super::super::split(answer).unwrap(),
-        (super::super::Answer::Refused(Refusal::TooLarge), bytes) if bytes.is_empty()
-    ));
-}
-
-#[test]
 fn the_office_child_bounds_one_paragraph_references_and_diagnostics() {
     let limit = super::super::MAX_CITATIONS;
-    let at_limit = odt(&format!("<text:p>{}</text:p>", "[@a]".repeat(limit)));
-    assert_eq!(scan(&at_limit).unwrap().citations.len(), limit);
+    // The same counts bound a note, where no citation looks back for its quotation.
+    let note = |text: String| format!("<text:note-body><text:p>{text}</text:p></text:note-body>");
+    let at_limit = odt(&note("[@a]".repeat(limit)));
+    assert_eq!(scan(&at_limit).unwrap().left.len(), limit);
     for body in [
-        format!("<text:p>{}</text:p>", "[@a]".repeat(limit + 1)),
-        format!("<text:p>{}</text:p>", "[@a; @b]".repeat(limit / 2 + 1)),
+        note("[@a]".repeat(limit + 1)),
+        note("[@a; @b]".repeat(limit / 2 + 1)),
         format!("<text:p>{}</text:p>", "[@a @b]".repeat(limit + 1)),
-        format!(
-            "<text:note-body><text:p>{}</text:p></text:note-body>",
-            "[@a]".repeat(limit + 1)
-        ),
     ] {
         assert!(matches!(scan(&odt(&body)), Err(Refusal::TooLarge)));
     }

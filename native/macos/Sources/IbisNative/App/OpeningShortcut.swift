@@ -112,23 +112,30 @@ struct OpeningShortcut: Equatable {
         return shortcut
     }
 
-    func conflictsWithPicker(at code: UInt16) -> Bool {
-        if modifiers == [.option], code == kVK_Return || code == kVK_ANSI_KeypadEnter { return true }
-        let keyText = Self.character(code, on: modifiers.intersection([.command, .shift])) ?? key.symbol
-        let isLetter: (String, Int) -> Bool = { letter, position in
-            keyText == letter || (code == position && Self.asciiLetter(keyText) == nil)
+    func conflictsWithPicker(at code: UInt16, keys: [PickerKeyChord]) -> Bool {
+        let text = Self.character(code, on: modifiers.intersection([.command, .shift])) ?? key.symbol
+        let character: String
+        switch Int(code) {
+        case kVK_Return, kVK_ANSI_KeypadEnter: character = "\r"
+        case kVK_Delete: character = "\u{7f}"
+        default: character = text
         }
-        if modifiers == [.command, .option] { return isLetter("o", kVK_ANSI_O) }
-        guard modifiers == [.command, .shift] else { return false }
-        return isLetter("f", kVK_ANSI_F) || isLetter("o", kVK_ANSI_O) || isLetter("p", kVK_ANSI_P)
-            || ["=", "+", "/", "?"].contains(keyText)
+        return keys.contains { chord in
+            guard let binding = PickerActionKey(chord) else { return false }
+            if binding.matches(character, modifiers: modifiers) { return true }
+            guard Self.asciiLetter(character) == nil,
+                  let physical = Self.letters.first(where: { $0.code == code }) else { return false }
+            return binding.matches(physical.symbol, modifiers: modifiers)
+        }
     }
 
     private func validated() throws -> Self {
         guard !modifiers.intersection([.control, .option, .command]).isEmpty else {
             throw ShortcutRefusal.needsModifier
         }
-        guard modifiers != [.command], !conflictsWithPicker(at: resolvedCode()) else { throw ShortcutRefusal.reserved }
+        if modifiers == [.command] || (modifiers == [.option] && [kVK_Return, kVK_ANSI_KeypadEnter].contains(Int(key.code))) {
+            throw ShortcutRefusal.reserved
+        }
         return self
     }
 

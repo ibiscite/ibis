@@ -12,6 +12,7 @@ const LIMIT: usize = 64;
 
 struct Style {
     info: OutputInfo,
+    zotero: Option<String>,
     xml: Arc<str>,
     language: Option<String>,
 }
@@ -30,6 +31,7 @@ fn parse(xml: Arc<str>) -> Result<Style, EngineError> {
     reader.config_mut().trim_text(true);
     let mut elements = Vec::<String>::new();
     let mut title = None;
+    let mut zotero = None;
     let mut root = false;
     let mut layout = false;
     let mut language = None;
@@ -62,6 +64,10 @@ fn parse(xml: Arc<str>) -> Result<Style, EngineError> {
                     if !namespace {
                         return Err(invalid());
                     }
+                } else if name == "id" && elements.len() == 2 && elements[1] == "info" {
+                    let text = reader.read_text(tag.name()).map_err(|_| invalid())?;
+                    zotero = zotero_slug(text.trim()).map(|_| text.trim().to_owned());
+                    continue;
                 } else if name == "title" && elements.len() == 2 && elements[1] == "info" {
                     let text = reader.read_text(tag.name()).map_err(|_| invalid())?;
                     if text.contains('<') {
@@ -96,6 +102,7 @@ fn parse(xml: Arc<str>) -> Result<Style, EngineError> {
     let resolved = ibis_csl::ResolvedOutput::custom(&id, xml.clone(), language.as_deref(), None)
         .map_err(crate::service::formatting::formatter_error)?;
     Ok(Style {
+        zotero,
         info: OutputInfo {
             output: OutputSpec::Csl { style: id.clone() },
             id,
@@ -117,7 +124,19 @@ fn read(path: &Path) -> Result<Style, EngineError> {
     parse(String::from_utf8(bytes).map_err(|_| invalid())?.into())
 }
 
-fn valid(id: &str) -> bool {
+pub(crate) fn zotero_slug(url: &str) -> Option<&str> {
+    let slug = url
+        .strip_prefix("http://www.zotero.org/styles/")
+        .or_else(|| url.strip_prefix("https://www.zotero.org/styles/"))?;
+    (!slug.is_empty() && slug.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))).then_some(slug)
+}
+
+pub(crate) fn document_info(id: &str) -> Option<(String, Option<String>)> {
+    let style = installed(id)?;
+    Some((style.info.name, style.zotero))
+}
+
+pub(crate) fn valid(id: &str) -> bool {
     id.strip_prefix(PREFIX).is_some_and(|hash| {
         hash.len() == 32
             && hash

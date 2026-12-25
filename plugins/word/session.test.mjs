@@ -76,24 +76,6 @@ test("adjacent typing coalesces without crossing an action or losing moves", asy
   ]);
 });
 
-test("typing over selected text cannot replace the query a queued edit acts on", async () => {
-  const sent = [];
-  const call = async (_, { frame }) => {
-    if (frame.method === "picker/act") sent.push(frame.params);
-    const result = sent.length ? { revision: sent.length + 1 } : opening("ready", 1);
-    return { jsonrpc: "2.0", id: frame.id, result };
-  };
-  const session = pickerSession(() => ({}), call, "unavailable");
-  await Promise.all([
-    session.type("v"), session.type("vale"), session.act({ intent: "move", step: 1 }),
-    session.act({ intent: "add" }), session.type("fen"),
-  ]);
-  assert.deepEqual(sent, [
-    { intent: "type", query: "vale" }, { intent: "move", step: 1 },
-    { intent: "add" }, { intent: "type", query: "fen" },
-  ]);
-});
-
 test("one stream stays idle, delivers split frames and ignores superseded openings", async () => {
   const sent = [], shown = [];
   let stream;

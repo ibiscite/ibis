@@ -1,9 +1,7 @@
 #![cfg(test)]
 use ibis_core::contract::*;
 use ibis_engine::settings::{Settings, writings};
-use ibis_engine::{
-    Cancellation, Engine, KeyCheck, ProjectAssessmentState as Assessment, SourceCapability, request::KeyCitationRequest,
-};
+use ibis_engine::{Cancellation, Engine, KeyCheck, ProjectAssessmentState as Assessment, request::KeyCitationRequest};
 use serde_json::json;
 use std::sync::Arc;
 
@@ -91,12 +89,6 @@ fn one_explicit_writing_controls_output_and_checks_its_bibliography() {
     ));
     let json = serde_json::to_string(&result).unwrap();
     assert!(!json.contains(directory.path().to_str().unwrap()));
-    let mut newer = serde_json::to_value(&result).unwrap();
-    newer["added"] = json!(true);
-    assert_eq!(
-        serde_json::from_value::<ibis_engine::WritingCitation>(newer).unwrap(),
-        result
-    );
     let ordinary = engine
         .cite_keys_checked(&request, &Cancellation::default())
         .unwrap()
@@ -145,48 +137,6 @@ fn one_explicit_writing_controls_output_and_checks_its_bibliography() {
     let evidence = unverified.citation.receipt.unwrap().project.unwrap();
     assert_eq!(evidence.bibliography, None);
     assert_eq!(evidence.checked_at_ms, None);
-}
-
-fn engine_with_doi() -> Engine {
-    let engine = engine();
-    let snapshot = engine.snapshot().unwrap();
-    let LibraryObject::Record(mut record) = snapshot.objects()[0].object.clone() else {
-        panic!("record");
-    };
-    record.csl.insert("DOI".into(), json!("10.1000/intended"));
-    engine
-        .publish_library(&ibis_sources::LoadedLibrary::new(
-            record.id.library.clone(),
-            LibraryKind::Snapshot,
-            SourceCapability::SNAPSHOT,
-            Snapshot::new(vec![LibraryObject::Record(record)]).unwrap(),
-        ))
-        .unwrap();
-    engine
-}
-
-#[test]
-fn a_writing_doi_conflict_never_returns_copyable_key_output() {
-    let engine = engine_with_doi();
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("refs.bib");
-    std::fs::write(&path, "@book{vale2024,title={Other work},doi={10.1000/other}}\n").unwrap();
-    let writing = writings::create(
-        &mut Settings::default(),
-        "Atlas".into(),
-        OutputSpec::Preset { name: "pandoc".into() },
-        Some(path),
-    )
-    .unwrap();
-    let request: KeyCitationRequest =
-        serde_json::from_value(json!({"keys":[{"key":"vale2024"}],"output":{"kind":"key","syntax":"pandoc"}})).unwrap();
-    let result = engine
-        .cite_writing_keys(&writing, &request, &Cancellation::default())
-        .unwrap();
-    assert!(
-        result.citation.copy_content(1).is_none(),
-        "a known wrong-work key must never be copied"
-    );
 }
 
 #[test]

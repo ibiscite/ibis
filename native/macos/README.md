@@ -192,8 +192,7 @@ for verification and signing.
 Run [`scripts/dev.sh package`](../../docs/releasing.md) on macOS. It builds
 for Apple silicon by default. For Intel, install the Rust target and set
 `IBIS_MACOS_TARGET=x86_64-apple-darwin`. The script downloads and verifies
-the pinned Sparkle distribution. Set `IBIS_SPARKLE_ARCHIVE` to use a local
-copy. Disposable builds carry no update feed or public update key.
+the pinned Sparkle distribution. Disposable builds carry no update feed or public update key.
 
 ### Verify disposable Sparkle packages
 

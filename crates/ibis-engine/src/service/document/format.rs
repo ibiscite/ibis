@@ -170,9 +170,9 @@ impl Engine {
             return refused(FormatRefusal::OutputKind);
         }
         // The style is checked before the document is read.
-        let resolved =
-            ibis_csl::ResolvedOutput::new(&request.style, request.output_locale.as_deref()).map_err(formatter_error)?;
-        if ibis_csl::Formatter::style_writes_notes(&request.style).map_err(formatter_error)? {
+        let resolved = crate::settings::custom_styles::resolve(&request.style, request.output_locale.as_deref())
+            .map_err(formatter_error)?;
+        if resolved.writes_notes() {
             return refused(FormatRefusal::NoteStyle);
         }
         let (document, output) = match paths.read(cancel) {

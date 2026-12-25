@@ -139,7 +139,9 @@ pub(super) fn read(beside: Beside<'_>, snapshot: &Snapshot, words: Words) -> Lis
         added,
     );
     // What still waits for a yes is in no library, and so in no row.
-    ai.empty = match proposals.to_confirm() {
+    let waiting = proposals.to_confirm();
+    ai.row.count += waiting;
+    ai.empty = match waiting {
         0 => words.get("ai-add-reviewed"),
         count => words.counted("ai-add-to-confirm", &[("count", count)]),
     };

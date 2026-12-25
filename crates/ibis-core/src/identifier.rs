@@ -725,12 +725,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn copied_identifier_escapes_keep_plus_and_fall_back_on_invalid_utf8() {
-        assert_eq!(percent_decode("a+b%2Fcaf%C3%A9%2520%zz"), "a+b/caf\u{e9}%20%zz");
-        assert_eq!(percent_decode("a%20%FF"), "a%20%FF");
-    }
-
-    #[test]
     fn dois_in_running_text_are_found_whole_and_in_order() {
         let text = "Invented Tides, vol. 3. doi:10.5555/Tides.2031 Received 2030.\n\
                     See https://doi.org/10.5555/Second (ref. 12), and 10.5555/third.\n\

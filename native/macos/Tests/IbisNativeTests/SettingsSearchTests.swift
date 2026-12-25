@@ -5,6 +5,54 @@ import XCTest
 
 @MainActor
 final class SettingsSearchTests: XCTestCase {
+    func testBackupRetryAndPageChangeClearFeedback() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let client = fixture.client()
+        // Settings nobody has changed have no backup to write.
+        _ = try await client.setPreference(.density, .string("compact"))
+        let model = SettingsModel(engine: client) { _ in }
+        let file = fixture.root.appendingPathComponent("Invented settings.json")
+        model.backup(file, importing: true)
+        try await eventually { !model.busy && model.problem != nil }
+        model.backup(file, importing: false)
+        try await eventually(observed: model.problem) { !model.busy && model.notice != nil }
+        XCTAssertNil(model.problem)
+        model.choose(.shortcuts)
+        XCTAssertNil(model.notice)
+        withExtendedLifetime(fixture) {}
+    }
+
+    func testEmailSubmittedDuringReadSavesTheLatestEdit() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let model = SettingsModel(engine: fixture.client()) { _ in }
+        model.read()
+        model.setUnpaywallEmail("earlier@example.org")
+        model.setUnpaywallEmail("latest@example.org")
+        try await eventually { !model.busy && model.saved?.unpaywallEmail == "latest@example.org" }
+    }
+
+    func testRejectedEmailKeepsSettingsAndShowsTheReason() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        let model = SettingsModel(engine: engine) { _ in }
+        model.read()
+        try await eventually { !model.busy && model.saved != nil }
+        let before = model.saved
+        let invalid = "invented address"
+        do {
+            _ = try await engine.setUnpaywallEmail(invalid)
+            XCTFail("Invalid address accepted")
+        } catch let error as EngineClient.Rejected {
+            model.setUnpaywallEmail(invalid)
+            try await eventually { !model.busy }
+            XCTAssertEqual(model.saved, before)
+            XCTAssertEqual(model.problem, error.data.text)
+        }
+    }
+
     func testLatestEngineSearchLeadsToItsSetting() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()

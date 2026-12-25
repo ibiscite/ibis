@@ -60,7 +60,7 @@ extension PickerStore {
         if [.page, .toggle, .actions].contains(command), NSApp?.currentEvent?.type == .keyDown {
             reportInput(command, mouse: false)
         }
-        if let notice = engineNotice, notice.command == command {
+        if command != .reviewAiAdditions, let notice = engineNotice, notice.command == command {
             actOnNotice(notice)
             return true
         }
@@ -84,7 +84,8 @@ extension PickerStore {
         case .addReference:
             if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { panel?.addReference?() }
             else { return beginLookup(.lookupText(text: query)) }
-        case .citedSinceOpening: panel?.openCited?()
+        case .citedSinceOpening: panel?.openList?(.citedSinceOpening)
+        case .reviewAiAdditions: panel?.openList?(.addedByAi)
         case .resetPosition: panel?.resetPosition()
         case .openIbisWindow: panel?.openHome?([])
         case .verifyCitations: panel?.checkClipboardCitations?()

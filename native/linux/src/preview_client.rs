@@ -48,7 +48,15 @@ impl Client {
                         *connection = Some(Process::start_picker()?);
                     }
                     let (_, stream) = connection.as_mut().ok_or_else(failed)?;
-                    stream.preview_turn(method, params)
+                    let reply = stream.preview_turn(method, params);
+                    // Any other fault closed the connection: the next question starts a new one.
+                    if reply
+                        .as_ref()
+                        .is_err_and(|error| error.kind() != io::ErrorKind::InvalidInput)
+                    {
+                        connection.take();
+                    }
+                    reply
                 })
                 .await
                 .map_err(|_| failed())?

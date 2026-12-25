@@ -306,7 +306,9 @@ public sealed partial class PickerWindow
             thumbnail.Click += (_, _) => OpenPreviewFromPeek(row.Id, shown, anchor);
             AutomationProperties.SetName(thumbnail, openLabel);
             stack.Children.Add(thumbnail);
-            stack.Children.Add(new TextBlock { Text = info.Indicator, FlowDirection = FlowDirection.LeftToRight });
+            var caption = new TextBlock { Text = info.Short, FlowDirection = FlowDirection.LeftToRight };
+            ToolTipService.SetToolTip(caption, info.Indicator);
+            stack.Children.Add(caption);
             if (anchor?.Quote is { Length: > 0 } quote)
                 AddText(quote, "CaptionTextBlockStyle");
             if (peekDocument?.Passage is { } passage)

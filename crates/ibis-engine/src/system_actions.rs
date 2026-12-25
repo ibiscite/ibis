@@ -585,19 +585,15 @@ fn identifier_matches(engine: &Engine, id: &Identifier, cancel: &Cancellation) -
 }
 
 fn format(id: Option<&str>, bibliography: bool, saved: &settings::Settings) -> Result<OutputSpec, EngineError> {
-    let selected = id
-        .map(outputs::find)
-        .unwrap_or_else(|| {
-            let default = saved.portable.output.as_deref().and_then(outputs::find);
-            if bibliography {
-                default
-                    .filter(|entry| matches!(entry.output, OutputSpec::Csl { .. }))
-                    .or_else(|| outputs::find(outputs::DEFAULT_STYLE))
-            } else {
-                default.or_else(|| outputs::find(outputs::DEFAULT_STYLE))
-            }
-        })
-        .ok_or(ErrorCode::BadInput)?;
+    let selected = match id {
+        Some(id) => outputs::find(id).ok_or(ErrorCode::BadInput)?,
+        None if bibliography => {
+            return Ok(OutputSpec::Csl {
+                style: outputs::document_style(saved),
+            });
+        }
+        None => outputs::or_default(saved.portable.output.as_deref()),
+    };
     if bibliography && !matches!(selected.output, OutputSpec::Csl { .. }) {
         return Err(ErrorCode::BadInput.into());
     }

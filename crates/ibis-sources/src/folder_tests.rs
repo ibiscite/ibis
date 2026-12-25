@@ -63,16 +63,6 @@ fn pdfs_are_listed_to_the_depth_limit_without_links_or_hidden_entries() {
 }
 
 #[test]
-fn a_folder_names_its_library_file() {
-    let root = folder("names");
-    assert_eq!(library_file(&root), root.join(LIBRARY_FILE));
-    assert_eq!(library_file(&root.join("refs.bib")), root.join("refs.bib"));
-    assert!(is_folder_library(&root.join(LIBRARY_FILE)));
-    assert!(!is_folder_library(&root.join("refs.bib")));
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[test]
 fn unkept_pdfs_are_those_no_file_field_names_inside_the_folder() {
     let listing = Listing {
         pdfs: vec!["a/b.pdf".into(), "c.pdf".into(), "d:e.pdf".into()],

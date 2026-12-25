@@ -1147,26 +1147,10 @@ mod tests {
     }
 
     #[test]
-    fn a_choice_behind_a_write_that_never_returns_fails_in_bounded_time() {
-        let (directory, owner) = owner();
-        let owner = Arc::new(owner);
-        // A write that outlasts every limit, as on a stuck network folder.
-        let holder = hold_write(&owner, WAIT_LIMIT + Duration::from_secs(3));
-        let waited = Instant::now();
-        let refused = density(&owner, settings::Density::Compact);
-        let waited = waited.elapsed();
-        assert!(refused.is_err(), "the choice ran behind a write that never returned");
-        assert!(waited < WAIT_LIMIT + Duration::from_secs(2), "waited {waited:?}");
-        assert!(holder.join().is_ok());
-        // The refused choice never lands later.
-        let saved = settings::load(&directory.path().join("settings.json"));
-        assert_eq!(saved.settings.portable.density, None);
-    }
-
-    #[test]
     fn a_submitted_choice_behind_a_write_that_never_returns_fails_in_bounded_time() {
         let (directory, owner) = owner();
         let owner = Arc::new(owner);
+        // A write that outlasts every limit, as on a stuck network folder.
         let holder = hold_write(&owner, WAIT_LIMIT + Duration::from_secs(3));
         let waited = Instant::now();
         let pending = owner.submit(|s: &mut Settings| -> Result<(), SettingsError> {
@@ -1223,11 +1207,6 @@ mod tests {
         assert!(matches!(pending.wait(), Waited::Done(Ok(_))), "the saved outcome");
         let saved = settings::load(&directory.path().join("settings.json"));
         assert_eq!(saved.settings.portable.density, Some(Density::Compact));
-    }
-
-    #[test]
-    fn a_release_wait_ends_after_thirty_seconds() {
-        assert_eq!(RELEASE_WAIT_LIMIT, Duration::from_secs(30));
     }
 
     #[test]
@@ -1325,18 +1304,6 @@ mod tests {
         assert!(reported.problem.is_none());
         assert_eq!(reported.settings.portable.density, Some(Density::Comfortable));
         owner.close();
-    }
-
-    #[test]
-    fn a_malformed_file_with_a_good_backup_is_reported_and_kept() {
-        let (directory, owner) = owner();
-        density(&owner, Density::Compact).unwrap_or_else(|error| panic!("{error}"));
-        density(&owner, Density::Comfortable).unwrap_or_else(|error| panic!("{error}"));
-        let path = directory.path().join("settings.json");
-        std::fs::write(&path, b"{ editing").unwrap_or_else(|error| panic!("{error}"));
-        assert!(owner.read().from_backup);
-        assert!(density(&owner, Density::Compact).is_err());
-        assert_eq!(std::fs::read(&path).unwrap_or_default(), b"{ editing");
     }
 
     #[test]

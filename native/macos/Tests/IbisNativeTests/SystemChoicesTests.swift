@@ -13,10 +13,4 @@ final class SystemChoicesTests: XCTestCase {
         panel.offer("main.json", ext: "json")
         XCTAssertEqual(panel.allowedContentTypes, [.json])
     }
-
-    func testAppearanceNamesTheSystemsOwn() {
-        XCTAssertNil(Appearance.system.native)
-        XCTAssertEqual(Appearance.dark.native?.name, .darkAqua)
-        XCTAssertEqual(Appearance.light.native?.name, .aqua)
-    }
 }

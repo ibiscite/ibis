@@ -85,14 +85,3 @@ fn an_entry_holds_only_what_the_pdf_said_and_its_file() {
     let file = BibFile::read(&text).unwrap();
     assert!(file.key_taken("lee2026invented"));
 }
-
-#[test]
-fn a_pdf_that_said_nothing_is_keyed_by_its_file_name_and_holds_only_its_file() {
-    let fields = Map::new();
-    let keyed = key_fields(&fields, "scans/Tide_tables-1931.pdf");
-    let key = crate::write::citation_key(&CitableFields::new(keyed), |_| false);
-    assert_eq!(key, "tide");
-    let text = entry(&BibFile::read("").unwrap(), &key, fields, "scans/Tide_tables-1931.pdf").unwrap();
-    assert_eq!(text.lines().count(), 3, "{text}");
-    assert!(text.starts_with("@misc{tide,\n  file = {:./scans/Tide_tables-1931.pdf:application/pdf},"));
-}

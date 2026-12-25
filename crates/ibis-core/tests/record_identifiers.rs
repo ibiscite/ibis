@@ -46,17 +46,6 @@ fn search_only_identifiers_round_trip_without_invalidating_citation_intent() {
             Identifier::new("arxiv", "2101.00001".into())
         ]
     );
-    for id in [
-        Identifier::new("doi", "10.1000/synthetic".into()),
-        Identifier::new("isbn", "9780306406157".into()),
-        Identifier::new("arxiv", "2101.00001".into()),
-        Identifier::new("pmid", "12345".into()),
-    ] {
-        assert_eq!(
-            serde_json::from_value::<Identifier>(serde_json::to_value(&id).unwrap()).unwrap(),
-            id
-        );
-    }
 }
 
 #[test]

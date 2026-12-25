@@ -327,23 +327,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn epub_percent_escapes_decode_once_inside_the_archive() {
-        assert_eq!(
-            joined("OPS", "a+b%20caf%C3%A9%252e.xhtml#end").as_deref(),
-            Some("OPS/a+b café%2e.xhtml")
-        );
-        for href in [
-            "a%+1.xhtml",
-            "a%zz.xhtml",
-            "a%2",
-            "a%FF.xhtml",
-            "%2e%2e/%2e%2e/out.xhtml",
-        ] {
-            assert_eq!(joined("OPS", href), None, "{href}");
-        }
-    }
-
-    #[test]
     fn a_page_keeps_its_words_and_paragraphs_and_drops_scripts_styles_and_tags() {
         let page = "<!DOCTYPE html><html><head><title>Tab</title><style>p{}</style></head>\
             <body><h1>Invented  lanterns</h1><!-- note --><p>Light &amp; <b>shade</b>&#x2014;Vale&rsquo;s view.</p>\

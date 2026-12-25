@@ -110,7 +110,7 @@ impl State {
             return None;
         }
         let old = before.rows();
-        self.offset += old.entries.len() as i32;
+        self.offset = old.last;
         self.recent_ids = old
             .entries
             .iter()
@@ -168,7 +168,7 @@ impl State {
             }
             StatusCommand::IbisWindow => vec![Entry::Run(Action::IbisWindow, word("home-open"))],
             StatusCommand::OpenPreview => {
-                let mut entries = vec![Entry::Run(Action::OpenPreview, word("preview-open-window"))];
+                let mut entries = vec![Entry::Run(Action::OpenPreview, word("preview-open"))];
                 entries.extend(self.preview.iter().map(|(title, target, library)| {
                     Entry::Run(
                         Action::OpenRecentPreview(target.clone(), library.clone()),
@@ -427,6 +427,10 @@ struct Rows {
     offset: i32,
     entries: Vec<Entry>,
     ids: Vec<i32>,
+    /// The ids of what each entry's submenu holds.
+    inner: Vec<Vec<i32>>,
+    /// The highest id given out, Help's own aside.
+    last: i32,
 }
 
 impl State {
@@ -444,10 +448,28 @@ impl State {
                 self.offset + index as i32 + 1
             })
             .collect();
+        let mut last = self.offset + entries.len() as i32;
+        let inner = entries
+            .iter()
+            .map(|entry| match entry {
+                // Help never changes, so a press on it counts even while the menu does.
+                Entry::Submenu(_, items) if matches!(items.first(), Some(Entry::Run(Action::Help(_), _))) => {
+                    (HELP_IDS..).take(items.len()).collect()
+                }
+                Entry::Submenu(_, items) => {
+                    let first = last + 1;
+                    last += items.len() as i32;
+                    (first..=last).collect()
+                }
+                _ => Vec::new(),
+            })
+            .collect();
         Rows {
             offset: self.offset,
             entries,
             ids,
+            inner,
+            last,
         }
     }
 }
@@ -470,24 +492,16 @@ impl Menu {
 
 impl Rows {
     fn entry(&self, id: i32) -> Option<&Entry> {
-        if id >= HELP_IDS {
-            let help = self.entries.iter().find_map(|entry| match entry {
-                Entry::Submenu(_, items) => Some(items.as_slice()),
-                _ => None,
-            })?;
-            return help.get((id - HELP_IDS) as usize);
+        if let Some(at) = self.ids.iter().position(|&candidate| candidate == id) {
+            return self.entries.get(at);
         }
         self.entries
-            .get(self.ids.iter().position(|&candidate| candidate == id)?)
-    }
-
-    /// The Help submenu's item ids.
-    fn help_ids(entries: &[Entry]) -> Vec<i32> {
-        let count = entries.iter().find_map(|entry| match entry {
-            Entry::Submenu(_, items) => Some(items.len()),
-            _ => None,
-        });
-        (HELP_IDS..).take(count.unwrap_or(0)).collect()
+            .iter()
+            .zip(&self.inner)
+            .find_map(|(entry, inner)| match entry {
+                Entry::Submenu(_, items) => items.get(inner.iter().position(|&candidate| candidate == id)?),
+                _ => None,
+            })
     }
 
     fn properties(&self, id: i32, names: &[String]) -> Properties {
@@ -553,26 +567,23 @@ impl Menu {
             let child: Layout = (id, rows.properties(id, &property_names), grandchildren);
             Value::new(child).try_to_owned().ok()
         };
-        let help = || {
-            Rows::help_ids(&rows.entries)
-                .into_iter()
-                .filter_map(|id| layout(id, Vec::new()))
-                .collect()
+        let inner = |at: usize| {
+            let ids = rows.inner[at].iter();
+            ids.filter_map(|&id| layout(id, Vec::new())).collect::<Vec<_>>()
         };
         let mut children = Vec::new();
         if parent_id == 0 {
             props.insert("children-display".into(), Str::from("submenu").into());
             if recursion_depth != 0 {
-                for (index, entry) in rows.entries.iter().enumerate() {
-                    let grandchildren = match entry {
-                        Entry::Submenu(..) if recursion_depth != 1 => help(),
-                        _ => Vec::new(),
-                    };
-                    children.extend(layout(rows.ids[index], grandchildren));
+                for (index, &id) in rows.ids.iter().enumerate() {
+                    let deep = recursion_depth != 1;
+                    children.extend(layout(id, if deep { inner(index) } else { Vec::new() }));
                 }
             }
-        } else if recursion_depth != 0 && matches!(rows.entry(parent_id), Some(Entry::Submenu(..))) {
-            children = help();
+        } else if recursion_depth != 0
+            && let Some(index) = rows.ids.iter().position(|&id| id == parent_id)
+        {
+            children = inner(index);
         }
         (rows.offset as u32, (parent_id, props, children))
     }
@@ -757,6 +768,61 @@ mod tests {
         for (id, _) in clicks {
             assert_eq!(menu.action(id), None);
         }
+    }
+
+    #[test]
+    fn each_missing_reference_runs_its_own_choices_beside_help() {
+        let open = |bytes: &[u8]| ProjectOpenReference {
+            id: ibis_core::contract::Fingerprint::of_bytes(bytes),
+            title: "Invented title".into(),
+            text: "Invented reason".into(),
+            actions: vec![ProjectReferenceAction {
+                decision: ProjectReferenceDecision::Add,
+                label: "Add".into(),
+            }],
+        };
+        let references = [open(b"first"), open(b"second")];
+        let menu = Menu {
+            actions: mpsc::unbounded_channel().0,
+            state: Arc::new(Mutex::new(State {
+                open: references.to_vec(),
+                ..State::default()
+            })),
+        };
+        let choices = |menu: &Menu| {
+            let rows = menu.rows();
+            let ids: Vec<i32> = rows.inner.iter().flatten().copied().collect();
+            let distinct: std::collections::HashSet<_> = rows.ids.iter().chain(&ids).collect();
+            assert_eq!(distinct.len(), rows.ids.len() + ids.len());
+            ids.into_iter()
+                .filter_map(|id| Some((id, menu.action(id)?)))
+                .collect::<Vec<_>>()
+        };
+        let shown = choices(&menu);
+        let decided: Vec<_> = shown
+            .iter()
+            .filter_map(|(_, action)| match action {
+                Action::DecideProject(request) => Some(&request.id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(decided, [&references[0].id, &references[1].id]);
+        assert!(shown.iter().any(|(_, action)| matches!(action, Action::Help(_))));
+        // A press on the menu from before the first one went does not reach the second.
+        menu.state.lock().unwrap().change(|state| drop(state.open.remove(0)));
+        for (id, action) in shown {
+            match action {
+                Action::Help(_) => assert_eq!(menu.action(id), Some(action)),
+                _ => assert_eq!(menu.action(id), None),
+            }
+        }
+        assert_eq!(
+            choices(&menu)
+                .iter()
+                .filter(|(_, action)| matches!(action, Action::DecideProject(_)))
+                .count(),
+            1
+        );
     }
 
     #[test]

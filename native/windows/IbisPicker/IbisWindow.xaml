@@ -127,7 +127,6 @@
                                    TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                         <TextBlock x:Name="ReportNote" TextWrapping="Wrap"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <StackPanel x:Name="ReviewControls" Orientation="Horizontal" Spacing="{StaticResource GapRelated}" />
                         <Grid x:Name="Additions" Visibility="Collapsed" ColumnSpacing="{StaticResource GapGroup}"
                               Padding="{StaticResource GapRelatedVerticalInset}">
                             <Grid.ColumnDefinitions>
@@ -142,6 +141,15 @@
                             <Button x:Name="ReviewAdditions" Grid.Column="1" Click="ReviewAdditionsClicked" />
                         </Grid>
                         <ContentPresenter x:Name="AdditionsPreview" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="AttentionTitle" VerticalAlignment="Center" TextWrapping="Wrap"
+                                       Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                            <StackPanel x:Name="ReviewControls" Grid.Column="1" Orientation="Horizontal" Spacing="{StaticResource GapRelated}" />
+                        </Grid>
                     </StackPanel>
                 </ListView.Header>
                 <ListView.Footer>

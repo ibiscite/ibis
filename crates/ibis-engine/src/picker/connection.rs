@@ -374,7 +374,7 @@ impl<'a> Connection<'a> {
         if matches!(
             result,
             Ok(PreviewReply::Effect {
-                value: PreviewEffect::Added {},
+                value: PreviewEffect::Added { .. },
                 ..
             })
         ) {
@@ -805,7 +805,10 @@ impl<'a> Connection<'a> {
             ShellMethod::Maintenance => answer::<shell_methods::Maintenance>(params, crate::system_actions::maintain),
             ShellMethod::SystemReferenceChange => answer::<shell_methods::SystemReferenceChange>(params, |request| {
                 use ibis_core::contract::system_actions::{AiAdditionDecision as Decision, SystemReferenceChange};
-                let authorizing = matches!(request, SystemReferenceChange::AuthorizeZoteroAdds {});
+                let refresh = matches!(
+                    request,
+                    SystemReferenceChange::AuthorizeZoteroAdds {} | SystemReferenceChange::ReviewAiAddition { .. }
+                );
                 let proposal = match &request {
                     SystemReferenceChange::ReviewAiAddition {
                         decision: Decision::Add { id } | Decision::Remove { id },
@@ -813,8 +816,8 @@ impl<'a> Connection<'a> {
                     _ => None,
                 };
                 let result = crate::system_actions::change_reference(request, &self.settings, self.services.engine);
-                if authorizing && result.is_ok() {
-                    self.refresh_additions();
+                if refresh && result.is_ok() {
+                    self.read_additions();
                 }
                 if let Some(id) = proposal
                     && let Ok(proposal) = crate::write::Proposals::beside(&self.settings).get(&id)
@@ -1000,13 +1003,22 @@ impl<'a> Connection<'a> {
     }
 
     fn refresh_additions(&mut self) {
-        let (Some(files), Some(changes)) = (&mut self.ai_files, &self.changes) else {
+        let Some(files) = &mut self.ai_files else {
             return;
         };
         let store = crate::write::Proposals::beside(&self.settings);
         files.bind([store.dir().to_owned()], true);
-        if let Ok(state) = crate::write::review_state(&self.settings, self.language, 0) {
-            changes.view(Event::AiAdditions { state: Arc::new(state) });
+        self.read_additions();
+    }
+
+    fn read_additions(&self) {
+        if let Ok((state, waiting)) = crate::write::state_with_pending(&self.settings, self.language, 0) {
+            self.owner().additions.set_awaiting_confirmation(waiting);
+            if self.ai_files.is_some()
+                && let Some(changes) = &self.changes
+            {
+                changes.view(Event::AiAdditions { state: Arc::new(state) });
+            }
         }
     }
 
@@ -1150,8 +1162,19 @@ impl<'a> Connection<'a> {
         if !self.memory_only_draft && editor.is_none() && resume.is_none() {
             let _ = self.drafts.save(library.as_ref(), &PickerDraft::default());
         }
+        let owner = self.owner();
+        // A desktop watches the journal. Without one, count once at opening, never while citing.
+        if !owner.additions.has_desktop() {
+            let entries = crate::write::Proposals::beside(&self.settings)
+                .list()
+                .unwrap_or_default();
+            owner
+                .additions
+                .set_awaiting_confirmation(entries.iter().filter(|entry| entry.awaits_confirmation(choice)).count());
+        }
+        self.session.additions = Some(owner.additions.clone());
         if fresh {
-            if let Ok((_, prior)) = self.owner().change(|saved| {
+            if let Ok((_, prior)) = owner.change(|saved| {
                 let show_tips = saved.portable.show_tips();
                 let memory = &mut saved.device.picker_notices;
                 memory.openings = memory.openings.saturating_add(1).min(4);

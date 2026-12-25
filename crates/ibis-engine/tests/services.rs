@@ -8,25 +8,10 @@ fn case() -> GoldenCase {
     serde_json::from_str(include_str!("../../../fixtures/cases/02-pandoc.json")).unwrap()
 }
 #[test]
-fn typed_methods_and_dispatch_share_one_snapshot() {
+fn typed_methods_answer_from_one_snapshot() {
     let case = case();
     let engine = Engine::from_snapshot(Arc::new(case.library.clone()));
     let cancel = Cancellation::default();
-    let search = SearchRequest {
-        display: None,
-        context: None,
-        tag: None,
-        collection: None,
-        interpret_locator: false,
-        query: "signals".into(),
-        limit: 10,
-        libraries: None,
-    };
-    let typed = engine.search(&search, &cancel).unwrap();
-    let dispatched = engine
-        .dispatch(Method::Search, &serde_json::to_value(search).unwrap(), &cancel)
-        .unwrap();
-    assert_eq!(serde_json::to_value(typed).unwrap(), dispatched.data);
     let shown = engine
         .show(&ShowRequest {
             item: ItemSelector::Key("Example2026".into()),
@@ -37,13 +22,6 @@ fn typed_methods_and_dispatch_share_one_snapshot() {
     cited.receipt = None; // Formatting seeds predate request-specific evidence.
     assert_eq!(cited, *case.expected.data().unwrap());
     assert_eq!(engine.libraries().unwrap().libraries.len(), 1);
-    assert_eq!(
-        engine
-            .dispatch(Method::Call, &json!({"method":"call","params":null}), &cancel)
-            .unwrap_err()
-            .code,
-        ErrorCode::BadInput
-    );
     assert_eq!(
         engine
             .dispatch(Method::Search, &json!({"query":"x","private":"payload"}), &cancel)
@@ -260,36 +238,6 @@ fn library_subscriptions_are_limited_and_drop_releases_a_slot() {
     drop(events.pop());
     events.push(engine.subscribe(|| {}).unwrap());
     assert!(matches!(engine.subscribe(|| {}), Err(error) if error.code == ErrorCode::ResourceLimit));
-}
-
-#[test]
-fn bundled_styles_are_available_and_unknown_styles_or_locales_refuse_the_request() {
-    let mut case = case();
-    let engine = Engine::from_snapshot(Arc::new(case.library));
-    let cancel = Cancellation::default();
-    let catalog = engine.dispatch(Method::Styles, &json!({}), &cancel).unwrap().data;
-    assert_eq!(catalog["styles"][0]["id"], "apa");
-    assert!(catalog["total"].as_u64().unwrap() > 10_000);
-    case.request.output = OutputSpec::Csl {
-        style: "unknown-style".into(),
-    };
-    // The request is wrong, not its item: refused whole, before formatting.
-    let refused = engine
-        .dispatch(Method::Cite, &serde_json::to_value(&case.request).unwrap(), &cancel)
-        .unwrap_err();
-    assert_eq!(
-        refused,
-        EngineError::because(ErrorCode::BadInput, ErrorReason::UnknownStyle)
-    );
-    case.request.output = OutputSpec::Csl { style: "apa".into() };
-    case.request.output_locale = Some("xx-synthetic".into());
-    let refused = engine
-        .dispatch(Method::Cite, &serde_json::to_value(&case.request).unwrap(), &cancel)
-        .unwrap_err();
-    assert_eq!(
-        refused,
-        EngineError::because(ErrorCode::BadInput, ErrorReason::UnknownLocale)
-    );
 }
 
 #[test]

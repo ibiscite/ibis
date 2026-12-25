@@ -34,6 +34,21 @@ class WriterAdapterTest(unittest.TestCase):
         self.document.isReadonly.return_value = False
         self.writer.read()
 
+    def test_refresh_and_bibliography_show_the_missing_style(self):
+        words = {"step-refresh": "Refresh", "step-bibliography": "Bibliography",
+                 "refusal-unknown-style": "Add the file in Settings › Citing."}
+        build = SimpleNamespace(IBIS="ibis", WORDS=words, MAX_FRAME=64 << 20)
+        with patch.dict(sys.modules, ibis_build=build):
+            menu = runpy.run_path(str(python / "ibis.py"))
+        for action in ("refresh", "add_bibliography"):
+            with self.subTest(action=action):
+                say = Mock()
+                with patch.dict(menu["edit"].__globals__, writer_document=Mock(), ibis_command=Mock(),
+                                working=MagicMock(), Writer=MagicMock(), from_word=Mock(return_value=False),
+                                remember=Mock(), say=say, run=Mock(return_value=(None, "refusal-unknown-style:Lab Notes"))):
+                    menu[action]()
+                say.assert_called_once_with("Lab Notes\nAdd the file in Settings › Citing.")
+
     def test_changed_selection_with_same_end_is_refused(self):
         self.view.getStart.return_value = 3
         with self.assertRaisesRegex(WriterError, "^selection$"):

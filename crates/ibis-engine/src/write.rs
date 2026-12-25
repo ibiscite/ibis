@@ -31,7 +31,7 @@ pub use ibis_core::contract::write::{
 };
 pub(crate) use key::KeyStyle;
 pub use key::citation_key;
-pub(crate) use review::{authorize_zotero, state as review_state};
+pub(crate) use review::{authorize_zotero, state as review_state, state_with_pending};
 pub use store::{MAX_BACKUPS, Proposals};
 pub(crate) use zotero::authorized as zotero_allows;
 

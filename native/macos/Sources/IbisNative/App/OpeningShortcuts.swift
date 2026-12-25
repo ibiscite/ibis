@@ -28,14 +28,16 @@ final class OpeningShortcuts: ObservableObject {
     func start(didReadSettings: @escaping (SettingsResult) -> Void) {
         Task {
             guard let saved = try? await engine.readSettings() else { return }
-            if !didLoad { restore(saved.shortcut, firstRun: saved.firstRun) }
+            if !didLoad { restore(saved.shortcut, firstRun: saved.firstRun, keys: saved.keys) }
             didReadSettings(saved)
         }
     }
 
-    func restore(_ binding: String?, firstRun: Bool = false) {
+    func restore(_ binding: String?, firstRun: Bool = false, keys: [SettingsKey] = []) {
+        let chords = keys.flatMap(\.keys)
         let enable = !firstRun && !registrationEnabled
-        guard !saving, enable || !didLoad || binding != savedBinding else { return }
+        guard !saving, enable || !didLoad || binding != savedBinding || chords != hotKey.pickerKeys else { return }
+        hotKey.pickerKeys = chords
         didLoad = true
         savedBinding = binding
         hasCustomShortcut = binding != nil
@@ -114,6 +116,10 @@ final class OpeningShortcuts: ObservableObject {
 
     private func save(_ shortcut: OpeningShortcut, binding: String?) {
         guard !saving else { return }
+        guard !shortcut.conflictsWithPicker(at: shortcut.resolvedCode(), keys: hotKey.pickerKeys) else {
+            issue = .shortcutReserved
+            return
+        }
         guard hotKey.reserve(shortcut) else {
             issue = .shortcutInUse
             return

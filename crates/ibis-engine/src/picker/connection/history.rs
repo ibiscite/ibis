@@ -252,8 +252,10 @@ impl<'a> Connection<'a> {
             None => {
                 // Key formats don't render reference entries during delivery.
                 let style = draft.held.as_deref().filter(|id| {
-                    crate::outputs::find(id)
-                        .is_some_and(|format| matches!(format.output, ibis_core::contract::OutputSpec::Csl { .. }))
+                    matches!(
+                        crate::outputs::or_default(Some(id)).output,
+                        ibis_core::contract::OutputSpec::Csl { .. }
+                    )
                 });
                 let items: std::collections::BTreeSet<_> = draft.items.into_iter().map(|kept| kept.item).collect();
                 crate::system_actions::render(&engine, items.into_iter().collect(), style, true, saved, &cancel)?

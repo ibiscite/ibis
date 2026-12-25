@@ -27,6 +27,10 @@ enum PreviewCanvasZoom: Equatable {
     case actualSize
     case scale(CGFloat)
 
+    static func fit(viewport: CGFloat, page: CGFloat, margin: CGFloat) -> CGFloat {
+        viewport / (page + 2 * margin)
+    }
+
     func stepped(by factor: CGFloat, fit: CGFloat) -> Self {
         let current: CGFloat
         switch self {
@@ -383,15 +387,17 @@ private final class PreviewDocumentView: NSView {
     }
 
     func resize() {
-        guard let model, let scroll = enclosingScrollView, scroll.contentSize.width > 0 else { return }
-        let newWidth = scroll.contentSize.width
+        guard let model, let scroll = enclosingScrollView else { return }
+        let newWidth = scroll.contentView.frame.width
+        guard newWidth > 0 else { return }
         if newWidth != viewportWidth || appliedZoom != model.zoom {
             let anchor = currentPlace
             viewportWidth = newWidth
             appliedZoom = model.zoom
             switch model.zoom {
             case .fitWidth:
-                scroll.magnification = max(scroll.minMagnification, min(4, (newWidth - margin * 2) / widestPage))
+                let fit = PreviewCanvasZoom.fit(viewport: newWidth, page: widestPage, margin: margin)
+                scroll.magnification = max(scroll.minMagnification, min(4, fit))
                 model.onFit(scroll.magnification)
             case .actualSize:
                 scroll.magnification = 1

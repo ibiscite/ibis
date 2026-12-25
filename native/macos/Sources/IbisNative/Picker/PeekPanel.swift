@@ -418,7 +418,9 @@ private struct PeekEngineView: View {
 
     private func controls(_ document: PreviewDocumentInfo) -> some View {
         HStack(spacing: DesignTokens.gapRelated) {
-            Text(reader.pageInfo[reader.current.page]?.indicator ?? "")
+            let page = reader.pageInfo[reader.current.page]
+            Text(page?.short ?? "")
+                .help(page?.indicator ?? "")
                 .monospacedDigit().lineLimit(1).truncationMode(.tail)
                 .foregroundStyle(supportingInk)
             Spacer(minLength: 0)

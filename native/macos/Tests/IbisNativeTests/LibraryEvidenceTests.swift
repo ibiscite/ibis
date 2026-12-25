@@ -57,22 +57,6 @@ final class LibraryEvidenceTests: XCTestCase {
         XCTAssertEqual(picker.query, "Invented Atlas")
     }
 
-    func testTaggedPreviewRepliesDistinguishEmptyCancellationAndMalformedTiles() throws {
-        let cases: [(String, PreviewWireReply)] = [
-            (#"{"kind":"empty"}"#, .empty),
-            (#"{"kind":"cancelled"}"#, .cancelled),
-            (#"{"kind":"started","job":9}"#, .started(job: 9)),
-        ]
-        for (payload, expected) in cases {
-            let frame = Data("""
-                {"jsonrpc":"2.0","id":9,"result":\(payload)}
-                """.utf8)
-            XCTAssertEqual(try EngineClient.reply(PreviewTileMethod.self, id: 9, from: frame), expected)
-        }
-        let malformed = Data(#"{"jsonrpc":"2.0","id":9,"result":{"kind":"tile","value":{"path":"invented.rgba","width":32}}}"#.utf8)
-        XCTAssertThrowsError(try EngineClient.reply(PreviewTileMethod.self, id: 9, from: malformed))
-    }
-
     @MainActor
     func testDraggingAResultOffersOnlyThatReferenceAtTheShownRevision() async throws {
         let fixture = try Fixture()

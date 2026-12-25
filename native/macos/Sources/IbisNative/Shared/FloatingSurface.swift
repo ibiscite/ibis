@@ -75,10 +75,3 @@ final class FloatingSurface: NSVisualEffectView {
         if content.frame != bounds { content.frame = bounds }
     }
 }
-
-extension View {
-    /// The in-window preview of the same floating surface.
-    func floatingSurface() -> some View {
-        background(.regularMaterial, in: RoundedRectangle(cornerRadius: DesignTokens.radiusWindow, style: .continuous))
-    }
-}

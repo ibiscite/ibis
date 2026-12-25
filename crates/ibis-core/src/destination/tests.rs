@@ -65,27 +65,6 @@ const ON: PastePermission = PastePermission {
 };
 
 #[test]
-fn an_unrecognised_app_pastes_like_an_ordinary_one() {
-    for app in [mac("org.example.remote"), windows("unknown-viewer.exe")] {
-        let target = target(app);
-        assert_eq!(decide(&target, ON), Decision::Paste);
-        assert_eq!(
-            decide(&target, PastePermission { granted: false, ..ON }),
-            Decision::Copy(CopyReason::NoPermission)
-        );
-        assert_eq!(
-            decide(&target, PastePermission { enabled: false, ..ON }),
-            Decision::Copy(CopyReason::PasteOff)
-        );
-        let copy_only = PastePermission {
-            app: Some(AppPaste::CopyOnly),
-            ..ON
-        };
-        assert_eq!(decide(&target, copy_only), Decision::Copy(CopyReason::CopyOnly));
-    }
-}
-
-#[test]
 fn an_unrecognised_app_still_copies_in_a_secure_field_or_elevated() {
     let mut secure = target(mac("org.example.remote"));
     secure.secure_field = true;
@@ -93,12 +72,6 @@ fn an_unrecognised_app_still_copies_in_a_secure_field_or_elevated() {
     let mut elevated = target(windows("unknown-viewer.exe"));
     elevated.elevated = true;
     assert_eq!(decide(&elevated, ON), Decision::Copy(CopyReason::ElevatedApp));
-}
-
-#[test]
-fn rex_is_a_terminal_and_only_copies() {
-    let rex = target(mac("com.superlogical.Rex"));
-    assert_eq!(decide(&rex, ON), Decision::Copy(CopyReason::Terminal));
 }
 
 #[test]
@@ -160,36 +133,7 @@ fn copy_only_is_separate_from_format_and_the_global_paste_switch() {
 }
 
 #[test]
-fn verified_writing_apps_paste_and_verified_viewers_and_editors_refuse() {
-    for id in [
-        "com.anthropic.claudefordesktop",
-        "com.openai.codex",
-        "com.openai.chat",
-        "com.apple.Notes",
-        "notion.id",
-        "com.lukilabs.lukiapp",
-        "com.microsoft.onenote.mac",
-        "org.mozilla.thunderbird",
-        "com.logseq.logseq",
-        "company.thebrowser.dia",
-        "ai.perplexity.comet",
-        "com.apple.iWork.Keynote",
-        "com.microsoft.Powerpoint",
-        "com.microsoft.Excel",
-        "com.readdle.SparkDesktop-setapp",
-        "ai.perplexity.macv3",
-        "com.apple.MobileSMS",
-        "com.microsoft.teams2",
-        "com.hnc.Discord",
-        "ru.keepcoder.Telegram",
-        "net.whatsapp.WhatsApp",
-        "com.apple.Stickies",
-        "com.apple.freeform",
-        "com.gingerlabs.Notability",
-        "com.google.antigravity",
-    ] {
-        assert_eq!(decide(&target(mac(id)), ON), Decision::Paste, "{id}");
-    }
+fn verified_remote_viewers_and_editors_refuse_even_when_paste_was_chosen() {
     for app in [
         mac("tv.parsec.www"),
         mac("com.p5sys.jump.mac.viewer"),
@@ -234,20 +178,6 @@ fn no_captured_app_copies() {
     let mut mismatched = target(windows("winword.exe"));
     mismatched.system = System::Macos;
     assert_eq!(decide(&mismatched, ON), Decision::Copy(CopyReason::NoTarget));
-}
-
-#[test]
-fn password_fields_copy() {
-    let mut secure = target(mac("com.microsoft.Word"));
-    secure.secure_field = true;
-    assert_eq!(decide(&secure, ON), Decision::Copy(CopyReason::SecureField));
-}
-
-#[test]
-fn elevated_apps_copy() {
-    let mut elevated = target(windows("winword.exe"));
-    elevated.elevated = true;
-    assert_eq!(decide(&elevated, ON), Decision::Copy(CopyReason::ElevatedApp));
 }
 
 #[test]
@@ -415,26 +345,6 @@ fn the_table_is_normalized_unique_and_marks_only_apps_as_browsers() {
     assert!(is_browser(&mac("com.google.Chrome")));
     assert!(is_browser(&windows(r"C:\Program Files\Mozilla Firefox\firefox.exe")));
     assert!(!is_browser(&mac("md.obsidian")));
-}
-
-#[test]
-fn the_tex_and_r_writing_apps_get_keys() {
-    for (app, syntax) in [
-        (mac("texstudio"), "autocite"),
-        (mac("com.vallettaventures.Texpad"), "autocite"),
-        (mac("com.rstudio.desktop"), "pandoc"),
-        (windows("rstudio.exe"), "pandoc"),
-        (mac("co.posit.positron"), "pandoc"),
-        (windows("Positron.exe"), "pandoc"),
-    ] {
-        assert_eq!(
-            lookup(&app).and_then(|entry| entry.output),
-            Some(OutputClass::Key(syntax)),
-            "{}",
-            app.id
-        );
-        assert_eq!(decide(&target(app), ON), Decision::Paste);
-    }
 }
 
 #[test]

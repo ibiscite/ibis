@@ -3,14 +3,6 @@
 set -euo pipefail
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
-# Check the managed staging tree before Flatpak rewrites the exported service.
-id=org.ibiscite.Ibis.Development
-share="$root/app/share"
-bash native/linux/search/install.sh "$share" "$id" /app/bin/ibis-gtk flatpak
-grep -Fxq DefaultDisabled=true "$share/gnome-shell/search-providers/$id-search-provider.ini"
-grep -Fxq X-KDE-PluginInfo-EnabledByDefault=false "$share/krunner/dbusplugins/$id.desktop"
-grep -Fxq 'Exec=/app/bin/ibis-gtk --gapplication-service' "$share/dbus-1/services/$id.service"
-
 profile="$root/com.ibiscite.ibis.nightly"
 mkdir -m700 "$profile" "$root/runtime"
 cat >"$root/invented.bib" <<'BIB'

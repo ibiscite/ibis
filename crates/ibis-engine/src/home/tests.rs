@@ -610,10 +610,6 @@ fn reviewed_packs_are_kept_for_a_day() {
     let older = pack(&mut fixture);
     let recent = pack(&mut fixture);
     let stage = older.parent().unwrap();
-    assert_eq!(
-        stage.parent().unwrap(),
-        crate::identity::cache_dir().unwrap().join("staged-packs")
-    );
     let mut options = fs::OpenOptions::new();
     options.read(true);
     #[cfg(windows)]
@@ -726,6 +722,44 @@ fn a_running_open_document_check_can_be_cancelled_without_losing_the_selection()
     assert!(job.result.is_none());
     assert_eq!(job.status, "Canceled.");
     assert_eq!(job.opened_document.unwrap().path, path);
+}
+
+#[test]
+fn check_library_shows_the_broken_line_before_offering_changes() {
+    let mut fixture = Fixture::new();
+    fs::write(
+        &fixture.library,
+        "@book{fen,title={Invented Rivers},doi={https://doi.org/10.5555/rivers}}\n@book{broken,title={Unclosed\n",
+    )
+    .unwrap();
+    let report = fixture.report(HomeWork::CheckLibrary {});
+    assert!(report.fixes.is_none(), "a damaged file can't preview fixes");
+    assert!(report.findings.iter().any(|f| crate::catalogue::unmarked(&f.text).contains("line 2")
+        && matches!(&f.action, Some(HomeAction {target: HomeTarget::OpenDocument {path}, ..}) if path == fixture.library.to_str().unwrap())));
+    assert_eq!(report.message, "No changes to suggest, 2 other findings.");
+}
+
+#[test]
+fn check_library_opens_duplicates_and_names_missing_pdfs() {
+    let mut fixture = Fixture::new();
+    fs::write(fixture.path("here.pdf"), b"%PDF-1.7\n").unwrap();
+    fs::write(&fixture.library, "@book{fen,title={Invented Rivers},author={Rook, Mo},year=1999,file={gone.pdf}}\n@book{reed,title={Invented Rivers},author={Rook, Mo},year=1999,file={here.pdf}}\n").unwrap();
+    let report = fixture.report(HomeWork::CheckLibrary {});
+    let duplicate = report
+        .findings
+        .iter()
+        .find(|f| matches!(f.kind, HomeFindingKind::Duplicate))
+        .unwrap();
+    assert!(
+        matches!(&duplicate.action, Some(HomeAction {target: HomeTarget::OpenDocument {path}, ..}) if path == fixture.library.to_str().unwrap())
+    );
+    let missing = report
+        .findings
+        .iter()
+        .filter(|f| f.text.contains("PDF"))
+        .collect::<Vec<_>>();
+    assert_eq!(missing.len(), 1);
+    assert!(missing[0].text.contains("fen"));
 }
 
 #[test]
@@ -1500,7 +1534,7 @@ fn report_controls_follow_the_scan_and_export_in_citation_order() {
         &fixture.library,
         concat!(
             "@book{first, author={Vale, Ada}, title={The Lantern}, year={2026}, url={https://example.org/lantern}}\n",
-            "@book{second, author={Fen, Tavi}, title={The Bridge}, year={2025}}\n",
+            "@book{second, author={Wren, Tavi}, title={The Bridge}, year={2025}}\n",
         ),
     )
     .unwrap();
@@ -1535,8 +1569,7 @@ fn report_controls_follow_the_scan_and_export_in_citation_order() {
         ("No citations", 0, false),
         ("[@missing]", 0, false),
         ("[@first] and [@missing]", 1, false),
-        ("[@first] and [@second] and [@first]", 2, true),
-        ("[@second] and [@first]", 2, true),
+        ("[@second] and [@first] and [@second]", 2, true),
     ]
     .into_iter()
     .enumerate()
@@ -1623,10 +1656,7 @@ fn report_controls_follow_the_scan_and_export_in_citation_order() {
                 );
             }
             if matches!(document.format, HomeExportFormat::Bibtex) {
-                assert_eq!(
-                    contents.find("{first,").unwrap() < contents.find("{second,").unwrap(),
-                    text.starts_with("[@first]")
-                );
+                assert!(contents.find("{second,").unwrap() < contents.find("{first,").unwrap());
             }
         }
     }

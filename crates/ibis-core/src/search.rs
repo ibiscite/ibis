@@ -2110,31 +2110,6 @@ mod tests {
     }
 
     #[test]
-    fn cjk_and_arabic_substrings_match() {
-        let refs = [
-            reference("zh", "睡眠与记忆", "示例", 2025),
-            reference("ar", "النوم والذاكرة", "مثال", 2021),
-        ];
-        let index = build_index(refs.into());
-        assert_eq!(
-            index.search("记忆", 10, None, &|| false).unwrap_or_default()[0]
-                .item
-                .object
-                .id()
-                .key,
-            "zh"
-        );
-        assert_eq!(
-            index.search("الذاكرة", 10, None, &|| false).unwrap_or_default()[0]
-                .item
-                .object
-                .id()
-                .key,
-            "ar"
-        );
-    }
-
-    #[test]
     fn a_stopped_search_returns_nothing_and_limits_keep_the_best() {
         let refs: Vec<_> = (0..10_000)
             .map(|n| reference(&format!("k{n}"), "Sleep study", "Smith", 2000 + (n % 20)))

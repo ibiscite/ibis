@@ -112,7 +112,9 @@ impl Picker {
 
     pub(super) fn open_editor(self: &Rc<Self>, index: usize, examples: Option<&ibis_core::contract::FormDetails>) {
         let entries = self.entries.borrow();
-        let Some(entry) = entries.get(index) else { return };
+        let Some(entry) = entries.iter().find(|entry| entry.edit_target.index == index) else {
+            return;
+        };
         let forms = self.forms.borrow();
         let offered = self.offered_forms.borrow();
         let choices: Vec<_> = forms
@@ -133,6 +135,14 @@ impl Picker {
             entry,
             &self.locators.borrow(),
             &choices,
+            &self.details_tab_order.borrow(),
+            glib::clone!(
+                #[weak(rename_to = picker)]
+                self,
+                move || {
+                    picker.close_details();
+                }
+            ),
             glib::clone!(
                 #[weak(rename_to = picker)]
                 self,

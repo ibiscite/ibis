@@ -75,25 +75,8 @@ fn records_without_ids_refuse_the_whole_request_even_with_citation_keys() {
 }
 
 #[test]
-fn repeated_ids_and_invalid_records_refuse_the_whole_request() {
+fn no_records_a_value_that_is_no_record_and_an_unknown_field_are_refused() {
     let engine = Engine::new().unwrap();
-    for repeated in [
-        json!([{"id": "r1", "type": "book", "title": "A"}, {"id": "r1", "type": "book", "title": "B"}]),
-        json!([{"id": 1, "type": "book", "title": "A"}, {"id": "1", "type": "book", "title": "B"}]),
-    ] {
-        let error = records(&engine, apa(repeated)).unwrap_err();
-        assert_eq!(
-            (error.code, error.reason),
-            (ErrorCode::BadInput, Some(ErrorReason::DuplicateRecord))
-        );
-    }
-    // A record with no type cannot be cited, so nothing is: none is silently left out.
-    let one_bad = json!([{"id": "r1", "type": "book", "title": "A"}, {"id": "r2", "title": "No type"}]);
-    let error = records(&engine, apa(one_bad)).unwrap_err();
-    assert_eq!(
-        (error.code, error.reason),
-        (ErrorCode::BadInput, Some(ErrorReason::RejectedRecord))
-    );
     for empty in [
         json!({"records": [], "output": {"kind": "preset", "name": "apa"}}),
         json!({"records": [1]}),

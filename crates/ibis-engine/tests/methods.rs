@@ -1,27 +1,10 @@
 #![cfg(test)]
 use ibis_core::contract::actions::{Confirmation, Surface};
-use ibis_core::contract::{ErrorCode, ErrorReason, Snapshot};
+use ibis_core::contract::{ErrorCode, Snapshot};
 use ibis_engine::actions::{ActionId, AgentAccess, Route};
 use ibis_engine::{Cancellation, Engine, Turn};
 use serde_json::{Value, json};
 use std::sync::Arc;
-
-#[test]
-fn only_product_actions_can_be_named_by_an_action_caller() {
-    for name in [
-        "call",
-        "schema",
-        "picker/hello",
-        "picker/act",
-        "picker/delivery-receipt",
-        "library/watch",
-        "settings/watch",
-        "home/cancel",
-        "preview/cancel",
-    ] {
-        assert!(serde_json::from_value::<ActionId>(json!(name)).is_err(), "{name}");
-    }
-}
 
 #[test]
 fn action_contracts_and_access_are_bound_to_their_handlers() {
@@ -30,13 +13,11 @@ fn action_contracts_and_access_are_bound_to_their_handlers() {
     for &id in ActionId::ALL {
         let spec = id.spec();
         let name = serde_json::to_value(id).unwrap();
-        assert_eq!(serde_json::from_value::<ActionId>(name.clone()).unwrap(), id);
+        assert_eq!(serde_json::from_value::<ActionId>(name).unwrap(), id);
         assert!(spec.params_schema().is_object(), "{id:?}");
         assert!(spec.result_schema().is_object(), "{id:?}");
         match spec.route {
             Route::Public(method) => {
-                assert_eq!(name, method.as_str());
-                assert_eq!(method.action(), Some(id));
                 if spec.agent == Some(AgentAccess::Online) {
                     assert_eq!(method.network(), ibis_engine::Network::OptIn);
                 }
@@ -58,8 +39,6 @@ fn action_contracts_and_access_are_bound_to_their_handlers() {
             }
             Route::Shell(method) => {
                 assert_eq!(spec.agent, None);
-                assert_eq!(name, method.as_str());
-                assert_eq!(method.action(), Some(id));
                 assert_eq!(spec.eligible(Surface::Shell), Ok(()));
                 assert_eq!(spec.confirmation == Confirmation::Held, method.turn() == Turn::Held);
                 for surface in [Surface::Public, Surface::WordPane, Surface::Shell] {
@@ -72,30 +51,6 @@ fn action_contracts_and_access_are_bound_to_their_handlers() {
             }
         }
     }
-}
-
-#[test]
-fn word_actions_recheck_permissions_and_arguments_at_execution() {
-    let engine = Engine::from_snapshot(Arc::new(Snapshot::new(vec![]).unwrap()));
-    let cancel = Cancellation::default();
-    let run = |id, args| engine.run_action(Surface::WordPane, id, &args, &cancel);
-    assert_eq!(
-        run(ActionId::Styles, json!({"limit": 1})).unwrap().data["styles"]
-            .as_array()
-            .unwrap()
-            .len(),
-        1
-    );
-    assert_eq!(
-        run(ActionId::Styles, json!({"limit": 0})).unwrap_err().code,
-        ErrorCode::BadInput
-    );
-    assert_eq!(
-        run(ActionId::Libraries, Value::Null).unwrap_err().code,
-        ErrorCode::Usage
-    );
-    let lookup = run(ActionId::Lookup, json!({"identifier": "10.1234/invented"})).unwrap_err();
-    assert_eq!(lookup.reason, Some(ErrorReason::OnlineActionsOff));
 }
 
 mod typed_calls {

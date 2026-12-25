@@ -34,6 +34,7 @@ let package = Package(
                 .linkedFramework("SystemConfiguration"),
             ]
         ),
+        .testTarget(name: "IbisOCRTests", dependencies: ["IbisOCR"]),
         .testTarget(name: "IbisNativeTests", dependencies: ["IbisNative", "IbisPickerAction"]),
     ],
     swiftLanguageModes: [.v5]

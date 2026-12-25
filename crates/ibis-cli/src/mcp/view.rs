@@ -30,6 +30,10 @@ pub(super) fn summary(csl: &CitableFields, reference: String) -> Map<String, Val
         .collect();
     let mut data = Map::new();
     data.insert("ref".into(), Value::String(reference));
+    let losses: Vec<_> = csl.losses(0).collect();
+    if !losses.is_empty() {
+        data.insert("losses".into(), serde_json::json!(losses));
+    }
     let found = [
         ("type", text(summary.item_type.as_ref())),
         ("title", text(summary.title.as_ref())),

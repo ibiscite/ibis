@@ -3143,6 +3143,7 @@ struct IntakeReview: Codable, Hashable, Sendable {
 
 struct IntakeRow: Codable, Hashable, Sendable {
     let details: [RecordProperty]
+    let existing: ItemRef?
     let reason: String
     let state: IntakeState
     let title: String
@@ -3635,6 +3636,7 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case wordBibliography = "word-bibliography"
     case wordRefresh = "word-refresh"
     case wordRestyle = "word-restyle"
+    case reviewAiAdditions = "review-ai-additions"
     case allowPaste = "allow-paste"
     case allowFileAccess = "allow-file-access"
     case library = "library"
@@ -3834,6 +3836,14 @@ struct PickerDeliveryReceiptRequest: Codable, Hashable, Sendable {
     let delivery: DeliveryId
     let effect: DeliveryEffect
     let word: WordInsertion?
+}
+
+enum PickerDetailControl: String, Codable, Hashable, Sendable {
+    case locatorKind = "locator-kind"
+    case locatorValue = "locator-value"
+    case prefix = "prefix"
+    case suffix = "suffix"
+    case showAs = "show-as"
 }
 
 struct PickerDetails: Codable, Hashable, Sendable {
@@ -4624,6 +4634,8 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
     let accent: Accent
     let appearance: Appearance
     let density: Density
+    let detailsTabOrder: [PickerDetailControl]
+    let documentExtensions: [String]
     let doubleClickSends: Bool
     let firstRun: Bool
     let formatScope: PickerFormatScope
@@ -4649,6 +4661,8 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
         case accent = "accent"
         case appearance = "appearance"
         case density = "density"
+        case detailsTabOrder = "details_tab_order"
+        case documentExtensions = "document_extensions"
         case doubleClickSends = "double_click_sends"
         case firstRun = "first_run"
         case formatScope = "format_scope"
@@ -5429,8 +5443,8 @@ struct PreviewWireDocument: Codable, Hashable, Sendable {
 }
 
 enum PreviewWireEffect: Codable, Hashable, Sendable {
-    case copy(html: String?, rtf: String?, text: String)
-    case added
+    case copy(html: String?, notice: String?, rtf: String?, text: String)
+    case added(notice: String?)
     case print(lease: UInt64, path: String)
     case pageText(scanned: Bool, text: String)
     case file(name: String, path: String)
@@ -5441,6 +5455,7 @@ enum PreviewWireEffect: Codable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case kind = "kind"
         case html = "html"
+        case notice = "notice"
         case rtf = "rtf"
         case text = "text"
         case lease = "lease"
@@ -5454,8 +5469,8 @@ enum PreviewWireEffect: Codable, Hashable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .kind) {
-        case "copy": self = .copy(html: try container.decodeIfPresent(String.self, forKey: .html), rtf: try container.decodeIfPresent(String.self, forKey: .rtf), text: try container.decode(String.self, forKey: .text))
-        case "added": self = .added
+        case "copy": self = .copy(html: try container.decodeIfPresent(String.self, forKey: .html), notice: try container.decodeIfPresent(String.self, forKey: .notice), rtf: try container.decodeIfPresent(String.self, forKey: .rtf), text: try container.decode(String.self, forKey: .text))
+        case "added": self = .added(notice: try container.decodeIfPresent(String.self, forKey: .notice))
         case "print": self = .print(lease: try container.decode(UInt64.self, forKey: .lease), path: try container.decode(String.self, forKey: .path))
         case "page-text": self = .pageText(scanned: try container.decode(Bool.self, forKey: .scanned), text: try container.decode(String.self, forKey: .text))
         case "file": self = .file(name: try container.decode(String.self, forKey: .name), path: try container.decode(String.self, forKey: .path))
@@ -5469,13 +5484,15 @@ enum PreviewWireEffect: Codable, Hashable, Sendable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case let .copy(html, rtf, text):
+        case let .copy(html, notice, rtf, text):
             try container.encode("copy", forKey: .kind)
             try container.encodeIfPresent(html, forKey: .html)
+            try container.encodeIfPresent(notice, forKey: .notice)
             try container.encodeIfPresent(rtf, forKey: .rtf)
             try container.encode(text, forKey: .text)
-        case .added:
+        case let .added(notice):
             try container.encode("added", forKey: .kind)
+            try container.encodeIfPresent(notice, forKey: .notice)
         case let .print(lease, path):
             try container.encode("print", forKey: .kind)
             try container.encode(lease, forKey: .lease)
@@ -5726,6 +5743,7 @@ struct PreviewWirePageReply: Codable, Hashable, Sendable {
     let label: String?
     let page: UInt64
     let rotation: UInt64
+    let short: String
     let through: String?
     let width: Int64
 }
@@ -8322,7 +8340,7 @@ enum WordEffect: String, Codable, Hashable, Sendable {
 }
 
 enum WordInsertion: Codable, Hashable, Sendable {
-    case written(edited: UInt64)
+    case written(edited: UInt64, stale: String?)
     case refused(reason: WordRefusal)
     case unconfirmed
     case trackingOff
@@ -8330,13 +8348,14 @@ enum WordInsertion: Codable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case outcome = "outcome"
         case edited = "edited"
+        case stale = "stale"
         case reason = "reason"
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .outcome) {
-        case "written": self = .written(edited: try container.decode(UInt64.self, forKey: .edited))
+        case "written": self = .written(edited: try container.decode(UInt64.self, forKey: .edited), stale: try container.decodeIfPresent(String.self, forKey: .stale))
         case "refused": self = .refused(reason: try container.decode(WordRefusal.self, forKey: .reason))
         case "unconfirmed": self = .unconfirmed
         case "tracking-off": self = .trackingOff
@@ -8347,9 +8366,10 @@ enum WordInsertion: Codable, Hashable, Sendable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case let .written(edited):
+        case let .written(edited, stale):
             try container.encode("written", forKey: .outcome)
             try container.encode(edited, forKey: .edited)
+            try container.encodeIfPresent(stale, forKey: .stale)
         case let .refused(reason):
             try container.encode("refused", forKey: .outcome)
             try container.encode(reason, forKey: .reason)

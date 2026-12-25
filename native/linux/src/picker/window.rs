@@ -219,6 +219,11 @@ impl Picker {
             .visible(false)
             .build();
         citation_options.update_property(&[gtk::accessible::Property::Label(&options_label)]);
+        let order_status = gtk::Label::builder().visible(false).build();
+        let order_button = gtk::Button::builder().visible(false).css_classes(["flat"]).build();
+        order_button.set_action_name(Some("citation.keeporder"));
+        details_header.append(&order_status);
+        details_header.append(&order_button);
         details_header.append(&citation_options);
         details_page.append(&details_header);
         let result_stack = gtk::Stack::builder()
@@ -440,6 +445,8 @@ impl Picker {
             details_page,
             details_item: RefCell::default(),
             details_header,
+            order_status,
+            order_button,
             citation_options,
             citation_menu,
             citation_commands: RefCell::default(),
@@ -457,6 +464,7 @@ impl Picker {
             revision: Cell::new(0),
             text_size: Cell::new(TextSize::Default),
             entries: RefCell::default(),
+            details_tab_order: RefCell::default(),
             locators: RefCell::default(),
             forms: RefCell::default(),
             offered_forms: RefCell::default(),
@@ -501,6 +509,8 @@ impl Picker {
             format,
             choose_library,
             frame: Cell::default(),
+            automatic_size: Cell::default(),
+            fitting: Cell::default(),
             receipt,
             shortcut_status,
             declaration: OnceCell::new(),
@@ -548,6 +558,40 @@ impl Picker {
             shown_item_type: Cell::new(true),
             shown_practice: Cell::new(false),
         });
+        // A changed viewport or font gives GTK new row allocations. Wait
+        // until allocation finishes before asking for a different size.
+        let fit = glib::clone!(
+            #[weak]
+            picker,
+            move |resize: bool| {
+                glib::idle_add_local_once(glib::clone!(
+                    #[weak]
+                    picker,
+                    move || picker.fit_rows(resize)
+                ));
+            }
+        );
+        let adjustment = scrolled.vadjustment();
+        let resized = fit.clone();
+        adjustment.connect_changed(glib::clone!(
+            #[weak]
+            picker,
+            move |_| {
+                picker.fitting.set(false);
+                resized(true);
+            }
+        ));
+        adjustment.connect_value_changed(move |_| fit(false));
+        // Reflow moves the selected row even in a manually sized window.
+        adjustment.connect_upper_notify(glib::clone!(
+            #[weak]
+            picker,
+            move |_| {
+                if let Some(row) = picker.results.selected_row() {
+                    picker.reveal_row(&row);
+                }
+            }
+        ));
         picker.bind();
         picker.install_keys(app, &window);
         PickerWindow { window, picker }
@@ -650,7 +694,7 @@ impl Picker {
                 picker.result_stack.set_visible_child_name("results");
                 picker
                     .details_button
-                    .set_visible(!picker.practice.get() && !picker.entries.borrow().is_empty());
+                    .set_visible(!picker.practice.get() && !picker.preview.text().is_empty());
                 picker
                     .search
                     .update_relation(&[gtk::accessible::Relation::Controls(&[picker.results.upcast_ref()])]);
@@ -820,8 +864,13 @@ impl Picker {
                 #[weak(rename_to = picker)]
                 self,
                 move |_| {
-                    if let Some(action) = picker.empty_other_actions[index].get() {
-                        picker.run_command(action);
+                    let action = picker.empty_other_actions[index].borrow().clone();
+                    if let Some(action) = action {
+                        if let Some(PickerIntent::Type { query }) = action.intent.as_deref() {
+                            picker.search.set_text(query);
+                        } else {
+                            picker.run_command(action.id);
+                        }
                     }
                 }
             ));
@@ -948,6 +997,29 @@ impl Picker {
             }
         ));
         self.results.add_controller(hold);
+        // A finger hovers over nothing: after a tap every row shows its buttons, until the mouse is back.
+        let tap = gtk::GestureClick::builder()
+            .touch_only(true)
+            .propagation_phase(gtk::PropagationPhase::Capture)
+            .build();
+        tap.connect_pressed(glib::clone!(
+            #[weak(rename_to = results)]
+            self.results,
+            move |_, _, _, _| results.add_css_class("ibis-touched")
+        ));
+        self.results.add_controller(tap);
+        let mouse = gtk::EventControllerMotion::new();
+        mouse.connect_motion(glib::clone!(
+            #[weak(rename_to = results)]
+            self.results,
+            move |motion, _, _| {
+                let device = motion.current_event_device();
+                if device.is_some_and(|device| device.source() == gdk::InputSource::Mouse) {
+                    results.remove_css_class("ibis-touched");
+                }
+            }
+        ));
+        self.results.add_controller(mouse);
 
         // GTK keeps the composing text out of the entry's text, so only committed text searches.
         // Its keys go to the input method too: Return picks a candidate, arrows move through them.
@@ -1245,6 +1317,70 @@ impl Picker {
         }
     }
 
+    fn fit_rows(&self, resize: bool) {
+        let Some(window) = self.search.root().and_downcast::<adw::ApplicationWindow>() else {
+            return;
+        };
+        let Some(view) = self.results.ancestor(gtk::ScrolledWindow::static_type()) else {
+            return;
+        };
+        // The last size or margin set here is not laid out yet: its layout asks again.
+        if !view.is_mapped() || self.fitting.get() {
+            return;
+        }
+        let available = view.height() + view.margin_bottom();
+        let offset = self.results.adjustment().map_or(0, |a| a.value().round() as i32);
+        // Measured in the list, which scrolling does not move. The offset is ahead of the rows' places in the view.
+        let bounds = |i| self.results.row_at_index(i)?.compute_bounds(&self.results);
+        // Its own padding stands above the first row.
+        let above = self.results.compute_bounds(&self.results).map_or(0., |list| -list.y()) as i32;
+        let end = |i| bounds(i).map(|r| (r.y() + r.height()).ceil() as i32);
+        // GTK's default size includes the decorations. A different size is a manual resize.
+        let size = window.default_size();
+        if resize
+            && size == self.automatic_size.get()
+            && let Some((_, preset)) = self.frame.get()
+        {
+            // Make room for any four consecutive results, including two-line titles.
+            let needed = (0..)
+                .map_while(|i| {
+                    let top = if i < 4 {
+                        -above
+                    } else {
+                        bounds(i - 3)?.y().floor() as i32
+                    };
+                    Some(end(i)? - top)
+                })
+                .max()
+                .unwrap_or_default();
+            let mut height = preset.max(size.1 + needed - available);
+            if let Some(monitor) = window.surface().and_then(|s| s.display().monitor_at_surface(&s)) {
+                height = height.min(monitor.geometry().height());
+            }
+            if height != size.1 {
+                self.fitting.set(true);
+                self.automatic_size.set((size.0, height));
+                window.set_default_height(height);
+            }
+        }
+        let first = self.results.row_at_y(offset).map_or(0, |row| row.index());
+        let bottom = (first..)
+            .map_while(|i| Some(end(i)? + above - offset))
+            .take_while(|&y| y <= available)
+            .last()
+            .unwrap_or_default();
+        // Leave spare pixels below the viewport, outside the scrolling list.
+        let margin = if bottom > 0 && self.results.height() > available {
+            available - bottom
+        } else {
+            0
+        };
+        if view.margin_bottom() != margin {
+            self.fitting.set(true);
+            view.set_margin_bottom(margin);
+        }
+    }
+
     /// Only a change of preset should reset a manual resize.
     pub(super) fn fit_frame(&self) {
         let Some(window) = self.search.root().and_downcast::<adw::ApplicationWindow>() else {
@@ -1257,6 +1393,7 @@ impl Picker {
         // and preserve a manual resize while the results change.
         let size = (frame.width as i32, frame.height as i32);
         if self.frame.replace(Some(size)) != Some(size) {
+            self.automatic_size.set(size);
             window.set_default_size(size.0, size.1);
         }
     }

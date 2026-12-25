@@ -181,6 +181,7 @@ pub struct PickerSession {
     pub(super) owes_preview: bool,
     /// The citation last shown, kept on screen while the next is pending.
     last_shown: Option<PickerShownPreview>,
+    shown_order: Vec<(ItemRef, Option<u64>)>,
     format_previews: HashMap<String, PickerFormatPreviewResult>,
     peeks: peek::Peeks,
     problem: Option<PickerStatus>,
@@ -209,6 +210,7 @@ pub struct PickerSession {
     notices: notice::Notices,
     /// Undo took this library switch back; the connection owns the settings.
     pub(super) undone_library: Option<u64>,
+    pub(super) additions: Option<crate::additions::Additions>,
     pub(super) assistant_notice: Option<PickerNotice>,
     pub(super) project_reference: Option<ibis_core::contract::picker::ProjectOpenReference>,
     choices: PickerChoices,
@@ -312,6 +314,7 @@ impl PickerSession {
         let last_search = std::mem::take(&mut self.last_search);
         *self = Self {
             wake: self.wake.take(),
+            additions: self.additions.take(),
             language,
             opened_for_editor: opening.editor_form.is_some(),
             presentation: std::mem::take(&mut opening.presentation),
@@ -779,7 +782,7 @@ impl PickerSession {
         held: Option<String>,
     ) {
         self.missing = missing;
-        self.held = held.filter(|id| outputs::find(id).is_some_and(|output| !output.zotero_items));
+        self.held = held.filter(|id| !outputs::or_default(Some(id)).zotero_items);
         self.added.clear();
         for (row, details, proposed) in added {
             if proposed {
@@ -1404,9 +1407,21 @@ impl PickerSession {
             }
             Reorder { item, occurrence, step } => {
                 if let Some(index) = self.added_index(&item, occurrence) {
+                    let ranks: HashMap<_, _> = self
+                        .shown_order
+                        .iter()
+                        .filter_map(|(_, id)| *id)
+                        .enumerate()
+                        .map(|(i, id)| (id, i))
+                        .collect();
+                    let Some(&index) = ranks.get(&self.added[index].occurrence) else {
+                        return Ok(self.state(engine));
+                    };
                     let next = index as i64 + i64::from(step);
                     if next != index as i64 && (0..self.added.len() as i64).contains(&next) {
                         self.save_undo();
+                        self.added
+                            .sort_by_key(|entry| ranks.get(&entry.occurrence).copied().unwrap_or(usize::MAX));
                         self.added.swap(index, next as usize);
                         self.keep_order = true;
                     }
@@ -1459,9 +1474,9 @@ impl PickerSession {
                 if self.asked_from_outside() {
                     return Err(ErrorCode::Usage.into());
                 }
-                let known = id
-                    .as_ref()
-                    .is_none_or(|id| outputs::find(id).is_some_and(|output| !output.zotero_items));
+                let known = id.as_ref().is_none_or(|id| {
+                    outputs::find(id).map_or_else(|| self.word_pane() && !id.is_empty(), |output| !output.zotero_items)
+                });
                 if !known {
                     return Err(ErrorCode::BadInput.into());
                 }
@@ -2305,7 +2320,7 @@ impl PickerSession {
         }
         let entries = self.pending();
         let note = matches!(&output.output, OutputSpec::Csl { style }
-            if ibis_csl::Formatter::style_writes_notes(style).unwrap_or(false));
+            if crate::settings::custom_styles::resolve(style, None).map(|style| style.writes_notes()).unwrap_or(false));
         let show = |text, display| PickerPeekText {
             label: crate::catalogue::say(
                 self.language,
@@ -2420,7 +2435,22 @@ impl PickerSession {
         let keep_order = self.keep_order && entries.len() > 1;
         let defer = std::mem::take(&mut self.defer_preview) && !self.practice;
         let mut pending = false;
-        let (preview, render_problem) = match &format {
+        let (mut preview, render_problem) = match &format {
+            Some(id) if outputs::find(id).is_none() && !self.blocked() => {
+                self.rendered = None;
+                engine.citations().invalidate(SessionId::PICKER);
+                (
+                    None,
+                    Some(problem_status(
+                        language,
+                        PickerProblemKind::FormatUnavailable,
+                        "reason-unknown-style",
+                        None,
+                        Some(PickerFix::ChooseFormat),
+                        None,
+                    )),
+                )
+            }
             Some(format) if !entries.is_empty() && !self.blocked() => {
                 let unchanged = self.rendered.as_ref().is_some_and(|cached| {
                     cached.format == *format
@@ -2484,6 +2514,42 @@ impl PickerSession {
             }
         };
         self.owes_preview = pending;
+        // Targets and form requests still address the draft. Only the preview's
+        // display nodes address the rows on screen.
+        if let Some(shown) = &mut preview {
+            let mut ranks = vec![usize::MAX; entries.len()];
+            for (rank, owner) in shown.display.nodes.iter().filter_map(|node| node.item).enumerate() {
+                if let Some(place) = ranks.get_mut(owner) {
+                    *place = (*place).min(rank);
+                }
+            }
+            if !keep_order && !ranks.contains(&usize::MAX) {
+                entries.sort_by_key(|entry| ranks[entry.edit_target.index]);
+                for (position, entry) in entries.iter().enumerate() {
+                    ranks[entry.edit_target.index] = position;
+                }
+                for node in &mut shown.display.nodes {
+                    node.item = node.item.and_then(|index| ranks.get(index).copied());
+                }
+            }
+        } else if pending {
+            let ranks: HashMap<_, _> = self
+                .shown_order
+                .iter()
+                .enumerate()
+                .map(|(i, (item, id))| ((item, *id), i))
+                .collect();
+            entries.sort_by_key(|entry| {
+                ranks
+                    .get(&(&entry.row.id, entry.edit_target.occurrence))
+                    .copied()
+                    .unwrap_or(usize::MAX)
+            });
+        }
+        self.shown_order = entries
+            .iter()
+            .map(|entry| (entry.row.id.clone(), entry.edit_target.occurrence))
+            .collect();
         let mut status: Vec<PickerStatus> = self.problem.iter().cloned().collect();
         if let Some(found) = &self.found {
             status.extend(found.status.iter().cloned());
@@ -2681,7 +2747,15 @@ impl PickerSession {
             })
             .cloned();
         let project_reference = self.project_reference.as_ref().filter(|_| !self.practice);
-        let assistant = project_reference.map(notice::project_reference).or(assistant);
+        let assistant = project_reference
+            .map(notice::project_reference)
+            .or(assistant)
+            .or_else(|| {
+                if self.practice || warnings.is_some() {
+                    return None;
+                }
+                notice::ai_additions(language, self.additions.as_ref()?.awaiting_confirmation())
+            });
         let mut notice = self.notice_opening.project(
             NoticeProjection {
                 loading: (self.opening.loading() && self.rows().next().is_some())
@@ -3050,7 +3124,11 @@ fn format_sample(output: &OutputSpec, note: bool, entry: bool, language: Languag
         note_mark: note.then(|| "1".to_owned()),
         heading,
         hanging_indent: entry
-            && style.is_some_and(|style| ibis_csl::Formatter::style_hangs_entries(style).unwrap_or(false)),
+            && style.is_some_and(|style| {
+                crate::settings::custom_styles::resolve(style, None)
+                    .map(|style| style.hangs_entries())
+                    .unwrap_or(false)
+            }),
     }
 }
 

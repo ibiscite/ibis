@@ -239,6 +239,7 @@ mod tests {
         }
     }
 
+    /// Earlier BibDesk: an NSKeyedArchiver whose dictionary points into `$objects`.
     #[test]
     fn keyed_archives_stop_at_one_uid_and_ignore_unrelated_objects() {
         // The dictionary is outside the root walk. The array refers to itself,
@@ -266,22 +267,10 @@ mod tests {
     }
 
     #[test]
-    fn bibdesk_names_the_file_plainly_or_through_its_keyed_archive() {
+    fn bibdesk_names_the_file_plainly() {
         // BibDesk 1.6 and later: {relativePath: "papers/x.pdf"}.
         let plain = plist(&[vec![0xd1, 1, 2], ascii("relativePath"), ascii("papers/x.pdf")]);
         assert_eq!(relative_path(&encode(&plain)).as_deref(), Some("papers/x.pdf"));
-        // Earlier BibDesk: an NSKeyedArchiver whose dictionary points into $objects.
-        let archived = plist(&[
-            vec![0xd1, 1, 2],
-            ascii("$objects"),
-            vec![0xa3, 3, 4, 6],
-            ascii("$null"),
-            vec![0xd1, 5, 7],
-            ascii("relativePath"),
-            ascii("Lee 2026.pdf"),
-            vec![0x80, 2],
-        ]);
-        assert_eq!(relative_path(&encode(&archived)).as_deref(), Some("Lee 2026.pdf"));
         // An absolute path, or anything else, is not taken.
         let absolute = plist(&[vec![0xd1, 1, 2], ascii("relativePath"), ascii("/x.pdf")]);
         assert_eq!(relative_path(&encode(&absolute)), None);

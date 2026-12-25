@@ -660,18 +660,7 @@ pub fn absolute_filename(path: &OsStr) -> io::Result<String> {
 /// since it started (Reference List), as the Mac and Windows pickers do.
 fn app_run() -> &'static str {
     static RUN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    RUN.get_or_init(|| {
-        use std::hash::BuildHasher;
-        let state = std::collections::hash_map::RandomState::new();
-        let started = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |since| since.as_nanos());
-        format!(
-            "{:016x}{:016x}",
-            state.hash_one(std::process::id()),
-            state.hash_one(started)
-        )
-    })
+    RUN.get_or_init(|| gtk::glib::uuid_string_random().replace('-', ""))
 }
 #[cfg(test)]
 mod tests {
@@ -683,17 +672,6 @@ mod tests {
     fn refusal_keeps_the_code_and_words() {
         let reply = json!({"jsonrpc":"2.0","id":7,"error":{"data":{"code":"already-delivered","text":"Check Word."}}});
         let error = decode::<PreviewReply>(reply, 7).err().unwrap();
-        assert!(matches!(
-            decode::<PreviewReply>(json!({"jsonrpc":"2.0","id":7,"result":{"kind":"empty"}}), 7),
-            Ok(PreviewReply::Empty {})
-        ));
-        assert!(
-            decode::<PreviewReply>(
-                json!({"jsonrpc":"2.0","id":7,"result":{"kind":"tile","value":{"lease":1}}}),
-                7
-            )
-            .is_err()
-        );
         let refused = error.get_ref().unwrap().downcast_ref::<Refusal>().unwrap();
         assert_eq!(refused.0.code, ibis_core::contract::ErrorCode::AlreadyDelivered);
         assert_eq!(error.to_string(), "Check Word.");

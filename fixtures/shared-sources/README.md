@@ -60,8 +60,7 @@ CLI file tests, and `references.json` for the file module's CSL JSON read test.
 
 - Retire `bibtex/mendeley.bib` once the settings and PDF tests use the shared
   copy. Keep `bibtex/jabref.bib` until the nested-group assertion has a
-  dedicated fixture, and `endnote/library.xml` until the styled-title assertion
-  has one.
+  dedicated fixture.
 - Keep `endnote/{invented.xml,expected.json,readings.xml}` for the live trial,
   rereads, name roles and transliteration. Keep `ris/library.ris` for article
   numbers and date ranges and `csv/library.csv` for quoted and multiline

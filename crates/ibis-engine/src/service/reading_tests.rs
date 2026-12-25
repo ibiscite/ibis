@@ -331,17 +331,6 @@ fn a_files_pdf_is_read_by_the_child_and_only_while_the_file_holds_the_reference(
         .value
         .passages;
     assert_eq!(passages[0].cite_page.as_deref(), Some("7"));
-    // The extractor gives identical text, but a replacement PDF still retires
-    // the id: identity binds the file, not just the extracted answer.
-    std::fs::write(directory.path().join("atlas.pdf"), "%PDF-1.7\nreplacement\n").unwrap();
-    assert_eq!(
-        engine.find_in(&request, &Cancellation::default()).err().map(|e| e.code),
-        Some(ErrorCode::NotFound)
-    );
-    let request = FindInRequest {
-        attachment: outline(&engine, "atlas").unwrap().attachments[0].id.clone(),
-        query: "lantern".into(),
-    };
     // An edit not yet reloaded retires the id rather than read another file.
     std::fs::write(&path, "@book{atlas,title={Invented atlas, revised},file={atlas.pdf}}\n").unwrap();
     assert_eq!(

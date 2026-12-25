@@ -300,8 +300,6 @@ fn register_search(data: &Path, app: &Path, install: bool) -> io::Result<()> {
             .replace("@ID@", ID)
             .replace("@PATH@", "/org/ibiscite/Ibis/search")
             .replace("@NAME@", &crate::catalogue::say(None, "picker-native-app", &[]))
-            .replace("@DISABLED@", "false")
-            .replace("@ENABLED@", "true")
     };
     let entries = [
         (

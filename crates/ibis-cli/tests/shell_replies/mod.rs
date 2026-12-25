@@ -213,7 +213,13 @@ fn decode_to_the_invented_library(fixtures: &[(&str, Vec<Turn>)]) {
     assert_eq!(lantern.screen.preview.unwrap().text, one);
     let both = typed("picker-act.type-more");
     assert_eq!(both.citation.len(), 2);
-    assert_eq!(both.citation[0].row.title, "Invented Lantern");
+    // The rows stand in the citation's order, which a style can sort.
+    let first = if two.starts_with("[@lantern") {
+        "Invented Lantern"
+    } else {
+        "Invented Bridge"
+    };
+    assert_eq!(both.citation[0].row.title, first);
     let delivered: PickerDeliverResult = serde_json::from_value(reply("picker-deliver")).unwrap();
     assert_eq!(delivered.text, two);
     assert_eq!(delivered.plan.action, DeliveryAction::Copy);

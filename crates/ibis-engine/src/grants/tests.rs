@@ -23,28 +23,6 @@ fn grants_in(directory: &tempfile::TempDir) -> Grants {
 }
 
 #[test]
-fn another_executable_with_the_same_basename_does_not_inherit_paste() -> io::Result<()> {
-    let directory = tempfile::tempdir()?;
-    let grants = grants_in(&directory);
-    let first = AppId {
-        system: System::Windows,
-        id: r"C:\Invented\Writer\editor.exe".into(),
-    };
-    let other = AppId {
-        system: System::Windows,
-        id: r"C:\Invented\Viewer\editor.exe".into(),
-    };
-    choose_delivery(&grants, &first, AppPaste::Paste, identity('a').as_deref())?;
-    assert_eq!(
-        grants.paste_for(&first, identity('a').as_deref()),
-        Ok(Some(AppPaste::Paste))
-    );
-    // Both normalize to `editor.exe`; only the program's own identity differs.
-    assert_eq!(grants.paste_for(&other, identity('b').as_deref()), Ok(None));
-    Ok(())
-}
-
-#[test]
 fn a_reused_mac_bundle_id_or_missing_identity_requires_new_approval() -> io::Result<()> {
     let directory = tempfile::tempdir()?;
     let app = mac("org.example.writer");

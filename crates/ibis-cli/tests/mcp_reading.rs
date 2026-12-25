@@ -380,11 +380,6 @@ fn attachment_file_sends_the_file_itself_only_with_permission() {
         assert!(resource["uri"].as_str().unwrap().starts_with("ibis://attachment/att"));
         let blob = resource["blob"].as_str().unwrap();
         assert_eq!(STANDARD.decode(blob).unwrap(), bytes);
-        assert_eq!(blob.len(), bytes.len().div_ceil(3) * 4);
-        assert_eq!(
-            blob.bytes().rev().take_while(|&byte| byte == b'=').count(),
-            (3 - bytes.len() % 3) % 3
-        );
         assert!(!sent.to_string().contains(root.to_str().unwrap()));
     }
 

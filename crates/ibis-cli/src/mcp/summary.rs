@@ -144,6 +144,18 @@ fn scalar(value: &Value) -> Option<String> {
     }
 }
 
+fn record_losses(record: &Map<String, Value>) -> impl Iterator<Item = String> {
+    array(record, "losses").iter().map(|loss| {
+        let field = loss["field"].as_str().unwrap_or_default();
+        let what = crate::human::cli(&format!("loss-{field}"), &[]);
+        let sentence = crate::human::cli(
+            "cli-loss-left-out",
+            &[("output", "Ibis"), ("what", &what), ("target", "")],
+        );
+        format!("Loss: {sentence}")
+    })
+}
+
 fn search(data: &Map<String, Value>) -> Vec<String> {
     let hits = array(data, "hits");
     let complete = data.get("complete").and_then(Value::as_bool).unwrap_or(true);
@@ -172,6 +184,7 @@ fn search(data: &Map<String, Value>) -> Vec<String> {
             entry.push_str(" [spelling corrected: ask before citing]");
         }
         lines.push(entry);
+        lines.extend(record_losses(hit));
     }
     let missing = strings(data.get("missing"));
     if !missing.is_empty() {
@@ -203,6 +216,7 @@ fn search(data: &Map<String, Value>) -> Vec<String> {
 
 fn show(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
     let mut lines = vec![record_line(data, usize::MAX)];
+    lines.extend(record_losses(data));
     for field in ["type", "container", "doi"] {
         if let Some(value) = data.get(field).and_then(scalar) {
             lines.push(format!("{field}: {value}"));

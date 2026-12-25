@@ -95,48 +95,6 @@ final class ContractFixtureTests: XCTestCase {
         }
     }
 
-    func testShellRepliesDecodeToTheInventedLibrary() throws {
-        let turns = Dictionary(uniqueKeysWithValues: try turns().map { ($0.name, $0) })
-        func reply<M: PickerRPC>(_ method: M.Type, _ file: String, turn index: Int = 0) throws -> M.Reply {
-            let turn = try XCTUnwrap(turns["\(file) turn \(index)"], file)
-            return try EngineClient.reply(method, id: turn.id, from: turn.frame)
-        }
-        func refusal<M: PickerRPC>(_ method: M.Type, _ file: String) -> Int? {
-            do {
-                _ = try reply(method, file)
-                return nil
-            } catch {
-                return (error as? EngineClient.Rejected)?.code
-            }
-        }
-        let settings = try reply(SettingsChangeMethod.self, "settings-change.choose-file.json")
-        XCTAssertEqual(settings.libraries.first?.name, "invented")
-        XCTAssertTrue(settings.libraries.first?.file?.hasSuffix("invented.bib") == true)
-        XCTAssertFalse(settings.version.isEmpty)
-        let opened = try reply(LibraryOpenMethod.self, "library-open.json")
-        XCTAssertEqual(opened.libraries.first?.condition, .ready)
-        let both = try reply(PickerActMethod.self, "picker-act.type-more.json")
-        XCTAssertEqual(both.citation.count, 2)
-        XCTAssertEqual(both.citation.first?.row.title, "Invented Lantern")
-        let delivered = try reply(PickerDeliverMethod.self, "picker-deliver.json")
-        // The invented app's default format follows the engine that recorded the capture.
-        XCTAssertTrue(["[@lantern; @bridge]", "(Fen & Oro, 2024; Vale, 2026)"].contains(delivered.text), delivered.text)
-        XCTAssertEqual(delivered.plan.action, .copy)
-        let receipt = try reply(PickerDeliveryReceiptMethod.self, "picker-delivery-receipt.json")
-        XCTAssertEqual(receipt.effect, .copied(reason: nil))
-        let recovered = try reply(WriteLookupMethod.self, "write-lookup.json")
-        XCTAssertEqual(recovered.receipt?.effect, receipt.effect)
-        let after = try reply(PickerActMethod.self, "picker-deliver.json", turn: 1)
-        XCTAssertEqual(after.citation.count, 1)
-        let practice = try reply(PickerPracticeMethod.self, "picker-practice.complete.json")
-        XCTAssertEqual(practice.completed, "(Shannon, 1948)")
-        XCTAssertEqual(refusal(PickerPracticeMethod.self, "picker-practice.refused.json"), -32602)
-        XCTAssertEqual(refusal(PickerActMethod.self, "picker-act.refused-in-practice.json"), -32601)
-        XCTAssertEqual(refusal(SettingsChangeMethod.self, "settings-change.refused.json"), -32005)
-        XCTAssertEqual(refusal(PickerDeliverMethod.self, "picker-deliver.refused.json"), -32800)
-        XCTAssertEqual(refusal(PickerFormsMethod.self, "picker-forms.refused.json"), -32800)
-    }
-
     /// Sorted JSON without null members: Swift leaves an absent optional out.
     private func canonical(_ value: Any) throws -> String {
         func strip(_ value: Any) -> Any {

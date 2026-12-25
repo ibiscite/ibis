@@ -300,7 +300,10 @@ impl PickerSession {
             .into_iter()
             .map(|(_, row, details, proposed)| (row, details, proposed))
             .collect();
-        self.restored(found, missing, draft.keep_order, draft.held);
+        let held = draft
+            .held
+            .filter(|id| crate::outputs::is_custom_style(id) || crate::outputs::find(id).is_some());
+        self.restored(found, missing, draft.keep_order, held);
     }
 }
 

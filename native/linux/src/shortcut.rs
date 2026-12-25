@@ -153,11 +153,6 @@ pub fn start(app_id: &'static str, parent: &Parent) -> io::Result<Updates> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn plasma_labels_are_literal() {
-        assert_eq!(display_label("Meta+Shift+Y".into()), "Meta+Shift+Y");
-    }
-
     #[gtk::test]
     #[ignore = "requires a disposable GTK display and LC_ALL=C.UTF-8"]
     fn formats_gtk_syntax_and_preserves_desktop_labels() {

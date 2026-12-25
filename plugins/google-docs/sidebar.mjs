@@ -198,7 +198,7 @@ async function listDocument(result) {
   if (result.kept.length) {
     const kept = new Set(result.kept.map(f => f.id));
     const seen = await doc.read();
-    tell([words.kept, ...seen.fields.filter(f => kept.has(f.id)).map(f => f.text)].join("\n"));
+    tell([result.stale ?? words.kept, ...seen.fields.filter(f => kept.has(f.id)).map(f => f.text)].join("\n"));
   } else if (!result.written) tell(words.noUpdates);
 }
 

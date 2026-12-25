@@ -84,6 +84,9 @@ pub struct PickerOpenResult {
     pub formats: Vec<PickerFormat>,
     pub forms: Vec<PickerForm>,
     pub locators: Vec<PickerLocator>,
+    /// Skip hidden controls. Leaving either end returns to search.
+    pub details_tab_order: Vec<PickerDetailControl>,
+    pub document_extensions: Vec<String>,
     pub library_extensions: Vec<String>,
     pub paste_enabled: bool,
     pub appearance: Appearance,
@@ -320,6 +323,16 @@ pub struct PickerPeekText {
 pub struct PickerForm {
     pub form: CitationForm,
     pub name: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum PickerDetailControl {
+    LocatorKind,
+    LocatorValue,
+    Prefix,
+    Suffix,
+    ShowAs,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -866,12 +879,15 @@ pub struct PickerDeliveryReceiptRequest {
 }
 
 /// What became of a citation held for Word.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum WordInsertion {
     Written {
         /// Other citations left with the text the person gave them.
         edited: usize,
+        /// Says which of them are out of date by now, and what they would be.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stale: Option<String>,
     },
     /// Nothing was written.
     Refused { reason: WordRefusal },

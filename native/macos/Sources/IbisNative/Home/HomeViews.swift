@@ -235,7 +235,7 @@ private struct HomeDocumentView: View {
             Form {
                 HomeStatusRows(store: store, words: words)
                 if let report {
-                    if let tools = report.tools {
+                    if let tools = report.tools, report.findings.isEmpty {
                         reviewControls(tools)
                     }
                     if let actions = report.actions, !actions.isEmpty {
@@ -247,7 +247,7 @@ private struct HomeDocumentView: View {
                         }
                     }
                     if !report.findings.isEmpty {
-                        Section(words.needsAttention) {
+                        Section {
                             if let action = report.batch, let batch = action.batch {
                                 LabeledContent {
                                     HomeActionButton(store: store, action: action)
@@ -264,6 +264,12 @@ private struct HomeDocumentView: View {
                                     HomeFindingRow(store: store, index: index, finding: finding, words: words,
                                                    primary: store.evidence == index && report.tools?.review.evidence[index].primary.kind == .finding)
                                 }
+                            }
+                        } header: {
+                            HStack {
+                                Text(words.needsAttention)
+                                Spacer()
+                                if let tools = report.tools { reviewControls(tools) }
                             }
                         }
                     }
@@ -408,6 +414,12 @@ private struct HomeShareSheet: View {
             .formStyle(.grouped)
             .clipped()
             Divider()
+            if let pack = store.handoffPack {
+                Text(pack.text == nil ? words.copyHintFiles : words.copyHintText)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, DesignTokens.gapSection)
+                    .padding(.top, DesignTokens.gapRelated)
+            }
             HStack(spacing: DesignTokens.gapRelated) {
                 if store.busy { ProgressView().controlSize(.small) }
                 Spacer()
@@ -453,16 +465,14 @@ private struct HomeShareView: View {
         .disabled(store.busy)
         Section {
             Toggle(words.packNumbered, isOn: $store.numbered)
+                .accessibilityLabel(words.packNumbered)
             Toggle(words.includePdfs, isOn: $store.includeAttachments)
+                .accessibilityLabel(words.includePdfs)
             Toggle(words.includeReferenceFiles, isOn: $store.includeReferenceFiles)
+                .accessibilityLabel(words.includeReferenceFiles)
             Picker(words.packFormat, selection: $store.packFolder) {
                 Text(words.packZip).tag(false)
                 Text(words.packFolder).tag(true)
-            }
-        } footer: {
-            if let pack = store.handoffPack {
-                Text(pack.text == nil ? words.copyHintFiles : words.copyHintText)
-                    .foregroundStyle(.secondary)
             }
         }
         .disabled(store.busy)

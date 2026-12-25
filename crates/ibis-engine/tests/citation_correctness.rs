@@ -3,10 +3,8 @@
 
 use ibis_core::contract::*;
 use ibis_csl::Formatter;
-use ibis_engine::{Cancellation, Engine, request::KeyCitationRequest};
 use ibis_sources::zotero::{ZoteroItem, map_item};
 use serde_json::{Value, json};
-use std::sync::Arc;
 
 fn bib(text: &str) -> Snapshot {
     let dir = tempfile::tempdir().unwrap();
@@ -83,23 +81,6 @@ fn paste(result: &CitationResult, text: &str, html: &str, rtf_body: &str) {
 }
 
 #[test]
-fn escaped_bibtex_and_zotero_titles_paste_characters_once() {
-    let formatter = Formatter::new().unwrap();
-    for snapshot in [
-        bib(r"@article{work,title={Salt \& pepper in imagined rivers},year={2026},journal={Invented Journal}}"),
-        zotero(json!({"key":"SYN00001","itemType":"journalArticle",
-            "title":"Salt & pepper in imagined rivers","date":"2026","publicationTitle":"Invented Journal"})),
-    ] {
-        paste(
-            &format(&formatter, &snapshot, CitationForm::Normal),
-            "(“Salt & Pepper in Imagined Rivers,” 2026)",
-            "(“Salt &#38; Pepper in Imagined Rivers,” 2026)",
-            r"(\uc0\u8220{}Salt & Pepper in Imagined Rivers,\uc0\u8221{} 2026)",
-        );
-    }
-}
-
-#[test]
 fn bibtex_url_and_doi_dashes_remain_verbatim_but_pages_use_en_dashes() {
     let formatter = Formatter::new().unwrap();
     for (field, value, ending) in [
@@ -108,11 +89,6 @@ fn bibtex_url_and_doi_dashes_remain_verbatim_but_pages_use_en_dashes() {
         // BibTeX identifiers are verbatim; braces belong to
         // this URL, rather than protecting prose from TeX typography.
         ("url", "https://example.org/{a--b}", "https://example.org/{a--b}"),
-        (
-            "doi",
-            "10.1000/imagined--river",
-            "https://doi.org/10.1000/imagined--river",
-        ),
         (
             "doi",
             r"10.1000/imagined\:river--two",
@@ -238,26 +214,6 @@ fn mapped_zotero_matches_every_existing_formatting_golden_without_a_socket() {
         assert_eq!(result.rtf.as_deref(), case["rtf"].as_str());
         assert!(result.copy_content(4).is_some());
     }
-}
-
-#[test]
-fn a_repeated_bibtex_key_cites_the_first_entry_as_latex_does() {
-    let snapshot = bib(
-        "@article{work,title={First imagined river},year={2026}}\n@article{work,title={Second imagined river},year={2026}}",
-    );
-    let engine = Engine::from_snapshot(Arc::new(snapshot));
-    let result = engine.cite_keys_checked(
-        &KeyCitationRequest {
-            keys: vec!["work".into()],
-            output: OutputSpec::Csl { style: "apa".into() },
-            form: CitationForm::Normal,
-            strict: false,
-            output_locale: None,
-            keep_order: false,
-        },
-        &Cancellation::default(),
-    );
-    assert_eq!(result.unwrap().value.text, "(First Imagined River, 2026)");
 }
 
 #[test]

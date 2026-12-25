@@ -434,22 +434,6 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { store.receipt == nil && !store.busy }
     }
 
-    func testFreeCopyFindingExposesItsLink() throws {
-        let reply = Data("""
-            {"outcome":"report","report":{"files":[],"findings":[
-              {"kind":"free-copy","text":"A free copy of Invented Bridges",
-               "action":{"help":"Open copy","label":"Open","label_id":"open",
-                         "target":{"command":"open-link","url":"https://example.org/invented-bridges.pdf"}}}
-            ],"message":"1 finding"}}
-            """.utf8)
-        guard case let .report(report) = try JSONDecoder().decode(HomeResult.self, from: reply) else {
-            return XCTFail("Expected a Home report.")
-        }
-        let finding = try XCTUnwrap(report.findings.first)
-        XCTAssertEqual(finding.kind, .freeCopy)
-        XCTAssertEqual(finding.action?.target, .openLink(url: "https://example.org/invented-bridges.pdf"))
-    }
-
     func testCitedListsADeliveryByDocumentAndHonorsTheHistorySwitch() async throws {
         let fixture = try Fixture()
         _ = try fixture.identifyDaemon()

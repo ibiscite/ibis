@@ -307,10 +307,16 @@
                                           AutomationProperties.AccessibilityView="Raw" />
                             </Grid>
                         </Button>
-                        <Button x:Name="CitationOptions" Grid.Column="1" Visibility="Collapsed"
-                                Style="{StaticResource SubtleButtonStyle}" VerticalAlignment="Center">
-                            <FontIcon Glyph="&#xE712;" FontSize="{StaticResource IconControl}" />
-                        </Button>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <StackPanel x:Name="OrderControls" Orientation="Horizontal" Visibility="Collapsed">
+                                <TextBlock x:Name="OrderStatus" VerticalAlignment="Center" />
+                                <Button x:Name="OrderButton" Style="{StaticResource SubtleButtonStyle}" />
+                            </StackPanel>
+                            <Button x:Name="CitationOptions" Visibility="Collapsed"
+                                    Style="{StaticResource SubtleButtonStyle}" VerticalAlignment="Center">
+                                <FontIcon Glyph="&#xE712;" FontSize="{StaticResource IconControl}" />
+                            </Button>
+                        </StackPanel>
                         <TextBlock x:Name="Status" Grid.Row="1" Grid.ColumnSpan="2" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
                                    Margin="{StaticResource GapTightLeftInset}" VerticalAlignment="Center"
                                    Visibility="Collapsed"

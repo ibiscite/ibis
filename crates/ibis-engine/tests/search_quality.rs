@@ -1,4 +1,4 @@
-//! Run with --release -- --nocapture to report ranking and keystroke latency.
+//! Run with --release -- --nocapture to report ranking.
 #![allow(clippy::unwrap_used)]
 
 use crate::support::zotero;
@@ -373,49 +373,4 @@ fn check_learning(fixture: &Fixture) {
     assert_eq!(type_query(&mut picker, "recurrent neural networks"), id("rnn"));
     picker.act(&engine, PickerIntent::Add).unwrap();
     assert_eq!(type_query(&mut picker, query), id("undated"));
-}
-
-#[test]
-#[ignore = "keystroke benchmark for the release build"]
-fn search_keystrokes() {
-    let fixture: Fixture = serde_json::from_str(include_str!("../../../fixtures/search-quality.json")).unwrap();
-    let start = Instant::now();
-    let engine = fixture.library(20_000);
-    let build = start.elapsed();
-    let mut elapsed = Vec::new();
-    for _ in 0..4 {
-        for query in [
-            "avery",
-            "proceedings",
-            "coastal cobbles",
-            "wind lattice 1999",
-            "smtih 2019",
-            "transcontnientl",
-            "coastal studies gauge",
-            "衝海",
-            "synthteic",
-            "weather copper signals",
-            "2015-2020",
-            "1990s",
-            "10.1000/invented-17232",
-            "muller glass",
-            "pulsed beam",
-        ] {
-            for (start, ch) in query.char_indices() {
-                let prefix = &query[..start + ch.len_utf8()];
-                let start = Instant::now();
-                std::hint::black_box(search(&engine, prefix, 50));
-                elapsed.push(start.elapsed().as_secs_f64() * 1000.0);
-            }
-        }
-    }
-    elapsed.sort_by(f64::total_cmp);
-    let p50 = elapsed[elapsed.len() / 2];
-    let p95 = elapsed[elapsed.len() * 95 / 100];
-    println!(
-        "20,000 records, {} keystrokes, p50 {p50:.2} ms, p95 {p95:.2} ms, max {:.2} ms, build {:.0} ms",
-        elapsed.len(),
-        elapsed.last().unwrap(),
-        build.as_secs_f64() * 1000.0
-    );
 }

@@ -26,9 +26,6 @@ struct WritingPlaceMark: View {
         }
     }
 
-    /// Whether the mark is the app's own coloured icon rather than ink.
-    static func isAppIcon(_ place: WritingPlace) -> Bool { place == .word && wordIcon != nil }
-
     static let wordIcon = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.microsoft.Word")
         .map { NSWorkspace.shared.icon(forFile: $0.path) }
 }

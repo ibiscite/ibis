@@ -25,6 +25,7 @@ public sealed partial class PickerWindow
         DetailsCopy.Click += (_, _) => Press(DeliveryVariant.Copy);
         AutomationProperties.SetName(CitationOptions, SettingsDeclaration.Text("settings-more"));
         CitationOptions.Flyout = citationMenu;
+        OrderButton.Click += (_, _) => Run(PickerActionId.KeepOrder);
         TrackFlyout(citationMenu);
         Layout.ActualThemeChanged += (_, _) =>
         {
@@ -168,6 +169,13 @@ public sealed partial class PickerWindow
     private void ShowCitationMenu()
     {
         citationMenu.Items.Clear();
+        var order = screen?.Actions.FirstOrDefault(action => action.Id == PickerActionId.KeepOrder && action.Enabled);
+        OrderControls.Visibility = order is null ? Visibility.Collapsed : Visibility.Visible;
+        if (order is not null)
+        {
+            OrderStatus.Text = SettingsDeclaration.Text(order.Checked == true ? "picker-order-kept" : "picker-order-style");
+            OrderButton.Content = order.Label;
+        }
         foreach (var action in screen?.Actions ?? [])
             if (action.CitationMenu && action.Enabled)
                 citationMenu.Items.Add(CommandItem(action));
@@ -183,12 +191,12 @@ public sealed partial class PickerWindow
         }
         var entries = state.Citation;
         int? focused = null;
-        if ((Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Layout.XamlRoot) as Button)?.Tag
-            is PickerEditTarget selection)
+        if (Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Layout.XamlRoot) is Button
+            { Tag: PickerEditTarget selection, Parent: Grid { Parent: StackPanel previous } host })
         {
             int index = Array.FindIndex(entries, entry => entry.Row.Id == selection.Item &&
                 entry.EditTarget.Occurrence == selection.Occurrence);
-            focused = index >= 0 ? index : (int)selection.Index;
+            focused = index >= 0 ? index : Math.Max(0, previous.Children.IndexOf(host));
         }
         var list = new StackPanel { Spacing = DesignTokens.GapTight };
         for (int index = 0; index < entries.Length; index++)
@@ -203,7 +211,7 @@ public sealed partial class PickerWindow
             {
                 if (state.Screen.RepeatReference is { } label)
                     menu.Items.Add(MenuItem(label, () => SubmitAct(new PickerIntentRepeat(occurrence))));
-                if (index > 0)
+                if (index > 0 && entries[index - 1].Added)
                     menu.Items.Add(MenuItem(SettingsDeclaration.Text("moveEarlier"), () => SubmitAct(new PickerIntentReorder(item, -1, Occurrence: occurrence))));
                 if (index < entries.Length - 1 && entries[index + 1].Added)
                     menu.Items.Add(MenuItem(SettingsDeclaration.Text("moveLater"), () => SubmitAct(new PickerIntentReorder(item, 1, Occurrence: occurrence))));
@@ -235,10 +243,10 @@ public sealed partial class PickerWindow
             };
             row.Click += (_, _) => EditDetails(entry.EditTarget);
             AutomationProperties.SetName(row, title);
-            var host = new Grid();
-            host.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            host.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            host.Children.Add(row);
+            var place = new Grid();
+            place.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            place.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            place.Children.Add(row);
             if (entry.EditTarget.Occurrence is { } added)
             {
                 var remove = new Button
@@ -252,16 +260,16 @@ public sealed partial class PickerWindow
                 ToolTipService.SetToolTip(remove, label);
                 remove.Click += (_, _) => SubmitAct(new PickerIntentRemove(item, Occurrence: added));
                 Grid.SetColumn(remove, 1);
-                host.Children.Add(remove);
+                place.Children.Add(remove);
                 bool hovered = false;
                 void UpdateRemove() => remove.Opacity = hovered || row.FocusState != FocusState.Unfocused ||
                     remove.FocusState != FocusState.Unfocused ? 1 : 0;
-                host.PointerEntered += (_, _) => { hovered = true; UpdateRemove(); };
-                host.PointerExited += (_, _) => { hovered = false; UpdateRemove(); };
-                host.GotFocus += (_, _) => UpdateRemove();
-                host.LostFocus += (_, _) => UpdateRemove();
+                place.PointerEntered += (_, _) => { hovered = true; UpdateRemove(); };
+                place.PointerExited += (_, _) => { hovered = false; UpdateRemove(); };
+                place.GotFocus += (_, _) => UpdateRemove();
+                place.LostFocus += (_, _) => UpdateRemove();
             }
-            list.Children.Add(host);
+            list.Children.Add(place);
         }
         if (mode != PickerMode.References)
             focused = 0;
@@ -289,9 +297,8 @@ public sealed partial class PickerWindow
     private void EditDetails(PickerEditTarget? target)
     {
         if (InputPending || shownState is not { } state || catalog is null || target is null ||
-            target.Index >= (ulong)state.Citation.Length || state.Citation[(int)target.Index].EditTarget != target)
+            state.Citation.FirstOrDefault(row => row.EditTarget == target) is not { } entry)
             return;
-        var entry = state.Citation[(int)target.Index];
         var id = target.Item;
         var occurrence = target.Occurrence;
         requestedForms = null;
@@ -347,9 +354,10 @@ public sealed partial class PickerWindow
     {
         if (editor is not { } editing || catalog is not { } choices)
             return;
-        int index = (int)editing.Target.Index;
-        if (index >= state.Citation.Length || state.Citation[index].Row.Id != editing.Target.Item ||
-            (editing.Target.Occurrence is { } id && state.Citation[index].EditTarget.Occurrence != id))
+        int index = Array.FindIndex(state.Citation, row => row.Row.Id == editing.Target.Item &&
+            row.EditTarget.Index == editing.Target.Index &&
+            (editing.Target.Occurrence is null || row.EditTarget.Occurrence == editing.Target.Occurrence));
+        if (index < 0)
         {
             CloseDetails();
             return;
@@ -369,7 +377,7 @@ public sealed partial class PickerWindow
             return;
         }
 
-        var request = new PickerFormsRequest(rendered.ContentHash, (ulong)index, rendered.Ticket);
+        var request = new PickerFormsRequest(rendered.ContentHash, editing.Target.Index, rendered.Ticket);
         if (requestedForms == request)
             return;
         requestedForms = request;

@@ -188,6 +188,8 @@ struct PickerCitationDetails: View {
                     if let keepOrder = store.action(.keepOrder), keepOrder.enabled {
                         Text(PickerWords.text(keepOrder.checked == true ? .orderKept : .orderStyle))
                             .macTextStyle(.subheadline).foregroundStyle(.secondary)
+                        Button(keepOrder.label) { store.run(.keepOrder) }
+                            .buttonStyle(.link)
                     }
                     Spacer()
                     Menu {

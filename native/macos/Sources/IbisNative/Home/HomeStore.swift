@@ -248,18 +248,19 @@ final class HomeStore: ObservableObject {
         case .thisDocument:
             guard let document, let source = reports[.thisDocument]?.tools?.pack else { return }
             beginShare(source, title: document.name)
-        case .library where !chosen.isEmpty:
-            beginShare(.selection(items: selectedItems), title: words.chosenReferences)
         case .library:
-            shareDraft(label: words.currentDraft)
+            guard !libraryLoading, libraryReadError == nil else { return }
+            share(chosen.isEmpty ? libraryRows.map(\.item) : selectedItems)
         }
     }
 
     func shareDraft(label: String) {
+        guard !draft.isEmpty else { return }
         beginShare(.draft(items: draft), title: label)
     }
 
     func share(_ items: [ItemRef], asDraft: Bool = false) {
+        guard !items.isEmpty else { return }
         guard let words = model?.words, !busy else { pendingShare = (items, asDraft); return }
         beginShare(asDraft ? .draft(items: items) : .selection(items: items),
                    title: asDraft ? words.currentDraft : words.chosenReferences)
@@ -268,7 +269,11 @@ final class HomeStore: ObservableObject {
     private func beginShare(_ source: HomePackSource, title: String) {
         guard let model, !busy else { return }
         packSource = source
-        packTitle = title
+        if case .selection(let items) = source {
+            packTitle = "\(title) (\(items.count))"
+        } else {
+            packTitle = title
+        }
         includeAttachments = model.packDefaults.pdfs
         includeReferenceFiles = model.packDefaults.referenceFiles
         numbered = model.packDefaults.numbered
@@ -855,11 +860,26 @@ final class HomeStore: ObservableObject {
         }
     }
 
+    nonisolated static func copyPack(_ source: URL, to destination: URL) throws {
+        let files = FileManager.default
+        guard try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+            // A folder never replaces an existing item.
+            return try files.copyItem(at: source, to: destination)
+        }
+        let staged = destination.deletingLastPathComponent().appendingPathComponent("." + UUID().uuidString)
+        try files.copyItem(at: source, to: staged)
+        guard rename(staged.path, destination.path) == 0 else {
+            let code = errno
+            try? files.removeItem(at: staged)
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
+        }
+    }
+
     private func savePack(_ pack: HomeHandoff, to destination: URL) {
         do {
-            try FileManager.default.copyItem(at: URL(fileURLWithPath: pack.path), to: destination)
+            try Self.copyPack(URL(fileURLWithPath: pack.path), to: destination)
             reveal(destination.path)
-        } catch { packMessage = PickerWords.text(.requestFailed) }
+        } catch { packMessage = error.localizedDescription }
     }
 
     func shareLink(in cloud: HomeCloudFolder, onSaved: ((URL) -> Void)? = nil) {

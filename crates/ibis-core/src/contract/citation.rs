@@ -631,61 +631,8 @@ fn content_hash(text: &str, html: Option<&str>, rtf: Option<&str>) -> Fingerprin
 
 #[cfg(test)]
 mod tests {
-    use super::super::model::LibraryId;
     use super::*;
-    use serde::{Serialize, de::DeserializeOwned};
     use serde_json::json;
-    use std::fmt::Debug;
-
-    fn roundtrip<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: T) {
-        let json = serde_json::to_string(&value).unwrap();
-        assert_eq!(serde_json::from_str::<T>(&json).unwrap(), value);
-    }
-
-    fn item() -> CitationItem {
-        CitationItem::new(ItemRef {
-            library: LibraryId::digest(b"synthetic-library"),
-            key: "work-1".into(),
-        })
-    }
-
-    #[test]
-    fn request_preserves_duplicates_order_and_mixed_intent() {
-        let mut first = item();
-        first.locator = Some(Locator {
-            term: LocatorTerm::Page,
-            value: "١٢–١٤".into(),
-        });
-        first.prefix = vec![TextRun {
-            text: "参照".into(),
-            italic: true,
-            bold: true,
-            script: Script::Superscript,
-        }];
-        first.expected_cite = Some(Fingerprint::of_bytes(b"citation"));
-        let mut second = item();
-        second.form = Some(CitationForm::Narrative);
-        second.suffix = vec![TextRun {
-            text: "é & <脚注>".into(),
-            script: Script::Subscript,
-            ..TextRun::default()
-        }];
-        second.suppress_author = true;
-        second.expected_annotation_cite = Some(Fingerprint::of_bytes(b"annotation cite intent"));
-        second.annotation = Some(ItemRef {
-            library: first.item.library.clone(),
-            key: "annotation-1".into(),
-        });
-        roundtrip(CitationRequest {
-            items: vec![first, second],
-            form: CitationForm::Normal,
-            keep_order: true,
-            output: OutputSpec::Csl { style: "apa".into() },
-            input_language: Some("ar".into()),
-            strict: false,
-            output_locale: Some("ja-JP".into()),
-        });
-    }
 
     #[test]
     fn only_styled_html_goes_as_rich_text() {

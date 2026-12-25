@@ -19,12 +19,9 @@ spec = importlib.util.spec_from_file_location("ibis_picker_check", Path(__file__
 check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check)
 
-installed, package, entry, fixture, evidence, *scenario = sys.argv[1:]
-assert scenario in ([], ["--saved-preferences"])
-saved_preferences = bool(scenario)
+installed, package, entry, fixture, evidence = sys.argv[1:]
 prefix = Path(installed)
 nightly = package == "ibis-nightly"
-assert not saved_preferences or nightly
 app = prefix / "usr/lib" / package / "ibis-gtk"
 engine = app.with_name("ibis")
 
@@ -179,11 +176,8 @@ def cite_from_picker(desktop, title):
     reference = "Lantern gardens and the rhythm of imaginary cities"
     check.type_text("vale2024lanterns")
     check.wait(lambda: check.selected(frame, reference), "the invented entry was not selected")
-    expected = b"(Vale 2024)" if saved_preferences else b"(Vale, 2024)"
+    expected = b"(Vale, 2024)"
     check.wait(lambda: shown(frame, expected.decode()), "the engine preview was absent")
-    if saved_preferences:
-        format_label = check.say("picker-native-format-value", format=check.say("output-name-chicago-author-date"))
-        assert shown(frame, format_label), "the saved format was not selected"
     check.output("import", "-window", window, str(Path(evidence) / "installed-picker.png"))
     subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"installed clipboard sentinel",
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=5)
@@ -250,27 +244,21 @@ def prove():
     assert launcher and Path(launcher.get_filename()) == prefix / "usr/share/applications" / entry
     title = launcher.get_name()
 
-    if nightly:
-        old_login = subprocess.run([app, "--at-login"], capture_output=True, timeout=5)
-        assert old_login.returncode != 0 and b"Usage:" in old_login.stderr, "the old login flag opened GTK"
-
-    fresh_nightly = nightly and not saved_preferences
     with (tempfile.TemporaryDirectory(prefix="ibis-nightly-library-") as library,
           subprocess.Popen(["openbox"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as wm):
         try:
             check.wait(lambda: "window id #" in check.output("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"),
                        "Openbox did not start")
             desktop = pyatspi.Registry.getDesktop(0)
-            if fresh_nightly:
+            if nightly:
                 selection = Path(library) / "nightly-selection.bib"
                 shutil.copyfile(fixture, selection)
                 first_run(desktop, title, selection)
             cite_from_picker(desktop, title)
-            if fresh_nightly:
+            if nightly:
                 recover_missing_library(desktop, title, selection)
 
-            if not saved_preferences:
-                desktop_search(desktop, title)
+            desktop_search(desktop, title)
 
             # Allow five seconds beyond the daemon’s 60-second idle timeout.
             print(f"{entry} launched the installed picker and its adjacent ibis. Waiting for the warm engine to exit.",

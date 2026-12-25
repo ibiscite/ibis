@@ -132,7 +132,6 @@ final class DemoSession: ObservableObject {
     }
 
     var pickerIsOpen: Bool { panel.pickerIsOpen }
-    var wordAvailable: Bool { wordApplication != nil }
     private var wordApplication: URL? { NSWorkspace.shared.urlForApplication(withBundleIdentifier: DemoExternal.word) }
 
     /// Word in front showing the Demo's own essay. Any other document in Word

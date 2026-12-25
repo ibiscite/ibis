@@ -166,6 +166,7 @@ pub struct PreviewPageReply {
     pub label: Option<String>,
     /// From where the last citation began through this page.
     pub through: Option<String>,
+    pub short: String,
     pub indicator: String,
     pub description: String,
 }
@@ -295,8 +296,11 @@ pub enum PreviewEffect {
         text: String,
         html: Option<String>,
         rtf: Option<String>,
+        notice: Option<String>,
     },
-    Added {},
+    Added {
+        notice: Option<String>,
+    },
     Print {
         path: String,
         lease: u64,

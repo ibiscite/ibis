@@ -2,17 +2,10 @@
 
 use super::*;
 
-/// The notice fixes this picker runs itself.
 /// What the engine cannot see about this app and system: versions, never library data.
 fn shell_facts(shortcut_registered: bool) -> ShellFacts {
     use ibis_core::contract::diagnostics::{ShellSystem, Token};
-    let os = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
-    let field = |name: &str| {
-        os.lines()
-            .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
-            .map(|value| value.trim_matches('"').to_owned())
-    };
-    let os_version = [field("ID"), field("VERSION_ID")]
+    let os_version = [glib::os_info("ID"), glib::os_info("VERSION_ID")]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
@@ -362,12 +355,7 @@ impl Picker {
                 }
                 Input::EditReference(target) => {
                     let index = target.index;
-                    if !self
-                        .entries
-                        .borrow()
-                        .get(index)
-                        .is_some_and(|entry| entry.edit_target == target)
-                    {
+                    if !self.entries.borrow().iter().any(|entry| entry.edit_target == target) {
                         continue;
                     }
                     let Some(ticket) = self.ticket.borrow().as_ref().map(|preview| PickerFormsRequest {
@@ -512,6 +500,7 @@ impl Picker {
         }
         picker.practice.set(false);
         picker.practice_status.set_visible(false);
+        picker.practice_button.set_visible(false);
         picker
             .delivery
             .enabled
@@ -573,6 +562,7 @@ impl Picker {
             .activate_action("app.library-changed", Some(&(completing || chosen).to_variant()));
         picker.search.set_sensitive(true);
         picker.library_extensions.replace(opened.library_extensions);
+        picker.details_tab_order.replace(opened.details_tab_order);
         picker.locators.replace(opened.locators);
         picker.forms.replace(opened.forms);
         picker.format.dismiss();

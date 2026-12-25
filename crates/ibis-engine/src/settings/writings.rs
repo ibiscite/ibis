@@ -62,11 +62,7 @@ mod format {
             Value::Spec(spec) => Ok(spec),
             Value::Name(name) => crate::outputs::find(&name)
                 .map(|output| output.output.clone())
-                .or_else(|| {
-                    ibis_csl::style_forms(&name)
-                        .ok()
-                        .map(|_| OutputSpec::Csl { style: name })
-                })
+                .or_else(|| crate::settings::custom_styles::valid(&name).then_some(OutputSpec::Csl { style: name }))
                 .ok_or_else(|| serde::de::Error::custom("unknown writing format")),
         }
     }
@@ -131,8 +127,9 @@ pub fn validate(writings: &[Writing]) -> Result<(), WritingError> {
             } if command.is_empty() || command.len() > 128 || command.chars().any(char::is_control) => {
                 return Err(WritingError::Invalid);
             }
-            OutputSpec::Csl { style } => {
-                ibis_csl::style_forms(style).map_err(|_| WritingError::Invalid)?;
+            // A project stays readable when its style file is on another computer.
+            OutputSpec::Csl { style } if !crate::settings::custom_styles::valid(style) => {
+                crate::settings::custom_styles::resolve(style, None).map_err(|_| WritingError::Invalid)?;
             }
             OutputSpec::Key { .. } => {
                 ibis_core::syntax::capabilities(&format).map_err(|_| WritingError::Invalid)?;

@@ -306,6 +306,18 @@ impl Picker {
             }
             self.citation_menu.append_item(&entry);
         }
+        let order = offered.iter().find(|action| action.id == PickerActionId::KeepOrder);
+        self.order_button.set_visible(order.is_some());
+        self.order_status.set_visible(order.is_some());
+        if let Some(action) = order {
+            self.order_status.set_text(&word(if action.checked == Some(true) {
+                "picker-order-kept"
+            } else {
+                "picker-order-style"
+            }));
+            self.order_button.set_label(&action.label);
+        }
+        self.order_button.insert_action_group("citation", Some(&group));
         self.citation_options.insert_action_group("citation", Some(&group));
         self.citation_options.set_visible(!offered.is_empty());
     }
@@ -379,6 +391,9 @@ impl Picker {
                 {
                     self.answer_notice();
                 }
+            }
+            ReviewAiAdditions => {
+                let _ = self.search.activate_action("app.review-ai-additions", None);
             }
             CitedSinceOpening => {
                 let _ = self.search.activate_action("app.cited-since-opening", None);

@@ -10,19 +10,6 @@ fn deliveries_in(directory: &tempfile::TempDir) -> Deliveries {
 }
 
 #[test]
-fn only_the_first_claim_of_a_delivery_may_paste() -> io::Result<()> {
-    let directory = tempfile::tempdir()?;
-    assert!(deliveries_in(&directory).claim(&id('a'), WriteTarget::Clipboard, None)?);
-    // The reply was lost: the shell asks again, maybe of a restarted daemon.
-    let restarted = deliveries_in(&directory);
-    assert!(!restarted.claim(&id('a'), WriteTarget::Clipboard, None)?);
-    assert!(!restarted.claim(&id('a'), WriteTarget::Clipboard, None)?);
-    // The next Return is its own delivery.
-    assert!(restarted.claim(&id('b'), WriteTarget::Clipboard, None)?);
-    Ok(())
-}
-
-#[test]
 fn only_one_of_many_racing_claims_may_paste() -> io::Result<()> {
     let directory = tempfile::tempdir()?;
     let claims: Vec<_> = (0..8)

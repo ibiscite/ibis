@@ -10,7 +10,7 @@ use crate::libreoffice::{Asked, Corrected};
 use crate::service::{CorrectedCite, Field};
 use crate::{Engine, outputs};
 use ibis_core::contract::picker::{PickerDetails, PickerEntry, PickerRow, PickerWordReference};
-use ibis_core::contract::{ItemRef, LibraryId, LibraryObject, OutputSpec, Snapshot};
+use ibis_core::contract::{ItemRef, LibraryId, LibraryObject, Snapshot};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -82,10 +82,7 @@ impl PickerSession {
                 (correction.asked, Some((correction.references, shown, keep_order)))
             }
         };
-        let style = OutputSpec::Csl {
-            style: asked.style.clone().unwrap_or_else(|| outputs::DEFAULT_STYLE.into()),
-        };
-        let format = outputs::named(&style).map_or_else(|| outputs::DEFAULT_STYLE.into(), |format| format.id.clone());
+        let format = asked.style.clone().unwrap_or_else(|| outputs::DEFAULT_STYLE.into());
         let unsorted = Field::unsorted(&asked.code);
         let Some((mut correction, rows)) = self.read_correction(engine, asked) else {
             return;

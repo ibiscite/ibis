@@ -176,10 +176,31 @@ pub fn is_media_type(text: &str) -> bool {
 pub fn strip_markup(rich: &str) -> String {
     let mut out = String::with_capacity(rich.len());
     let mut rest = rich;
+    let mut closings = None;
     while let Some(start) = rest.find('<') {
         out.push_str(&rest[..start]);
         rest = &rest[start..];
-        match rich_text_tag_len(rest) {
+        match rich_text_tag_len(rest).or_else(|| {
+            let (tag, length) = display_tag(rest)?;
+            if !tag.starts_with('/') {
+                // Keep literal comparisons like A<B>C and unmatched <I>.
+                let ends = closings.get_or_insert_with(|| {
+                    let mut ends = std::collections::HashMap::new();
+                    for (at, _) in rich.match_indices('<') {
+                        if let Some((name, _)) = display_tag(&rich[at..])
+                            && let Some(name) = name.strip_prefix('/')
+                        {
+                            ends.insert(name.to_owned(), at);
+                        }
+                    }
+                    ends
+                });
+                if *ends.get(&tag)? <= rich.len() - rest.len() {
+                    return None;
+                }
+            }
+            Some(length)
+        }) {
             Some(length) => rest = &rest[length..],
             None => {
                 out.push('<');
@@ -189,6 +210,28 @@ pub fn strip_markup(rich: &str) -> String {
     }
     out.push_str(rest);
     crate::citable::text::decode_entities(&out)
+}
+
+// Accept spelling variants for display only. Citation markup stays as supplied.
+fn display_tag(text: &str) -> Option<(String, usize)> {
+    let end = text.bytes().take(MAX_TAG_ATTRIBUTES).position(|b| b == b'>')?;
+    let body = text[1..end].trim();
+    let mut tag = if let Some(name) = body.strip_prefix('/') {
+        format!("/{}", name.trim_start())
+    } else {
+        body.to_owned()
+    };
+    tag.make_ascii_lowercase();
+    let canonical = if let Some((attribute, value)) = tag.split_once('=') {
+        format!("<{}={}>", attribute.trim_end(), value.trim_start())
+    } else {
+        format!("<{tag}>")
+    };
+    if rich_text_tag_len(&canonical)? != canonical.len() {
+        return None;
+    }
+    tag.truncate(tag.split_whitespace().next()?.len());
+    Some((tag, end + 1))
 }
 
 /// How far a span's attributes are searched for its `>`, so hostile text stays linear.
@@ -240,6 +283,21 @@ pub(crate) fn rich_text_tag_len(text: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::strip_markup;
+
+    #[test]
+    fn display_titles_accept_mixed_case_and_spaced_tags() {
+        for tag in [
+            "<i>海の鳥</i>",
+            "<I >海の鳥</i >",
+            "< I >海の鳥< / I >",
+            "<SPAN CLASS=\"nocase\">海の鳥</SPAN>",
+        ] {
+            assert_eq!(
+                strip_markup(&format!("Two birds {tag} p < 0.05")),
+                "Two birds 海の鳥 p < 0.05"
+            );
+        }
+    }
 
     #[test]
     fn strip_markup_removes_tags_and_decodes_entities() {

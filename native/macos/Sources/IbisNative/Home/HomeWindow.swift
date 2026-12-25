@@ -178,8 +178,9 @@ private struct HomeRoot: View {
             .disabled(store.busy || words == nil || (store.section == .thisDocument && check == nil))
             Button(words?.share ?? "", systemImage: "square.and.arrow.up", action: store.shareShown)
                 .help(words?.share ?? "")
-                .disabled(store.busy || (store.section == .library ? store.chosen.isEmpty
-                                            : store.reports[.thisDocument]?.tools?.pack == nil))
+                .disabled(store.busy || (store.section == .library
+                    ? store.libraryLoading || store.libraryReadError != nil || (store.chosen.isEmpty && store.libraryRows.isEmpty)
+                    : store.reports[.thisDocument]?.tools?.pack == nil))
             Button(words?.copyBibliography ?? "", systemImage: "document.on.document", action: store.copyBibliography)
                 .help(words?.copyBibliography ?? "")
                 .disabled(store.busy || store.shownItems.isEmpty

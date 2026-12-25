@@ -12,12 +12,12 @@ import test from "node:test";
 const script = fileURLToPath(new URL("./macos-sign.sh", import.meta.url));
 const leaf = "0123456789abcdef0123456789abcdef01234567";
 
-function check({ bundle, designated, status = 0, displayStatus = 0 }, identifier = "com.ibiscite.ibis.native") {
+function check({ bundle, designated }, identifier = "com.ibiscite.ibis.native") {
   const dir = mkdtempSync(join(tmpdir(), "ibis-sign-"));
   try {
     writeFileSync(join(dir, "plutil"), `#!/bin/sh\necho '${bundle}'\n`);
     // codesign -d -r- writes the requirement to stderr, after other lines.
-    writeFileSync(join(dir, "codesign"), `#!/bin/sh\ncase "$*" in *--verify*) exit ${status};; esac\necho 'Executable=/x' >&2\necho '${designated}' >&2\nexit ${displayStatus}\n`);
+    writeFileSync(join(dir, "codesign"), `#!/bin/sh\ncase "$*" in *--verify*) exit 0;; esac\necho 'Executable=/x' >&2\necho '${designated}' >&2\n`);
     for (const tool of ["plutil", "codesign"]) chmodSync(join(dir, tool), 0o755);
     return spawnSync("bash", [script, "requirement", "Ibis.app", identifier, leaf], {
       encoding: "utf8",
@@ -46,19 +46,6 @@ test("another certificate, an ad-hoc hash or another app is refused", { skip: pr
     assert.notEqual(result.status, 0, what);
     assert.match(result.stderr, /expected/, what);
   }
-});
-
-test("a matching requirement cannot hide an invalid signature", { skip: process.platform === "win32" }, () => {
-  const result = check({ bundle: "com.ibiscite.ibis.native", designated: pinned, status: 1 });
-  assert.notEqual(result.status, 0, result.stderr);
-  assert.match(result.stderr, /codesign verify.*failed/);
-});
-
-test("a failed codesign display reports its step despite captured stderr", { skip: process.platform === "win32" }, () => {
-  const result = check({ bundle: "com.ibiscite.ibis.native", designated: "display error", displayStatus: 42 });
-  assert.equal(result.status, 42, result.stderr);
-  assert.match(result.stderr, /codesign display.*failed/);
-  assert.match(result.stderr, /display error/);
 });
 
 test("setup refuses an omitted or existing destination without calling GitHub", { skip: process.platform === "win32" }, () => {

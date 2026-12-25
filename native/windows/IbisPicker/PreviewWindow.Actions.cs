@@ -338,10 +338,13 @@ public sealed partial class PreviewWindow
     private void PreviousMatchClicked(object sender, RoutedEventArgs args) => MoveMatch(-1);
     private void NextMatchClicked(object sender, RoutedEventArgs args) => MoveMatch(1);
 
+    private bool findFailed;
+
     private async void FindChanged(object sender, TextChangedEventArgs args)
     {
         search?.Cancel();
         hits.Clear();
+        findFailed = false;
         matchIndex = -1;
         MatchCount.Text = "";
         DrawMarks();
@@ -382,7 +385,10 @@ public sealed partial class PreviewWindow
         catch (Exception error) when (PickerWindow.IsEngineError(error))
         {
             if (!token.IsCancellationRequested)
-                MatchCount.Text = Word("requestFailed");
+            {
+                findFailed = true;
+                UpdateMatchCount(true);
+            }
         }
         finally { if (ReferenceEquals(search, operation)) search = null; }
     }
@@ -409,6 +415,8 @@ public sealed partial class PreviewWindow
         MatchCount.Text = hits.Count == 0
             ? (done ? Word("reader-no-matches") : "")
             : Phrase("preview-match-count", ("index", Number(matchIndex + 1)), ("count", Number(hits.Count)));
+        if (findFailed)
+            MatchCount.Text = (hits.Count == 0 ? "" : MatchCount.Text + " · ") + Word("preview-find-incomplete");
         if (done)
             FrameworkElementAutomationPeer.CreatePeerForElement(MatchCount)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
         UpdateActions();
@@ -869,14 +877,15 @@ public sealed partial class PreviewWindow
                     await ShareText(shared.Text);
                     break;
                 case PreviewWireEffectCopy { Text: { Length: > 0 } text } copy:
-                    if (Copying.Put(text, copy.Html, copy.Rtf)) SetNotice(Word("preview-copied"));
+                    if (Copying.Put(text, copy.Html, copy.Rtf)) SetNotice(copy.Notice ?? Word("preview-copied"));
                     else ShowProblem(Word("requestFailed"));
                     break;
                 case PreviewWireEffectPage { Problem: var wanted }:
                     AskPages(wanted);
                     break;
-                case PreviewWireEffectAdded:
+                case PreviewWireEffectAdded added:
                     refreshPicker?.Invoke();
+                    if (added.Notice is { } notice) SetNotice(notice);
                     break;
                 case PreviewWireEffectUri link:
                     if (!await PickerWindow.LaunchAsync(link.Uri, action == "open" ? physical : null))

@@ -69,8 +69,11 @@ public sealed partial class IbisWindow
     private readonly SharePresenter sharePresenter = new();
 
     // Capture the live draft, including unsaved edits and the picker's file override.
-    internal void ShareReferences(PickerEntry[] entries, string? file) =>
-        SharePack(new HomePackSourceDraft(entries.Select(entry => entry.Row.Id).ToArray()), file, null, null);
+    internal void ShareReferences(PickerEntry[] entries, string? file)
+    {
+        if (entries.Length > 0)
+            SharePack(new HomePackSourceDraft(entries.Select(entry => entry.Row.Id).ToArray()), file, null, null);
+    }
 
     private void SharePack(HomePackSource source, string? file, string? title, string? currentStyle) =>
         RunWhenReady(async (client, words) =>

@@ -51,8 +51,18 @@ fn citation_without_read_times(text: &str) -> Result<Value> {
 }
 
 #[test]
-fn format_takes_every_listed_id_and_writes_its_output() -> Result {
-    for output in outputs::outputs() {
+fn format_writes_the_output_it_names() -> Result {
+    // One output of each kind: the engine's own tests write every listed one,
+    // and check that `--format` takes the same list.
+    let mut kinds = std::collections::HashSet::new();
+    for output in outputs::outputs().iter().filter(|output| {
+        output.id != outputs::DEFAULT_STYLE
+            && kinds.insert((
+                std::mem::discriminant(&output.output),
+                output.zotero_items,
+                output.id == "doi-links",
+            ))
+    }) {
         let key = if matches!(output.output, ibis_core::contract::OutputSpec::Template { .. }) {
             "linked"
         } else {

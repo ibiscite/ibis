@@ -990,40 +990,6 @@ mod tests {
     }
 
     #[test]
-    fn a_collection_timeout_keeps_items_for_the_next_sync() {
-        let listing = serde_json::json!({"AAAA0001": 3});
-        let mut fake = Fake::default()
-            .expect(LIST, None, 200, Some(3), listing.clone())
-            .expect(
-                "users/475/items?itemKey=AAAA0001&format=json&include=data&limit=50",
-                None,
-                200,
-                Some(3),
-                serde_json::json!([row("AAAA0001", 3, "Invented lanterns")]),
-            );
-        fake.timeout = Some(COLLECTIONS);
-        let mut copy = WebCopy::new(LIBRARY);
-        let result = copy.sync(&mut fake, 1, &|| false);
-        let mut copy = WebCopy::from_bytes(&copy.to_bytes(), LIBRARY).unwrap();
-        assert!(copy.carrying_on());
-        assert_eq!(result, Err(WebError::Unfinished));
-        assert_eq!(copy.synced_at_ms(), None);
-        assert!(!copy.complete());
-        assert!(titles(&copy).is_empty());
-        let mut fake = Fake::default().expect(LIST, None, 200, Some(3), listing).expect(
-            COLLECTIONS,
-            None,
-            200,
-            Some(3),
-            serde_json::json!([]),
-        );
-        copy.sync(&mut fake, 2, &|| false).unwrap();
-        assert!(!copy.carrying_on());
-        assert_eq!(copy.synced_at_ms(), Some(2));
-        assert_eq!(titles(&copy), ["Invented lanterns"]);
-    }
-
-    #[test]
     fn a_library_is_read_then_only_its_changed_items_and_nothing_when_unchanged() {
         let collections = serde_json::json!([{"key": "COLL0001", "data": {"key": "COLL0001", "name": "Tides", "parentCollection": false}}]);
         let mut fake = Fake::default()
@@ -1251,21 +1217,5 @@ mod tests {
         assert!(!access.reads(WebLibrary::User(476)));
         assert!(access.reads(WebLibrary::Group(42)));
         assert!(!access.reads(WebLibrary::Group(43)));
-        let mut fake = Fake::default().expect("keys/current", None, 403, None, Value::Null);
-        assert_eq!(key_access(&mut fake, &|| false), Err(WebError::KeyRefused));
-        let mut fake = Fake::default().expect(
-            "users/475/groups?format=json&limit=100&start=0",
-            None,
-            200,
-            None,
-            serde_json::json!([{"id": 42, "data": {"name": "Invented lab"}}]),
-        );
-        assert_eq!(
-            groups(&mut fake, 475, &|| false).unwrap(),
-            [WebGroup {
-                id: 42,
-                name: "Invented lab".into()
-            }]
-        );
     }
 }

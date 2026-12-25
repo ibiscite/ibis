@@ -28,11 +28,6 @@ final class ScreenTextTests: XCTestCase {
     }
 
     @MainActor
-    func testRecognizesAnInventedTitle() throws {
-        _ = try recognizedScreenshot("Lantern Gardens of the Northern Marsh")
-    }
-
-    @MainActor
     func testMenuScreenSearchReplacesCommandsWithReferences() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared

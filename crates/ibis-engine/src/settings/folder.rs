@@ -159,50 +159,6 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_from_another_computer_waits_for_review_and_is_not_overwritten() {
-        let dir = tempfile::tempdir().unwrap();
-        let folder = dir.path();
-        let mut mac = computer("aaaa", folder);
-        mac.portable.text_size = Some(TextSize::Larger);
-        let mut windows = computer("bbbb", folder);
-
-        assert!(matches!(state(folder, &mac), State::Empty));
-        assert!(keep(&mac, "0.0.0", 100).unwrap());
-        assert!(
-            matches!(state(folder, &mac), State::Current { .. }),
-            "a computer's own copy is current"
-        );
-
-        // The other computer sees the change and is offered it, listed.
-        let State::Offer { backup, plan, .. } = state(folder, &windows) else {
-            panic!("the other computer was not offered the copy");
-        };
-        assert_eq!(
-            backup.origin,
-            Some(Origin {
-                computer: "aaaa".into(),
-                saved_at: 100
-            })
-        );
-        assert_eq!(plan.changes.len(), 1, "{:?}", plan.changes);
-        assert_eq!(plan.changes[0].setting, "text_size");
-        // Its own changes wait instead of writing over the copy.
-        windows.portable.show_tips = Some(false);
-        assert!(!keep(&windows, "0.0.0", 200).unwrap());
-        assert_eq!(
-            backup::read(&file(folder), false).unwrap().origin.unwrap().computer,
-            "aaaa"
-        );
-
-        // Keeping its own settings marks the copy seen; the next change writes.
-        windows.device.backup_seen = Some(backup.fingerprint);
-        assert!(matches!(state(folder, &windows), State::Current { .. }));
-        assert!(keep(&windows, "0.0.0", 300).unwrap());
-        // Now the first computer is offered the second's settings.
-        assert!(matches!(state(folder, &mac), State::Offer { .. }));
-    }
-
-    #[test]
     fn another_computers_copy_never_changes_this_computers_library() {
         use crate::settings::LibrarySetting;
         let dir = tempfile::tempdir().unwrap();

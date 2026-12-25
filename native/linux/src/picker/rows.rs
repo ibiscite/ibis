@@ -134,10 +134,12 @@ pub(crate) fn reference_row(
     let note = note.unwrap_or_default();
     let spoken = joined([row.bylines.first().map_or("", String::as_str), date, note], " · ");
     let reasons = row.match_reasons.join(" · ");
-    let label = |value: &str, classes: &[&str]| {
+    let label = |value: &str, lines, classes: &[&str]| {
         gtk::Label::builder()
             .label(value)
-            .wrap(true)
+            .wrap(lines > 1)
+            .lines(lines)
+            .ellipsize(pango::EllipsizeMode::End)
             .wrap_mode(pango::WrapMode::WordChar)
             .visible(!value.is_empty())
             .xalign(0.0)
@@ -149,9 +151,13 @@ pub(crate) fn reference_row(
         .valign(gtk::Align::Center)
         .hexpand(true)
         .build();
-    text.append(&label(&row.title, &["ibis-row-title"]));
-    text.append(&label(&spoken, &["dim-label", "ibis-row-byline"]));
-    text.append(&label(&reasons, &["dim-label", "ibis-row-byline", "ibis-match-reason"]));
+    text.append(&label(&row.title, 2, &["ibis-row-title"]));
+    text.append(&label(&spoken, 1, &["dim-label", "ibis-row-byline"]));
+    text.append(&label(
+        &reasons,
+        1,
+        &["dim-label", "ibis-row-byline", "ibis-match-reason"],
+    ));
     text.set_accessible_role(gtk::AccessibleRole::Presentation);
     let trailing = gtk::Box::builder()
         .spacing(design::GAP_RELATED)
@@ -269,11 +275,10 @@ pub(crate) fn display_markup(display: &DisplayTree, text: &str) -> Option<String
 pub(super) fn restored_selection(previous: &[PickerEntry], entries: &[PickerEntry], index: usize) -> usize {
     previous
         .get(index)
-        .and_then(|entry| entry.edit_target.occurrence)
-        .and_then(|id| {
-            entries
-                .iter()
-                .position(|entry| entry.edit_target.occurrence == Some(id))
+        .and_then(|selected| {
+            entries.iter().position(|entry| {
+                entry.row.id == selected.row.id && entry.edit_target.occurrence == selected.edit_target.occurrence
+            })
         })
         .unwrap_or_else(|| index.min(entries.len().saturating_sub(1)))
 }

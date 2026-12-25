@@ -2,8 +2,7 @@
 
 ## Connectivity spike
 
-**Chrome check pending.** The offline checks exercise the loopback listener
-and simulate the popup handshake. Only a signed-in test deployment can show
+**Chrome check pending.** Only a signed-in test deployment can show
 whether the surrounding Google frames allow Chrome to request local access.
 This probe has no library, pairing token or document operations.
 
@@ -65,7 +64,7 @@ and deployment IDs outside the checkout.
 
    The connection tests need port 37478 free. Quit the spike first. They
    run the packaged sidebar with an in-memory document, simulated native
-   approval and a real local CLI, then check the standalone ping server.
+   approval and a real local CLI.
    Both suites use temporary Ibis profiles and invented references.
    Other systems use `target/debug/ibis`. The build takes an optional
    language tag (default `en-US`) and output directory. It writes just

@@ -19,17 +19,6 @@ final class DemoTests: XCTestCase {
         XCTAssertEqual(DemoDocument.separator(after: "\n", entry: true), "")
     }
 
-    /// The shell lays out what the engine declares: every document tab pastes somewhere and has a format.
-    func testTheEngineDeclaresEachTabAndStep() {
-        let demo = SettingsDeclaration.onboarding.demo
-        XCTAssertEqual(demo.tabs.map(\.id), [.latex, .markdown, .word, .check, .share, .ai])
-        for tab in demo.tabs where tab.text != nil {
-            XCTAssertNotNil(tab.app, "\(tab.id)")
-            XCTAssertNotNil(tab.format, "\(tab.id)")
-        }
-        XCTAssertEqual(Set(demo.steps.map(\.id)).count, 7)
-    }
-
     @MainActor
     func testPresentingRepeatedlyCitesChecksPacksAndResets() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
@@ -300,84 +289,5 @@ final class DemoTests: XCTestCase {
         XCTAssertEqual(session.document.selected, .check)
         XCTAssertEqual(session.document.scale, .double)
         XCTAssertTrue(session.document.presenting)
-    }
-
-    @MainActor
-    func testLiveDemoInsertsAnEditableCitationInInstalledWord() async throws {
-        guard ProcessInfo.processInfo.environment["IBIS_TEST_LIVE_WORD"] == "1",
-              CGSessionCopyCurrentDictionary() != nil else {
-            throw XCTSkip("Opt in on a Mac with Microsoft Word and a free desktop.")
-        }
-        _ = NSApplication.shared
-        let fixture = try Fixture()
-        let session = try XCTUnwrap(DemoSession.start(binary: fixture.binary))
-        let controller = DemoWindow(session: session, shortcut: { nil }, replace: { _, _ in }, ended: {})
-        controller.showWindow(nil)
-        defer { if controller.window?.isVisible == true { controller.close() } }
-        session.document.selected = .word
-        let tab = try XCTUnwrap(session.document.selectedTab)
-        await session.openExternal(tab)
-        try await eventually { session.foregroundWord != nil }
-        let document = session.wordDocument
-        let before = try await liveWord(document, """
-            set r to text object of paragraph 1 of d
-            set p to (end of content of r) - 1
-            select (create range d start p end p)
-            return content of r
-            """)
-        XCTAssertTrue(controller.answersShortcut)
-        controller.togglePicker()
-        let store = session.store
-        try await eventually { store.libraryReady && store.settled }
-        store.type("kahneman, 263")
-        try await eventually {
-            store.settled && store.rows.contains { $0.title.localizedCaseInsensitiveContains("Prospect Theory") }
-        }
-        XCTAssertEqual(store.screen?.deliveryPlan.action, .paste)
-        store.deliver()
-        try await eventually { !store.isDelivering && !session.pickerIsOpen }
-        let after = try await liveWord(document, """
-            if (count of fields of d) is not 1 then error number -1728
-            set f to field 1 of d
-            return (content of field code of f) & linefeed & (content of result range of f)
-            """)
-        XCTAssertTrue(before.contains("Decisions under risk"))
-        XCTAssertTrue(after.contains("CSL_CITATION"))
-        XCTAssertTrue(after.contains("Kahneman") && after.contains("263"))
-        await session.replayScene()
-        XCTAssertFalse(FileManager.default.fileExists(atPath: document.path))
-        await session.openExternal(tab)
-        try await eventually { session.foregroundWord != nil }
-        let fields = try await liveWord(document, "return count of fields of d")
-        XCTAssertEqual(fields.trimmingCharacters(in: .whitespacesAndNewlines), "0")
-        controller.close()
-        try await eventually { !FileManager.default.fileExists(atPath: document.path) }
-    }
-
-    private func liveWord(_ document: URL, _ commands: String) async throws -> String {
-        try await Task.detached {
-            let script = """
-                on run argv
-                  set expectedPath to item 1 of argv
-                  set expectedAlias to ((POSIX file expectedPath) as alias) as text
-                  tell application "Microsoft Word"
-                    set d to active document
-                    set observedPath to full name of d
-                    if observedPath is not expectedPath and observedPath is not expectedAlias then error number -1728
-                    \(commands)
-                  end tell
-                end run
-                """
-            let process = Process()
-            let output = Pipe()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-            process.arguments = ["-e", script, document.path]
-            process.standardOutput = output
-            try process.run()
-            let result = output.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            guard process.terminationStatus == 0 else { throw CocoaError(.fileReadUnknown) }
-            return String(decoding: result, as: UTF8.self)
-        }.value
     }
 }

@@ -312,12 +312,7 @@ fn newer_schema_refuses_missing_columns_and_changed_lookup_shapes() {
         let error = read_fixture(dir.path())
             .err()
             .unwrap_or_else(|| panic!("incompatible schema accepted"));
-        assert_eq!(error, ClosedError::TooNew { table });
-        assert_eq!(
-            error.to_string(),
-            "this Zotero database is newer than Ibis knows; update Ibis or open Zotero",
-            "{change}"
-        );
+        assert_eq!(error, ClosedError::TooNew { table }, "{change}");
     }
 }
 

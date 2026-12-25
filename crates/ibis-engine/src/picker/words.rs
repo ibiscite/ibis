@@ -9,7 +9,6 @@ const VALUE_2: &str = "{IBIS_VALUE_2}";
 pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
     let fixed = [
         ("app", "picker-native-app"),
-        ("accessDrag", "picker-native-access-drag"),
         ("about", "settings-about"),
         ("copyVersion", "about-copy-version"),
         ("versionCopied", "about-version-copied"),
@@ -18,15 +17,8 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("checkForUpdates", "app-tray-update"),
         ("settingsSaveFailed", "settings-choice-failed"),
         ("settingsReadFailed", "picker-native-settings-read-failed"),
-        ("settingsReplaceLibrary", "picker-native-settings-replace-library"),
-        ("settingsPasteReady", "picker-native-settings-paste-ready"),
-        (
-            "settingsPasteAccessNeeded",
-            "picker-native-settings-paste-access-needed",
-        ),
         ("loginItemRemove", "picker-native-login-item-remove"),
         ("noLibrarySelected", "library-none-chosen"),
-        ("pasteTryAgain", "picker-native-paste-step-return"),
         ("deliveryWriteFailed", "picker-delivery-write-failed"),
         ("deliveryAppConfirmedGeneric", "picker-delivery-app-confirmed-generic"),
         (
@@ -65,14 +57,12 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("open", "picker-native-open"),
         ("shortcut", "keys-shortcut"),
         ("commands", "picker-commands"),
-        ("citationLabel", "picker-peek-citation"),
         ("peekKey", "picker-peek-key"),
         ("copied", "picker-copied"),
         ("useOwnLibrary", "picker-use-own-library"),
         ("resetPosition", "picker-native-reset-position"),
         ("shortcuts", "settings-shortcuts"),
         ("recordShortcut", "shortcuts-record"),
-        ("restoreShortcut", "shortcuts-use-default"),
         ("shortcutNotAssigned", "shortcuts-not-assigned"),
         ("shortcutInvalid", "shortcuts-refusal-invalid"),
         ("shortcutNeedsModifier", "picker-native-shortcut-needs-modifier"),
@@ -82,7 +72,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("shortcutNotSaved", "picker-native-shortcut-not-saved"),
         ("shortcutCardChange", "onboarding-card-change"),
         ("shortcutCardClose", "onboarding-card-close"),
-        ("shortcutCardLine", "onboarding-card-line"),
         ("resetConfirm", "settings-reset-all-confirm"),
         ("resetConfirmLine", "settings-reset-all-confirm-line"),
         ("resetConfirmButton", "settings-reset-all-confirm-button"),
@@ -103,7 +92,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("aiConfirmAdd", "ai-add-confirm-yes"),
         ("aiDontAdd", "ai-add-confirm-no"),
         ("aiAuthorizeZotero", "ai-add-zotero-authorize"),
-        ("homeChooseDocument", "home-choose-document"),
         ("missingShortcut", "picker-native-shortcut-unavailable"),
         ("search", "picker-search-label"),
         ("startOver", "picker-native-start-over"),
@@ -119,13 +107,11 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("noFormats", "palette-no-formats"),
         ("pinFormat", "picker-format-pin"),
         ("unpinFormat", "picker-format-unpin"),
-        ("sortResults", "picker-sort"),
         ("copyInstead", "picker-copy-instead"),
         ("copyEntry", "picker-copy-entry"),
         ("format", "picker-native-format"),
         ("formatOptions", "picker-format-options"),
         ("formatBackToReferences", "picker-format-back-to-references"),
-        ("formatPreview", "picker-native-format-preview"),
         ("formatPreviewUnavailable", "picker-native-format-preview-unavailable"),
         ("best", "picker-best-matches"),
         ("closest", "picker-closest-matches"),
@@ -144,16 +130,8 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("updateOfferBody", "updates-available-body"),
         ("noticeRestartAction", "picker-native-notice-restart-action"),
         ("dismissNotice", "picker-native-notice-dismiss"),
-        ("chooseTitle", "picker-native-choose-title"),
-        ("useZotero", "choice-use-zotero"),
-        ("zoteroLibraryHint", "choice-zotero-help"),
-        ("zoteroPresenceUnknown", "app-failure-find-zotero"),
-        ("usePreviousZotero", "picker-native-use-previous-zotero"),
-        ("previousZoteroUnreadable", "picker-native-previous-zotero-unreadable"),
         ("chooseLibraryFile", "choice-library-file"),
         ("cancel", "writing-cancel"),
-        ("chooseHint", "picker-native-choose-hint"),
-        ("findSource", "picker-find-source-unnamed"),
         ("reload", "picker-reload-library"),
         ("reloading", "library-reloading-unnamed"),
         ("library", "picker-library-region"),
@@ -166,7 +144,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("afterExample", "picker-native-after-example"),
         ("after", "citation-details-suffix"),
         ("copyCitation", "picker-native-copy-citation"),
-        ("largerPicker", "picker-larger-picker"),
         ("copyKey", "picker-native-copy-key"),
         ("windowShare", "picker-native-window-share"),
         ("cite", "picker-native-cite"),
@@ -187,7 +164,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("startupReadFailed", "settings-windows-startup-read-failed"),
         ("startupChangeFailed", "settings-windows-startup-change-failed"),
         ("formatDefault", "picker-pick-heading-default"),
-        ("formatForOne", "picker-pick-heading-this-paste"),
         ("changeFormat", "picker-change-format"),
         ("editPage", "picker-native-edit-page"),
         ("returnKey", "picker-native-return"),
@@ -208,7 +184,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("moveEarlier", "picker-native-move-earlier"),
         ("moveLater", "picker-native-move-later"),
         ("searchFromScreen", "picker-native-search-from-screen"),
-        ("snipNoText", "picker-native-snip-no-text"),
         ("ocrLanguage", "picker-native-ocr-language"),
         ("ocrUnavailable", "picker-native-ocr-unavailable"),
         ("suggestClipboard", "picker-native-suggest-clipboard"),
@@ -232,8 +207,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("disconnected", "picker-native-engine-disconnected"),
         ("invalidFrame", "picker-native-engine-invalid"),
         ("editorDeliveryUnconfirmed", "picker-native-editor-delivery-unconfirmed"),
-        ("wrongPeer", "picker-native-engine-peer"),
-        ("newerEngine", "picker-native-engine-newer"),
         ("noEngine", "picker-native-engine-launch"),
         ("busy", "picker-native-engine-busy"),
         ("changed", "picker-native-engine-changed"),
@@ -244,29 +217,11 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("aboutWebsite", "about-website"),
         ("aboutSource", "about-source"),
         ("aboutProblem", "about-problem"),
-        ("aboutFree", "about-free"),
         ("whatsNew", "app-tray-whats-new"),
-        ("readerFind", "reader-find"),
-        ("readerFindTip", "reader-find-tip"),
-        ("readerQuickLook", "reader-quick-look"),
         ("readerPage", "locator-page"),
         ("readerPrintedPage", "reader-printed-page"),
-        ("readerPrinted", "reader-printed"),
         ("readerPrintedTip", "reader-printed-tip"),
-        ("readerQuote", "reader-quote"),
-        ("readerQuoteTip", "reader-quote-tip"),
-        ("readerQuoteNeeds", "reader-quote-needs"),
-        ("readerQuoteCopied", "reader-quote-copied"),
-        ("readerQuoteFailed", "reader-quote-failed"),
-        ("readerCite", "reader-cite"),
-        ("readerCiteTip", "picker-native-return"),
-        ("readerNoMatches", "reader-no-matches"),
-        ("readerPreviousMatch", "reader-previous-match"),
-        ("readerNextMatch", "reader-next-match"),
         ("readerCloseFind", "reader-close-find"),
-        ("readerCloseFindTip", "reader-close-find-tip"),
-        ("readerPages", "reader-pages"),
-        ("readerPageThumbnails", "reader-page-thumbnails"),
         ("readerRecentlyCited", "reader-recently-cited"),
         ("addReferenceMenu", "picker-add-reference"),
         ("useOnce", "picker-why-use-once"),
@@ -274,8 +229,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("serviceNeedsPassage", "app-service-needs-passage"),
         ("serviceNeedsDoi", "app-service-needs-doi"),
         ("unsupportedManuscript", "verify-unsupported-file"),
-        ("readerOpenInZotero", "reader-open-in-zotero"),
-        ("readerOpenInZoteroTip", "reader-open-in-zotero-tip"),
         ("useReferences", "picker-native-use-references"),
         ("bibliographyCopied", "picker-native-bibliography-copied"),
         ("bibliographySaved", "picker-native-bibliography-saved"),
@@ -468,6 +421,10 @@ fn locator_terms(language: Language) -> Vec<(String, String)> {
 pub fn word_pane_words(language: Language) -> WordPaneWords {
     let mut words = plugin_words("word-pane-", language);
     words.insert(
+        "missingStyle".into(),
+        PluginWord::Text(crate::catalogue::say(language, "picker-missing-style", &[])),
+    );
+    words.insert(
         "libraryKept".into(),
         PluginWord::Text(crate::catalogue::say(language, "app-library-not-refreshed", &[])),
     );
@@ -590,17 +547,13 @@ fn camel(kebab: &str) -> String {
 }
 
 /// Words with two values, in the order the shell passes them.
-const WITH_TWO: [(&str, &str, &str, &str); 2] = [
-    ("readerPageOf", "reader-page-of", "index", "count"),
-    ("readerMatch", "reader-match", "index", "count"),
-];
+const WITH_TWO: [(&str, &str, &str, &str); 1] = [("readerPageOf", "reader-page-of", "index", "count")];
 
 /// Words with one argument a shell fills in, or the engine fixes. The value
 /// is `{IBIS_VALUE}` where the shell fills it in.
 fn with_args() -> Vec<(&'static str, &'static str, &'static str, &'static str)> {
     vec![
         ("citedHere", "picker-recent-heading", "state", "cited"),
-        ("readerPageUnavailable", "reader-page-unavailable", "index", VALUE),
         ("removeFilter", "picker-remove-filter", "filter", VALUE),
         ("addNamed", "picker-add-named", "name", VALUE),
         ("removeNamed", "picker-remove-named", "name", VALUE),
@@ -608,12 +561,10 @@ fn with_args() -> Vec<(&'static str, &'static str, &'static str, &'static str)> 
         ("checkDocument", "picker-native-check-document", "name", VALUE),
         ("lastAiRequest", "picker-tray-last-ai-request", "time", VALUE),
         ("spotlightNamedLibrary", "picker-spotlight-named-library", "name", VALUE),
-        ("rememberedFormat", "picker-format-menu-remembered", "format", VALUE),
         ("recentlyAdded", "picker-recent-heading", "state", "added"),
         ("paste", "picker-bar-paste", "app", VALUE),
         ("accessTitle", "picker-native-access-title", "app", VALUE),
         ("accessWhy", "picker-native-access-why", "app", VALUE),
-        ("accessTurnOn", "picker-native-access-turn-on", "app", VALUE),
         ("token", "picker-native-token", "citation", VALUE),
         ("settingsNoResults", "settings-no-results", "query", VALUE),
         (
@@ -623,14 +574,9 @@ fn with_args() -> Vec<(&'static str, &'static str, &'static str, &'static str)> 
             "windows",
         ),
         ("loginItem", "general-login-label", "platform", "macos"),
-        ("pasteNeedsAccess", "general-paste-guide-why", "platform", "macos"),
-        ("formatRememberFor", "picker-native-remember-format", "app", VALUE),
         ("formatHeld", "picker-format-held", "format", VALUE),
-        ("shortcutCardTitle", "onboarding-card-title", "value", VALUE),
-        ("shortcutCardTaken", "onboarding-card-taken", "value", VALUE),
         ("formatLibraryUsual", "picker-native-use-usual", "format", VALUE),
         ("formatForget", "picker-native-forget-format", "app", VALUE),
-        ("aboutVersion", "about-version", "version", VALUE),
     ]
 }
 
@@ -760,65 +706,8 @@ mod tests {
     }
 
     #[test]
-    fn counted_words_have_a_text_for_each_category() {
-        let words = word_pane_words(Language::English).words;
-        assert_eq!(
-            words["citedTimes"],
-            PluginWord::Counted {
-                rules: "en-US",
-                forms: BTreeMap::from([
-                    ("one", "cited {count} time".to_owned()),
-                    ("other", "cited {count} times".to_owned()),
-                ]),
-            }
-        );
-        assert_eq!(
-            words["copied"],
-            PluginWord::Counted {
-                rules: "en-US",
-                forms: BTreeMap::from([
-                    ("one", "Copied {count} work as \u{2068}{format}\u{2069}.".to_owned()),
-                    ("other", "Copied {count} works as \u{2068}{format}\u{2069}.".to_owned()),
-                ]),
-            }
-        );
-        let PluginWord::Counted { forms, .. } = &words["cluesReady"] else {
-            panic!("cluesReady is counted");
-        };
-        assert_eq!(forms["other"], "{count} of \u{2068}{total}\u{2069} ready");
-    }
-
-    #[test]
-    fn plugin_preview_follows_the_registered_review_state() {
-        for language in Language::ALL {
-            let expected = match language.review() {
-                ibis_core::contract::Review::Machine => crate::catalogue::say(language, "language-preview", &[]),
-                ibis_core::contract::Review::Reviewed => String::new(),
-            };
-            for words in [obsidian_words(language), word_pane_words(language).words] {
-                assert_eq!(words["languagePreview"], PluginWord::Text(expected.clone()));
-            }
-        }
-    }
-
-    #[test]
-    fn obsidian_words_leave_variables_for_the_plugin() {
-        let words = obsidian_words(Language::English);
-        assert_eq!(
-            words["noMatches"],
-            PluginWord::Text("No matching references".to_owned())
-        );
-        assert_eq!(
-            words["openNoteFor"],
-            PluginWord::Text("Open note for \u{2068}{key}\u{2069}".to_owned())
-        );
-        assert!(words.keys().all(|name| !name.contains('-')));
-    }
-
-    #[test]
-    fn the_word_pane_has_its_words_terms_and_direction() {
+    fn the_word_pane_has_its_terms_exports_and_picker_words() {
         let pane = word_pane_words(Language::English);
-        assert_eq!((pane.language, pane.direction), ("en-US", "ltr"));
         assert_eq!(pane.terms[0].0, "page");
         let terms: BTreeMap<_, _> = pane.terms.into_iter().collect();
         assert_eq!(terms["sub-verbo"], "Sub verbo");
@@ -832,11 +721,6 @@ mod tests {
                 .iter()
                 .all(|(id, label, name)| !label.is_empty() && !name.is_empty() && crate::outputs::find(id).is_some())
         );
-        assert_eq!(
-            pane.words["citeAgain"],
-            PluginWord::Text("Search for \u{2068}{title}\u{2069}".to_owned())
-        );
-        assert_eq!(pane.picker["best"], "Best matches");
         assert_eq!(pane.picker["cited-here"], "Cited here recently");
     }
 }

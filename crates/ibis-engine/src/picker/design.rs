@@ -129,27 +129,3 @@ impl Scale {
         ]
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_system_has_rising_gaps_and_nested_corners() {
-        for platform in Platform::ALL {
-            let scale = Scale::of(platform);
-            let gaps = [
-                scale.gap_tight,
-                scale.gap_related,
-                scale.gap_group,
-                scale.gap_section,
-                scale.gap_page,
-            ];
-            assert!(gaps.windows(2).all(|pair| pair[0] <= pair[1]), "{platform:?}");
-            // A control sits inside a card inside a window: corners nest.
-            assert!(scale.radius_small <= scale.radius_control);
-            assert!(scale.radius_control <= scale.radius_card && scale.radius_card <= scale.radius_window);
-            assert!(scale.target <= scale.control && scale.search_text > scale.row_title_text);
-        }
-    }
-}
