@@ -58,7 +58,8 @@ text, loses work or stops a person goes before every line here.
   shortcut again.
 - Open every finished package and check its notices, version and PDF part
   (`scripts/verify-packages.py`). Update Homebrew, which still offers 0.3.13.
-- Leave Microsoft's AI parts out of the Windows download.
+- Move the Windows app to Windows App SDK 2, because Microsoft stopped updating 1.8, and leave
+  Microsoft's AI parts out of the download.
 - Use each app once with a screen reader, at large text, and with the keyboard alone.
 - Pass the [release test](docs/release-test.md) on one Nightly for all three systems.
 
