@@ -1,6 +1,7 @@
 use super::*;
 use crate::Cancellation;
 use ibis_core::contract::DisplayRun;
+use std::io::Write;
 
 const LIBRARY: &str = "\
 @book{vale2024, author = {Vale, Avery}, title = {Lanterns of the North}, year = {2024}, publisher = {Imaginary Press}}
@@ -934,4 +935,12 @@ fn a_live_citation_never_names_another_work_that_got_its_key() {
         named(&reeds)["“Tides of the North”"].as_ref().err(),
         Some(&Problem::Missing)
     );
+}
+
+#[test]
+fn short_page_ranges_keep_the_leading_digits() {
+    assert!(on_page("123-28", "125"));
+    assert!(on_page("1001–09", "1008"));
+    assert!(!on_page("123-28", "28"));
+    assert!(!on_page("123-28", "129"));
 }
