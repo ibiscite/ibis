@@ -1096,7 +1096,10 @@ impl Picker {
                     gdk::Key::Down => 1,
                     _ => return glib::Propagation::Proceed,
                 };
-                picker.enqueue(Input::Edit(PickerIntent::Move { step }));
+                picker.enqueue(Input::Edit(PickerIntent::Move {
+                    step,
+                    shown: Some(picker.revision.get()),
+                }));
                 glib::Propagation::Stop
             }
         ));
