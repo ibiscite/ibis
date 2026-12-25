@@ -510,15 +510,6 @@ picker-word-refused =
         [too-large] لم يُدرج. { word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
-picker-word-inserted-changed =
-    { picker-word-inserted } { $count ->
-        [zero] لم تتغيّر استشهادات أخرى.
-        [one] لم يُحدَّث استشهاد آخر لأن نصه تغيّر.
-        [two] لم يُحدَّث استشهادان آخران لأن نصهما تغيّر.
-        [few] لم تُحدَّث { $count } استشهادات أخرى لأن نصها تغيّر.
-        [many] لم يُحدَّث { $count } استشهادًا آخر لأن نصها تغيّر.
-       *[other] لم يُحدَّث { $count } استشهاد آخر لأن نصها تغيّر.
-    }
 picker-word-inserted-edited =
     { picker-word-inserted } { $count ->
         [zero] لم تتغيّر استشهادات أخرى.
@@ -1607,7 +1598,6 @@ word-pane-no-clues = لم يُعثر على عناصر نائبة.
 word-pane-invalid-clue-empty-reference = يحتاج كل جزء من العنصر النائب إلى مرجع.
 word-pane-invalid-clue-too-long = هذا العنصر النائب طويل جدًا.
 word-pane-invalid-clue-too-many-references = في هذا العنصر النائب مراجع كثيرة جدًا.
-word-pane-changed = تغيّرت بعض الاستشهادات في Word. حدّث القائمة وحاول مجددًا.
 word-pane-unavailable = تعذّر على Ibis الإجابة. افتح Ibis، ثم حاول مجددًا.
 word-pane-nothing-added = لم يُضَف شيء. نفد الوقت المتاح لـ Ibis، وقد يحدث هذا في مستند طويل. حاول مجددًا.
 word-pane-no-library = اختر مكتبة في Ibis، ثم حاول مجددًا.
@@ -1916,6 +1906,7 @@ home-open-with = افتح باستخدام…
 home-continue-without-files = تابع من دون الملفات
 home-pack-total = { $summary } · عدد الملفات { $files } · { $bytes } بايت
 home-pack-unresolved = استُبعد استشهاد لم يُعثر عليه — { $key }
+pack-withheld = استبعد Ibis { $what } من { $reference } لتجنّب إدراج مسار خاص في الحزمة.
 home-pack-excluded = استُبعد من { $file } — { $title }
 home-pack-no-files = لا تتوفر مرفقات — { $title }
 home-pack-some-files = بعض المرفقات غير متاحة — { $title }
@@ -2495,6 +2486,8 @@ problem-conflicting-key = لهذا المرجع مفاتيح استشهاد مت
     .app = أبقِ واحدًا في مكتبتك، أو اختر نمطًا.
 problem-invalid-key = لا يستطيع هذا الناتج كتابة مفتاح استشهاد المرجع.
     .named = في مفتاح استشهاد { $reference } محارف لا يستطيع { $output } كتابتها.
+problem-ris-name = لا يمكن لصيغة RIS تمثيل اسم في هذا المرجع دون تقسيمه عند الفاصلة.
+    .named = لا يمكن لصيغة RIS تمثيل اسم في { $reference } دون تقسيمه عند الفاصلة.
 problem-unsupported-output = ناتج الاستشهاد هذا غير متاح.
     .named = لا يوجد نمط { $output }.
 problem-unsupported-timestamp = لا يستطيع تنسيق الاستشهاد هذا تضمين طابع زمني. اختر تنسيقًا آخر.
@@ -2639,6 +2632,11 @@ loss-prefix = النص قبله
 loss-suffix = النص بعده
 loss-author-suppression = المؤلف المحذوف
 loss-rich-text = تنسيق النص
+loss-publisher = الناشر
+loss-original-publisher = الناشر الأصلي
+loss-event = الفعالية
+loss-title = العنوان
+loss-name = اسم أحد المساهمين
 loss-order = ترتيب المراجع
 form-normal = الاسم بين قوسين
 form-narrative = الاسم في المتن

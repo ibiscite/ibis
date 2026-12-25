@@ -318,12 +318,7 @@ fn reference_details(record: &ibis_core::contract::Record) -> (Option<String>, O
                 .join(", ")
         })
         .filter(|name| !name.is_empty());
-    let year = record
-        .csl
-        .get("issued")
-        .and_then(|date| date.pointer("/date-parts/0/0"))
-        .and_then(Value::as_i64)
-        .map(|year| year.to_string());
+    let year = ibis_core::summary::issued_year(record.csl.get("issued")).map(|year| year.to_string());
     (title, authors, year)
 }
 

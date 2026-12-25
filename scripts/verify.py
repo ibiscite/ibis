@@ -319,7 +319,9 @@ def main(argv):
         still_needs(devices)
         return 0
     known = json.loads(passes.read_text()) if passes.exists() else {}
-    if known.get("tree") == before and (quick or not known["quick"]):
+    scope = dict(base=start, system=system, quick=quick, fixes=[list(fix) for fix in fixes],
+                 steps=[list(step) for step in steps])
+    if known == dict(tree=before, **scope):
         print("Already passed, and nothing changed since.")
         still_needs(devices)
         return 0
@@ -340,7 +342,7 @@ def main(argv):
             return 1
         left |= result is None
     if not left and not push:
-        passes.write_text(json.dumps({"tree": checked, "quick": quick}))
+        passes.write_text(json.dumps(dict(tree=checked, **scope)))
     still_needs(devices)
     if not steps and not fixes:
         print("No machine check covers these changes (docs or text only).")

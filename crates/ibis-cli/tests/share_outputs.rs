@@ -291,3 +291,30 @@ fn a_checked_quarto_paper_builds_with_only_its_shared_bibliography() {
     );
     assert!(!text.contains("Tide Table"), "{text}");
 }
+
+#[test]
+fn export_names_omitted_keys_on_stderr() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let source = dir.join("omitted.json");
+    std::fs::write(
+        &source,
+        json!([
+            {"id":"one","citation-key":"same","type":"book","title":"Lamps"},
+            {"id":"two","citation-key":"same","type":"book","title":"Boats"},
+            {"id":"three","citation-key":"other","type":"book","title":"Trains"}
+        ])
+        .to_string(),
+    )
+    .unwrap();
+    let home = TestHome::new().unwrap();
+    let output = home.path().join("omitted.bib");
+    let path = output.to_str().unwrap();
+    for args in [
+        &["bib", "export", "--all"][..],
+        &["bib", "export", "--all", "--to", path],
+    ] {
+        let (code, _, errors) = run(&source, args);
+        assert_eq!(code, 1, "{errors}");
+        assert!(errors.contains("same"), "{errors}");
+    }
+}

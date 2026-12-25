@@ -83,13 +83,11 @@ const CLIENTS: [Client; 11] = [
             ],
             remove: &["mcp", "remove", "--scope", "user", "ibis"],
             restore: &["mcp", "add-json", "--scope", "user", "ibis"],
-            file: |home| home.root.join(".claude.json"),
+            file: Home::claude_settings,
             read: |text| json_servers(text, "mcpServers"),
         },
         found: |home| {
-            home.client_program("claude").is_some()
-                || home.root.join(".claude.json").is_file()
-                || plugin_installed(home)
+            home.client_program("claude").is_some() || home.claude_settings().is_file() || plugin_installed(home)
         },
     },
     Client {
@@ -241,6 +239,7 @@ pub struct Home {
     pub path: Vec<PathBuf>,
     pub program_dirs: Vec<PathBuf>,
     pub locks: Option<PathBuf>,
+    pub claude_config_dir: Option<PathBuf>,
     pub codex_home: Option<PathBuf>,
     pub copilot_home: Option<PathBuf>,
     /// The `ibis` connections name; None blocks the apps that need a full path.
@@ -291,6 +290,7 @@ impl Home {
                 Vec::new()
             },
             locks: crate::identity::cache_dir().map(|dir| dir.join("agent-app-locks")),
+            claude_config_dir: absolute_env_path("CLAUDE_CONFIG_DIR"),
             codex_home: absolute_env_path("CODEX_HOME"),
             copilot_home: absolute_env_path("COPILOT_HOME"),
             ibis: None,
@@ -312,6 +312,13 @@ impl Home {
         } else {
             self.app_config(app)
         }
+    }
+
+    fn claude_settings(&self) -> PathBuf {
+        self.claude_config_dir
+            .as_ref()
+            .unwrap_or(&self.root)
+            .join(".claude.json")
     }
 
     /// Claude Desktop's settings file. Windows keeps a packaged app's own copy
@@ -600,7 +607,12 @@ fn unreadable(error: &std::io::Error) -> String {
 }
 
 fn plugin_installed(home: &Home) -> bool {
-    let path = home.root.join(".claude").join("plugins").join("installed_plugins.json");
+    let path = home
+        .claude_config_dir
+        .clone()
+        .unwrap_or_else(|| home.root.join(".claude"))
+        .join("plugins")
+        .join("installed_plugins.json");
     fs::read_to_string(path)
         .ok()
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())

@@ -162,7 +162,7 @@ proptest::proptest! {
                     target: PickerEditTarget {item, occurrence: Some(occurrence), revision:1, index:0}, keep_search,
                     details: PickerDetails { suffix: Some(i.to_string()), ..Default::default() },
                 },
-                2 => PickerIntent::Move { step: 1 },
+                2 => PickerIntent::Move { step: 1, shown: None },
                 3 => PickerIntent::Highlight { item },
                 _ => PickerIntent::Enter {
  press: None, shown: None, variant: Default::default(), copy: false, seen: None, clicked: None, page: None, run_action: true },
@@ -2256,6 +2256,65 @@ fn a_pasted_list_cites_every_key_in_order() {
 }
 
 #[test]
+fn one_identifier_gives_one_citation_when_a_library_has_the_paper_twice() {
+    let fog = |id: &str, given: &str, title: &str| {
+        json!({"id":id, "citation-key":id, "type":"article-journal", "title":title,
+            "author":[{"family":"Orr","given":given}], "issued":{"date-parts":[[2015]]},
+            "DOI":"10.5555/fog.1", "ISBN":"9780306406157"})
+    };
+    let other = json!({"id":"rook", "citation-key":"rook", "type":"book", "title":"A clock for the tides",
+        "author":[{"family":"Rook","given":"Tam"}], "DOI":"10.5555/tides"});
+    let (_dir, engine) = library(vec![
+        fog("one", "Sam", "A study of fog"),
+        fog("two", "S.", "A Study of Fog."),
+        other,
+    ]);
+    let cited =
+        |state: &PickerState| -> Vec<_> { state.citation.iter().map(|entry| entry.row.id.key.clone()).collect() };
+    for query in [
+        "10.5555/fog.1",
+        "https://doi.org/10.5555/FOG.1",
+        "ISBN 978-0-306-40615-7",
+    ] {
+        let mut picker = session(&engine, "apa");
+        let state = typed(&mut picker, &engine, query);
+        assert_eq!(cited(&state), ["record:one"], "{query}");
+        assert!(state.citation_decided, "{query}");
+        assert_eq!(titles(&state).len(), 2, "both are offered: {query}");
+        let said = state.reads_as.as_deref().unwrap_or_default();
+        assert!(said.contains("in this library more than once"), "{query}: {said}");
+        // The person can take the other copy instead.
+        let state = choose(&mut picker, &engine, &state, "A Study of Fog.");
+        assert_eq!(cited(&state), ["record:two"], "{query}");
+    }
+    let mut picker = session(&engine, "apa");
+    let state = typed(&mut picker, &engine, "10.5555/fog.1 10.5555/tides");
+    assert_eq!(cited(&state), ["record:one", "record:rook"]);
+    let state = typed(&mut picker, &engine, "10.5555/fog.1; rook");
+    assert_eq!(cited(&state), ["record:one", "record:rook"]);
+    let state = typed(&mut picker, &engine, "10.5555/tides");
+    assert_eq!(cited(&state), ["record:rook"]);
+    assert_eq!(state.reads_as, None);
+}
+
+#[test]
+fn one_identifier_of_two_works_waits_for_a_choice() {
+    let part = |id: &str, title: &str, family: &str| {
+        json!({"id":id, "citation-key":id, "type":"chapter", "title":title,
+            "author":[{"family":family}], "DOI":"10.5555/tides"})
+    };
+    let (_dir, engine) = library(vec![
+        part("low", "Low water", "Vale"),
+        part("high", "High water", "Fen"),
+    ]);
+    let mut picker = session(&engine, "apa");
+    let state = typed(&mut picker, &engine, "10.5555/tides");
+    assert_eq!(state.citation.len(), 1);
+    assert!(!state.citation_decided, "neither is taken unseen");
+    assert_eq!(state.reads_as, None);
+}
+
+#[test]
 fn picker_screen_distinguishes_an_empty_library_from_first_run() {
     let (_dir, engine) = library(Vec::new());
     let mut picker = PickerSession::default();
@@ -3155,18 +3214,12 @@ fn a_word_receipt_gives_words_own_reason_and_never_advises_fixed_text() {
     assert!(denied.fix == Some(PickerFix::AllowAutomation));
     assert!(denied.text.contains("Automation"), "{}", denied.text);
 
-    let written = |changed, edited| {
-        let receipt = told(
-            System::Windows,
-            Language::English,
-            WordInsertion::Written { changed, edited },
-        );
+    let written = |edited| {
+        let receipt = told(System::Windows, Language::English, WordInsertion::Written { edited });
         (crate::catalogue::unmarked(&receipt.text), receipt.needs_attention)
     };
-    assert_eq!(written(0, 0), ("Inserted an editable citation in Word.".into(), false));
-    let (text, attention) = written(3, 1);
-    assert!(attention && text.contains("3 other citations"), "{text}");
-    let (text, attention) = written(0, 1);
+    assert_eq!(written(0), ("Inserted an editable citation in Word.".into(), false));
+    let (text, attention) = written(1);
     assert!(!attention && text.contains("1 other citation "), "{text}");
 }
 
@@ -3455,14 +3508,120 @@ fn queued_toggles_read_the_current_state_when_applied() {
 }
 
 #[test]
+fn copy_entry_keeps_the_numbered_style_shown_in_the_picker() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "nature");
+    for intent in [
+        json!({"intent":"type","query":"vale2024"}),
+        json!({"intent":"use-format","id":"ieee"}),
+    ] {
+        let state = act(&mut picker, &engine, intent);
+        let preview = state.screen.preview.unwrap();
+        let copied = picker
+            .act(
+                &engine,
+                PickerIntent::RowAction {
+                    item: state.highlight.unwrap(),
+                    action: PickerRowAction::CopyEntry,
+                },
+            )
+            .unwrap();
+        let Some(PickerEffect::CopyCitation { content }) = copied.effect else {
+            panic!("no entry copied");
+        };
+        assert_eq!(content.text, preview.text);
+        assert_eq!(content.html, preview.html);
+        assert_eq!(content.rtf, preview.rtf);
+    }
+}
+
+#[test]
+fn copy_entry_distinguishes_chicago_notes_with_and_without_a_bibliography() {
+    let (_dir, engine) = two_books();
+    for style in ["chicago-notes", "chicago-notes-bibliography"] {
+        let mut picker = session(&engine, style);
+        let state = act(&mut picker, &engine, json!({"intent":"type","query":"vale2024"}));
+        let entry = state.screen.preview.unwrap().entry;
+        let copied = picker
+            .act(
+                &engine,
+                PickerIntent::RowAction {
+                    item: state.highlight.unwrap(),
+                    action: PickerRowAction::CopyEntry,
+                },
+            )
+            .unwrap();
+        if style == "chicago-notes" {
+            assert!(entry.is_none());
+            assert!(copied.effect.is_none());
+            assert!(copied.screen.notice.is_some());
+        } else {
+            let Some(PickerEffect::CopyCitation { content }) = copied.effect else {
+                panic!("no entry copied");
+            };
+            assert_eq!(content.text, entry.unwrap().text);
+        }
+    }
+}
+
+#[test]
+fn return_bibliography_keeps_the_apps_numbered_style_for_both_references() {
+    let (dir, engine) = two_books();
+    let word = AppId {
+        system: System::Macos,
+        id: "com.microsoft.Word".into(),
+    };
+    let mut saved = settings::Settings::default();
+    saved.remember_app_output(&word, "nature".into());
+    let scope = format_scope::for_destination(&saved, Some(&word), None);
+    assert_eq!(scope.from, FormatFrom::App);
+    let mut picker = PickerSession::default();
+    picker.open(&engine, ready_library(), scope, Vec::new(), Language::English, None);
+    let state = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"type","query":"fen2023, vale2024"}),
+    );
+    let preview = state.screen.preview.unwrap();
+    assert!(preview.text.contains("Fen") && preview.text.contains("Vale"));
+    deliver(
+        &engine,
+        &dir.path().join("settings.json"),
+        PickerDeliverRequest {
+            ticket: preview.ticket,
+            content_hash: preview.content_hash,
+            intent: DeliveryIntent::ReturnBibliography {
+                shown: DeliveryAction::Copy,
+                shown_reason: None,
+            },
+            refusal: None,
+            delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
+        },
+        Context {
+            bibliography: picker.bibliography(),
+            ..Context::default()
+        },
+        |_| true,
+        |grant| {
+            assert_eq!(grant.text, preview.text);
+            assert_eq!(grant.html, preview.html);
+            assert_eq!(grant.rtf, preview.rtf);
+            assert!(grant.word.is_none());
+            Ok(DeliveryAck::Written)
+        },
+    )
+    .unwrap();
+}
+
+#[test]
 fn bibliography_delivery_palette_requires_a_supported_shell_and_preview_entry() {
     let (_dir, engine) = two_books();
-    for (format, has_entry) in [("apa", true), ("pandoc", false)] {
+    for (format, has_entry) in [("apa", true), ("nature", true), ("pandoc", false)] {
         let mut picker = session(&engine, format);
         let selected = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
         assert_eq!(
             selected.screen.preview.as_ref().unwrap().entry.is_some(),
-            has_entry,
+            has_entry && format != "nature",
             "{format}"
         );
         let enabled = |state: &PickerState| {
@@ -3489,7 +3648,7 @@ fn bibliography_delivery_palette_requires_a_supported_shell_and_preview_entry() 
                 run.deliver.unwrap().intent,
                 DeliveryIntent::ReturnBibliography { .. }
             ));
-            assert!(run.screen.preview.unwrap().entry.is_some());
+            assert_eq!(run.screen.preview.unwrap().entry.is_some(), format != "nature");
         }
     }
 }
@@ -3949,6 +4108,18 @@ fn reference_actions_copy_each_export_format_and_open_the_doi() {
         run(PickerRowAction::OpenLink),
         "https://doi.org/10.5555/invented.1%3F%23"
     );
+    let no_entry = picker
+        .act(
+            &engine,
+            PickerIntent::RowAction {
+                item: menu.items[0].clone(),
+                action: PickerRowAction::CopyEntry,
+            },
+        )
+        .unwrap();
+    assert!(no_entry.effect.is_none());
+    assert!(no_entry.screen.notice.is_some());
+    act(&mut picker, &engine, json!({"intent":"use-format","id":"nature"}));
     // The reference keeps its italics, unless settings ask for plain text.
     for plain in [false, true] {
         picker.set_choices(
@@ -5123,6 +5294,117 @@ fn a_search_before_the_words_in_pdfs_runs_again_with_them() {
             assert_eq!(state.screen.sections[0].rows.len(), 1, "{query}");
         }
     }
+}
+
+#[test]
+fn down_moves_on_the_screen_it_was_pressed_on() {
+    let book = |id: &str, title: &str, who: &str, year: i32| json!({"id":id, "title":title, "type":"book", "keyword":"mineral", "author":[{"family":who}], "issued":{"date-parts":[[year]]}});
+    let (_dir, engine) = library(vec![
+        book("atlas", "Quartzite atlas", "Taylor", 2026),
+        book("census", "A quartz census", "Vale", 2020),
+    ]);
+    let mut picker = session(&engine, "apa");
+    let shown = typed(&mut picker, &engine, "quartz");
+    assert_eq!(selected(&shown), "A quartz census");
+    assert_eq!(titles(&shown)[1].1, "Quartzite atlas");
+    // The new list has them the other way round, and nobody has seen it when Down and Return are pressed.
+    let unseen = typed(&mut picker, &engine, "mineral, quart");
+    assert_eq!(titles(&unseen)[1].1, "A quartz census");
+    act(
+        &mut picker,
+        &engine,
+        json!({"intent":"move","step":1,"shown":shown.revision}),
+    );
+    typed(&mut picker, &engine, "mineral, quartz, p. 23");
+    let state = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"enter","shown":shown.revision,"run_action":true}),
+    );
+    assert!(state.deliver.is_some());
+    assert_eq!(state.citation[0].row.title, "Quartzite atlas");
+    assert_eq!(state.citation[0].details.locator.as_ref().unwrap().value, "23");
+}
+
+#[test]
+fn two_arrows_on_one_screen_move_twice() {
+    let (_dir, engine) = keepers();
+    let mut picker = session(&engine, "apa");
+    let shown = typed(&mut picker, &engine, "lantern");
+    for index in [1, 2] {
+        let moved = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"move","step":1,"shown":shown.revision}),
+        );
+        assert_eq!(selected(&moved), titles(&shown)[index].1);
+    }
+    typed(&mut picker, &engine, "lantern, p. 23");
+    let sent = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"enter","shown":shown.revision,"run_action":true}),
+    );
+    assert!(sent.deliver.is_some());
+    assert_eq!(sent.citation[0].row.id, titles(&shown)[2].0);
+}
+
+#[test]
+fn down_without_a_matching_row_shows_the_choice_before_return_cites_it() {
+    let (_dir, engine) = keepers();
+    for query in ["lantern", "no such book"] {
+        let mut picker = session(&engine, "apa");
+        let shown = typed(&mut picker, &engine, query);
+        let newest = typed(&mut picker, &engine, "keepers");
+        assert_eq!(titles(&newest).len(), 1);
+        assert_ne!(titles(&shown).get(1), titles(&newest).first());
+        let down = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"move","step":1,"shown":shown.revision}),
+        );
+        assert!(!down.citation_decided);
+        let enter = |revision: u64| json!({"intent":"enter","shown":revision,"run_action":true});
+        let first = act(&mut picker, &engine, enter(shown.revision));
+        assert!(first.deliver.is_none());
+        typed(&mut picker, &engine, "keepers, p. 23");
+        let sent = act(&mut picker, &engine, enter(first.revision));
+        assert!(sent.deliver.is_some());
+        assert_eq!(sent.citation[0].row.id, titles(&newest)[0].0);
+    }
+}
+
+#[test]
+fn down_cannot_run_a_command_that_was_not_on_screen() {
+    let (_dir, engine) = keepers();
+    let mut picker = session(&engine, "apa");
+    let shown = typed(&mut picker, &engine, ">zzzzzz");
+    assert!(shown.highlight.is_none());
+    // A command typed out runs at once, however fast Return follows.
+    typed(&mut picker, &engine, ">reload");
+    let enter = |revision: u64| json!({"intent":"enter","shown":revision,"run_action":true});
+    assert!(act(&mut picker, &engine, enter(shown.revision)).effect.is_some());
+    let shown = typed(&mut picker, &engine, ">zzzzzz");
+    typed(&mut picker, &engine, ">reload");
+    act(
+        &mut picker,
+        &engine,
+        json!({"intent":"move","step":1,"shown":shown.revision}),
+    );
+    let first = act(&mut picker, &engine, enter(shown.revision));
+    assert!(first.effect.is_none() && first.palette.is_some());
+    assert!(act(&mut picker, &engine, enter(first.revision)).effect.is_some());
+}
+
+#[test]
+fn an_arrow_after_a_click_starts_from_the_clicked_row() {
+    let (_dir, engine) = keepers();
+    let mut picker = session(&engine, "apa");
+    let shown = typed(&mut picker, &engine, "lantern");
+    let rows = titles(&shown);
+    act(&mut picker, &engine, json!({"intent":"highlight","item":rows[1].0}));
+    let down = json!({"intent":"move","step":1,"shown":shown.revision});
+    assert_eq!(selected(&act(&mut picker, &engine, down)), rows[2].1);
 }
 
 #[test]

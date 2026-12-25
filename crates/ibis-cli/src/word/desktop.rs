@@ -1067,21 +1067,28 @@ on resetFont(r)
         let caret = caret_after(id, &field);
         Ok(format!(
             r#"
+on checkField{index}(d, expect, oldText)
+  tell application "Microsoft Word"
+    try
+      set nowCode to content of field code of {field}
+      set nowText to my shownText(content of result range of {field})
+    on error number -1728
+      error number -128
+    end try
+  end tell
+  considering case, diacriticals, hyphens and punctuation
+    if nowCode is not expect or nowText is not oldText then error number -128
+  end considering
+end checkField{index}
+
 on writeField{index}(d, args)
   set {{expect, oldText, code, txt, spans, leftIndent, firstLineIndent, codeOnly}} to args
   tell application "Microsoft Word"
-    set nowCode to content of field code of {field}
-    set nowText to my shownText(content of result range of {field})
-  end tell
-  considering case, diacriticals, hyphens and punctuation
-    if nowCode is not expect or nowText is not oldText then return "changed"
-  end considering
-  tell application "Microsoft Word"
     if codeOnly is "1" then
       set content of field code of {field} to code
-      return "written"
+      return
     end if
-    if nowCode ends with " {{}}" or nowCode ends with " {{}} " then
+    if expect ends with " {{}}" or expect ends with " {{}} " then
       -- A new citation is never seen without its reference.
       set content of field code of {field} to code
       set content of result range of {field} to txt
@@ -1126,7 +1133,6 @@ on writeField{index}(d, args)
     if spans is not "" then{caret}
     end if
   end tell
-  return "written"
 end writeField{index}"#
         ))
     }
@@ -1152,10 +1158,6 @@ end writeField{index}"#
             flag(edit.code_only).into(),
         ]
     }
-
-    const APPLY: &str = r#"
-on applyFields(d, argv)
-  set changed to {}"#;
 
     impl Word {
         /// Reads the document while the person still chooses. What fails now
@@ -1419,7 +1421,7 @@ on applyFields(d, argv)
             })
         }
 
-        fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<Vec<String>, Problem> {
+        fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<(), Problem> {
             use std::fmt::Write as _;
 
             // The place is taken: the person may go to another app meanwhile.
@@ -1436,6 +1438,7 @@ on applyFields(d, argv)
                 args.extend([key.clone(), value.clone()]);
             }
             let mut source = format!("{PLAIN}{BOUND_DOCUMENT}{WRITE_PREFS}{}", font_handler()?);
+            let mut checks = String::new();
             let mut calls = String::new();
             for (index, edit) in edits.iter().enumerate() {
                 let first = args.len() + 1;
@@ -1443,11 +1446,21 @@ on applyFields(d, argv)
                 source.push_str(&edit_handler(index, &edit.id)?);
                 // Argument offsets and the edit number are generated here; the
                 // document's text and field code travel only as arguments.
-                writeln!(calls, "  if my writeField{index}(d, items {first} thru {} of argv) is \"changed\" then set end of changed to \"{index}\"", args.len())
-                    .map_err(|_| Problem::Engine)?;
+                writeln!(
+                    checks,
+                    "  my checkField{index}(d, item {first} of argv, item {} of argv)",
+                    first + 1
+                )
+                .map_err(|_| Problem::Engine)?;
+                writeln!(
+                    calls,
+                    "  my writeField{index}(d, items {first} thru {} of argv)",
+                    args.len()
+                )
+                .map_err(|_| Problem::Engine)?;
             }
-            source.push_str(APPLY);
-            source.push('\n');
+            source.push_str("\non applyFields(d, argv)\n");
+            source.push_str(&checks);
             source.push_str(&calls);
             source.push_str(&caret_behind_new(
                 edits
@@ -1456,8 +1469,6 @@ on applyFields(d, argv)
             )?);
             source.push_str(
                 r#"
-  set AppleScript's text item delimiters to ASCII character 31
-  return changed as text
 end applyFields
 
 on run argv
@@ -1471,10 +1482,10 @@ on run argv
     if name of d is not docName or (id of active window as text) is not expectedWindow then error number -128
     my checkBoundDocument(d, expectedPath)
   end tell
-  set changed to my applyFields(d, argv)
+  my applyFields(d, argv)
   -- Last, because Undo does not bring the preferences back.
   if (prefCount as integer) > 0 then my writePreferences(d, items 5 thru ((prefCount as integer) + 4) of argv)
-  return changed
+  return ""
 end run"#,
             );
             // Larger bibliographies can exceed the system's argv limit.
@@ -1488,18 +1499,8 @@ end run"#,
                 .map_err(|_| Problem::Engine)?;
             let path = input.path().to_str().ok_or(Problem::Engine)?;
             let time = time_for(edits.iter().map(|edit| 1 + edit.spans.len()).sum());
-            let changed = self.untracked(|_| osascript_within(time, &source, &[path], ScriptKind::Change))?;
-            changed
-                .split('\u{1f}')
-                .filter(|index| !index.is_empty())
-                .map(|index| {
-                    let index: usize = index.parse().map_err(|_| Problem::ChangeUnconfirmed)?;
-                    edits
-                        .get(index)
-                        .map(|edit| edit.id.clone())
-                        .ok_or(Problem::ChangeUnconfirmed)
-                })
-                .collect()
+            self.untracked(|_| osascript_within(time, &source, &[path], ScriptKind::Change))
+                .map(drop)
         }
 
         fn places(&mut self, notes: bool, ids: &[String]) -> Result<Vec<CitationPlace>, Problem> {
@@ -1862,7 +1863,7 @@ mod windows {
                 .map(|_| ())
         }
 
-        fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<Vec<String>, Problem> {
+        fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<(), Problem> {
             let edits: Vec<Value> = edits
                 .iter()
                 .map(|edit| {
@@ -1884,13 +1885,12 @@ mod windows {
                     .map(|(name, value)| json!([name, value]))
                     .collect::<Vec<_>>()
             });
-            let changed = self
-                .ask("write", json!({ "pieces": pieces, "edits": edits }))
+            self.ask("write", json!({ "pieces": pieces, "edits": edits }))
                 .map_err(|problem| match problem {
                     Problem::Word(_) => Problem::ChangeUnconfirmed,
                     problem => problem,
                 })?;
-            Ok(list(&changed).iter().map(text).collect())
+            Ok(())
         }
 
         fn places(&mut self, notes: bool, ids: &[String]) -> Result<Vec<CitationPlace>, Problem> {

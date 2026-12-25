@@ -309,8 +309,10 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f context=Mac -f state="$state" -f description="$text" \
             -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent
 
+  # A draft's result has a name of its own. Marked ready right after a push, one
+  # commit gets two runs, and the draft's red Checks would hold back the green one.
   checks:
-    name: Checks
+    name: ${{ github.event.pull_request.draft && 'Checks (draft)' || 'Checks' }}
     needs: [scope, test, mac, mac-core]
     if: always()
     runs-on: ubuntu-26.04

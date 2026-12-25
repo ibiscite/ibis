@@ -446,6 +446,7 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
 #[test]
 fn excluded_files_hold_the_staged_pack_until_this_review_is_acknowledged() {
     let mut fixture = Fixture::new();
+    fs::write(&fixture.library, LIBRARY.replace("Vale, Ada", "/home/ada/secret.pdf")).unwrap();
     let path = fixture.path("notes.md");
     fs::write(&path, "Read [@lantern2026] and [@missing].").unwrap();
     let job = fixture.run(HomeWork::Share {
@@ -455,7 +456,14 @@ fn excluded_files_hold_the_staged_pack_until_this_review_is_acknowledged() {
     let Some(HomeResult::Pack { pack }) = job.result else {
         panic!("{}", job.status)
     };
-    assert!(!pack.exclusions.is_empty());
+    assert!(
+        pack.exclusions
+            .iter()
+            .any(|line| line.contains("name") && line.contains("An Invented Lantern")),
+        "{:?}",
+        pack.exclusions
+    );
+    assert!(!pack.exclusions.iter().any(|line| line.contains("secret")));
     assert_eq!(pack.acknowledge, Some(job.id));
     assert!(pack.handoff.is_none());
     let accept = HomeWork::AcknowledgePack { revision: job.id };
@@ -755,6 +763,29 @@ fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_re
     );
     let words = Words(Language::default());
     assert_eq!(report.note.unwrap(), words.get("review-offline"));
+}
+
+#[test]
+fn library_copy_keeps_the_numbered_style() {
+    let mut fixture = Fixture::new();
+    fs::write(&fixture.settings, r#"{"output":"nature"}"#).unwrap();
+    let loaded = ibis_sources::load_file(&fixture.library).unwrap();
+    let items = vec![loaded.snapshot.objects()[0].object.id().clone()];
+    let copy = fixture.run(HomeWork::CopyCitation {
+        items: items.clone(),
+        app: None,
+    });
+    let entry = fixture.run(HomeWork::ReviewBibliography {
+        items,
+        style: Some("nature".into()),
+    });
+    let Some(HomeResult::Copied { text, .. }) = copy.result else {
+        panic!("{}", copy.status);
+    };
+    let Some(HomeResult::Bibliography { text: expected, .. }) = entry.result else {
+        panic!("{}", entry.status);
+    };
+    assert_eq!(text, expected);
 }
 
 /// It counts under the app its list belongs to, or under Ibis.

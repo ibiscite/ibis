@@ -46,6 +46,7 @@ impl Server {
                     continue;
                 }
                 let request = String::from_utf8(request).unwrap();
+                crate::zotero_support::app::assert_known(&request);
                 let group = request.contains("groups/7/");
                 let root = if group { "GROUP001" } else { "ROOT0001" };
                 let child = if group { "GROUP002" } else { "COLL0001" };

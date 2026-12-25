@@ -7,6 +7,7 @@ use ibis_core::contract::settings as settings_contract;
 use ibis_core::contract::*;
 use ibis_core::destination::{AppId, CopyReason};
 use ibis_core::model::strip_markup;
+use ibis_core::same_paper::Description;
 use ibis_core::summary::{Author, full_date_text, website_host};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -1070,6 +1071,21 @@ fn pieces(typed: &str) -> Vec<&str> {
     }
 }
 
+/// That a library holds twice what a pasted DOI or key names. The same paper in
+/// two libraries, such as Zotero and a project's file, is no fault.
+fn held_twice(result: &crate::service::SearchResult, language: Language) -> Option<String> {
+    let repeated = &result.list.as_ref()?.repeated;
+    let records = || result.hits.iter().filter_map(|hit| hit.item.object.as_record());
+    let twice = records().filter(|one| repeated.contains(&one.id)).find(|one| {
+        let paper = Description::of(&one.csl);
+        records()
+            .take_while(|other| other.id != one.id)
+            .any(|other| other.id.library == one.id.library && Description::of(&other.csl).likely(&paper))
+    })?;
+    let title = twice.summary().title.unwrap_or_default();
+    Some(crate::catalogue::say(language, "home-twice", &[("title", &title)]))
+}
+
 /// One search as typed: `;` separates references, and each reads its own
 /// signal and locator (`see vale 417; okafor`). Only the last is listed.
 pub(crate) fn search(
@@ -1132,6 +1148,15 @@ pub(crate) fn search(
         )
     };
     let search_one = |query: &str, sort| search(query, sort, None);
+    // One DOI or key gives one citation: of several references that have it, one is chosen.
+    let choice = |result: &crate::service::SearchResult| {
+        let list = result.list.as_ref();
+        list.is_some_and(|list| list.alone) && result.hits.len() > 1
+    };
+    let repeated = |result: &crate::service::SearchResult, hit: &crate::service::SearchHit| {
+        let list = result.list.as_ref();
+        list.is_some_and(|list| list.repeated.contains(hit.item.object.id()))
+    };
     let segment = |complete, result: &crate::service::SearchResult| {
         let read = result.shorthand.as_ref();
         let best = result.hits.first().filter(|hit| {
@@ -1146,13 +1171,14 @@ pub(crate) fn search(
                 hit.score,
                 hit.partial,
                 hit.typo,
-                result.hits.get(1).map(|next| next.score),
+                (result.hits[1..].iter().find(|next| !repeated(result, next))).map(|next| next.score),
             )
         });
-        let list = result.list.as_ref().map(|_| {
+        let list = result.list.as_ref().filter(|_| !choice(result)).map(|_| {
             result
                 .hits
                 .iter()
+                .filter(|hit| !repeated(result, hit))
                 .filter_map(|hit| row(&hit.item, language, details))
                 .collect::<Vec<_>>()
         });
@@ -1258,14 +1284,18 @@ pub(crate) fn search(
         if let Some(read) = &result.shorthand {
             words.clone_from(&read.search);
         }
-        hint = result.hint.clone().or_else(|| {
-            let issue = result.ignored.first()?;
-            Some(format!(
-                "{} “{}”",
-                issue.message(),
-                issue.token.chars().take(80).collect::<String>()
-            ))
-        });
+        hint = result
+            .hint
+            .clone()
+            .or_else(|| held_twice(&result, language))
+            .or_else(|| {
+                let issue = result.ignored.first()?;
+                Some(format!(
+                    "{} “{}”",
+                    issue.message(),
+                    issue.token.chars().take(80).collect::<String>()
+                ))
+            });
         // Sorting changes the list order, not the evidence used to decide
         // whether Return can cite a result the person has yet to choose.
         let current = if sort == PickerSort::Relevance || result.list.is_some() {
@@ -1278,7 +1308,7 @@ pub(crate) fn search(
             status.push(blocking(&unmatched(query, &result), &result));
         }
         segments.push(current);
-        let kind = if result.list.is_some() {
+        let kind = if result.list.is_some() && !choice(&result) {
             PickerSectionKind::Pasted
         } else if result.hits.first().is_some_and(|hit| hit.partial) {
             PickerSectionKind::Closest
@@ -1456,17 +1486,25 @@ fn preview(
     let clipboard = prepared
         .as_ref()
         .and_then(|citation| citation.result().copy_content(entries.len()));
-    let bibliography = bibliography(
-        engine,
-        rendered,
-        entries.iter().map(|entry| &entry.row),
-        format,
-        keep_order,
-        output_locale.as_deref(),
-        language,
-        lookup,
-    )
-    .filter(|entry| entry.content.text != result.text);
+    // Numbered styles already rendered the entries as the primary output.
+    // Keep them for delivery without drawing the same preview twice.
+    let bibliography = if let Some(citation) = prepared.as_ref()
+        && citation.result().notices.contains(&Notice::ReferenceEntry)
+    {
+        Bibliography::from_result(citation.result(), entries.len(), language)
+    } else {
+        bibliography(
+            engine,
+            rendered,
+            entries.iter().map(|entry| &entry.row),
+            format,
+            keep_order,
+            output_locale.as_deref(),
+            language,
+            lookup,
+        )
+    };
+    let entry = bibliography.as_ref().filter(|entry| entry.content.text != result.text);
     Ok(RenderedPreview {
         shown: PickerPreviewResult {
             ticket: result.ticket,
@@ -1475,7 +1513,7 @@ fn preview(
             html: clipboard.and_then(|content| content.html).map(str::to_owned),
             rtf: clipboard.and_then(|content| content.rtf).map(str::to_owned),
             display: result.display,
-            entry: bibliography.as_ref().map(|entry| entry.content.clone()),
+            entry: entry.map(|entry| entry.content.clone()),
             warnings: result
                 .warnings
                 .into_iter()
@@ -1533,7 +1571,7 @@ fn render_bibliography<'a>(
     lookup: Option<&Arc<Snapshot>>,
 ) -> Option<Bibliography> {
     let output = outputs::find(format)?;
-    if !matches!(output.output, OutputSpec::Csl { .. }) || output.entries {
+    if !matches!(output.output, OutputSpec::Csl { .. }) {
         return None;
     }
     let defaults = PickerDetails::default();
@@ -1542,22 +1580,27 @@ fn render_bibliography<'a>(
     draft.output_locale = output_locale.map(str::to_owned);
     let count = draft.items.len();
     let request = crate::citations::draft_request(draft).ok()?;
-    let result = engine
+    let prepared = engine
         .prepare_picker_citation(&request, lookup, &Cancellation::default())
-        .ok()?
-        .into_result();
-    result.copy_content(count)?;
-    Some(Bibliography {
-        content: PickerPeekText {
-            label: crate::catalogue::say(language, "picker-peek-entry", &[]),
-            text: result.text,
-            display: result.display,
-            html: None,
-            rtf: None,
-        },
-        html: result.html,
-        rtf: result.rtf,
-    })
+        .ok()?;
+    Bibliography::from_result(prepared.result(), count, language)
+}
+
+impl Bibliography {
+    fn from_result(result: &CitationResult, count: usize, language: Language) -> Option<Self> {
+        let content = result.copy_content(count)?;
+        Some(Self {
+            content: PickerPeekText {
+                label: crate::catalogue::say(language, "picker-peek-entry", &[]),
+                text: content.text.to_owned(),
+                display: result.display.clone(),
+                html: None,
+                rtf: None,
+            },
+            html: content.html.map(str::to_owned),
+            rtf: content.rtf.map(str::to_owned),
+        })
+    }
 }
 
 pub fn forms(engine: &Engine, request: PickerFormsRequest, cancel: Cancellation) -> Result<FormDetails, SessionError> {

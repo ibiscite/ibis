@@ -450,3 +450,28 @@ fn a_key_is_placed_where_it_is_cited_and_nowhere_else() {
     assert_eq!(keys(TextKind::Typst, escaped), of(&[(1, 1, &["vale1"])]));
     assert!(super::keys(TextKind::Typst, escaped, &|| false).is_empty());
 }
+
+#[test]
+fn quarto_capitalizes_cross_references() {
+    assert!(keys(TextKind::Quarto, "@Fig-map @Tbl-counts @Sec-methods").is_empty());
+    assert_eq!(keys(TextKind::Quarto, "@FIG-map"), of(&[(1, 1, &["FIG-map"])]));
+    assert_eq!(keys(TextKind::Markdown, "@Fig-map"), of(&[(1, 1, &["Fig-map"])]));
+}
+
+#[test]
+fn latex_parameters_are_not_keys() {
+    let text = r"\newcommand{\seealso}[1]{(see \cite{#1})}
+\cite{prefix#9,actual,#0}";
+    assert_eq!(keys(TextKind::Latex, text), of(&[(2, 1, &["actual", "#0"])]));
+}
+
+#[test]
+fn underscore_emphasis_keeps_inner_underscores() {
+    for kind in [TextKind::Markdown, TextKind::Quarto] {
+        let quote = "“lanterns _guide_ the __ships__ and _夜 船_ at sea_port”";
+        assert_eq!(
+            quote_before(quote, quote.len(), kind).as_deref(),
+            Some("lanterns guide the ships and 夜 船 at sea_port")
+        );
+    }
+}

@@ -743,6 +743,9 @@ fn source_arguments(matches: &ArgMatches) -> Vec<String> {
     for group in source_values::<u64>(matches, "zotero-group") {
         options.extend(["--zotero-group".into(), group.to_string()]);
     }
+    for web in source_values::<ibis_engine::settings::WebLibrary>(matches, "zotero-web") {
+        options.extend(["--zotero-web".into(), web.to_string()]);
+    }
     for source in source_values::<String>(matches, "source") {
         options.extend(["--source".into(), source]);
     }
@@ -1515,10 +1518,9 @@ fn open_libraries_using(
         && let Some(check) = matches.subcommand_matches("check")
         // Beside the real manuscript, wherever the person's link to it is.
         && let Some(document) = commands::chosen(check, "document")?
-        && let Some(own) = ibis_engine::own_bibliography(&document)
     {
-        files.push(own);
-        named = true;
+        files.extend(ibis_engine::own_bibliography(&document));
+        named = !files.is_empty();
     }
     // Named libraries replace the app's; servers read the app's only when asked. A
     // preloaded engine never reads the app's settings, and says so if asked to.
@@ -1994,6 +1996,27 @@ fn unknown_style(style: &str) -> String {
 mod tests {
 
     use super::*;
+
+    #[test]
+    fn suggestions_keep_web_libraries() {
+        let matches = command()
+            .try_get_matches_from([
+                "ibis",
+                "cite",
+                "vale",
+                "--zotero-web",
+                "user/475",
+                "--file",
+                "a.bib",
+                "--zotero-group",
+                "7",
+            ])
+            .unwrap();
+        assert_eq!(
+            library_arguments(&matches),
+            ["--file", "a.bib", "--zotero-group", "7", "--zotero-web", "user/475"]
+        );
+    }
 
     #[test]
     fn preview_library_accepts_file_on_either_side_of_the_command() {
