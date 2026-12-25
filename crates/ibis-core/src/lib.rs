@@ -130,3 +130,30 @@ pub const VERSION: &str = {
         Err(_) => panic!("IBIS_VERSION is not UTF-8"),
     }
 };
+
+/// Abort serialization at the boundary instead of allocating an unbounded JSON copy.
+pub fn bounded_json<T: serde::Serialize>(value: &T, limit: usize) -> Result<Vec<u8>, serde_json::Error> {
+    use std::io::{self, Write};
+    struct Bounded {
+        bytes: Vec<u8>,
+        limit: usize,
+    }
+    impl Write for Bounded {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            if buf.len() > self.limit.saturating_sub(self.bytes.len()) {
+                return Err(io::Error::other("JSON size limit"));
+            }
+            self.bytes.extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut writer = Bounded {
+        bytes: Vec::new(),
+        limit,
+    };
+    serde_json::to_writer(&mut writer, value)?;
+    Ok(writer.bytes)
+}

@@ -305,17 +305,6 @@ impl Drop for Watching {
         state.watcher = None;
     }
 }
-fn watch_edits(mut receive: impl FnMut(Option<Duration>) -> bool, mut changed: impl FnMut() -> bool) {
-    while receive(None) {
-        // Coalesce hints already waiting, but never wait for silence: a person
-        // may press a restored shortcut immediately after their editor saves.
-        while receive(Some(Duration::ZERO)) {}
-        if !changed() {
-            return;
-        }
-    }
-}
-
 /// A queued turn's start, waited for within the limits; see [`Owner::in_turn`].
 struct Turn {
     start: Receiver<()>,
@@ -564,20 +553,16 @@ impl Owner {
         std::thread::Builder::new()
             .name("ibis-settings-watch".into())
             .spawn(move || {
-                watch_edits(
-                    |timeout| match timeout {
-                        Some(timeout) => events.recv_timeout(timeout).is_ok(),
-                        None => events.recv().is_ok(),
-                    },
-                    || {
-                        let mut state = state.recover_lock();
-                        let Some(watcher) = state.watcher.as_mut() else {
-                            return false;
-                        };
-                        rebind(&files, &folder, &mut target_folders, watcher, &tracked);
-                        enqueue(&jobs, Box::new(|_, _| Completion::default())).is_some()
-                    },
-                );
+                while events.recv().is_ok() {
+                    // Drain queued hints without waiting for silence after a save.
+                    while events.try_recv().is_ok() {}
+                    let mut state = state.recover_lock();
+                    let Some(watcher) = state.watcher.as_mut() else { return };
+                    rebind(&files, &folder, &mut target_folders, watcher, &tracked);
+                    if enqueue(&jobs, Box::new(|_, _| Completion::default())).is_none() {
+                        return;
+                    }
+                }
             })
             .ok()?;
         Some(Watching {

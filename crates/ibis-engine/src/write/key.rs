@@ -21,15 +21,7 @@ pub fn citation_key(fields: &CitableFields, taken: impl Fn(&str) -> bool) -> Str
     KeyStyle::default().key(fields, taken)
 }
 
-#[derive(Clone, Copy, Default)]
-pub(crate) enum KeyStyle {
-    #[default]
-    LowerTitle,
-    AuthorYearTitle,
-    AuthorTitleYear,
-    AuthorYear,
-    ColonYear,
-}
+pub(crate) use crate::request::KeyPattern as KeyStyle;
 
 impl KeyStyle {
     /// In a mixed library, require a majority of the recognized keys before
@@ -41,11 +33,11 @@ impl KeyStyle {
     /// The pattern most recognized keys follow, if more than half follow one.
     pub(crate) fn majority(records: &[std::sync::Arc<ibis_core::contract::SnapshotObject>]) -> Option<Self> {
         let styles = [
-            Self::LowerTitle,
+            Self::AuthorYearWord,
             Self::AuthorYearTitle,
             Self::AuthorTitleYear,
             Self::AuthorYear,
-            Self::ColonYear,
+            Self::AuthorColonYear,
         ];
         let mut matches = [0; 5];
         for object in records.iter().take(256) {
@@ -191,7 +183,7 @@ impl Parts {
                 .collect::<String>()
         };
         let key = match style {
-            KeyStyle::LowerTitle => format!("{author}{year}{word}"),
+            KeyStyle::AuthorYearWord => format!("{author}{year}{word}"),
             KeyStyle::AuthorYearTitle => format!(
                 "{author}{year}{}",
                 words.first().map_or_else(String::new, |word| title_word(word))
@@ -201,8 +193,8 @@ impl Parts {
                 format!("{author}{title}{year}")
             }
             KeyStyle::AuthorYear => format!("{author}{year}"),
-            KeyStyle::ColonYear if !author.is_empty() && !year.is_empty() => format!("{author}:{year}"),
-            KeyStyle::ColonYear => format!("{author}{year}"),
+            KeyStyle::AuthorColonYear if !author.is_empty() && !year.is_empty() => format!("{author}:{year}"),
+            KeyStyle::AuthorColonYear => format!("{author}{year}"),
         };
         if key.is_empty() { "ref".to_owned() } else { key }
     }

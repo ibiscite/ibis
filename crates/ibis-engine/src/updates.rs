@@ -5,6 +5,7 @@ mod install;
 pub use install::{Installation, apply_update, setup};
 
 use crate::events::Subscription;
+use crate::service::now_secs as now;
 use ibis_os::sync::MutexExt;
 use std::fs;
 use std::io::{self, Read, Write};
@@ -478,12 +479,6 @@ pub fn download(release: &Release, package: Package, folder: &Path) -> Result<Pa
     let mut response = get(&release.url, Duration::from_secs(30 * 60))?;
     let body = response.body_mut().with_config().limit(release.size + 1).reader();
     save(body, release, package, folder)
-}
-
-fn now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |time| time.as_secs())
 }
 
 fn due(request: &UpdatesRequest, memory: &Memory, checks: bool, time: u64) -> bool {

@@ -204,7 +204,7 @@ impl State {
     fn say(&mut self, text: String) {
         // The app shows each number once, also after the engine restarts.
         let id = self.notice.as_ref().map_or(0, |notice| notice.id + 1);
-        let id = id.max(crate::delivered::now_ms());
+        let id = id.max(crate::service::now_ms());
         self.notice = Some(ProjectNotice { id, text });
     }
 }

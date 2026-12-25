@@ -148,11 +148,7 @@ pub(crate) fn answer(
     };
     let refused = matches!(data.copy, Some(MarkedCopy::Refused { .. }));
     Ok(crate::service::DispatchResult {
-        exit_code: if data.untraced.is_empty() && !refused {
-            ibis_core::contract::ExitCode::Ok
-        } else {
-            ibis_core::contract::ExitCode::Findings
-        },
+        exit_code: ibis_core::contract::ExitCode::from_check(data.untraced.is_empty() && !refused),
         text: None,
         source_findings: false,
         data,
@@ -328,19 +324,22 @@ fn found_in(line: &str) -> Vec<Found> {
         }
         from = whole.end();
     }
+    let mut insert = |whole: regex::Match<'_>, what| {
+        let start = whole.start();
+        let end = whole.end();
+        if !taken(&found, start, end) {
+            found.push(Found { start, end, what });
+        }
+    };
     for caps in SHORT_CASE.iter().flat_map(|re| re.captures_iter(line)) {
         let Some(whole) = caps.get(0) else { continue };
-        if !taken(&found, whole.start(), whole.end()) {
-            found.push(Found {
-                start: whole.start(),
-                end: whole.end(),
-                what: Cite::Short {
-                    key: (caps["volume"].to_owned(), caps["reporter"].to_owned()),
-                },
-            });
-        }
+        insert(
+            whole,
+            Cite::Short {
+                key: (caps["volume"].to_owned(), caps["reporter"].to_owned()),
+            },
+        );
     }
-    let mut others = Vec::new();
     for caps in CODE.iter().flat_map(|re| re.captures_iter(line)) {
         let Some(whole) = caps.get(0) else { continue };
         let section = caps["section"].trim_end_matches(['.', '-', '–']);
@@ -349,33 +348,30 @@ fn found_in(line: &str) -> Vec<Found> {
         } else {
             AuthorityKind::Statutes
         };
-        others.push(Found {
-            start: whole.start(),
-            end: whole.end(),
-            what: Cite::Other {
+        insert(
+            whole,
+            Cite::Other {
                 kind,
                 text: format!("{} {} § {section}", &caps["title"], &caps["code"]),
             },
-        });
+        );
     }
     for caps in RULE.iter().flat_map(|re| re.captures_iter(line)) {
         let Some(whole) = caps.get(0) else { continue };
-        others.push(Found {
-            start: whole.start(),
-            end: whole.end(),
-            what: Cite::Other {
+        insert(
+            whole,
+            Cite::Other {
                 kind: AuthorityKind::Rules,
                 text: format!("Fed. R. {} {}", &caps["set"], &caps["number"]),
             },
-        });
+        );
     }
     for caps in CONSTITUTION.iter().flat_map(|re| re.captures_iter(line)) {
         let Some(whole) = caps.get(0) else { continue };
         let section = caps.name("section").map_or("", |section| section.as_str());
-        others.push(Found {
-            start: whole.start(),
-            end: whole.end(),
-            what: Cite::Other {
+        insert(
+            whole,
+            Cite::Other {
                 kind: AuthorityKind::ConstitutionalProvisions,
                 text: format!(
                     "U.S. Const. {}{}",
@@ -383,33 +379,19 @@ fn found_in(line: &str) -> Vec<Found> {
                     section.replace("§", "§ ").replace("§  ", "§ ")
                 ),
             },
-        });
-    }
-    for other in others {
-        if !taken(&found, other.start, other.end) {
-            found.push(other);
-        }
+        );
     }
     for caps in SUPRA.iter().flat_map(|re| re.captures_iter(line)) {
         let Some(whole) = caps.get(0) else { continue };
-        if !taken(&found, whole.start(), whole.end()) {
-            found.push(Found {
-                start: whole.start(),
-                end: whole.end(),
-                what: Cite::Supra {
-                    name: caps["name"].to_owned(),
-                },
-            });
-        }
+        insert(
+            whole,
+            Cite::Supra {
+                name: caps["name"].to_owned(),
+            },
+        );
     }
     for found_id in ID.iter().flat_map(|re| re.find_iter(line)) {
-        if !taken(&found, found_id.start(), found_id.end()) {
-            found.push(Found {
-                start: found_id.start(),
-                end: found_id.end(),
-                what: Cite::Id,
-            });
-        }
+        insert(found_id, Cite::Id);
     }
     found.sort_by_key(|found| found.start);
     found

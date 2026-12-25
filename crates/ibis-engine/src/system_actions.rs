@@ -1182,6 +1182,30 @@ mod tests {
             }
         }
 
+        fn grant(&self) -> impl Fn(bool) -> SpotlightChangeResult + '_ {
+            let Ok(SystemActionResult::SpotlightLibraries { libraries }) =
+                self.call(SystemAction::SpotlightLibraries {})
+            else {
+                panic!("expected libraries")
+            };
+            let [library] = libraries.as_slice() else {
+                panic!("one library")
+            };
+            assert!(!library.enabled);
+            let id = library.id.clone();
+            move |enabled| {
+                change_spotlight(
+                    SpotlightChangeRequest {
+                        library: id.clone(),
+                        enabled,
+                    },
+                    &self.settings,
+                    test_engine,
+                )
+                .unwrap()
+            }
+        }
+
         fn call(&self, action: SystemAction) -> Result<SystemActionResult, EngineError> {
             let request = SystemActionRequest {
                 action,
@@ -1415,22 +1439,7 @@ mod tests {
             rows
         };
         assert!(search("Amber").is_empty());
-        let Ok(SystemActionResult::SpotlightLibraries { libraries }) =
-            fixture.call(SystemAction::SpotlightLibraries {})
-        else {
-            panic!("expected libraries")
-        };
-        let grant = |enabled| {
-            change_spotlight(
-                SpotlightChangeRequest {
-                    library: libraries[0].id.clone(),
-                    enabled,
-                },
-                &fixture.settings,
-                test_engine,
-            )
-            .unwrap()
-        };
+        let grant = fixture.grant();
         grant(true);
         assert!(search(" A ").is_empty());
         let hits = search("Amber");
@@ -1473,26 +1482,7 @@ mod tests {
             _ => panic!("expected a Spotlight page"),
         };
         assert!(get_page(0, None).unwrap().revision.is_none());
-        let Ok(SystemActionResult::SpotlightLibraries { libraries }) =
-            fixture.call(SystemAction::SpotlightLibraries {})
-        else {
-            panic!("expected libraries")
-        };
-        let [library] = libraries.as_slice() else {
-            panic!("one library")
-        };
-        assert!(!library.enabled);
-        let grant = |enabled| {
-            change_spotlight(
-                SpotlightChangeRequest {
-                    library: library.id.clone(),
-                    enabled,
-                },
-                &fixture.settings,
-                test_engine,
-            )
-            .unwrap()
-        };
+        let grant = fixture.grant();
         assert!(grant(true).enabled);
         let first = get_page(0, None).unwrap();
         assert_eq!(first.entries.len(), SPOTLIGHT_PAGE);

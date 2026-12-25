@@ -247,9 +247,15 @@ mod tests {
             request.output = OutputSpec::Csl { style: "apa".into() };
             let output = ResolvedOutput::new("apa", None).unwrap();
             let mut render = |representations| {
-                let prepared =
-                    input::prepare_resolved(&case.library, &request, &output, CitableFields::new, representations)
-                        .unwrap();
+                let prepared = input::prepare_with(
+                    &case.library,
+                    &request,
+                    &output,
+                    CitableFields::new,
+                    representations,
+                    None,
+                )
+                .unwrap();
                 let Formatted::Citation(result) = session.run(&prepared, &control).unwrap() else {
                     panic!("expected a formatted bibliography");
                 };

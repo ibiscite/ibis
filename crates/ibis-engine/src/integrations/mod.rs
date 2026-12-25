@@ -7,7 +7,7 @@ use ibis_core::contract::{
 };
 use ibis_sources::adapter::{self, AdapterError, SourceAdapter};
 use ibis_sources::{
-    FileLoads, LoadedLibrary, SourceError, SourceRevision, SourceSnapshot, SourceWatch,
+    FileLoads, LoadedLibrary, SourceError, SourceRevision, SourceSnapshot,
     managers::{self, FoundFile},
 };
 use std::path::{Path, PathBuf};
@@ -36,7 +36,6 @@ pub(crate) struct Read {
 }
 
 pub(crate) type WatchResult = Result<(LoadedLibrary, SourceRevision), SourceError>;
-type ChangeSink = Box<dyn FnMut(WatchResult) -> Option<Snapshot> + Send>;
 
 pub(crate) trait Source: Send + Sync {
     fn info(&self) -> SourceInfo;
@@ -48,14 +47,6 @@ pub(crate) trait Source: Send + Sync {
     fn live_adapter(&self) -> bool {
         false
     }
-}
-
-/// Keep each choice paired with its own observation and error type. Only
-/// file sources get a filesystem watch. Zotero uses bounded picker checks.
-pub(crate) trait Reader<C>: Source {
-    type Output;
-    type Error;
-    fn read(&self, cx: Context<'_>, choice: C) -> Result<Self::Output, Self::Error>;
 }
 
 pub(crate) fn adapter(

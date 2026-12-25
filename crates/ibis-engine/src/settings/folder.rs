@@ -139,12 +139,7 @@ pub fn keep(settings: &Settings, version: &str, now: u64) -> io::Result<bool> {
     Ok(true)
 }
 
-/// Seconds since 1970 now.
-pub fn now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |time| time.as_secs())
-}
+pub use crate::service::now_secs as now;
 
 #[cfg(test)]
 mod tests {

@@ -229,7 +229,7 @@ fn plist_values(xml: &[u8], path: &[&str], keys: &[&str]) -> Vec<String> {
                 }
             }
             Ok(Event::GeneralRef(entity)) => {
-                if let (Some(text), Ok(c)) = (text.as_mut(), reference(&entity)) {
+                if let (Some(text), Some(c)) = (text.as_mut(), crate::xml_character(&entity)) {
                     text.push(c);
                 }
             }
@@ -272,23 +272,6 @@ fn attribute(element: &quick_xml::events::BytesStart<'_>, name: &[u8]) -> Option
         .normalized_value(quick_xml::XmlVersion::Implicit1_0)
         .ok()
         .map(|value| value.into_owned())
-}
-
-/// The character an entity reference stands for: XML's own five and
-/// character references.
-#[cfg(any(target_os = "macos", test))]
-fn reference(reference: &quick_xml::events::BytesRef<'_>) -> Result<char, ()> {
-    if reference.is_char_ref() {
-        return reference.resolve_char_ref().ok().flatten().ok_or(());
-    }
-    match reference.as_bytes() {
-        b"amp" => Ok('&'),
-        b"lt" => Ok('<'),
-        b"gt" => Ok('>'),
-        b"quot" => Ok('"'),
-        b"apos" => Ok('\''),
-        _ => Err(()),
-    }
 }
 
 /// Java's registry spelling of a name: `/` before capitals, `//` for `\`,

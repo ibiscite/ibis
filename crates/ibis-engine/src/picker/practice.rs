@@ -74,28 +74,12 @@ impl PickerPractice {
     }
 
     fn preview(&self, entries: &[PickerEntry]) -> Result<PickerPracticePreview, EngineError> {
-        let request = CitationRequest {
-            items: entries
-                .iter()
-                .map(|entry| CitationItem {
-                    item: entry.row.id.clone(),
-                    expected_cite: Some(entry.row.cite.clone()),
-                    form: None,
-                    locator: None,
-                    prefix: vec![],
-                    suffix: vec![],
-                    suppress_author: false,
-                    annotation: None,
-                    expected_annotation_cite: None,
-                })
-                .collect(),
-            output: OutputSpec::Csl { style: "apa".into() },
-            form: CitationForm::Normal,
-            keep_order: false,
-            strict: false,
-            input_language: None,
-            output_locale: None,
-        };
+        let entries = entries.iter().map(|entry| (&entry.row, &entry.details));
+        let mut draft = super::citation_draft(entries, "apa", false);
+        draft.output = OutputSpec::Csl { style: "apa".into() };
+        // Cleared details leave only the item count limit.
+        let request =
+            crate::citations::draft_request(draft).map_err(|_| EngineError::citation(CitationError::TooManyItems))?;
         let result = self
             .engine
             .prepare_citation(&request, &Cancellation::default())?

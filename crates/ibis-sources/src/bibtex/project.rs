@@ -5,6 +5,7 @@
 //! line, and every reason its answer cannot be trusted. It also finds one
 //! entry's original text with what that text needs to stand on its own.
 
+use crate::project::EntryRefusal;
 use std::collections::{BTreeSet, HashMap};
 
 use super::Budget;
@@ -51,9 +52,7 @@ impl KeyScan {
     }
     /// Another spelling of `key` that differs only by case.
     pub fn other_spelling(&self, key: &str) -> bool {
-        self.spellings
-            .get(&key.to_lowercase())
-            .is_some_and(|spellings| spellings.iter().any(|spelling| spelling != key))
+        self.spelling_line(key).is_some()
     }
     /// The first line of a spelling of `key` that differs only by case.
     pub fn spelling_line(&self, key: &str) -> Option<usize> {
@@ -248,15 +247,6 @@ fn record(scan: &mut KeyScan, entry: &RawEntry<'_>) {
     }
 }
 
-/// Why an entry's original text cannot stand on its own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum EntryProblem {
-    NotFound,
-    Repeated,
-    /// A `crossref`, `xdata` or macro it needs is missing, damaged or redefined.
-    Dependency,
-}
-
 /// Months BibTeX styles define themselves, so no `@string` is needed.
 fn built_in(name: &str) -> bool {
     matches!(
@@ -274,10 +264,10 @@ struct Definition<'b, 's> {
 /// One entry exactly as written, after the `@string`s it uses and before the
 /// entries it inherits from or names, as BibTeX needs them.
 /// Every line is original text: nothing is rewritten, so the key stays the same.
-pub(crate) fn entry_text(text: &str, key: &str) -> Result<String, EntryProblem> {
+pub(crate) fn entry_text(text: &str, key: &str) -> Result<String, EntryRefusal> {
     let (blocks, limited) = split_blocks(text);
     if limited {
-        return Err(EntryProblem::Dependency);
+        return Err(EntryRefusal::Dependency);
     }
     let mut entries: HashMap<String, Vec<(usize, RawEntry<'_>)>> = HashMap::new();
     let mut definitions: HashMap<String, Vec<Definition<'_, '_>>> = HashMap::new();
@@ -304,13 +294,13 @@ pub(crate) fn entry_text(text: &str, key: &str) -> Result<String, EntryProblem> 
         }
     }
     if damaged_keys.contains(key) {
-        return Err(EntryProblem::Repeated);
+        return Err(EntryRefusal::Repeated);
     }
     match entries.get(key).map(Vec::as_slice) {
-        None | Some([]) => return Err(EntryProblem::NotFound),
+        None | Some([]) => return Err(EntryRefusal::Changed),
         Some([(_, entry)]) if entry.kind != "xdata" => {}
-        Some([_]) => return Err(EntryProblem::NotFound),
-        Some(_) => return Err(EntryProblem::Repeated),
+        Some([_]) => return Err(EntryRefusal::Changed),
+        Some(_) => return Err(EntryRefusal::Repeated),
     }
 
     let mut needed = vec![key.to_owned()];
@@ -318,10 +308,10 @@ pub(crate) fn entry_text(text: &str, key: &str) -> Result<String, EntryProblem> 
     let mut strings = BTreeSet::new();
     while let Some(next) = needed.pop() {
         if damaged_keys.contains(&next) {
-            return Err(EntryProblem::Dependency);
+            return Err(EntryRefusal::Dependency);
         }
-        let [(index, entry)] = entries.get(&next).map(Vec::as_slice).ok_or(EntryProblem::Dependency)? else {
-            return Err(EntryProblem::Dependency);
+        let [(index, entry)] = entries.get(&next).map(Vec::as_slice).ok_or(EntryRefusal::Dependency)? else {
+            return Err(EntryRefusal::Dependency);
         };
         if next != key {
             parents.insert(*index);
@@ -334,7 +324,7 @@ pub(crate) fn entry_text(text: &str, key: &str) -> Result<String, EntryProblem> 
                 }
             }
             if LINKS.contains(&field.name.as_str()) {
-                let value = literal(&field.parts).ok_or(EntryProblem::Dependency)?;
+                let value = literal(&field.parts).ok_or(EntryRefusal::Dependency)?;
                 for parent in keys_in(&value) {
                     // Each parent is followed once, so a cycle ends here.
                     let seen = entries
@@ -350,20 +340,20 @@ pub(crate) fn entry_text(text: &str, key: &str) -> Result<String, EntryProblem> 
             let name = name.to_ascii_lowercase();
             // A damaged @string could define or redefine any macro.
             if damaged_string {
-                return Err(EntryProblem::Dependency);
+                return Err(EntryRefusal::Dependency);
             }
             let Some(found) = definitions.get(&name) else {
                 if built_in(&name) {
                     continue;
                 }
-                return Err(EntryProblem::Dependency);
+                return Err(EntryRefusal::Dependency);
             };
             // A redefined macro means different things at different lines.
             let [definition] = found.as_slice() else {
-                return Err(EntryProblem::Dependency);
+                return Err(EntryRefusal::Dependency);
             };
             if definition.index >= used_at {
-                return Err(EntryProblem::Dependency);
+                return Err(EntryRefusal::Dependency);
             }
             if strings.insert(definition.index) {
                 for part in &definition.parts {

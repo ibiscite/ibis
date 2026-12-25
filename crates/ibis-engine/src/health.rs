@@ -181,16 +181,14 @@ pub fn inspect_file(path: &Path, cancel: &Cancellation) -> Result<LibraryInfo, &
         _ => {}
     }
     let engine = Engine::new().map_err(|_| "internal")?.without_file_watches();
-    engine
-        .open_file_observed(path, cancel)
-        .map_err(|error| match error.code {
-            ErrorCode::BadInput => "library-invalid",
-            ErrorCode::ResourceLimit => "resource-limit",
-            ErrorCode::NewerFormat => "newer-format",
-            ErrorCode::Internal => "internal",
-            ErrorCode::Cancelled => "cancelled",
-            _ => "library-unavailable",
-        })?;
+    engine.open_file_id(path, cancel).map_err(|error| match error.code {
+        ErrorCode::BadInput => "library-invalid",
+        ErrorCode::ResourceLimit => "resource-limit",
+        ErrorCode::NewerFormat => "newer-format",
+        ErrorCode::Internal => "internal",
+        ErrorCode::Cancelled => "cancelled",
+        _ => "library-unavailable",
+    })?;
     engine
         .libraries()
         .map_err(|_| "internal")?

@@ -2846,7 +2846,7 @@ fn preview_warns_in_words_without_blocking_a_citation() {
 fn a_paste_that_needs_permission_offers_to_turn_on_pasting() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/bibtex/picker-library-warning.bib");
     let engine = Engine::new().unwrap().without_file_watches();
-    engine.open_file_observed(&path, &Cancellation::default()).unwrap();
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
     let mut picker = session(&engine, "pandoc");
     act(&mut picker, &engine, json!({"intent":"type","query":"lantern"}));
     for (reason, allows) in [

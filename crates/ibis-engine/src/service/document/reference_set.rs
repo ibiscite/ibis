@@ -475,12 +475,8 @@ impl Engine {
                 changed.insert(
                     key.clone(),
                     Finding {
-                        place: None,
-                        key: Some(pin.key.clone()),
                         current: current.ok().flatten().map(str::to_owned),
-                        problem: Problem::ProjectKeyChanged,
-                        pages: Vec::new(),
-                        help: None,
+                        ..Finding::new(None, Some(pin.key.clone()), Problem::ProjectKeyChanged)
                     },
                 );
             } else if from_scan || matches!(found, Err(Problem::Missing)) {

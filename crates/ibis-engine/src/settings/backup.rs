@@ -18,6 +18,7 @@
 //! become `settings.json.bak`. Paste approvals live in `apps.json` and are never
 //! read or written here, so a backup cannot grant paste.
 
+use crate::app_context::system_name;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
@@ -221,7 +222,7 @@ fn setting_words(setting: &str) -> String {
             return crate::catalogue::say(
                 None,
                 "settings-backup-on-system",
-                &[("setting", &say(label)), ("system", &system_name(system))],
+                &[("setting", &say(label)), ("system", system_name(system))],
             );
         }
     }
@@ -385,7 +386,7 @@ fn classify(text: &str, recovery: bool) -> Result<Backup, BackupError> {
     }
     // A shortcut written as plain text belongs to the system that made the backup.
     if let Some(Value::String(shortcut)) = settings.get("shortcut") {
-        let by_system = Map::from_iter([(system_name(made_on), Value::String(shortcut.clone()))]);
+        let by_system = Map::from_iter([(system_name(made_on).to_owned(), Value::String(shortcut.clone()))]);
         settings.insert("shortcut".into(), Value::Object(by_system));
     }
     // Deserialize only the portable type: local and unknown entries in an
@@ -398,13 +399,6 @@ fn classify(text: &str, recovery: bool) -> Result<Backup, BackupError> {
         origin,
         fingerprint: Fingerprint::of_bytes(text.as_bytes()),
     })
-}
-
-fn system_name(system: System) -> String {
-    serde_json::to_value(system)
-        .ok()
-        .and_then(|name| name.as_str().map(str::to_owned))
-        .unwrap_or_default()
 }
 
 /// One setting a restore changes. Values are as the settings file writes them,

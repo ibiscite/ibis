@@ -56,17 +56,13 @@ pub(crate) fn convert(
             return Some(pieces);
         }
         unknown.borrow_mut().insert(field);
-        Some(vec![Piece::Text {
-            text: raw_encoded(field).unwrap_or_default(),
-        }])
+        Some(vec![Piece::Text(raw_encoded(field).unwrap_or_default())])
     };
     let rich = |main: &'static str, sub: &[(&'static str, &str)]| -> Option<Vec<Piece>> {
         let mut pieces = field_pieces(main)?;
         for (field, separator) in sub {
             if let Some(more) = field_pieces(field) {
-                pieces.push(Piece::Text {
-                    text: (*separator).to_string(),
-                });
+                pieces.push(Piece::Text((*separator).to_string()));
                 pieces.extend(more);
             }
         }
@@ -134,8 +130,7 @@ pub(crate) fn convert(
     let authors = match entry.author() {
         Ok(people) => names(people, own_fields.get("author").map(String::as_str)),
         Err(RetrievalError::Missing(_)) => Vec::new(),
-        Err(err) => {
-            let _ = err;
+        Err(_) => {
             problems.push(Problem::new(WarningCause::Names, Some("author")));
             Vec::new()
         }
@@ -272,7 +267,7 @@ pub(crate) fn convert(
         variables.insert("genre".to_string(), readable.to_string());
     }
 
-    let issued = issued(entry, problems);
+    let issued = date_value(entry, "date", problems, || entry.date());
     let dates = other_dates(entry, problems);
     // Identifiers and URLs share one limited verbatim decoder over resolved
     // text, before any parser can consume a backslash or apply typography.
@@ -357,6 +352,9 @@ pub(crate) fn convert(
     if !keywords.is_empty() {
         csl.insert("keyword".into(), json!(keywords.join(", ")));
     }
+    if crate::urls::remove_private_urls(&mut csl) {
+        problems.push(Problem::new(WarningCause::Link, Some("url")));
+    }
     // Search-only preprint identifiers never become guessed CSL variables.
     Record {
         // BibDesk writes date-added, JabRef creationdate (and timestamp in
@@ -420,7 +418,7 @@ fn date_json(date: Issued) -> Value {
     }
     result
 }
-pub(super) use crate::days_in_month;
+use crate::days_in_month;
 
 // ---------- Names ----------
 
@@ -519,10 +517,6 @@ fn wholly_braced(name: &str) -> bool {
 }
 
 // ---------- Dates ----------
-
-fn issued(entry: &Entry, problems: &mut Vec<Problem>) -> Option<Value> {
-    date_value(entry, "date", problems, || entry.date())
-}
 
 /// Further CSL date variables: access date, original date, event date.
 fn other_dates(entry: &Entry, problems: &mut Vec<Problem>) -> BTreeMap<String, Value> {
@@ -635,11 +629,7 @@ fn numeric_date_value(
             let (start, end) = match date.value {
                 DateValue::At(d) => (to_partial(d), None),
                 DateValue::Between(a, b) => (to_partial(a), Some(to_partial(b))),
-                DateValue::Before(d) => {
-                    problems.push(Problem::new(WarningCause::Date, Some(field)));
-                    (to_partial(d), None)
-                }
-                DateValue::After(d) => {
+                DateValue::Before(d) | DateValue::After(d) => {
                     problems.push(Problem::new(WarningCause::Date, Some(field)));
                     (to_partial(d), None)
                 }
@@ -673,8 +663,7 @@ fn numeric_date_value(
             }
         }
         Err(RetrievalError::Missing(_)) => None,
-        Err(err) => {
-            let _ = err;
+        Err(_) => {
             problems.push(Problem::new(WarningCause::Date, Some(field)));
             None
         }
@@ -867,7 +856,7 @@ fn babel_to_bcp47(name: &str) -> Option<&'static str> {
 
 #[derive(Debug, Clone, PartialEq)]
 enum Piece {
-    Text { text: String },
+    Text(String),
     Tag(&'static str),
 }
 
@@ -1160,9 +1149,7 @@ fn tex_pieces(text: &str, out: &mut Vec<Piece>, unknown: &mut bool) {
     let mut groups: Vec<Group> = vec![Group::default()];
     let flush = |buf: &mut String, out: &mut Vec<Piece>| {
         if !buf.is_empty() {
-            out.push(Piece::Text {
-                text: std::mem::take(buf),
-            });
+            out.push(Piece::Text(std::mem::take(buf)));
         }
     };
     while let Some((i, c)) = chars.next() {
@@ -1297,7 +1284,7 @@ fn render(pieces: &[Piece]) -> String {
     let mut out = String::new();
     for piece in pieces {
         match piece {
-            Piece::Text { text, .. } => {
+            Piece::Text(text) => {
                 for c in text.chars() {
                     match c {
                         '&' => out.push_str("&amp;"),
@@ -1377,7 +1364,7 @@ fn strip_tex(text: &str, unknown: &mut bool) -> String {
     pieces
         .into_iter()
         .filter_map(|p| match p {
-            Piece::Text { text, .. } => Some(text),
+            Piece::Text(text) => Some(text),
             Piece::Tag(_) => None,
         })
         .collect()

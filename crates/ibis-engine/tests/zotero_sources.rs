@@ -74,7 +74,7 @@ fn unaccepted_zotero_reload_keeps_search_and_health_private() {
         let directory = tempfile::tempdir().unwrap();
         assert!(
             engine
-                .open_file_observed(&directory.path().join("unreadable.bib"), &cancel)
+                .open_file_id(&directory.path().join("unreadable.bib"), &cancel)
                 .is_err()
         );
         cancel.cancel();
