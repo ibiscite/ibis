@@ -327,6 +327,7 @@ impl List {
     }
 }
 
+#[derive(Clone)]
 pub struct SessionReferences {
     list: Arc<Mutex<List>>,
     writer: mpsc::SyncSender<Option<mpsc::SyncSender<io::Result<()>>>>,
