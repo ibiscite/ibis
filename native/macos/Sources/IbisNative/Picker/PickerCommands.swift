@@ -150,8 +150,8 @@ extension PickerStore {
             run(action)
             return
         }
-        if case let .preview(reference, printed) = effect {
-            panel?.openPreview?(PreviewOpenRequest(target: .item(reference), printed: printed))
+        if case let .preview(reference, printed, words) = effect {
+            panel?.openPreview?(PreviewOpenRequest(target: .item(reference), printed: printed, words: words))
             return
         }
         let succeeded = switch effect {

@@ -309,6 +309,8 @@ public sealed partial class PickerWindow
             stack.Children.Add(new TextBlock { Text = info.Indicator, FlowDirection = FlowDirection.LeftToRight });
             if (anchor?.Quote is { Length: > 0 } quote)
                 AddText(quote, "CaptionTextBlockStyle");
+            if (peekDocument?.Passage is { } passage)
+                AddText(passage, "CaptionTextBlockStyle");
         }
         var actions = new Grid { ColumnSpacing = DesignTokens.GapRelated, RowSpacing = DesignTokens.GapRelated };
         actions.ColumnDefinitions.Add(new ColumnDefinition());

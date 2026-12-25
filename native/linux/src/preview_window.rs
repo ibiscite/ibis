@@ -253,6 +253,7 @@ pub fn peek(
             peek: Some(revision),
             handoff: None,
             printed: None,
+            words: None,
         };
         let result = client.request_preview_open(&request, current).await;
         let Some(view) = slot.upgrade().filter(|_| current()) else {
@@ -300,8 +301,8 @@ pub fn peek(
         };
         let page = opened.anchor.place.page;
         let anchor = opened.anchor;
-        if let Some(quote) = &anchor.quote {
-            let label = gtk::Label::new(Some(quote));
+        for said in [&anchor.quote, &opened.passage].into_iter().flatten() {
+            let label = gtk::Label::new(Some(said));
             label.set_wrap(true);
             view.append(&label);
         }
@@ -541,6 +542,8 @@ fn find_reader(matches: impl Fn(&Rc<Reader>) -> bool) -> Option<Rc<Reader>> {
 #[derive(Clone, Default)]
 pub struct Location {
     pub printed: Option<String>,
+    /// The search that found the reference. The PDF opens at its words.
+    pub words: Option<String>,
     pub query: Option<String>,
     pub anchor: Option<(u64, PreviewAnchor)>,
     /// Peek has no page field, so the window asks for the number.
@@ -950,6 +953,7 @@ impl Reader {
                         target: target.clone(),
                         library_file: library_file.clone(),
                         printed: location.printed.clone(),
+                        words: location.words.clone(),
                         peek: location.anchor.as_ref().map(|a| a.0),
                         handoff: location.anchor.as_ref().map(|a| a.1.clone()),
                     },
@@ -1015,7 +1019,7 @@ impl Reader {
                             existing.navigate(opened.anchor.place, true);
                         }
                     }
-                    existing.focus_request(location, opened.anchor);
+                    existing.focus_request(location, opened.anchor, opened.passage);
                     reader.client.close(opened.doc).await;
                     return;
                 }
@@ -1052,19 +1056,19 @@ impl Reader {
             if let Some(found) = opened.choose {
                 reader.choose_page(found);
             }
-            reader.focus_request(location, opened.anchor);
+            reader.focus_request(location, opened.anchor, opened.passage);
         });
     }
 
-    fn focus_request(self: &Rc<Self>, location: Location, anchor: PreviewAnchor) {
+    fn focus_request(self: &Rc<Self>, location: Location, anchor: PreviewAnchor, passage: Option<String>) {
         if location.anchor.is_some() {
             self.follow_generation.set(self.follow_generation.get() + 1);
             if let Some(dialog) = self.page_dialog.upgrade() {
                 dialog.close();
             }
         }
-        if let Some(quote) = anchor.quote {
-            self.say(&quote);
+        for said in [&anchor.quote, &passage].into_iter().flatten() {
+            self.say(said);
         }
         if location.anchor.is_some() || anchor.hit.is_some() {
             self.anchor_hit.replace(anchor.hit);
@@ -1077,7 +1081,7 @@ impl Reader {
             self.start_query(&query);
         }
         if location.asks_page {
-            self.ask_pages(&word("reader-printed-tip"));
+            self.ask_pages(&passage.unwrap_or_else(|| word("reader-printed-tip")));
         }
     }
 

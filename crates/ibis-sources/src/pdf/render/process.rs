@@ -222,6 +222,13 @@ fn receive(input: &mut impl Read, id: u64, request: &Request, pages: u32) -> io:
                     .all(|r| r.start < r.end && r.end as usize <= t.chars.len() && r.rect.valid())
                 && t.runs.windows(2).all(|pair| pair[0].end <= pair[1].start)
         }
+        (Request::Words(first, last), Reply::Words(pages)) => {
+            pages.len() == (last - first + 1) as usize
+                && pages
+                    .iter()
+                    .flatten()
+                    .all(|text| text.len() <= 4 * MAX_CHARS && text.chars().count() <= MAX_CHARS)
+        }
         (Request::Objects(_), Reply::Objects(objects)) => {
             objects.len() <= MAX_OBJECTS && objects.iter().all(|o| o.rect.valid())
         }

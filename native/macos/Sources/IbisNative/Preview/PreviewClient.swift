@@ -5,6 +5,8 @@ struct PreviewOpenRequest {
 
     let target: Target
     var printed: String? = nil
+    /// The search that found the reference. The PDF opens at its words.
+    var words: String? = nil
     var libraryFile: String? = nil
     var peek: UInt64? = nil
     var handoff: PreviewWireAnchor? = nil
@@ -48,6 +50,8 @@ struct PreviewDocumentInfo {
     var openAt: PreviewPlace { PreviewPlace(anchor.place) }
     /// What to offer when the requested printed page is not one page.
     let choose: PreviewWirePageChoices?
+    /// What to say when this may not be the page with the search's words.
+    let passage: String?
     var anchor: PreviewWireAnchor
     let peekOpenLabel: String?
     var linkLabel: String?
@@ -65,6 +69,7 @@ struct PreviewDocumentInfo {
         reference = value.reference
         first = value.first.map(PreviewPageInfo.init)
         choose = value.choose
+        passage = value.passage
         anchor = value.anchor
         peekOpenLabel = value.peekOpenLabel
         linkLabel = value.linkLabel
@@ -197,7 +202,7 @@ struct PreviewClient: Sendable {
 
     func open(_ request: PreviewOpenRequest) async throws -> PreviewDocumentInfo {
         let params = PreviewWireOpenRequest(handoff: request.handoff, libraryFile: request.libraryFile,
-            peek: request.peek, printed: request.printed, target: request.target)
+            peek: request.peek, printed: request.printed, target: request.target, words: request.words)
         let (reply, generation) = try await engine.previewRequest(PreviewOpenMethod.self, params,
             opening: request.peek == nil && request.handoff == nil, document: nil)
         guard case .open(let value) = try Self.check(reply), value.doc != 0

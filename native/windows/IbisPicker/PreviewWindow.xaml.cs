@@ -10,7 +10,7 @@ public sealed partial class PreviewWindow : Window
     private const double DipPerMillipoint = PreviewScale.DipPerMillipoint;
     private const uint TileSize = 768;
     private WinPreviewTarget target;
-    private string? initialPage, initialFind;
+    private string? initialPage, initialFind, searchWords;
     private string? libraryFile;
     private PreviewWireAnchor? handoff;
     private ulong? peekRevision;
@@ -80,7 +80,7 @@ public sealed partial class PreviewWindow : Window
         Func<Func<PickerEngine, Task>, Task>? pickerTurn = null, Action? refreshPicker = null,
         Action<WinPreviewDoc>? settled = null,
         PickerEngine? origin = null, Func<PreviewWindow, WinPreviewDoc, bool>? registerDocument = null,
-        PreviewWireAnchor? handoff = null, ulong? peek = null, bool asksPage = false)
+        PreviewWireAnchor? handoff = null, ulong? peek = null, bool asksPage = false, string? words = null)
     {
         if (asksPage)
             openRequests.Enqueue(new(null, null, true, null, null), false, null);
@@ -88,6 +88,7 @@ public sealed partial class PreviewWindow : Window
         this.handoff = handoff;
         peekRevision = peek;
         initialPage = printed;
+        searchWords = words;
         initialFind = find;
         this.libraryFile = libraryFile;
         this.origin = origin;
@@ -191,7 +192,7 @@ public sealed partial class PreviewWindow : Window
             UpdateActions();
             if (previous is { Doc: > 0 })
                 await engine.Close(previous.Doc, lifetime.Token);
-            var opened = transferred ?? await engine.Open(target, initialPage, libraryFile, token, peekRevision, handoff);
+            var opened = transferred ?? await engine.Open(target, initialPage, libraryFile, token, peekRevision, handoff, searchWords);
             if (token.IsCancellationRequested)
             {
                 if (opened.Doc > 0)
@@ -218,6 +219,8 @@ public sealed partial class PreviewWindow : Window
             Viewport.Focus(FocusState.Programmatic);
             if (opened.Anchor.Quote is { Length: > 0 } quote)
                 SetNotice(quote);
+            if (opened.Passage is { } passage)
+                SetNotice(passage);
             if (opened.Choose is { } found)
                 _ = GoToChoice(found);
             if (opened.LinkLabel is not null)
@@ -327,6 +330,7 @@ public sealed partial class PreviewWindow : Window
                     peekRevision = incoming.Peek;
                     handoff = request.Handoff;
                     initialPage = request.Printed;
+                    searchWords = null;
                     initialFind = request.Find;
                     await Load(incoming.Document);
                 }
@@ -353,7 +357,7 @@ public sealed partial class PreviewWindow : Window
                 if (request.Incoming is null)
                     ApplyFind(request.Find, request.Handoff);
                 if (request.AsksPage)
-                    AskPages(Word("reader-printed-tip"));
+                    AskPages(document?.Passage ?? Word("reader-printed-tip"));
             }
         }
         catch (OperationCanceledException) { }

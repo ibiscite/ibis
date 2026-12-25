@@ -3870,7 +3870,7 @@ enum PickerEffect: Codable, Hashable, Sendable {
     case copy(text: String)
     case copyCitation(content: PickerDragResult)
     case open(page: UInt64?, uri: String)
-    case preview(item: ItemRef, printed: String?)
+    case preview(item: ItemRef, printed: String?, words: String?)
     case quickLook(uris: [String])
     case reveal(uri: String)
     case saveCopy(item: ItemRef, name: String)
@@ -3885,6 +3885,7 @@ enum PickerEffect: Codable, Hashable, Sendable {
         case uri = "uri"
         case item = "item"
         case printed = "printed"
+        case words = "words"
         case uris = "uris"
         case name = "name"
     }
@@ -3896,7 +3897,7 @@ enum PickerEffect: Codable, Hashable, Sendable {
         case "copy": self = .copy(text: try container.decode(String.self, forKey: .text))
         case "copy-citation": self = .copyCitation(content: try container.decode(PickerDragResult.self, forKey: .content))
         case "open": self = .open(page: try container.decodeIfPresent(UInt64.self, forKey: .page), uri: try container.decode(String.self, forKey: .uri))
-        case "preview": self = .preview(item: try container.decode(ItemRef.self, forKey: .item), printed: try container.decodeIfPresent(String.self, forKey: .printed))
+        case "preview": self = .preview(item: try container.decode(ItemRef.self, forKey: .item), printed: try container.decodeIfPresent(String.self, forKey: .printed), words: try container.decodeIfPresent(String.self, forKey: .words))
         case "quick-look": self = .quickLook(uris: try container.decode([String].self, forKey: .uris))
         case "reveal": self = .reveal(uri: try container.decode(String.self, forKey: .uri))
         case "save-copy": self = .saveCopy(item: try container.decode(ItemRef.self, forKey: .item), name: try container.decode(String.self, forKey: .name))
@@ -3921,10 +3922,11 @@ enum PickerEffect: Codable, Hashable, Sendable {
             try container.encode("open", forKey: .effect)
             try container.encodeIfPresent(page, forKey: .page)
             try container.encode(uri, forKey: .uri)
-        case let .preview(item, printed):
+        case let .preview(item, printed, words):
             try container.encode("preview", forKey: .effect)
             try container.encode(item, forKey: .item)
             try container.encodeIfPresent(printed, forKey: .printed)
+            try container.encodeIfPresent(words, forKey: .words)
         case let .quickLook(uris):
             try container.encode("quick-look", forKey: .effect)
             try container.encode(uris, forKey: .uris)
@@ -5398,6 +5400,7 @@ struct PreviewWireDocument: Codable, Hashable, Sendable {
     let identity: Fingerprint
     let linkLabel: String?
     let pages: UInt64
+    let passage: String?
     let peekOpenLabel: String?
     let reference: ItemRef?
     let title: String
@@ -5415,6 +5418,7 @@ struct PreviewWireDocument: Codable, Hashable, Sendable {
         case identity = "identity"
         case linkLabel = "link_label"
         case pages = "pages"
+        case passage = "passage"
         case peekOpenLabel = "peek_open_label"
         case reference = "reference"
         case title = "title"
@@ -5682,6 +5686,7 @@ struct PreviewWireOpenRequest: Codable, Hashable, Sendable {
     let peek: UInt64?
     let printed: String?
     let target: PreviewWireTargetRequest
+    let words: String?
 
     enum CodingKeys: String, CodingKey {
         case handoff = "handoff"
@@ -5689,6 +5694,7 @@ struct PreviewWireOpenRequest: Codable, Hashable, Sendable {
         case peek = "peek"
         case printed = "printed"
         case target = "target"
+        case words = "words"
     }
 }
 

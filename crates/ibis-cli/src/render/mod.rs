@@ -117,6 +117,9 @@ fn answer(pdfium: &Pdfium, doc: &PdfDocument, request: Request) -> Result<(Reply
                 .collect(),
         ),
         Request::Text(n) => Reply::Text(Page::load(doc, n)?.text()?),
+        Request::Words(first, last) => {
+            Reply::Words((first..=last).map(|n| Page::load(doc, n).ok()?.words().ok()).collect())
+        }
         Request::Objects(n) => Reply::Objects(Page::load(doc, n)?.objects()?),
         Request::Places(n, rects) => Reply::Places(Page::load(doc, n)?.places(&rects)),
         Request::Outline => Reply::Outline(page::outline(doc)?),

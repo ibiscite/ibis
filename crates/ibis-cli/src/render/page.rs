@@ -77,6 +77,16 @@ impl<'a> Page<'a> {
             .collect()
     }
 
+    /// The `text` of the page, without where its characters are.
+    pub fn words(&self) -> Result<String, RenderError> {
+        let text = self.page.text().map_err(|_| RenderError::Page)?;
+        let chars = text.chars();
+        if chars.len() > MAX_CHARS {
+            return Err(RenderError::ResourceLimit);
+        }
+        Ok(chars.iter().map(|ch| scalar(&ch)).collect())
+    }
+
     pub fn text(&self) -> Result<PageText, RenderError> {
         let text = self.page.text().map_err(|_| RenderError::Page)?;
         let chars = text.chars();
@@ -89,10 +99,7 @@ impl<'a> Page<'a> {
             runs: vec![],
         };
         for ch in chars.iter() {
-            let scalar = ch
-                .unicode_char()
-                .filter(|&c| c != '\0')
-                .unwrap_or(char::REPLACEMENT_CHARACTER);
+            let scalar = scalar(&ch);
             let font_size = fixed(ch.scaled_font_size().value).max(0);
             let rect = if scalar.is_control() {
                 None
@@ -271,4 +278,10 @@ pub(super) fn outline(document: &PdfDocument) -> Result<Vec<Bookmark>, RenderErr
         levels.insert(bookmark, level);
     }
     Ok(result)
+}
+
+fn scalar(ch: &PdfPageTextChar) -> char {
+    ch.unicode_char()
+        .filter(|&c| c != '\0')
+        .unwrap_or(char::REPLACEMENT_CHARACTER)
 }

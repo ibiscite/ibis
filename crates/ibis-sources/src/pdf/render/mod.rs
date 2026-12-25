@@ -12,6 +12,8 @@ pub const CHILD_ARGUMENT: &str = "__render";
 const VERSION: u32 = 1;
 pub const REQUEST_LIMIT: usize = 1024 * 1024;
 pub const REPLY_LIMIT: usize = 16 * 1024 * 1024;
+/// The most pages whose words one request reads.
+pub const MAX_WORDS_PAGES: u32 = 16;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RenderError {
@@ -36,6 +38,8 @@ pub enum Request {
     Labels,
     Outline,
     Text(u32),
+    /// The words alone of pages from the first through the last, to look through a whole PDF.
+    Words(u32, u32),
     Objects(u32),
     /// Where these left, bottom, right and top corners are drawn. They are in
     /// thousandths of a point, in the page's own unrotated coordinates.
@@ -51,6 +55,7 @@ impl Request {
             Self::Open => count == 0,
             Self::Outline | Self::Labels => count != 0,
             Self::Page(n) | Self::Objects(n) | Self::Text(n) => valid(n),
+            Self::Words(first, last) => valid(first) && valid(last) && first <= last && last - first < MAX_WORDS_PAGES,
             Self::Places(n, rects) => valid(n) && !rects.is_empty() && rects.len() <= MAX_OBJECTS,
             Self::Tile(tile) => {
                 valid(&tile.page)
@@ -67,11 +72,15 @@ impl Request {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Reply {
-    Opened { pages: u32 },
+    Opened {
+        pages: u32,
+    },
     Page(PageInfo),
     Labels(Vec<Option<String>>),
     Outline(Vec<Bookmark>),
     Text(PageText),
+    /// As `Text` gives them. A page that cannot be read is `None`.
+    Words(Vec<Option<String>>),
     Objects(Vec<ObjectBounds>),
     Places(Vec<PreviewRect>),
     Pixels(PixelRect),

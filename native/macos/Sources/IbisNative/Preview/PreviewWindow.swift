@@ -146,6 +146,7 @@ final class PreviewReader: ObservableObject {
                 self.setDocument(document, compact: compact)
                 self.didOpen?(document)
                 guard self.document != nil else { return }
+                self.status = document.passage
                 if let choose = document.choose {
                     if compact {
                         self.status = choose.message
@@ -240,7 +241,7 @@ final class PreviewReader: ObservableObject {
             self.printed = printed
             goToPrinted()
         }
-        if request.asksPage { askPages(PickerWords.text(.readerPrintedTip)) }
+        if request.asksPage { askPages(document?.passage ?? PickerWords.text(.readerPrintedTip)) }
     }
 
     /// Zotero can be slow or closed. The PDF reads the same without its marks.

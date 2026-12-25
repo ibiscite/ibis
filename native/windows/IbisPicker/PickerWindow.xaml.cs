@@ -684,7 +684,7 @@ public sealed partial class PickerWindow : Window
                 await QuickLookPdfAsync(preview.Uris);
                 break;
             case PickerEffectPreview preview:
-                OpenPreviewFor(preview.Item, preview.Printed);
+                OpenPreviewFor(preview.Item, preview.Printed, words: preview.Words);
                 break;
             case PickerEffectReveal reveal:
                 if (!Reveal(reveal.Uri))

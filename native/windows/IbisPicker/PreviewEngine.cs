@@ -97,7 +97,8 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
             : throw InvalidReply();
 
     internal async Task<WinPreviewDoc> Open(WinPreviewTarget target, string? printed, string? libraryFile,
-        CancellationToken token, ulong? peek = null, PreviewWireAnchor? handoff = null)
+        CancellationToken token, ulong? peek = null, PreviewWireAnchor? handoff = null,
+        string? words = null)
     {
         PreviewWireTargetRequest source = target switch
         {
@@ -107,7 +108,7 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
             _ => throw InvalidReply(),
         };
         if (await PreviewOpenAsync(new(source, LibraryFile: libraryFile, Printed: printed,
-            Peek: peek, Handoff: handoff), token) is not PreviewWireReplyOpen { Value: not null } opened)
+            Peek: peek, Handoff: handoff, Words: words), token) is not PreviewWireReplyOpen { Value: not null } opened)
             throw InvalidReply();
         var doc = opened.Value;
         try
@@ -119,7 +120,7 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
                 throw InvalidReply();
             return new(this, doc.Doc, doc.Identity, doc.HandleKey, doc.Title, doc.Authors, doc.Year, checked((uint)doc.Pages),
                 doc.First is { } first ? Page(first) : null, doc.Choose,
-                doc.Reference, doc.Anchor, doc.PeekOpenLabel, doc.Zotero, doc.LinkLabel, doc.CiteEnabled);
+                doc.Reference, doc.Anchor, doc.PeekOpenLabel, doc.Zotero, doc.LinkLabel, doc.CiteEnabled, doc.Passage);
         }
         catch
         {
