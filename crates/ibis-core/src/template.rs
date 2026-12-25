@@ -22,7 +22,7 @@ pub struct Template {
     required: Vec<String>,
     body: Vec<Part>,
     /// The body writes the cited place, so a locator is not lost.
-    locators: bool,
+    locators: [bool; 3],
 }
 
 enum Part {
@@ -79,9 +79,7 @@ impl Template {
         if lines.next().is_some() || !required.iter().all(|name| field_name(name)) {
             return None;
         }
-        let locators = LOCATOR_FIELDS
-            .iter()
-            .any(|field| body.contains(&format!("{{{field}}}")));
+        let locators = LOCATOR_FIELDS.map(|field| body.contains(&format!("${{{field}}}")));
         let (body, end) = parse_parts(&mut body.trim_end_matches('\n'), 0)?;
         (end.is_empty() && !body.is_empty()).then(|| Self {
             name: name.into(),
@@ -138,7 +136,14 @@ impl Template {
                 }
             };
             for (field, present) in [
-                (LossField::Locator, item.locator.is_some() && !self.locators),
+                (
+                    LossField::Locator,
+                    item.locator.is_some()
+                        && !LOCATOR_FIELDS
+                            .iter()
+                            .zip(self.locators)
+                            .any(|(field, used)| used && !locator(item.locator.as_ref(), field).is_empty()),
+                ),
                 (LossField::Prefix, !item.prefix.is_empty()),
                 (LossField::Suffix, !item.suffix.is_empty()),
                 (LossField::AuthorSuppression, item.suppress_author),
@@ -297,6 +302,7 @@ fn field(fields: &CitableFields, name: &str) -> String {
                     ]
                     .into_iter()
                     .filter_map(get)
+                    .filter(|part| !part.is_empty())
                     .collect::<Vec<_>>()
                     .join(" ")
                 }))
@@ -405,7 +411,7 @@ fn locator(locator: Option<&Locator>, name: &str) -> String {
         return String::new();
     };
     let value = locator.value.trim();
-    let range = value.contains(['-', '\u{2013}', ',', '&']);
+    let range = escape::is_range(value);
     match (name, locator.term) {
         ("locator-p", LocatorTerm::Page) if !range => value.to_owned(),
         ("locator-pp", LocatorTerm::Page) if range => value.to_owned(),
@@ -498,5 +504,27 @@ fn escaped(escaping: Escaping, field: &str, value: &str) -> String {
             }
             escaped
         }
+    }
+}
+
+#[test]
+fn author_skips_empty_parts() {
+    for family in [
+        "Reed",
+        "de Vale",
+        "高橋",
+        "<i>Reed</i>",
+        r#"<span class="nocase">X</span>"#,
+    ] {
+        let author = |name: Value| {
+            field(
+                &CitableFields::new(serde_json::json!({"author":[name]}).as_object().unwrap().clone()),
+                "author",
+            )
+        };
+        assert_eq!(
+            author(serde_json::json!({"family":family,"given":""})),
+            author(serde_json::json!({"family":family}))
+        );
     }
 }

@@ -28,7 +28,11 @@ pub(super) fn run(
     let files = source_values::<PathBuf>(matches, "file");
     let groups = source_values::<u64>(matches, "zotero-group");
     let personal = matches.get_flag("zotero");
-    let named = !files.is_empty() || !groups.is_empty() || personal;
+    let named = !files.is_empty()
+        || !groups.is_empty()
+        || personal
+        || !source_values::<String>(matches, "source").is_empty()
+        || !source_values::<settings::WebLibrary>(matches, "zotero-web").is_empty();
     let asked = matches.get_flag("app-libraries");
     if asked && defaults == Defaults::None {
         return Err(Failure::new(
@@ -124,14 +128,12 @@ impl Checks {
         let args = matches
             .subcommand_matches("doctor")
             .ok_or(EngineError::new(ErrorCode::Usage))?;
-        let zotero_named =
-            usize::from(matches.get_flag("zotero")) + source_values::<u64>(matches, "zotero-group").len();
         let ids_last = health::inspect_identity(cancel)?;
         let mut config = args.get_one::<PathBuf>("config").map_or_else(
             || check("not-checked", "config-not-requested"),
             |path| config_report(health::inspect_config(path.clone(), cancel)),
         );
-        let looked = look(engine, files, zotero_named, app, cancel)?;
+        let looked = look(engine, files, matches, app, cancel)?;
         let sources: Vec<_> = looked.iter().map(seen_report).collect();
         if let Some(Ok(chosen)) = app
             && config["code"] == "config-not-requested"
@@ -308,6 +310,9 @@ fn code(reason: &str) -> &str {
 
 fn check(status: &str, reason: &str) -> Value {
     let code = code(reason);
+    if reason == "not-checked" {
+        return json!({"status":status,"code":code,"message":cli("verify-not-checked",&[])});
+    }
     let message = match reason {
         "no-library" => {
             "No library selected. Choose one in the Ibis app, or give --file <library.bib> (repeat for several libraries)."
@@ -362,13 +367,20 @@ struct Looked {
     chosen_in: Option<&'static str>,
 }
 
+fn unchecked(kind: LibraryKind, chosen_in: Option<&'static str>) -> Looked {
+    Looked {
+        library: Err((kind, "not-checked", "not-checked")),
+        chosen_in,
+    }
+}
+
 /// Every library doctor reports, in order: those this engine already holds,
 /// the named files, named Zotero libraries, then the app's chosen ones. Files
 /// are checked offline; Zotero is named, never opened.
 fn look(
     engine: &Engine,
     files: &[PathBuf],
-    zotero_named: usize,
+    matches: &ArgMatches,
     app: Option<&Result<AppLibraries, Failure>>,
     cancel: &Cancellation,
 ) -> Result<Vec<Looked>, Failure> {
@@ -392,13 +404,28 @@ fn look(
         .collect();
     // Each selected file owns its result; late native I/O cannot revise the report.
     looked.extend(files.iter().map(|path| file(path, None)));
+    let zotero_named = usize::from(matches.get_flag("zotero")) + source_values::<u64>(matches, "zotero-group").len();
     looked.extend((0..zotero_named).map(|_| zotero(None)));
+    looked.extend(
+        source_values::<String>(matches, "source")
+            .iter()
+            .map(|_| unchecked(LibraryKind::Adapter, None)),
+    );
+    looked.extend(
+        source_values::<settings::WebLibrary>(matches, "zotero-web")
+            .iter()
+            .map(|_| unchecked(LibraryKind::ZoteroWeb, None)),
+    );
     if let Some(Ok(chosen)) = app {
         use ibis_engine::settings::LibrarySetting::*;
         match &chosen.choice {
             Bibtex(path) => looked.push(file(path, Some(chosen.app))),
             Zotero(groups) => looked.extend(groups.libraries().iter().map(|_| zotero(Some(chosen.app)))),
-            ZoteroWeb(_) => {}
+            ZoteroWeb(web) => looked.extend(
+                web.libraries()
+                    .iter()
+                    .map(|_| unchecked(LibraryKind::ZoteroWeb, Some(chosen.app))),
+            ),
         }
     }
     Ok(looked)

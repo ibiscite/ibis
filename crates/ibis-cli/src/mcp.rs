@@ -252,35 +252,36 @@ fn serve_with<R: BufRead, W: Write + Send>(
                                 }
                                 let cancel = Arc::new(Cancellation::default());
                                 transport.requests.insert(key.clone(), cancel.clone());
+                                let cite = message["method"] == "tools/call"
+                                    && message.pointer("/params/name").and_then(Value::as_str) == Some("cite");
                                 let job = ToolRequest {
                                     key: key.clone(),
                                     cancel: cancel.clone(),
                                     engine: engine.clone(),
                                     session: session.clone(),
-                                    citation: if message["method"] == "tools/call"
-                                        && message.pointer("/params/name").and_then(Value::as_str) == Some("cite")
-                                    {
-                                        Some(
-                                            engine
-                                                .citations()
-                                                .reserve(
-                                                    session
-                                                        .citations
-                                                        .as_ref()
-                                                        .ok_or_else(|| {
-                                                            io::Error::other("citation session unavailable")
-                                                        })?
-                                                        .id,
-                                                    (*cancel).clone(),
-                                                )
-                                                .map_err(io::Error::other)?,
-                                        )
+                                    citation: if cite {
+                                        engine
+                                            .citations()
+                                            .reserve(
+                                                session
+                                                    .citations
+                                                    .as_ref()
+                                                    .ok_or_else(|| io::Error::other("citation session unavailable"))?
+                                                    .id,
+                                                (*cancel).clone(),
+                                            )
+                                            .ok()
                                     } else {
                                         None
                                     },
                                     message,
                                 };
-                                match send.try_send(job) {
+                                let queued = if cite && job.citation.is_none() {
+                                    Err(mpsc::TrySendError::Full(job))
+                                } else {
+                                    send.try_send(job)
+                                };
+                                match queued {
                                     Ok(()) => None,
                                     Err(mpsc::TrySendError::Full(job)) if job.message["method"] != "tools/call" => {
                                         transport.requests.remove(&key);

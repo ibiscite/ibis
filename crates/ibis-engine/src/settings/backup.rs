@@ -18,6 +18,7 @@
 //! become `settings.json.bak`. Paste approvals live in `apps.json` and are never
 //! read or written here, so a backup cannot grant paste.
 
+use super::declaration::Platform;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
@@ -184,7 +185,7 @@ pub fn shown(change: &Change) -> Change {
 pub fn described(change: &Change) -> ibis_core::contract::settings::SettingsFolderChange {
     let change = shown(change);
     ibis_core::contract::settings::SettingsFolderChange {
-        setting: setting_words(&change.setting),
+        setting: setting_words(Platform::HERE, &change.setting),
         from: value_words(&change.setting, change.from.as_ref()),
         to: value_words(&change.setting, change.to.as_ref()),
     }
@@ -208,16 +209,20 @@ fn per_system(setting: &str) -> Option<(String, System)> {
     (key == "shortcut" || key.starts_with("keys.")).then(|| (key.to_owned(), system))
 }
 
-fn setting_words(setting: &str) -> String {
+fn setting_words(platform: Platform, setting: &str) -> String {
     if let Some(preference) = preference(setting) {
         return say(super::declaration::label_id(preference));
     }
-    if let Some(label) = super::declaration::key_label(setting) {
+    if let Some(label) = super::declaration::key_label(platform, setting) {
         return say(label);
     }
     if let Some((key, system)) = per_system(setting) {
-        let here = format!("{key}.{}", system_name(crate::SYSTEM));
-        if let Some(label) = super::declaration::key_label(&here) {
+        let here = format!("{key}.{}", platform.id());
+        if let Some(label) = super::declaration::key_label(platform, &here).or_else(|| {
+            serde_json::from_value(Value::String(key.strip_prefix("keys.")?.into()))
+                .ok()
+                .map(crate::keys::label_id)
+        }) {
             return crate::catalogue::say(
                 None,
                 "settings-backup-on-system",
@@ -234,7 +239,9 @@ fn format_words(id: &str) -> String {
 
 fn value_words(setting: &str, value: Option<&Value>) -> String {
     let value = value.filter(|value| !value.is_null());
-    if let Some(words) = preference(setting).and_then(|preference| super::declaration::value_words(preference, value)) {
+    if let Some(words) =
+        preference(setting).and_then(|preference| super::declaration::value_words(Platform::HERE, preference, value))
+    {
         return words;
     }
     let Some(value) = value else {
@@ -617,4 +624,10 @@ pub(super) fn restore(path: &Path, plan: &Plan) -> Result<bool, BackupError> {
         SettingsError::Changed => BackupError::Changed,
         other => BackupError::Settings(other),
     })
+}
+
+#[test]
+fn backup_names_foreign_shortcuts_on_linux() {
+    let label = setting_words(Platform::Linux, "keys.word-refresh.macos");
+    assert!(label.contains(&say("picker-word-refresh")), "{label}");
 }

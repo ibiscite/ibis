@@ -116,12 +116,13 @@ fn read_optional(path: &Path, max: u64, cancel: &Cancellation) -> Result<Option<
     }
 }
 
+fn set_extension(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("json") || ext.eq_ignore_ascii_case("csljson"))
+}
+
 fn path_and_scope(path: &Path) -> Result<(PathBuf, String), EngineError> {
-    if !path.is_absolute()
-        || !path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("json") || ext.eq_ignore_ascii_case("csljson"))
-    {
+    if !path.is_absolute() || !set_extension(path) {
         return Err(error(ErrorCode::BadInput));
     }
     let parent = path
@@ -430,6 +431,9 @@ impl Engine {
         scanned: &mut Scanned,
         cancel: &Cancellation,
     ) -> Result<(), EngineError> {
+        if !set_extension(path) {
+            return Ok(());
+        }
         let Some(store) = self.project_store().ok() else {
             return Ok(());
         };

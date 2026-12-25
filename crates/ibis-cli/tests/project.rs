@@ -262,6 +262,21 @@ fn reference_set_mints_pins_and_forgets_without_reusing_a_changed_key() -> Resul
         root.join("draft.md"),
         format!("\"Lanterns guide invented ships\" [@{key}, p. 12].\n"),
     )?;
+    for file in [
+        "set.txt",
+        "many words.txt",
+        "海.txt",
+        "<i>lamp</i>.txt",
+        r#"<span class="nocase">X</span>.txt"#,
+    ] {
+        if cfg!(windows) && file.contains('<') {
+            continue;
+        }
+        std::fs::create_dir_all(root.join(file).parent().unwrap())?;
+        std::fs::write(root.join(file), &bytes)?;
+        let (code, result) = run(&["check", "draft.md", "--set", file, "--file", "references.json"])?;
+        assert_eq!(code, Some(0), "{result}");
+    }
     let check = || {
         run(&[
             "check",

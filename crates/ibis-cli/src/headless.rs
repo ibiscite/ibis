@@ -138,6 +138,8 @@ pub(super) enum Citation {
 struct MethodReply {
     result: DispatchResult<Reply>,
     citation_text: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    left_out_labels: Vec<String>,
 }
 
 impl MethodReply {
@@ -154,7 +156,15 @@ impl MethodReply {
         if citation_text {
             result.text = None;
         }
-        Self { result, citation_text }
+        let left_out_labels = match &mut result.data {
+            Reply::ExportBib(export) => std::mem::take(&mut export.value.left_out_labels),
+            _ => Vec::new(),
+        };
+        Self {
+            result,
+            citation_text,
+            left_out_labels,
+        }
     }
 
     fn into_result(mut self) -> DispatchResult<Reply> {
@@ -162,6 +172,9 @@ impl MethodReply {
             && let Reply::Citation(citation) = &self.result.data
         {
             self.result.text = Some(citation.value.text.clone());
+        }
+        if let Reply::ExportBib(export) = &mut self.result.data {
+            export.value.left_out_labels = self.left_out_labels;
         }
         self.result
     }
@@ -802,7 +815,9 @@ fn absolute_params(method: Method, params: &mut Value) -> Result<(), EngineError
         Method::Authorities => &["document", "output"],
         Method::Trials => &["document"],
         Method::ReferenceSet => {
-            absolute_fields(&mut params["edit"], &["bibliography"])?;
+            if let Some(edit) = params.get_mut("edit") {
+                absolute_fields(edit, &["bibliography"])?;
+            }
             &["path"]
         }
         Method::Share | Method::ExportBib => &["destination", "document"],
@@ -844,6 +859,41 @@ fn absolute_fields(params: &mut Value, fields: &[&str]) -> Result<(), EngineErro
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reference_set_non_objects_reach_validation() {
+        use serde_json::json;
+        for mut params in [json!([]), json!("file"), json!(3)] {
+            let original = params.clone();
+            absolute_params(Method::ReferenceSet, &mut params).unwrap();
+            assert_eq!(params, original);
+        }
+    }
+
+    #[test]
+    fn shared_engine_keeps_export_omissions() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("books.json");
+        std::fs::write(&path,r#"[{"id":"one","type":"book","title":"Lamps","citation-key":"same"},{"id":"two","type":"book","title":"Tides","citation-key":"same"}]"#).unwrap();
+        let engine = Engine::new().unwrap().without_file_watches();
+        let cancel = Cancellation::default();
+        answer_here(&engine, &Intent::OpenFile { path }, &cancel).unwrap();
+        let reply = answer_here(
+            &engine,
+            &Intent::Method {
+                method: Method::ExportBib,
+                params: serde_json::json!({"library":true}),
+            },
+            &cancel,
+        )
+        .unwrap();
+        let reply: MethodReply = serde_json::from_value(reply).unwrap();
+        let Reply::ExportBib(export) = reply.into_result().data else {
+            panic!("expected export")
+        };
+        assert!(!export.value.left_out.is_empty());
+        assert!(export.value.left_out_labels.iter().any(|key| key == "same"));
+    }
 
     #[test]
     fn a_lost_shared_engine_is_replaced_by_this_process_set_up_the_same_way() {

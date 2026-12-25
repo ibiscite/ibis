@@ -778,7 +778,7 @@ fn parse_html(html: &str) -> Result<Parsed, FormatError> {
                 return Err(FormatError::Runtime);
             }
             if let Some(closing) = tag.strip_prefix('/') {
-                if !matches!(tag, "/i" | "/b" | "/sup" | "/sub" | "/span" | "/div" | "/a") || stack.len() == 1 {
+                if !matches!(tag, "/i" | "/em" | "/b" | "/sup" | "/sub" | "/span" | "/div" | "/a") || stack.len() == 1 {
                     return Err(FormatError::Runtime);
                 }
                 let (name, entry_start, block_index) = names.pop().ok_or(FormatError::Runtime)?;
@@ -796,7 +796,7 @@ fn parse_html(html: &str) -> Result<Parsed, FormatError> {
                 let mut style = stack.last().cloned().ok_or(FormatError::Runtime)?;
                 style.text.clear();
                 match tag {
-                    "i" => style.italic = true,
+                    "i" | "em" => style.italic = true,
                     "b" => style.bold = true,
                     "sup" => style.script = Script::Superscript,
                     "sub" => style.script = Script::Subscript,
@@ -958,6 +958,13 @@ mod tests {
         );
         assert!(runs.iter().any(|run| run.italic && run.text == "A."));
         assert_eq!(answer.entry_items, [Some(0)]);
+    }
+
+    #[test]
+    fn oblique_emphasis_is_italic() {
+        let parsed = parse_html("<em>Invented lamps</em>").unwrap();
+        assert!(parsed.runs[0].italic);
+        assert!(parse_html("<em>Invented</i>").is_err());
     }
 
     #[test]

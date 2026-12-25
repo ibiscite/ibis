@@ -11,22 +11,26 @@ use std::fmt::Write;
 use serde_json::{Map, Value};
 
 use crate::citable::{CitableFields, ExportName};
+use crate::contract::CitationError;
 
-/// A reference CITATION.cff cannot describe: it names no author or editor.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("CITATION.cff needs at least one author or editor")]
-pub struct NoAuthors;
-
-/// Whether `fields` has the authors a CITATION.cff reference requires.
+/// Whether `fields` has the title and authors a CITATION.cff reference requires.
 pub fn writable(fields: &CitableFields) -> bool {
     !authors(fields).is_empty()
+        && fields
+            .plain()
+            .get("title")
+            .and_then(Value::as_str)
+            .is_some_and(|title| !title.trim().is_empty())
 }
 
 /// The whole file for `references`, the first being the work it describes.
-pub fn document(references: &[CitableFields]) -> Result<String, NoAuthors> {
+pub fn document(references: &[CitableFields]) -> Result<String, CitationError> {
     let Some((first, rest)) = references.split_first() else {
         return Ok(String::new());
     };
+    if !references.iter().all(writable) {
+        return Err(CitationError::MissingDetails);
+    }
     let mut out = String::new();
     out.push_str("cff-version: 1.2.0\n");
     out.push_str("message: \"If you use this work, please cite it as below.\"\n");
@@ -53,7 +57,7 @@ pub fn document(references: &[CitableFields]) -> Result<String, NoAuthors> {
 
 /// One reference object. `lead` starts its first line; later lines are
 /// indented to match.
-fn reference(out: &mut String, lead: &str, fields: &CitableFields) -> Result<(), NoAuthors> {
+fn reference(out: &mut String, lead: &str, fields: &CitableFields) -> Result<(), CitationError> {
     let indent = " ".repeat(lead.len());
     let csl = fields.plain();
     let _ = writeln!(out, "{lead}type: {}", cff_type(csl).unwrap_or("generic"));
@@ -76,9 +80,17 @@ fn reference(out: &mut String, lead: &str, fields: &CitableFields) -> Result<(),
         ("ISBN", "isbn"),
         ("ISSN", "issn"),
         ("URL", "url"),
-        ("language", "languages"),
     ] {
         scalar(out, &indent, cff_name, csl.get(csl_name));
+    }
+    if let Some(code) = csl
+        .get("language")
+        .and_then(Value::as_str)
+        .and_then(|s| s.trim().split(['-', '_']).next())
+        && matches!(code.len(), 2 | 3)
+        && code.bytes().all(|b| b.is_ascii_alphabetic())
+    {
+        let _ = writeln!(out, "{indent}languages: [{}]", quoted(&code.to_ascii_lowercase()));
     }
     if let Some(doi) = fields.doi() {
         scalar(out, &indent, "doi", Some(&Value::String(doi.identifier().to_owned())));
@@ -126,9 +138,13 @@ fn authors(fields: &CitableFields) -> &[ExportName] {
     }
 }
 
-fn people(out: &mut String, indent: &str, key: &str, names: &[ExportName]) -> Result<(), NoAuthors> {
+fn people(out: &mut String, indent: &str, key: &str, names: &[ExportName]) -> Result<(), CitationError> {
     if names.is_empty() {
-        return if key == "authors" { Err(NoAuthors) } else { Ok(()) };
+        return if key == "authors" {
+            Err(CitationError::MissingDetails)
+        } else {
+            Ok(())
+        };
     }
     let _ = writeln!(out, "{indent}{key}:");
     let item = format!("{indent}  - ");
@@ -220,6 +236,23 @@ mod tests {
     }
 
     #[test]
+    fn cff_requires_titles_and_lists_language_codes() {
+        assert!(!writable(&fields(json!({"author":[{"family":"Vale"}]}))));
+        for title in ["Two lamps", "海", "<i>Vale</i>", r#"<span class="nocase">X</span>"#] {
+            for (language, code) in [("en-US", "en"), ("fra", "fra"), ("zh-Hans", "zh")] {
+                let record = fields(json!({"title":title,"author":[{"family":"Vale"}],"language":language}));
+                let text = document(&[record]).unwrap();
+                assert!(text.contains(&format!("languages: [\"{code}\"]")), "{text}");
+            }
+        }
+        for title in [Value::Null, json!("  ")] {
+            let record = fields(json!({"title":title,"author":[{"family":"Vale"}]}));
+            assert!(!writable(&record));
+            assert!(document(&[record]).is_err());
+        }
+    }
+
+    #[test]
     fn a_name_keeps_its_particle_and_a_range_or_season_its_first_year() {
         for (issued, year) in [
             (json!({"date-parts": [[2019], [2021]]}), "2019"),
@@ -276,7 +309,7 @@ mod tests {
         );
         assert_eq!(
             document(&[fields(json!({"type": "book", "title": "Nobody"}))]),
-            Err(NoAuthors)
+            Err(CitationError::MissingDetails)
         );
     }
 }

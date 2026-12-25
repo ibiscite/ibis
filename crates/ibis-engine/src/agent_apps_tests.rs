@@ -1005,3 +1005,27 @@ fn a_nix_install_connects_through_its_profile_not_the_store() {
         IbisCommand::Installed(profile.join(COMMAND))
     );
 }
+
+#[test]
+fn claude_config_dir_controls_settings_and_plugins() {
+    let mut home = AgentHome::new().unwrap();
+    let client = CLIENTS.iter().find(|client| client.id == "claude-code").unwrap();
+    let Store::Program { file, .. } = client.store else {
+        unreachable!()
+    };
+    assert_eq!(file(&home), home.root.join(".claude.json"));
+    for folder in ["Other account", "海", "<i>Vale</i>", r#"<span class="nocase">X</span>"#] {
+        let dir = home.root.join(folder);
+        home.claude_config_dir = Some(dir.clone());
+        assert_eq!(file(&home), dir.join(".claude.json"));
+        if !folder.contains('<') {
+            fs::create_dir_all(dir.join("plugins")).unwrap();
+            fs::write(
+                dir.join("plugins/installed_plugins.json"),
+                r#"{"plugins":{"ibis@invented":[]}}"#,
+            )
+            .unwrap();
+            assert!(plugin_installed(&home));
+        }
+    }
+}

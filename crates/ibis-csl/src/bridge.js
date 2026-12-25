@@ -656,9 +656,10 @@
     if (!engine) {
       // Keep one warm style, rather than eight independent item registries.
       engines.clear();
-      let xml = source.replace(/disambiguate-add-year-suffix="true"/g, 'disambiguate-add-year-suffix="false"');
+      const tree = CSL.parseXml(source);
+      const citation = tree.children.find(node => node.name === "citation");
+      if (citation?.attrs["disambiguate-add-year-suffix"] === "true") citation.attrs["disambiguate-add-year-suffix"] = "false";
       if (request.numeric) {
-        const tree = CSL.parseXml(xml);
         const macros = new Map(tree.children.filter((node) => node.name === "macro").map((node) => [node.attrs.name, node]));
         const copies = new Map();
         let serial = 0;
@@ -696,9 +697,8 @@
             }
           }
         }
-        xml = tree;
       }
-      engine = newEngine(request, xml);
+      engine = newEngine(request, tree);
       if (request.keep_order) engine.citation_sort.tokens = [];
       engines.set(key, engine);
     }

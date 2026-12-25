@@ -175,11 +175,16 @@ pub(super) fn read<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     } else {
         json!({"attachment": attachment, "query": args.get_one::<String>("query")})
     };
-    let result = explain(dispatch(engine, method, &params, cancel), |error| match error.code {
+    let mut result = explain(dispatch(engine, method, &params, cancel), |error| match error.code {
         ErrorCode::NotFound => cli("cli-attachment-not-found", &[]),
         ErrorCode::BadInput if method == Method::FindIn => cli("cli-find-in-words", &[]),
         code => human::code_sentence(code),
     })?;
+    if !matches.get_flag("json")
+        && let Response::Engine(Reply::Read(data)) = &result.data
+    {
+        result.text = Some(human::read_summary(&data.value, &library_options(matches)));
+    }
     Ok(Step::Done(Box::new(Execution::Result(
         human::with_summary(result, matches.get_flag("json"), holdings(engine), names, out),
         None,

@@ -354,9 +354,18 @@ pub fn label_id(preference: Preference) -> &'static str {
 }
 
 /// A saved preference value in words, the default when unset, as its row shows it.
-pub(super) fn value_words(preference: Preference, value: Option<&serde_json::Value>) -> Option<String> {
+pub(super) fn value_words(
+    platform: Platform,
+    preference: Preference,
+    value: Option<&serde_json::Value>,
+) -> Option<String> {
     let say = |id: &str| crate::catalogue::say(None, id, &[]);
-    match row(preference).control {
+    let setting = if preference == Preference::Paste {
+        paste_row(platform)
+    } else {
+        row(preference)
+    };
+    match setting.control {
         Control::Toggle { default } => {
             let on = value.and_then(serde_json::Value::as_bool).unwrap_or(default);
             Some(say(if on {
@@ -1213,12 +1222,12 @@ fn integrations(platform: Platform) -> Vec<Row> {
 }
 
 /// The label of the row a saved key belongs to on this system, as Settings shows it.
-pub(super) fn key_label(key: &str) -> Option<&'static str> {
-    platform_pages(Platform::HERE)
+pub(super) fn key_label(platform: Platform, key: &str) -> Option<&'static str> {
+    platform_pages(platform)
         .into_iter()
         .flat_map(|page| page.groups)
         .flat_map(|group| group.rows)
-        .find(|row| settings_key(row, Platform::HERE).as_deref() == Some(key))
+        .find(|row| settings_key(row, platform).as_deref() == Some(key))
         .map(|row| row.label)
 }
 
@@ -2698,6 +2707,20 @@ mod tests {
             Platform::Linux => {
                 assert!(!recordable && declaration.words[unavailable.unwrap()].contains("application launcher"))
             }
+        }
+    }
+
+    #[test]
+    fn backup_paste_words_follow_the_platform() {
+        for platform in Platform::ALL {
+            let words = |value| value_words(platform, Preference::Paste, value);
+            assert_eq!(
+                words(None),
+                words(Some(&serde_json::Value::Bool(paste_default(matches!(
+                    platform,
+                    Platform::Linux
+                )))))
+            );
         }
     }
 

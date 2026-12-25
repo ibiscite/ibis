@@ -372,22 +372,16 @@ pub(super) fn export_bib<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         return Err(EngineError::new(ErrorCode::Internal).into());
     };
     let mut notes = Vec::new();
+    let labels = &export.value.left_out_labels;
+    if !labels.is_empty() {
+        notes.push(cli(
+            "cli-export-bib-left-out",
+            &[("keys", &human::field(&labels.join(", ")))],
+        ));
+    }
     let text = match &destination {
         Some(path) => {
             let shown = human::quoted(&path.display().to_string());
-            let labels: Vec<&str> = export
-                .value
-                .left_out
-                .iter()
-                .filter_map(|at| keys.get(*at))
-                .map(|item| item.key.as_str())
-                .collect();
-            if !labels.is_empty() {
-                notes.push(cli(
-                    "cli-export-bib-left-out",
-                    &[("keys", &human::field(&labels.join(", ")))],
-                ));
-            }
             if export.value.written {
                 cli(
                     "cli-export-bib-written",
