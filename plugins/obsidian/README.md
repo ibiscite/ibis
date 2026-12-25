@@ -160,7 +160,8 @@ Settings › Community plugins.
 - An empty search lists the works this note cites, then those you cite most.
 - A DOI, arXiv ID or ISBN no library has gets a **Look up … online** row. Ibis
   shows the entry and, on **Apply**, adds it to your first `.bib` file or
-  Zotero. This needs Online actions on in Ibis › Settings › Libraries.
+  Zotero. This needs Online actions on in Ibis › Settings › Libraries, as they
+  are at first.
 
 **Type `@`** to get suggestions as you write, as in Zettlr. Enter writes
 `@vale2024lanterns`. Shift+Enter adds it to a citation in brackets and suggests
@@ -255,7 +256,10 @@ until a computer reads the note.
   A missing file is left out with a notice.
 - **Zotero:** also search the local Zotero library, open or closed.
 - **Suggest references as you type:** the trigger (`@`, `[@` or `@@`), or off.
-- **Citation style:** the vault's default style, with **Browse all**. **Show
+- **Libraries in use:** what this vault searches now, and where a new reference
+  goes.
+- **Citation style:** as in Ibis, or one of the vault's own, with **Browse
+  all**. A change in Ibis shows when you come back to Obsidian. **Show
   citations in the style** turns styled display off.
 - **Reference notes:** folder and template. A template may use `{{citekey}}`,
   `{{title}}`, `{{authors}}`, `{{year}}`, `{{venue}}`, `{{container}}`,
@@ -271,8 +275,9 @@ until a computer reads the note.
   allowed to talk to `org.freedesktop.Flatpak` (in Flatseal or with
   `flatpak override`).
 
-The command path and your most-cited references stay on each computer. Other
-settings sync with the vault.
+The command path and your most-cited references stay on each computer. With
+citation history off in Ibis, the plugin remembers none and forgets those it
+had. Other settings sync with the vault.
 
 With an Ibis older than the plugin needs, a feature says to update Ibis.
 
@@ -305,7 +310,7 @@ A reference from `search` can carry a page: `cite({ ...found, locator: { term:
   reference notes and the base you open.
 - **Network, only when you look a reference up.** Ibis asks Crossref or
   DataCite (DOI), arXiv or Open Library (ISBN), and only with Online actions
-  on, which is off by default. The plugin itself opens no connection.
+  on in Ibis. The plugin itself opens no connection.
 - **The clipboard, only when you ask** to copy a list or a note. It never
   reads the clipboard.
 - **No account, payment, ads or telemetry.**

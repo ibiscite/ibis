@@ -434,6 +434,7 @@ internal static class PublicDeadlines
     internal const int Call = 20000;
     internal const int Check = 10000;
     internal const int CheckIdentifiers = 900000;
+    internal const int Choices = 10000;
     internal const int Cite = 10000;
     internal const int Clues = 10000;
     internal const int DeadLinkCheck = 900000;
