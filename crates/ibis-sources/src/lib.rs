@@ -383,5 +383,9 @@ impl ParsedLibrary {
 
 #[cfg(test)]
 mod shared_library_tests;
+#[cfg(test)]
+#[allow(dead_code)]
+#[path = "../../ibis-engine/tests/support/zotero_app.rs"]
+mod zotero_app;
 pub mod zotero_source;
 pub mod zotero_web;
