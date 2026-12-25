@@ -837,7 +837,10 @@ private struct EmptyStateView: View {
     }
 
     private func action(_ action: PickerAction) -> PickerStateCard.Action {
-        .init(title: action.label, enabled: action.enabled, key: store.key(for: action.id)) {
+        if case .type(let query)? = action.intent {
+            return .init(title: action.label, enabled: action.enabled, key: nil) { store.type(query) }
+        }
+        return .init(title: action.label, enabled: action.enabled, key: store.key(for: action.id)) {
             // Practice runs apart from the library; choosing one leaves it.
             if store.practicing, action.id == .chooseLibrary { store.choosePickerLibrary() }
             else { store.run(action.id) }

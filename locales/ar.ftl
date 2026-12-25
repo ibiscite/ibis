@@ -390,6 +390,7 @@ picker-find-source-unnamed = ابحث…
 picker-open-library = افتح المكتبة
 picker-matched-in =
     { $field ->
+        [author] تطابق في أسماء المؤلفين
         [doi] تطابق في DOI
         [keyword] تطابق في الكلمات المفتاحية
         [container] تطابق في المجلة أو الكتاب

@@ -856,8 +856,13 @@ impl Picker {
                 #[weak(rename_to = picker)]
                 self,
                 move |_| {
-                    if let Some(action) = picker.empty_other_actions[index].get() {
-                        picker.run_command(action);
+                    let action = picker.empty_other_actions[index].borrow().clone();
+                    if let Some(action) = action {
+                        if let Some(PickerIntent::Type { query }) = action.intent.as_deref() {
+                            picker.search.set_text(query);
+                        } else {
+                            picker.run_command(action.id);
+                        }
                     }
                 }
             ));
