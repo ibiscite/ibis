@@ -226,7 +226,9 @@ impl Home {
     }
 
     fn load_library(self: &Rc<Self>, more: bool, all: bool, again: bool) {
-        if self.busy.replace(true) {
+        // The window's first answer asks for the library itself. Asked at the same time, the second
+        // question would end the first one's connection.
+        if self.model.borrow().is_none() || self.busy.replace(true) {
             if !more {
                 self.library.stale.set(true)
             }
