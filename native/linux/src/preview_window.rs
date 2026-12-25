@@ -76,14 +76,6 @@ fn page_marks(
 
 const PAGE_GAP: f64 = 44.0;
 
-/// The lines before a passage stay in view, an inch of them in thousandths of a point.
-fn with_lines_before(place: PreviewPlace) -> PreviewPlace {
-    PreviewPlace {
-        y: place.y.saturating_sub(72_000).max(0),
-        ..place
-    }
-}
-
 fn page_width(viewport: i32, manual: Option<i32>) -> i32 {
     manual.unwrap_or_else(|| (viewport - 36).max(300))
 }
@@ -967,7 +959,7 @@ impl Reader {
                     || reader.open.get(),
                 )
                 .await;
-            let mut opened = match result {
+            let opened = match result {
                 Ok(Reply::Open { value }) => *value,
                 other => {
                     if reader.open.get() {
@@ -990,9 +982,6 @@ impl Reader {
             if !reader.open.get() {
                 reader.client.close(opened.doc).await;
                 return;
-            }
-            if opened.anchor.hit.is_some() {
-                opened.anchor.place = with_lines_before(opened.anchor.place);
             }
             if let Some(existing) = find_reader(|existing| {
                 !Rc::ptr_eq(existing, &reader) && existing.identity.borrow().as_ref() == Some(&opened.identity)
@@ -2099,7 +2088,7 @@ impl Reader {
         self.current_hit.set(Some(index));
         self.draw_marks();
         self.match_count();
-        self.navigate(with_lines_before(place), true);
+        self.navigate(place, true);
     }
 
     fn step_match(self: &Rc<Self>, step: i32) {
