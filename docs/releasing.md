@@ -25,6 +25,7 @@ then moves its channel's signed Sparkle feed
 (`stable/` or `nightly/`) on the `updates` branch, which ibiscite.org serves to
 the Mac app. Its build number is the release time, so it rises across channels.
 Numbered releases also publish the MCP bundles and register them.
+Check that listing and its bundle links afterwards.
 Numbered releases update the Homebrew formula. Nightly has none.
 
 On Windows open `Ibis-Windows-x64.exe` ([per-user setup](../native/windows/package/README.md)).

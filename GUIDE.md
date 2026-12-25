@@ -9,7 +9,7 @@ tools, and Ubuntu needs `libgtk-4-dev` and `libadwaita-1-dev` (or `nix develop`)
 
 ## Develop
 
-Work is listed layer by layer in [TODO](TODO.md). Public bug reports go to
+Work is listed in order in [TODO](TODO.md). Public bug reports go to
 [GitHub Issues](https://github.com/ibiscite/ibis/issues).
 
 Push your branch at the first commit, so others see it; a push alone starts no checks.
