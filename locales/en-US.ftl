@@ -1633,13 +1633,7 @@ picker-delivery-paste-sent =
 picker-delivery-paste-sent-generic = Paste sent.
 picker-delivery-clipboard-changed = The clipboard changed. Copy the citation again.
 picker-delivery-prior-paste = A paste may already have been sent.
-picker-delivery-sent-to-app =
-    { $named ->
-        [yes] Cited in { $app }.
-       *[no] Cited in the app.
-    }
 picker-delivery-sent-copy-failed = Cited in the app. Ibis couldn’t copy the citation.
-picker-delivery-app-unconfirmed = Citation sent. { picker-delivery-check }
 picker-delivery-app-unconfirmed-copy-failed = Citation sent. Check your document. Ibis couldn’t copy the citation.
 picker-delivery-app-unconfirmed-generic = Citation sent. Check your document before trying again.
 picker-delivery-app-confirmed-generic = Cited in the app.

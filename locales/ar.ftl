@@ -477,7 +477,6 @@ picker-delivery-uncertain =
        *[partial-input] تعذّر على Ibis إكمال إرسال اللصق. { picker-delivery-check }
     }
 picker-delivery-sent-copy-failed = أُدرج الاستشهاد في التطبيق. تعذّر على Ibis نسخ الاستشهاد.
-picker-delivery-app-unconfirmed = أُرسل الاستشهاد. { picker-delivery-check }
 picker-delivery-app-unconfirmed-copy-failed = أُرسل الاستشهاد. تحقّق من مستندك. تعذّر على Ibis نسخ الاستشهاد.
 picker-delivery-app-unconfirmed-generic = أُرسل الاستشهاد. تحقّق من مستندك قبل إعادة المحاولة.
 picker-delivery-app-confirmed-generic = أُدرج الاستشهاد في التطبيق.
@@ -2918,9 +2917,6 @@ picker-native-repeat-reference = استشهد بهذا المرجع مجددًا
 picker-reference-already-added = هذا العمل موجود بالفعل في الاستشهاد. اختر «{ picker-native-repeat-reference }» لإضافته مرة أخرى.
 picker-native-paste-reference-bibtex = الصق BibTeX للمراجع المستشهد بها
 picker-native-copy-reference-bibtex = انسخ BibTeX للمراجع المستشهد بها
-picker-delivery-sent-to-app = { $named ->
-    [yes] أُدرج الاستشهاد في { $app }.
-   *[no] أُدرج الاستشهاد في التطبيق.
 }
 picker-suggestion-zotero-selection = { $count ->
     [zero] لم يُحدّد أي مرجع في Zotero

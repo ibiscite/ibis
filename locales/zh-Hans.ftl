@@ -425,7 +425,6 @@ picker-delivery-uncertain =
        *[partial-input] Ibis 未能完成发送粘贴。{ picker-delivery-check }
     }
 picker-delivery-sent-copy-failed = 已在应用中插入引用。Ibis 未能拷贝引用。
-picker-delivery-app-unconfirmed = 已发送引用。{ picker-delivery-check }
 picker-delivery-app-unconfirmed-copy-failed = 已发送引用。请检查文稿。Ibis 未能拷贝引用。
 picker-delivery-app-unconfirmed-generic = 已发送引用。重试前请检查文稿。
 picker-delivery-app-confirmed-generic = 已在应用中插入引用。
@@ -2620,9 +2619,6 @@ picker-native-repeat-reference = 再次引用此文献
 picker-reference-already-added = 当前引文已包含此文献。选择“{ picker-native-repeat-reference }”可再次添加。
 picker-native-paste-reference-bibtex = 粘贴所引文献的 BibTeX
 picker-native-copy-reference-bibtex = 拷贝所引文献的 BibTeX
-picker-delivery-sent-to-app = { $named ->
-    [yes] 已在 { $app } 中引用。
-   *[no] 已在应用中引用。
 }
 picker-suggestion-zotero-selection = { $count ->
    *[other] 已在 Zotero 中选择 { $count } 条参考文献
