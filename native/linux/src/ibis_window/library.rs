@@ -34,7 +34,7 @@ pub(super) struct Browser {
     pub waiting: Cell<bool>,
     pub reading: Cell<bool>,
     pub pending: RefCell<Vec<String>>,
-    pub saving: RefCell<Option<adw::Dialog>>,
+    pub saving: RefCell<Option<(adw::Dialog, gtk::Label)>>,
     updating_search: Cell<bool>,
 }
 
@@ -210,13 +210,13 @@ impl Home {
     }
 
     /// Saves what a form or review holds, right away or after the work under way. The dialog stays until it is saved.
-    pub(super) fn save_from(self: &Rc<Self>, dialog: adw::Dialog, change: HomeLibraryChange) {
+    pub(super) fn save_from(self: &Rc<Self>, dialog: adw::Dialog, error: gtk::Label, change: HomeLibraryChange) {
         dialog.set_can_close(false);
         if self.busy.get() {
-            self.next.replace(Some(Box::new(move |home| home.save_from(dialog.clone(), change.clone()))));
+            self.next.replace(Some(Box::new(move |home| home.save_from(dialog.clone(), error.clone(), change.clone()))));
             return;
         }
-        self.library.saving.replace(Some(dialog));
+        self.library.saving.replace(Some((dialog, error)));
         self.change_library(change);
     }
 

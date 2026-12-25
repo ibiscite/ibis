@@ -171,6 +171,27 @@ fn label(text: &str) -> gtk::Label {
         .build()
 }
 
+// Keep the message above the scrollable fields, even after a retry.
+fn sheet_body(view: &adw::ToolbarView, page: &adw::PreferencesPage) -> gtk::Label {
+    let body = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
+    let problem = label("");
+    problem.add_css_class("error");
+    problem.set_margin_start(design::GAP_GROUP);
+    problem.set_margin_end(design::GAP_GROUP);
+    problem.set_visible(false);
+    body.append(&problem);
+    page.set_vexpand(true);
+    body.append(page);
+    view.set_content(Some(&body));
+    problem
+}
+
+fn sheet_problem(problem: &gtk::Label, message: &str) {
+    problem.set_label(message);
+    problem.set_visible(true);
+    problem.announce(message, gtk::AccessibleAnnouncementPriority::High);
+}
+
 fn dim(text: &str) -> gtk::Label {
     let shown = label(text);
     shown.add_css_class("dim-label");
@@ -1134,19 +1155,19 @@ impl Home {
                 }
             }
             HomeResult::Intake { review } => {
-                if let Some(dialog) = self.library.saving.take() {
+                if let Some((dialog, _)) = self.library.saving.take() {
                     dialog.force_close();
                 }
                 self.intake_dialog(Some(review));
             }
             HomeResult::RecordProblems { form } => {
-                if let Some(dialog) = self.library.saving.borrow().as_ref() {
+                if let Some((dialog, _)) = self.library.saving.borrow().as_ref() {
                     dialog.set_sensitive(true);
                     self.draw_record(dialog, *form);
                 }
             }
             HomeResult::LibraryChanged { item, message, undo } => {
-                if let Some(dialog) = self.library.saving.take() {
+                if let Some((dialog, _)) = self.library.saving.take() {
                     dialog.force_close();
                 }
                 // Said with its Undo once the changed list is here.
@@ -1376,11 +1397,11 @@ impl Home {
     }
 
     fn end(self: &Rc<Self>, destination: HomeSection) {
-        if let Some(dialog) = self.library.saving.take() {
+        if let Some((dialog, error)) = self.library.saving.take() {
             dialog.set_can_close(true);
             dialog.set_sensitive(true);
             if let Some(message) = self.messages.borrow_mut()[slot(destination)].take() {
-                dialog.set_title(&message);
+                sheet_problem(&error, &message);
             }
         }
         self.busy.set(false);
@@ -1758,6 +1779,27 @@ impl Home {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn sheet_errors_keep_the_title_and_the_whole_message() {
+        adw::init().unwrap();
+        let dialog = adw::Dialog::builder().title("Add references").build();
+        let view = adw::ToolbarView::new();
+        let error = sheet_body(&view, &adw::PreferencesPage::new());
+        dialog.set_child(Some(&view));
+        let message = "The entry on line 24 is never closed. ".repeat(5);
+        sheet_problem(&error, &message);
+        let shown = view
+            .content()
+            .unwrap()
+            .first_child()
+            .and_downcast::<gtk::Label>()
+            .unwrap();
+        assert_eq!(dialog.title(), "Add references");
+        assert!(shown.wraps() && shown.get_visible());
+        assert_eq!(shown.label(), message);
+    }
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]

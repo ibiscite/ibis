@@ -206,8 +206,8 @@ impl Home {
         self.load_record(dialog, None);
     }
 
-    fn load_record(self: &Rc<Self>, dialog: adw::Dialog, draft: Option<RecordDraft>) {
-        let opening = draft.is_none();
+    fn load_record(self: &Rc<Self>, dialog: adw::Dialog, update: Option<(RecordDraft, gtk::Label)>) {
+        let (draft, error) = update.unzip();
         let home = self.clone();
         dialog.set_sensitive(false);
         dialog.set_can_close(false);
@@ -225,15 +225,17 @@ impl Home {
             match answer {
                 Ok(form) => {
                     home.draw_record(&dialog, form);
-                    if opening {
+                    if error.is_none() {
                         dialog.present(Some(&home.window));
                     }
                 }
-                Err(e) if opening => {
+                Err(e) => {
+                    if let Some(error) = error {
+                        return sheet_problem(&error, &problem(&e));
+                    }
                     home.messages.borrow_mut()[slot(HomeSection::Library)] = Some(problem(&e));
                     home.render();
                 }
-                Err(e) => dialog.set_title(&problem(&e)),
             }
         });
     }
@@ -351,15 +353,18 @@ impl Home {
                 })
                 .collect(),
         });
+        let error = sheet_body(&view, &page);
         kind.connect_selected_notify(glib::clone!(
             #[weak(rename_to=home)]
             self,
             #[weak]
             dialog,
             #[strong]
+            error,
+            #[strong]
             draft,
             move |kind| {
-                home.load_record(dialog, Some(draft(kind.selected())));
+                home.load_record(dialog, Some((draft(kind.selected()), error.clone())));
             }
         ));
         save.connect_clicked(glib::clone!(
@@ -372,10 +377,9 @@ impl Home {
             move |_| {
                 dialog.set_sensitive(false);
                 let draft = draft(kind.selected());
-                home.save_from(dialog, HomeLibraryChange::Save { draft });
+                home.save_from(dialog, error.clone(), HomeLibraryChange::Save { draft });
             }
         ));
-        view.set_content(Some(&page));
         // Without this the keyboard starts on Cancel, and a typed space closes the form.
         let first = focus.or(if dialog.child().is_none() {
             opened

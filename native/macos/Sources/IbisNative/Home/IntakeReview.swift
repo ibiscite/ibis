@@ -24,6 +24,12 @@ struct IntakeReviewSheet: View {
                 set: { ticks[i] = $0 }
             )).toggleStyle(.checkbox).disabled(row.state == .blocked)
             Text(row.reason).foregroundStyle(.secondary)
+            if let item = row.existing {
+                Button(words.openReference) {
+                    store.addingReference = false
+                    store.openReference(item)
+                }
+            }
             if !row.details.isEmpty {
                 DisclosureGroup(words.reviewIntake) {
                     ForEach(row.details.indices, id: \.self) { index in

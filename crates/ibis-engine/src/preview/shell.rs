@@ -1186,17 +1186,21 @@ impl View {
         self.leases.remove(&id).is_some()
     }
 
-    /// The number printed on `page`: from the PDF, else as a person read it,
-    /// else counted from a page a person read. What a page shows is what citing it writes.
+    /// Only numbers printed here or supplied for this exact page can enter a citation.
     fn label(&self, page: u32) -> Option<String> {
         let own = self.own_label(page);
         let listed = match &self.labels {
             Some(labels) => labels.get((page - 1) as usize).cloned().flatten(),
             None => own.and_then(citable_label),
         };
-        listed.or_else(|| self.confirmed.get(&page).cloned()).or_else(|| {
+        listed.or_else(|| self.confirmed.get(&page).cloned())
+    }
+
+    /// An offset can help navigate, but skipped or unnumbered leaves make it unsafe to cite.
+    fn navigation_label(&self, page: u32) -> Option<String> {
+        self.label(page).or_else(|| {
             // Counting would guess in a PDF that numbers its own pages.
-            if own.is_some() || self.labels.as_ref().is_some_and(|labels| !labels.is_empty()) {
+            if self.own_label(page).is_some() || self.labels.as_ref().is_some_and(|labels| !labels.is_empty()) {
                 return None;
             }
             self.offset
@@ -1222,7 +1226,10 @@ impl View {
         let wanted = printed.to_lowercase();
         // What the pages show, and the numbers a person gave or that count from them.
         let mut pages: BTreeSet<u32> = pages_shown(self.shown.as_deref().unwrap_or_default(), printed).collect();
-        pages.extend((1..=count).filter(|page| self.label(*page).is_some_and(|label| label.to_lowercase() == wanted)));
+        pages.extend((1..=count).filter(|page| {
+            self.navigation_label(*page)
+                .is_some_and(|label| label.to_lowercase() == wanted)
+        }));
         let mut pages: Vec<u32> = pages.into_iter().collect();
         let message = match pages[..] {
             [page] => return PreviewGoTo::Page { page },
@@ -1471,6 +1478,7 @@ impl View {
                     text: selection.ok_or(ErrorCode::BadInput)?.text.clone(),
                     html: None,
                     rtf: None,
+                    notice: None,
                 }));
             }
             Action::Open | Action::Share => {
@@ -1559,6 +1567,17 @@ impl View {
             return ready(refused("reader-printed-tip"));
         }
         self.authorize(cx.engine)?;
+        let notice = typed
+            .as_ref()
+            .and_then(Option::as_ref)
+            .filter(|pages| {
+                pages.term == LocatorTerm::Page && (selection.is_some() || self.unplaced.is_some() || quotes)
+            })
+            .filter(|pages| {
+                self.unplaced.as_ref().is_some_and(|p| p.page == page)
+                    || self.range(first, last).as_ref() != Some(&pages.value)
+            })
+            .map(|_| word("preview-unverified", &[]));
         let made = Made {
             start: (!quotes).then_some(start),
             learned,
@@ -1570,10 +1589,11 @@ impl View {
         {
             picker.stage_preview(cx.engine, &item, locator)?;
             self.cited(made, cx);
-            return ready(effect(Effect::Added {}));
+            return ready(effect(Effect::Added { notice }));
         }
         let request = CitationRequest {
-            strict: true,
+            // Library-wide warnings do not decide whether this reference rendered.
+            strict: false,
             form: CitationForm::Normal,
             keep_order: false,
             output: cx.output.clone().unwrap_or_else(crate::outputs::usual),
@@ -1591,10 +1611,10 @@ impl View {
             return Ok(link::Turn::Work(self.task(
                 info,
                 cx.settings,
-                link::Operation::Cite(Box::new(request), quote, binding, made),
+                link::Operation::Cite(Box::new(request), quote, binding, made, notice),
             )));
         }
-        let reply = copy_citation(engine, &request, quote, &Cancellation::default())?;
+        let reply = copy_citation(engine, &request, quote, notice, &Cancellation::default())?;
         self.cited(made, cx);
         Ok(link::Turn::Ready(reply))
     }
@@ -1604,16 +1624,31 @@ fn copy_citation(
     engine: &Engine,
     request: &CitationRequest,
     quote: Option<String>,
+    notice: Option<String>,
     cancel: &Cancellation,
 ) -> Result<Reply, EngineError> {
+    use ibis_core::contract::{CitationError, ItemOutcome, LossField};
     let cite = engine.cite(request, cancel)?;
+    if let [ItemOutcome::Refused { error, .. }] = cite.outcomes.as_slice() {
+        return Err(EngineError::citation(*error));
+    }
+    cite.copy_content(1).ok_or(ErrorCode::BadInput)?;
+    if cite.losses.iter().any(|loss| loss.field == LossField::Locator) {
+        return Err(EngineError::citation(CitationError::UnsupportedOutput));
+    }
     if let Some(quote) = quote {
         let text = format!("{quote} {}", cite.text);
         let html = cite.html.map(|citation| format!("{} {citation}", escape_html(&quote)));
         let rtf = cite.rtf.and_then(|citation| quote_rtf(&quote, &citation));
-        return Ok(effect(Effect::Copy { text, html, rtf }));
+        return Ok(effect(Effect::Copy {
+            text,
+            html,
+            rtf,
+            notice,
+        }));
     }
     Ok(effect(Effect::Copy {
+        notice,
         text: cite.text,
         html: cite.html,
         rtf: cite.rtf,

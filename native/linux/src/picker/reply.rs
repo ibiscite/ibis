@@ -3,6 +3,39 @@
 use super::*;
 
 impl Picker {
+    /// Scroll by whole rows. GTK's clamp_page can leave half a tall title above the selection.
+    pub(super) fn reveal_row(&self, row: &gtk::ListBoxRow) {
+        let Some(view) = self.results.ancestor(gtk::ScrolledWindow::static_type()) else {
+            return;
+        };
+        let Some(adjustment) = self.results.adjustment() else {
+            return;
+        };
+        let Some(bounds) = row.compute_bounds(&view) else {
+            return;
+        };
+        let end = bounds.y() + bounds.height();
+        if adjustment.value() == 0. && bounds.y() >= 0. && end <= view.height() as f32 {
+            return;
+        }
+        let mut top = bounds.y();
+        if top > 0. {
+            for index in (0..row.index()).rev() {
+                let Some(previous) = self.results.row_at_index(index).and_then(|r| r.compute_bounds(&view)) else {
+                    break;
+                };
+                if end - previous.y() > (view.height() + view.margin_bottom()) as f32 {
+                    break;
+                }
+                top = previous.y();
+                if top <= 0. {
+                    break;
+                }
+            }
+        }
+        adjustment.set_value(adjustment.value() + f64::from(top));
+    }
+
     /// The result rows wholly in view, top to bottom: the rows Alt+1 to 9 reach.
     pub(super) fn visible_rows(&self) -> Vec<gtk::ListBoxRow> {
         let Some(view) = self.results.ancestor(gtk::ScrolledWindow::static_type()) else {
@@ -294,11 +327,8 @@ impl Picker {
                 self.search.reset_relation(gtk::AccessibleRelation::ActiveDescendant);
             }
         }
-        if let Some((bounds, adjustment)) = row
-            .and_then(|row| row.compute_bounds(&self.results))
-            .zip(self.results.adjustment())
-        {
-            adjustment.clamp_page(f64::from(bounds.y()), f64::from(bounds.y() + bounds.height()));
+        if let Some(row) = row {
+            self.reveal_row(&row);
         }
 
         // The highlighted command’s refusal belongs to this band alone.

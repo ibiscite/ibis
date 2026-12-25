@@ -616,14 +616,15 @@ final class PreviewReader: ObservableObject {
             await client.release(lease, in: doc)
         case .pageText(let scanned, let text):
             showPageText(text, scanned: scanned)
-        case .copy(let html, let rtf, let text):
+        case .copy(let html, let notice, let rtf, let text):
             let token = ibis_native_begin(false)
             let copied = withUtf8(text) { text in withUtf8(html) { html in withUtf8(rtf) { rtf in
                 ibis_native_write(token, text, html, rtf, false, false) != 0
             } } }
-            if copied { status = word("copied") }
-        case .added:
+            if copied { status = notice ?? word("copied") }
+        case .added(let notice):
             if connectedPicker() { citeAdded() }
+            if let notice { status = notice }
         case .uri(let uri):
             if let url = URL(string: uri) { NSWorkspace.shared.open(url) }
         case .file(let name, let path):
@@ -986,7 +987,7 @@ private struct PreviewRoot: View {
                     .monospacedDigit()
                     .help(page.description)
             }
-            if let status = reader.searchFailure ?? reader.status { Text(status).foregroundStyle(.secondary).lineLimit(2) }
+            if let status = reader.searchFailure ?? reader.status { Text(status).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             Spacer()
             if let label = reader.document?.linkLabel {
                 Button(label) { reader.act(.linkReference) }

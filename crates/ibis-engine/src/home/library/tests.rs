@@ -755,6 +755,36 @@ fn intake_says_on_the_reference_that_its_pdf_is_missing() {
     assert!(message.contains("read: 0") && message.contains("open: 1"), "{message}");
 }
 
+#[test]
+fn intake_recognizes_the_attached_file_even_under_another_name() {
+    let mut page = Page::new("@book{moon,title={Invented moon},file={moon.pdf}}\n");
+    read_papers(page.dir.path(), &mut page.work);
+    let original = PathBuf::from(paper(page.dir.path(), "moon", "Other metadata", "10.5555/moon"));
+    let other = page.path("copy.pdf");
+    std::fs::copy(&original, &other).unwrap();
+    for path in [original, other] {
+        let review = page.files(&[&path]);
+        let row = &review.rows[0];
+        assert!(row.state == IntakeState::Available);
+        assert!(row.reason.contains("Invented moon"), "{}", row.reason);
+        assert_eq!(row.existing.as_ref(), Some(&page.record("moon").id));
+        if path == page.path("copy.pdf") {
+            assert!(
+                matches!(
+                    page.change(SaveIntake {
+                        revision: review.revision,
+                        picks: vec![0]
+                    }),
+                    HomeResult::LibraryChanged { .. }
+                ),
+                "{}",
+                page.text()
+            );
+            assert_eq!(page.all().total, 2);
+        }
+    }
+}
+
 /// The PDFs go beside the library, under its own entry, and Undo takes both.
 #[test]
 #[cfg(unix)]

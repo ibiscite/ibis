@@ -3728,6 +3728,7 @@ enum SettingsDeclaration {
         "preview-sidebar": .previewSidebar,
         "preview-since-cited": .previewSinceCited,
         "preview-try-again": .previewTryAgain,
+        "preview-unverified": .previewUnverified,
         "preview-window": .previewWindow,
         "preview-zoom": .previewZoom,
         "preview-zoom-in": .previewZoomIn,
