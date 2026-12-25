@@ -2149,7 +2149,6 @@ locator-short-timestamp = عند
 locator-short-title-locator = عنوان
 locator-short-version = إصدار
 locator-short-act = فصل
-reader-show = اعرض PDF
 reader-cite = استشهد بهذه الصفحة
 reader-page-in-view = الصفحة المعروضة
 reader-thumbnails = الصفحات

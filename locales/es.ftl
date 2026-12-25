@@ -877,7 +877,6 @@ keys-shortcut = Atajo
 
 ## The picker, setup, menus, notices and receipts.
 
-reader-show = Mostrar PDF
 reader-cite = Citar esta página
 reader-page-in-view = Página visible
 reader-thumbnails = Páginas

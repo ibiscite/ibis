@@ -1129,7 +1129,6 @@ keys-shortcut = Shortcut
 
 ## The picker, setup, menus, notices and receipts.
 
-reader-show = Show PDF
 reader-cite = Cite This Page
 reader-page-in-view = Page in view
 reader-thumbnails = Pages
