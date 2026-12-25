@@ -9,33 +9,27 @@ tools, and Ubuntu needs `libgtk-4-dev` and `libadwaita-1-dev` (or `nix develop`)
 
 ## Develop
 
-Work is listed in order in [TODO](TODO.md). Public bug reports go to
+Start here: take one line from [TODO](TODO.md), which is in order, and follow
+[one change, from idea to merged](.agents/skills/one-change/SKILL.md). Each change
+goes in by itself, the same day. Public bug reports go to
 [GitHub Issues](https://github.com/ibiscite/ibis/issues).
 
-Push your branch at the first commit, so others see it; a push alone starts no checks.
-`git log --remotes --not origin/main --oneline -- FILE` shows who else is changing a
-file. When the work is ready, open a pull request titled in
-[Conventional Commits](https://www.conventionalcommits.org/) style
-(`feat:`, `fix:`, `chore:`), turn on squash auto-merge and keep going.
-Release notes come from the titles. Changes that must be tried together share one
-branch and one open pull request, a draft until a version is to be tried.
+Title the pull request in [Conventional Commits](https://www.conventionalcommits.org/)
+style (`feat:`, `fix:`, `chore:`), because release notes come from the titles.
 `gh run download RUN -n windows-app` fetches the Windows app its checks built.
 
 - App: `scripts/dev.sh build`, `scripts/dev.sh run`, `scripts/dev.sh check native`, and
   `scripts/dev.sh shots OUT [ID...]` for the shared review screens in light and dark;
   `scripts/dev.sh compare` puts each system's shots side by side in one page for review.
-- Real apps: `scripts/dev.sh try` cites and uses the Library as a person would, and
-  `scripts/dev.sh try ROW pass|fail [NOTE]` records what you checked by hand, with the
-  commit. Copy the other machines' `.local/try/` here, and `compare` shows one row for each
-  check, with a column for each system: pass, part, fail or untried. A step of `try` passes
-  a row only when it does all of it; `scripts/native_check.py` says which. Start any script of
-  your own that cites or copies with `python3 scripts/kept_clipboard.py`: it gives back what the
-  person had copied, also when the script fails.
+- Real apps: `scripts/dev.sh try` cites and uses the Library as a person would.
+  `scripts/dev.sh try ROW pass|fail [NOTE]` records what you checked by hand. With the
+  other machines' `.local/try/` copied here, `compare` also shows what passed on each
+  system. Start a script of your own that cites or copies with
+  `python3 scripts/kept_clipboard.py`: it gives back what the person had copied.
 - Paper test: `native/linux/paper-test.py`, `native/windows/qualification/paper-test.py` in
   Word, or `native/macos/paper-test.py`, which types once nobody has touched the Mac for a
-  while. Each writes one invented paper of 30 citations and compares them all after every
-  step. The steps are in `scripts/paper.py`; a system adds only the hands that type, click
-  and save.
+  while. Each writes an invented paper of 30 citations and compares them all after every
+  step, listed in `scripts/paper.py`.
 - CLI: `cargo run -p ibis -- --help`.
 - Website: `node website/build.mjs`.
 
@@ -50,8 +44,7 @@ branch and one open pull request, a draft until a version is to be tried.
 3. Build each app: the compiler names every place that must handle the new case.
    Keep platform code to what only that system can do ([patterns](docs/patterns.md)).
 4. `scripts/dev.sh verify` checks what the change touches and lists what still
-   needs a real machine. A change is done when it passes and the listed device
-   checks are done or handed to a device lane.
+   needs a real machine. A change is done when both have passed.
 
 ## Test
 
@@ -95,8 +88,8 @@ open Settings. Compare the same screens side by side.
 
 ## Sharing one machine
 
-The Mac session reaches the Predator (Windows) and the Ubuntu box over SSH.
-Cloud sessions handle engine, CLI and docs work and the Linux app under X11.
+Work on the core, the CLI, the docs and the Linux app under X11 needs no computer of
+ours: do it in the cloud, and use the Mac, Windows and Ubuntu computers for real apps.
 
 Keep one worktree per task at `.worktrees/TOPIC` and run
 `bash scripts/sweep.sh --install` once on each computer. Every few hours it
