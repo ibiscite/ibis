@@ -328,7 +328,7 @@ pub(super) fn token(text_token: &Fingerprint, saved: &[(PathBuf, Fingerprint)]) 
 /// `bib`, with their fingerprints now.
 pub(super) fn added(bib: &Path, before: &str, after: &str) -> Option<Vec<(PathBuf, Fingerprint)>> {
     let base = folder(bib)?;
-    let (Ok(old), Ok(new)) = (BibFile::read(before), BibFile::read(after)) else {
+    let (Ok(old), Ok(new)) = (BibFile::for_adding(before), BibFile::for_adding(after)) else {
         return None;
     };
     let old = once_each(tools::field_values(&old, "file"));

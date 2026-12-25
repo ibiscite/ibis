@@ -116,20 +116,26 @@ impl Engine {
         let store = Proposals::beside(settings);
         let _lock = store.lock()?;
         let before = bib::read(&file.path)?;
-        let bibliography = BibFile::read(&before).map_err(bib::problem)?;
-        let current = bib::sound(file, &before)?;
+        let current = bib::load(file, &before)?;
+        let bibliography = bib::to_add(&current, &before)?;
         let objects = current.snapshot.objects();
         let works = choose(objects)?;
         if works.is_empty() {
             return Err(WriteProblem::AlreadyInLibrary.into());
         }
-        let keys = keys(&works, KeyStyle::infer(objects), |key| bibliography.key_taken(key));
+        for work in works.iter().filter(|work| !work.apart) {
+            if let Some(line) = Identity::new(&work.fields).unread_in(&bibliography, &current) {
+                return Err(WriteError::on_line(WriteProblem::SameUnread, line));
+            }
+        }
+        let keys = keys(&works, KeyStyle::infer(objects), |key| !bibliography.key_unused(key));
         let mut entries = Vec::with_capacity(works.len());
         for (work, key) in works.iter().zip(&keys) {
             cancelled(cancel)?;
             entries.push(bib::entry(&bibliography, key, &work.fields)?);
         }
-        let mut after = bibliography.append(&entries.join("\n\n"));
+        let named: Vec<_> = keys.iter().map(String::as_str).collect();
+        let mut after = bib::appended(&bibliography, &entries.join("\n\n"), &named)?;
         let mut pdfs = saved::Copies::new(&file.path, &bibliography)?;
         for (work, key) in works.into_iter().zip(&keys) {
             for pdf in work.pdfs {
@@ -138,7 +144,7 @@ impl Engine {
             }
         }
         if !pdfs.is_empty() {
-            after = saved::attach(&BibFile::read(&after).map_err(bib::problem)?, &pdfs.places());
+            after = saved::attach(&BibFile::for_adding(&after).map_err(bib::problem)?, &pdfs.places());
         }
         bib::check_write(file, &before, cancel)?;
         let done = saved::save(&file.path, pdfs.staged())?;
