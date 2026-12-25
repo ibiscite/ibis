@@ -5468,7 +5468,11 @@ fn a_choice_missing_from_one_answer_comes_back_with_its_row() {
         }
         assert_eq!(selected(&picker.state(&engine)), "A quartz census");
         for query in rest {
-            assert_eq!(selected(&typed(&mut picker, &engine, query)), "A quartz census", "{query}");
+            assert_eq!(
+                selected(&typed(&mut picker, &engine, query)),
+                "A quartz census",
+                "{query}"
+            );
         }
         let state = picker.state(&engine);
         let enter = json!({"intent":"enter","shown":state.revision,"run_action":true});
