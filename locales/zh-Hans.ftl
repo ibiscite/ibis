@@ -2627,7 +2627,6 @@ picker-native-repeat-reference = 再次引用此文献
 picker-reference-already-added = 当前引文已包含此文献。选择“{ picker-native-repeat-reference }”可再次添加。
 picker-native-paste-reference-bibtex = 粘贴所引文献的 BibTeX
 picker-native-copy-reference-bibtex = 拷贝所引文献的 BibTeX
-}
 picker-suggestion-zotero-selection = { $count ->
    *[other] 已在 Zotero 中选择 { $count } 条参考文献
 }

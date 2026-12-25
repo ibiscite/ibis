@@ -2890,7 +2890,6 @@ picker-native-repeat-reference = Volver a citar esta referencia
 picker-reference-already-added = Esta obra ya está en la cita. Elige «{ picker-native-repeat-reference }» para añadirla de nuevo.
 picker-native-paste-reference-bibtex = Pegar BibTeX de las referencias citadas
 picker-native-copy-reference-bibtex = Copiar BibTeX de las referencias citadas
-}
 picker-suggestion-zotero-selection = { $count ->
     [one] 1 referencia seleccionada en Zotero
     [many] { $count } referencias seleccionadas en Zotero
