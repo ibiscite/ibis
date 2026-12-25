@@ -321,6 +321,13 @@ fn open_result(
         format_scope,
         state,
         formats: picker_formats(language),
+        details_tab_order: vec![
+            PickerDetailControl::LocatorKind,
+            PickerDetailControl::LocatorValue,
+            PickerDetailControl::Prefix,
+            PickerDetailControl::Suffix,
+            PickerDetailControl::ShowAs,
+        ],
         forms: CitationForm::ALL
             .into_iter()
             .map(|form| PickerForm {

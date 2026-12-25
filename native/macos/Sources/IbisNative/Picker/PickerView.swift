@@ -889,6 +889,40 @@ extension View {
 }
 
 /// The page, the words before and after, and the form of one reference.
+/// AppKit's pop-up normally skips keyboard focus when Keyboard Navigation is off.
+private struct DetailMenu: NSViewRepresentable {
+    let label: String
+    let names: [String]
+    let selected: Int
+    let register: (NSPopUpButton) -> Void
+    let choose: (Int) -> Void
+
+    final class MenuButton: NSPopUpButton {
+        override var acceptsFirstResponder: Bool { true }
+        var choose: ((Int) -> Void)?
+        @objc func changed() { choose?(indexOfSelectedItem) }
+    }
+
+    func makeNSView(context: Context) -> MenuButton {
+        let button = MenuButton(frame: .zero, pullsDown: false)
+        button.isBordered = false
+        button.target = button
+        button.action = #selector(MenuButton.changed)
+        register(button)
+        return button
+    }
+
+    func updateNSView(_ button: MenuButton, context: Context) {
+        button.setAccessibilityLabel(label)
+        if button.itemTitles != names {
+            button.removeAllItems()
+            button.addItems(withTitles: names)
+        }
+        button.selectItem(at: selected)
+        button.choose = choose
+    }
+}
+
 struct CitationFields: View {
     private var scale: PickerScale { PickerScale(store.textSize) }
     @ObservedObject var store: PickerStore
@@ -923,35 +957,32 @@ struct CitationFields: View {
                     .frame(idealWidth: 120)
                 } label: {
                     // The locator's kind is the row's label, so "Page" is said once.
-                    Picker(PickerWords.text(.locatorType), selection: Binding(
-                        get: { term },
-                        set: { next in store.chooseLocatorKind(item, next) }
-                    )) {
-                        ForEach(options, id: \.term) { Text($0.name).tag($0.term) }
+                    DetailMenu(label: PickerWords.text(.locatorType), names: options.map(\.name),
+                               selected: options.firstIndex { $0.term == term } ?? 0,
+                               register: { store.locatorMenu = $0 }) { index in
+                        if options.indices.contains(index) { store.chooseLocatorKind(item, options[index].term) }
                     }
-                    .labelsHidden()
-                    // A borderless pop-up reads as the label column's own text.
-                    .pickerStyle(.menu)
-                    .buttonStyle(.borderless)
                     .fixedSize()
                 }
-                wordsField(PickerWords.text(.before), example: PickerWords.text(.beforeExample), text: Binding(
+                wordsField(PickerWords.text(.before), register: { store.prefixField = $0 }, example: PickerWords.text(.beforeExample), text: Binding(
                     get: { details.prefix ?? "" },
                     set: { store.changeDetails(item, to: details.with(prefix: $0)) }
                 ))
-                wordsField(PickerWords.text(.after), example: PickerWords.text(.afterExample), text: Binding(
+                wordsField(PickerWords.text(.after), register: { store.suffixField = $0 }, example: PickerWords.text(.afterExample), text: Binding(
                     get: { details.suffix ?? "" },
                     set: { store.changeDetails(item, to: details.with(suffix: $0)) }
                 ))
                 let forms = formChoices(details)
                 if forms.count > 1 {
-                    Picker(PickerWords.text(.showAs), selection: Binding(
-                        get: { details.form ?? .normal },
-                        set: { store.changeDetails(item, to: details.with(form: $0 == .normal ? nil : $0)) }
-                    )) {
-                        ForEach(forms, id: \.form) { option in Text(option.name).tag(option.form) }
+                    LabeledContent(PickerWords.text(.showAs)) {
+                        DetailMenu(label: PickerWords.text(.showAs), names: forms.map(\.name),
+                                   selected: forms.firstIndex { $0.form == (details.form ?? .normal) } ?? 0,
+                                   register: { store.formMenu = $0 }) { index in
+                            guard forms.indices.contains(index) else { return }
+                            let form = forms[index].form
+                            store.changeDetails(item, to: details.with(form: form == .normal ? nil : form))
+                        }
                     }
-                    .buttonStyle(.borderless)
                 }
             }
             // One box: the popover is the group, so the form draws none of its own.
@@ -965,11 +996,10 @@ struct CitationFields: View {
     }
 
     /// The surface belongs to the field alone, so every field starts at the form's own column.
-    private func wordsField(_ name: String, example: String, text: Binding<String>) -> some View {
+    private func wordsField(_ name: String, register: @escaping (NSTextField) -> Void, example: String, text: Binding<String>) -> some View {
         LabeledContent(name) {
-            TextField(name, text: text, prompt: Text(example))
-                .labelsHidden()
-                .textFieldStyle(.plain)
+            NativeTextField(text: text.wrappedValue, placeholder: example, label: name, style: .inset,
+                            register: register, change: { text.wrappedValue = $0 })
                 .pickerFieldSurface(scale)
         }
     }

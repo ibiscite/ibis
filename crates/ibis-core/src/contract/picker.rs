@@ -84,6 +84,8 @@ pub struct PickerOpenResult {
     pub formats: Vec<PickerFormat>,
     pub forms: Vec<PickerForm>,
     pub locators: Vec<PickerLocator>,
+    /// Skip hidden controls. Leaving either end returns to search.
+    pub details_tab_order: Vec<PickerDetailControl>,
     pub library_extensions: Vec<String>,
     pub paste_enabled: bool,
     pub appearance: Appearance,
@@ -320,6 +322,16 @@ pub struct PickerPeekText {
 pub struct PickerForm {
     pub form: CitationForm,
     pub name: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum PickerDetailControl {
+    LocatorKind,
+    LocatorValue,
+    Prefix,
+    Suffix,
+    ShowAs,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

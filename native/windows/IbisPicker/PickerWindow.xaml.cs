@@ -1129,6 +1129,7 @@ public sealed partial class PickerWindow : Window
         {
             CitationDetailsContent.Children.Clear();
             CitationOptions.Visibility = Visibility.Collapsed;
+            OrderControls.Visibility = Visibility.Collapsed;
         }
         if (formatOpen)
             Search.Text = "";

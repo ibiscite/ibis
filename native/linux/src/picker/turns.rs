@@ -362,12 +362,7 @@ impl Picker {
                 }
                 Input::EditReference(target) => {
                     let index = target.index;
-                    if !self
-                        .entries
-                        .borrow()
-                        .get(index)
-                        .is_some_and(|entry| entry.edit_target == target)
-                    {
+                    if !self.entries.borrow().iter().any(|entry| entry.edit_target == target) {
                         continue;
                     }
                     let Some(ticket) = self.ticket.borrow().as_ref().map(|preview| PickerFormsRequest {
@@ -574,6 +569,7 @@ impl Picker {
             .activate_action("app.library-changed", Some(&(completing || chosen).to_variant()));
         picker.search.set_sensitive(true);
         picker.library_extensions.replace(opened.library_extensions);
+        picker.details_tab_order.replace(opened.details_tab_order);
         picker.locators.replace(opened.locators);
         picker.forms.replace(opened.forms);
         picker.format.dismiss();

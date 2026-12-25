@@ -354,10 +354,10 @@ fn a_citation_of_the_document_is_shown_as_the_document_holds_it() {
         {"uris":[tide], "itemData":other},
     ]));
     let shown = picker.edit(&asked);
-    let whole = ["Island Atlas", "Lost Lanterns", "Another Work Entirely"];
+    let whole = ["Lost Lanterns", "Another Work Entirely", "Island Atlas"];
     assert_eq!(titles(&shown), whole);
-    assert_eq!(shown.citation[0].details.locator.as_ref().unwrap().value, "17");
-    assert_eq!(shown.citation[0].details.prefix.as_deref(), Some("see "));
+    assert_eq!(shown.citation[2].details.locator.as_ref().unwrap().value, "17");
+    assert_eq!(shown.citation[2].details.prefix.as_deref(), Some("see "));
     let preview = shown.screen.preview.clone().unwrap().text;
     for part in ["see Vale", "17", "Fen", "1999", "Reed", "1987"] {
         assert!(preview.contains(part), "{part}: {preview}");
@@ -373,9 +373,9 @@ fn a_citation_of_the_document_is_shown_as_the_document_holds_it() {
     };
     unchanged(picker.answer_to());
     // What only the document has shows no key of Ibis's own, and can't be cited once more.
-    assert!(shown.citation[0].row.citation_key.is_some());
-    assert_eq!(shown.citation[1].row.citation_key, None);
-    let occurrence = shown.citation[1].edit_target.occurrence.unwrap();
+    assert!(shown.citation[2].row.citation_key.is_some());
+    assert_eq!(shown.citation[0].row.citation_key, None);
+    let occurrence = shown.citation[0].edit_target.occurrence.unwrap();
     let again = picker.act(PickerIntent::Repeat { occurrence });
     assert_eq!(titles(&again), whole);
     assert!(

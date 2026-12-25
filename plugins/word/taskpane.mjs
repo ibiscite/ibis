@@ -1013,7 +1013,7 @@ export function mountPane(page, office, word, host, platform) {
     library.showQuery(state.query ?? "");
     const target = state.screen.actions.find((action) => action.id === "page")?.edit_target;
     if (details && target && sameItem(target.item, item)) {
-      const entry = state.citation[target.index];
+      const entry = state.citation.find(({ edit_target }) => edit_target.index === target.index);
       state = await library.act({ intent: "details", target, details: { ...entry.details, ...details } });
     }
     clearDetails();

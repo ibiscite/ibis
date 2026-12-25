@@ -520,6 +520,8 @@ enum PickerWord {
     case pickerOnlineFreeCopy
     case pickerOnlineLookup
     case pickerOnlineRetraction
+    case pickerOrderKept
+    case pickerOrderStyle
     case pickerReloadLibrary
     case pickerReopenLast
     case pickerRowQuickLookPdf
@@ -1555,6 +1557,8 @@ enum PickerWords {
             .pickerOnlineFreeCopy: "ابحث عن نسخة مجانية",
             .pickerOnlineLookup: "ابحث على الإنترنت",
             .pickerOnlineRetraction: "تحقّق من سحب أو تصحيح",
+            .pickerOrderKept: "يُحافَظ على ترتيبك",
+            .pickerOrderStyle: "الترتيب حسب النمط",
             .pickerReloadLibrary: "أعد تحميل المكتبة",
             .pickerReopenLast: "أعد استخدام آخر استشهاد",
             .pickerRowQuickLookPdf: "نظرة سريعة على PDF",
@@ -2522,6 +2526,8 @@ enum PickerWords {
             .pickerOnlineFreeCopy: "Find Free Copy",
             .pickerOnlineLookup: "Look Up Online",
             .pickerOnlineRetraction: "Check for Retraction or Correction",
+            .pickerOrderKept: "Keeping your order",
+            .pickerOrderStyle: "Sorted by style",
             .pickerReloadLibrary: "Reload Library",
             .pickerReopenLast: "Reuse Last Citation",
             .pickerRowQuickLookPdf: "Quick Look PDF",
@@ -3489,6 +3495,8 @@ enum PickerWords {
             .pickerOnlineFreeCopy: "Buscar copia gratuita",
             .pickerOnlineLookup: "Buscar en línea",
             .pickerOnlineRetraction: "Comprobar si ha habido una retractación o corrección",
+            .pickerOrderKept: "Se conserva tu orden",
+            .pickerOrderStyle: "En el orden del estilo",
             .pickerReloadLibrary: "Volver a cargar la biblioteca",
             .pickerReopenLast: "Reutilizar la última cita",
             .pickerRowQuickLookPdf: "Ver PDF en Vista rápida",
@@ -4456,6 +4464,8 @@ enum PickerWords {
             .pickerOnlineFreeCopy: "無料版を探す",
             .pickerOnlineLookup: "オンラインで照会",
             .pickerOnlineRetraction: "撤回や訂正を確認",
+            .pickerOrderKept: "指定した順序を保持",
+            .pickerOrderStyle: "引用スタイル順",
             .pickerReloadLibrary: "ライブラリを再読み込み",
             .pickerReopenLast: "最後の引用を再利用",
             .pickerRowQuickLookPdf: "PDFをクイックルック",
@@ -5423,6 +5433,8 @@ enum PickerWords {
             .pickerOnlineFreeCopy: "查找免费副本",
             .pickerOnlineLookup: "在线查询",
             .pickerOnlineRetraction: "检查撤稿或更正",
+            .pickerOrderKept: "保持你的顺序",
+            .pickerOrderStyle: "按样式排序",
             .pickerReloadLibrary: "重新载入文献库",
             .pickerReopenLast: "重复使用上一条引用",
             .pickerRowQuickLookPdf: "快速查看 PDF",

@@ -189,6 +189,7 @@ impl ScreenInput<'_> {
                 let enabled = (cmd.enabled)(&context) || notice_command == Some(id);
                 let label = match id {
                     Toggle => toggle.clone(),
+                    KeepOrder if self.keep_order => w("picker-use-style-order"),
                     ReferenceList => reference_list_label.clone(),
                     Actions if mac => w("picker-commands"),
                     Copy => copy.clone(),

@@ -297,6 +297,7 @@ picker-no-matches = 没有匹配的参考文献
 picker-no-matches-for = 没有与“{ $query }”匹配的结果
 picker-no-matches-in-library = “{ $name }”中没有匹配项。请在线查询，或减少搜索词。
 picker-more = 更多
+picker-use-style-order = 使用样式顺序
 picker-keep-my-order = 保持我的顺序
 picker-keep-open = 保持窗口打开
 picker-change-format = 更改格式…

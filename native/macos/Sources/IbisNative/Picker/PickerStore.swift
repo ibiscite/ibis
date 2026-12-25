@@ -170,6 +170,10 @@ final class PickerStore: ObservableObject {
     weak var panel: PickerPanel?
     weak var searchField: NSTextField?
     weak var locatorField: NSTextField?
+    weak var locatorMenu: NSPopUpButton?
+    weak var prefixField: NSTextField?
+    weak var suffixField: NSTextField?
+    weak var formMenu: NSPopUpButton?
     /// A paste was copied instead for want of access; the app asks once.
     var needsPasteAccess: (() -> Void)?
     /// A citation reached the app: the menu bar item nods.
@@ -1367,9 +1371,11 @@ final class PickerStore: ObservableObject {
         }
         if case .selected? = intent, selectionIsComing { selectionShown(next.querySelected == true && query == next.query) }
         if let editingTarget, editingTarget.occurrence == nil, promotedEditingOccurrence == nil {
-            if let previous = entry(editingTarget), let index = Int(exactly: previous.editTarget.index),
-               next.citation.indices.contains(index), next.citation[index].row.id == editingTarget.item {
-                promotedEditingOccurrence = next.citation[index].occurrence
+            if let previous = entry(editingTarget),
+               let promoted = next.citation.first(where: {
+                   $0.editTarget.index == previous.editTarget.index && $0.row.id == editingTarget.item
+               }) {
+                promotedEditingOccurrence = promoted.occurrence
             }
         }
         state = next
@@ -1998,9 +2004,8 @@ final class PickerStore: ObservableObject {
 
     func edit(_ target: PickerEditTarget?) {
         guard let target, target.revision == state?.revision,
-              let index = Int(exactly: target.index), citation.indices.contains(index),
-              citation[index].editTarget == target else { return }
-        edit(citation[index].target)
+              let entry = citation.first(where: { $0.editTarget == target }) else { return }
+        edit(entry.target)
     }
 
     func edit(_ target: CitationTarget) {
@@ -2088,8 +2093,8 @@ final class PickerStore: ObservableObject {
     private func examples(for target: CitationTarget) {
         formsTask?.cancel()
         guard let preview = state?.screen.preview, !preview.ticket.isEmpty,
-              let entry = entry(target), let index = citation.firstIndex(where: { $0.target == entry.target }) else { return }
-        let request = PickerFormsRequest(contentHash: preview.contentHash, item: UInt64(index), ticket: preview.ticket)
+              let entry = entry(target) else { return }
+        let request = PickerFormsRequest(contentHash: preview.contentHash, item: entry.editTarget.index, ticket: preview.ticket)
         formsTask = Task {
             guard let reply = try? await engine.forms(request), !Task.isCancelled else { return }
             formExamples = reply.forms
