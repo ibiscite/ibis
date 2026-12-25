@@ -330,10 +330,7 @@ impl<'a> Metadata<'a> {
             author: authors.next().flatten(),
             coauthors: authors.take(12).flatten().collect(),
             journal: get("container-title").and_then(Value::as_str).map(title_words),
-            year: get("issued")
-                .and_then(|date| date.pointer("/date-parts/0/0"))
-                .and_then(Value::as_u64)
-                .and_then(|year| year.try_into().ok()),
+            year: ibis_core::summary::issued_year(get("issued")).and_then(|year| year.try_into().ok()),
             title: get("title").and_then(Value::as_str).map(title_words),
             written_title: get("title").and_then(Value::as_str),
             doi,

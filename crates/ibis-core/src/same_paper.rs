@@ -56,7 +56,7 @@ impl Description {
             title: words(&text("title")),
             authors: names(if csl.contains_key("author") { "author" } else { "editor" }),
             translators: names("translator"),
-            year: csl.get("issued").and_then(year),
+            year: crate::summary::issued_year(csl.get("issued")).map(|year| year.to_string()),
             edition: edition(&text("edition")),
             // A document is what a source calls anything it has no name for.
             kind: Some(text("type")).filter(|kind| kind != "document").unwrap_or_default(),
@@ -327,20 +327,6 @@ pub fn words(text: &str) -> Vec<String> {
         .filter(|word| !word.is_empty())
         .map(str::to_owned)
         .collect()
-}
-
-/// The year of a CSL date, also of one kept as its source wrote it.
-pub fn year(date: &Value) -> Option<String> {
-    let part = date.pointer("/date-parts/0/0");
-    part.and_then(|year| {
-        year.as_i64()
-            .map(|year| year.to_string())
-            .or_else(|| year.as_str().map(str::to_owned))
-    })
-    .or_else(|| {
-        let text = date.get("literal").or_else(|| date.get("raw"))?.as_str()?;
-        crate::citable::literal_year(text).map(|(year, _)| year.to_string())
-    })
 }
 
 #[cfg(test)]
