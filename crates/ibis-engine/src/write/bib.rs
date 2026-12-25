@@ -272,6 +272,8 @@ pub(crate) fn remove_appended(
     let before = read(&file.path)?;
     let bibliography = BibFile::for_adding(&before).map_err(problem)?;
     let current = match bibliography.entry(key) {
+        // Its key still stands here, in an entry that changed since.
+        Err(EditProblem::NotFound) if bibliography.key_taken(key) => return Err(WriteProblem::Changed.into()),
         Err(EditProblem::NotFound) => return Ok(()),
         current => current.map_err(problem)?,
     };

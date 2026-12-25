@@ -659,6 +659,60 @@ fn a_paper_already_in_a_messy_library_is_found_or_its_line_is_named() {
 }
 
 #[test]
+fn a_paper_that_only_bibtex_reads_is_not_added_twice() {
+    for (text, line) in [
+        (
+            "@book{old, title={The Clockwork Atlas}, doi={10.0000/atlas}, note={Bought for $5}}\n",
+            1,
+        ),
+        ("@book{one, title={One}}\n@book{one, doi={10.0000/atlas}}\n", 2),
+        (
+            "@string{pub = {Press}\n\n@book{old, title={The Clockwork Atlas}}\n}\n",
+            1,
+        ),
+        ("Notes\n\n@my-type{old, title={The Clockwork Atlas}}\n", 3),
+    ] {
+        let fixture = messy(text);
+        let same = json!({"type":"book", "title":"The Clockwork Atlas", "DOI":"10.0000/atlas"});
+        let refused = fixture.add_by_person(same).err().expect(text);
+        assert_eq!(refused.kind(), WriteProblem::SameUnread, "{text}");
+        let detail = EngineError::from(refused).detail.unwrap();
+        assert_eq!(detail.line, std::num::NonZeroU32::new(line), "{text}");
+        assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), text);
+    }
+}
+
+#[test]
+fn an_added_entry_that_changed_since_is_not_said_to_be_removed() {
+    for change in ["comma", "case"] {
+        let fixture = messy("");
+        let new = json!({"type":"book", "title":"Quiet Signals of the Coast"});
+        let Ok(AddOutcome::Added { proposal, .. }) = fixture.add_by_person(new) else {
+            panic!("added")
+        };
+        let added = fs::read_to_string(&fixture.bib).unwrap();
+        let key = added.split(['{', ',']).nth(1).unwrap();
+        let changed = match change {
+            "comma" => added.replacen(&format!("{key},"), key, 1),
+            _ => added.replacen(key, &key.to_uppercase(), 1),
+        };
+        assert_ne!(changed, added);
+        fs::write(&fixture.bib, &changed).unwrap();
+        let undone = (fixture.engine).undo_addition(&fixture.settings, &proposal.id, &Cancellation::default());
+        assert_eq!(undone.unwrap_err().kind(), WriteProblem::Changed, "{changed}");
+        assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), changed);
+    }
+}
+
+#[test]
+fn an_addition_beside_repeated_keys_is_the_only_change_shown() {
+    let after = format!("{MESSY}\n@book{{new, title={{New}}}}\n");
+    let shown = super::bibtools::change_set("library.bib", MESSY, &after, &[], Fingerprint::of_bytes(b""));
+    let entries: Vec<_> = shown.entries.iter().map(|entry| entry.key.as_str()).collect();
+    assert_eq!(entries, ["new"]);
+}
+
+#[test]
 fn an_ai_app_hears_that_a_paper_is_there_without_a_lookup() {
     let fixture = messy(MESSY);
     let ask = |identifier: &str| {

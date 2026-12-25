@@ -809,6 +809,7 @@ impl Engine {
         let place = self.proposal_path(library).and_then(|path| Chosen::file(&path).ok());
         place.and_then(|path| Target::of(path).ok()).is_some_and(|file| {
             bib::ours(&file.resolved).is_ok()
+                && std::fs::metadata(&file.resolved).is_ok_and(|file| !file.permissions().readonly())
                 && bib::read(&file.path).is_ok_and(|text| BibFile::for_adding(&text).is_ok())
         })
     }
@@ -1315,8 +1316,8 @@ impl Identity {
         }
     }
 
-    /// The line of an entry this work may be in: one that can't be read, or one
-    /// kept from the library because an earlier entry has its key.
+    /// The line of an entry this work may be in though the library doesn't show
+    /// it: one that can't be read, or one whose key an earlier entry has.
     fn unread_in(&self, file: &BibFile<'_>, library: &ibis_sources::LoadedLibrary) -> Option<usize> {
         let repeat = library.repeats.iter().find(|record| self.matches(&Self::of(record)));
         let repeat = repeat
@@ -1325,7 +1326,7 @@ impl Identity {
         // A short title is in many texts that are not this work.
         let title = (self.title.split(' ').count() > 2).then(|| format!(" {} ", self.title));
         let same = |text: &str| {
-            let lower = text.to_lowercase();
+            let lower = text.to_lowercase().replace('\\', "");
             let plain = ibis_core::same_paper::words(&text.replace(['{', '}'], "")).join(" ");
             self.ids
                 .iter()
@@ -1334,6 +1335,13 @@ impl Identity {
                 || title.as_ref().is_some_and(|title| format!(" {plain} ").contains(title))
         };
         let unread = file.unread().iter().find(|(_, text)| same(text)).map(|(line, _)| *line);
+        let mut keys = std::collections::BTreeMap::<String, usize>::new();
+        for entry in file.entries() {
+            *keys.entry(entry.key.to_lowercase()).or_default() += 1;
+        }
+        let hidden = |key: &str| library.damaged_keys.contains_key(key) || keys[&key.to_lowercase()] > 1;
+        let mut entries = file.entries().iter().filter(|entry| hidden(&entry.key));
+        let unread = unread.or_else(|| entries.find(|entry| same(entry.text())).map(|entry| entry.line()));
         unread.or_else(|| {
             let title = ibis_core::same_paper::words(repeat?);
             let mut entries = file.entries().iter();

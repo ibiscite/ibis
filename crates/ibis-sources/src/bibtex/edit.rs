@@ -28,7 +28,8 @@ pub struct BibFile<'a> {
     text: &'a str,
     scan: KeyScan,
     entries: Vec<Entry<'a>>,
-    /// Where each part that could not be read starts, and its text.
+    /// Where each part that could not be read, or that BibTeX may read an entry
+    /// in, starts, and its text.
     unread: Vec<(usize, &'a str)>,
     /// Text that may hold a key beside those read: BibTeX reads an entry inside
     /// `@string`, `@preamble` and `@comment`, and a macro may give an alias.
@@ -63,6 +64,33 @@ fn names(text: &str, key: &str) -> bool {
     })
 }
 
+/// Text between entries that may be one, and the line where it would start.
+fn gap(line: usize, text: &str) -> Option<(usize, &str)> {
+    let at = text.find('@')?;
+    Some((line + text[..at].matches('\n').count(), text))
+}
+
+/// Whether an entry opens a quoted value that nothing in it closes. BibTeX goes
+/// on at the next entry, but Biber reads the rest of the file as that value.
+fn lost_quote(text: &str) -> bool {
+    let entry = &text[text.find('@').unwrap_or(0)..];
+    if entry.get(..8).is_some_and(|kind| kind.eq_ignore_ascii_case("@comment")) {
+        return false;
+    }
+    let mut depth = 0_i32;
+    let mut quoted = false;
+    for ch in entry.chars() {
+        match ch {
+            '{' | '(' if depth == 0 => depth = 1,
+            '{' => depth += 1,
+            '}' => depth -= 1,
+            '"' if depth == 1 => quoted = !quoted,
+            _ => {}
+        }
+    }
+    quoted
+}
+
 impl<'a> BibFile<'a> {
     pub fn read(text: &'a str) -> Result<Self, EditProblem> {
         let scan = scan(text);
@@ -83,7 +111,11 @@ impl<'a> BibFile<'a> {
         if scan.limited || scan.full {
             return Err(EditProblem::Damaged);
         }
-        Self::of(text, scan)
+        let file = Self::of(text, scan)?;
+        match file.unread.iter().find(|(_, text)| lost_quote(text)) {
+            Some((line, _)) => Err(EditProblem::NotClosed(*line)),
+            None => Ok(file),
+        }
     }
 
     fn of(text: &'a str, scan: KeyScan) -> Result<Self, EditProblem> {
@@ -102,11 +134,12 @@ impl<'a> BibFile<'a> {
         let (mut end, mut end_line) = (0, 1);
         for block in &blocks {
             let start = block.text.as_ptr() as usize - text.as_ptr() as usize;
-            unread.extend(Some((end_line, &text[end..start])).filter(|(_, gap)| gap.contains('@')));
+            unread.extend(gap(end_line, &text[end..start]));
             end = start + block.text.len();
             end_line = block.line + block.text.matches('\n').count();
             if matches!(block.kind.as_str(), "comment" | "preamble" | "string") {
                 held.push(block.text);
+                unread.extend(Some((block.line, block.text)).filter(|(_, text)| text[1..].contains('@')));
                 continue;
             }
             let body = block.body.as_ptr() as usize - text.as_ptr() as usize;
@@ -133,7 +166,7 @@ impl<'a> BibFile<'a> {
                     .collect(),
             });
         }
-        unread.extend(Some((end_line, &text[end..])).filter(|(_, gap)| gap.contains('@')));
+        unread.extend(gap(end_line, &text[end..]));
         for entry in &entries {
             held.extend(entry.written("ids"));
         }
@@ -146,7 +179,7 @@ impl<'a> BibFile<'a> {
         })
     }
 
-    /// The parts that could not be read, each with the line it starts on.
+    /// The parts that could not be read or may hide an entry, each with the line it starts on.
     pub fn unread(&self) -> &[(usize, &'a str)] {
         &self.unread
     }
@@ -597,6 +630,7 @@ mod tests {
             (format!("{comma}@article{{broken, title={{open\n\n{comma}"), 5),
             (format!("{comma}@comment{{never closed\n"), 5),
             (format!("{comma}@my-type{{k, title={{open\n"), 5),
+            (format!("{comma}@misc{{quote, title=\"open}}, year=2000}}\n"), 5),
         ] {
             assert_eq!(
                 BibFile::for_adding(&open).err(),
