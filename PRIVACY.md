@@ -81,11 +81,12 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   Zotero 10 uses its authorized desktop API. The system password store keeps
   the remembered local Zotero API key outside settings exports.
   An AI app with terminal access can edit files its account can edit.
-- **Search text:** local search can use note text and attachment text after
-  ranking metadata. It prepares a bounded in-memory index in the background
-  from Zotero’s saved text and, when the PDF reader is available, from PDFs
+- **Search text:** local search can use notes, the words you marked and commented in
+  Zotero's PDFs, and attachment text after ranking metadata. It prepares a bounded in-memory
+  index in the background from Zotero and, when the PDF reader is available, from PDFs
   inside a file library’s folder. Search replies give the matching field.
-  MCP search uses attachment matches only with the library’s attachment grant.
+  Marked words and comments never go to disk. MCP search never uses them or your notes, and
+  uses attachment matches only with the library’s attachment grant.
 - **A folder of PDFs:** `ibis sources keep --file FOLDER` reads each new PDF
   in the folder in a separate process and appends what the PDF says about
   itself to `ibis-references.bib` in that folder, keeping the replaced file in

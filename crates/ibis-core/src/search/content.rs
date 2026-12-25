@@ -9,15 +9,44 @@ use crate::{
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_BYTES: usize = 16 * 1024 * 1024;
+const MAX_MARK_BYTES: usize = 16 * 1024 * 1024;
 const MAX_DOCUMENT_BYTES: usize = 2 * 1024 * 1024;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct SearchContent {
     texts: BTreeMap<ItemRef, Document>,
     bytes: usize,
+    marks: BTreeMap<ItemRef, Marks>,
+    mark_bytes: usize,
 }
 
-#[derive(Default)]
+/// The highlights of one paper, in reading order. Each is searched alone, so
+/// words from two of them never add up to a match.
+#[derive(Clone, Default)]
+pub(super) struct Marks {
+    pub list: Vec<Mark>,
+    /// Some highlight, or part of one, is not here.
+    pub incomplete: bool,
+}
+
+#[derive(Clone)]
+pub(super) struct Mark {
+    /// The marked words, then the comment, two spaces apart.
+    pub text: String,
+    /// The page as the PDF or the person numbers it.
+    pub page: Option<String>,
+}
+
+/// The pages of the highlights that match a search.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HighlightPages {
+    /// Each page once, in reading order; unnumbered ones are left out.
+    pub known: Vec<String>,
+    /// The page of every match, when no other is possible.
+    pub certain: Option<String>,
+}
+
+#[derive(Clone, Default)]
 pub(super) struct Document {
     notes: String,
     attachments: String,
@@ -37,7 +66,7 @@ impl Document {
 pub enum TextAccess<'a> {
     #[default]
     Local,
-    /// Connected agents cannot search notes. They can search attachment text
+    /// Connected agents cannot search notes or highlights. They can search attachment text
     /// only in libraries whose existing attachment grant allows it.
     Agent(&'a BTreeSet<LibraryId>),
 }
@@ -62,6 +91,31 @@ impl SearchContent {
 
     pub fn add_attachment(&mut self, parent: ItemRef, text: &str) {
         self.add(parent, MatchField::Attachment, text);
+    }
+
+    /// Add a highlight of `parent`, in reading order. `whole` is false when some of it is missing.
+    pub fn add_highlight(&mut self, parent: ItemRef, text: &str, comment: &str, page: Option<&str>, whole: bool) {
+        let marks = self.marks.entry(parent).or_default();
+        marks.incomplete |= !whole;
+        let mut words = normalize(text);
+        push_apart(&mut words, &normalize(comment));
+        if words.is_empty() {
+            return;
+        }
+        let bytes = words.len() + page.map_or(0, str::len);
+        if self.mark_bytes + bytes > MAX_MARK_BYTES {
+            marks.incomplete = true;
+            return;
+        }
+        self.mark_bytes += bytes;
+        marks.list.push(Mark {
+            text: words,
+            page: page.map(str::to_owned),
+        });
+    }
+
+    pub(super) fn marks(&self) -> impl Iterator<Item = (&ItemRef, &Marks)> {
+        self.marks.iter()
     }
 
     pub fn has_room(&self) -> bool {

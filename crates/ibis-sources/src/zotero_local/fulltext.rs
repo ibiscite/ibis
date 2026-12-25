@@ -11,12 +11,13 @@
 //! moves every break. So page breaks are trusted only when they separate exactly
 //! the number of pages Zotero recorded; otherwise the text has no pages.
 
-use super::{api, valid_key};
+use super::{HighlightText, api, valid_key};
 use crate::zotero_local::api::{LiveError, Transport};
 use ibis_core::contract::Fingerprint;
 use ibis_core::zotero::Library;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// The most text one attachment may hold for Ibis to read it.
@@ -93,6 +94,7 @@ pub enum ChildKind {
 /// A bounded inventory for one published library. A failed kind is unknown.
 #[derive(Default, PartialEq, Eq)]
 pub(crate) struct SearchChildren {
+    pub highlights: Option<Vec<(String, HighlightText)>>,
     pub pdfs: Option<BTreeSet<String>>,
     pub notes: Option<BTreeSet<String>>,
     pub note_text: Vec<(String, String)>,
@@ -115,7 +117,8 @@ pub(crate) fn search_children(
         transport,
         library,
         revision,
-        ChildKind::Pdf,
+        "attachment",
+        None,
         cancelled,
         |parent, data| {
             if pdf(data) {
@@ -133,6 +136,7 @@ pub(crate) fn search_children(
                 let version = data.get("version").and_then(Value::as_u64).unwrap_or_default();
                 attachments.push((parent.to_owned(), key.to_owned(), version));
             }
+            Ok(())
         },
     )
     .is_ok()
@@ -143,29 +147,164 @@ pub(crate) fn search_children(
     }
     let mut notes = BTreeSet::new();
     let mut note_text = Vec::new();
-    if visit_children(
-        transport,
-        library,
-        revision,
-        ChildKind::Note,
-        cancelled,
-        |parent, data| {
-            notes.insert(parent.to_owned());
-            if let Some(note) = data
-                .get("note")
-                .and_then(Value::as_str)
-                .filter(|note| note.len() <= 64 * 1024)
-            {
-                note_text.push((parent.to_owned(), note.to_owned()));
-            }
-        },
-    )
+    if visit_children(transport, library, revision, "note", None, cancelled, |parent, data| {
+        notes.insert(parent.to_owned());
+        if let Some(note) = data
+            .get("note")
+            .and_then(Value::as_str)
+            .filter(|note| note.len() <= 64 * 1024)
+        {
+            note_text.push((parent.to_owned(), note.to_owned()));
+        }
+        Ok(())
+    })
     .is_ok()
     {
         found.notes = Some(notes);
         found.note_text = note_text;
     }
     found
+}
+
+#[derive(Default)]
+pub(crate) struct AnnotationList {
+    server: String,
+    version: u64,
+    rows: BTreeMap<String, Arc<Annotation>>,
+}
+
+struct Annotation {
+    version: u64,
+    sort: String,
+    highlight: Option<HighlightText>,
+}
+
+impl AnnotationList {
+    pub(crate) fn is_at(&self, server: &str, version: u64) -> bool {
+        self.server == server && self.version == version
+    }
+
+    pub(crate) fn join(&self, children: &mut SearchChildren) {
+        let parents: BTreeMap<_, _> = children
+            .attachments
+            .iter()
+            .map(|(paper, file, _)| (file, paper))
+            .collect();
+        let mut found: Vec<_> = self
+            .rows
+            .values()
+            .filter_map(|row| {
+                let mark = row.highlight.as_ref()?;
+                Some((*parents.get(&mark.attachment)?, &row.sort, mark))
+            })
+            .collect();
+        found.sort_unstable_by_key(|&(paper, sort, mark)| (paper, &mark.attachment, sort, &mark.key));
+        children.highlights = Some(
+            found
+                .into_iter()
+                .map(|(paper, _, mark)| (paper.clone(), mark.clone()))
+                .collect(),
+        );
+    }
+}
+
+pub(crate) fn annotations(
+    transport: &mut impl Transport,
+    library: Library,
+    revision: (&str, u64),
+    previous: Option<&AnnotationList>,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<AnnotationList, LiveError> {
+    let mut list = AnnotationList {
+        server: revision.0.to_owned(),
+        version: revision.1,
+        ..Default::default()
+    };
+    let previous = previous.filter(|old| old.server == revision.0 && old.version <= revision.1);
+    let delta = if let Some(old) = previous {
+        if cancelled() {
+            return Err(LiveError::Cancelled);
+        }
+        let response = api::request(
+            transport,
+            library,
+            &format!("{}/items?itemType=annotation&format=versions", prefix(library)),
+        )?;
+        if super::live::metadata(&response)? != revision {
+            return Err(LiveError::Changing);
+        }
+        let total = response
+            .header("Total-Results")
+            .and_then(|n| n.parse::<usize>().ok())
+            .ok_or(LiveError::Incomplete)?;
+        if total > MAX_CHILD_ROWS {
+            return Err(LiveError::Limit);
+        }
+        let versions: BTreeMap<String, u64> =
+            serde_json::from_slice(&response.body).map_err(|_| LiveError::Incomplete)?;
+        if versions.len() != total || !versions.keys().all(|key| valid_key(key)) {
+            return Err(LiveError::Incomplete);
+        }
+        Some((old, versions))
+    } else {
+        None
+    };
+    let mut read = |since: Option<u64>, list: &mut AnnotationList| {
+        visit_children(
+            transport,
+            library,
+            revision,
+            "annotation",
+            since,
+            cancelled,
+            |parent, data| {
+                let key = data["key"].as_str().ok_or(LiveError::Incomplete)?;
+                let version = data["version"].as_u64().ok_or(LiveError::Incomplete)?;
+                let kind = data["annotationType"].as_str().ok_or(LiveError::Incomplete)?;
+                let field = |name: &str| match &data[name] {
+                    Value::Null => Ok(""),
+                    value => value.as_str().ok_or(LiveError::Incomplete),
+                };
+                let highlight = HighlightText::new(
+                    parent,
+                    key,
+                    super::AnnotationKind::from_name(kind),
+                    Some(field("annotationText")?),
+                    Some(field("annotationComment")?),
+                    field("annotationPageLabel")?,
+                );
+                list.rows.insert(
+                    key.to_owned(),
+                    Arc::new(Annotation {
+                        version,
+                        sort: field("annotationSortIndex")?.to_owned(),
+                        highlight,
+                    }),
+                );
+                Ok(())
+            },
+        )
+    };
+    if let Some((old, versions)) = delta {
+        read(Some(old.version), &mut list)?;
+        // Restoring a PDF brings back annotations older than the watermark.
+        for key in versions.keys() {
+            if let Some(row) = old.rows.get(key) {
+                list.rows.entry(key.clone()).or_insert_with(|| row.clone());
+            }
+        }
+        if list
+            .rows
+            .iter()
+            .map(|(key, row)| (key, &row.version))
+            .eq(versions.iter())
+        {
+            return Ok(list);
+        }
+        list.rows.clear();
+    }
+    read(None, &mut list)?;
+    Ok(list)
 }
 
 /// An attachment's `lastRead`: seconds since 1970, or a date-time.
@@ -194,31 +333,36 @@ fn visit_children(
     transport: &mut impl Transport,
     library: Library,
     revision: (&str, u64),
-    kind: ChildKind,
+    item_type: &str,
+    since: Option<u64>,
     cancelled: &dyn Fn() -> bool,
-    mut visit: impl FnMut(&str, &Value),
+    mut visit: impl FnMut(&str, &Value) -> Result<(), LiveError>,
 ) -> Result<(), LiveError> {
-    let item_type = match kind {
-        ChildKind::Pdf => "attachment",
-        ChildKind::Note => "note",
-    };
+    let since = since.map(|v| format!("&since={v}")).unwrap_or_default();
+    let annotation = item_type == "annotation";
+    let max_bytes = if annotation { 256 * 1024 * 1024 } else { MAX_CHILD_BYTES };
     let mut start = 0;
     let mut bytes = 0usize;
-    let deadline = Instant::now() + CHILD_TIMEOUT;
+    let deadline = Instant::now()
+        + if annotation {
+            Duration::from_secs(30)
+        } else {
+            CHILD_TIMEOUT
+        };
     let mut expected = None;
     let mut keys = BTreeSet::new();
     loop {
         if cancelled() {
             return Err(LiveError::Cancelled);
         }
-        if start >= MAX_CHILD_ROWS || bytes > MAX_CHILD_BYTES || Instant::now() >= deadline {
+        if start >= MAX_CHILD_ROWS || bytes > max_bytes || Instant::now() >= deadline {
             return Err(LiveError::Limit);
         }
         let response = api::request(
             transport,
             library,
             &format!(
-                "{}/items?itemType={item_type}&format=json&include=data&limit={CHILD_PAGE_SIZE}&start={start}",
+                "{}/items?itemType={item_type}&format=json&include=data&limit={CHILD_PAGE_SIZE}&start={start}{since}",
                 prefix(library)
             ),
         )?;
@@ -226,7 +370,7 @@ fn visit_children(
             return Err(LiveError::Cancelled);
         }
         bytes += response.body.len();
-        if bytes > MAX_CHILD_BYTES {
+        if bytes > max_bytes {
             return Err(LiveError::Limit);
         }
         let total = response
@@ -252,7 +396,8 @@ fn visit_children(
                 .ok_or(LiveError::Incomplete)?;
             let data = row.get("data").ok_or(LiveError::Incomplete)?;
             if data.get("itemType").and_then(Value::as_str) != Some(item_type)
-                || data.get("key").is_some_and(|value| value.as_str() != Some(key))
+                // A note is read without its own key; the others are joined by it.
+                || data.get("key").map_or(item_type != "note", |value| value.as_str() != Some(key))
                 || !keys.insert(key.to_owned())
             {
                 return Err(LiveError::Incomplete);
@@ -268,7 +413,9 @@ fn visit_children(
                     .as_str()
                     .filter(|key| valid_key(key))
                     .ok_or(LiveError::Incomplete)?;
-                visit(parent, data);
+                visit(parent, data)?;
+            } else if annotation {
+                return Err(LiveError::Incomplete);
             }
         }
         start += rows.len();
@@ -526,6 +673,30 @@ mod tests {
     }
 
     #[test]
+    fn a_file_without_its_own_key_leaves_the_files_unknown() {
+        struct Files(&'static str);
+        impl Transport for Files {
+            fn get(&mut self, path: &str) -> Result<Response, TransportError> {
+                let file = |key: &str, own: &str| {
+                    format!(
+                        r#"{{"key":"{key}","data":{{{own}"itemType":"attachment","parentItem":"SYNTH001","linkMode":"linked_file","contentType":"application/pdf"}}}}"#
+                    )
+                };
+                if path.contains("itemType=note") {
+                    return Ok(child_page("4", "0", b"[]".to_vec()));
+                }
+                let files = [file("PDF00001", r#""key":"PDF00001","#), file("PDF00002", self.0)];
+                Ok(child_page("4", "2", format!("[{}]", files.join(",")).into_bytes()))
+            }
+        }
+        // A highlight of a file left out here would be missed, and another's page look certain.
+        for (own, files) in [(r#""key":"PDF00002","#, Some(2)), ("", None)] {
+            let children = search_children(&mut Files(own), Library::User, ("invented", 4), &|| false);
+            assert_eq!(children.pdfs.map(|_| children.attachments.len()), files);
+        }
+    }
+
+    #[test]
     fn a_failed_page_leaves_its_kind_unknown_but_keeps_the_other_kind() {
         struct Inventory(usize);
         impl Transport for Inventory {
@@ -535,13 +706,13 @@ mod tests {
                         "itemType=attachment&format=json&include=data&limit=1000&start=0",
                         "4",
                         "2",
-                        r#"[{"key":"PDF00001","data":{"itemType":"attachment","parentItem":"SYNTH001","contentType":"application/pdf"}}]"#,
+                        r#"[{"key":"PDF00001","data":{"key":"PDF00001","itemType":"attachment","parentItem":"SYNTH001","contentType":"application/pdf"}}]"#,
                     ),
                     (
                         "itemType=attachment&format=json&include=data&limit=1000&start=1",
                         "5",
                         "2",
-                        r#"[{"key":"PDF00002","data":{"itemType":"attachment","parentItem":"SYNTH002","contentType":"application/pdf"}}]"#,
+                        r#"[{"key":"PDF00002","data":{"key":"PDF00002","itemType":"attachment","parentItem":"SYNTH002","contentType":"application/pdf"}}]"#,
                     ),
                     (
                         "itemType=note&format=json&include=data&limit=1000&start=0",

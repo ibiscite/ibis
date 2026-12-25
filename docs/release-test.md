@@ -95,7 +95,8 @@ Then, on each system:
    there, open it once from Add-ins > Developer Add-ins.
 3. Cite tab: search, Return inserts a live field. Shift+Return between two searches
    makes one citation of both. A Zotero highlight from the last 10 minutes
-   shows as a card; with an empty search, Return cites it.
+   shows as a card; with an empty search, Return cites it. Two words of an older
+   highlight find its paper, and the citation has the page the PDF shows.
 4. Document tab: the count matches the citations. Insert Bibliography, then
    the button reads Go to Bibliography and goes there.
 5. Document Preferences: change the style; every citation and the bibliography

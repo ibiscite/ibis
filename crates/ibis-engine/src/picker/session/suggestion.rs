@@ -313,14 +313,7 @@ impl SuggestionCard {
         {
             return None;
         }
-        let locator = Locator {
-            term: LocatorTerm::Page,
-            value: highlight.page_label.filter(|label| {
-                !label.trim().is_empty()
-                    && label.len() <= ibis_core::locator::MAX_LOCATOR_LEN
-                    && !label.chars().any(char::is_control)
-            })?,
-        };
+        let locator = super::super::page_locator(&highlight.page_label?)?;
         let item = ItemRef {
             library,
             key: highlight.parent_key,

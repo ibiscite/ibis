@@ -99,6 +99,49 @@ const MAX_ANNOTATION_BYTES: usize = 16 * 1024;
 /// The most lines drawn for one annotation on one page.
 const MAX_ANNOTATION_RECTS: usize = 500;
 
+/// A highlight or underline in Zotero's reading order.
+#[derive(Clone, PartialEq, Eq)]
+pub struct HighlightText {
+    pub attachment: String,
+    pub key: String,
+    pub text: String,
+    pub comment: String,
+    pub page_label: Option<String>,
+    /// False if a field exceeded its byte limit.
+    pub whole: bool,
+}
+
+impl HighlightText {
+    fn new(
+        attachment: &str,
+        key: &str,
+        kind: Option<AnnotationKind>,
+        text: Option<&str>,
+        comment: Option<&str>,
+        label: &str,
+    ) -> Option<Self> {
+        if !matches!(kind, Some(AnnotationKind::Highlight | AnnotationKind::Underline)) {
+            return None;
+        }
+        // SQLite can omit oversized fields before copying them into a row.
+        let text = text.filter(|s| s.len() <= MAX_ANNOTATION_BYTES);
+        let comment = comment.filter(|s| s.len() <= MAX_ANNOTATION_BYTES);
+        let label = label.trim();
+        let whole = text.is_some() && comment.is_some() && label.len() <= 255;
+        if whole && text == Some("") && comment == Some("") {
+            return None;
+        }
+        Some(Self {
+            attachment: attachment.to_owned(),
+            key: key.to_owned(),
+            text: text.unwrap_or_default().to_owned(),
+            comment: comment.unwrap_or_default().to_owned(),
+            page_label: (!label.is_empty() && label.len() <= 255).then(|| label.to_owned()),
+            whole,
+        })
+    }
+}
+
 /// What a reader annotation is. Images and ink drawings hold no words and are
 /// left out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

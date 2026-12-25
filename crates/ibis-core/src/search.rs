@@ -21,7 +21,8 @@ mod pasted;
 pub mod query;
 mod readings;
 mod snapshot;
-pub use content::{SearchContent, TextAccess};
+use content::Mark;
+pub use content::{HighlightPages, SearchContent, TextAccess};
 pub use passage::{Passage, PassageFit, PassagePlace, PassageSearch};
 pub use query::without_filters;
 use query::{ParsedQuery, Sort, TextTerm, Years};
@@ -56,6 +57,7 @@ pub enum MatchField {
     Note,
     Abstract,
     Attachment,
+    Highlight,
 }
 
 type Fields = u16;
@@ -63,7 +65,7 @@ const METADATA: usize = MatchField::Note as usize;
 const INDEXED: usize = MatchField::Attachment as usize;
 
 impl MatchField {
-    const ALL: [Self; INDEXED + 1] = [
+    const ALL: [Self; INDEXED + 2] = [
         Self::Citekey,
         Self::Title,
         Self::Author,
@@ -78,6 +80,7 @@ impl MatchField {
         Self::Note,
         Self::Abstract,
         Self::Attachment,
+        Self::Highlight,
     ];
 
     fn weight(self) -> u32 {
@@ -90,7 +93,7 @@ impl MatchField {
             Self::Keyword | Self::Collection | Self::ItemType => 6,
             Self::Container => 5,
             Self::Publisher => 4,
-            Self::Note => 2,
+            Self::Note | Self::Highlight => 2,
             Self::Abstract | Self::Attachment => 1,
         }
     }
@@ -129,6 +132,8 @@ struct Hit<'a> {
     /// Some terms did not match at all: one of the closest matches, given
     /// only when nothing matches every term.
     pub partial: bool,
+    /// Where the highlights that matched are, when it took them to match.
+    pub highlight: Option<HighlightPages>,
 }
 
 fn lower(c: char) -> impl Iterator<Item = char> {
@@ -436,6 +441,7 @@ fn by_identifier<'r, 'i>(
                 matched: vec![field],
                 typo: false,
                 partial: false,
+                highlight: None,
             });
         }
     }
@@ -521,7 +527,7 @@ impl Query {
         let notes = if access.notes() {
             ANY_FIELD
         } else {
-            ANY_FIELD & !MatchField::Note.bit()
+            ANY_FIELD & !MatchField::Note.bit() & !MatchField::Highlight.bit()
         };
         let mut words = Vec::new();
         let mut excluded = Vec::new();
@@ -662,6 +668,7 @@ struct Candidate<'r> {
     personal: u32,
     number: usize,
     reference: &'r Entry,
+    highlight: Option<HighlightPages>,
 }
 
 /// The passes that look for matches, cheapest and most certain first. A later
@@ -679,6 +686,8 @@ enum Pass {
     Typos,
     /// Abstracts too, every term as typed.
     Abstract,
+    /// One highlight and the fields before, every term as typed.
+    Highlight,
     Attachment,
     /// Only when nothing else matched: records matching at least half the
     /// words (terms that are not numbers) as typed, most words first, as
@@ -878,6 +887,7 @@ fn rank<'r>(
                 .saturating_add(bonus),
             personal,
             number: n,
+            highlight: None,
             matched: matched | if exact == 3 { MatchField::Citekey.bit() } else { 0 },
             reference,
         }
@@ -1013,6 +1023,19 @@ fn rank<'r>(
                 found[n] = true;
                 candidates.push(build_candidate(n, Pass::Abstract, score, matched));
             }
+        }
+    }
+    if (sorted || candidates.len() < limit)
+        && !query.terms.is_empty()
+        && ranking.options.access.notes()
+        && let Some(content) = ranking.options.content
+    {
+        let marked = matching_highlights(&query, docs, texts, content, &found, allowed, &packed, stop)?;
+        for ((n, score, matched), pages) in marked {
+            found[n] = true;
+            let mut candidate = build_candidate(n, Pass::Highlight, score, matched);
+            candidate.highlight = Some(pages);
+            candidates.push(candidate);
         }
     }
     if (sorted || candidates.len() < limit)
@@ -1166,6 +1189,7 @@ fn rank<'r>(
                 },
                 typo: matches!(candidate.pass, Pass::Typo | Pass::Typos),
                 partial: candidate.pass == Pass::Closest,
+                highlight: candidate.highlight,
             })
             .collect(),
         total,
@@ -1404,6 +1428,84 @@ fn matching_content(
         {
             matches.push((n, score, fields));
         }
+    }
+    Some(matches)
+}
+
+/// Papers one of whose highlights, alone or with the paper's own fields, has
+/// every term. The pages are those of all such highlights.
+#[allow(clippy::too_many_arguments)]
+fn matching_highlights(
+    query: &Query,
+    docs: &[Entry],
+    texts: &Texts,
+    content: &SearchContent,
+    found: &[bool],
+    allowed: &impl Fn(&Entry) -> bool,
+    scans: &ScanCache,
+    stop: &dyn Fn() -> bool,
+) -> Option<Vec<(Partial, HighlightPages)>> {
+    const FIELD: MatchField = MatchField::Highlight;
+    let has = |mark: &Mark, term: &Term| {
+        let text = mark.text.as_bytes();
+        let cjk = term.chars.first().copied().is_some_and(is_cjk_char);
+        term.fields & FIELD.bit() != 0
+            && (term.chars.len() > 1 || cjk)
+            && occurrences(&term.finder, text).any(|at| cjk || at == 0 || text[at - 1] == b' ')
+    };
+    let mut matches = Vec::new();
+    for (id, marks) in content.marks() {
+        if stop() {
+            return None;
+        }
+        // Most papers have none of the words, and are done here.
+        let mut near: Vec<&Mark> = marks
+            .list
+            .iter()
+            .filter(|mark| query.terms.iter().any(|term| has(mark, term)))
+            .filter(|mark| {
+                let excluded = |term: &Term| term.finder.find(mark.text.as_bytes()).is_some();
+                !query
+                    .excluded
+                    .iter()
+                    .any(|term| term.fields & FIELD.bit() != 0 && excluded(term))
+            })
+            .collect();
+        if near.is_empty() {
+            continue;
+        }
+        let Ok(n) = docs.binary_search_by(|doc| doc.identity().cmp(id)) else {
+            continue;
+        };
+        let years = |(years, negated): &(Years, bool)| years.contains(docs[n].year()) == *negated;
+        if found[n] || !allowed(&docs[n]) || query.years.iter().any(years) {
+            continue;
+        }
+        let mut score = 0;
+        let mut fields = 0;
+        for (t, term) in query.terms.iter().enumerate() {
+            let own = best_in(term, texts, n, true, stop)?;
+            let (weight, bit) = if own != 0 {
+                unpack(own)
+            } else {
+                near.retain(|mark| has(mark, term));
+                (FIELD.weight() * WORD_START, FIELD as usize)
+            };
+            fields |= 1 << bit;
+            score = weighted_score(score, weight * scans.rarity(t, docs.len()) / 16, term.count);
+        }
+        if near.is_empty() || fields & FIELD.bit() == 0 {
+            continue;
+        }
+        let mut pages = HighlightPages::default();
+        for page in near.iter().filter_map(|mark| mark.page.as_ref()) {
+            if !pages.known.contains(page) {
+                pages.known.push(page.clone());
+            }
+        }
+        let certain = !marks.incomplete && pages.known.len() == 1 && near.iter().all(|mark| mark.page.is_some());
+        pages.certain = certain.then(|| pages.known[0].clone());
+        matches.push(((n, score, fields), pages));
     }
     Some(matches)
 }
@@ -1763,6 +1865,83 @@ mod tests {
             }))
             .unwrap_or_else(|error| panic!("{error}")),
         }
+    }
+
+    #[test]
+    fn a_highlight_gives_a_page_only_when_no_other_is_possible() {
+        let index = build_index(vec![
+            reference("vale", "Invented atlas", "Vale", 2024),
+            reference("fen", "Invented bridges", "Fen", 2025),
+        ]);
+        let of = |key: &str| ItemRef {
+            library: library_id("t"),
+            key: key.into(),
+        };
+        let mut content = SearchContent::default();
+        for (text, comment, page) in [
+            ("Brass lantern in the harbour", "", Some("12")),
+            ("Copper kettle in the harbour", "my key claim", Some("37")),
+            ("Unnumbered weir", "", None),
+            ("Weir at dawn", "", Some("xxiv")),
+            ("研究用の青い灯台", "", Some("5")),
+        ] {
+            content.add_highlight(of("vale"), text, comment, page, true);
+        }
+        content.add_highlight(of("fen"), "Copper kettle", "", Some("9"), true);
+        let search = |content: &SearchContent, query: &str, access| {
+            let options = SearchOptions {
+                content: Some(content),
+                access,
+                ..SearchOptions::default()
+            };
+            let query = ParsedQuery::parse(query, &|| false);
+            let found = query.and_then(|query| {
+                let (hits, _) = index.search_parsed(&query, 10, SearchScope::default(), options, &|| false)?;
+                let hits = hits.into_iter().filter(|hit| !hit.partial);
+                let pages = hits.map(|hit| (hit.item.object.id().key.clone(), hit.highlight.unwrap_or_default()));
+                Some(pages.collect::<Vec<_>>())
+            });
+            found.unwrap_or_else(|| panic!("stopped"))
+        };
+        let hit = |key: &str, known: &[&str], certain: Option<&str>| {
+            let pages = HighlightPages {
+                known: known.iter().map(|&page| page.to_owned()).collect(),
+                certain: certain.map(str::to_owned),
+            };
+            (key.to_owned(), pages)
+        };
+        for (query, expected) in [
+            ("brass lantern", vec![hit("vale", &["12"], Some("12"))]),
+            ("lantern harb", vec![hit("vale", &["12"], Some("12"))]),
+            ("atlas harbour", vec![hit("vale", &["12", "37"], None)]),
+            ("claim kettle", vec![hit("vale", &["37"], Some("37"))]),
+            ("copper vale", vec![hit("vale", &["37"], Some("37"))]),
+            (
+                "copper",
+                vec![hit("fen", &["9"], Some("9")), hit("vale", &["37"], Some("37"))],
+            ),
+            // One word from each highlight is no match.
+            ("brass kettle", vec![]),
+            ("dawn", vec![hit("vale", &["xxiv"], Some("xxiv"))]),
+            // One of the two has no page number.
+            ("weir", vec![hit("vale", &["xxiv"], None)]),
+            ("harbour -brass", vec![hit("vale", &["37"], Some("37"))]),
+            ("青い灯台", vec![hit("vale", &["5"], Some("5"))]),
+            // Found by its title, whatever is marked in it.
+            ("invented atlas", vec![hit("vale", &[], None)]),
+        ] {
+            assert_eq!(search(&content, query, TextAccess::Local), expected, "{query}");
+        }
+        let all = BTreeSet::from([library_id("t")]);
+        for query in ["brass lantern", "copper vale"] {
+            assert!(search(&content, query, TextAccess::Agent(&all)).is_empty(), "{query}");
+        }
+        // A highlight that could not be read whole could match on another page.
+        content.add_highlight(of("vale"), "", "", Some("80"), false);
+        assert_eq!(
+            search(&content, "brass lantern", TextAccess::Local),
+            [hit("vale", &["12"], None)]
+        );
     }
 
     #[test]

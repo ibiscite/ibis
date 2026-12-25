@@ -1115,6 +1115,12 @@ picker-matched-in =
         [year] 年で一致
        *[other] { $field }で一致
     }
+picker-matched-highlight =
+    { $found ->
+        [no-page] ハイライトで一致
+        [one-page] ハイライト、{ $pages }ページ
+       *[pages] ハイライト、{ $pages }ページ
+    }
 # The list's heading when it shows recent references; $state is cited or added.
 picker-recent-heading =
     { $state ->

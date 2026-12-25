@@ -709,6 +709,13 @@ impl PickerSession {
         self.added.iter().map(|entry| (&entry.row, &entry.details))
     }
 
+    pub(super) fn kept_added(&self) -> impl Iterator<Item = super::draft::KeptItem> {
+        self.added.iter().map(|entry| {
+            let proposed = entry.proposed.is_some() && entry.proposed == entry.details.locator;
+            super::draft::KeptItem::new(&entry.row, &entry.details, proposed)
+        })
+    }
+
     pub(super) fn missing(&self) -> &[Missing] {
         &self.missing
     }
@@ -730,7 +737,9 @@ impl PickerSession {
             items: self
                 .pending()
                 .into_iter()
-                .map(|entry| super::draft::KeptItem::new(&entry.row, &entry.details))
+                .map(|entry| {
+                    super::draft::KeptItem::new(&entry.row, &entry.details, self.proposed_in(&entry).is_some())
+                })
                 .collect(),
             keep_order: self.keep_order,
             held: self.format(),
@@ -758,14 +767,21 @@ impl PickerSession {
     /// A saved citation comes back: only formats Ibis offers, and forms that format has.
     pub(super) fn restored(
         &mut self,
-        added: Vec<(PickerRow, PickerDetails)>,
+        added: Vec<(PickerRow, PickerDetails, bool)>,
         missing: Vec<Missing>,
         keep_order: bool,
         held: Option<String>,
     ) {
         self.missing = missing;
         self.held = held.filter(|id| outputs::find(id).is_some_and(|output| !output.zotero_items));
-        self.replace_added(added);
+        self.added.clear();
+        for (row, details, proposed) in added {
+            if proposed {
+                self.stage_proposed(row, details);
+            } else {
+                self.stage(row, details);
+            }
+        }
         self.retain_supported_forms();
         self.keep_order = keep_order;
         self.undo = None;

@@ -2881,7 +2881,8 @@
               "item-type",
               "note",
               "abstract",
-              "attachment"
+              "attachment",
+              "highlight"
             ],
             "type": "string"
           },
@@ -39039,7 +39040,8 @@
               "item-type",
               "note",
               "abstract",
-              "attachment"
+              "attachment",
+              "highlight"
             ],
             "type": "string"
           },

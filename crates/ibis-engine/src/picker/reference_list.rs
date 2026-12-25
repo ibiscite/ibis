@@ -149,6 +149,7 @@ mod tests {
                     item: record.id.clone(),
                     work: crate::service::verification::ConfirmedWork::read(record),
                     details: Default::default(),
+                    page_proposed: false,
                 })
                 .collect()
         };
