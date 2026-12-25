@@ -900,7 +900,7 @@ fn revoked_additions_refuse_before_resolving_a_project_reference() {
 }
 
 #[test]
-fn discovery_does_not_cache_or_recommend_paused_actions() {
+fn paused_tools_stay_listed_and_say_that_ibis_is_paused() {
     let (dir, engine) = engine();
     let path = dir.path().join("settings.json");
     std::fs::write(&path, r#"{"schema_version":2,"pause_ai":true}"#).unwrap();
@@ -909,9 +909,22 @@ fn discovery_does_not_cache_or_recommend_paused_actions() {
     let result = &discover["result"];
     assert_eq!(result["cacheScope"], "private");
     assert_eq!(result["ttlMs"], 0);
-    assert!(!result["instructions"].as_str().unwrap().contains("Start with search"));
+    // An app that starts while Ibis is paused is told so first, and by each tool.
+    let start = result["instructions"].as_str().unwrap();
+    assert!(start.starts_with("The user has paused Ibis"), "{start}");
+    assert!(start.contains("write no citation"), "{start}");
     let listed = mcp::handle(&engine, &mut session, &modern(2, "tools/list", json!({}))).unwrap();
-    assert_eq!(listed["result"]["tools"], json!([]));
+    let tools = listed["result"]["tools"].as_array().unwrap();
+    assert!(tools.iter().any(|tool| tool["name"] == "search"));
+    for (id, tool) in (3..).zip(tools) {
+        let call = modern(id, "tools/call", json!({"name":tool["name"], "arguments":{}}));
+        let answer = &mcp::handle(&engine, &mut session, &call).unwrap()["result"];
+        assert_eq!(answer["isError"], true, "{tool}");
+        assert_eq!(
+            answer["structuredContent"]["error"]["code"], "invalid-paused",
+            "{answer}"
+        );
+    }
 }
 
 #[test]
