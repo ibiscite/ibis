@@ -22,7 +22,7 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import paper as papers
-from native_check import say
+from native_check import desktop_lock, say
 
 spec = importlib.util.spec_from_file_location("smoke_native", ROOT / "scripts/smoke-native.py")
 smoke = importlib.util.module_from_spec(spec)
@@ -35,8 +35,9 @@ TITLES = {work["id"]: work["title"] for work in json.loads(papers.TRUTH.read_tex
 
 def idle():
     """Seconds since anybody touched the keyboard or the mouse."""
-    listed = subprocess.run(["ioreg", "-c", "IOHIDSystem"], capture_output=True, text=True, check=True).stdout
-    return int(re.search(r'"HIDIdleTime" = (\d+)', listed)[1]) / 1e9
+    listed = subprocess.run(["ioreg", "-c", "IOHIDSystem"], capture_output=True, text=True).stdout
+    found = re.search(r'"HIDIdleTime" = (\d+)', listed)
+    return int(found[1]) / 1e9 if found else 0  # A busy Mac sometimes gives no answer.
 
 
 def script(source, *arguments):
@@ -511,6 +512,11 @@ def main():
         time.sleep(5)
     if smoke.running(kind.app_name):
         raise SystemExit(f"{kind.app_name} is open: it may hold the person's own work")
+    with desktop_lock():  # Only one check at a time has the screen.
+        test(args, kind)
+
+
+def test(args, kind):
     desk = Desk(args.bundle.resolve(), args.out.resolve())
     run = papers.Run(None)
     try:

@@ -68,6 +68,7 @@ struct HomeLibraryBrowser: View {
         if store.libraryPane != .check, let review = store.inlineReview() {
             ReviewChangesView(store: store, review: review, words: ReviewChangesWords(homeWords))
                 .id(review.id)
+                .padding()
         }
     }
 
