@@ -458,10 +458,6 @@ picker-word-refused =
         [too-large] 未插入。{ word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
-picker-word-inserted-changed =
-    { picker-word-inserted }{ $count ->
-       *[other] 另有 { $count } 条引用因文本已更改而未更新。
-    }
 picker-word-inserted-edited =
     { picker-word-inserted }{ $count ->
        *[other] 另有 { $count } 条引用保留了你修改的文本。
@@ -1491,7 +1487,6 @@ word-pane-no-clues = 没有找到占位符。
 word-pane-invalid-clue-empty-reference = 占位符的每个部分都需要一条参考文献。
 word-pane-invalid-clue-too-long = 此占位符太长。
 word-pane-invalid-clue-too-many-references = 此占位符中的参考文献太多。
-word-pane-changed = Word 中有些引用已更改。请刷新列表后重试。
 word-pane-unavailable = Ibis 无法响应。请打开 Ibis 后重试。
 word-pane-nothing-added = 未添加任何内容。Ibis 未能及时完成，文档较长时可能会出现这种情况。请重试。
 word-pane-no-library = 请在 Ibis 中选择文献库，然后重试。
@@ -1552,13 +1547,11 @@ obsidian-cited-count = 已引用 { $count } 条
 obsidian-missing-count = 缺少 { $count } 条
 obsidian-no-matches = 没有匹配的参考文献
 obsidian-type-to-search = 输入以搜索你的参考文献
-obsidian-too-long = 此笔记超过面板一次能读取的长度（64 KB），因此不会列出其引用。
 obsidian-update-ibis = Ibis：这需要更新版本的 ibis 命令。请更新 Ibis 后重试。
 obsidian-not-installed = Ibis：找不到 ibis 命令。请从 ibiscite.org 安装 Ibis，或在此插件的设置中指定命令路径。
 obsidian-failed = Ibis：{ $reason }
 obsidian-no-citation = Ibis：此参考文献没有引用
 obsidian-untitled = 无标题
-obsidian-paragraph-too-long = Ibis：此段落太长，无法一次读取。
 obsidian-paragraph-unreadable = Ibis 无法读取此段落的引用。
 obsidian-not-in-libraries = Ibis：{ $key } 不在你的文献库中。
 obsidian-not-in-libraries-to-edit = Ibis：{ $key } 不在你的文献库中，因此无法在此编辑此引用。
@@ -1616,7 +1609,6 @@ obsidian-notes-heading = 笔记
 obsidian-copy-list = 拷贝参考文献列表
 obsidian-list-copied = Ibis：已拷贝参考文献列表。
 obsidian-insert-list-text = 以文本形式插入参考文献列表
-obsidian-written-in-full = 已完整写出。
 obsidian-partly-read = 此笔记超过 Ibis 一次能读取的长度；后面的引用不会列出。
 obsidian-note-link = 笔记
 obsidian-template-not-found = Ibis：找不到模板 { $path }。

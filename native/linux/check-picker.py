@@ -1292,6 +1292,7 @@ class LibraryPage:
                 output("xdotool", "mousemove", "20", "20", "mousedown", "1")
                 for step in ("200", "240", "280"):  # A few moves, because one jump is not a drag.
                     output("xdotool", "mousemove", "--window", picker, step, step, "sleep", "0.2")
+                assert source.stdout.readline() == "over\n", "the picker did not offer to take the file"
                 output("xdotool", "mouseup", "1")
                 assert source.stdout.readline() == "taken\n", "the picker did not take the file"
             finally:

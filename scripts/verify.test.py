@@ -3,6 +3,8 @@
 import contextlib
 import io
 import json
+import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -70,6 +72,21 @@ class Selection(unittest.TestCase):
                 self.assertEqual(verify.main([]), 0)
         self.assertIn("Already passed", said.getvalue())
         self.assertIn("Still needs a device: Word pane", said.getvalue())
+
+    @unittest.skipIf(os.name == "nt", "Windows ends the tree by itself")
+    def test_a_check_that_hangs_ends_with_what_it_started_and_is_named(self):
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as said:
+            child = Path(folder) / "child"
+            self.assertIsNone(verify.finish(["bash", "-c", f"sleep 987 & echo $! > {child}; wait"], limit=1))
+            self.assertIn("sleep 987", said.getvalue())
+            left = subprocess.run(["ps", "-o", "stat=", "-p", child.read_text().strip()], capture_output=True, text=True).stdout
+        self.assertIn(left.strip()[:1], ("", "Z"))
+
+    def test_long_values_are_shown_where_they_differ(self):
+        same = "a" * 900
+        left, right = verify.apart([f"  left: {same}kept", f" right: {same}lost"])
+        self.assertTrue(left.endswith("akept") and right.endswith("alost") and len(left) < 320)
+        self.assertEqual(verify.apart(["b" * 400, "left: 1", "right: 2"]), ["b" * 300, "left: 1", "right: 2"])
 
 
 if __name__ == "__main__":

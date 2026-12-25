@@ -13,11 +13,12 @@ import { served } from "../word/served.mjs";
 import { googleDocument } from "./gdocs.mjs";
 import { pickerSession } from "../word/session.mjs";
 
+assert.ok(process.env.IBIS, "Run cargo test --locked -p ibis --test all -- --exact plugins::google_docs");
 const folder = mkdtempSync(join(tmpdir(), "ibis-google-docs-"));
 process.env.IBIS_CONFIG_DIR = join(folder, "config");
 process.env.IBIS_TEST_PROFILE = "1";
 const bib = join(folder, "invented.bib");
-const binary = process.env.IBIS || "ibis";
+const binary = process.env.IBIS;
 writeFileSync(bib, [
   "@book{vale2024, author={Vale, Avery}, title={Lanterns of the North}, year={2024}, publisher={Imaginary Press}}",
   "@article{fen2023, author={Fen, Rowan}, title={Clouds over invented hills}, journal={Journal of Made-up Weather}, year={2023}, volume={4}, pages={1--9}}",

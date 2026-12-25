@@ -1267,10 +1267,6 @@ picker-word-refused =
         [too-large] 挿入されませんでした。{ word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
-picker-word-inserted-changed =
-    { picker-word-inserted }{ $count ->
-       *[other] ほかの{ $count }件の引用は、テキストが変更されたため更新されませんでした。
-    }
 picker-word-inserted-edited =
     { picker-word-inserted }{ $count ->
        *[other] ほかの{ $count }件の引用は、編集したテキストのままです。
@@ -2260,13 +2256,11 @@ bib-change-none = 変更はありません。
 
 obsidian-no-matches = 一致する参考文献がありません
 obsidian-type-to-search = 入力して参考文献を検索
-obsidian-too-long = このノートはパネルが一度に読み込めるサイズ（64 KB）を超えているため、引用は一覧に表示されません。
 obsidian-update-ibis = Ibis：新しいバージョンの ibisコマンドが必要です。Ibisをアップデートしてから、もう一度お試しください。
 obsidian-not-installed = Ibis：ibisコマンドが見つかりませんでした。ibiscite.orgからIbisをインストールするか、このプラグインの設定でコマンドのパスを指定してください。
 obsidian-failed = Ibis：{ $reason }
 obsidian-no-citation = Ibis：この参考文献の引用を作成できませんでした。
 obsidian-untitled = 名称未設定
-obsidian-paragraph-too-long = Ibis：この段落は長すぎて一度に読み込めません。
 obsidian-paragraph-unreadable = Ibisはこの段落の引用を読み込めませんでした。
 obsidian-not-in-libraries = Ibis：{ $key } はライブラリにありません。
 obsidian-not-in-libraries-to-edit = Ibis：{ $key } がライブラリにないため、ここではこの引用を編集できません。
@@ -2324,7 +2318,6 @@ obsidian-notes-heading = メモ
 obsidian-copy-list = 文献リストをコピー
 obsidian-list-copied = Ibis：文献リストをコピーしました。
 obsidian-insert-list-text = 文献リストをテキストとして挿入
-obsidian-written-in-full = 省略せずに記載しています。
 obsidian-partly-read = ノートが長くて一度に読み込めないため、後半の引用は表示されません。
 obsidian-note-link = ノート
 obsidian-template-not-found = Ibis：テンプレート { $path } が見つかりませんでした。
@@ -2533,7 +2526,6 @@ word-pane-no-clues = 仮の引用が見つかりませんでした。
 word-pane-invalid-clue-empty-reference = 仮の引用の各部分に、参考文献を指定してください。
 word-pane-invalid-clue-too-long = この仮の引用は長すぎます。
 word-pane-invalid-clue-too-many-references = この仮の引用には参考文献が多すぎます。
-word-pane-changed = Word内の引用が変更されました。一覧を更新して、もう一度お試しください。
 word-pane-unavailable = Ibisから応答がありません。Ibisを開いて、もう一度お試しください。
 word-pane-nothing-added = 何も追加されていません。Ibisの処理が時間内に終わりませんでした。長い文書で起こることがあります。もう一度お試しください。
 word-pane-no-library = Ibisでライブラリを選んでから、もう一度お試しください。
