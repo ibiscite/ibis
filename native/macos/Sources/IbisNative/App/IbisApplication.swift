@@ -673,6 +673,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         helpItem.submenu = help
         root.addItem(helpItem)
         NSApp.mainMenu = root
+        NSApp.windowsMenu = windows
         NSApp.helpMenu = help
     }
 

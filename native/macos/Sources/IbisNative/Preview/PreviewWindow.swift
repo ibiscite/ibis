@@ -883,47 +883,68 @@ private struct PreviewRoot: View {
                 .pickerStyle(.segmented)
                 .padding(DesignTokens.gapRelated)
                 ScrollViewReader { sidebar in
-                    List {
+                    List(selection: sidebarSelection) {
                         switch reader.sidebar {
                         case .contents:
                             if reader.outlineInferred {
                                 Text(reader.word("inferred")).foregroundStyle(.secondary)
+                                    .selectionDisabled()
                             }
-                            ForEach(Array(reader.outline.enumerated()), id: \.offset) { _, entry in
-                                sidebarButton(entry.title, current: Int(entry.place.page) == reader.current.page) {
-                                    reader.move(to: PreviewPlace(entry.place))
-                                }
-                                .padding(.leading, CGFloat((Int(entry.level) - 1).clamped(to: 0...7)) * 9)
+                            ForEach(Array(reader.outline.enumerated()), id: \.offset) { index, entry in
+                                Text(entry.title)
+                                    .padding(.leading, CGFloat((Int(entry.level) - 1).clamped(to: 0...7)) * 9)
+                                    .tag(index)
                             }
                         case .pages:
                             ForEach(1...max(1, document.pages), id: \.self) { number in
                                 PreviewThumbnail(reader: reader, document: document.doc, number: number)
+                                    .tag(number)
                             }
                         case .matches:
                             ForEach(Array(reader.matches.enumerated()), id: \.offset) { index, hit in
-                                sidebarButton(hit.snippet, current: reader.currentMatch == index) { reader.chooseMatch(index) }
+                                Text(hit.snippet).tag(index)
                             }
                         }
                     }
                     .listStyle(.sidebar)
-                    .onChange(of: reader.current.page, initial: true) { _, page in
-                        if reader.sidebar == .pages { sidebar.scrollTo(page) }
+                    .onChange(of: sidebarSelection.wrappedValue, initial: true) { _, row in
+                        if let row { sidebar.scrollTo(row) }
                     }
-                    .onChange(of: reader.sidebar) { _, shown in
-                        // The rows are there one turn later.
-                        if shown == .pages { DispatchQueue.main.async { sidebar.scrollTo(reader.current.page) } }
+                    .onChange(of: reader.sidebar) { _, _ in
+                        if let row = sidebarSelection.wrappedValue {
+                            DispatchQueue.main.async { sidebar.scrollTo(row) }
+                        }
                     }
                 }
             }
         }
     }
 
-    private func sidebarButton(_ title: String, current: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(current ? .isSelected : [])
+    private var sidebarSelection: Binding<Int?> {
+        Binding(get: {
+            switch reader.sidebar {
+            case .contents:
+                reader.outline.lastIndex {
+                    let start = PreviewPlace($0.place)
+                    return (start.page, start.y) <= (reader.current.page, reader.current.y)
+                }
+            case .pages:
+                reader.current.page
+            case .matches:
+                reader.currentMatch
+            }
+        }, set: { row in
+            guard let row else { return }
+            switch reader.sidebar {
+            case .contents:
+                guard reader.outline.indices.contains(row) else { return }
+                reader.move(to: PreviewPlace(reader.outline[row].place))
+            case .pages:
+                reader.move(to: PreviewPlace(page: row))
+            case .matches:
+                reader.chooseMatch(row)
+            }
+        })
     }
 
     @ViewBuilder private var detail: some View {
@@ -1026,35 +1047,23 @@ private struct PreviewThumbnail: View {
     }
 
     var body: some View {
-        Button {
-            reader.move(to: PreviewPlace(page: number))
-        } label: {
-            VStack(spacing: DesignTokens.gapTight) {
-                ZStack {
-                    if let image {
-                        Image(decorative: image, scale: displayScale)
-                            .resizable()
-                            .scaledToFit()
-                    } else {
-                        RoundedRectangle(cornerRadius: DesignTokens.radiusSmall).fill(.white)
-                            .frame(width: 56, height: 74)
-                    }
-                }
-                .frame(width: 78, height: 78)
-                .accessibilityHidden(true)
-                Text(label).monospacedDigit().lineLimit(1)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(DesignTokens.gapTight)
-            .background {
-                if reader.current.page == number {
-                    RoundedRectangle(cornerRadius: DesignTokens.radiusCard).strokeBorder(Color(nsColor: .separatorColor))
+        VStack(spacing: DesignTokens.gapTight) {
+            ZStack {
+                if let image {
+                    Image(decorative: image, scale: displayScale)
+                        .resizable()
+                        .scaledToFit()
+                } else {
+                    RoundedRectangle(cornerRadius: DesignTokens.radiusSmall).fill(.white)
+                        .frame(width: 56, height: 74)
                 }
             }
-            .contentShape(Rectangle())
+            .frame(width: 78, height: 78)
+            .accessibilityHidden(true)
+            Text(label).monospacedDigit().lineLimit(1)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(reader.current.page == number ? .isSelected : [])
+        .frame(maxWidth: .infinity)
+        .padding(DesignTokens.gapTight)
         .task(id: document) {
             image = try? await reader.thumbnail(number, in: document, backingScale: displayScale)
         }
