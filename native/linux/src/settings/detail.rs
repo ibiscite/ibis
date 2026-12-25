@@ -94,7 +94,8 @@ impl Content {
                     && let Some(content) = asking.upgrade()
                     && content.asked.get()
                 {
-                    content.read(None);
+                    // This window comes back as Zotero's closes, a moment before the answer is stored.
+                    glib::timeout_add_local_once(std::time::Duration::from_secs(1), move || content.read(None));
                 }
             });
         }
