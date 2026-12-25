@@ -56,7 +56,7 @@ pub fn references(
         } else {
             show_type.then(|| crate::icons::type_icon(entry.row.kind, entry.row.item_type.as_deref()))
         };
-        let (row, trailing) = crate::reference_row(&entry.row, entry.note.as_deref(), icon, entry.added);
+        let (row, trailing) = crate::picker::rows::reference_row(&entry.row, entry.note.as_deref(), icon, entry.added);
         list.append(&row);
 
         let item = entry.row.id.clone();
@@ -72,7 +72,7 @@ pub fn references(
             })
         });
         if let Some(remove) = &remove {
-            let button = crate::row_action("list-remove-symbolic", &word("key-remove-from-citation"));
+            let button = crate::picker::rows::row_action("list-remove-symbolic", &word("key-remove-from-citation"));
             let remove = Rc::clone(remove);
             button.connect_clicked(move |_| remove());
             let actions = gtk::Box::new(gtk::Orientation::Horizontal, 0);
