@@ -101,27 +101,17 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         }
 
         if ($Action -ceq 'ReadWelcome' -and $root.Current.Name -ceq 'Welcome to Ibis') {
-            $progress = Find-Id 'Progress'
-            if ($progress -and $progress.Current.Name -match 'Step [^0-9]*([1234])[^0-9]* of [^0-9]*4') {
-                $step = [int]$Matches[1]
-                $page = Find-Id 'PageScroll'
-                $heading = Find-Id 'Heading'
-                $bounds = $root.Current.BoundingRectangle
-                $area = $page.Current.BoundingRectangle
-                $fills = $page -and $heading -and -not $page.Current.IsOffscreen -and -not $heading.Current.IsOffscreen -and
-                    $area.Width -ge $bounds.Width * .85 -and $area.Height -ge $bounds.Height * .55 -and
-                    $heading.Current.BoundingRectangle.Width -ge $bounds.Width * .3
-                return @{ step = $step; fills = [bool]$fills; practiced = [bool](Find-Named 'Try Again') }
-            }
-            return @{ step = 0 }
-        }
-        if ($Action -cin @('WelcomeNext', 'WelcomeSkip') -and $root.Current.Name -ceq 'Welcome to Ibis') {
-            $button = if ($Action -ceq 'WelcomeNext') { Find-Id 'Next' } else { Find-Id 'Alternative' }
-            if ($button -and $button.Current.IsEnabled -and -not $button.Current.IsOffscreen) {
-                $button.SetFocus()
-                return @{ focused = $button.Current.HasKeyboardFocus; ready = $button.Current.HasKeyboardFocus }
-            }
-            return @{ focused = $false }
+            $page = Find-Id 'PageScroll'
+            $heading = Find-Id 'Heading'
+            $bounds = $root.Current.BoundingRectangle
+            $area = $page.Current.BoundingRectangle
+            $fills = $page -and $heading -and -not $page.Current.IsOffscreen -and -not $heading.Current.IsOffscreen -and
+                $area.Width -ge $bounds.Width * .85 -and $area.Height -ge $bounds.Height * .55 -and
+                $heading.Current.BoundingRectangle.Width -ge $bounds.Width * .3
+            $sentence = Find-Id 'Sentence'
+            $number = if ($sentence) { 2 } elseif (Find-Named 'More Sources') { 1 } else { 0 }
+            return @{ page = $number; fills = [bool]$fills; practiced = [bool](Find-Named 'Try Again')
+                      sentence = $sentence.Current.Name; primary = (Find-Id 'Next').Current.HasKeyboardFocus }
         }
 
         if ($Action -ceq 'HomeSelectDocuments' -and $root.Current.Name -ceq 'Ibis' -and -not $root.Current.IsOffscreen) {

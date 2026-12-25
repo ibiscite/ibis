@@ -359,6 +359,11 @@ public sealed partial class PickerWindow
             return;
 
         nint foreground = GetForegroundWindow();
+        if (practiceOwner is { } owner && foreground == WinRT.Interop.WindowNative.GetWindowHandle(owner))
+        {
+            HidePopup();
+            return;
+        }
         if (foreground == Handle || pickerPreview is { } reader && foreground == WinRT.Interop.WindowNative.GetWindowHandle(reader))
             return;
 
@@ -497,8 +502,9 @@ public sealed partial class PickerWindow
         pickerDialog?.Hide();
         openFlyout?.Hide();
         HidePeek();
+        bool fromWelcome = practiceOwner is not null;
         EndPractice();
-        if (shown && !forDelivery && !keepCapture)
+        if (shown && !fromWelcome && !forDelivery && !keepCapture)
         {
             long source = libraryRevision;
             Enqueue(async engine =>
@@ -513,7 +519,7 @@ public sealed partial class PickerWindow
         }
         // Before hiding, while the picker still has the keyboard, so the paste
         // never has to take it back from the background.
-        if (returnFocus && shown && !captureSuperseded)
+        if (returnFocus && shown && !fromWelcome && !captureSuperseded)
             NativePaste.ReturnFocus();
         AppWindow.IsShownInSwitchers = false;
         earlyKey = null;
@@ -522,7 +528,8 @@ public sealed partial class PickerWindow
         if (shown && !keepCapture)
         {
             editorRequest = null;
-            NativePaste.Hidden();
+            if (!fromWelcome)
+                NativePaste.Hidden();
         }
     }
 

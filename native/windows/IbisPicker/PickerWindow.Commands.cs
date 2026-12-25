@@ -189,6 +189,7 @@ public sealed partial class PickerWindow
     private PickerAction? Action(PickerActionId id) => screen?.Actions.FirstOrDefault(action => action.Id == id);
 
     private bool CanRun(PickerActionId id) =>
+        (practiceOwner is null || id is not (PickerActionId.ChooseLibrary or PickerActionId.Library or PickerActionId.SearchFromScreen)) &&
         Action(id) is { Enabled: true } && !closing.IsCancellationRequested;
 
     private void Run(PickerActionId id, Control? origin = null)
@@ -613,6 +614,12 @@ public sealed partial class PickerWindow
 
     private void EscapePicker()
     {
+        if (practiceOwner is { } owner)
+        {
+            HidePopup();
+            owner.Activate();
+            return;
+        }
         if (screen is not { } policy)
         {
             DismissPopup(returnFocus: true);

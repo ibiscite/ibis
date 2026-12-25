@@ -402,19 +402,17 @@ def journey(app, env, step):
             def page(number, *, practiced=False):
                 def ready():
                     state = read(welcome, action="ReadWelcome")
-                    return (state.get("step") == number and state.get("fills")
-                            and (not practiced or state.get("practiced")))
-                wait(process, ready, f"visible Welcome page {number}")
-                if not practiced and number == 2:
-                    wait(process, shortcut_taken, "the opening shortcut")
-                    press(welcome, *shortcut)
-                else:
-                    wait(process, lambda: act(welcome, "WelcomeNext"), "Continue")
-                    press(welcome, check.ENTER)
+                    return (state.get("page") == number and state.get("fills") and state.get("primary")
+                            and state.get("practiced") == practiced
+                            and (not practiced or "(Shannon, 1948)" in state.get("sentence", "")))
+                wait(process, ready, f"visible Welcome page {number} with default focus")
 
             page(1)
             look(picture(welcome))
+            press(welcome, check.ENTER)
             page(2)
+            wait(process, shortcut_taken, "the opening shortcut")
+            press(welcome, *shortcut)
             picker = search()
             require(picker)
             driver.text("shannon")
@@ -423,11 +421,12 @@ def journey(app, env, step):
             window("Welcome to Ibis")
             wait(process, lambda: picker not in driver.windows(), "practice to close")
             page(2, practiced=True)
-            page(3)
-            page(4)
             if sequence() != before:
                 raise AssertionError("Practice changed the clipboard")
-            # Nothing is chosen yet, so the last page leads back to the first, where a new file is one of the ways.
+            wait(process, lambda: read(welcome, action="HomeReviewControl", reviewQuery={
+                "id": "Back", "focus": True}).get("focused"), "Back to the library choices")
+            press(welcome, check.ENTER)
+            page(1)
             wait(process, lambda: read(welcome, action="HomeReviewControl", reviewQuery={
                 "name": say("home-start-references"), "focus": True}).get("focused"), "Start a References File in Welcome")
             press(welcome, check.ENTER)
@@ -436,9 +435,9 @@ def journey(app, env, step):
             wait(process, lambda: read(welcome, action="HomeReviewControl", reviewQuery={"name": library.stem}).get("name"),
                  "the new file as the library")
             page(1)
+            press(welcome, check.ENTER)
             page(2, practiced=True)
-            page(3)
-            page(4)
+            press(welcome, check.ENTER)
             press(window("Ibis"), *shortcut)
             picker = search()
             driver.text("lamp")

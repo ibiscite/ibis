@@ -10,11 +10,12 @@ namespace IbisPicker;
 // the practice citation in the picker; nothing is copied or pasted.
 public sealed partial class PickerWindow
 {
+    private WelcomeWindow? practiceOwner;
     private PickerEngine? practiceEngine;
     private PickerPracticeResult? practiceResult;
     private bool Practicing => practiceEngine is not null;
 
-    private void StartPractice()
+    private void StartPractice(WelcomeWindow? owner = null)
     {
         if (Practicing || opening || closing.IsCancellationRequested)
             return;
@@ -25,10 +26,14 @@ public sealed partial class PickerWindow
         }
         catch (Exception error) when (IsEngineError(error))
         {
-            SetStatus(SettingsDeclaration.Text("disconnected"));
+            if (owner is null)
+                SetStatus(SettingsDeclaration.Text("disconnected"));
+            else
+                owner.Rows.ShowProblem(SettingsDeclaration.Text("disconnected"));
             return;
         }
 
+        practiceOwner = owner;
         practiceEngine = practice;
         libraryRevision++;
         long source = libraryRevision;
@@ -96,8 +101,17 @@ public sealed partial class PickerWindow
         {
             if (practiceEngine == practice)
             {
-                EndPractice();
-                SetStatus(SettingsDeclaration.Text("disconnected"));
+                if (practiceOwner is { } ownerWindow)
+                {
+                    HidePopup();
+                    ownerWindow.Activate();
+                    ownerWindow.Rows.ShowProblem(SettingsDeclaration.Text("disconnected"));
+                }
+                else
+                {
+                    EndPractice();
+                    SetStatus(SettingsDeclaration.Text("disconnected"));
+                }
             }
             return;
         }
@@ -105,9 +119,22 @@ public sealed partial class PickerWindow
             return;
 
         practiceResult = result;
+        if (practiceOwner is { WaitingForShortcut: true } owner)
+        {
+            if (request is null)
+                owner.Record(PracticeProgress.Opened);
+            else if (request is PickerPracticeRequestType type && SettingsDeclaration.Onboarding.Instructions
+                .Any(item => item.Event == PracticeProgress.Typed && string.Equals(item.Key, type.Query.Trim(), StringComparison.OrdinalIgnoreCase)))
+                owner.Record(PracticeProgress.Typed);
+            else if (request is PickerPracticeRequestComplete && result.Completed is { } citation)
+            {
+                owner.Record(PracticeProgress.Submitted);
+                HidePopup();
+                owner.PracticeLanded(citation);
+                return;
+            }
+        }
         ApplyReply(result.State, source, input);
-        if (result.Completed is { } citation && welcomeWindow?.PracticeLanded(citation) == true)
-            StepBackToWelcome(practice);
         if (IsCurrent(source, input))
             ShowPracticeLine(result);
     }
@@ -125,7 +152,8 @@ public sealed partial class PickerWindow
         string confirm = SettingsDeclaration.Text(result.Completed is null ? "practiceConfirm" : "ownLibrary");
         CopyCitation.Content = confirm;
         AutomationProperties.SetName(CopyCitation, confirm);
-        ToolTipService.SetToolTip(CopyCitation, $"{confirm} (Enter)");
+        var key = SettingsDeclaration.Onboarding.Instructions.First(item => item.Event == PracticeProgress.Submitted).Key;
+        ToolTipService.SetToolTip(CopyCitation, key is null ? confirm : $"{confirm} ({key})");
         CopyCitation.Visibility = result.State.Screen.EnterAction == PickerEnterAction.Deliver && result.Preview is not null
             ? Visibility.Visible : Visibility.Collapsed;
         if (result.Completed is not null)
@@ -135,25 +163,29 @@ public sealed partial class PickerWindow
                 : SettingsDeclaration.Text("sampleReferences"));
     }
 
-    /// <summary>Welcome's Try it page: the picker opens in practice over sample papers.</summary>
+    // No target capture or library open for a citation that belongs only to Welcome.
     private void WelcomePractice()
     {
-        welcomeWindow?.PracticeOpened();
-        // The practice has its own engine; opening the library first would keep it from starting.
-        ShowPopup(forceForeground: true, openLibrary: false);
-        if (!Practicing)
-            StartPractice();
-    }
-
-    /// <summary>The practice citation landed in Welcome: the picker steps back once it shows there.</summary>
-    private async void StepBackToWelcome(PickerEngine practice)
-    {
-        await Task.Delay(450);
-        if (practiceEngine != practice || closing.IsCancellationRequested)
+        if (welcomeWindow is not { WaitingForShortcut: true } owner || !EnsureEngine())
             return;
-        HidePopup();
-        EndPractice();
-        welcomeWindow?.Activate();
+        if (opening)
+        {
+            Enqueue(_ =>
+            {
+                if (owner == welcomeWindow && !opening && GetForegroundWindow() == WinRT.Interop.WindowNative.GetWindowHandle(owner))
+                    WelcomePractice();
+                return Task.CompletedTask;
+            });
+            return;
+        }
+        if (AppWindow.IsVisible)
+            HidePopup();
+        StartPractice(owner);
+        if (!Practicing)
+            return;
+        PresentPopup(GetForegroundWindow(), openLibrary: false);
+        SetForegroundWindow(Handle);
+        Search.Focus(FocusState.Programmatic);
     }
 
     /// <summary>Leave the practice; the next showing opens the picker as usual.</summary>
@@ -161,6 +193,7 @@ public sealed partial class PickerWindow
     {
         if (practiceEngine is not { } practice)
             return;
+        practiceOwner = null;
         practiceEngine = null;
         practiceResult = null;
         practice.Dispose();

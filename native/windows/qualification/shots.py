@@ -147,15 +147,27 @@ def capture(executable, scenario, theme, output, module, driver, document):
 
             if identifier == "welcome":
                 window = show_window(driver, process, "Welcome to Ibis")
-                for step, action in enumerate(("WelcomeNext", "WelcomeSkip", "WelcomeNext", None), 1):
-                    wait(process, lambda: read(window, action="ReadWelcome").get("step") == step,
-                         f"Welcome step {step}")
-                    name = "welcome" if step == 1 else f"welcome-{step}"
+                def welcome_shot(name, page, practiced=False):
+                    def ready():
+                        state = read(window, action="ReadWelcome")
+                        return (state.get("page") == page and state.get("primary")
+                                and state.get("practiced") == practiced)
+                    wait(process, ready, name)
                     capture_window(window, process.pid, output / theme / f"{name}.png")
                     print(f"{theme}/{name}.png", flush=True)
-                    if action:
-                        wait(process, lambda: read(window, action=action).get("focused"), action)
-                        press(check.ENTER)
+
+                welcome_shot("welcome", 1)
+                press(check.ENTER)
+                welcome_shot("welcome-2", 2)
+                press(check.ENTER)
+                window = show_window(driver, process, "Ibis Picker")
+                wait(process, lambda: search_is(""), "practice search")
+                send(lambda: driver.text("Shannon"))
+                wait(process, lambda: read(window).get("preview") == "(Shannon, 1948)", "practice preview")
+                press(check.ENTER)
+                wait(process, lambda: window not in driver.windows(), "practice to close")
+                window = show_window(driver, process, "Welcome to Ibis")
+                welcome_shot("welcome-landed", 2, practiced=True)
                 return
             elif identifier == "missing-library":
                 window = show_window(driver, process, "Ibis Picker")

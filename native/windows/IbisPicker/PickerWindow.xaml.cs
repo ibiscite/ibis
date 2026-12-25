@@ -653,6 +653,9 @@ public sealed partial class PickerWindow : Window
             await ActInPractice(intent, source, input);
             return;
         }
+        // A queued practice search must not reach the library after the popup closes.
+        if (source != libraryRevision)
+            return;
         try
         {
             var state = await engine.PickerActAsync(intent, closing.Token);

@@ -31,13 +31,17 @@ public sealed partial class PickerWindow
         forceForeground |= fromShortcut || pickerLink is not null;
         if (welcomeWindow is { } welcome)
         {
-            // Welcome's practice pages: the real shortcut opens the practice picker over sample papers.
-            if (fromShortcut && welcome.WaitingForShortcut)
-            {
-                WelcomePractice();
-            }
-            else
+            if (!fromShortcut)
                 BringForward(welcome, forceForeground);
+            else if (welcome.WaitingForShortcut && GetForegroundWindow() == WinRT.Interop.WindowNative.GetWindowHandle(welcome))
+                WelcomePractice();
+            else
+            {
+                nint target = MainWindow(GetForegroundWindow());
+                if (Practicing)
+                    HidePopup();
+                ShowPopup(forceForeground: true, pressedIn: target);
+            }
             return;
         }
 
@@ -136,12 +140,14 @@ public sealed partial class PickerWindow
 
         offeredWelcome = true;
         var window = new WelcomeWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, OpeningHost,
-            EnableWelcomeShortcut, WelcomePractice);
+            EnableWelcomeShortcut, WelcomePractice, ShowSettingsPage);
         window.Rows.ZoteroWeb = () => ShowLibraryDetail(new SettingsDetailTargetZoteroWeb());
         welcomeWindow = window;
         ApplyAppearance(window);
         window.Closed += (_, _) =>
         {
+            if (practiceOwner == window)
+                HidePopup();
             welcomeWindow = null;
             UpdateLibraryWatch();
             // Skipping the practice page must not leave the shortcut off.
@@ -552,7 +558,7 @@ public sealed partial class PickerWindow
 
     private void SubmitSettingsChange(SettingsRows origin, SettingsChangeRequest request)
     {
-        if (request is (SettingsChangeRequestSet or SettingsChangeRequestUseRecommended or SettingsChangeRequestChooseWritingPlaces or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetKey or SettingsChangeRequestSetAppDelivery or
+        if (request is (SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetKey or SettingsChangeRequestSetAppDelivery or
             SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset or SettingsChangeRequestClearHistory)
             && ReferenceEquals(settingsWindow?.Rows, origin))
             preferencesChanged = true;
@@ -823,7 +829,7 @@ public sealed partial class PickerWindow
         {
             return refusal.Error.Text;
         }
-        if (request is SettingsChangeRequestPauseAi or SettingsChangeRequestSet or SettingsChangeRequestChooseWritingPlaces or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetKey or
+        if (request is SettingsChangeRequestPauseAi or SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetKey or
             SettingsChangeRequestSetShortcut or SettingsChangeRequestSetAppDelivery or
             SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset or SettingsChangeRequestClearHistory || closing.IsCancellationRequested)
             return null;
