@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build when no other checkout of this repository is building. Run the tests
-# afterwards, without it: a test that hangs would keep everyone waiting.
+# afterwards, without it: a test that hangs would keep everyone waiting. A build
+# gives way to the apps in use, such as a try in Word.
 set -euo pipefail
 
 if [[ $# -eq 0 ]]; then
@@ -10,7 +11,7 @@ fi
 
 lock=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --path-format=absolute --git-common-dir)/ibis-build.lock
 # The command does not inherit the lock, so nothing it leaves running can hold it.
-exec "${PYTHON:-python3}" -c '
+exec nice -n 10 "${PYTHON:-python3}" -c '
 import fcntl
 import subprocess
 import sys

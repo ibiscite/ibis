@@ -22,14 +22,17 @@ import platform
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+from contextlib import suppress
 from pathlib import Path
 from time import monotonic
 
 ROOT = Path(__file__).resolve().parent.parent
 LOGS = ROOT / ".local/verify"
+LIMIT = 30 * 60  # No check takes this long, so one that does hangs and nobody may be watching.
 
 # Tests that compare the whole repository with a list. Any app, plugin or word
 # can break them.
@@ -222,6 +225,38 @@ def failure(log, limit=40):
         print(f"    Run only these again: scripts/dev.sh check tests -E '{names}'")
 
 
+def stop(process):
+    """End a check that hangs with everything it started, and say what was still running."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/pid", str(process.pid), "/t", "/f"], capture_output=True)
+        return []
+    rows = [line.split(None, 2) for line in
+            subprocess.check_output(["ps", "-axo", "pid=,ppid=,args="], text=True, errors="replace").splitlines()]
+    tree = [str(process.pid)]
+    for parent in tree:
+        tree += [pid for pid, of, *_ in rows if of == parent]
+    for pid in tree:
+        with suppress(ProcessLookupError):
+            os.kill(int(pid), signal.SIGKILL)
+    parents = {of for _, of, *_ in rows}
+    return [" ".join(args) for pid, _, *args in rows if pid in tree and pid not in parents]
+
+
+def finish(command, limit=None, **options):
+    """The exit code, or None once the time is up. Builds and tests give way to what a person or a try has in front."""
+    limit = limit or LIMIT
+    if command[0] == "cargo" and os.name == "nt":
+        options["creationflags"] = subprocess.BELOW_NORMAL_PRIORITY_CLASS
+    elif command[0] == "cargo":
+        command = ["nice", "-n", "10", *command]
+    with subprocess.Popen(command, **options) as process:
+        try:
+            return process.wait(limit)
+        except subprocess.TimeoutExpired:
+            print(f"Stopped after {limit / 60:.0f} minutes. Still running:", *stop(process) or [shlex.join(command)], sep="\n    ")
+            return None
+
+
 def run(name, command):
     """One line when it works. True, False, or None when the desktop was in use."""
     LOGS.mkdir(parents=True, exist_ok=True)
@@ -232,14 +267,14 @@ def run(name, command):
     if command[0] == "bash":
         command = [shutil.which("bash") or "bash", *command[1:]]
     with log.open("wb") as file:
-        code = subprocess.run(command, cwd=ROOT, stdout=file, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL).returncode
+        code = finish(command, cwd=ROOT, stdout=file, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
     took = f"{monotonic() - start:.0f}s"
     if code == 2 and name.endswith(" app"):
         print(f"--    {name}: not run, the desktop is in use")
         return None
     counted = re.search(r"(\d+) tests? run", log.read_text(encoding="utf-8", errors="replace"))
     print(f"{'ok   ' if code == 0 else 'FAILED'} {name} {f'({counted[1]}) ' if counted else ''}{took}", flush=True)
-    if code:
+    if code != 0:
         failure(log)
     return code == 0
 
