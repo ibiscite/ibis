@@ -1,6 +1,7 @@
 //! Asks the engine one thing at a time, in order, and acts on its answer.
 
 use super::*;
+use declaration::PracticeProgress;
 
 /// What the engine cannot see about this app and system: versions, never library data.
 fn shell_facts(shortcut_registered: bool) -> ShellFacts {
@@ -33,6 +34,9 @@ impl Picker {
     /// The key for copying, with nothing of the person's selected where they type: text they
     /// marked elsewhere in the picker, else the citation.
     pub(super) fn copy_shown(self: &Rc<Self>) {
+        if self.practice.get() && self.welcome.get().is_some_and(|view| view.waiting_for_shortcut()) {
+            return;
+        }
         fn selected(widget: &gtk::Widget) -> Option<String> {
             if let Some(label) = widget.downcast_ref::<gtk::Label>()
                 && let Some((start, end)) = label.selection_bounds()
@@ -337,8 +341,9 @@ impl Picker {
                     self.close_peek();
                     self.cancel_speech();
                     self.practice.set(true);
+                    self.practice_can_complete.set(false);
                     if welcome && let Some(view) = self.welcome.get() {
-                        view.practice_opened();
+                        view.progress(PracticeProgress::Opened);
                     }
                     self.sample_button.set_visible(false);
                     self.applying_query.set(true);
@@ -464,6 +469,9 @@ impl Picker {
                 Input::Press(..) if self.practice.get() => {
                     if !self.practice_can_complete.get() {
                         continue;
+                    }
+                    if let Some(view) = self.welcome.get() {
+                        view.progress(PracticeProgress::Submitted);
                     }
                     Turn::Practice(PickerPracticeRequest::Complete)
                 }
@@ -642,10 +650,6 @@ impl Picker {
             Turn::Forms(request) => Some(request.item),
             _ => None,
         };
-        let writing = match &turn {
-            Turn::ChangeSettings(Change::ChooseWritingPlaces { places }) => Some(places.clone()),
-            _ => None,
-        };
         let delivering = match &turn {
             Turn::Deliver(_, id, _) => Some((id.clone(), stream.session.clone())),
             _ => None,
@@ -703,11 +707,6 @@ impl Picker {
                 }
                 picker.connection_lost(false);
                 return;
-            }
-            if let Some(places) = writing
-                && let Some(view) = picker.welcome.get()
-            {
-                view.writing_finished(matches!(reply, Ok(Reply::Settings(_))).then_some(places));
             }
             match reply {
                 Ok(Reply::Copy(grant, delivery)) => {
@@ -996,21 +995,16 @@ impl Picker {
                         picker.choose_library.set_label(&word("setup-own-library"));
                         picker.choose_library.set_visible(true);
                     }
-                    // On Welcome's Try it page the citation lands in the page; the picker steps back once it shows there.
                     if let Some(citation) = result.completed.as_deref()
                         && picker.welcome.get().is_some_and(|view| view.practice_landed(citation))
                     {
-                        let landed = Rc::clone(&picker);
-                        glib::timeout_add_local_once(Duration::from_millis(450), move || {
-                            if !landed.practice.get() {
-                                return;
-                            }
-                            landed.hide();
-                            if let Some(window) = landed.search.root().and_downcast::<gtk::Window>() {
-                                window.set_visible(false);
-                            }
-                            landed.leave_practice();
-                        });
+                        picker.hide();
+                        if let Some(window) = picker.search.root().and_downcast::<gtk::Window>() {
+                            window.set_visible(false);
+                        }
+                        picker.end_welcome_practice();
+                        picker.resume_turns(stream);
+                        return;
                     }
                     picker.present_reply(result.state, stream, None);
                     if opening_practice && picker.search.is_mapped() {
@@ -1170,9 +1164,6 @@ impl Picker {
                         }
                     } else if changing_preference {
                         if let Some(view) = picker.settings.get() {
-                            view.rejected_preference();
-                        }
-                        if let Some(view) = picker.welcome.get() {
                             view.rejected_preference();
                         }
                     } else if choosing_library {

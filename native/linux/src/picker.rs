@@ -117,7 +117,7 @@ enum Input {
     Edit(PickerIntent),
     EditReference(PickerEditTarget),
     StartPractice,
-    /// Welcome's Try it page: practice over sample papers, whatever the picker shows.
+    /// Welcome's practice page: practice over sample papers, whatever the picker shows.
     WelcomePractice,
     ShowRowMenu(Option<ItemRef>),
     FormatMenu,
@@ -286,7 +286,7 @@ pub(crate) struct Picker {
     shortcut_status: gtk::Label,
     declaration: OnceCell<Rc<Declaration>>,
     settings: OnceCell<settings::Settings>,
-    welcome: OnceCell<settings::Welcome>,
+    welcome: OnceCell<Rc<settings::Welcome>>,
     first_open: RefCell<Option<FirstOpen>>,
     shown_notice: Cell<Option<(u64, NoticePrompt)>>,
     /// The backup copy this Ibis last said was waiting.
@@ -456,6 +456,21 @@ impl Picker {
         self.search.root()?.focus().and_downcast()
     }
 
+    fn end_welcome_practice(&self) {
+        // A queued search or second Return still belongs to the sample papers.
+        self.pending
+            .borrow_mut()
+            .retain(|input| !matches!(input, Input::Edit(_) | Input::Press(..) | Input::RecordUse(..)));
+        self.practice.set(false);
+        self.practice_can_complete.set(false);
+        self.practice_status.set_visible(false);
+        self.practice_button.set_visible(false);
+        self.sample_button.set_visible(false);
+        self.applying_query.set(true);
+        self.search.set_text("");
+        self.applying_query.set(false);
+    }
+
     fn leave_practice(self: &Rc<Self>) {
         if self.practice.replace(false) {
             self.practice_status.set_visible(false);
@@ -486,6 +501,9 @@ impl Picker {
         window.set_visible(false);
         if !self.practice.get() {
             self.enqueue(Input::Edit(PickerIntent::Dismiss));
+        } else if let Some(view) = self.welcome.get().filter(|view| view.waiting_for_shortcut()) {
+            self.end_welcome_practice();
+            view.window().present();
         }
     }
 

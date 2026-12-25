@@ -898,6 +898,13 @@ impl Picker {
                     picker.show_scopes(&[]);
                 }
                 if !picker.applying_query.get() {
+                    if picker.practice.get()
+                        && !picker.format.is_open()
+                        && !picker.search.text().is_empty()
+                        && let Some(view) = picker.welcome.get()
+                    {
+                        view.progress(declaration::PracticeProgress::Typed);
+                    }
                     picker.search_changed();
                 }
             }

@@ -808,8 +808,7 @@ impl PickerApplication {
                     .is_none_or(|file| window.picker.file.borrow().as_ref() == Some(file)) =>
             {
                 if let Some(welcome) = window.picker.welcome.get().filter(|welcome| welcome.is_visible()) {
-                    if from_shortcut && welcome.waiting_for_shortcut() {
-                        // Welcome's practice pages: the real shortcut opens the practice picker over sample papers.
+                    if from_shortcut && welcome.window().is_active() && welcome.waiting_for_shortcut() {
                         window.present(token);
                         window.picker.enqueue(Input::WelcomePractice);
                         return;
@@ -863,7 +862,10 @@ impl PickerApplication {
                 let state = Rc::downgrade(self);
                 window.window.connect_close_request(move |window| {
                     if let Some(state) = state.upgrade() {
-                        if state.hold.borrow().is_some() || picker.keep_open.get() {
+                        if state.hold.borrow().is_some()
+                            || picker.keep_open.get()
+                            || picker.welcome.get().is_some_and(|view| view.is_visible())
+                        {
                             picker.step_aside(window);
                             return glib::Propagation::Stop;
                         }

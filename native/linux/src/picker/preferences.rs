@@ -106,33 +106,22 @@ impl Picker {
                     self,
                     move |action| {
                         use settings::WelcomeAction::*;
-                        if matches!(action, Practice) {
-                            window.present();
-                            picker.enqueue(Input::WelcomePractice);
-                            return;
+                        match action {
+                            Practice => {
+                                window.present();
+                                picker.enqueue(Input::WelcomePractice);
+                            }
+                            Editors(page) => {
+                                if let Some(app) = window.application() {
+                                    app.activate_action("settings", None);
+                                    if let Some(view) = picker.settings.get() {
+                                        view.open_page(page);
+                                    }
+                                }
+                            }
+                            Finish => picker.leave_practice(),
                         }
-                        if let Some(view) = picker.welcome.get() {
-                            view.window().close();
-                        }
-                        picker.leave_practice();
                     }
-                ),
-                glib::clone!(
-                    #[weak(rename_to = picker)]
-                    self,
-                    move |places| picker
-                        .enqueue(Input::Ask(Turn::ChangeSettings(Change::ChooseWritingPlaces { places })))
-                ),
-                glib::clone!(
-                    #[weak(rename_to = picker)]
-                    self,
-                    move |key, value| picker.set_preference(key, value)
-                ),
-                glib::clone!(
-                    #[weak(rename_to = picker)]
-                    self,
-                    move |on, login| picker
-                        .enqueue(Input::Ask(Turn::ChangeSettings(Change::UseRecommended { on, login })))
                 ),
             )
         });

@@ -631,15 +631,6 @@ def tab_to(node, label, window=None):
     tab_until(node, label)
 
 
-def press(root, id):
-    """Tabs to a row in Welcome and presses it."""
-    label = say(id)
-    tab_to(wait(lambda: next((node for node in walk(root) if plain(node.name) == label
-                              and node.getState().contains(pyatspi.STATE_FOCUSABLE)), None),
-                f"{label} was absent"), label)
-    key("space")
-
-
 def tab_until(node, label):
     for _ in range(60):
         if node.getState().contains(pyatspi.STATE_FOCUSED):
@@ -671,13 +662,13 @@ def click(root, label, *, item=False):
     assert actions.doAction(index), f"{label} could not be activated"
 
 
-def take_way(root, label):
+def take_way(root, label, activate="Return"):
     """Presses one of the ways to a library. It is a list row, which GTK gives no accessible action."""
     row = wait(lambda: next((node for node in walk(root) if plain(node.name) == label
                              and node.getRole() == pyatspi.ROLE_LIST_ITEM
                              and node.getState().contains(pyatspi.STATE_SHOWING)), None), f"{label} was not offered")
     tab_until(row, label)
-    key("Return")
+    key(activate)
 
 
 def citing_settings(desktop, app_id, environment):
@@ -1351,7 +1342,7 @@ def showing_picker(desktop):
 
 def try_practice(desktop, welcome):
     """Open the practice picker from Welcome, ready to type in."""
-    click(welcome, say("settings-welcome-try-open"))
+    click(welcome, say("app-tray-open"))
     frame = wait(lambda: showing_picker(desktop), "Welcome did not open the picker")
     wait(lambda: named(frame, say("picker-sample-card-line")), "the practice picker did not show sample help")
     wait(lambda: (search := named(frame, say("picker-search-label")))
@@ -1375,23 +1366,24 @@ def first_run(binary, look):
 
                 welcome = welcome_frame()
                 look()
-                assert named(welcome, say("settings-welcome-library-none")), "Welcome did not say that nothing is chosen"
-                take_way(welcome, say("choice-library-file"))
+                wait(lambda: named(welcome, say("welcome-more-sources")), "Welcome did not list More Sources")
+                take_way(welcome, say("choice-library-file"), "space")
                 dialog = wait(lambda: output("xdotool", "search", "--onlyvisible", "--name", f"^{say('picker-open-library')}$"),
-                              "Return on a way to a library did not open the file dialog")
+                              "Space on a way to a library did not open the file dialog")
                 output("xdotool", "windowactivate", "--sync", dialog)
                 key("Escape")
                 wait(lambda: subprocess.run(["xdotool", "search", "--onlyvisible", "--name", f"^{say('picker-open-library')}$"],
                                             stdout=subprocess.DEVNULL).returncode, "the file dialog did not close")
-                click(welcome, say("onboarding-card-close"))
+                click(welcome, say("welcome-not-now"))
                 wait(lambda: not welcome.getState().contains(pyatspi.STATE_SHOWING), "Welcome did not close")
                 wait(lambda: named(desktop, say("picker-native-app"), pyatspi.ROLE_FRAME),
                      "the Library was unavailable after dismissing Welcome")
                 output("gapplication", "action", app_id, "welcome", env=environment)
                 welcome = welcome_frame()
 
-                click(welcome, say("settings-welcome-try-citation"))
-                wait(lambda: named(welcome, say("settings-welcome-try-title")), "Welcome did not reach Practice")
+                wait(lambda: named(welcome, say("onboarding-next")), "Welcome did not offer Continue")
+                key("Return")
+                wait(lambda: named(welcome, say("welcome-practice-title")), "Welcome did not reach Practice")
                 before = b"practice clipboard sentinel"
                 subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=before,
                                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
@@ -1410,49 +1402,20 @@ def first_run(binary, look):
                 wait(lambda: not showing_picker(desktop), "the completed practice picker stayed open")
                 assert clipboard() == before, "practice changed the clipboard"
 
-                assert named(welcome, say("settings-welcome-try-done")), "Welcome did not say the citation landed"
-
-                click(welcome, say("onboarding-next"))
-                wait(lambda: named(welcome, say("settings-welcome-writing-title")), "Welcome did not reach the writing step")
-                press(welcome, "settings-welcome-writing-latex")
-                wait(lambda: any("\\cite{shannon1948}" in plain(node.name) for node in walk(welcome)),
-                     "Welcome did not show the citation as LaTeX has it")
-                # One place's setup shows at a time; the others chosen keep a way back to theirs.
-                libreoffice = say("settings-libreoffice")
-                press(welcome, "settings-welcome-writing-word")
-                wait(lambda: named(welcome, libreoffice), "Welcome did not offer LibreOffice")
-                press(welcome, "settings-welcome-writing-markdown")
-                wait(lambda: not named(welcome, libreoffice), "Welcome showed two setups at once")
-                click(welcome, f"{say('settings-welcome-writing-set-up')}, {say('settings-welcome-writing-word')}")
-                wait(lambda: named(welcome, libreoffice), "Set Up did not bring LibreOffice back")
-                click(welcome, say("onboarding-next"))
-                wait(lambda: named(welcome, say("settings-welcome-settings-title")), "Welcome did not reach the settings step")
-
-                def switch(label):
-                    return wait(lambda: next((node for node in walk(welcome)
-                                              if node.getRoleName() in ("switch", "toggle button")
-                                              and plain(node.name) == say(label)), None),
-                                f"Welcome did not offer {say(label)}")
-
-                def on(label):
-                    return switch(label).getState().contains(pyatspi.STATE_CHECKED)
-
-                # Each row changes by itself, and the switch over them follows.
-                rows = ("settings-online-actions", "settings-recent-citations", "settings-learn-search")
-                before = [on(row) for row in rows]
-                tab_to(switch(rows[0]), say(rows[0]))
-                key("space")
-                wait(lambda: on(rows[0]) != before[0], "changing Online Actions did not apply")
-                wait(lambda: not on("recommended-title"), "the Recommended switch stayed on with a row off")
-                click(welcome, say("onboarding-card-close"))
+                wait(lambda: named(welcome, say("welcome-landed")), "Welcome did not say the citation landed")
+                wait(lambda: named(welcome, say("welcome-look")), "the next moves did not appear")
+                wait(lambda: named(welcome, say("welcome-editors-linux")), "Welcome did not offer Editors")
+                key("Escape")
                 wait(lambda: not welcome.getState().contains(pyatspi.STATE_SHOWING), "Welcome did not close")
                 output("gapplication", "action", app_id, "welcome", env=environment)
                 welcome = welcome_frame()
-                assert named(welcome, say("settings-welcome-settings-title")), "closing Welcome lost the step"
-                assert on(rows[0]) != before[0], "the preference was lost"
+                wait(lambda: grouped(welcome), "closing Welcome lost the practice citation")
                 click(welcome, say("settings-welcome-finish"))
                 wait(lambda: not welcome.getState().contains(pyatspi.STATE_SHOWING), "Done did not close Welcome")
-                print("Welcome reopened, completed an isolated citation, kept its step and a preference, and finished.")
+                output("gapplication", "action", app_id, "welcome", env=environment)
+                welcome = welcome_frame()
+                wait(lambda: named(welcome, say("welcome-not-now")), "Done did not reset Welcome")
+                print("Welcome kept an isolated citation on close and started over after Done.")
             finally:
                 stop_app(app, environment)
 
@@ -1497,9 +1460,10 @@ def zotero_first(binary, look):
                 offered = [plain(node.name) for node in walk(welcome) if node.getRole() == pyatspi.ROLE_LIST_ITEM]
                 choices = [name for name in offered if name in (use, opened.name, opened.stem, say("choice-library-file"))]
                 assert len(choices) == 3 and choices[0] == use, f"Zotero did not come first: {offered}"
-                assert named(welcome, say("settings-welcome-library-none")), "a library was chosen without asking"
+                assert not any(node.getState().contains(pyatspi.STATE_SELECTED) for node in walk(welcome)
+                               if node.getRole() == pyatspi.ROLE_LIST_ITEM), "a library was chosen without asking"
                 look()
-                click(welcome, say("onboarding-card-close"))
+                click(welcome, say("welcome-not-now"))
                 wait(lambda: not welcome.getState().contains(pyatspi.STATE_SHOWING), "Welcome did not close")
 
                 settings = settings_page(desktop, app_id, environment, "settings-libraries")
