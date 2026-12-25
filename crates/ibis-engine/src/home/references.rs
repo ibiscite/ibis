@@ -62,7 +62,7 @@ impl Work {
         });
         let choice = crate::format::choose(saved, app.as_ref()).id;
         let output = outputs::or_default(choice.as_deref());
-        let output = if output.entries || output.exports_records || output.zotero_items {
+        let output = if output.exports_records || output.zotero_items {
             OutputSpec::Csl {
                 style: outputs::DEFAULT_STYLE.into(),
             }

@@ -121,6 +121,9 @@ pub struct ExportBibResult {
     /// another reference already has, or no BibTeX entry.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left_out: Vec<usize>,
+    /// Labels for the command line, in request order.
+    #[serde(skip)]
+    pub left_out_labels: Vec<String>,
     /// The entries of references in Zotero came from Better BibTeX, written
     /// with the person's Better BibTeX settings.
     #[serde(default)]
@@ -192,7 +195,7 @@ impl Engine {
         let snapshot = state.index.snapshot();
         // Each reference once; sorted by its key, so the order never depends on the request.
         let mut picks: Vec<(usize, String, SnapshotObject)> = Vec::new();
-        let mut left_out = Vec::new();
+        let mut omitted = Vec::new();
         let mut taken = std::collections::HashMap::new();
         for (index, selector) in selectors.iter().enumerate() {
             let selected = select(snapshot, &state.libraries, selector)?;
@@ -200,12 +203,12 @@ impl Engine {
                 return Err(error(ErrorCode::NotFound));
             };
             let Ok(Some(key)) = record.citation_key().map(|key| key.map(str::to_owned)) else {
-                left_out.push(index);
+                omitted.push((index, format!("#{}", index + 1)));
                 continue;
             };
             match taken.get(&key) {
                 Some(first) if first == selected.object.id() => {}
-                Some(_) => left_out.push(index),
+                Some(_) => omitted.push((index, key)),
                 None => {
                     taken.insert(key.clone(), selected.object.id().clone());
                     picks.push((index, key, selected.clone()));
@@ -291,7 +294,7 @@ impl Engine {
             ) {
                 Ok(rendered) => rendered.value,
                 Err(failure) if failure.citation_error.is_some() => {
-                    left_out.extend(part.iter().map(|(index, _, _)| *index));
+                    omitted.extend(part.iter().map(|(index, key, _)| (*index, key.clone())));
                     continue;
                 }
                 Err(failure) => return Err(failure),
@@ -316,7 +319,7 @@ impl Engine {
                 if shown.contains(&at) {
                     keys.push(key.clone());
                 } else {
-                    left_out.push(*index);
+                    omitted.push((*index, key.clone()));
                 }
             }
         }
@@ -327,7 +330,8 @@ impl Engine {
             entries = keyed.into_iter().map(|(_, entry)| entry).collect();
         }
         let body = entries.join("\n\n");
-        left_out.sort_unstable();
+        omitted.sort_unstable();
+        let (left_out, left_out_labels) = omitted.into_iter().unzip();
         let mut bibtex = String::from(BIB_MARKER);
         if !from_bbt.is_empty() {
             bibtex.push_str(BBT_LINE);
@@ -346,6 +350,7 @@ impl Engine {
                 written: false,
                 bibtex,
                 left_out,
+                left_out_labels,
                 better_bibtex: !from_bbt.is_empty(),
             },
         })

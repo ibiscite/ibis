@@ -761,6 +761,29 @@ fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_re
     assert_eq!(report.note.unwrap(), words.get("review-offline"));
 }
 
+#[test]
+fn library_copy_keeps_the_numbered_style() {
+    let mut fixture = Fixture::new();
+    fs::write(&fixture.settings, r#"{"output":"nature"}"#).unwrap();
+    let loaded = ibis_sources::load_file(&fixture.library).unwrap();
+    let items = vec![loaded.snapshot.objects()[0].object.id().clone()];
+    let copy = fixture.run(HomeWork::CopyCitation {
+        items: items.clone(),
+        app: None,
+    });
+    let entry = fixture.run(HomeWork::ReviewBibliography {
+        items,
+        style: Some("nature".into()),
+    });
+    let Some(HomeResult::Copied { text, .. }) = copy.result else {
+        panic!("{}", copy.status);
+    };
+    let Some(HomeResult::Bibliography { text: expected, .. }) = entry.result else {
+        panic!("{}", entry.status);
+    };
+    assert_eq!(text, expected);
+}
+
 /// It counts under the app its list belongs to, or under Ibis.
 #[test]
 fn a_citation_copied_in_the_library_window_counts_as_cited() {
