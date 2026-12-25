@@ -368,6 +368,10 @@ pub(crate) trait Document {
     /// returns its id. A bibliography with a heading gets its own paragraph
     /// under it, unless one the person wrote is just above.
     fn placeholder(&mut self, insert: Insertion) -> Result<String, Problem>;
+    /// What the app itself put in the last placeholder, where it says so.
+    fn shown(&self) -> Option<&str> {
+        None
+    }
     /// Removes the placeholder `id`, only while it is still empty.
     fn remove(&mut self, id: &str, code: &str) -> Result<(), Problem>;
     /// Writes each edit into a field that still has the code and text it was
@@ -689,6 +693,11 @@ fn run_steps(
                 .zip(&snapshot.fields)
                 .any(|(now, before)| now.code != before.code || now.text != before.text)
         {
+            return Err(Problem::Changed);
+        }
+        // Words typed into the new field meanwhile are the person's.
+        let typed = |field: &DocField| field.id == id && document.shown().is_some_and(|shown| field.text != shown);
+        if next.fields.iter().any(typed) {
             return Err(Problem::Changed);
         }
         let answer = ask(&next, Some((&id, set)), false)?;

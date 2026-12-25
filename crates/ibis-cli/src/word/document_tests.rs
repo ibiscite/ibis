@@ -33,6 +33,8 @@ struct Paper {
     switched_before_moves: bool,
     switched: bool,
     switched_before_write: bool,
+    /// What the person types into the new field before the citation is written.
+    typed_into_new: Option<&'static str>,
     /// Word makes the first note and never puts the citation in it.
     stops_in_a_note: bool,
     blank_notes: usize,
@@ -134,9 +136,14 @@ impl Document for Paper {
                 (code, false)
             }
         };
-        self.fields.push((code, String::new()));
+        self.fields
+            .push((code, self.typed_into_new.take().unwrap_or_default().into()));
         self.noted.push(footnote);
         Ok(self.id(self.fields.len() - 1))
+    }
+
+    fn shown(&self) -> Option<&str> {
+        Some("")
     }
 
     fn remove(&mut self, id: &str, code: &str) -> Result<(), Problem> {
@@ -611,6 +618,22 @@ fn a_citation_refused_before_it_is_written_leaves_no_field() {
     assert_eq!(insert(&mut paper), Err(Problem::Switched));
     assert_eq!(paper.fields, before);
     assert!(insert(&mut paper).is_ok());
+}
+
+#[test]
+fn words_typed_into_the_new_field_are_kept() {
+    let engine = engine();
+    let mut paper = cited(&engine);
+    paper.typed_into_new = Some("see Vale");
+    let result = run(
+        &mut paper,
+        Command::Insert(cite("vale2024")),
+        Some("apa"),
+        false,
+        &mut ask(&engine),
+    );
+    assert!(result.is_err());
+    assert!(paper.fields.iter().any(|(_, text)| text == "see Vale"));
 }
 
 #[test]

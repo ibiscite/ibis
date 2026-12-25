@@ -209,6 +209,8 @@ mod mac {
         expected_path: String,
         expected_title: String,
         window: Option<String>,
+        /// A reading made while the person still chooses.
+        ahead: Option<Vec<String>>,
         selection: Option<(String, String, WordPlacement)>,
         /// The citations a restyle would move, and what their notes said.
         moving: Vec<(CitationPlace, String)>,
@@ -228,6 +230,7 @@ mod mac {
                 expected_path,
                 expected_title: title.unwrap_or_default().into(),
                 window: None,
+                ahead: None,
                 selection: None,
                 moving: Vec::new(),
                 shown: String::new(),
@@ -489,20 +492,29 @@ end heldText"#;
     /// any was read. It only decides how many scripts read the next one.
     static LAST_SIZE: AtomicUsize = AtomicUsize::new(0);
 
+    // What a move, an edit of the text or a change of style changes, in one
+    // question for each story and one for the document's properties.
+    const WHOLE_TEXT: &str = r#"
+on wholeText(d)
+  tell application "Microsoft Word"
+    set shown to content of text object of d
+    if (count of footnotes of d) > 0 then set shown to shown & linefeed & (content of (get story range d story type footnotes story))
+    if (count of endnotes of d) > 0 then set shown to shown & linefeed & (content of (get story range d story type endnotes story))
+    set kept to value of every custom document property of d
+  end tell
+  set separators to AppleScript's text item delimiters
+  set AppleScript's text item delimiters to linefeed
+  set shown to shown & linefeed & (kept as text)
+  set AppleScript's text item delimiters to separators
+  return shown
+end wholeText"#;
+
     // Every `parts`th field, note and piece of the preferences, from the
     // `part`th on; part 0 reads only what the document is. A part also says the
     // whole text before and after it: a citation that moved in between could be
     // missing from every part.
     // Word is not started by a read: a picker paste finds it running.
     const READ: &str = r#"
-on wholeText(d)
-  tell application "Microsoft Word"
-    set shown to content of text object of d
-    if (count of footnotes of d) > 0 then set shown to shown & (ASCII character 31) & (content of (get story range d story type footnotes story))
-    if (count of endnotes of d) > 0 then set shown to shown & (ASCII character 31) & (content of (get story range d story type endnotes story))
-  end tell
-  return shown
-end wholeText
 on run argv
   set {expectedPath, expectedTitle, part, parts} to argv
   set part to part as integer
@@ -518,7 +530,7 @@ on run argv
     if expectedTitle is not "" and name of active window is not expectedTitle then error number -128
     set out to out & "D" & unitSep & (name of d) & unitSep & (id of active window) & unitSep & ((count of footnotes of d) + (count of endnotes of d)) & unitSep & (track revisions of d) & unitSep & (count of fields of d) & recordSep
     if part is 0 then return out
-    if parts > 1 then set out to out & "T" & unitSep & my wholeText(d) & recordSep
+    set out to out & "T" & unitSep & my wholeText(d) & recordSep
     set anyTracked to false
     try
       set anyTracked to (count of revisions of d) > 0
@@ -551,7 +563,7 @@ on run argv
       set p to custom document property i of d
       if name of p starts with "ZOTERO_PREF_" then set out to out & "P" & unitSep & (name of p) & unitSep & (value of p) & recordSep
     end repeat
-    if parts > 1 then set out to out & "T" & unitSep & my wholeText(d) & recordSep
+    set out to out & "T" & unitSep & my wholeText(d) & recordSep
   end tell
   return out
 end run"#;
@@ -585,7 +597,7 @@ end writePreferences"#;
     // field of a new footnote, or the field at the selection in the text.
     const PLACEMENT: &str = r#"
 on run argv
-  set {docName, expectedPath, expectedWindow, includeOutline} to argv
+  set {docName, expectedPath, expectedWindow, includeOutline, includeText} to argv
   set unitSep to (ASCII character 31) & "ibis" & (ASCII character 31)
   set recordSep to (ASCII character 30) & "ibis" & (ASCII character 30)
   tell application "Microsoft Word"
@@ -618,6 +630,7 @@ on run argv
         if outline level of one is not outline level body text then set out to out & "H" & unitSep & my paragraphData(one, unitSep) & recordSep
       end repeat
     end if
+    if includeText is "1" then set out to out & "T" & unitSep & my wholeText(d) & recordSep
     return out
   end tell
 end run
@@ -677,6 +690,11 @@ on run argv
       set op to item i of argv
       set arg1 to item (i + 1) of argv
       set arg2 to item (i + 2) of argv
+      -- What is typed goes where the cursor is, so another document may not have come to the front.
+      if (id of active window as text) is not expectedWindow then
+        if i is 6 then error number -128
+        error number -1728
+      end if
       if op is "paragraph-after" then
         set here to paragraph 1 of text object of selection
         set insertionPosition to (end of content of text object of here) - 1
@@ -984,9 +1002,48 @@ end run"#;
         ))
     }
 
-    fn edit_handler(index: usize, edit: &Edit) -> Result<String, Problem> {
-        let field = field_ref(&edit.id).ok_or(Problem::Word(None))?;
-        let caret = caret_after(&edit.id, &field);
+    fn font_handler() -> Result<String, Problem> {
+        use std::fmt::Write as _;
+
+        let mut source = String::from(
+            r#"
+on resetFont(r)
+  tell application "Microsoft Word"
+    set p to missing value
+    try
+      set p to properties of font object of r
+    end try
+"#,
+        );
+        // Each write adds an Undo step. Skip it only for a known match.
+        for (property, target) in [
+            ("italic", "false"),
+            ("bold", "false"),
+            ("small caps", "false"),
+            ("underline", "underline none"),
+            ("superscript", "false"),
+            ("subscript", "false"),
+        ] {
+            writeln!(
+                source,
+                r#"    set needsChange to true
+    if p is not missing value then
+      try
+        set v to {property} of p
+        if v is not missing value then set needsChange to (v is not {target})
+      end try
+    end if
+    if needsChange then set {property} of font object of r to {target}"#
+            )
+            .map_err(|_| Problem::Engine)?;
+        }
+        source.push_str("  end tell\nend resetFont");
+        Ok(source)
+    }
+
+    fn edit_handler(index: usize, id: &str) -> Result<String, Problem> {
+        let field = field_ref(id).ok_or(Problem::Word(None))?;
+        let caret = caret_after(id, &field);
         Ok(format!(
             r#"
 on writeField{index}(d, args)
@@ -1020,14 +1077,8 @@ on writeField{index}(d, args)
       end try
     end if
     set r to result range of {field}
-    set base to start of content of r
-    -- Each of these is a step of its own for Undo, even when nothing changes.
-    if italic of font object of r is not false then set italic of font object of r to false
-    if bold of font object of r is not false then set bold of font object of r to false
-    if small caps of font object of r is not false then set small caps of font object of r to false
-    if underline of font object of r is not underline none then set underline of font object of r to underline none
-    if superscript of font object of r is not false then set superscript of font object of r to false
-    if subscript of font object of r is not false then set subscript of font object of r to false
+    if spans is not "" then set base to start of content of r
+    my resetFont(r)
     if leftIndent is not "" then
       set paragraph format left indent of paragraph format of r to (leftIndent as integer)
       set first line indent of paragraph format of r to (firstLineIndent as integer)
@@ -1086,9 +1137,93 @@ on applyFields(d, argv)
   set changed to {}"#;
 
     impl Word {
+        /// Reads the document while the person still chooses. What fails now
+        /// is read again, and refused, when there is something to write.
+        pub(crate) fn read_ahead(&mut self) {
+            self.ahead = self.read_parts().ok();
+        }
+
+        /// The reading made ahead, if the document still shows the same text.
+        /// A code changed behind the same text is found by the next reading.
+        fn still_ahead(&mut self) -> Result<Option<Vec<String>>, Problem> {
+            let Some(replies) = self.ahead.take() else {
+                return Ok(None);
+            };
+            let mut facts = replies[0]
+                .split(moves::RECORD)
+                .next()
+                .unwrap_or_default()
+                .split(moves::UNIT)
+                .skip(1);
+            self.name = facts.next().map(str::to_owned);
+            self.window = facts.next().map(str::to_owned);
+            let now = self.capture(false, true)?;
+            let read = (replies[0].split(moves::RECORD))
+                .find_map(|record| record.strip_prefix("T")?.strip_prefix(moves::UNIT));
+            if now.is_some() && now.as_deref() == read {
+                return Ok(Some(replies));
+            }
+            self.selection = None;
+            Ok(None)
+        }
+
+        /// Finds where the cursor is, and says the whole text when asked.
+        fn capture(&mut self, bibliography: bool, with_text: bool) -> Result<Option<String>, Problem> {
+            self.check_foreground()?;
+            let name = self.name.as_deref().ok_or(Problem::NoDocument)?;
+            let window = self.window.as_deref().ok_or(Problem::NoDocument)?;
+            let flag = |on| if on { "1" } else { "0" };
+            let reply = osascript(
+                &format!("{PLAIN}{BOUND_DOCUMENT}{WHOLE_TEXT}{PLACEMENT}"),
+                &[name, &self.expected_path, window, flag(bibliography), flag(with_text)],
+                ScriptKind::Read,
+            )?;
+            let mut at = WordPlacement {
+                selection: WordSelection::Caret,
+                paragraph: WordParagraph::default(),
+                previous: None,
+                next: None,
+                outline: Vec::new(),
+                preceding: String::new(),
+            };
+            let mut coordinates = None;
+            let mut shown = None;
+            for record in reply.split(moves::RECORD).filter(|record| !record.is_empty()) {
+                let mut parts = record.splitn(4, moves::UNIT);
+                match (parts.next(), parts.next(), parts.next(), parts.next()) {
+                    (Some("T"), Some(text), None, None) => shown = Some(text.to_owned()),
+                    (Some("S"), Some(start), Some(end), Some(text)) => {
+                        coordinates = Some((start.to_owned(), end.to_owned()));
+                        at.preceding = text.into();
+                        if start != end {
+                            at.selection = WordSelection::Range;
+                        }
+                    }
+                    (Some(kind), Some(level), Some(style), Some(text)) => {
+                        let paragraph = WordParagraph {
+                            text: text.into(),
+                            style: style.into(),
+                            outline_level: level.parse().ok(),
+                        };
+                        match kind {
+                            "C" => at.paragraph = paragraph,
+                            "P" => at.previous = Some(paragraph),
+                            "N" => at.next = Some(paragraph),
+                            "H" => at.outline.push(paragraph),
+                            _ => return Err(Problem::Changed),
+                        }
+                    }
+                    _ => return Err(Problem::Changed),
+                }
+            }
+            let (start, end) = coordinates.ok_or(Problem::Changed)?;
+            self.selection = Some((start, end, at));
+            Ok(shown)
+        }
+
         /// The document's records, asked for by several scripts at once.
         fn read_parts(&self) -> Result<Vec<String>, Problem> {
-            let source = format!("{PLAIN}{BOUND_DOCUMENT}{TRACKED_AS}{READ}");
+            let source = format!("{PLAIN}{BOUND_DOCUMENT}{TRACKED_AS}{WHOLE_TEXT}{READ}");
             let (path, title) = (&self.expected_path, &self.expected_title);
             let read = |part: usize, parts: usize| {
                 osascript(
@@ -1113,7 +1248,7 @@ on applyFields(d, argv)
                     .map(|script| script.join().unwrap_or(Err(Problem::Engine)))
                     .collect::<Result<Vec<_>, _>>()
             })?;
-            if !same_document(&replies) {
+            if parts > 1 && !same_document(&replies) {
                 // Someone is writing: one script reads it in order.
                 replies = vec![read(1, 1)?];
             }
@@ -1154,7 +1289,10 @@ on applyFields(d, argv)
             let mut tracked = false;
             let mut pieces = Vec::new();
             let mut fields = Vec::new();
-            let replies = self.read_parts()?;
+            let replies = match self.still_ahead()? {
+                Some(replies) => replies,
+                None => self.read_parts()?,
+            };
             for record in replies.iter().flat_map(|reply| reply.split(moves::RECORD)) {
                 let mut parts = record.split(moves::UNIT);
                 match parts.next() {
@@ -1203,52 +1341,9 @@ on applyFields(d, argv)
         }
 
         fn capture_placement(&mut self, bibliography: bool) -> Result<(), Problem> {
-            self.check_foreground()?;
-            let name = self.name.as_deref().ok_or(Problem::NoDocument)?;
-            let window = self.window.as_deref().ok_or(Problem::NoDocument)?;
-            let reply = osascript(
-                &format!("{PLAIN}{BOUND_DOCUMENT}{PLACEMENT}"),
-                &[name, &self.expected_path, window, if bibliography { "1" } else { "0" }],
-                ScriptKind::Read,
-            )?;
-            let mut at = WordPlacement {
-                selection: WordSelection::Caret,
-                paragraph: WordParagraph::default(),
-                previous: None,
-                next: None,
-                outline: Vec::new(),
-                preceding: String::new(),
-            };
-            let mut coordinates = None;
-            for record in reply.split(moves::RECORD).filter(|record| !record.is_empty()) {
-                let mut parts = record.splitn(4, moves::UNIT);
-                match (parts.next(), parts.next(), parts.next(), parts.next()) {
-                    (Some("S"), Some(start), Some(end), Some(text)) => {
-                        coordinates = Some((start.to_owned(), end.to_owned()));
-                        at.preceding = text.into();
-                        if start != end {
-                            at.selection = WordSelection::Range;
-                        }
-                    }
-                    (Some(kind), Some(level), Some(style), Some(text)) => {
-                        let paragraph = WordParagraph {
-                            text: text.into(),
-                            style: style.into(),
-                            outline_level: level.parse().ok(),
-                        };
-                        match kind {
-                            "C" => at.paragraph = paragraph,
-                            "P" => at.previous = Some(paragraph),
-                            "N" => at.next = Some(paragraph),
-                            "H" => at.outline.push(paragraph),
-                            _ => return Err(Problem::Changed),
-                        }
-                    }
-                    _ => return Err(Problem::Changed),
-                }
+            if self.selection.is_none() {
+                self.capture(bibliography, false)?;
             }
-            let (start, end) = coordinates.ok_or(Problem::Changed)?;
-            self.selection = Some((start, end, at));
             Ok(())
         }
 
@@ -1286,6 +1381,10 @@ on applyFields(d, argv)
             Ok(id.to_owned())
         }
 
+        fn shown(&self) -> Option<&str> {
+            Some(&self.shown)
+        }
+
         fn remove(&mut self, id: &str, code: &str) -> Result<(), Problem> {
             let name = self.name.clone().ok_or(Problem::NoDocument)?;
             self.untracked(|word| {
@@ -1314,12 +1413,12 @@ on applyFields(d, argv)
             for (key, value) in pieces {
                 args.extend([key.clone(), value.clone()]);
             }
-            let mut source = format!("{PLAIN}{BOUND_DOCUMENT}{WRITE_PREFS}");
+            let mut source = format!("{PLAIN}{BOUND_DOCUMENT}{WRITE_PREFS}{}", font_handler()?);
             let mut calls = String::new();
             for (index, edit) in edits.iter().enumerate() {
                 let first = args.len() + 1;
                 args.extend(edit_arguments(edit));
-                source.push_str(&edit_handler(index, edit)?);
+                source.push_str(&edit_handler(index, &edit.id)?);
                 // Argument offsets and the edit number are generated here; the
                 // document's text and field code travel only as arguments.
                 writeln!(calls, "  if my writeField{index}(d, items {first} thru {} of argv) is \"changed\" then set end of changed to \"{index}\"", args.len())
@@ -1437,6 +1536,35 @@ end run"#,
         assert_eq!(
             problem("execution error: (-50)", ScriptKind::Read),
             Problem::Word(Some(-50))
+        );
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn a_field_reads_the_font_once_and_only_spans_need_the_range_start() {
+        let field = edit_handler(0, "b16").ok().unwrap();
+        assert_eq!(field.matches("my resetFont(r)").count(), 1);
+        assert!(!field.contains("font object of r"));
+        assert_eq!(field.matches("start of content of r").count(), 1);
+        assert!(field.contains(r#"if spans is not "" then set base to start of content of r"#));
+
+        let font = font_handler().ok().unwrap();
+        assert_eq!(font.matches("properties of font object of r").count(), 1);
+        let writes: Vec<_> = font
+            .lines()
+            .filter(|line| line.contains("font object of r") && !line.contains("properties of"))
+            .map(str::trim)
+            .collect();
+        assert_eq!(
+            writes,
+            [
+                "if needsChange then set italic of font object of r to false",
+                "if needsChange then set bold of font object of r to false",
+                "if needsChange then set small caps of font object of r to false",
+                "if needsChange then set underline of font object of r to underline none",
+                "if needsChange then set superscript of font object of r to false",
+                "if needsChange then set subscript of font object of r to false",
+            ]
         );
     }
 
@@ -1697,6 +1825,10 @@ mod windows {
                     problem => problem,
                 })?;
             id.as_str().map(str::to_owned).ok_or(Problem::ChangeUnconfirmed)
+        }
+
+        fn shown(&self) -> Option<&str> {
+            Some(&self.placeholder)
         }
 
         fn remove(&mut self, _id: &str, code: &str) -> Result<(), Problem> {
