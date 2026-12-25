@@ -1,30 +1,56 @@
+mod sources;
+
 use super::*;
-use crate::layout_tokens::{WELCOME_HEIGHT, WELCOME_MARK, WELCOME_SIDE_PERCENT, WELCOME_WIDTH};
-use ibis_core::contract::settings::{FoundLibrary, SettingsLibrarySource, WritingPlace};
-use ibis_engine::settings::declaration::{Onboarding, OnboardingStep, OnboardingStepId, RowId};
+use crate::layout_tokens::{WELCOME_HEIGHT, WELCOME_WIDTH};
+use ibis_engine::settings::declaration::{OnboardingStep, PracticeProgress};
+use sources::Sources;
 
-const LEFT: i32 = (WELCOME_WIDTH * WELCOME_SIDE_PERCENT / 100) as i32;
-/// Below this width, counted in text sizes, the two sides no longer fit beside each other.
-const STACKED: f64 = 640.0;
-
-/// Four steps, each with something to read or watch on one side and its
-/// controls on the other. The buttons stay outside what may scroll.
-pub struct Welcome {
-    window: adw::Window,
-    pages: adw::Carousel,
-    libraries: Libraries,
-    practice: Practice,
-    writing: Rc<Writing>,
-    settings: Recommended,
-    /// Buttons and progress follow the step, the practice and the library.
-    refresh: Rc<dyn Fn()>,
-    first_run: Rc<Cell<bool>>,
+#[derive(Default)]
+struct Setup {
+    practice: bool,
+    progress: Vec<PracticeProgress>,
+    landed: Option<String>,
 }
 
-#[derive(Clone, Copy)]
+impl Setup {
+    fn record(&mut self, event: PracticeProgress) -> bool {
+        if event == PracticeProgress::Opened {
+            self.progress.clear();
+            self.landed = None;
+        }
+        if self.progress.contains(&event) {
+            return false;
+        }
+        self.progress.push(event);
+        true
+    }
+}
+
 pub enum WelcomeAction {
     Practice,
+    Editors(PageId),
     Finish,
+}
+
+pub struct Welcome {
+    window: adw::Window,
+    declaration: Rc<Declaration>,
+    setup: RefCell<Setup>,
+    navigation: adw::NavigationView,
+    library: adw::NavigationPage,
+    practice: adw::NavigationPage,
+    sources: Sources,
+    heading: gtk::Stack,
+    paper: gtk::Stack,
+    sentence: gtk::Label,
+    hints: gtk::Stack,
+    ticks: Vec<gtk::Stack>,
+    opening: gtk::Label,
+    moves: Vec<adw::ShortcutLabel>,
+    shortcut: adw::ActionRow,
+    back: gtk::Button,
+    other: gtk::Button,
+    next: gtk::Button,
 }
 
 type Words = BTreeMap<&'static str, String>;
@@ -36,17 +62,14 @@ fn text(words: &Words, id: &str) -> String {
 impl Welcome {
     pub fn new(
         parent: &adw::ApplicationWindow,
-        declaration: &Declaration,
+        declaration: &Rc<Declaration>,
         select: impl Fn(LibraryChoice) + 'static,
         action: impl Fn(WelcomeAction) + 'static,
-        choose_places: impl Fn(Vec<WritingPlace>) + 'static,
-        select_preference: impl Fn(Preference, PreferenceValue) + 'static,
-        recommend: impl Fn(bool, bool) + 'static,
-    ) -> Self {
-        let onboarding = &declaration.onboarding;
+    ) -> Rc<Self> {
+        let spec = &declaration.onboarding;
         let words = &declaration.words;
         let window = adw::Window::builder()
-            .title(text(words, onboarding.title))
+            .title(text(words, spec.title))
             .transient_for(parent)
             .destroy_with_parent(true)
             .hide_on_close(true)
@@ -56,175 +79,271 @@ impl Welcome {
         window.set_application(parent.application().as_ref());
         crate::keys::close_on_escape(&window);
 
-        let libraries = Libraries::new(&window, onboarding, words, Rc::new(select));
-        let practice = Practice::new(onboarding, words);
-        let writing = Writing::new(&window, onboarding, words, choose_places);
-        let settings = Recommended::new(&window, onboarding, words, Rc::new(select_preference), recommend);
-        // Large text puts the two sides under each other; only then may a step scroll.
-        let stacked = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
-            adw::BreakpointConditionLengthType::MaxWidth,
-            STACKED,
-            adw::LengthUnit::Sp,
-        ));
-        let pages = adw::Carousel::builder().interactive(false).vexpand(true).build();
-        for step in &onboarding.steps {
-            let (hero, beside, controls): (gtk::Widget, &gtk::Box, &gtk::Box) = match step.id {
-                OnboardingStepId::Library => (bird(), &libraries.beside, &libraries.controls),
-                OnboardingStepId::Practice => (symbol("edit-paste-symbolic"), &practice.beside, &practice.controls),
-                OnboardingStepId::Writing => (symbol("document-edit-symbolic"), &writing.beside, &writing.controls),
-                OnboardingStepId::Settings => (
-                    symbol("preferences-system-symbolic"),
-                    &settings.beside,
-                    &settings.controls,
-                ),
-            };
-            let heading = heading(&text(words, step.title), &text(words, step.line));
-            let heading: gtk::Widget = if step.id == OnboardingStepId::Practice {
-                practice.heading.add_child(&heading);
-                practice.heading.set_visible_child(&heading);
-                practice.heading.clone().upcast()
-            } else {
-                heading.upcast()
-            };
-            pages.append(&page(&stacked, &hero, &heading, beside, controls));
-        }
-
-        let progress = adw::WindowTitle::new("", "");
-        let back = gtk::Button::with_label(&text(words, "onboarding-back"));
-        let close = gtk::Button::with_label(&text(words, "onboarding-card-close"));
-        let other = gtk::Button::new();
-        let next = gtk::Button::builder().css_classes(["suggested-action"]).build();
-        close.connect_clicked(glib::clone!(
-            #[weak]
-            window,
-            move |_| window.close()
-        ));
-
-        let first_run = Rc::new(Cell::new(false));
-        let labels: Vec<_> = onboarding
-            .steps
-            .iter()
-            .map(|step: &OnboardingStep| (step.id, text(words, step.next), step.other.map(|id| text(words, id))))
-            .collect();
-        let steps: Vec<_> = labels.iter().map(|(id, ..)| *id).collect();
-        let step_words = text(words, "onboarding-progress");
-        let try_open = text(words, onboarding.try_open);
-        let try_again = text(words, onboarding.try_again);
-        let choose = text(words, onboarding.choose);
-        let refresh: Rc<dyn Fn()> = Rc::new(glib::clone!(
-            #[weak]
-            pages,
-            #[weak]
-            progress,
-            #[weak]
-            back,
-            #[weak]
-            other,
-            #[weak]
-            next,
-            #[strong(rename_to = landed)]
-            practice.landed,
-            #[strong]
-            first_run,
-            move || {
-                let index = current(&pages);
-                let (id, onward, aside) = &labels[index];
-                // Practice goes forward by practising, and the end goes back when nothing is chosen.
-                let (onward, aside) = match id {
-                    OnboardingStepId::Practice if landed.get() => (onward, Some(&try_again)),
-                    OnboardingStepId::Practice => (&try_open, aside.as_ref()),
-                    OnboardingStepId::Settings if first_run.get() => (&choose, Some(onward)),
-                    _ => (onward, aside.as_ref()),
-                };
-                next.set_label(onward);
-                other.set_visible(aside.is_some());
-                if let Some(aside) = aside {
-                    other.set_label(aside);
-                }
-                back.set_sensitive(index > 0);
-                progress.set_title(
-                    &step_words
-                        .replace("{IBIS_VALUE}", &(index + 1).to_string())
-                        .replace("{IBIS_COUNT}", &labels.len().to_string()),
-                );
-            }
-        ));
-        pages.connect_page_changed(glib::clone!(
-            #[strong]
-            refresh,
-            move |_, _| refresh()
-        ));
-
-        let go = |pages: &adw::Carousel, index: usize| pages.scroll_to(&pages.nth_page(index as u32), false);
-        back.connect_clicked(glib::clone!(
-            #[weak]
-            pages,
-            move |_| go(&pages, current(&pages).saturating_sub(1))
-        ));
-        // Both buttons: whether this is the way on, then what the step makes of it.
-        let press = Rc::new(glib::clone!(
-            #[weak]
-            pages,
-            #[strong(rename_to = landed)]
-            practice.landed,
-            #[strong]
-            first_run,
-            move |onward: bool| {
-                let index = current(&pages);
-                match steps[index] {
-                    // Try It goes on until a citation lands; then Continue does.
-                    OnboardingStepId::Practice if onward != landed.get() => action(WelcomeAction::Practice),
-                    OnboardingStepId::Settings => {
-                        // Also where the next opening starts.
-                        go(&pages, 0);
-                        if onward != first_run.get() {
-                            action(WelcomeAction::Finish);
-                        }
-                    }
-                    _ => go(&pages, index + 1),
-                }
-            }
-        ));
-        next.connect_clicked(glib::clone!(
-            #[strong]
-            press,
-            move |_| press(true)
-        ));
-        other.connect_clicked(move |_| press(false));
-
-        let header = adw::HeaderBar::builder()
-            .title_widget(&progress)
-            .show_end_title_buttons(false)
+        let bird = symbol_small(crate::icons::SYMBOLIC_NAME);
+        bird.set_pixel_size(spec.bird_size as i32);
+        bird.set_margin_top(design::GAP_GROUP);
+        bird.add_css_class("ibis-mark");
+        let navigation = adw::NavigationView::builder()
+            .pop_on_escape(false)
+            .vexpand(true)
             .build();
-        header.pack_end(&close);
+        let page = |step: &OnboardingStep, content: &gtk::Box| {
+            let clamp = adw::Clamp::builder()
+                .maximum_size(spec.column_width as i32)
+                .tightening_threshold(spec.column_width as i32)
+                .margin_start(design::GAP_GROUP)
+                .margin_end(design::GAP_GROUP)
+                .child(content)
+                .build();
+            let scroll = gtk::ScrolledWindow::builder()
+                .hscrollbar_policy(gtk::PolicyType::Never)
+                .child(&clamp)
+                .build();
+            adw::NavigationPage::new(&scroll, &text(words, step.title))
+        };
+        let sources = Sources::new(&window, declaration, Rc::new(select));
+        let first = column();
+        first.append(&heading(words, &spec.pages[0]));
+        first.append(&sources.group);
+        let library = page(&spec.pages[0], &first);
+
+        let second = column();
+        let heading = pair(&heading(words, &spec.pages[1]), &heading(words, &spec.landed));
+        second.append(&heading);
+        let template = text(words, spec.try_sentence);
+        let prefix = template
+            .split("{IBIS_VALUE}")
+            .next()
+            .unwrap_or_default()
+            .trim_end_matches([' ', '\u{2068}']);
+        let draft = paper_label();
+        draft.update_property(&[gtk::accessible::Property::Label(prefix)]);
+        ink(&draft, &format!("{prefix}│"), prefix.len(), "│".len());
+        let sentence = paper_label();
+        let paper = pair(&draft, &sentence);
+        paper.add_css_class("card");
+        paper.set_transition_type(gtk::StackTransitionType::Crossfade);
+        second.append(&paper);
+
+        let instructions = columns();
+        let opening = keycap("");
+        let mut ticks = Vec::new();
+        for (index, item) in spec.instructions.iter().enumerate() {
+            let tick = symbol_small("object-select-symbolic");
+            tick.add_css_class("accent");
+            let mark = pair(&gtk::Label::new(Some(&(index + 1).to_string())), &tick);
+            let row = hint(words, item.title, gtk::Orientation::Horizontal);
+            row.prepend(&mark);
+            match item.key.as_deref() {
+                None => row.append(&opening),
+                Some(key) if item.event == PracticeProgress::Submitted => {
+                    let enter = adw::ShortcutLabel::new("Return");
+                    enter
+                        .upcast_ref::<gtk::Widget>()
+                        .update_property(&[gtk::accessible::Property::Label(key)]);
+                    row.append(&enter);
+                }
+                Some(key) => row.append(&keycap(key)),
+            }
+            instructions.append(&row);
+            ticks.push(mark);
+        }
+        let tips = columns();
+        let mut moves = Vec::new();
+        for tip in &spec.next_moves {
+            let row = hint(words, tip.title, gtk::Orientation::Vertical);
+            let key = adw::ShortcutLabel::new("");
+            key.set_halign(gtk::Align::Center);
+            key.set_disabled_text(tip.keys.as_deref().unwrap_or_default());
+            row.prepend(&key);
+            tips.append(&row);
+            moves.push(key);
+        }
+        let hints = pair(&instructions, &tips);
+        second.append(&hints);
+
+        let settings = adw::PreferencesGroup::builder()
+            .title(text(words, spec.before_writing))
+            .build();
+        let shortcut = if Compositor::current() == Compositor::Hyprland {
+            opening_shortcut(&spec.shortcut, words)
+        } else {
+            let row = action_row(&spec.shortcut, words);
+            let configure = gtk::Button::builder()
+                .label(text(words, "shortcuts-configure"))
+                .valign(gtk::Align::Center)
+                .action_name("app.welcome-shortcut")
+                .build();
+            row.add_suffix(&configure);
+            row.set_activatable_widget(Some(&configure));
+            row
+        };
+        settings.add(&shortcut);
+        settings.add(&login::row(&spec.login, words, &window, Rc::new(|_, _| {})));
+        let editors = adw::ActionRow::builder()
+            .title(text(words, spec.editors_label))
+            .activatable(true)
+            .build();
+        editors.add_suffix(&symbol_small("go-next-symbolic"));
+        let action = Rc::new(action);
+        let open = action.clone();
+        let target = spec.editors_page;
+        editors.connect_activated(move |_| open(WelcomeAction::Editors(target)));
+        settings.add(&editors);
+        second.append(&settings);
+        let practice = page(&spec.pages[1], &second);
+
+        let back = gtk::Button::with_label(&text(words, spec.back));
+        let button = |primary: bool| {
+            let labels = gtk::Stack::new();
+            for step in spec.pages.iter().chain([&spec.landed]) {
+                let id = if primary { Some(step.next) } else { step.other };
+                if let Some(id) = id {
+                    labels.add_named(&gtk::Label::new(Some(&text(words, id))), Some(id));
+                }
+            }
+            gtk::Button::builder().child(&labels).build()
+        };
+        let other = button(false);
+        let next = button(true);
+        next.add_css_class("suggested-action");
         let bar = gtk::ActionBar::new();
         bar.pack_start(&back);
         bar.pack_end(&next);
         bar.pack_end(&other);
         let toolbar = adw::ToolbarView::new();
-        toolbar.add_top_bar(&header);
-        toolbar.set_content(Some(&pages));
+        // The bird stands beside the window's buttons, not under an empty bar.
+        toolbar.add_top_bar(&adw::HeaderBar::builder().show_title(false).build());
+        toolbar.set_extend_content_to_top_edge(true);
+        let content = column();
+        content.append(&bird);
+        content.append(&navigation);
+        toolbar.set_content(Some(&content));
         toolbar.add_bottom_bar(&bar);
         window.set_content(Some(&toolbar));
-        window.add_breakpoint(stacked);
         window.set_default_widget(Some(&next));
-        gtk::prelude::GtkWindowExt::set_focus(&window, Some(&next));
-        refresh();
-        Self {
+
+        let view = Rc::new(Self {
             window,
-            pages,
-            libraries,
+            declaration: declaration.clone(),
+            setup: RefCell::default(),
+            navigation,
+            library,
             practice,
-            writing,
-            settings,
-            refresh,
-            first_run,
+            sources,
+            heading,
+            paper,
+            sentence,
+            hints,
+            ticks,
+            opening,
+            moves,
+            shortcut,
+            back,
+            other,
+            next,
+        });
+        view.back.connect_clicked(glib::clone!(
+            #[weak]
+            view,
+            move |_| view.go(false)
+        ));
+        for (button, primary) in [(&view.next, true), (&view.other, false)] {
+            button.connect_clicked(glib::clone!(
+                #[weak]
+                view,
+                #[strong]
+                action,
+                move |_| {
+                    let practice = view.setup.borrow().practice;
+                    let done = view.setup.borrow().landed.is_some();
+                    match (practice, primary) {
+                        (false, false) => view.window.close(),
+                        (false, true) => view.go(true),
+                        (true, _) if primary != done => action(WelcomeAction::Practice),
+                        _ => {
+                            view.window.close();
+                            view.setup.take();
+                            view.go(false);
+                            action(WelcomeAction::Finish);
+                        }
+                    }
+                }
+            ));
         }
+        view.go(false);
+        view
+    }
+
+    fn go(&self, practice: bool) {
+        self.setup.borrow_mut().practice = practice;
+        self.refresh();
+        let page = if practice { &self.practice } else { &self.library };
+        self.navigation.replace(std::slice::from_ref(page));
+        if let Some(scroll) = page.child().and_downcast::<gtk::ScrolledWindow>() {
+            scroll.vadjustment().set_value(0.0);
+        }
+        self.next.grab_focus();
+    }
+
+    fn refresh(&self) {
+        let setup = self.setup.borrow();
+        let spec = &self.declaration.onboarding;
+        let words = &self.declaration.words;
+        let done = setup.landed.is_some();
+        let step = if !setup.practice {
+            &spec.pages[0]
+        } else if done {
+            &spec.landed
+        } else {
+            &spec.pages[1]
+        };
+        self.back.set_visible(setup.practice);
+        for (button, id) in [(&self.next, Some(step.next)), (&self.other, step.other)] {
+            button.set_visible(id.is_some());
+            if let Some(id) = id
+                && let Some(labels) = button.child().and_downcast::<gtk::Stack>()
+            {
+                labels.set_visible_child_name(id);
+                button.update_property(&[gtk::accessible::Property::Label(&text(words, id))]);
+            }
+        }
+        for (mark, item) in self.ticks.iter().zip(&spec.instructions) {
+            let checked = setup.progress.contains(&item.event);
+            show(mark, checked);
+            if checked {
+                mark.update_property(&[gtk::accessible::Property::Label(&text(words, spec.landed.next))]);
+            } else {
+                mark.reset_property(gtk::AccessibleProperty::Label);
+            }
+        }
+        show(&self.heading, done);
+        show(&self.hints, done);
+        if let Some(citation) = &setup.landed {
+            let template = text(words, spec.try_sentence);
+            let start = template.find("{IBIS_VALUE}").unwrap_or_default();
+            ink(
+                &self.sentence,
+                &template.replace("{IBIS_VALUE}", citation),
+                start,
+                citation.len(),
+            );
+        } else {
+            self.sentence.set_label("");
+        }
+        self.paper
+            .set_transition_duration(if done && self.window.settings().is_gtk_enable_animations() {
+                180
+            } else {
+                0
+            });
+        show(&self.paper, done);
     }
 
     pub fn present(&self, shortcut: Option<&str>, status: Option<&str>) {
         self.set_shortcut(shortcut, status);
         self.window.present();
+        self.next.grab_focus();
     }
 
     pub fn window(&self) -> &adw::Window {
@@ -236,874 +355,51 @@ impl Welcome {
     }
 
     pub fn waiting_for_shortcut(&self) -> bool {
-        self.is_visible() && current(&self.pages) == self.practice.index
+        self.is_visible() && self.setup.borrow().practice
     }
 
-    pub fn practice_opened(&self) {
-        self.pages
-            .scroll_to(&self.pages.nth_page(self.practice.index as u32), false);
-        self.practice.opened();
-        (self.refresh)();
+    pub fn progress(&self, event: PracticeProgress) {
+        if self.waiting_for_shortcut() && self.setup.borrow_mut().record(event) {
+            self.refresh();
+        }
     }
 
     pub fn practice_landed(&self, citation: &str) -> bool {
-        if !self.waiting_for_shortcut() {
+        if !self.waiting_for_shortcut() || self.setup.borrow().landed.is_some() {
             return false;
         }
-        self.practice.landed(citation);
-        (self.refresh)();
+        self.setup.borrow_mut().landed = Some(citation.to_owned());
+        self.refresh();
         self.window.present();
+        self.next.grab_focus();
+        self.sentence
+            .announce(&self.sentence.label(), gtk::AccessibleAnnouncementPriority::Medium);
         true
     }
 
     pub fn set_shortcut(&self, shortcut: Option<&str>, status: Option<&str>) {
-        self.settings.set_shortcut(shortcut, status);
+        show_shortcut(&self.shortcut, shortcut.or(status));
+        let open = text(&self.declaration.words, self.declaration.onboarding.pages[1].next);
+        self.opening.set_label(shortcut.unwrap_or(&open));
     }
 
     pub fn saved(&self, state: &SettingsResult) {
-        self.first_run.set(state.first_run);
-        self.libraries.saved(state);
-        self.settings.saved(state);
-        (self.refresh)();
+        self.sources.saved(state);
+        for (label, tip) in self.moves.iter().zip(&self.declaration.onboarding.next_moves) {
+            if let Some(binding) = state.keys.iter().find(|binding| binding.command == tip.command) {
+                let key = binding.keys.first().and_then(crate::keys::accelerator);
+                label.set_disabled_text(&word("shortcuts-not-assigned"));
+                label.set_accelerator(key.as_deref().unwrap_or_default());
+            }
+        }
     }
 
-    pub fn reject_library(&self, text: &str) {
-        self.libraries.reject(text);
-    }
-
-    pub fn writing_finished(&self, saved: Option<Vec<WritingPlace>>) {
-        self.writing.finished(saved);
-    }
-
-    pub fn rejected_preference(&self) {
-        self.settings.rejected();
+    pub fn reject_library(&self, message: &str) {
+        self.sources.reject(message);
     }
 
     pub fn unavailable(&self) {
-        if !self.writing.rows.is_sensitive() {
-            self.writing_finished(None);
-        }
-        self.libraries.reject(&word("settings-read-failed"));
-    }
-}
-
-/// Step 1: the library in use, and the ones already on this computer.
-struct Libraries {
-    beside: gtk::Box,
-    controls: gtk::Box,
-    using: adw::ActionRow,
-    using_icon: gtk::Image,
-    /// In place of a name and its state while nothing is chosen.
-    none: String,
-    later: String,
-    problem: adw::ActionRow,
-    choices: adw::PreferencesGroup,
-    manager: gtk::Box,
-    /// Each way to a library, with the file of one found on this computer.
-    rows: RefCell<Vec<(Option<String>, adw::ActionRow)>>,
-    found_limit: usize,
-    window: adw::Window,
-    select: Rc<dyn Fn(LibraryChoice)>,
-    /// A choice was made here and its library is not shown yet.
-    chosen: Rc<Cell<bool>>,
-}
-
-impl Libraries {
-    fn new(window: &adw::Window, onboarding: &Onboarding, words: &Words, select: Rc<dyn Fn(LibraryChoice)>) -> Self {
-        let chosen = Rc::new(Cell::new(false));
-        let select: Rc<dyn Fn(LibraryChoice)> = Rc::new(glib::clone!(
-            #[strong]
-            chosen,
-            move |choice| {
-                chosen.set(!matches!(choice, LibraryChoice::ZoteroWeb));
-                select(choice);
-            }
-        ));
-        let none = text(words, onboarding.library_none);
-        let later = text(words, onboarding.library_later);
-        let using = adw::ActionRow::builder()
-            .title(&none)
-            .subtitle(&later)
-            .use_markup(false)
-            .build();
-        let using_icon = symbol_small("radio-symbolic");
-        using.add_prefix(&using_icon);
-        let problem = adw::ActionRow::builder().use_markup(false).visible(false).build();
-        let group = adw::PreferencesGroup::builder()
-            .title(text(words, onboarding.library_title))
-            .build();
-        group.add(&using);
-        group.add(&problem);
-        let choices = adw::PreferencesGroup::builder()
-            .title(text(words, onboarding.choices_title))
-            .visible(false)
-            .build();
-        let libraries = Self {
-            beside: column(),
-            controls: column(),
-            using,
-            using_icon,
-            none,
-            later,
-            problem,
-            choices,
-            manager: gtk::Box::new(gtk::Orientation::Vertical, 0),
-            rows: RefCell::default(),
-            found_limit: onboarding.found_limit,
-            window: window.clone(),
-            select,
-            chosen,
-        };
-        libraries.beside.append(&group);
-        libraries.controls.append(&libraries.choices);
-        libraries.controls.append(&libraries.manager);
-        libraries
-    }
-
-    fn saved(&self, state: &SettingsResult) {
-        self.problem.set_visible(false);
-        self.choices.set_sensitive(true);
-        self.using_icon.set_icon_name(Some(if state.libraries.is_empty() {
-            "radio-symbolic"
-        } else {
-            "object-select-symbolic"
-        }));
-        if let Some(library) = state.libraries.first() {
-            self.using.set_title(&library.name);
-            self.using.set_subtitle(&library.status);
-            self.using.set_tooltip_text(library.file.as_deref());
-        } else {
-            self.using.set_title(&self.none);
-            self.using.set_subtitle(&self.later);
-            self.using.set_tooltip_text(None);
-        }
-        // Only a discovery read lists the choices; a later save keeps them.
-        if let Some(sheet) = &state.library_sources {
-            let found = state.found_libraries.as_deref().unwrap_or_default();
-            self.list(found, sheet, &state.library_extensions);
-        }
-        // The library in use leaves the list.
-        let used = state.libraries.first().and_then(|library| library.file.as_ref());
-        let mut found = 0;
-        for (file, row) in self.rows.borrow().iter() {
-            let shown = file.is_none() || (file.as_ref() != used && found < self.found_limit);
-            found += usize::from(shown && file.is_some());
-            row.set_visible(shown);
-        }
-        // The pressed choice leaves the list, so say what is in use and move on.
-        if self.chosen.take() {
-            self.using.upcast_ref::<gtk::Widget>().announce(
-                &format!("{}. {}", self.using.title(), self.using.subtitle().unwrap_or_default()),
-                gtk::AccessibleAnnouncementPriority::Medium,
-            );
-            if let Some(next) = self.window.default_widget() {
-                next.grab_focus();
-            }
-        }
-    }
-
-    fn list(&self, found: &[FoundLibrary], sheet: &SettingsLibrarySources, extensions: &[String]) {
-        for (_, row) in self.rows.take() {
-            self.choices.remove(&row);
-        }
-        let offer = |source: &SettingsLibrarySource| {
-            use SettingsLibrarySourceId::*;
-            let id = source.id;
-            // A file dialog answers here: what was chosen, or why it could not be.
-            let answer = {
-                let (select, problem) = (Rc::clone(&self.select), self.problem.clone());
-                move |choice: FileChoice, library: fn(String) -> LibraryChoice| match choice {
-                    FileChoice::Selected(path) => select(library(path)),
-                    FileChoice::Dismissed => {}
-                    FileChoice::Unavailable => show_problem(&problem, "settings-choice-failed"),
-                }
-            };
-            let ask = glib::clone!(
-                #[weak(rename_to = window)]
-                self.window,
-                #[weak(rename_to = problem)]
-                self.problem,
-                #[strong]
-                answer,
-                #[to_owned]
-                extensions,
-                #[strong(rename_to = new_file)]
-                sheet.new_file,
-                move |folder: bool| {
-                    problem.set_visible(false);
-                    let answer = answer.clone();
-                    if folder {
-                        choose_folder(&window, move |choice| answer(choice, LibraryChoice::File));
-                    } else if id == NewFile {
-                        start_file(&window, &new_file, move |choice| answer(choice, LibraryChoice::New));
-                    } else {
-                        choose_file(&window, &extensions, None, move |choice| {
-                            answer(choice, LibraryChoice::File)
-                        });
-                    }
-                }
-            );
-            let select = Rc::clone(&self.select);
-            let row = self.choice(
-                source_icon(id),
-                &source.label,
-                &source.line,
-                None,
-                glib::clone!(
-                    #[strong]
-                    ask,
-                    move || match id {
-                        Zotero => select(LibraryChoice::Zotero),
-                        PreviousZotero => select(LibraryChoice::PreviousZotero),
-                        ZoteroWeb => select(LibraryChoice::ZoteroWeb),
-                        File | NewFile => ask(false),
-                    }
-                ),
-            );
-            if id == File {
-                folder_button(&row).connect_clicked(move |_| ask(true));
-            }
-        };
-        // A Zotero found here goes before the files found here.
-        sheet.sources.iter().filter(|source| source.first).for_each(offer);
-        for library in found {
-            let file = library.file.clone();
-            let select = Rc::clone(&self.select);
-            self.choice(
-                "folder-documents-symbolic",
-                &library.name,
-                &library.found_in,
-                Some(&library.file),
-                move || {
-                    select(LibraryChoice::File(file.clone()));
-                },
-            );
-        }
-        sheet.sources.iter().filter(|source| !source.first).for_each(offer);
-        self.choices.set_visible(!self.rows.borrow().is_empty());
-        while let Some(old) = self.manager.first_child() {
-            self.manager.remove(&old);
-        }
-        self.manager.append(&manager_line(&sheet.manager));
-    }
-
-    fn choice(
-        &self,
-        icon: &str,
-        title: &str,
-        line: &str,
-        file: Option<&str>,
-        chosen: impl Fn() + 'static,
-    ) -> adw::ActionRow {
-        let row = way_row(icon, title, line);
-        row.set_tooltip_text(file);
-        row.connect_activated(move |_| chosen());
-        self.choices.add(&row);
-        self.rows.borrow_mut().push((file.map(str::to_owned), row.clone()));
-        row
-    }
-
-    fn reject(&self, text: &str) {
-        self.chosen.set(false);
-        self.problem.set_title(text);
-        self.problem.set_visible(true);
-        self.problem
-            .upcast_ref::<gtk::Widget>()
-            .announce(text, gtk::AccessibleAnnouncementPriority::Medium);
-    }
-}
-
-/// Step 2: three things to do, ticked once they have happened, and the
-/// sentence the citation lands in.
-struct Practice {
-    beside: gtk::Box,
-    controls: gtk::Box,
-    /// The step's title and line, and what they say once the citation lands. A stack
-    /// is as tall as the taller of them, so the steps below keep their place.
-    heading: gtk::Stack,
-    done: gtk::Box,
-    index: usize,
-    landed: Rc<Cell<bool>>,
-    steps: Vec<Tick>,
-    sentence: Sentence,
-    more: gtk::Widget,
-}
-
-impl Practice {
-    fn new(onboarding: &Onboarding, words: &Words) -> Self {
-        let beside = column();
-        let steps: Vec<_> = onboarding
-            .try_steps
-            .iter()
-            .enumerate()
-            .map(|(index, step)| {
-                let title = text(words, step.title).replace("{IBIS_VALUE}", step.key.as_deref().unwrap_or_default());
-                let tick = Tick::new(index + 1, title);
-                beside.append(&tick.row);
-                tick
-            })
-            .collect();
-        let controls = column();
-        let sentence = Sentence::new(text(words, onboarding.try_sentence));
-        sentence.show(None);
-        controls.append(&sentence.card);
-        let more = adw::ExpanderRow::builder()
-            .title(text(words, onboarding.moves_title))
-            .build();
-        for tip in &onboarding.moves {
-            let row = adw::ActionRow::builder()
-                .title(text(words, tip.title))
-                .subtitle(text(words, tip.line))
-                .use_markup(false)
-                .build();
-            if let Some(keys) = &tip.keys {
-                row.add_suffix(&keycap(keys));
-            }
-            more.add_row(&row);
-        }
-        let group = adw::PreferencesGroup::builder().visible(false).build();
-        group.add(&more);
-        controls.append(&group);
-        let done = heading(
-            &text(words, onboarding.try_done_title),
-            &text(words, onboarding.try_done),
-        );
-        let heading = gtk::Stack::builder()
-            .transition_type(gtk::StackTransitionType::Crossfade)
-            .build();
-        heading.add_child(&done);
-        Self {
-            beside,
-            controls,
-            heading,
-            done,
-            index: onboarding
-                .steps
-                .iter()
-                .position(|step| step.id == OnboardingStepId::Practice)
-                .expect("OnboardingStepId::Practice"),
-            landed: Rc::default(),
-            steps,
-            sentence,
-            more: group.upcast(),
-        }
-    }
-
-    fn opened(&self) {
-        if !self.landed.get()
-            && let Some(step) = self.steps.first()
-        {
-            step.done();
-        }
-    }
-
-    fn landed(&self, citation: &str) {
-        self.landed.set(true);
-        self.steps.iter().for_each(Tick::done);
-        self.heading.set_visible_child(&self.done);
-        self.sentence.show(Some(citation));
-        self.more.set_visible(true);
-        self.sentence.announce();
-    }
-}
-
-/// A numbered step whose number turns into a tick.
-struct Tick {
-    row: gtk::Box,
-    mark: gtk::Stack,
-    title: String,
-}
-
-impl Tick {
-    fn new(number: usize, title: String) -> Self {
-        let mark = gtk::Stack::builder()
-            .transition_type(gtk::StackTransitionType::Crossfade)
-            .accessible_role(gtk::AccessibleRole::Presentation)
-            .build();
-        let digit = gtk::Label::builder()
-            .label(number.to_string())
-            .css_classes(["ibis-keycap"])
-            .build();
-        mark.add_named(&digit, Some("number"));
-        let tick = symbol_small("object-select-symbolic");
-        tick.add_css_class("success");
-        mark.add_named(&tick, Some("done"));
-        let row = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_GROUP);
-        row.append(&mark);
-        row.append(&label(&title));
-        Self { row, mark, title }
-    }
-
-    fn done(&self) {
-        if self.mark.visible_child_name().as_deref() == Some("done") {
-            return;
-        }
-        self.mark.set_visible_child_name("done");
-        self.row.announce(
-            &format!("{}. {}", self.title, word("settings-welcome-finish")),
-            gtk::AccessibleAnnouncementPriority::Low,
-        );
-    }
-}
-
-/// A line of someone's document, with the citation in it.
-struct Sentence {
-    card: gtk::Box,
-    label: gtk::Label,
-    words: String,
-}
-
-impl Sentence {
-    fn new(words: String) -> Self {
-        let label = gtk::Label::builder()
-            .wrap(true)
-            .wrap_mode(gtk::pango::WrapMode::WordChar)
-            .xalign(0.0)
-            .selectable(true)
-            .can_focus(false)
-            .css_classes(["ibis-sample", "ibis-sentence"])
-            .margin_top(design::GAP_SECTION)
-            .margin_bottom(design::GAP_SECTION)
-            .margin_start(design::GAP_SECTION)
-            .margin_end(design::GAP_SECTION)
-            .build();
-        let card = gtk::Box::builder().css_classes(["card"]).build();
-        card.append(&label);
-        Self { card, label, words }
-    }
-
-    fn show(&self, citation: Option<&str>) {
-        let before = self.words.split(['\u{2068}', '{']).next().unwrap_or_default();
-        let Some(citation) = citation else {
-            self.label.set_attributes(None);
-            self.label.set_label(&format!("{}…", before.trim_end()));
-            return;
-        };
-        let words = self.words.replace("{IBIS_VALUE}", citation);
-        let start = words.find(citation).unwrap_or_default() as u32;
-        let end = start + citation.len() as u32;
-        // The accent marks what Ibis put in, in the shade that reads as text.
-        let style = adw::StyleManager::default();
-        let accent = style.accent_color().to_standalone_rgba(style.is_dark());
-        let part = |value: f32| (f64::from(value) * f64::from(u16::MAX)) as u16;
-        let mut colour =
-            gtk::pango::AttrColor::new_foreground(part(accent.red()), part(accent.green()), part(accent.blue()));
-        colour.set_start_index(start);
-        colour.set_end_index(end);
-        let attributes = gtk::pango::AttrList::new();
-        attributes.insert(colour);
-        self.label.set_label(&words);
-        self.label.set_attributes(Some(&attributes));
-    }
-
-    fn announce(&self) {
-        self.label
-            .announce(&self.label.label(), gtk::AccessibleAnnouncementPriority::Medium);
-    }
-}
-
-/// Step 3: where the person writes, how a citation looks there, and what it needs.
-struct Writing {
-    beside: gtk::Box,
-    controls: gtk::Box,
-    rows: adw::PreferencesGroup,
-    places: Rc<RefCell<Vec<WritingPlace>>>,
-    /// The place last pressed, where focus returns once its save ends.
-    pressed: Rc<Cell<Option<WritingPlace>>>,
-    /// The chosen place whose setup was asked for, in place of the latest one.
-    asked: Rc<Cell<Option<WritingPlace>>>,
-    options: Vec<Place>,
-    sentence: Sentence,
-    line: gtk::Label,
-}
-
-struct Place {
-    id: WritingPlace,
-    check: gtk::CheckButton,
-    example: String,
-    line: String,
-    /// What it needs set up, and the button that shows it.
-    setup: Option<(adw::PreferencesGroup, gtk::Button)>,
-}
-
-impl Writing {
-    fn new(
-        window: &adw::Window,
-        onboarding: &Onboarding,
-        words: &Words,
-        choose: impl Fn(Vec<WritingPlace>) + 'static,
-    ) -> Rc<Self> {
-        let beside = column();
-        let sentence = Sentence::new(text(words, onboarding.try_sentence));
-        let line = dim("");
-        let caption = label(&text(words, onboarding.preview_title));
-        caption.add_css_class("heading");
-        beside.append(&caption);
-        beside.append(&sentence.card);
-        beside.append(&line);
-        let controls = column();
-        let rows = adw::PreferencesGroup::new();
-        controls.append(&rows);
-        let places = Rc::new(RefCell::new(Vec::new()));
-        let pressed = Rc::new(Cell::new(None));
-        let choose = Rc::new(choose);
-        let options = onboarding
-            .writing
-            .iter()
-            .map(|place| {
-                let check = gtk::CheckButton::builder().valign(gtk::Align::Center).build();
-                let row = adw::ActionRow::builder()
-                    .title(text(words, place.title))
-                    .activatable_widget(&check)
-                    .use_markup(false)
-                    .build();
-                row.add_prefix(&check);
-                let id = place.id;
-                check.connect_toggled(glib::clone!(
-                    #[weak]
-                    rows,
-                    #[strong]
-                    places,
-                    #[strong]
-                    pressed,
-                    #[strong]
-                    choose,
-                    move |check| {
-                        if !rows.is_sensitive() {
-                            return;
-                        }
-                        let mut proposed = places.borrow().clone();
-                        proposed.retain(|place| *place != id);
-                        if check.is_active() {
-                            proposed.push(id);
-                        }
-                        pressed.set(Some(id));
-                        rows.set_sensitive(false);
-                        choose(proposed);
-                    }
-                ));
-                rows.add(&row);
-                let setup = (!place.setup.is_empty()).then(|| {
-                    let group = adw::PreferencesGroup::builder().visible(false).build();
-                    for row in &place.setup {
-                        if let Control::Integration { app } = &row.control {
-                            group.add(&integration_row(*app, row, words, window));
-                        }
-                    }
-                    controls.append(&group);
-                    let show = gtk::Button::builder()
-                        .label(text(words, onboarding.writing_set_up))
-                        .valign(gtk::Align::Center)
-                        .visible(false)
-                        .build();
-                    // Its own words name a button before its Label property does.
-                    show.reset_relation(gtk::AccessibleRelation::LabelledBy);
-                    show.update_property(&[gtk::accessible::Property::Label(&format!(
-                        "{}, {}",
-                        text(words, onboarding.writing_set_up),
-                        text(words, place.title)
-                    ))]);
-                    row.add_suffix(&show);
-                    (group, show)
-                });
-                Place {
-                    id,
-                    check,
-                    example: place.example.clone(),
-                    line: text(words, place.line),
-                    setup,
-                }
-            })
-            .collect();
-        let writing = Rc::new(Self {
-            beside,
-            controls,
-            rows,
-            places,
-            pressed,
-            asked: Rc::default(),
-            options,
-            sentence,
-            line,
-        });
-        for place in &writing.options {
-            if let Some((_, show)) = &place.setup {
-                let (id, check) = (place.id, place.check.clone());
-                show.connect_clicked(glib::clone!(
-                    #[weak]
-                    writing,
-                    move |_| {
-                        writing.asked.set(Some(id));
-                        // The button leaves, so the keyboard stays on its row.
-                        check.grab_focus();
-                        writing.show();
-                        writing.say();
-                    }
-                ));
-            }
-        }
-        writing.show();
-        writing
-    }
-
-    /// The place asked for, the latest one chosen, or the one that needs nothing.
-    fn show(&self) {
-        let places = self.places.borrow();
-        let shown_id = self.asked.get().or(places.last().copied());
-        let shown = self
-            .options
-            .iter()
-            .find(|place| Some(place.id) == shown_id)
-            .or(self.options.last());
-        if let Some(place) = shown {
-            self.sentence.show(Some(&place.example));
-            self.line.set_label(&place.line);
-        }
-        for place in &self.options {
-            if let Some((setup, show)) = &place.setup {
-                let shown = Some(place.id) == shown_id;
-                setup.set_visible(shown);
-                show.set_visible(!shown && places.contains(&place.id));
-            }
-        }
-    }
-
-    fn say(&self) {
-        self.line
-            .announce(&self.line.label(), gtk::AccessibleAnnouncementPriority::Low);
-    }
-
-    fn finished(&self, saved: Option<Vec<WritingPlace>>) {
-        let failed = saved.is_none();
-        if let Some(places) = saved {
-            self.places.replace(places);
-            self.asked.set(None);
-        }
-        for place in &self.options {
-            place.check.set_active(self.places.borrow().contains(&place.id));
-        }
-        self.show();
-        if failed {
-            self.line.set_label(&word("settings-choice-failed"));
-        }
-        self.say();
-        self.rows.set_sensitive(true);
-        let pressed = self.pressed.take();
-        if let Some(place) = self.options.iter().find(|place| Some(place.id) == pressed) {
-            place.check.grab_focus();
-        }
-    }
-}
-
-/// Step 4: one switch over the settings that suit most people, and the
-/// shortcut that makes the first real citation.
-struct Recommended {
-    beside: gtk::Box,
-    controls: gtk::Box,
-    preferences: Vec<(RowId, Rc<PreferenceRow>)>,
-    login: Option<gtk::Switch>,
-    /// Each row's name and state, in order.
-    states: Rc<RefCell<Vec<(RowId, String, RowState)>>>,
-    show: Rc<dyn Fn()>,
-    cite: gtk::Label,
-    cite_words: String,
-    cite_unset: String,
-    shortcut: adw::ActionRow,
-    configure_shortcut: gtk::Button,
-}
-
-impl Recommended {
-    fn new(
-        window: &adw::Window,
-        onboarding: &Onboarding,
-        words: &Words,
-        select: Rc<dyn Fn(Preference, PreferenceValue)>,
-        recommend: impl Fn(bool, bool) + 'static,
-    ) -> Self {
-        let declared = &onboarding.recommended;
-        let controls = column();
-        let all = adw::SwitchRow::builder()
-            .title(text(words, declared.title))
-            .use_markup(false)
-            .build();
-        let states: Vec<_> = declared
-            .rows
-            .iter()
-            .map(|row| (row.id, text(words, row.label), RowState::Off))
-            .collect();
-        let states = Rc::new(RefCell::new(states));
-        // Showing the rows' state must not send it back.
-        let showing = Rc::new(Cell::new(false));
-        let show: Rc<dyn Fn()> = Rc::new(glib::clone!(
-            #[weak]
-            all,
-            #[strong]
-            states,
-            #[strong]
-            showing,
-            #[strong(rename_to = all_on)]
-            text(words, declared.all_on),
-            #[strong(rename_to = except)]
-            text(words, declared.except),
-            #[strong(rename_to = turns_on)]
-            text(words, declared.turns_on),
-            move || {
-                let named = |state| {
-                    let states = states.borrow();
-                    let names = states.iter().filter(|(.., now)| *now == state);
-                    names.map(|(_, name, _)| name.as_str()).collect::<Vec<_>>().join(", ")
-                };
-                let (off, refused) = (named(RowState::Off), named(RowState::Refused));
-                showing.set(true);
-                all.set_active(off.is_empty());
-                showing.set(false);
-                all.set_subtitle(&if !off.is_empty() {
-                    turns_on.replace("{IBIS_VALUE}", &off)
-                } else if !refused.is_empty() {
-                    except.replace("{IBIS_VALUE}", &refused)
-                } else {
-                    all_on.clone()
-                });
-            }
-        ));
-        let group = adw::PreferencesGroup::new();
-        group.add(&all);
-        controls.append(&group);
-        let group = adw::PreferencesGroup::new();
-        let mut preferences = Vec::new();
-        let mut login = None;
-        for row in &declared.rows {
-            if matches!(row.binding, Binding::Native { key: Native::LoginItem }) {
-                let shown = login::row(
-                    row,
-                    words,
-                    window,
-                    Rc::new(glib::clone!(
-                        #[strong]
-                        states,
-                        #[strong]
-                        show,
-                        #[strong(rename_to = id)]
-                        row.id,
-                        move |on, refused| {
-                            let off = if refused { RowState::Refused } else { RowState::Off };
-                            set_state(&states, id, if on { RowState::On } else { off });
-                            show();
-                        }
-                    )),
-                );
-                login = shown.activatable_widget().and_downcast::<gtk::Switch>();
-                group.add(&shown);
-            } else if let Some(preference) = PreferenceRow::new(row, words, Rc::clone(&select)) {
-                group.add(&preference.row);
-                preferences.push((row.id, preference));
-            }
-        }
-        controls.append(&group);
-        all.connect_active_notify(glib::clone!(
-            #[strong]
-            login,
-            move |all| {
-                if !showing.get() {
-                    recommend(all.is_active(), login.as_ref().is_some_and(gtk::Switch::state));
-                }
-            }
-        ));
-
-        let beside = column();
-        let cite = label("");
-        cite.add_css_class("heading");
-        beside.append(&cite);
-        let hyprland = Compositor::current() == Compositor::Hyprland;
-        let shortcut = if hyprland {
-            opening_shortcut(&onboarding.shortcut, words)
-        } else {
-            action_row(&onboarding.shortcut, words)
-        };
-        // The desktop asks its own question only after this button.
-        let configure_shortcut = gtk::Button::builder()
-            .label(text(words, "shortcuts-configure"))
-            .valign(gtk::Align::Center)
-            .action_name("app.welcome-shortcut")
-            .visible(!hyprland)
-            .build();
-        if !hyprland {
-            shortcut.add_suffix(&configure_shortcut);
-        }
-        let group = adw::PreferencesGroup::new();
-        group.add(&shortcut);
-        beside.append(&group);
-        beside.append(&dim(&text(words, onboarding.home)));
-        Self {
-            beside,
-            controls,
-            preferences,
-            login,
-            states,
-            show,
-            cite,
-            cite_words: text(words, onboarding.cite),
-            cite_unset: text(words, onboarding.cite_unset),
-            shortcut,
-            configure_shortcut,
-        }
-    }
-
-    fn set_shortcut(&self, shortcut: Option<&str>, status: Option<&str>) {
-        show_shortcut(&self.shortcut, shortcut.or(status));
-        self.configure_shortcut
-            .set_visible(shortcut.is_none() && Compositor::current() != Compositor::Hyprland);
-        self.cite.set_label(&shortcut.map_or_else(
-            || self.cite_unset.clone(),
-            |keys| self.cite_words.replace("{IBIS_VALUE}", keys),
-        ));
-    }
-
-    fn saved(&self, state: &SettingsResult) {
-        for (row, preference) in &self.preferences {
-            let value = state.preferences.value(preference.key);
-            preference.confirm(&value);
-            set_state(
-                &self.states,
-                *row,
-                RowState::from(matches!(value, PreferenceValue::Switch(true))),
-            );
-        }
-        // The desktop holds Open at Login, so the switch's answer goes there.
-        if let (Some(on), Some(login)) = (state.recommended_login, &self.login)
-            && login.state() != on
-        {
-            set_state(&self.states, RowId::LoginItem, RowState::from(on));
-            login.set_active(on);
-        }
-        (self.show)();
-    }
-
-    fn rejected(&self) {
-        for (_, preference) in &self.preferences {
-            preference.reject();
-        }
-        (self.show)();
-    }
-}
-
-/// `Refused` is off because the desktop said no, so Recommended cannot turn it on.
-#[derive(Clone, Copy, PartialEq)]
-enum RowState {
-    On,
-    Off,
-    Refused,
-}
-
-impl From<bool> for RowState {
-    fn from(on: bool) -> Self {
-        if on { Self::On } else { Self::Off }
-    }
-}
-
-fn set_state(states: &RefCell<Vec<(RowId, String, RowState)>>, id: RowId, now: RowState) {
-    if let Some(state) = states.borrow_mut().iter_mut().find(|(row, ..)| *row == id) {
-        state.2 = now;
+        self.reject_library(&word("settings-read-failed"));
     }
 }
 
@@ -1113,121 +409,117 @@ fn in_text(length: u32) -> i32 {
     adw::LengthUnit::Sp.to_px(f64::from(length), gtk::Settings::default().as_ref()) as i32
 }
 
-fn current(pages: &adw::Carousel) -> usize {
-    pages.position().round() as usize
+fn column() -> gtk::Box {
+    gtk::Box::new(gtk::Orientation::Vertical, design::GAP_TIGHT)
 }
 
-fn column() -> gtk::Box {
+fn heading(words: &Words, step: &OnboardingStep) -> gtk::Box {
+    let title = gtk::Label::builder()
+        .label(text(words, step.title))
+        .wrap(true)
+        .css_classes(["title-1"])
+        .accessible_role(gtk::AccessibleRole::Heading)
+        .build();
+    let line = gtk::Label::builder()
+        .label(text(words, step.line))
+        .wrap(true)
+        .justify(gtk::Justification::Center)
+        .css_classes(["dim-label", "caption"])
+        .build();
+    let group = column();
+    group.append(&title);
+    group.append(&line);
+    group
+}
+
+fn pair(before: &impl IsA<gtk::Widget>, after: &impl IsA<gtk::Widget>) -> gtk::Stack {
+    let stack = gtk::Stack::new();
+    stack.add_named(before, Some("before"));
+    stack.add_named(after, Some("after"));
+    stack
+}
+
+fn show(stack: &gtk::Stack, after: bool) {
+    stack.set_visible_child_name(if after { "after" } else { "before" });
+}
+
+/// Three equal columns, so both pages fit without scrolling.
+fn columns() -> gtk::Box {
     gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
+        .homogeneous(true)
         .spacing(design::GAP_GROUP)
         .valign(gtk::Align::Center)
         .build()
 }
 
-fn label(text: &str) -> gtk::Label {
-    gtk::Label::builder().label(text).wrap(true).xalign(0.0).build()
-}
-
-fn keycap(keys: &str) -> gtk::Label {
-    gtk::Label::builder()
-        .label(keys)
-        .valign(gtk::Align::Center)
-        .css_classes(["ibis-keycap"])
-        .build()
-}
-
-fn page(
-    stacked: &adw::Breakpoint,
-    hero: &gtk::Widget,
-    heading: &gtk::Widget,
-    beside: &gtk::Box,
-    controls: &gtk::Box,
-) -> gtk::Widget {
-    let left = column();
-    left.set_valign(gtk::Align::Start);
-    hero.set_halign(gtk::Align::Start);
-    left.append(hero);
-    left.append(heading);
-    beside.set_margin_top(design::GAP_RELATED);
-    left.append(beside);
-    // The clamp counts in text sizes, so the words keep their line length.
-    let left = adw::Clamp::builder()
-        .maximum_size(LEFT)
-        .tightening_threshold(LEFT)
-        .child(&left)
+fn hint(words: &Words, title: &str, orientation: gtk::Orientation) -> gtk::Box {
+    let hint = gtk::Box::builder()
+        .orientation(orientation)
+        .css_name("shortcut-label")
+        .spacing(design::GAP_RELATED)
+        .halign(gtk::Align::Center)
         .build();
-    left.set_width_request(LEFT);
-    // Both sides start at the top, so the title stays on Continue and a control
-    // stays under the pointer when choosing it shows more below.
-    left.set_valign(gtk::Align::Start);
-    controls.set_valign(gtk::Align::Start);
-    stacked.add_setter(&left, "maximum-size", Some(&i32::MAX.to_value()));
-    stacked.add_setter(hero, "visible", Some(&false.to_value()));
-    left.set_hexpand(false);
-    controls.set_hexpand(true);
-    let columns = gtk::Box::builder()
-        .spacing(design::GAP_PAGE)
-        .valign(gtk::Align::Start)
-        .margin_top(design::GAP_PAGE)
-        .margin_bottom(design::GAP_GROUP)
-        .margin_start(design::GAP_PAGE)
-        .margin_end(design::GAP_PAGE)
-        .build();
-    columns.append(&left);
-    columns.append(controls);
-    stacked.add_setter(&columns, "orientation", Some(&gtk::Orientation::Vertical.to_value()));
-    gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .hexpand(true)
-        .child(&columns)
-        .build()
-        .upcast()
-}
-
-fn heading(title: &str, line: &str) -> gtk::Box {
-    let title = gtk::Label::builder()
-        .label(title)
+    let label = gtk::Label::builder()
+        .label(text(words, title))
         .wrap(true)
-        .xalign(0.0)
-        .css_classes(["title-1"])
-        .accessible_role(gtk::AccessibleRole::Heading)
+        .justify(gtk::Justification::Center)
         .build();
-    let heading = column();
-    heading.set_valign(gtk::Align::Start);
-    heading.append(&title);
-    heading.append(&dim(line));
-    heading
+    hint.append(&label);
+    hint
 }
 
-fn dim(text: &str) -> gtk::Label {
+fn keycap(key: &str) -> gtk::Label {
+    gtk::Label::builder().label(key).css_classes(["keycap"]).build()
+}
+
+fn paper_label() -> gtk::Label {
     gtk::Label::builder()
-        .label(text)
         .wrap(true)
-        .max_width_chars(36)
+        .wrap_mode(gtk::pango::WrapMode::WordChar)
         .xalign(0.0)
-        .css_classes(["dim-label"])
+        .css_classes(["ibis-sample", "ibis-sentence"])
         .build()
 }
 
-fn symbol(name: &str) -> gtk::Widget {
-    let image = symbol_small(name);
-    image.set_pixel_size(WELCOME_MARK as i32);
-    image.add_css_class("accent");
-    image.upcast()
+fn ink(label: &gtk::Label, words: &str, offset: usize, length: usize) {
+    let start = offset as u32;
+    let end = start + length as u32;
+    let style = adw::StyleManager::default();
+    let accent = style.accent_color().to_standalone_rgba(style.is_dark());
+    let part = |value: f32| (f64::from(value) * f64::from(u16::MAX)) as u16;
+    let mut colour =
+        gtk::pango::AttrColor::new_foreground(part(accent.red()), part(accent.green()), part(accent.blue()));
+    colour.set_start_index(start);
+    colour.set_end_index(end);
+    let attributes = gtk::pango::AttrList::new();
+    attributes.insert(colour);
+    label.set_label(words);
+    label.set_attributes(Some(&attributes));
 }
-
-/// The bird without a tile, as docs/design/foundations.md keeps it for Welcome.
-fn bird() -> gtk::Widget {
-    let image = symbol_small(crate::icons::SYMBOLIC_NAME);
-    image.set_pixel_size(WELCOME_MARK as i32);
-    image.add_css_class("ibis-mark");
-    image.upcast()
-}
-
 pub(super) fn symbol_small(name: &str) -> gtk::Image {
     gtk::Image::builder()
         .icon_name(name)
         .accessible_role(gtk::AccessibleRole::Presentation)
         .build()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn submitting_a_sample_without_typing_does_not_tick_typing() {
+        use PracticeProgress::*;
+        let mut setup = Setup::default();
+        setup.record(Opened);
+        setup.record(Submitted);
+        assert_eq!(setup.progress, [Opened, Submitted]);
+        setup.landed = Some("(Example, 2025)".into());
+        setup.record(Opened);
+        assert!(setup.landed.is_none());
+        assert_eq!(setup.progress, [Opened]);
+        assert!(setup.record(Typed));
+        assert!(!setup.record(Typed));
+        assert_eq!(setup.progress, [Opened, Typed]);
+    }
 }

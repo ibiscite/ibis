@@ -124,7 +124,7 @@ def picture(window, out, appearance, state):
 
 
 def capture_welcome(desktop, pid, out, appearance):
-    """Capture the four steps of the optional Welcome guide, before and after practice."""
+    """Capture both Welcome pages and the landed citation."""
     title = check.say("onboarding-title")
     welcome = check.wait(lambda: check.named(desktop, title, pyatspi.ROLE_FRAME),
                          "the Welcome window did not open")
@@ -133,35 +133,18 @@ def capture_welcome(desktop, pid, out, appearance):
         "the Welcome X11 window did not map").splitlines()[0]
     check.output("xdotool", "windowactivate", "--sync", window)
 
-    def step(page, heading):
-        progress = check.say("onboarding-progress", value=str(page), count="4")
-        check.wait(lambda: check.named(welcome, progress), f"Welcome did not reach step {page}")
-        check.wait(lambda: check.named(welcome, check.say(heading)), f"Welcome did not show step {page}")
-
-    step(1, "onboarding-title")
     check.wait(lambda: check.named(welcome, check.say("choice-library-file")), "Welcome did not list the ways to a library")
     picture(window, out, appearance, "welcome")
-    check.click(welcome, check.say("settings-welcome-try-citation"))
-    step(2, "settings-welcome-try-title")
+    check.click(welcome, check.say("onboarding-next"))
+    check.wait(lambda: check.named(welcome, check.say("welcome-practice-title")), "Welcome did not reach practice")
     picture(window, out, appearance, "welcome-2")
     check.try_practice(desktop, welcome)
     check.key("Return")
-    check.wait(lambda: check.named(welcome, check.say("settings-welcome-try-done")), "the practice citation did not land")
+    check.wait(lambda: check.named(welcome, check.say("welcome-landed")), "the practice citation did not land")
     check.wait(lambda: not check.showing_picker(desktop), "the practice picker stayed open")
     check.output("xdotool", "windowactivate", "--sync", window)
-    picture(window, out, appearance, "welcome-2-done")
-    check.press(welcome, "settings-welcome-moves-title")
-    check.wait(lambda: check.named(welcome, check.say("settings-welcome-tip-several")), "the other moves did not show")
-    picture(window, out, appearance, "welcome-2-more")
-    check.click(welcome, check.say("onboarding-next"))
-    step(3, "settings-welcome-writing-title")
-    picture(window, out, appearance, "welcome-3")
-    check.press(welcome, "settings-welcome-writing-word")
-    check.wait(lambda: check.named(welcome, check.say("settings-welcome-writing-word-line")), "Welcome did not follow the choice")
-    picture(window, out, appearance, "welcome-3-word")
-    check.click(welcome, check.say("onboarding-next"))
-    step(4, "settings-welcome-settings-title")
-    picture(window, out, appearance, "welcome-4")
+    check.wait(lambda: check.named(welcome, check.say("welcome-look")), "the next moves did not show")
+    picture(window, out, appearance, "welcome-landed")
 
 
 def open_format_chooser(frame, query, citation):

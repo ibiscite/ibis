@@ -1879,7 +1879,10 @@ fn onboarding(platform: Platform) -> Onboarding {
             .collect(),
         before_writing: "welcome-before-writing",
         login: login_row(),
-        editors_label: "welcome-editors",
+        editors_label: match platform {
+            Platform::MacOS | Platform::Windows => "welcome-editors",
+            Platform::Linux => "welcome-editors-linux",
+        },
         editors_page: PageId::Editors,
         steps: vec![
             step(
