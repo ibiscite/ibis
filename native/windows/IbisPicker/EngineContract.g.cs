@@ -7759,6 +7759,7 @@ internal sealed class WordEffectConverter : JsonConverter<WordEffect>
 [JsonDerivedType(typeof(WordInsertionWritten), "written")]
 [JsonDerivedType(typeof(WordInsertionRefused), "refused")]
 [JsonDerivedType(typeof(WordInsertionUnconfirmed), "unconfirmed")]
+[JsonDerivedType(typeof(WordInsertionTrackingOff), "tracking-off")]
 public abstract partial record WordInsertion;
 public sealed partial record WordInsertionWritten(
     [property: JsonPropertyName("changed"), JsonRequired] ulong Changed,
@@ -7766,6 +7767,7 @@ public sealed partial record WordInsertionWritten(
 public sealed partial record WordInsertionRefused(
     [property: JsonPropertyName("reason"), JsonRequired] WordRefusal Reason) : WordInsertion;
 public sealed partial record WordInsertionUnconfirmed : WordInsertion;
+public sealed partial record WordInsertionTrackingOff : WordInsertion;
 
 [JsonConverter(typeof(WordRefusalConverter))]
 public enum WordRefusal { NoDocument, Automation, NotInFront, Changed, Selection, Protected, Zotero, Unreadable, Reference, AnotherWork, Citation, Locator, Style, TooLarge, Failed }

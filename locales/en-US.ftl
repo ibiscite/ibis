@@ -1699,6 +1699,7 @@ picker-word-inserted-edited =
         [one] 1 other citation keeps the text you gave it.
        *[other] { $count } other citations keep the text you gave them.
     }
+picker-word-tracking-off = Word stopped responding. Track Changes may still be off. Check Track Changes and the citation before trying again.
 picker-word-field-unconfirmed = Word didn’t confirm the insert. Check whether the citation is in the document before retrying.
 library-entries-to-check =
     { $count ->

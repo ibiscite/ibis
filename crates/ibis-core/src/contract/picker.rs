@@ -880,6 +880,8 @@ pub enum WordInsertion {
     Refused { reason: WordRefusal },
     /// Word may or may not have written it.
     Unconfirmed {},
+    /// Word didn't confirm the insert or that tracking was restored.
+    TrackingOff {},
 }
 
 /// Why nothing was written into Word.

@@ -3100,6 +3100,10 @@ fn a_word_receipt_gives_words_own_reason_and_never_advises_fixed_text() {
             ReceiptFacts {
                 effect: if refused {
                     DeliveryEffect::WriteFailed {}
+                } else if matches!(word, WordInsertion::TrackingOff {} | WordInsertion::Unconfirmed {}) {
+                    DeliveryEffect::Unknown {
+                        uncertainty: ibis_core::contract::picker::PasteUncertainty::WordField,
+                    }
                 } else {
                     DeliveryEffect::WordInserted {}
                 },
@@ -3113,6 +3117,10 @@ fn a_word_receipt_gives_words_own_reason_and_never_advises_fixed_text() {
             None,
         )
     };
+    let warning = told(System::Macos, Language::English, WordInsertion::TrackingOff {});
+    assert!(warning.needs_attention && warning.say_outside && warning.text.contains("Track Changes"));
+    let ordinary = told(System::Macos, Language::English, WordInsertion::Unconfirmed {});
+    assert!(!ordinary.text.contains("Track Changes"));
     use WordRefusal::*;
     let reasons = [
         Automation,

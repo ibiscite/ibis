@@ -123,7 +123,8 @@ func press(_ element: AXUIElement) -> Bool {
 
 let pickerTitle = "Ibis, citation picker"
 let menuButtons: Set<String> = [kAXMenuButtonRole, kAXPopUpButtonRole]
-let keyCodes: [String: CGKeyCode] = ["a": 0, "s": 1, "f": 3, "g": 5, "z": 6, "x": 7, "v": 9, "q": 12, "w": 13, "y": 16, "return": 36, "delete": 51, "escape": 53, "down": 125]
+let keyCodes: [String: CGKeyCode] = ["a": 0, "s": 1, "f": 3, "g": 5, "z": 6, "x": 7, "v": 9, "q": 12, "w": 13, "y": 16,
+                                     "return": 36, "delete": 51, "escape": 53, "down": 125]
 
 func post(_ code: CGKeyCode, _ flags: CGEventFlags, unicode: [UniChar] = [], to target: pid_t? = nil) {
     let source = CGEventSource(stateID: .hidSystemState)
@@ -133,26 +134,37 @@ func post(_ code: CGKeyCode, _ flags: CGEventFlags, unicode: [UniChar] = [], to 
         if !unicode.isEmpty { event.keyboardSetUnicodeString(stringLength: unicode.count, unicodeString: unicode) }
         if let target { event.postToPid(target) }
         else { event.post(tap: .cghidEventTap) }
-        usleep(2_000)  // The HID tap drops a key-up posted in the same instant.
+        usleep(6_000)  // The HID tap drops a key posted right after another, on a busy Mac also after 2 ms.
     }
 }
 
 /// A person can take the Mac back at any moment, so every key first looks where it would go:
-/// Ibis under test, the TextEdit and Terminal windows this try opened, or the editor the paper test names.
+/// Ibis under test, or the TextEdit and Terminal windows this try opened. With IBIS_TRY_EDITOR only Ibis, or PROCESS:PATH
+/// that document, because Ibis can hold the keyboard behind it. A window of any other Ibis ends the run: it looks the same.
 func requireOurs() {
     guard let ibis = ProcessInfo.processInfo.environment["IBIS_TRY_PID"].flatMap(Int32.init) else { return }
-    let ours = ["com.apple.TextEdit", "com.apple.Terminal", ProcessInfo.processInfo.environment["IBIS_TRY_EDITOR"]]
     // The system names the focus only to a process that has spoken to the window server.
     let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
     // A system prompt takes the keyboard while the app behind it still counts as the one in front.
     let prompts: Set = ["CoreServicesUIAgent", "SecurityAgent", "UserNotificationCenter", "universalAccessAuthWarn"]
     if windows.contains(where: { prompts.contains($0[kCGWindowOwnerName as String] as? String ?? "") }) { fail("system-prompt") }
+    let shown = Set(windows.filter { $0[kCGWindowLayer as String] as? Int != 25 && $0[kCGWindowAlpha as String] as? Double ?? 0 > 0 }
+        .compactMap { $0[kCGWindowOwnerPID as String] as? Int32 })
+    if NSWorkspace.shared.runningApplications.contains(where: {
+        $0.bundleIdentifier?.hasPrefix("com.ibiscite.ibis") == true && $0.processIdentifier != ibis && shown.contains($0.processIdentifier)
+    }) { fail("another-ibis") }
+    let named = ProcessInfo.processInfo.environment["IBIS_TRY_EDITOR"]
+    let editor = named?.split(separator: ":", maxSplits: 1).map(String.init) ?? []
     for _ in 0..<25 {
         let front = NSWorkspace.shared.frontmostApplication
         let focus = attribute(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute).map { pid(of: $0 as! AXUIElement) }
-        if front?.processIdentifier == ibis || focus == ibis
-            || front?.bundleIdentifier != nil && ours.contains(front?.bundleIdentifier)
+        if editor.isEmpty && (front?.processIdentifier == ibis || focus == ibis)
+            || named == nil && ["com.apple.TextEdit", "com.apple.Terminal"].contains(front?.bundleIdentifier)
                 && (focus == nil || focus == front?.processIdentifier) { return }
+        if editor.count == 2, let front, String(front.processIdentifier) == editor[0], focus == nil || focus == front.processIdentifier,
+           let window = attribute(AXUIElementCreateApplication(front.processIdentifier), kAXFocusedWindowAttribute),
+           let file = URL(string: string(window as! AXUIElement, kAXDocumentAttribute)),
+           file.resolvingSymlinksInPath().path == URL(fileURLWithPath: editor[1]).resolvingSymlinksInPath().path { return }
         usleep(20_000)
     }
     fail("another-app-in-front")
