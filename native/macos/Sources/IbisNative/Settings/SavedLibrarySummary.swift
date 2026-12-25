@@ -70,7 +70,7 @@ struct WelcomeSourceRow: View {
     var body: some View {
         Button(action: choose) {
             HStack {
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: 0) {
                     Text(title)
                     Text(line).macTextStyle(.callout).foregroundStyle(supportingInk)
                 }

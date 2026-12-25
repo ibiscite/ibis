@@ -264,22 +264,23 @@ private struct WelcomeView: View {
         model.librarySources.filter { declaration.secondarySources.contains($0.id) }
     }
 
+    /// Zotero and a library from elsewhere each take a found file's place, so the page never scrolls.
+    private var foundPlaces: Int {
+        max(0, declaration.foundLimit - model.librarySources.count(where: \.first))
+    }
+
     private var unmatched: SettingsLibrary? {
         guard let saved = libraries.saved else { return nil }
         if let file = saved.file {
-            if model.foundLibraries.prefix(declaration.foundLimit).contains(where: { $0.file == file }) { return nil }
+            if model.foundLibraries.prefix(foundPlaces).contains(where: { $0.file == file }) { return nil }
         } else if model.librarySources.contains(where: { $0.id == .zotero }) { return nil }
         return saved
     }
 
-    private static let savedHeight: CGFloat = 40
-
     private var choices: some View {
-        let limit = declaration.foundLimit
+        let limit = max(0, foundPlaces - (unmatched == nil ? 0 : 1))
         return VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
-            // Reserve the first row for a file chosen outside the list.
             sectionTitle(declaration.choicesTitle)
-                .padding(.top, unmatched == nil ? Self.savedHeight : 0)
             GroupBox {
                 VStack(spacing: 0) {
                     if let saved = unmatched {
@@ -289,7 +290,7 @@ private struct WelcomeView: View {
                             Text(saved.status).macTextStyle(.callout)
                             Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint)
                         }
-                        .frame(minHeight: Self.savedHeight)
+                        .padding(.vertical, DesignTokens.gapRelated)
                         .accessibilityElement(children: .combine)
                         .accessibilityAddTraits(.isSelected)
                         .overlay(alignment: .bottom) { Divider() }
@@ -298,7 +299,7 @@ private struct WelcomeView: View {
                     FoundLibraryRows(model: model, libraries: libraries, welcomeRange: 0..<limit)
                     sources(model.librarySources.filter { !$0.first && !declaration.secondarySources.contains($0.id) })
                     if !otherSources.isEmpty || model.foundLibraries.count > limit {
-                        moreSources
+                        moreSources(from: limit)
                     }
                 }
                 .padding(.horizontal, DesignTokens.gapTight)
@@ -307,7 +308,7 @@ private struct WelcomeView: View {
         }
     }
 
-    private var moreSources: some View {
+    private func moreSources(from limit: Int) -> some View {
         Button { showsMore = true } label: {
             HStack {
                 Text(text(declaration.moreSources))
@@ -320,17 +321,17 @@ private struct WelcomeView: View {
         .buttonStyle(.plain)
         .popover(isPresented: $showsMore) {
             ViewThatFits(in: .vertical) {
-                extraRows.fixedSize(horizontal: false, vertical: true)
-                ScrollView { extraRows }
+                extraRows(from: limit).fixedSize(horizontal: false, vertical: true)
+                ScrollView { extraRows(from: limit) }
             }
             .frame(width: 400)
             .frame(maxHeight: 300)
         }
     }
 
-    private var extraRows: some View {
+    private func extraRows(from limit: Int) -> some View {
         VStack(spacing: 0) {
-            FoundLibraryRows(model: model, libraries: libraries, welcomeRange: declaration.foundLimit..<Int.max) {
+            FoundLibraryRows(model: model, libraries: libraries, welcomeRange: limit..<Int.max) {
                 showsMore = false
             }
             sources(otherSources)
