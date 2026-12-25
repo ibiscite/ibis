@@ -517,6 +517,7 @@ pub enum PickerRowFlagKind {
     Retraction,
     Correction,
     DeadLink,
+    Unfinished,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

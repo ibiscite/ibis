@@ -1093,6 +1093,22 @@ async function trackedPaper() {
 const restyle = (word, style) => run("refresh", { style }, document(word.context), ibis);
 const citedFields = (word) => word.main.flatMap((item) => item.notes ?? [item]).filter((item) => item instanceof Field);
 
+test("a failed tracked change read stops a restyle before any write", async () => {
+  const word = await trackedPaper();
+  const before = word.texts();
+  citedFields(word)[0].result.getReviewedText = () => { throw new Error("review unavailable"); };
+  await assert.rejects(restyle(word, "chicago-notes-bibliography"));
+  assert.deepEqual(word.texts(), before);
+});
+
+test("a missing reviewed value stops a restyle before any write", async () => {
+  const word = await trackedPaper();
+  const before = word.texts();
+  citedFields(word)[0].result.getReviewedText = () => ({});
+  await assert.rejects(restyle(word, "chicago-notes-bibliography"));
+  assert.deepEqual(word.texts(), before);
+});
+
 test("under Track Changes a restyle, a refresh and an insertion leave one of each citation, and tracking on", async () => {
   const word = await trackedPaper();
   const before = word.texts();

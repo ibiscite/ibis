@@ -445,6 +445,18 @@ impl ScreenInput<'_> {
             Some(PickerEnterAction::Recovery)
         } else if (ready || self.practice) && (self.can_deliver || self.practice) {
             Some(PickerEnterAction::Deliver)
+        } else if !self.held
+            && self.entries.is_empty()
+            && !self.online.contains(&EnableOnlineLookup)
+            && empty.as_ref().is_some_and(|empty| {
+                matches!(empty.kind, PickerEmptyKind::NoMatches)
+                    && empty
+                        .primary
+                        .as_ref()
+                        .is_some_and(|primary| primary.enabled && primary.id == LookupOnline)
+            })
+        {
+            Some(PickerEnterAction::Recovery)
         } else {
             None
         };
