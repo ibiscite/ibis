@@ -131,7 +131,8 @@ pub struct PickerSession {
     selected: Option<String>,
     /// The words that found the rows of the last search.
     searched: Option<String>,
-    /// The last search came before the words inside PDFs were read.
+    /// The last search came before the words inside PDFs were read, and nothing
+    /// was done with its rows since.
     early: bool,
     /// The references in the search. Each keeps the row the person moved to while they
     /// type around its words, or go on to another. The last one is being typed.
@@ -1070,6 +1071,7 @@ impl PickerSession {
     }
 
     pub(super) fn observe_input(&mut self, intent: &PickerIntent) {
+        self.early &= intent.is_passive();
         if !intent.is_passive()
             && !matches!(
                 intent,
@@ -1465,7 +1467,6 @@ impl PickerSession {
                     self.query.clear();
                     self.search(engine)?;
                 }
-                self.early = false;
                 self.dismiss_at(SystemTime::now());
             }
             StartOver => {
@@ -1536,13 +1537,20 @@ impl PickerSession {
     }
 
     /// The search again, if it came before the words inside PDFs and they are there now.
+    /// Rows somebody already uses stay, and so does a screen they do not change.
     pub(super) fn search_late(&mut self, engine: &Engine) -> Option<PickerState> {
         let due = self.early && !self.practice && self.palette_input().is_none() && !self.online.has_lookup();
         if !due || engine.words_unread(self.wake.clone()) {
             return None;
         }
         self.early = false;
-        Some(self.refresh(engine))
+        let before: Vec<_> = self.rows().cloned().collect();
+        self.search(engine).ok()?;
+        if self.rows().eq(&before) {
+            return None;
+        }
+        self.suggestion_card = None;
+        Some(self.state(engine))
     }
 
     fn search(&mut self, engine: &Engine) -> Result<(), EngineError> {

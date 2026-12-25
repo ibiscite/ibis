@@ -5290,37 +5290,50 @@ fn a_style_never_asks_for_a_citation_key() {
 }
 
 /// Right after a start the words inside PDFs are still being read. The search
-/// runs again by itself, and the app hears of it.
+/// runs again by itself, unless its rows are the same or already in use: a new
+/// screen would close an open Peek.
 #[test]
 fn a_search_before_the_words_in_pdfs_runs_again_with_them() {
-    let home = crate::test_support::scratch().unwrap();
-    let engine = crate::service::sources::tests::invented_profiles(home.path(), 0)().unwrap();
-    let data = home.path().join("library");
-    let database = rusqlite::Connection::open(data.join("zotero.sqlite")).unwrap();
-    database
-        .execute_batch(
-            "INSERT INTO items VALUES(20,1,'PDFILE01',1,4,'2020-01-01 00:00:00','2020-01-01 00:00:00');
+    for (query, used, again) in [
+        ("marbled gannets", false, true),
+        ("marbled gannets", true, false),
+        ("zirconium", false, false),
+    ] {
+        let home = crate::test_support::scratch().unwrap();
+        let engine = crate::service::sources::tests::invented_profiles(home.path(), 0)().unwrap();
+        let data = home.path().join("library");
+        let database = rusqlite::Connection::open(data.join("zotero.sqlite")).unwrap();
+        database
+            .execute_batch(
+                "INSERT INTO items VALUES(20,1,'PDFILE01',1,4,'2020-01-01 00:00:00','2020-01-01 00:00:00');
              INSERT INTO itemAttachments VALUES(20,10,0,'application/pdf','storage:invented.pdf',NULL);
              INSERT INTO fulltextItems VALUES(20,1,1,20,20,1,1);",
-        )
-        .unwrap();
-    drop(database);
-    let folder = data.join("storage/PDFILE01");
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("invented.pdf"), b"%PDF-1.7\n").unwrap();
-    std::fs::write(folder.join(".zotero-ft-cache"), "Marbled gannets").unwrap();
-    let open = json!({"action":"open-zotero","profile":"Invented library"});
-    engine
-        .dispatch(crate::Method::Libraries, &open, &Cancellation::default())
-        .unwrap();
-    let mut session = session(&engine, "pandoc");
-    let (send, woken) = std::sync::mpsc::channel();
-    session.wake = Some(std::sync::Arc::new(move || send.send(()).unwrap()));
-    let query = "marbled gannets".to_owned();
-    session.act(&engine, PickerIntent::Type { query }).unwrap();
-    woken.recv_timeout(std::time::Duration::from_secs(20)).unwrap();
-    let state = session.search_late(&engine).unwrap();
-    assert_eq!(state.query, "marbled gannets");
-    assert_eq!(state.screen.sections[0].rows.len(), 1);
-    assert!(session.search_late(&engine).is_none(), "once is enough");
+            )
+            .unwrap();
+        drop(database);
+        let folder = data.join("storage/PDFILE01");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("invented.pdf"), b"%PDF-1.7\n").unwrap();
+        std::fs::write(folder.join(".zotero-ft-cache"), "Marbled gannets").unwrap();
+        let open = json!({"action":"open-zotero","profile":"Invented library"});
+        engine
+            .dispatch(crate::Method::Libraries, &open, &Cancellation::default())
+            .unwrap();
+        let mut session = session(&engine, "pandoc");
+        let (send, woken) = std::sync::mpsc::channel();
+        session.wake = Some(std::sync::Arc::new(move || send.send(()).unwrap()));
+        session
+            .act(&engine, PickerIntent::Type { query: query.into() })
+            .unwrap();
+        if used {
+            session.act(&engine, PickerIntent::Add).unwrap();
+        }
+        woken.recv_timeout(std::time::Duration::from_secs(20)).unwrap();
+        let late = session.search_late(&engine);
+        assert_eq!(late.is_some(), again, "{query}");
+        assert!(session.search_late(&engine).is_none(), "once is enough");
+        if let Some(state) = late {
+            assert_eq!(state.screen.sections[0].rows.len(), 1);
+        }
+    }
 }
