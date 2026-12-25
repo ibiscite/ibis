@@ -159,32 +159,33 @@ impl Document for Paper {
         Ok(())
     }
 
-    fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<Vec<String>, Problem> {
+    fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<(), Problem> {
         if let Some(problem) = self.write_error.take() {
             return Err(problem);
         }
         if std::mem::take(&mut self.switched_before_write) {
             return Err(Problem::Switched);
         }
-        let mut changed = Vec::new();
+        for edit in edits {
+            let (code, text) = &self.fields[self.index(&edit.id)];
+            if *code != edit.expect || *text != edit.old_text {
+                return Err(Problem::Changed);
+            }
+        }
         for edit in edits {
             self.change()?;
             let index = self.index(&edit.id);
-            match self.fields.get_mut(index) {
-                Some((code, text)) if *code == edit.expect && *text == edit.old_text => {
-                    *code = edit.code.clone();
-                    if !edit.code_only {
-                        *text = edit.text.clone();
-                    }
-                }
-                _ => changed.push(edit.id.clone()),
+            let (code, text) = &mut self.fields[index];
+            *code = edit.code.clone();
+            if !edit.code_only {
+                *text = edit.text.clone();
             }
         }
         if let Some(prefs) = prefs {
             self.change()?;
             self.pieces = prefs.to_vec();
         }
-        Ok(changed)
+        Ok(())
     }
 
     fn places(&mut self, _notes: bool, ids: &[String]) -> Result<Vec<CitationPlace>, Problem> {
@@ -350,7 +351,6 @@ fn a_citation_joins_a_document_that_keeps_them_in_its_own_style() {
         Outcome::Written {
             written: 1,
             kept: 0,
-            changed: 0,
             edited: 0,
             held: 0,
             stale: None,
@@ -446,7 +446,6 @@ fn a_bibliography_lists_what_the_document_cites() {
         Outcome::Written {
             written: 0,
             kept: 0,
-            changed: 0,
             edited: 0,
             held: 0,
             stale: None,

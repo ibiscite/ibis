@@ -374,6 +374,7 @@ impl PickerApplication {
         app.set_accels_for_action("app.ibis-window", &["<Control><Shift>l"]);
         app.set_accels_for_action("app.shortcuts", &["<Control>question"]);
         app.set_accels_for_action("app.settings", &["<Control>comma"]);
+        app.set_accels_for_action("window.close", &["<Control>w"]);
     }
 
     pub(crate) fn configure_shortcut(self: &Rc<Self>, app: &adw::Application, window: &impl IsA<gtk::Window>) {

@@ -162,6 +162,7 @@ struct Evidence<'a> {
     year: Option<u16>,
     written_year: Option<&'a str>,
     title: Option<&'a str>,
+    title_variants: Vec<String>,
     written_doi: Option<&'a str>,
     page_clause: Option<&'a str>,
     page: Option<&'a str>,
@@ -171,6 +172,7 @@ struct Evidence<'a> {
 
 #[derive(Clone)]
 struct Metadata<'a> {
+    full_author: Option<String>,
     author: Option<String>,
     coauthors: Vec<String>,
     journal: Option<String>,
@@ -321,14 +323,27 @@ impl<'a> Metadata<'a> {
             .into_iter()
             .flatten()
             .map(|name| {
-                name.get("family")
+                let family = name
+                    .get("family")
                     .or_else(|| name.get("literal"))
                     .and_then(Value::as_str)
-                    .map(normalize)
+                    .map(|name| normalize(&ibis_core::model::strip_markup(name)));
+                let full = name
+                    .get("non-dropping-particle")
+                    .and_then(Value::as_str)
+                    .zip(family.as_ref())
+                    .map(|(particle, family)| normalize(&format!("{particle} {family}")));
+                (family, full)
             });
+        let (author, full_author) = authors.next().unwrap_or_default();
         Self {
-            author: authors.next().flatten(),
-            coauthors: authors.take(12).flatten().collect(),
+            author,
+            full_author,
+            coauthors: authors
+                .take(12)
+                .flat_map(|(family, full)| [family, full])
+                .flatten()
+                .collect(),
             journal: get("container-title").and_then(Value::as_str).map(title_words),
             year: get("issued")
                 .and_then(|date| date.pointer("/date-parts/0/0"))
@@ -349,10 +364,20 @@ impl<'a> Metadata<'a> {
             + u8::from(!item.coauthors.is_empty() && item.coauthors.iter().all(|name| self.coauthors.contains(name)))
     }
 
+    fn matches_author(&self, item: &Evidence<'_>) -> bool {
+        item.author.is_some() && (item.author == self.author || item.author == self.full_author)
+    }
+
     fn matches_title(&self, evidence: &Evidence<'_>) -> bool {
         evidence
             .title
-            .is_some_and(|title| Some(title_words(title)) == self.title)
+            .is_some_and(|title| Some(title_words(title)) == self.title || self.matches_variant(evidence))
+    }
+
+    fn matches_variant(&self, evidence: &Evidence<'_>) -> bool {
+        self.title
+            .as_ref()
+            .is_some_and(|title| evidence.title_variants.contains(title))
     }
 
     fn problems(&self, evidence: &Evidence<'_>) -> Vec<VerificationProblem> {
@@ -376,12 +401,7 @@ impl<'a> Metadata<'a> {
         if evidence.title.is_some() && self.title.is_some() && !self.matches_title(evidence) {
             problems.push(TitleMismatch);
         }
-        if evidence
-            .author
-            .as_ref()
-            .zip(self.author.as_ref())
-            .is_some_and(|(claimed, author)| claimed != author)
-        {
+        if evidence.author.is_some() && self.author.is_some() && !self.matches_author(evidence) {
             problems.push(AuthorMismatch);
         }
         if evidence
@@ -427,7 +447,22 @@ impl<'a> Metadata<'a> {
                     };
                     edit(written, replacement)
                 }
-                TitleMismatch => edit(evidence.title?, ibis_core::model::strip_markup(self.written_title?)),
+                TitleMismatch => {
+                    let old = evidence.title?;
+                    // An abbreviation may have hidden the break before the journal.
+                    if old.contains(". ") || old.contains(", ") && old.contains(char::is_numeric) {
+                        return None;
+                    }
+                    let mut fix = edit(old, ibis_core::model::strip_markup(self.written_title?))?;
+                    if fix.text.ends_with(['?', '!', '.']) {
+                        if text[fix.end..].starts_with('.') {
+                            fix.end += 1;
+                        }
+                    } else if old.ends_with(['?', '!']) {
+                        fix.text.push('.');
+                    }
+                    Some(fix)
+                }
                 PageOutOfRange => edit(evidence.page_clause?, String::new()),
                 _ => None,
             })
@@ -567,7 +602,7 @@ impl Engine {
                 }
             }
         }
-        parse_text(&request.text, &mut evidence, cancel)?;
+        complete &= parse_text(&request.text, &mut evidence, cancel)?;
         evidence.sort_by_key(|item| item.line);
         complete &= evidence.len() <= MAX_CITATIONS;
         evidence.truncate(MAX_CITATIONS);
@@ -631,7 +666,7 @@ impl Engine {
                 let title = item.title.map(title_words);
                 for (record, metadata) in &records {
                     cancel.check()?;
-                    let author_matches = item.author.is_some() && item.author == metadata.author;
+                    let author_matches = metadata.matches_author(&item);
                     if author_matches
                         && item
                             .year
@@ -651,7 +686,10 @@ impl Engine {
                         4
                     } else if item.doi.is_some() && item.doi == metadata.doi {
                         3
-                    } else if author_matches && title.is_some() && title == metadata.title {
+                    } else if author_matches
+                        && title.is_some()
+                        && (title == metadata.title || metadata.matches_variant(&item))
+                    {
                         2
                     } else if author_matches && item.year.is_some() && item.year == metadata.year {
                         1
@@ -809,8 +847,8 @@ impl Engine {
             .to_owned();
         let accept = |record: &Value| {
             let found = Metadata::read(|field| record.get(field), None);
-            found.title.as_ref() == Some(&wanted)
-                && (item.author.is_none() || found.author.is_none() || found.author == item.author)
+            (found.title.as_ref() == Some(&wanted) || found.matches_variant(item))
+                && (item.author.is_none() || found.author.is_none() || found.matches_author(item))
         };
         let mut asked = Vec::new();
         // Works that only share a title, such as reposts of a famous paper,
@@ -1126,7 +1164,12 @@ pub(crate) fn pasted_reference(
     })())
 }
 
-fn parse_text<'a>(text: &'a str, citations: &mut Vec<Evidence<'a>>, cancel: &Cancellation) -> Result<(), EngineError> {
+fn parse_text<'a>(
+    text: &'a str,
+    citations: &mut Vec<Evidence<'a>>,
+    cancel: &Cancellation,
+) -> Result<bool, EngineError> {
+    let mut complete = true;
     let mut definitions = BTreeMap::new();
     for (index, line) in text.lines().enumerate() {
         cancel.check()?;
@@ -1206,6 +1249,12 @@ fn parse_text<'a>(text: &'a str, citations: &mut Vec<Evidence<'a>>, cancel: &Can
                         page: page_locator(tail).or_else(|| tail.strip_prefix(',').map(str::trim)),
                         ..Evidence::default()
                     });
+                } else if part.split([',', ' ']).any(|word| {
+                    word.get(..4)
+                        .and_then(|s| s.parse::<u16>().ok())
+                        .is_some_and(|y| (1000..=2999).contains(&y))
+                }) {
+                    complete = false;
                 }
             }
             remainder = after;
@@ -1241,7 +1290,7 @@ fn parse_text<'a>(text: &'a str, citations: &mut Vec<Evidence<'a>>, cancel: &Can
             };
         }
     }
-    Ok(())
+    Ok(complete)
 }
 
 fn numbered(line: &str) -> Option<(u32, &str)> {
@@ -1278,11 +1327,62 @@ fn reference(text: &str) -> Option<Evidence<'_>> {
     let (before, year, written_year, tail) = author_year(text, None)?;
     // An unnumbered line must look like a bibliographic entry (the year closes
     // a date or author statement, then a title starts).
+    let tail = if let Some(date) = tail.strip_prefix(',') {
+        let (month, _) = date.split_once(").")?;
+        let plain = ibis_core::model::strip_markup(month.trim());
+        let day = |n: &str| n.parse::<u8>().is_ok_and(|d| (1..=31).contains(&d));
+        if let Some((m, d)) = plain.strip_suffix('日').and_then(|s| s.split_once('月')) {
+            if !m.parse::<u8>().is_ok_and(|n| (1..=12).contains(&n)) || !day(d) {
+                return None;
+            }
+        } else {
+            let mut words = plain.split_whitespace();
+            const MONTHS: &[&str] = &[
+                "January",
+                "February",
+                "March",
+                "April",
+                "May",
+                "June",
+                "July",
+                "August",
+                "September",
+                "October",
+                "November",
+                "December",
+            ];
+            let name = words.next()?;
+            if !MONTHS.iter().any(|month| name.eq_ignore_ascii_case(month))
+                || words.next().is_some_and(|d| !day(d))
+                || words.next().is_some()
+            {
+                return None;
+            }
+        }
+        &date[month.len()..]
+    } else {
+        tail
+    };
     let title = tail.strip_prefix(").").or_else(|| tail.strip_prefix(". "))?.trim();
-    let (title, rest) = title
-        .match_indices(". ")
-        .find(|(at, _)| !title[..*at].ends_with(" v") && !title[*at..].starts_with(". §"))
-        .map_or((title, ""), |(at, _)| (&title[..at], &title[at + 2..]));
+    let mut title_variants = Vec::new();
+    let mut boundary = None;
+    for (at, mark) in title.match_indices(['.', '?', '!']) {
+        let end = at + 1;
+        if end < title.len() && !title[end..].starts_with(char::is_whitespace) {
+            continue;
+        }
+        let word = title[..at].split_whitespace().next_back().unwrap_or("");
+        let abbreviation = mark == "."
+            && (word.contains('.')
+                || matches!(word, "Dr" | "Mr" | "Mrs" | "Prof" | "St" | "v" | "vs" | "etc")
+                || title[end..].trim_start().starts_with('§'));
+        if boundary.is_none() && (!abbreviation || end == title.len()) {
+            boundary = Some(end);
+        } else if title_variants.len() < 8 {
+            title_variants.push(title_words(&title[..end]));
+        }
+    }
+    let (title, rest) = title.split_at(boundary.unwrap_or(title.len()));
     let title = title.trim_matches(['"', '“', '”', '*', '.']);
     if title.is_empty()
         || ["http:", "https:", "doi:"]
@@ -1314,6 +1414,7 @@ fn reference(text: &str) -> Option<Evidence<'_>> {
             .map(title_words),
         year: Some(year),
         title: Some(title),
+        title_variants,
         ..Evidence::default()
     })
 }
@@ -1325,7 +1426,9 @@ fn author_year<'a>(text: &'a str, before: Option<&'a str>) -> Option<(&'a str, u
             continue;
         };
         let name = text[..at].trim_end_matches([' ', ',', '(']);
-        let tail = &rest[4..];
+        let tail = rest[4..]
+            .strip_prefix(|c: char| c.is_ascii_alphabetic())
+            .unwrap_or(&rest[4..]);
         if !(1000..=2999).contains(&year)
             || text[..at].chars().next_back().is_some_and(|c| c.is_alphanumeric())
             || tail.starts_with(|c: char| c.is_alphanumeric())
@@ -1372,9 +1475,17 @@ fn author_name(text: &str) -> Option<String> {
         .filter_map(|separator| text.find(separator))
         .min()
         .unwrap_or(text.len());
-    let text = text[..end].trim_matches(|c: char| !c.is_alphabetic());
+    let plain = ibis_core::model::strip_markup(&text[..end]);
+    let text = plain.trim_matches(|c: char| !c.is_alphabetic());
+    const PARTICLES: &[&str] = &[
+        "van", "von", "de", "den", "der", "del", "da", "das", "dos", "do", "du", "des", "la", "le", "di", "zu", "zur",
+        "ter", "ten",
+    ];
     (text.len() <= 80
-        && text.chars().next().is_some_and(char::is_uppercase)
+        && text
+            .split_whitespace()
+            .find(|word| !PARTICLES.contains(word))
+            .is_some_and(|word| word.starts_with(|c: char| !c.is_lowercase()))
         && text
             .chars()
             .all(|c| c.is_alphabetic() || matches!(c, ' ' | '-' | '\'' | '’'))
@@ -1558,6 +1669,85 @@ fn problem_labels(language: Language, problems: &[VerificationProblem]) -> Vec<S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn full_dates_start_a_reference() {
+        for date in [
+            "2023, March 4",
+            "2023, March",
+            "2023, 3月4日",
+            "2023, <i>March</i> 4",
+            r#"2023, <span class="nocase">March</span> 4"#,
+        ] {
+            let line = format!("Fen, R. ({date}). Invented lanterns return. Invented News.");
+            assert_eq!(reference(&line).unwrap().title, Some("Invented lanterns return"));
+        }
+        assert!(reference("See (Fen, 2023, p. 4). More words.").is_none());
+    }
+
+    #[test]
+    fn particles_match_split_family_names() {
+        let data = serde_json::json!({"author":[{"family":"Dijk","non-dropping-particle":"van"}]});
+        let work = Metadata::read(|field| data.get(field), None);
+        for name in [
+            "van Dijk",
+            "Van Dijk",
+            "Dijk",
+            "<i>van Dijk</i>",
+            r#"<span class="nocase">van</span> Dijk"#,
+        ] {
+            let line = format!("{name}, J. (2020). Invented lamps.");
+            assert!(work.problems(&reference(&line).unwrap()).is_empty());
+        }
+        for name in ["de Souza", "von Berg", "van der Meer", "de García", "山田"] {
+            assert!(author_name(name).is_some());
+        }
+    }
+
+    #[test]
+    fn year_letters_keep_both_citations() {
+        let mut rows = Vec::new();
+        parse_text("(Vale, 2024a) and (Vale, 2024b)", &mut rows, &Cancellation::default()).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(!parse_text("(Vale, 2024aa)", &mut rows, &Cancellation::default()).unwrap());
+        assert_eq!(rows[0].written_year, Some("2024"));
+        assert_eq!(
+            reference("Vale, A. (2024a). Lanterns of the North.").unwrap().year,
+            Some(2024)
+        );
+    }
+
+    #[test]
+    fn title_ends_before_the_journal() {
+        for title in [
+            "Do lamps matter?",
+            "Light!",
+            "Trade between the U.S. and Canada",
+            "<i>夜の灯</i>?",
+            r#"<span class="nocase">X</span> returns!"#,
+        ] {
+            let stop = if title.ends_with(['?', '!']) { "" } else { "." };
+            let line = format!("Fen, R. (2020). {title}{stop} Lantern Studies, 12(3), 4-9.");
+            let item = reference(&line).unwrap();
+            assert_eq!(item.title, Some(title));
+            let data = serde_json::json!({"title":title});
+            assert!(Metadata::read(|field| data.get(field), None).problems(&item).is_empty());
+        }
+        let data = serde_json::json!({"title":"Do lamps matter?"});
+        let work = Metadata::read(|field| data.get(field), None);
+        for old in ["Do lights matter?", "Do lights matter."] {
+            let mut line = format!("Fen, R. (2020). {old} Lantern Studies, 12(3), 4-9.");
+            let item = reference(&line).unwrap();
+            let fixes = work.corrections(&line, &item, &work.problems(&item));
+            let fix = &fixes[0];
+            line.replace_range(fix.start..fix.end, &fix.text);
+            assert_eq!(line, "Fen, R. (2020). Do lamps matter? Lantern Studies, 12(3), 4-9.");
+        }
+        let data = serde_json::json!({"title":"Why? A history of lamps"});
+        let work = Metadata::read(|field| data.get(field), None);
+        let item = reference("Fen, R. (2020). Why? A history of lamps. Lantern Studies.").unwrap();
+        assert!(work.problems(&item).is_empty());
+    }
 
     #[test]
     fn a_kept_work_is_told_from_another_with_its_key() {

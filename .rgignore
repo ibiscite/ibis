@@ -1,6 +1,4 @@
 # Generated contracts and bindings. Search them explicitly with rg --no-ignore.
-/fixtures/cli-schema.json
-/fixtures/cli-surface.json
 /fixtures/engine-contract.schema.json
 /fixtures/mcp-tools.json
 /native/macos/Sources/IbisNative/EngineContract.swift

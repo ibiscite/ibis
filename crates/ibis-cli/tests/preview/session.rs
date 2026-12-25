@@ -79,8 +79,9 @@ fn session_shares_a_revision_until_last_close_and_disconnect() {
     assert_eq!(detached.at, Some(5));
     assert_eq!(hit.place.page, 5);
     assert_eq!(hit.snippet, "Turning east");
-    assert_eq!(hit.place.y, hit.rects[0].top);
-    assert!(hit.place.y.abs_diff(60_000) < 2_000);
+    // The top of the page, as the words stand less than an inch below it.
+    assert_eq!(hit.place.y, 0);
+    assert!(hit.rects[0].top.abs_diff(60_000) < 2_000);
     assert_eq!(first.revision, detached.revision);
     assert_ne!(first.source.identity, detached.source.identity);
     assert!(first.source.reference.is_some() && detached.source.reference.is_none());
@@ -240,7 +241,7 @@ fn a_pdf_opens_at_the_words_a_search_found_in_it() {
     let hit = opened.hit.clone().unwrap();
     assert_eq!(opened.sought, Some(Sought { pages: 1, whole: true }));
     assert_eq!(hit.place.page, 310);
-    assert_eq!((hit.rects.len(), hit.place.y), (2, hit.rects[0].top));
+    assert_eq!((hit.rects.len(), hit.place.y), (2, hit.rects[0].top - 72_000));
     // Words the index knows, but no page has.
     let opened = open("harbor", None);
     assert_eq!((opened.sought.unwrap().pages, opened.hit.is_none()), (0, true));

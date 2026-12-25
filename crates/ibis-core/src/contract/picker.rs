@@ -870,9 +870,6 @@ pub struct PickerDeliveryReceiptRequest {
 #[serde(tag = "outcome", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum WordInsertion {
     Written {
-        /// Other citations left as they were because their text changed while
-        /// Ibis worked.
-        changed: usize,
         /// Other citations left with the text the person gave them.
         edited: usize,
         /// Says which of them are out of date by now, and what they would be.

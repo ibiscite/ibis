@@ -164,7 +164,10 @@ class WriterLiveTest(unittest.TestCase):
                 tuple(property_value(name, value) for name, value in options.items()))
 
     def mark(self, index=0):
-        return self.document.getReferenceMarks().getByIndex(index).getAnchor()
+        """A citation by its place in the text: Writer lists them by name, which is random."""
+        placed = [portion.ReferenceMark for portion in self.writer.everything(self.document)
+                  if portion.TextPortionType == "ReferenceMark" and portion.IsStart]
+        return placed[index].getAnchor()
 
     def within(self, anchor, start, length=0):
         cursor = anchor.getText().createTextCursorByRange(anchor.getStart())
@@ -417,7 +420,7 @@ class WriterLiveTest(unittest.TestCase):
         before = self.writer.Writer(self.document).read()
         self.assertEqual(self.restyle(language="German (Germany)"), [])
         self.assertEqual(self.preferences, {"style": "APA", "language": "",
-                                            "include_url": False, "journal_abbreviations": True})
+                                            "include_url": False, "journal_abbreviations": True, "delay_updates": False})
         for text in (self.mark().getString(), self.listed()):
             self.assertIn("o. J.", " ".join(text.split()))
         self.assertEqual(self.restyle(), [])
@@ -454,6 +457,18 @@ class WriterLiveTest(unittest.TestCase):
         self.assertEqual(self.restyle(include_url=False, journal_abbreviations=True), [])
         self.assertFalse(self.preferences["journal_abbreviations"])
         self.assertEqual(prefs(), xml)
+
+    def test_other_citations_wait_when_updates_are_delayed(self):
+        self.type("Claim.")
+        self.cite(VALE, style="ieee")
+        self.assertEqual(self.restyle(delay_updates=True), [])
+        self.view().gotoRange(self.body.getStart(), False)
+        self.assertEqual(self.cite(FEN, style="ieee"), [])
+        self.assertEqual(self.body.getString().count("[1]"), 2)
+        self.assertEqual(self.command("refresh"), [])
+        self.assertIn("[2]", self.body.getString())
+        self.assertEqual(self.restyle(), [])
+        self.assertTrue(self.preferences["delay_updates"])
 
     def test_unchanged_apply_and_cancel_leave_even_pasted_fields_alone(self):
         self.paste_from_word()
@@ -1037,6 +1052,19 @@ class WriterLiveTest(unittest.TestCase):
         self.assertEqual(self.restyle("APA"), [])  # Said once.
         self.assertEqual(self.command("refresh"), [self.words["copied"]])  # And when asked to look.
 
+    def test_a_copied_number_is_named_beside_the_other_notices(self):
+        self.type("Claim.")
+        self.cite(VALE, style="ieee")
+        self.type(" The same is said later [1].")
+        self.view().gotoRange(self.body.getStart(), False)
+        self.assertEqual(self.cite(FEN, style="ieee"), [self.words["copied"]])
+        self.assertEqual(self.body.getString().count("[1]"), 2)
+        self.within(self.mark(), 1, 1).setString("one")
+        told = self.command("refresh")
+        self.assertEqual(len(told), 1)
+        self.assertIn(self.words["copied"], told[0])
+        self.assertTrue(told[0].endswith(self.words["restore-edited"]), told)
+
     def test_words_after_a_moved_citation_in_a_note_stay(self):
         self.type("Claim.")
         self.cite(VALE)
@@ -1107,6 +1135,34 @@ class WriterLiveTest(unittest.TestCase):
         self.assertEqual(len(self.names()), 1)
         path = self.folder / "noted.docx"
         self.assertEqual(ZipFile(path).read("word/document.xml").count(b"<w:footnoteReference"), 2)
+
+    def test_a_note_with_a_long_number_keeps_the_mark_to_its_citation(self):
+        """Its number is one place in the text, however many digits it shows."""
+        self.document.FootnoteSettings.StartAt = 99
+        self.type("Claim.")
+        self.cite(VALE)
+        note = self.document.createInstance("com.sun.star.text.Footnote")
+        self.body.insertTextContent(self.within(self.mark(), 5), note, False)
+        self.type(" Next words.")
+        self.view().gotoRange(self.body.getEnd(), False)
+        self.cite(FEN)
+        self.assertEqual(self.restyle("MLA"), [self.words["kept-held"]])
+        self.assertEqual(self.mark().getString(), "(Vale100, 2024)")
+        self.assertEqual(self.shown(), "Claim. (Vale100, 2024) Next words. (Fen)")
+
+    def test_typing_goes_on_in_the_sentence_after_a_note(self):
+        self.type("Claim.")
+        self.cite(VALE, style="chicago-notes")
+        self.dispatch(".uno:InsertText", Text=" Next claim.")
+        self.assertEqual(self.document.getFootnotes().getCount(), 1)
+        self.assertNotIn("Next", self.document.getFootnotes().getByIndex(0).getString())
+        self.assertTrue(self.body.getString().endswith(" Next claim."))
+        # In a note the person made, typing goes on there.
+        note = self.document.getFootnotes().getByIndex(0)
+        self.view().gotoRange(note.getEnd(), False)
+        self.cite(FEN)
+        self.dispatch(".uno:InsertText", Text=" See also")
+        self.assertTrue(note.getString().endswith(" See also"))
 
     def test_two_raised_numbers_stay_apart(self):
         self.type("Results")

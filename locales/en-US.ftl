@@ -1687,12 +1687,6 @@ picker-word-refused =
         [too-large] Not inserted. { word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
-# $count: citations elsewhere in the document whose text changed while Ibis worked.
-picker-word-inserted-changed =
-    { picker-word-inserted } { $count ->
-        [one] 1 other citation wasn’t updated because its text changed.
-       *[other] { $count } other citations weren’t updated because their text changed.
-    }
 # $count: citations elsewhere in the document that the person rewrote by hand.
 picker-word-inserted-edited =
     { picker-word-inserted } { $count ->
@@ -3502,13 +3496,12 @@ cli-bib-damaged-at = The entry at line { $line } can’t be read, so Ibis leaves
 
 obsidian-no-matches = No matching references
 obsidian-type-to-search = Type to search your references
-obsidian-too-long = This note is longer than the panel reads at once (64 KB), so its citations aren’t listed.
+obsidian-too-long = Ibis: this note is longer than Ibis reads at once, so its citations aren’t shown.
 obsidian-update-ibis = Ibis: this needs a newer ibis command. Update Ibis, then try again.
 obsidian-not-installed = Ibis: the ibis command wasn’t found. Install Ibis from ibiscite.org, or set the command’s path in this plugin’s settings.
 obsidian-failed = Ibis: { $reason }
 obsidian-no-citation = Ibis: no citation for this reference
 obsidian-untitled = Untitled
-obsidian-paragraph-too-long = Ibis: this paragraph is too long to read at once.
 obsidian-paragraph-unreadable = Ibis couldn’t read this paragraph’s citations.
 obsidian-not-in-libraries = Ibis: { $key } isn’t in your libraries.
 obsidian-not-in-libraries-to-edit = Ibis: { $key } isn’t in your libraries, so this citation can’t be edited here.
@@ -3552,6 +3545,8 @@ obsidian-in-this-note = in this note
 obsidian-recent = recent
 obsidian-note-changed = Ibis: the note changed while citing, so nothing was inserted. Try again.
 obsidian-missing = Not in your libraries.
+# A key that more than one reference has: in the References view and a citation's tooltip.
+obsidian-ambiguous = Several of your references have this key, so Ibis can’t tell which one is meant.
 obsidian-missing-keys = Not in your libraries: { $keys }.
 obsidian-no-note-named = No note named { $links }.
 obsidian-zotero-failed = Ibis: Zotero couldn’t open { $key }.
@@ -3566,9 +3561,14 @@ obsidian-notes-heading = Notes
 obsidian-copy-list = Copy reference list
 obsidian-list-copied = Ibis: reference list copied.
 obsidian-insert-list-text = Insert reference list as text
-obsidian-written-in-full = Written out in full.
 obsidian-partly-read = The note is longer than Ibis reads at once; later citations aren’t listed.
 obsidian-note-link = note
+# The lines of the note that cite a reference; $lines is their numbers, as links.
+obsidian-on-lines =
+    { $count ->
+        [one] line { $lines }
+       *[other] lines { $lines }
+    }
 obsidian-template-not-found = Ibis: the template { $path } wasn’t found.
 obsidian-folder-not-note = Ibis: { $path } is a folder, not a note.
 obsidian-open-note-placeholder = Open the note for a reference: search by author, title, year or key
@@ -3791,7 +3791,6 @@ word-pane-no-clues = No placeholders found.
 word-pane-invalid-clue-empty-reference = Every part of a placeholder needs a reference.
 word-pane-invalid-clue-too-long = This placeholder is too long.
 word-pane-invalid-clue-too-many-references = There are too many references in this placeholder.
-word-pane-changed = Some citations changed in Word. Refresh the list and try again.
 word-pane-unavailable = Ibis couldn’t answer. Open Ibis, then try again.
 word-pane-nothing-added = Nothing was added. Ibis ran out of time, which can happen in a long document. Try again.
 word-pane-no-library = Choose a library in Ibis, then try again.

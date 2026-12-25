@@ -8319,14 +8319,13 @@ enum WordEffect: String, Codable, Hashable, Sendable {
 }
 
 enum WordInsertion: Codable, Hashable, Sendable {
-    case written(changed: UInt64, edited: UInt64, stale: String?)
+    case written(edited: UInt64, stale: String?)
     case refused(reason: WordRefusal)
     case unconfirmed
     case trackingOff
 
     private enum CodingKeys: String, CodingKey {
         case outcome = "outcome"
-        case changed = "changed"
         case edited = "edited"
         case stale = "stale"
         case reason = "reason"
@@ -8335,7 +8334,7 @@ enum WordInsertion: Codable, Hashable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .outcome) {
-        case "written": self = .written(changed: try container.decode(UInt64.self, forKey: .changed), edited: try container.decode(UInt64.self, forKey: .edited), stale: try container.decodeIfPresent(String.self, forKey: .stale))
+        case "written": self = .written(edited: try container.decode(UInt64.self, forKey: .edited), stale: try container.decodeIfPresent(String.self, forKey: .stale))
         case "refused": self = .refused(reason: try container.decode(WordRefusal.self, forKey: .reason))
         case "unconfirmed": self = .unconfirmed
         case "tracking-off": self = .trackingOff
@@ -8346,9 +8345,8 @@ enum WordInsertion: Codable, Hashable, Sendable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case let .written(changed, edited, stale):
+        case let .written(edited, stale):
             try container.encode("written", forKey: .outcome)
-            try container.encode(changed, forKey: .changed)
             try container.encode(edited, forKey: .edited)
             try container.encodeIfPresent(stale, forKey: .stale)
         case let .refused(reason):

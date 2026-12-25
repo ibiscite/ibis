@@ -97,9 +97,7 @@ impl Home {
         let weak = dialog.downgrade();
         let apply = move |home: &Rc<Home>, change| {
             if let Some(dialog) = weak.upgrade() {
-                dialog.set_can_close(false);
-                home.library.saving.replace(Some(dialog));
-                home.change_library(change);
+                home.save_from(dialog, change);
             }
         };
         if let Some(review) = review {

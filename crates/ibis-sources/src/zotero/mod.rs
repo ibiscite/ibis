@@ -15,7 +15,7 @@ mod dates;
 mod extra;
 mod rich_text;
 
-/// Access adapters construct this same neutral shape. Metadata such as API
+/// Every way of reading Zotero, open, closed or online, builds this one shape. Metadata such as API
 /// versions, database IDs, and locations do not masquerade as citation fields.
 /// BBT values must already have been obtained by its separate versioned adapter.
 /// Date fields contain the typed text (Zotero's `multipartToStr`), never the
@@ -25,13 +25,14 @@ mod rich_text;
 /// As in Zotero's CSL export, non-date Extra overrides remain in CSL `note`
 /// for citeproc to consume once. Inspecting `csl` does not apply those overrides;
 /// their complete content still participates in the citation fingerprint.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ZoteroItem {
     pub key: String,
     #[serde(rename = "itemType")]
     pub item_type: String,
     #[serde(default)]
     pub creators: Vec<ZoteroCreator>,
+    /// Keys Better BibTeX keeps outside Zotero's own fields (see [`crate::zotero_local::bbt`]).
     #[serde(default)]
     pub better_bibtex_keys: Vec<String>,
     #[serde(skip)]
@@ -42,7 +43,7 @@ pub struct ZoteroItem {
     pub fields: BTreeMap<String, String>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ZoteroCreator {
     pub creator_type: String,
@@ -54,6 +55,18 @@ pub struct ZoteroCreator {
     pub name: String,
     #[serde(default)]
     pub field_mode: u8,
+}
+
+// A panic or a diagnostic must not show what is in someone's library.
+impl std::fmt::Debug for ZoteroItem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ZoteroItem").finish_non_exhaustive()
+    }
+}
+impl std::fmt::Debug for ZoteroCreator {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ZoteroCreator").finish_non_exhaustive()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

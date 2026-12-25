@@ -948,6 +948,29 @@ impl Picker {
             }
         ));
         self.results.add_controller(hold);
+        // A finger hovers over nothing: after a tap every row shows its buttons, until the mouse is back.
+        let tap = gtk::GestureClick::builder()
+            .touch_only(true)
+            .propagation_phase(gtk::PropagationPhase::Capture)
+            .build();
+        tap.connect_pressed(glib::clone!(
+            #[weak(rename_to = results)]
+            self.results,
+            move |_, _, _, _| results.add_css_class("ibis-touched")
+        ));
+        self.results.add_controller(tap);
+        let mouse = gtk::EventControllerMotion::new();
+        mouse.connect_motion(glib::clone!(
+            #[weak(rename_to = results)]
+            self.results,
+            move |motion, _, _| {
+                let device = motion.current_event_device();
+                if device.is_some_and(|device| device.source() == gdk::InputSource::Mouse) {
+                    results.remove_css_class("ibis-touched");
+                }
+            }
+        ));
+        self.results.add_controller(mouse);
 
         // GTK keeps the composing text out of the entry's text, so only committed text searches.
         // Its keys go to the input method too: Return picks a candidate, arrows move through them.

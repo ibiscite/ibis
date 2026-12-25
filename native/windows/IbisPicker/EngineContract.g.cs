@@ -7761,7 +7761,6 @@ internal sealed class WordEffectConverter : JsonConverter<WordEffect>
 [JsonDerivedType(typeof(WordInsertionTrackingOff), "tracking-off")]
 public abstract partial record WordInsertion;
 public sealed partial record WordInsertionWritten(
-    [property: JsonPropertyName("changed"), JsonRequired] ulong Changed,
     [property: JsonPropertyName("edited"), JsonRequired] ulong Edited,
     [property: JsonPropertyName("stale")] string? Stale = null) : WordInsertion;
 public sealed partial record WordInsertionRefused(

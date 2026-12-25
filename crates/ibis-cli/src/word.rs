@@ -423,14 +423,10 @@ fn edit(
             result if with_app => {
                 let (insertion, code) = match result {
                     Ok(Outcome::Written {
-                        changed,
-                        edited,
-                        held,
-                        stale,
-                        ..
+                        edited, held, stale, ..
                     }) => {
                         let edited = edited + held;
-                        (WordInsertion::Written { changed, edited, stale }, ExitCode::Ok)
+                        (WordInsertion::Written { edited, stale }, ExitCode::Ok)
                     }
                     Err(problem) => (problem.insertion(), ExitCode::Findings),
                 };
@@ -453,7 +449,6 @@ fn edit(
                 written,
                 kept,
                 held,
-                changed,
                 unresolved,
                 outdated,
                 tracked,
@@ -487,14 +482,10 @@ fn edit(
                         )?;
                     }
                     let kept = kept - held;
-                    if kept + changed == 0 {
+                    if kept == 0 {
                         return Ok(());
                     }
-                    writeln!(
-                        output,
-                        "Left {} field(s) as they were: edited by hand or changed meanwhile.",
-                        kept + changed
-                    )
+                    writeln!(output, "Left {kept} field(s) as they were: edited by hand.")
                 })
             }
         }

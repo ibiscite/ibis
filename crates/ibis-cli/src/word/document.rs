@@ -375,10 +375,9 @@ pub(crate) trait Document {
     /// Removes the placeholder `id`, only while it is still empty, and the
     /// space Ibis put before it.
     fn remove(&mut self, id: &str, code: &str) -> Result<(), Problem>;
-    /// Writes each edit into a field that still has the code and text it was
-    /// read with, then the preference pieces, when given: Undo does not bring
-    /// those back. Returns the ids it skipped because they changed.
-    fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<Vec<String>, Problem>;
+    /// Check every field's code and text before writing any edit. Write
+    /// preferences last because Undo does not bring them back.
+    fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<(), Problem>;
     /// What stands around the citations `ids`, in document order: each in the
     /// text when they go into `notes`, or else by the note holding them.
     fn places(&mut self, notes: bool, ids: &[String]) -> Result<Vec<CitationPlace>, Problem>;
@@ -413,7 +412,7 @@ impl Command {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "outcome", rename_all = "kebab-case")]
 pub(crate) enum Outcome {
-    /// Every write landed, apart from fields kept as edited or skipped as changed.
+    /// Every write landed, apart from fields kept as edited.
     Written {
         written: usize,
         kept: usize,
@@ -423,7 +422,6 @@ pub(crate) enum Outcome {
         /// Those of `kept` whose text holds more than Ibis can write again.
         #[serde(skip_serializing_if = "is_zero")]
         held: usize,
-        changed: usize,
         /// Names the edited ones that are out of date by now.
         #[serde(skip_serializing_if = "Option::is_none")]
         stale: Option<String>,
@@ -447,7 +445,6 @@ impl Outcome {
             kept: 0,
             edited: 0,
             held: 0,
-            changed: 0,
             stale: None,
             unresolved: None,
             outdated: false,
@@ -750,7 +747,6 @@ pub(crate) fn carry(document: &mut dyn Document, app: FieldsApp) -> Result<Outco
     Ok(Outcome::Written {
         written: edits.len(),
         kept: 0,
-        changed: 0,
         edited: 0,
         held: 0,
         stale: None,
@@ -785,27 +781,21 @@ fn store(
     if inserted.is_some_and(|id| !edits.iter().any(|edit| edit.id == id)) {
         return Err(Problem::Refused("citation-unavailable".into()));
     }
-    let changed = if prefs.is_some() || !edits.is_empty() {
+    if prefs.is_some() || !edits.is_empty() {
         match document.write(prefs.as_deref(), &edits) {
             Err(problem) if problem.tracking_off() => return Err(problem),
             Err(problem) if problem.refused() => return Err(problem),
             Err(_) if inserted.is_some() => return Err(Problem::ChangeUnconfirmed),
             Err(problem) => return Err(stopped(document, snapshot, problem)),
-            Ok(changed) => changed,
+            Ok(()) => {}
         }
-    } else {
-        Vec::new()
-    };
-    if inserted.is_some_and(|id| changed.iter().any(|changed| changed == id)) {
-        return Err(Problem::Changed);
     }
     let kept = |reason| answer.kept.iter().filter(|field| field.reason == reason).count();
     Ok(Outcome::Written {
-        written: edits.len() - changed.len(),
+        written: edits.len(),
         kept: answer.kept.len(),
         edited: kept(KeptReason::Edited),
         held: kept(KeptReason::Held),
-        changed: changed.len(),
         stale: answer.stale.clone(),
         unresolved: answer.unresolved.clone(),
         outdated: answer.outdated,

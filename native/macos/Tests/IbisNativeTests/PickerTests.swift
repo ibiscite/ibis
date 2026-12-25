@@ -126,11 +126,11 @@ final class PickerTests: XCTestCase {
     func testWordGrantNeverPastesFixedTextAfterInsertionRefusal() async throws {
         let word = "com.microsoft.Word"
         let cases: [(String, WordInsertion, DeliveryEffect, Int)] = [
-            (word, .written(changed: 0, edited: 0, stale: nil), .wordInserted, 0),
+            (word, .written(edited: 0, stale: nil), .wordInserted, 0),
             (word, .refused(reason: .zotero), .writeFailed, 0),
             (word, .trackingOff, .unknown(uncertainty: .wordField), 0),
             (word, .unconfirmed, .unknown(uncertainty: .wordField), 0),
-            ("com.apple.TextEdit", .written(changed: 0, edited: 0, stale: nil), .writeFailed, 0),
+            ("com.apple.TextEdit", .written(edited: 0, stale: nil), .writeFailed, 0),
         ]
         for (front, answer, expected, writes) in cases {
             let fixture = try Fixture()
