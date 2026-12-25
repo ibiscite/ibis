@@ -697,7 +697,7 @@ export function mountPane(page, office, word, host, platform) {
     };
   }
 
-  function report({ written, kept, listKept, changed, unresolved, outdated, damaged }) {
+  function report({ written, kept, listKept, unresolved, outdated, damaged }) {
     // One is swapped, and the next one still stops the document.
     if (damaged !== undefined) {
       return tell(fill("refusalNamed", { message: words.refusals["unreadable-field"], citation: damaged }), "warning");
@@ -708,11 +708,10 @@ export function mountPane(page, office, word, host, platform) {
     if (citationsKept) parts.push(words.kept(citationsKept));
     if (held) parts.push(words.keptHeld(held));
     if (listKept) parts.push(words.listEdited);
-    if (changed.length) parts.push(words.changed);
     // A citation that appears in the document needs no banner.
     if (outdated) parts.push(words.libraryKept);
     if (unresolved) parts.push(unresolved);
-    const warn = outdated || unresolved || kept.length || changed.length;
+    const warn = outdated || unresolved || kept.length;
     if (written && !warn) return tell("");
     tell(parts.join(" "), warn ? "warning" : "info");
   }
@@ -721,8 +720,8 @@ export function mountPane(page, office, word, host, platform) {
   // asked for by name: what it left alone matters more than that it is done.
   function reportLook(result, done) {
     report(result);
-    const { kept, changed, unresolved, outdated, unprinted } = result;
-    if (kept.length || changed.length || unresolved || outdated) return;
+    const { kept, unresolved, outdated, unprinted } = result;
+    if (kept.length || unresolved || outdated) return;
     tell(unprinted ? `${done} ${words.unprinted}` : done, unprinted ? "warning" : "info");
   }
 
@@ -1040,7 +1039,7 @@ export function mountPane(page, office, word, host, platform) {
         ? await writeDocument("insert", citationValues(word), before, beginWrite)
         : await withWord(async (doc) => {
           await doc.type(`${before ?? ""}${text}`, beginWrite);
-          return { written: 1, kept: [], changed: [] };
+          return { written: 1, kept: [] };
         });
     });
     query.value = "";
@@ -1803,12 +1802,11 @@ export function mountPane(page, office, word, host, platform) {
       })),
     }));
     if (!selected.length) return;
-    const result = await withWord((doc) => citeClues(doc, found.scan, selected, fields, newStyle()));
+    await withWord((doc) => citeClues(doc, found.scan, selected, fields, newStyle()));
     found = undefined;
     renderClues();
     await relist();
-    const message = words.cluesCited(selected.length);
-    tell(result.changed.length ? `${message} ${words.changed}` : message, result.changed.length ? "warning" : "info");
+    tell(words.cluesCited(selected.length), "info");
   }, () => find));
 
   function open(tab) {

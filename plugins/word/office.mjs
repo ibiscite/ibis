@@ -42,7 +42,7 @@ function runProperties({ name, size, color } = {}) {
  * At a caret Word gives the font of what follows, so the text `before` it in
  * the paragraph counts first, unless its fonts are mixed.
  */
-async function ownFonts(context, ranges, before = false) {
+async function ownFonts(context, ranges, before = false, reload = []) {
   const read = "name,size,color";
   const places = ranges.map((range) => {
     const paragraph = range.paragraphs.getFirst();
@@ -58,6 +58,7 @@ async function ownFonts(context, ranges, before = false) {
     style.font.load(read);
     return style;
   });
+  reloadFields(reload);
   await context.sync();
   return places.map(({ fonts }, at) => (styles[at].isNullObject ? {} : Object.fromEntries(read.split(",")
     .map((key) => [key, fonts.map((font) => font[key]).find(Boolean)])
@@ -143,9 +144,10 @@ const letters = (text) => text.replace(/[\s\p{C}]/gu, "");
  * of its text waits to be accepted or rejected. Ibis would write over that
  * part, so such a citation is held as it is. One only inserted whole is not.
  */
-async function trackedParts(context, ranges) {
+async function trackedParts(context, ranges, reload) {
   try {
     const texts = ranges.map((range) => ["Current", "Original"].map((version) => range.getReviewedText(version)));
+    reloadFields(reload);
     await context.sync();
     const parts = texts.map(([current, original], at) => [current.value, original.value, ranges[at].text]);
     return {
@@ -154,12 +156,16 @@ async function trackedParts(context, ranges) {
         && (original ? current !== original : letters(current) !== letters(text))),
     };
   } catch {
+    if (reload.length) {
+      reloadFields(reload);
+      await context.sync();
+    }
     return { deleted: ranges.map(() => false), held: ranges.map(() => false) };
   }
 }
 
 /** Every field with its Word object, in document order; a note's at its reference. */
-async function locate(context, selection) {
+async function locate(context, selection, writing = false) {
   const { body, properties } = context.document;
   context.document.load("changeTrackingMode");
   const props = properties.customProperties;
@@ -204,7 +210,7 @@ async function locate(context, selection) {
   found.sort(order);
   // A citation the person deleted is gone, though Word still counts it.
   const cited = found.filter(({ field }) => isZotero(field));
-  const { deleted, held } = await trackedParts(context, cited.map(({ result }) => result));
+  const { deleted, held } = await trackedParts(context, cited.map(({ result }) => result), writing ? cited : []);
   cited.forEach((entry, at) => { entry.held = held[at]; });
   return {
     caret: selected,
@@ -255,7 +261,7 @@ export function otherManagers(codes) {
   return counts;
 }
 
-async function locateClues(context) {
+async function locateClues(context, writing = false) {
   const found = await locate(context);
   const stories = [{ body: found.body, number: 0 }, ...found.notes];
   const ranges = stories.map(({ body }) => {
@@ -283,6 +289,7 @@ async function locateClues(context) {
       }];
     }));
   });
+  if (writing) reloadFields(found.fields);
   await context.sync();
   const clues = probes.filter(({ fields }) => fields.every((place) => precedes(place) || follows(place)))
     .map(({ range, story, index, query, fields, notes, otherBefore }) => ({
@@ -343,9 +350,16 @@ function write(field, edit, font = {}) {
   }
 }
 
-/** Store the answer, writing each edit only into a field that still has the code it was read with. */
+// Queue both properties together on the last read before writing.
+function reloadFields(fields) {
+  for (const { field, result } of fields) {
+    field.load("code");
+    result.load("text");
+  }
+}
+
 export async function apply(context, original, answer) {
-  const found = await locate(context);
+  const found = await locate(context, null, true);
   checkUnchanged(snapshot(found), original);
   return writeAll(context, found, original, answer, []);
 }
@@ -355,22 +369,31 @@ export async function apply(context, original, answer) {
  * field `answer.own` whose reference, page or text they chose. The rest only
  * follows from it.
  */
-async function writeAll(context, found, snapshot, answer, replacements) {
+async function writeAll(context, found, snapshot, answer, replacements, beginWrite) {
   const tracked = found.tracking !== "Off";
   const own = tracked && found.fields.find(({ id }) => id === answer.own);
   // Within the person's own tracked insertion, a change is a part of it.
-  const decided = own && !(await missingFrom(context, "Original", [own.result]))[0]
-    ? { id: own.id, font: (await ownFonts(context, [own.result]))[0] } : null;
-  const changed = await untracked(context, found.tracking,
-    (track) => writeEdits(context, found, snapshot, answer, replacements, decided, track));
-  return { written: answer.edits.length - changed.length, changed, kept: answer.kept, ...(tracked ? { tracked } : {}) };
-}
-
-async function writeEdits(context, found, snapshot, answer, replacements, decided, track) {
+  let decided;
+  if (own && !(await missingFrom(context, "Original", [own.result]))[0]) {
+    decided = { id: own.id, font: (await ownFonts(context, [own.result], false, found.fields))[0] };
+  }
   const byId = new Map(found.fields.map((entry) => [entry.id, entry]));
   const newById = new Map(replacements.map((entry) => [entry.id, entry]));
   const texts = new Map(snapshot.fields.map((field) => [field.id, field.text]));
-  const changed = [];
+  for (const edit of answer.edits) {
+    if (newById.has(edit.id)) continue;
+    const entry = byId.get(edit.id);
+    if (!entry || entry.field.code !== edit.expect || entry.result.text !== texts.get(edit.id)) {
+      throw new WordActionError("actionDocumentChanged");
+    }
+  }
+  beginWrite?.();
+  await untracked(context, found.tracking,
+    (track) => writeEdits(context, found, answer, byId, newById, decided, track));
+  return { written: answer.edits.length, kept: answer.kept, ...(tracked ? { tracked } : {}) };
+}
+
+async function writeEdits(context, found, answer, byId, newById, decided, track) {
   for (const edit of answer.edits) {
     const replacement = newById.get(edit.id);
     track(Boolean(replacement) && found.tracking !== "Off");
@@ -390,10 +413,6 @@ async function writeEdits(context, found, snapshot, answer, replacements, decide
       continue;
     }
     const entry = byId.get(edit.id);
-    if (!entry || entry.field.code !== edit.expect || entry.result.text !== texts.get(edit.id)) {
-      changed.push(edit.id);
-      continue;
-    }
     // Written in place, the old code and text would stay beside the new. So
     // a new field takes the old one's place, and a reviewer can pick either.
     if (edit.id === decided?.id && !edit.code_only) {
@@ -413,7 +432,6 @@ async function writeEdits(context, found, snapshot, answer, replacements, decide
   // On again in the same step, so nothing the person types next is missed.
   track(found.tracking !== "Off");
   await context.sync();
-  return changed;
 }
 
 function plan(found, clues, selected, notes) {
@@ -513,13 +531,14 @@ const NOTE_MARK = "\u0002";
  * under Track Changes. After a raised citation it ends in a note's mark, so
  * the engine keeps the next number apart: 1 and 2 would read as 12.
  */
-async function textBefore(context, preceding, range) {
+async function textBefore(context, preceding, range, reload = []) {
   if (!preceding.text) return "";
   const kept = preceding.getReviewedText("Current");
   const last = preceding.fields.items.filter(isZotero).at(-1)?.result;
   const between = last?.getRange("End").expandTo(range);
   between?.load("text");
   last?.font.load("superscript");
+  reloadFields(reload);
   await context.sync();
   // Only a deletion makes it shorter; a mark at the end is there either way.
   const deleted = kept.value.length < preceding.text.length && !preceding.text.endsWith(NOTE_MARK);
@@ -555,10 +574,11 @@ async function captureInsertion(context, bibliography, original, found) {
   const stillSelected = selection.compareLocationWith(doc.getSelection());
   const stillEditable = loadEditable(context, window);
   const caret = found && !bibliography ? locateCaret(found, range) : null;
+  if (caret) reloadFields(found.fields);
   await context.sync();
   if (!stillEditable()) throw notEditable(window);
   if (stillSelected.value !== "Equal") throw new WordActionError("actionDocumentChanged");
-  const before = bibliography ? preceding.text : await textBefore(context, preceding, range);
+  const before = bibliography ? preceding.text : await textBefore(context, preceding, range, found?.fields);
   const facts = {
     selection: collapsed.value === "Equal" ? "caret" : "range",
     paragraph: paragraphFacts(paragraph),
@@ -633,8 +653,7 @@ async function insertCitation(context, placement, target, original, notes, forma
     throw new WordActionError("actionDocumentChanged");
   }
   Object.assign(replacement, { range: currentRange, paragraph, steps, font: notes ? undefined : font });
-  beginWrite();
-  return writeAll(context, current, original, answer, ordered.replacements);
+  return writeAll(context, current, original, answer, ordered.replacements, beginWrite);
 }
 
 /** Put the bibliography's placeholder at the verified selection. */
@@ -851,6 +870,7 @@ export function document(context, placement) {
       const found = await locate(context);
       const entry = found.fields.find((entry) => entry.id === id);
       const same = entry?.result.compareLocationWith(field.result);
+      reloadFields(found.fields);
       field.load("code");
       field.result.load("text");
       await context.sync();
@@ -874,7 +894,7 @@ export function document(context, placement) {
       const ordered = plan(current.found, current.clues, selected, notes);
       const answer = await format(ordered);
       const fonts = await ownFonts(context, selected.map(({ index }) => current.clues[index].range));
-      const now = await locateClues(context);
+      const now = await locateClues(context, true);
       check(now);
       const ready = plan(now.found, now.clues, selected, notes);
       if (!ready.replacements.every(({ id }) => answer.edits.some((edit) => edit.id === id && edit.expect === PLACEHOLDER))) {
@@ -1027,7 +1047,7 @@ export function textDocument(office, { rows = false, nowhere, unsaved, around = 
       pending.length = 0;
       settings.set(LEDGER, ledger);
       await call(unsaved, settings.saveAsync.bind(settings));
-      return { written: answer.edits.length, changed: [], kept: answer.kept };
+      return { written: answer.edits.length, kept: answer.kept };
     },
     // A quotation goes in with its citation, in one piece.
     async quote(text) {
