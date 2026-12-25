@@ -53,6 +53,10 @@ fn gaps([mac, windows, gnome]: [&str; 3]) -> BTreeSet<String> {
     for (system, _, label) in SYSTEMS {
         let (_, unrun) = missing.iter().find(|(of, _)| *of == system).unwrap();
         for command in keys::COMMANDS {
+            // A command no system offers rests; it is no gap between them.
+            if SYSTEMS.iter().all(|&(of, ..)| !keys::available(command, of)) {
+                continue;
+            }
             let item = name(command);
             if (!keys::available(command, system) || unrun.contains(&command))
                 && !not_applicable(label, "picker", &item)

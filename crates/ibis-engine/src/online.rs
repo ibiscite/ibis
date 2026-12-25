@@ -91,6 +91,7 @@ pub(crate) fn services() -> impl Iterator<Item = (OnlineService, &'static str)> 
     let mut services: Vec<_> = CATALOGUES
         .iter()
         .filter_map(|source| Some((source.switch()?, source.id)))
+        .filter(|&(service, _)| crate::resting::service_offered(service))
         .collect();
     services.sort_unstable();
     services.into_iter()

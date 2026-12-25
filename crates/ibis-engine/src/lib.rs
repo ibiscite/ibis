@@ -72,6 +72,7 @@ pub mod format;
 pub mod online;
 pub mod outputs;
 mod private_list;
+mod resting;
 
 pub mod about;
 /// Each delivery pastes at most once, across processes and restarts.

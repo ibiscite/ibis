@@ -388,7 +388,6 @@ enum PickerWord {
     case demoOpenWord
     case demoOutroLine
     case demoOutroTitle
-    case demoPresent
     case demoPresenterNotes
     case demoPreviousScene
     case demoRenderMarkdown
@@ -524,13 +523,10 @@ enum PickerWord {
     case pickerNativeTextLarger
     case pickerNativeTextReset
     case pickerNativeTextSmaller
-    case pickerOnlineArchive
     case pickerOnlineCopy
-    case pickerOnlineDeadLink
     case pickerOnlineFreeCopy
     case pickerOnlineLookup
     case pickerOnlineRetraction
-    case pickerOnlineSave
     case pickerReloadLibrary
     case pickerReopenLast
     case pickerRowQuickLookPdf
@@ -629,7 +625,6 @@ enum PickerWord {
     case settingsFoundTitle
     case settingsGeneral
     case settingsGoogleDocs
-    case settingsGoogleDocsLine
     case settingsImport
     case settingsImportButton
     case settingsImportConfirm
@@ -639,9 +634,6 @@ enum PickerWord {
     case settingsInstallCliButton
     case settingsInstallCliFailed
     case settingsInstallCliLine
-    case settingsInterfaceLanguage
-    case settingsInterfaceLanguageOpen
-    case settingsInterfaceLanguageSystemLine
     case settingsItemType
     case settingsItemTypeLine
     case settingsItemTypeWords
@@ -859,7 +851,6 @@ enum PickerWord {
     case settingsWelcomeWritingAnywhere
     case settingsWelcomeWritingAnywhereLine
     case settingsWelcomeWritingGoogleDocs
-    case settingsWelcomeWritingGoogleDocsLine
     case settingsWelcomeWritingLatex
     case settingsWelcomeWritingLatexLine
     case settingsWelcomeWritingLine
@@ -1426,7 +1417,6 @@ enum PickerWords {
             .demoOpenWord: "افتح في Word…",
             .demoOutroLine: "مجاني مع Zotero أو مكتبة BibTeX. احصل عليه من ibiscite.org.",
             .demoOutroTitle: "جرّب Ibis",
-            .demoPresent: "ابدأ العرض",
             .demoPresenterNotes: "ملاحظات المقدّم",
             .demoPreviousScene: "المشهد السابق",
             .demoRenderMarkdown: "عاين Markdown",
@@ -1562,13 +1552,10 @@ enum PickerWords {
             .pickerNativeTextLarger: "نص أكبر",
             .pickerNativeTextReset: "حجم النص الافتراضي",
             .pickerNativeTextSmaller: "نص أصغر",
-            .pickerOnlineArchive: "ابحث عن لقطة في Wayback",
             .pickerOnlineCopy: "انسخ النتيجة من الإنترنت",
-            .pickerOnlineDeadLink: "افحص الرابط",
             .pickerOnlineFreeCopy: "ابحث عن نسخة مجانية",
             .pickerOnlineLookup: "ابحث على الإنترنت",
             .pickerOnlineRetraction: "تحقّق من سحب أو تصحيح",
-            .pickerOnlineSave: "اطلب لقطة عامة في Wayback",
             .pickerReloadLibrary: "أعد تحميل المكتبة",
             .pickerReopenLast: "أعد استخدام آخر استشهاد",
             .pickerRowQuickLookPdf: "نظرة سريعة على PDF",
@@ -1667,7 +1654,6 @@ enum PickerWords {
             .settingsFoundTitle: "الموجود على هذا الحاسوب",
             .settingsGeneral: "عام",
             .settingsGoogleDocs: "مستندات Google",
-            .settingsGoogleDocsLine: "أدرج الاستشهادات وحدّثها من شريط Ibis الجانبي في مستندات Google.",
             .settingsImport: "استورد الإعدادات",
             .settingsImportButton: "استورد…",
             .settingsImportConfirm: "أتستورد الإعدادات؟",
@@ -1677,9 +1663,6 @@ enum PickerWords {
             .settingsInstallCliButton: "ثبّت…",
             .settingsInstallCliFailed: "تعذّر على Ibis إنشاء الرابط. اختر مجلدًا قابلًا للكتابة لا يحتوي على أمر ibis.",
             .settingsInstallCliLine: "اختر مجلدًا في PATH للأمر ibis.",
-            .settingsInterfaceLanguage: "لغة الواجهة",
-            .settingsInterfaceLanguageOpen: "افتح «إعدادات النظام»",
-            .settingsInterfaceLanguageSystemLine: "نسخة تجريبية مترجمة آليًا. اختر لغة Ibis ضمن «اللغة والمنطقة» › «التطبيقات» في «إعدادات النظام».",
             .settingsItemType: "اعرض نوع العنصر",
             .settingsItemTypeLine: "اعرض أيقونة لنوع كل مرجع بجانب عنوانه.",
             .settingsItemTypeWords: "أيقونة كتاب مقال نوع حقول الصف icon book article type",
@@ -1897,7 +1880,6 @@ enum PickerWords {
             .settingsWelcomeWritingAnywhere: "في أي مكان آخر",
             .settingsWelcomeWritingAnywhereLine: "نص جاهز بنمطك في أي تطبيق. ويبقى كما أدرجته.",
             .settingsWelcomeWritingGoogleDocs: "مستندات Google",
-            .settingsWelcomeWritingGoogleDocsLine: "مع شريط Ibis الجانبي يمكن تحديث الاستشهادات لاحقًا. وبدونه تكون نصًا عاديًا.",
             .settingsWelcomeWritingLatex: "\u{200f}LaTeX أو Overleaf",
             .settingsWelcomeWritingLatexLine: "يحتوي مستندك على مفتاح الورقة. وينشئ LaTeX الاستشهاد منه عند كل تجميع.",
             .settingsWelcomeWritingLine: "اختر كل ما ينطبق. يستشهد Ibis بالطريقة التي يحتاجها كل منها، ويمكنك تغييرها في الإعدادات.",
@@ -2396,7 +2378,6 @@ enum PickerWords {
             .demoOpenWord: "Open in Word…",
             .demoOutroLine: "Free, with Zotero or a BibTeX library. Get it at ibiscite.org.",
             .demoOutroTitle: "Try Ibis",
-            .demoPresent: "Present",
             .demoPresenterNotes: "Presenter Notes",
             .demoPreviousScene: "Previous Scene",
             .demoRenderMarkdown: "Preview Markdown",
@@ -2532,13 +2513,10 @@ enum PickerWords {
             .pickerNativeTextLarger: "Larger Text",
             .pickerNativeTextReset: "Default Text Size",
             .pickerNativeTextSmaller: "Smaller Text",
-            .pickerOnlineArchive: "Find Wayback Snapshot",
             .pickerOnlineCopy: "Copy Online Result",
-            .pickerOnlineDeadLink: "Check Link",
             .pickerOnlineFreeCopy: "Find Free Copy",
             .pickerOnlineLookup: "Look Up Online",
             .pickerOnlineRetraction: "Check for Retraction or Correction",
-            .pickerOnlineSave: "Request a Public Wayback Snapshot",
             .pickerReloadLibrary: "Reload Library",
             .pickerReopenLast: "Reuse Last Citation",
             .pickerRowQuickLookPdf: "Quick Look PDF",
@@ -2637,7 +2615,6 @@ enum PickerWords {
             .settingsFoundTitle: "Found on This Computer",
             .settingsGeneral: "General",
             .settingsGoogleDocs: "Google Docs",
-            .settingsGoogleDocsLine: "Insert and update citations from the Ibis sidebar in Google Docs.",
             .settingsImport: "Import settings",
             .settingsImportButton: "Import…",
             .settingsImportConfirm: "Import Settings?",
@@ -2647,9 +2624,6 @@ enum PickerWords {
             .settingsInstallCliButton: "Install…",
             .settingsInstallCliFailed: "Ibis couldn’t create the link. Choose a writable folder without an existing ibis command.",
             .settingsInstallCliLine: "Choose a folder on your PATH for the ibis command.",
-            .settingsInterfaceLanguage: "Interface language",
-            .settingsInterfaceLanguageOpen: "Open System Settings",
-            .settingsInterfaceLanguageSystemLine: "Choose Ibis’s language under Language & Region › Applications in System Settings.",
             .settingsItemType: "Show item type",
             .settingsItemTypeLine: "Show an icon for each reference’s type beside its title.",
             .settingsItemTypeWords: "icon book article kind type row fields",
@@ -2867,7 +2841,6 @@ enum PickerWords {
             .settingsWelcomeWritingAnywhere: "Anywhere else",
             .settingsWelcomeWritingAnywhereLine: "Finished text in your style, in any app. It stays as you put it in.",
             .settingsWelcomeWritingGoogleDocs: "Google Docs",
-            .settingsWelcomeWritingGoogleDocsLine: "With the Ibis sidebar, citations can be updated later. Without it, they are plain text.",
             .settingsWelcomeWritingLatex: "LaTeX or Overleaf",
             .settingsWelcomeWritingLatexLine: "Your document holds the paper’s key. LaTeX builds the citation from it each time it compiles.",
             .settingsWelcomeWritingLine: "Choose any that apply. Ibis cites the way each one needs, and Settings can change it.",
@@ -3366,7 +3339,6 @@ enum PickerWords {
             .demoOpenWord: "Abrir en Word…",
             .demoOutroLine: "Gratis con Zotero o una biblioteca BibTeX. Descárgalo en ibiscite.org.",
             .demoOutroTitle: "Probar Ibis",
-            .demoPresent: "Presentar",
             .demoPresenterNotes: "Notas del presentador",
             .demoPreviousScene: "Escena anterior",
             .demoRenderMarkdown: "Previsualizar Markdown",
@@ -3502,13 +3474,10 @@ enum PickerWords {
             .pickerNativeTextLarger: "Texto más grande",
             .pickerNativeTextReset: "Tamaño de texto por omisión",
             .pickerNativeTextSmaller: "Texto más pequeño",
-            .pickerOnlineArchive: "Buscar una copia en Wayback Machine",
             .pickerOnlineCopy: "Copiar resultado en línea",
-            .pickerOnlineDeadLink: "Ver enlace",
             .pickerOnlineFreeCopy: "Buscar copia gratuita",
             .pickerOnlineLookup: "Buscar en línea",
             .pickerOnlineRetraction: "Comprobar si ha habido una retractación o corrección",
-            .pickerOnlineSave: "Solicitar una copia pública en Wayback Machine",
             .pickerReloadLibrary: "Volver a cargar la biblioteca",
             .pickerReopenLast: "Reutilizar la última cita",
             .pickerRowQuickLookPdf: "Ver PDF en Vista rápida",
@@ -3607,7 +3576,6 @@ enum PickerWords {
             .settingsFoundTitle: "Encontrado en este equipo",
             .settingsGeneral: "General",
             .settingsGoogleDocs: "Google Docs",
-            .settingsGoogleDocsLine: "Inserta y actualiza citas desde la barra lateral de Ibis en Google Docs.",
             .settingsImport: "Importar ajustes",
             .settingsImportButton: "Importar…",
             .settingsImportConfirm: "¿Importar los ajustes?",
@@ -3617,9 +3585,6 @@ enum PickerWords {
             .settingsInstallCliButton: "Instalar…",
             .settingsInstallCliFailed: "Ibis no pudo crear el enlace. Elige una carpeta en la que tengas permiso de escritura y donde no exista el comando ibis.",
             .settingsInstallCliLine: "Elige una carpeta de tu PATH para el comando ibis.",
-            .settingsInterfaceLanguage: "Idioma de la interfaz",
-            .settingsInterfaceLanguageOpen: "Abrir Ajustes del Sistema",
-            .settingsInterfaceLanguageSystemLine: "Versión preliminar con traducción automática. Elige el idioma de Ibis en Ajustes del Sistema › General › Idioma y región › Aplicaciones.",
             .settingsItemType: "Mostrar tipo de elemento",
             .settingsItemTypeLine: "Muestra un icono junto al título para identificar el tipo de referencia.",
             .settingsItemTypeWords: "icono libro artículo tipo fila campos",
@@ -3837,7 +3802,6 @@ enum PickerWords {
             .settingsWelcomeWritingAnywhere: "En cualquier otro sitio",
             .settingsWelcomeWritingAnywhereLine: "Texto acabado en tu estilo, en cualquier aplicación. Se queda como lo insertas.",
             .settingsWelcomeWritingGoogleDocs: "Documentos de Google",
-            .settingsWelcomeWritingGoogleDocsLine: "Con la barra lateral de Ibis, las citas se pueden actualizar después. Sin ella, son texto sin formato.",
             .settingsWelcomeWritingLatex: "LaTeX u Overleaf",
             .settingsWelcomeWritingLatexLine: "Tu documento guarda la clave del artículo. LaTeX crea la cita a partir de ella cada vez que compila.",
             .settingsWelcomeWritingLine: "Elige todos los que uses. Ibis cita como cada uno necesita, y puedes cambiarlo en Ajustes.",
@@ -4336,7 +4300,6 @@ enum PickerWords {
             .demoOpenWord: "Wordで開く…",
             .demoOutroLine: "ZoteroやBibTeXライブラリと無料で使えます。ibiscite.orgから入手できます。",
             .demoOutroTitle: "Ibisを試す",
-            .demoPresent: "発表を開始",
             .demoPresenterNotes: "発表者ノート",
             .demoPreviousScene: "前のシーン",
             .demoRenderMarkdown: "Markdownをプレビュー",
@@ -4472,13 +4435,10 @@ enum PickerWords {
             .pickerNativeTextLarger: "文字を大きくする",
             .pickerNativeTextReset: "デフォルトの文字サイズ",
             .pickerNativeTextSmaller: "文字を小さくする",
-            .pickerOnlineArchive: "Wayback Machineのスナップショットを探す",
             .pickerOnlineCopy: "オンライン照会の結果をコピー",
-            .pickerOnlineDeadLink: "リンクを確認",
             .pickerOnlineFreeCopy: "無料版を探す",
             .pickerOnlineLookup: "オンラインで照会",
             .pickerOnlineRetraction: "撤回や訂正を確認",
-            .pickerOnlineSave: "Wayback Machineに公開スナップショットを作成するよう依頼",
             .pickerReloadLibrary: "ライブラリを再読み込み",
             .pickerReopenLast: "最後の引用を再利用",
             .pickerRowQuickLookPdf: "PDFをクイックルック",
@@ -4577,7 +4537,6 @@ enum PickerWords {
             .settingsFoundTitle: "このコンピュータで見つかった項目",
             .settingsGeneral: "一般",
             .settingsGoogleDocs: "Google Docs",
-            .settingsGoogleDocsLine: "Google DocsのIbisサイドバーから引用を挿入、更新できます。",
             .settingsImport: "設定を読み込む",
             .settingsImportButton: "読み込む…",
             .settingsImportConfirm: "設定を読み込みますか？",
@@ -4587,9 +4546,6 @@ enum PickerWords {
             .settingsInstallCliButton: "インストール…",
             .settingsInstallCliFailed: "リンクを作成できませんでした。書き込み可能で、ibis コマンドがまだ存在しないフォルダを選択してください。",
             .settingsInstallCliLine: "ibis コマンドのインストール先として、PATHに含まれるフォルダを選択してください。",
-            .settingsInterfaceLanguage: "表示言語",
-            .settingsInterfaceLanguageOpen: "システム設定を開く",
-            .settingsInterfaceLanguageSystemLine: "機械翻訳によるプレビュー版です。システム設定の「言語と地域」＞「アプリケーション」で Ibis の言語を選んでください。",
             .settingsItemType: "文献の種類を表示",
             .settingsItemTypeLine: "タイトルの横に参考文献の種類を示すアイコンを表示します。",
             .settingsItemTypeWords: "アイコン 書籍 論文 種類 行 フィールド",
@@ -4807,7 +4763,6 @@ enum PickerWords {
             .settingsWelcomeWritingAnywhere: "その他のアプリ",
             .settingsWelcomeWritingAnywhereLine: "どのアプリにも、選んだスタイルの完成したテキストが入ります。あとから変わりません。",
             .settingsWelcomeWritingGoogleDocs: "Google Docs",
-            .settingsWelcomeWritingGoogleDocsLine: "Ibis サイドバーがあれば、引用をあとから更新できます。ない場合は通常のテキストです。",
             .settingsWelcomeWritingLatex: "LaTeXまたは Overleaf",
             .settingsWelcomeWritingLatexLine: "書類には論文のキーが入ります。コンパイルのたびに、LaTeXがそこから引用を作ります。",
             .settingsWelcomeWritingLine: "当てはまるものをすべて選んでください。Ibisはそれぞれに合う形で引用します。設定で変更できます。",
@@ -5306,7 +5261,6 @@ enum PickerWords {
             .demoOpenWord: "在 Word 中打开…",
             .demoOutroLine: "免费搭配 Zotero 或 BibTeX 文献库使用。请访问 ibiscite.org 获取。",
             .demoOutroTitle: "试用 Ibis",
-            .demoPresent: "开始演示",
             .demoPresenterNotes: "演讲者备注",
             .demoPreviousScene: "上一个场景",
             .demoRenderMarkdown: "预览 Markdown",
@@ -5442,13 +5396,10 @@ enum PickerWords {
             .pickerNativeTextLarger: "放大文字",
             .pickerNativeTextReset: "默认文字大小",
             .pickerNativeTextSmaller: "缩小文字",
-            .pickerOnlineArchive: "查找 Wayback 快照",
             .pickerOnlineCopy: "拷贝在线结果",
-            .pickerOnlineDeadLink: "检查链接",
             .pickerOnlineFreeCopy: "查找免费副本",
             .pickerOnlineLookup: "在线查询",
             .pickerOnlineRetraction: "检查撤稿或更正",
-            .pickerOnlineSave: "请求公开的 Wayback 快照",
             .pickerReloadLibrary: "重新载入文献库",
             .pickerReopenLast: "重复使用上一条引用",
             .pickerRowQuickLookPdf: "快速查看 PDF",
@@ -5547,7 +5498,6 @@ enum PickerWords {
             .settingsFoundTitle: "在本机上找到",
             .settingsGeneral: "通用",
             .settingsGoogleDocs: "Google 文档",
-            .settingsGoogleDocsLine: "在 Google 文档的 Ibis 边栏中插入和更新引用。",
             .settingsImport: "导入设置",
             .settingsImportButton: "导入…",
             .settingsImportConfirm: "要导入设置吗？",
@@ -5557,9 +5507,6 @@ enum PickerWords {
             .settingsInstallCliButton: "安装…",
             .settingsInstallCliFailed: "Ibis 无法创建链接。请选择一个可写且没有现有 ibis 命令的文件夹。",
             .settingsInstallCliLine: "为 ibis 命令选择 PATH 中的一个文件夹。",
-            .settingsInterfaceLanguage: "界面语言",
-            .settingsInterfaceLanguageOpen: "打开“系统设置”",
-            .settingsInterfaceLanguageSystemLine: "此预览版采用机器翻译。请在“系统设置”的“语言与地区”›“应用程序”中选择 Ibis 的语言。",
             .settingsItemType: "显示条目类型",
             .settingsItemTypeLine: "在每条参考文献的标题旁显示其类型图标。",
             .settingsItemTypeWords: "图标 书籍 文章 类型 行 字段 icon book article kind type row fields",
@@ -5777,7 +5724,6 @@ enum PickerWords {
             .settingsWelcomeWritingAnywhere: "其他任何地方",
             .settingsWelcomeWritingAnywhereLine: "在任何应用中以你的样式插入成品文本，插入后保持不变。",
             .settingsWelcomeWritingGoogleDocs: "Google 文档",
-            .settingsWelcomeWritingGoogleDocsLine: "使用 Ibis 侧边栏时，引用以后可以更新。没有时，引用为纯文本。",
             .settingsWelcomeWritingLatex: "LaTeX 或 Overleaf",
             .settingsWelcomeWritingLatexLine: "文档保存论文的引用键。LaTeX 每次编译时据此生成引用。",
             .settingsWelcomeWritingLine: "选择所有适用项。Ibis 会按每个应用需要的方式引用，也可以在“设置”中更改。",

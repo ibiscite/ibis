@@ -8,6 +8,9 @@ use std::path::{Path, PathBuf};
 
 impl Work {
     pub(super) fn upload_offers(&self, mut plan: UploadPlan) -> Result<Vec<HomeUploadOffer>, String> {
+        if !crate::resting::offered(crate::resting::Resting::Uploads) {
+            return Ok(Vec::new());
+        }
         let mut offers = plan
             .review(self.engine.online_actions_enabled(), self.words, accounts::read)
             .map_err(|error| self.words.error(error))?;

@@ -886,6 +886,9 @@ pub(crate) fn flag(
         };
         return Some((flag, url));
     }
+    if !crate::resting::offered(crate::resting::Resting::LinkChecks) {
+        return None;
+    }
     let link = record
         .csl
         .get("URL")

@@ -502,6 +502,8 @@ test("Obsidian shows one preview line in settings only for machine translations"
     delete obsidian.Platform;
     Module._cache[main] = original;
   });
+  // The languages the engine offers here. While the drafts rest, there are none.
+  const offered = JSON.parse(/^const LANGUAGES = (\{[^}]*\});$/m.exec(await readFile(main, "utf8"))[1]);
   for (const isDesktopApp of [true, false]) {
     obsidian.Platform = { isDesktopApp };
     for (const language of ["en", "ar", "es", "ja", "zh"]) {
@@ -513,7 +515,7 @@ test("Obsidian shows one preview line in settings only for machine translations"
       plugins.push(plugin);
       const groups = plugin.settingsTab?.getSettingDefinitions() ?? [];
       const preview = groups.filter((group) => group.id === "language");
-      assert.equal(preview.length, language === "en" ? 0 : 1, language);
+      assert.equal(preview.length, Object.hasOwn(offered, language) ? 1 : 0, language);
       if (preview.length) {
         const expected = await readFile(join(here, "../../locales", (language === "zh" ? "zh-Hans" : language) + ".ftl"), "utf8");
         assert.equal(preview[0].items[0].desc, /^language-preview = (.+)$/m.exec(expected)[1]);

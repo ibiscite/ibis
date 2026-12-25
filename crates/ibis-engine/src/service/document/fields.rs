@@ -1144,7 +1144,7 @@ fn refresh(
         .written
         .locale
         .as_deref()
-        .map(|locale| ibis_core::contract::Language::negotiate([locale]));
+        .map(ibis_core::contract::Language::of_document);
     Ok(Ok(FieldsAnswer {
         lost,
         bibliography_heading: bibliography_heading(Some(&prefs.written.style), notes, language),

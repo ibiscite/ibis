@@ -163,7 +163,8 @@ With the test Zotero profile:
 - Reset a row, reset a page, Reset All, and Undo within the time shown.
 - Keyboard only: every row reachable with Tab, every control usable.
 - Screen reader: VoiceOver, Narrator or NVDA, Orca read each row's name and state.
-- Language: switch to Japanese and Arabic; text fits and Arabic runs right to left.
+- Language: Settings offers none while the drafts rest. With a pseudo-language
+  (`IBIS_PSEUDO_LANGUAGE`), long words still fit.
 
 ### Windows native checks
 

@@ -85,8 +85,12 @@ pub fn speak(language: Language) -> Speaking {
 /// request starts words its results as the request would.
 pub fn carried<T>(work: impl FnOnce() -> T) -> impl FnOnce() -> T {
     let language = language();
+    #[cfg(test)]
+    let awake = crate::resting::awake();
     move || {
         let _speaking = speak(language);
+        #[cfg(test)]
+        crate::resting::set_awake(awake);
         work()
     }
 }

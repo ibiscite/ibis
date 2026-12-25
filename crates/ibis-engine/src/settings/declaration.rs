@@ -3,6 +3,7 @@
 //! declared here needs no shell code on any system.
 use super::paste_default;
 use crate::catalogue;
+use crate::resting::{Resting, offered};
 use crate::system_actions::destinations;
 use ibis_core::contract::Language;
 use ibis_core::contract::diagnostics::FeedbackKind;
@@ -618,9 +619,11 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                             )
                         },
                         login_row(),
-                        language_row(platform),
-                        row(Preference::PickerPlacement),
-                    ],
+                    ]
+                    .into_iter()
+                    .chain(language_row(platform))
+                    .chain([row(Preference::PickerPlacement)])
+                    .collect(),
                 ),
                 section(
                     "appearance",
@@ -1145,8 +1148,8 @@ fn shortcut_groups(platform: Platform) -> Vec<Group> {
 
 /// The Mac takes Ibis's language from System Settings, as it does every app's,
 /// so its row opens that page; elsewhere the row chooses.
-fn language_row(platform: Platform) -> Row {
-    match platform {
+fn language_row(platform: Platform) -> Option<Row> {
+    offered(Resting::DraftLanguages).then(|| match platform {
         Platform::MacOS => action(
             RowId::InterfaceLanguage,
             "settings-interface-language",
@@ -1155,7 +1158,7 @@ fn language_row(platform: Platform) -> Row {
             Action::OpenLanguageSettings,
         ),
         Platform::Windows | Platform::Linux => row(Preference::InterfaceLanguage),
-    }
+    })
 }
 
 pub(crate) fn action(id: RowId, label: &'static str, line: &'static str, button: &'static str, key: Action) -> Row {
@@ -1959,7 +1962,11 @@ fn writing(platform: Platform) -> Vec<OnboardingWriting> {
         place(
             WritingPlace::GoogleDocs,
             "settings-welcome-writing-google-docs",
-            "settings-welcome-writing-google-docs-line",
+            if offered(Resting::LiveGoogleDocs) {
+                "settings-welcome-writing-google-docs-line"
+            } else {
+                "settings-welcome-writing-anywhere-line"
+            },
             &[WritingApp::GoogleDocs],
         ),
         place(
@@ -2314,6 +2321,8 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "settings-install-cli-failed",
         "settings-reset-page-confirm",
         "settings-cancel",
+        // The title of the question a Google Docs sidebar asks, while its row rests.
+        "settings-google-docs",
         "picker-word-done",
         "picker-word-not-done",
         "settings-permission-screen-open",
@@ -2443,6 +2452,7 @@ mod tests {
     // declaration across the checks that a shell makes on the same pages.
     #[test]
     fn settings_and_welcome_on_each_platform() {
+        crate::resting::wake();
         for platform in Platform::ALL {
             let declaration = compile(platform, Language::English).unwrap();
             paste_controls(platform, &declaration);
@@ -2718,6 +2728,7 @@ mod tests {
 
     #[test]
     fn each_preference_has_exactly_one_row() {
+        crate::resting::wake();
         use Preference::*;
         for platform in Platform::ALL {
             let omitted: &[Preference] = match platform {
@@ -2813,6 +2824,7 @@ mod tests {
 
     #[test]
     fn welcome_is_four_steps_and_editors_are_directly_searchable() {
+        crate::resting::wake();
         use OnboardingStepId::*;
         for platform in Platform::ALL {
             let declaration = compile(platform, Language::English).unwrap();

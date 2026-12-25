@@ -23,7 +23,7 @@ struct Demo: Hashable, Sendable {
     let nextScene: String
     let outroLine: String
     let outroTitle: String
-    let present: String
+    let present: String?
     let presenterNotes: String
     let previousScene: String
     let replayScene: String
@@ -360,19 +360,6 @@ enum SettingsDeclaration {
                             id: .loginItem,
                             label: "general-login-label",
                             searchWords: ["settings-startup-words"],
-                            settingsKey: nil,
-                            target: nil
-                        ),
-                        SettingsRow(
-                            binding: .action(key: .openLanguageSettings),
-                            capability: .always,
-                            control: .action(button: "settings-interface-language-open"),
-                            enabledWhen: nil,
-                            help: "settings-interface-language-system-line",
-                            helpLine: "settings-interface-language-system-line",
-                            id: .interfaceLanguage,
-                            label: "settings-interface-language",
-                            searchWords: [],
                             settingsKey: nil,
                             target: nil
                         ),
@@ -1439,19 +1426,6 @@ enum SettingsDeclaration {
                             searchWords: ["settings-libreoffice-words"],
                             settingsKey: nil,
                             target: nil
-                        ),
-                        SettingsRow(
-                            binding: .control,
-                            capability: .always,
-                            control: .integration(app: .googleDocs),
-                            enabledWhen: nil,
-                            help: "settings-google-docs-line",
-                            helpLine: "settings-google-docs-line",
-                            id: .connectionGoogleDocs,
-                            label: "settings-google-docs",
-                            searchWords: [],
-                            settingsKey: nil,
-                            target: nil
                         )
                     ],
                     title: nil
@@ -2069,45 +2043,6 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .deadLinkCheck),
-                            capability: .always,
-                            control: .shortcut(recordable: true, unavailable: nil),
-                            enabledWhen: nil,
-                            help: "settings-key-help",
-                            helpLine: "settings-key-line",
-                            id: .keyDeadLinkCheck,
-                            label: "picker-online-dead-link",
-                            searchWords: ["settings-key-words"],
-                            settingsKey: "keys.dead-link-check.macos",
-                            target: nil
-                        ),
-                        SettingsRow(
-                            binding: .pickerKey(command: .archiveLink),
-                            capability: .always,
-                            control: .shortcut(recordable: true, unavailable: nil),
-                            enabledWhen: nil,
-                            help: "settings-key-help",
-                            helpLine: "settings-key-line",
-                            id: .keyArchiveLink,
-                            label: "picker-online-archive",
-                            searchWords: ["settings-key-words"],
-                            settingsKey: "keys.archive-link.macos",
-                            target: nil
-                        ),
-                        SettingsRow(
-                            binding: .pickerKey(command: .saveArchiveLink),
-                            capability: .always,
-                            control: .shortcut(recordable: true, unavailable: nil),
-                            enabledWhen: nil,
-                            help: "settings-key-help",
-                            helpLine: "settings-key-line",
-                            id: .keySaveArchiveLink,
-                            label: "picker-online-save",
-                            searchWords: ["settings-key-words"],
-                            settingsKey: "keys.save-archive-link.macos",
-                            target: nil
-                        ),
-                        SettingsRow(
                             binding: .pickerKey(command: .copyOnlineResult),
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
@@ -2430,8 +2365,7 @@ enum SettingsDeclaration {
     static let generalPage = pages[0]
     static let generalShortcut = pages[0].groups[0].rows[0]
     static let loginItem = pages[0].groups[0].rows[1]
-    static let interfaceLanguage = pages[0].groups[0].rows[2]
-    static let pickerPlacement = pages[0].groups[0].rows[3]
+    static let pickerPlacement = pages[0].groups[0].rows[2]
     static let appearance = pages[0].groups[1].rows[0]
     static let accent = pages[0].groups[1].rows[1]
     static let textSize = pages[0].groups[1].rows[2]
@@ -2496,7 +2430,6 @@ enum SettingsDeclaration {
     static let wordFields = pages[3].groups[0].rows[1]
     static let obsidianVaults = pages[3].groups[0].rows[2]
     static let connectionLibreOffice = pages[3].groups[0].rows[3]
-    static let connectionGoogleDocs = pages[3].groups[0].rows[4]
     static let editorEndpoint = pages[3].groups[1].rows[0]
     static let syncPage = pages[4]
     static let backupFolder = pages[4].groups[0].rows[0]
@@ -2540,21 +2473,18 @@ enum SettingsDeclaration {
     static let keyLookupOnline = pages[5].groups[5].rows[9]
     static let keyRetractionCheck = pages[5].groups[5].rows[10]
     static let keyFindFreeCopy = pages[5].groups[5].rows[11]
-    static let keyDeadLinkCheck = pages[5].groups[5].rows[12]
-    static let keyArchiveLink = pages[5].groups[5].rows[13]
-    static let keySaveArchiveLink = pages[5].groups[5].rows[14]
-    static let keyCopyOnlineResult = pages[5].groups[5].rows[15]
-    static let keyWordBibliography = pages[5].groups[5].rows[16]
-    static let keyWordRefresh = pages[5].groups[5].rows[17]
-    static let keyWordRestyle = pages[5].groups[5].rows[18]
-    static let keyLargerPicker = pages[5].groups[5].rows[19]
-    static let keyKeepOpen = pages[5].groups[5].rows[20]
-    static let keyResetPosition = pages[5].groups[5].rows[21]
-    static let keyOpenIbisWindow = pages[5].groups[5].rows[22]
-    static let keyShareReferences = pages[5].groups[5].rows[23]
-    static let keyVerifyCitations = pages[5].groups[5].rows[24]
-    static let keyPractice = pages[5].groups[5].rows[25]
-    static let resetPickerKeys = pages[5].groups[5].rows[26]
+    static let keyCopyOnlineResult = pages[5].groups[5].rows[12]
+    static let keyWordBibliography = pages[5].groups[5].rows[13]
+    static let keyWordRefresh = pages[5].groups[5].rows[14]
+    static let keyWordRestyle = pages[5].groups[5].rows[15]
+    static let keyLargerPicker = pages[5].groups[5].rows[16]
+    static let keyKeepOpen = pages[5].groups[5].rows[17]
+    static let keyResetPosition = pages[5].groups[5].rows[18]
+    static let keyOpenIbisWindow = pages[5].groups[5].rows[19]
+    static let keyShareReferences = pages[5].groups[5].rows[20]
+    static let keyVerifyCitations = pages[5].groups[5].rows[21]
+    static let keyPractice = pages[5].groups[5].rows[22]
+    static let resetPickerKeys = pages[5].groups[5].rows[23]
     static let aiPage = pages[6]
     static let pauseAi = pages[6].groups[0].rows[0]
     static let aiApps = pages[6].groups[0].rows[1]
@@ -2686,7 +2616,7 @@ enum SettingsDeclaration {
             nextScene: "demo-next-scene",
             outroLine: "demo-outro-line",
             outroTitle: "demo-outro-title",
-            present: "demo-present",
+            present: nil,
             presenterNotes: "demo-presenter-notes",
             previousScene: "demo-previous-scene",
             replayScene: "demo-replay-scene",
@@ -3037,22 +2967,8 @@ enum SettingsDeclaration {
             OnboardingWriting(
                 example: "(Shannon, 1948)",
                 id: .googleDocs,
-                line: "settings-welcome-writing-google-docs-line",
-                setup: [
-                    SettingsRow(
-                        binding: .control,
-                        capability: .always,
-                        control: .integration(app: .googleDocs),
-                        enabledWhen: nil,
-                        help: "settings-google-docs-line",
-                        helpLine: "settings-google-docs-line",
-                        id: .connectionGoogleDocs,
-                        label: "settings-google-docs",
-                        searchWords: [],
-                        settingsKey: nil,
-                        target: nil
-                    )
-                ],
+                line: "settings-welcome-writing-anywhere-line",
+                setup: [],
                 title: "settings-welcome-writing-google-docs"
             ),
             OnboardingWriting(
@@ -3217,7 +3133,6 @@ enum SettingsDeclaration {
         "demo-open-word": .demoOpenWord,
         "demo-outro-line": .demoOutroLine,
         "demo-outro-title": .demoOutroTitle,
-        "demo-present": .demoPresent,
         "demo-presenter-notes": .demoPresenterNotes,
         "demo-previous-scene": .demoPreviousScene,
         "demo-render-markdown": .demoRenderMarkdown,
@@ -3353,13 +3268,10 @@ enum SettingsDeclaration {
         "picker-native-text-larger": .pickerNativeTextLarger,
         "picker-native-text-reset": .pickerNativeTextReset,
         "picker-native-text-smaller": .pickerNativeTextSmaller,
-        "picker-online-archive": .pickerOnlineArchive,
         "picker-online-copy": .pickerOnlineCopy,
-        "picker-online-dead-link": .pickerOnlineDeadLink,
         "picker-online-free-copy": .pickerOnlineFreeCopy,
         "picker-online-lookup": .pickerOnlineLookup,
         "picker-online-retraction": .pickerOnlineRetraction,
-        "picker-online-save": .pickerOnlineSave,
         "picker-reload-library": .pickerReloadLibrary,
         "picker-reopen-last": .pickerReopenLast,
         "picker-row-quick-look-pdf": .pickerRowQuickLookPdf,
@@ -3458,7 +3370,6 @@ enum SettingsDeclaration {
         "settings-found-title": .settingsFoundTitle,
         "settings-general": .settingsGeneral,
         "settings-google-docs": .settingsGoogleDocs,
-        "settings-google-docs-line": .settingsGoogleDocsLine,
         "settings-import": .settingsImport,
         "settings-import-button": .settingsImportButton,
         "settings-import-confirm": .settingsImportConfirm,
@@ -3468,9 +3379,6 @@ enum SettingsDeclaration {
         "settings-install-cli-button": .settingsInstallCliButton,
         "settings-install-cli-failed": .settingsInstallCliFailed,
         "settings-install-cli-line": .settingsInstallCliLine,
-        "settings-interface-language": .settingsInterfaceLanguage,
-        "settings-interface-language-open": .settingsInterfaceLanguageOpen,
-        "settings-interface-language-system-line": .settingsInterfaceLanguageSystemLine,
         "settings-item-type": .settingsItemType,
         "settings-item-type-line": .settingsItemTypeLine,
         "settings-item-type-words": .settingsItemTypeWords,
@@ -3688,7 +3596,6 @@ enum SettingsDeclaration {
         "settings-welcome-writing-anywhere": .settingsWelcomeWritingAnywhere,
         "settings-welcome-writing-anywhere-line": .settingsWelcomeWritingAnywhereLine,
         "settings-welcome-writing-google-docs": .settingsWelcomeWritingGoogleDocs,
-        "settings-welcome-writing-google-docs-line": .settingsWelcomeWritingGoogleDocsLine,
         "settings-welcome-writing-latex": .settingsWelcomeWritingLatex,
         "settings-welcome-writing-latex-line": .settingsWelcomeWritingLatexLine,
         "settings-welcome-writing-line": .settingsWelcomeWritingLine,
