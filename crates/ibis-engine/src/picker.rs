@@ -20,7 +20,7 @@ pub(crate) mod commands;
 pub mod connection;
 pub(crate) mod correction;
 pub(crate) mod delivery;
-pub use delivery::disconnected_receipt;
+pub use delivery::{DocumentEnd, disconnected_receipt};
 pub mod design;
 mod draft;
 pub mod editors;
@@ -914,6 +914,22 @@ pub(crate) fn flag(
         };
         return Some((flag, url));
     }
+    if record
+        .csl
+        .get("title")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(crate::online::lookup_input::identifier_title)
+    {
+        return Some((
+            PickerRowFlag {
+                kind: PickerRowFlagKind::Unfinished,
+                title: crate::catalogue::say(language, "picker-flag-unfinished", &[]),
+                line: crate::catalogue::say(language, "picker-flag-needs-title", &[]),
+                action: None,
+            },
+            None,
+        ));
+    }
     if !crate::resting::offered(crate::resting::Resting::LinkChecks) {
         return None;
     }
@@ -1072,7 +1088,6 @@ fn source_status(health: health::SourceHealth, language: Language) -> Vec<Picker
                     health::entries_to_check(language, count),
                     None,
                 ),
-                health::SourceFinding::Unknown => return None,
             };
             Some(PickerStatus {
                 kind: PickerStatusKind::Library,
@@ -1429,7 +1444,6 @@ fn citation_draft<'a>(
             id: row.id.clone(),
             cite: row.cite.clone(),
             locator: (!share).then(|| details.locator.clone()).flatten(),
-            locator_input: None,
             form: details.form.filter(|_| !share),
             prefix: (!share).then(|| details.prefix.clone()).flatten(),
             suffix: (!share).then(|| details.suffix.clone()).flatten(),
@@ -1444,7 +1458,6 @@ fn citation_draft<'a>(
         keep_order,
         input_language: None,
         output_locale: None,
-        sample: false,
     }
 }
 

@@ -1,24 +1,16 @@
 //! Source-neutral names, dates and plain-text helpers shared by sources and search.
 
-use serde::{Deserialize, Serialize};
-
 /// A name, split the way CSL expects. Organizations use `literal`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Name {
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub family: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub given: Option<String>,
     /// Particle that is dropped when sorting, e.g. BibTeX's "van der".
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub dropping_particle: Option<String>,
     /// Particle that stays with the family name, e.g. "de" in "de Gaulle" for some styles.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub non_dropping_particle: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub suffix: Option<String>,
     /// A name that must not be split, such as an organization.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub literal: Option<String>,
 }
 
@@ -97,12 +89,10 @@ pub(crate) fn is_cjk_char(c: char) -> bool {
 }
 
 /// A calendar date with optional month and day (1-based).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PartialDate {
     pub year: i32,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub month: Option<u8>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub day: Option<u8>,
 }
 
@@ -117,23 +107,11 @@ impl PartialDate {
 }
 
 /// A publication date: a single date or a range, possibly approximate.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Issued {
     pub start: PartialDate,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub end: Option<PartialDate>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub circa: bool,
-}
-
-impl Issued {
-    pub fn year(year: i32) -> Self {
-        Issued {
-            start: PartialDate::year(year),
-            end: None,
-            circa: false,
-        }
-    }
 }
 
 /// Characters that hide text or change how a person sees it: controls other than

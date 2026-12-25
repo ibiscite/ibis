@@ -84,28 +84,16 @@ pub enum Escaping {
     Latex,
     Context,
     Typst,
-    BareKeys,
-    Json,
-    Bibtex,
-    Ris,
-    /// Ibis's CSV template, RFC 4180 quoting.
-    Csv,
-    /// CITATION.cff: every value is written as a JSON string (a YAML scalar).
-    Cff,
-    DoiLinks,
+    Default,
     /// Org mode has no escape character: text that Org would read as markup is
     /// not carried, with a typed loss.
     Org,
     Myst,
     MultiMarkdown,
     AsciiDoc,
-    Html,
     Liquid,
     /// A wiki page link: keys that would break the link are refused.
     WikiLink,
-    CaywJson,
-    /// Zotero's scannable markers: `syntax::scannable` checks their text itself.
-    Scannable,
 }
 
 /// This table drives validation and field losses, rather than merely describing
@@ -167,16 +155,31 @@ impl SyntaxCapabilities {
 use CitationForm::{Narrative, Normal, YearOnly};
 use FieldSupport::{Flattened, Native, SingleItem, Unsupported};
 
+const BASE: SyntaxCapabilities = SyntaxCapabilities {
+    id: "",
+    name: "",
+    example: None,
+    syntax: "",
+    command: None,
+    narrative: None,
+    exports_records: false,
+    zotero_items: false,
+    forms: &[Normal],
+    single_item_forms: &[],
+    locator: Unsupported,
+    prefix: &[(Normal, Unsupported)],
+    suffix: Unsupported,
+    rich_text: Unsupported,
+    author_suppression: Unsupported,
+    escaping: Escaping::Default,
+};
+
 pub const CAPABILITIES: [SyntaxCapabilities; 25] = [
     SyntaxCapabilities {
         id: "pandoc",
         name: "Pandoc",
         example: Some("[@key]"),
         syntax: "pandoc",
-        command: None,
-        narrative: None,
-        exports_records: false,
-        zotero_items: false,
         forms: &[Normal, Narrative, YearOnly],
         single_item_forms: &[Narrative],
         locator: Native,
@@ -185,6 +188,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 25] = [
         rich_text: Native,
         author_suppression: Native,
         escaping: Escaping::Pandoc,
+        ..BASE
     },
     // Better BibTeX's `format=pandoc`: no brackets when nothing needs them.
     SyntaxCapabilities {
@@ -193,9 +197,6 @@ pub const CAPABILITIES: [SyntaxCapabilities; 25] = [
         example: Some("@key"),
         syntax: "pandoc",
         command: Some("bare"),
-        narrative: None,
-        exports_records: false,
-        zotero_items: false,
         forms: &[Normal, Narrative, YearOnly],
         single_item_forms: &[Narrative],
         locator: Native,
@@ -204,6 +205,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 25] = [
         rich_text: Native,
         author_suppression: Native,
         escaping: Escaping::Pandoc,
+        ..BASE
     },
     SyntaxCapabilities {
         id: "autocite",
@@ -212,8 +214,6 @@ pub const CAPABILITIES: [SyntaxCapabilities; 25] = [
         syntax: "biblatex",
         command: Some("autocite"),
         narrative: Some("textcite"),
-        exports_records: false,
-        zotero_items: false,
         forms: &[Normal, YearOnly],
         single_item_forms: &[YearOnly],
         locator: Native,
@@ -222,6 +222,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 25] = [
         rich_text: Native,
         author_suppression: SingleItem,
         escaping: Escaping::Latex,
+        ..BASE
     },
     SyntaxCapabilities {
         id: "parencite",
@@ -230,8 +231,6 @@ pub const CAPABILITIES: [SyntaxCapabilities; 25] = [
         syntax: "biblatex",
         command: Some("parencite"),
         narrative: Some("textcite"),
-        exports_records: false,
-        zotero_items: false,
         forms: &[Normal, YearOnly],
         single_item_forms: &[YearOnly],
         locator: Native,
@@ -240,6 +239,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 25] = [
         rich_text: Native,
         author_suppression: SingleItem,
         escaping: Escaping::Latex,
+        ..BASE
     },
     SyntaxCapabilities {
         id: "textcite",
@@ -247,27 +247,19 @@ pub const CAPABILITIES: [SyntaxCapabilities; 25] = [
         example: Some("\\textcite{key}"),
         syntax: "biblatex",
         command: Some("textcite"),
-        narrative: None,
-        exports_records: false,
-        zotero_items: false,
         forms: &[Normal, Narrative],
-        single_item_forms: &[],
         locator: Native,
         prefix: &[(Normal, Native), (Narrative, Native)],
         suffix: Native,
         rich_text: Native,
-        author_suppression: Unsupported,
         escaping: Escaping::Latex,
+        ..BASE
     },
     SyntaxCapabilities {
         id: "natbib",
         name: "natbib",
         example: Some("\\citep{key}"),
         syntax: "natbib",
-        command: None,
-        narrative: None,
-        exports_records: false,
-        zotero_items: false,
         forms: &[Normal, Narrative, CitationForm::AuthorOnly, YearOnly],
         single_item_forms: &[Narrative, CitationForm::AuthorOnly, YearOnly],
         locator: SingleItem,
@@ -281,6 +273,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 25] = [
         rich_text: Native,
         author_suppression: SingleItem,
         escaping: Escaping::Latex,
+        ..BASE
     },
     SyntaxCapabilities {
         id: "cite",
@@ -288,29 +281,19 @@ pub const CAPABILITIES: [SyntaxCapabilities; 25] = [
         example: Some("\\cite{key}"),
         syntax: "latex",
         command: Some("cite"),
-        narrative: None,
-        exports_records: false,
-        zotero_items: false,
-        forms: &[Normal],
-        single_item_forms: &[],
         locator: Native,
         prefix: &[(Normal, Flattened)],
         suffix: Native,
         rich_text: Native,
-        author_suppression: Unsupported,
         escaping: Escaping::Latex,
+        ..BASE
     },
     SyntaxCapabilities {
         id: "context",
         name: "ConTeXt",
         example: Some("\\cite[key]"),
         syntax: "context",
-        command: None,
-        narrative: None,
-        exports_records: false,
-        zotero_items: false,
         forms: &[Normal, CitationForm::AuthorOnly, YearOnly, CitationForm::Full],
-        single_item_forms: &[],
         // ConTeXt sorts a citation's keys, and its texts follow the sorted order.
         locator: SingleItem,
         prefix: &[
@@ -321,18 +304,14 @@ pub const CAPABILITIES: [SyntaxCapabilities; 25] = [
         ],
         suffix: SingleItem,
         rich_text: Flattened,
-        author_suppression: Unsupported,
         escaping: Escaping::Context,
+        ..BASE
     },
     SyntaxCapabilities {
         id: "typst",
         name: "Typst",
         example: Some("@key"),
         syntax: "typst",
-        command: None,
-        narrative: None,
-        exports_records: false,
-        zotero_items: false,
         forms: &[
             Normal,
             Narrative,
@@ -340,7 +319,6 @@ pub const CAPABILITIES: [SyntaxCapabilities; 25] = [
             YearOnly,
             CitationForm::Full,
         ],
-        single_item_forms: &[],
         locator: Native,
         prefix: &[
             (Normal, Flattened),
@@ -353,16 +331,13 @@ pub const CAPABILITIES: [SyntaxCapabilities; 25] = [
         rich_text: Native,
         author_suppression: Native,
         escaping: Escaping::Typst,
+        ..BASE
     },
     SyntaxCapabilities {
         id: "org-cite",
         name: "Org mode",
         example: Some("[cite:@key]"),
         syntax: "org-cite",
-        command: None,
-        narrative: None,
-        exports_records: false,
-        zotero_items: false,
         forms: &[Normal, Narrative, CitationForm::AuthorOnly, YearOnly],
         single_item_forms: &[Narrative, CitationForm::AuthorOnly, YearOnly],
         locator: Native,
@@ -376,258 +351,122 @@ pub const CAPABILITIES: [SyntaxCapabilities; 25] = [
         rich_text: Flattened,
         author_suppression: SingleItem,
         escaping: Escaping::Org,
+        ..BASE
     },
     SyntaxCapabilities {
         id: "myst",
         name: "MyST",
         example: Some("{cite:p}`key`"),
         syntax: "myst",
-        command: None,
-        narrative: None,
-        exports_records: false,
-        zotero_items: false,
         forms: &[Normal, Narrative],
-        single_item_forms: &[],
-        locator: Unsupported,
         prefix: &[(Normal, Unsupported), (Narrative, Unsupported)],
-        suffix: Unsupported,
-        rich_text: Unsupported,
-        author_suppression: Unsupported,
         escaping: Escaping::Myst,
+        ..BASE
     },
     SyntaxCapabilities {
         id: "multi-markdown",
         name: "MultiMarkdown",
         example: Some("[#key][]"),
         syntax: "multi-markdown",
-        command: None,
-        narrative: None,
-        exports_records: false,
-        zotero_items: false,
-        forms: &[Normal],
-        single_item_forms: &[],
         locator: Native,
-        prefix: &[(Normal, Unsupported)],
         suffix: Native,
         rich_text: Flattened,
-        author_suppression: Unsupported,
         escaping: Escaping::MultiMarkdown,
+        ..BASE
     },
     SyntaxCapabilities {
         id: "ascii-doc",
         name: "AsciiDoc",
         example: Some("cite:[key]"),
         syntax: "ascii-doc",
-        command: None,
-        narrative: None,
-        exports_records: false,
-        zotero_items: false,
-        forms: &[Normal],
-        single_item_forms: &[],
         locator: Native,
-        prefix: &[(Normal, Unsupported)],
-        suffix: Unsupported,
-        rich_text: Unsupported,
-        author_suppression: Unsupported,
         escaping: Escaping::AsciiDoc,
+        ..BASE
     },
     SyntaxCapabilities {
         id: "jupyter",
         name: "Jupyter",
         example: Some("<cite data-cite=\"key\">key</cite>"),
         syntax: "jupyter",
-        command: None,
-        narrative: None,
-        exports_records: false,
-        zotero_items: false,
-        forms: &[Normal],
-        single_item_forms: &[],
-        locator: Unsupported,
-        prefix: &[(Normal, Unsupported)],
-        suffix: Unsupported,
-        rich_text: Unsupported,
-        author_suppression: Unsupported,
-        escaping: Escaping::Html,
+        ..BASE
     },
     SyntaxCapabilities {
         id: "jekyll-scholar",
         name: "Jekyll Scholar",
         example: Some("{% cite key %}"),
         syntax: "jekyll-scholar",
-        command: None,
-        narrative: None,
-        exports_records: false,
-        zotero_items: false,
-        forms: &[Normal],
-        single_item_forms: &[],
         locator: SingleItem,
-        prefix: &[(Normal, Unsupported)],
-        suffix: Unsupported,
-        rich_text: Unsupported,
-        author_suppression: Unsupported,
         escaping: Escaping::Liquid,
+        ..BASE
     },
     SyntaxCapabilities {
         id: "wiki-link",
         name: "Wiki link",
         example: Some("[[@key]]"),
         syntax: "wiki-link",
-        command: None,
-        narrative: None,
-        exports_records: false,
-        zotero_items: false,
-        forms: &[Normal],
-        single_item_forms: &[],
-        locator: Unsupported,
-        prefix: &[(Normal, Unsupported)],
-        suffix: Unsupported,
-        rich_text: Unsupported,
-        author_suppression: Unsupported,
         escaping: Escaping::WikiLink,
+        ..BASE
     },
     SyntaxCapabilities {
         id: "cayw-json",
         name: "CAYW JSON",
         example: Some(r#"[{"citationKey":"key"}]"#),
         syntax: "cayw-json",
-        command: None,
-        narrative: None,
-        exports_records: false,
-        zotero_items: false,
-        forms: &[Normal],
-        single_item_forms: &[],
         locator: Native,
         prefix: &[(Normal, Native)],
         suffix: Native,
         rich_text: Flattened,
         author_suppression: Native,
-        escaping: Escaping::CaywJson,
+        ..BASE
     },
     SyntaxCapabilities {
         id: "keys",
         name: "Keys only",
         example: Some("key"),
         syntax: "keys",
-        command: None,
-        narrative: None,
-        exports_records: false,
-        zotero_items: false,
-        forms: &[Normal],
-        single_item_forms: &[],
-        locator: Unsupported,
-        prefix: &[(Normal, Unsupported)],
-        suffix: Unsupported,
-        rich_text: Unsupported,
-        author_suppression: Unsupported,
-        escaping: Escaping::BareKeys,
+        ..BASE
     },
     SyntaxCapabilities {
         id: "csl-json",
         name: "CSL-JSON",
-        example: None,
         syntax: "csl-json",
-        command: None,
-        narrative: None,
         exports_records: true,
-        zotero_items: false,
-        forms: &[Normal],
-        single_item_forms: &[],
-        locator: Unsupported,
-        prefix: &[(Normal, Unsupported)],
-        suffix: Unsupported,
-        rich_text: Unsupported,
-        author_suppression: Unsupported,
-        escaping: Escaping::Json,
+        ..BASE
     },
     SyntaxCapabilities {
         id: "bibtex",
         name: "BibTeX",
-        example: None,
         syntax: "bibtex",
-        command: None,
-        narrative: None,
         exports_records: true,
-        zotero_items: false,
-        forms: &[Normal],
-        single_item_forms: &[],
-        locator: Unsupported,
-        prefix: &[(Normal, Unsupported)],
-        suffix: Unsupported,
-        rich_text: Unsupported,
-        author_suppression: Unsupported,
-        escaping: Escaping::Bibtex,
+        ..BASE
     },
     SyntaxCapabilities {
         id: "ris",
         name: "RIS",
-        example: None,
         syntax: "ris",
-        command: None,
-        narrative: None,
         exports_records: true,
-        zotero_items: false,
-        forms: &[Normal],
-        single_item_forms: &[],
-        locator: Unsupported,
-        prefix: &[(Normal, Unsupported)],
-        suffix: Unsupported,
-        rich_text: Unsupported,
-        author_suppression: Unsupported,
-        escaping: Escaping::Ris,
+        ..BASE
     },
     SyntaxCapabilities {
         id: "csv",
         name: "CSV",
-        example: None,
         syntax: "csv",
-        command: None,
-        narrative: None,
         exports_records: true,
-        zotero_items: false,
-        forms: &[Normal],
-        single_item_forms: &[],
-        locator: Unsupported,
-        prefix: &[(Normal, Unsupported)],
-        suffix: Unsupported,
-        rich_text: Unsupported,
-        author_suppression: Unsupported,
-        escaping: Escaping::Csv,
+        ..BASE
     },
     SyntaxCapabilities {
         id: "citation-cff",
         name: "CITATION.cff",
-        example: None,
         syntax: "citation-cff",
-        command: None,
-        narrative: None,
         exports_records: true,
-        zotero_items: false,
-        forms: &[Normal],
-        single_item_forms: &[],
-        locator: Unsupported,
-        prefix: &[(Normal, Unsupported)],
-        suffix: Unsupported,
-        rich_text: Unsupported,
-        author_suppression: Unsupported,
-        escaping: Escaping::Cff,
+        ..BASE
     },
     SyntaxCapabilities {
         id: "doi-links",
         name: "DOI links",
-        example: None,
         syntax: "doi-links",
-        command: None,
-        narrative: None,
         exports_records: true,
-        zotero_items: false,
-        forms: &[Normal],
-        single_item_forms: &[],
-        locator: Unsupported,
-        prefix: &[(Normal, Unsupported)],
-        suffix: Unsupported,
-        rich_text: Unsupported,
-        author_suppression: Unsupported,
-        escaping: Escaping::DoiLinks,
+        ..BASE
     },
     // Markers for Zotero's RTF and ODF Scan; tests cover the markers, not what
     // either scan makes of them. They name Zotero items, so `syntax::scannable`
@@ -637,18 +476,13 @@ pub const CAPABILITIES: [SyntaxCapabilities; 25] = [
         name: "Zotero RTF/ODF Scan",
         example: Some("{ | Example, 2026 | | | zu:0:ABCD2345 }"),
         syntax: "scannable-cite",
-        command: None,
-        narrative: None,
-        exports_records: false,
         zotero_items: true,
-        forms: &[Normal],
-        single_item_forms: &[],
         locator: Native,
         prefix: &[(Normal, Native)],
         suffix: Native,
         rich_text: Native,
         author_suppression: Native,
-        escaping: Escaping::Scannable,
+        ..BASE
     },
 ];
 
@@ -741,9 +575,6 @@ pub fn cite_with_fields(
     let mut link_bytes = 0_usize;
     let mut ris_bytes = 0_usize;
     let mut linked = std::collections::HashSet::new();
-    // CSL-JSON keeps each record's source `id`, and two records from different
-    // libraries can share one; an export naming both would be unreadable.
-    let mut exported = HashMap::<String, &ItemRef>::new();
     for (index, item) in request.items.iter().enumerate() {
         if caps.exports_records
             && let Ok(record) = checked[index]
@@ -871,15 +702,6 @@ pub fn cite_with_fields(
                         field: LossField::RichText,
                         reason: LossReason::Flattened,
                     });
-                }
-                // An export's id is its key, so two records with one key
-                // could not both be read back.
-                if caps.syntax == "csl-json" && *exported.entry(key.to_owned()).or_insert(&record.id) != &record.id {
-                    outcomes.push(ItemOutcome::Refused {
-                        item: index,
-                        error: CitationError::AmbiguousKey,
-                    });
-                    continue;
                 }
                 picks.push(Pick {
                     index,

@@ -12,8 +12,7 @@ struct PickerSearchOptions: View {
                 HStack {
                     ForEach(store.scopeSuggestions, id: \.query) { suggestion in
                         let complete = {
-                            store.type(suggestion.query)
-                            store.focusSearch()
+                            store.completeScope(suggestion.query)
                         }
                         Button(suggestion.label, action: complete)
                             .buttonStyle(.bordered)
@@ -21,7 +20,7 @@ struct PickerSearchOptions: View {
                             .pickerKeyboardFocus(activate: complete)
                             .focused(focus, equals: .completeScope(suggestion.query))
                     }
-                    ForEach(store.scopeSuggestions.isEmpty ? store.screen?.filters ?? [] : [], id: \.start) { filter in
+                    ForEach(store.screen?.filters ?? [], id: \.start) { filter in
                         let label = PickerWords.text(.removeFilter, filter.label)
                         let remove: () -> Void = {
                             guard let query = store.state?.query else { return }

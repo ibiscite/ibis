@@ -14,7 +14,7 @@ fn library() -> (tempfile::TempDir, Engine, Value) {
     )
     .unwrap();
     let engine = Engine::new().unwrap().without_file_watches();
-    engine.open_file_observed(&path, &Cancellation::default()).unwrap();
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
     let snapshot = engine.snapshot().unwrap();
     let item = &snapshot.objects()[0];
     let request = json!({"items":[{"item":item.object.id(),"expected_cite":item.fingerprints.cite}],
@@ -113,7 +113,7 @@ fn receipt_identities_never_expose_native_source_keys_or_paths() {
     )
     .unwrap();
     let engine = Engine::new().unwrap().without_file_watches();
-    engine.open_file_observed(&path, &Cancellation::default()).unwrap();
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
     let item = engine.snapshot().unwrap().objects()[0].clone();
     assert!(item.object.id().key.contains(native_id));
     let mcp = tool(&engine, json!({"items":[{"ref":"safe2026"}],"format":"pandoc"}));

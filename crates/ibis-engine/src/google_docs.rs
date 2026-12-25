@@ -62,12 +62,7 @@ fn pairing_notice(origin: &str) -> Option<PairingNotice> {
 fn random_key() -> Option<String> {
     let mut bytes = [0; 32];
     getrandom::fill(&mut bytes).ok()?;
-    use std::fmt::Write;
-    let mut key = String::with_capacity(64);
-    for byte in bytes {
-        write!(key, "{byte:02x}").ok()?;
-    }
-    Some(key)
+    Some(ibis_core::contract::hex(&bytes))
 }
 
 // A deployment pins exactly one origin. This checks configuration only.

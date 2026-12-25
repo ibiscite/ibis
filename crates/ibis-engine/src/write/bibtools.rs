@@ -10,7 +10,7 @@ pub use super::files::RenamedFile;
 pub use super::saved::FreePdf;
 use super::{KeyStyle, Proposals, Target, WriteError, WriteProblem, bib, files, saved};
 use crate::chosen::Chosen;
-use crate::request::{BibRequest, EntryFields, KeyPattern, PersonName};
+use crate::request::{BibRequest, EntryFields, PersonName};
 use crate::{Cancellation, Engine};
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::change::{ChangePresentation, ChangeSet, EntryChange, EntryChangeKind, FieldChange};
@@ -152,18 +152,6 @@ struct Plan {
     without_pdfs: String,
     /// `renamed` names keys of entries already in the file.
     in_place: bool,
-}
-
-impl From<KeyPattern> for KeyStyle {
-    fn from(pattern: KeyPattern) -> Self {
-        match pattern {
-            KeyPattern::AuthorYearWord => Self::LowerTitle,
-            KeyPattern::AuthorYearTitle => Self::AuthorYearTitle,
-            KeyPattern::AuthorTitleYear => Self::AuthorTitleYear,
-            KeyPattern::AuthorYear => Self::AuthorYear,
-            KeyPattern::AuthorColonYear => Self::ColonYear,
-        }
-    }
 }
 
 fn bad_input() -> EngineError {
@@ -758,7 +746,7 @@ impl Engine {
                 }
                 if let Some(pattern) = keys {
                     let file = BibFile::read(before).map_err(|_| bad_input())?;
-                    let renames = renames(path, &file, KeyStyle::from(*pattern))?;
+                    let renames = renames(path, &file, *pattern)?;
                     let (after, kept) = tools::rekey(&file, &renames);
                     plan.after = after;
                     plan.kept = kept;
@@ -1437,7 +1425,7 @@ mod tests {
             preview.changes.diff
         );
         assert_eq!(read("papers/scan_001.pdf").as_deref(), Some("atlas"));
-        assert!(engine.bib(&fix(Some(KeyPattern::AuthorYear), None), &cancel).is_err());
+        assert!(engine.bib(&fix(Some(KeyStyle::AuthorYear), None), &cancel).is_err());
 
         let applied = change(
             engine

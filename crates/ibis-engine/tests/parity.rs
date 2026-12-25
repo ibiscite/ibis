@@ -205,10 +205,6 @@ fn named_non_copy(path: &str, before: &str, text: &str) -> bool {
         "plugins/libreoffice/extension/python/ibis.py" => &["Ibis: {title}…"],
         // Automation ids of two menus, whose titles the catalogue gives.
         "native/windows/IbisPicker/IbisWindow.Browse.cs" => &["LibraryExport", "LibraryStyle"],
-        // Fixed archive paths from service/share.rs, as in the Mac's HomeStore.
-        "native/windows/IbisPicker/IbisWindow.References.cs" => &["Reading list.html", "Reading list.txt"],
-        // A protocol invariant in the copy-only path, never a UI label.
-        "native/windows/IbisPicker/PickerEngine.cs" => &["A copy cannot run a paste."],
         // Font-size specimen, with the actual choice label underneath.
         "native/windows/IbisPicker/SettingsRows.cs" => &["Aa"],
         "native/windows/IbisPicker/PickerWindow.Peek.cs" => &["Cascadia Mono, Consolas"],
@@ -216,9 +212,7 @@ fn named_non_copy(path: &str, before: &str, text: &str) -> bool {
             Some("App/ReviewState.swift") => &[
                 r"\(count) results below the stationary search field",
                 "Differentiate Without Colour is off",
-                "Each tide rewrote the edge of the harbour.",
                 "Field Notes",
-                "Field Notes.bib",
                 "Field Notes.md",
                 "First run",
                 "Ibis window",
@@ -236,17 +230,10 @@ fn named_non_copy(path: &str, before: &str, text: &str) -> bool {
             Some("Demo/DemoExternal.swift") => &["Microsoft Word"],
             Some("Demo/DemoSession.swift") => &["Demo Library Copy.json", "Sample References.json"],
             Some("Engine/EngineClient.swift") => &["Ibis engine"],
-            Some("Home/HomeStore.swift") => &[
-                r"\(name) \(suffix).zip",
-                "Ibis Packs",
-                "Ibis Share",
-                "Reading list.html",
-                "Reading list.txt",
-            ],
+            Some("Home/HomeStore.swift") => &["Ibis Packs"],
             Some("Picker/PickerCitationShelf.swift") => &["Details Back", "Details Copy"],
             Some("Picker/PickerFormatMenu.swift") => &["Format Back", "Format Options", "Remember Format"],
             Some("Picker/PickerPractice.swift") => &["Sample References"],
-            Some("Settings/AppearancePreview.swift") => &["Reading the Tide Line", "Shorelines in Motion"],
             _ => &[],
         },
     };
@@ -659,24 +646,11 @@ fn the_docs_sidebar_reads_catalogue_labels_and_actions() {
 
 #[test]
 fn the_apps_write_no_english_of_their_own_and_the_list_only_shrinks() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/shell-literals.txt");
-    let listed: BTreeSet<String> = std::fs::read_to_string(path)
-        .unwrap()
-        .lines()
-        .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
-        .map(str::to_owned)
-        .collect();
     let found = shell_literals();
-    let new: Vec<_> = found.difference(&listed).collect();
-    let gone: Vec<_> = listed.difference(&found).collect();
     assert!(
-        new.is_empty(),
+        found.is_empty(),
         "English written in an app. Put it in locales/en-US.ftl and read it through the generated words, \
-         or mark a fixed name or review fixture in named_non_copy: {new:#?}"
-    );
-    assert!(
-        gone.is_empty(),
-        "These lines are gone from the apps. Delete them from {path}: {gone:#?}"
+         or mark a fixed name or review fixture in named_non_copy: {found:#?}"
     );
 }
 

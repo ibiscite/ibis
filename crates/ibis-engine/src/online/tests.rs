@@ -819,7 +819,7 @@ fn lookup_returns_a_citation_and_only_sends_the_identifier_then_can_add_locally(
     assert_eq!(existing["destination"], "existing");
     assert_eq!(existing["record"]["citation_keys"][0]["value"], added["key"]);
     // Adding asked Crossref about the DOI, and search flags the retraction.
-    engine.open_file_observed(&path, &Cancellation::default()).unwrap();
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
     let hits = dispatch(&engine, Method::Search, json!({"query":"invented lantern trial"}));
     assert_eq!(hits["hits"][0]["updates"][0]["kind"], "retracted");
     dispatch(&engine, Method::UndoLookup, json!({"undo":added["undo"]}));
@@ -1103,7 +1103,7 @@ fn checks_local_batches_and_archives_only_on_request() {
         "@misc{gone, title={Invented gone page}, url={https://example.invalid/missing}}\n",
     )
     .unwrap();
-    engine.open_file_observed(&library, &Cancellation::default()).unwrap();
+    engine.open_file_id(&library, &Cancellation::default()).unwrap();
     let hits = dispatch(&engine, Method::Search, json!({"query":"invented gone page"}));
     assert_eq!(hits["hits"][0]["dead_link"], true);
     assert_eq!(checks[0]["status"], "could-not-check");

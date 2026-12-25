@@ -445,16 +445,21 @@ pub(super) fn install_cli(directory: Option<&str>) -> Result<(), EngineError> {
 }
 
 fn library(saved: &SettingsResult, better_bibtex: &BetterBibtex, allowed: impl FnOnce() -> bool) -> Page {
-    let Some(source) = saved.libraries.first() else {
-        return Page::new(
-            "settings-library-details",
-            vec![Row::new(
-                "source",
-                crate::catalogue::say(None, "library-none-chosen", &[]),
-            )],
+    let mut rows = vec![];
+    if let Some(problem) = saved.backup_folder.as_ref().and_then(|folder| folder.problem.as_ref()) {
+        rows.push(
+            Row::new("backup-folder-problem", problem.clone())
+                .button("settings-backup-folder", navigate(Target::BackupFolder {})),
         );
+    }
+    let Some(source) = saved.libraries.first() else {
+        rows.push(Row::new(
+            "source",
+            crate::catalogue::say(None, "library-none-chosen", &[]),
+        ));
+        return Page::new("settings-library-details", rows);
     };
-    let mut rows = vec![Row::new("source", &source.name).value(&source.status)];
+    rows.push(Row::new("source", &source.name).value(&source.status));
     if let Some(file) = &source.file {
         rows.push(Row::new("path", crate::catalogue::say(None, "settings-library-path", &[])).value(file));
         if kept(better_bibtex, Path::new(file)) {

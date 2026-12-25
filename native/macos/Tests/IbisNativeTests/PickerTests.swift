@@ -127,6 +127,7 @@ final class PickerTests: XCTestCase {
         let word = "com.microsoft.Word"
         let cases: [(String, WordInsertion, DeliveryEffect, Int)] = [
             (word, .written(edited: 0, stale: nil), .wordInserted, 0),
+            (word, .damaged(message: "Vale"), .writeFailed, 0),
             (word, .refused(reason: .zotero), .writeFailed, 0),
             (word, .trackingOff, .unknown(uncertainty: .wordField), 0),
             (word, .unconfirmed, .unknown(uncertainty: .wordField), 0),
@@ -160,7 +161,7 @@ final class PickerTests: XCTestCase {
             store.deliver()
             try await eventually { !store.returnPending && !store.isDelivering }
             if expected == .writeFailed {
-                XCTAssertNotNil(store.clientProblem)
+                XCTAssertEqual(store.engineNotice?.command, .deliver)
                 XCTAssertFalse(store.query.isEmpty, "The citation stays in the picker")
             } else if expected == .wordInserted {
                 XCTAssertNil(receipt, "Confirmed insertion needs no desktop notice")
@@ -1064,6 +1065,24 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && store.canRun(.deliver) && store.anchors[.actions] != nil }
         try await panel.waitForFocus("search keeps the keyboard while typing") { search.hasFocus }
 
+        store.type("north lib:")
+        try await eventually { store.settled && !store.scopeSuggestions.isEmpty }
+        let scope = try XCTUnwrap(store.scopeSuggestions.first)
+        try send("\t", key: UInt16(kVK_Tab), to: panel)
+        try await panel.waitForFocus("Tab reaches the library") {
+            panel.keyboardFocus?.wrappedValue == .completeScope(scope.query) && !search.hasFocus
+        }
+        try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
+        try await panel.waitForFocus("Escape returns to search") { search.hasFocus }
+        XCTAssertEqual(store.query, "north lib:")
+        try send("\t", key: UInt16(kVK_Tab), to: panel)
+        try await panel.waitForFocus("Tab reaches it again") { !search.hasFocus }
+        try send("\r", key: UInt16(kVK_Return), to: panel)
+        try await eventually { store.settled && store.query == scope.query }
+        XCTAssertTrue(store.scopeSuggestions.isEmpty)
+        store.type("north")
+        try await eventually { store.settled && store.canRun(.deliver) }
+
         // ⌘K lists the command with the key the engine gives it.
         let footer = try XCTUnwrap(store.key(for: .focusFooter))
         XCTAssertEqual(footer.key, "\t")
@@ -1172,7 +1191,11 @@ final class PickerTests: XCTestCase {
         // ↓ then ⇧↩ before the engine answers the move.
         store.move(1)
         store.add()
+        // Typing back to the same words still starts the next search.
+        store.type("invent")
+        store.type("invented")
         try await eventually { store.settled && !store.added.isEmpty }
+        XCTAssertEqual(store.query, "invented")
         XCTAssertEqual(store.added.map(\.row.id), [second])
         // Adding the same reference again never takes it out.
         store.type("invented")

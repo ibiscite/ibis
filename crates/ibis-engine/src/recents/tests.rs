@@ -91,7 +91,7 @@ fn saved(history: &SessionReferences) -> PathBuf {
         .unwrap_or_else(|| panic!("a persistent store"))
 }
 #[test]
-fn app_isolation_restart_and_memory_only_session() {
+fn app_isolation_after_restart() {
     let (_dir, history) = history();
     let epoch = history.lock().epoch();
     let document = PickerHistoryDocument {
@@ -120,7 +120,6 @@ fn app_isolation_restart_and_memory_only_session() {
     assert_eq!(reopened.ids(Some("invented.writer")), [item("b"), item("a")]);
     assert_eq!(reopened.ids(Some("invented.editor")), [item("b")]);
     assert!(reopened.ids(None).is_empty());
-    assert!(SessionReferences::default().lock().items.is_empty());
     assert_eq!(reopened.groups()[0].document.as_ref(), Some(&document));
     assert!(reopened.groups()[1].document.is_none());
 }
@@ -151,50 +150,6 @@ fn forget_and_disable_retire_delayed_writes_without_replaying_on_enable() {
     history.set_enabled(false).unwrap_or_else(|e| panic!("{e:?}"));
     assert!(!history.lock().has_history());
     assert!(!List::open(saved(&history), true).has_history());
-}
-
-fn keys(list: &List) -> Vec<&str> {
-    list.items.iter().map(|item| item.key.as_str()).collect()
-}
-
-#[test]
-fn a_record_is_listed_once_in_the_order_first_cited() {
-    let mut list = List::default();
-    list.add([item("a"), item("b")]);
-    list.add([item("b"), item("c"), item("a")]);
-    assert_eq!(keys(&list), ["a", "b", "c"]);
-}
-
-#[test]
-fn removing_can_be_undone_in_place_step_by_step() {
-    let mut list = List::default();
-    list.add([item("a"), item("b"), item("c")]);
-    list.remove(&item("b"));
-    list.remove(&item("a"));
-    assert_eq!(keys(&list), ["c"]);
-    list.undo();
-    assert_eq!(keys(&list), ["a", "c"]);
-    list.undo();
-    assert_eq!(keys(&list), ["a", "b", "c"]);
-    let revision = list.revision;
-    list.undo();
-    assert_eq!(
-        (keys(&list), list.revision),
-        (vec!["a", "b", "c"], revision),
-        "nothing left to undo"
-    );
-}
-
-#[test]
-fn the_list_says_when_it_could_not_keep_a_citation() {
-    let mut list = List::default();
-    list.add((0..MAX_CITATION_ITEMS).map(|index| item(&format!("k{index}"))));
-    assert!(!list.overflowed);
-    list.add([item("one-more")]);
-    assert!(list.overflowed);
-    assert_eq!(list.items.len(), MAX_CITATION_ITEMS);
-    list.reset();
-    assert!(!list.overflowed);
 }
 
 #[test]
@@ -247,40 +202,6 @@ fn recents_resolve_only_current_records_after_changes_deletion_and_source_close(
     assert!(resolve(&empty, &ids, true).is_empty());
     Ok(())
 }
-#[test]
-fn each_apps_reference_list_holds_this_runs_citations_there_and_follows_the_list() {
-    let (_dir, history) = history();
-    let epoch = history.lock().epoch();
-    let cite = |app: &str, items: &[ItemRef]| {
-        history.lock().add(items.iter().cloned());
-        history.record(&epoch, Some(app), None, items);
-    };
-    cite("invented.writer", &[item("a"), item("b")]);
-    cite("invented.editor", &[item("c")]);
-    cite("invented.writer", &[item("b"), item("c")]);
-    assert_eq!(
-        history.lock().cited_here("invented.writer"),
-        [item("a"), item("b"), item("c")]
-    );
-    assert_eq!(history.lock().cited_here("invented.editor"), [item("c")]);
-    assert!(history.lock().cited_here("invented.other").is_empty());
-    // Remove, Reset List and its Undo apply to every app's reference list.
-    history.lock().remove(&item("b"));
-    assert_eq!(history.lock().cited_here("invented.writer"), [item("a"), item("c")]);
-    history.lock().reset();
-    assert!(history.lock().cited_here("invented.writer").is_empty());
-    history.lock().undo();
-    assert_eq!(history.lock().cited_here("invented.writer"), [item("a"), item("c")]);
-    // Off the disk: a new run starts with none, and Forget Recent Citations clears them.
-    assert!(
-        List::open(saved(&history), true)
-            .cited_here("invented.writer")
-            .is_empty()
-    );
-    history.forget().unwrap_or_else(|error| panic!("{error}"));
-    assert!(history.lock().cited_here("invented.writer").is_empty());
-}
-
 #[test]
 fn two_engines_keep_each_others_history() -> Result<(), Box<dyn std::error::Error>> {
     let (dir, first) = history();

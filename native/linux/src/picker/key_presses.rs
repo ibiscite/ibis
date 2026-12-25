@@ -44,36 +44,14 @@ impl Picker {
     /// search can establish pending references before Add runs, and typing before the reply
     /// replaces the query it adds.
     pub(super) fn add_found(self: &Rc<Self>) {
-        let open = self.details_item.borrow().clone();
-        let kept = open.is_some_and(|item| {
-            self.entries
-                .borrow()
-                .iter()
-                .any(|entry| entry.added && entry.row.id == item)
-        });
+        let details = self.details_item.borrow().clone();
         self.close_details();
         self.search.grab_focus_without_selecting();
-        if kept {
-            return;
-        }
         self.select_search();
-        self.enqueue(Input::Edit(PickerIntent::Add));
-    }
-
-    /// Takes the last reference out of the citation, as Backspace does in an empty search.
-    pub(super) fn remove_last(self: &Rc<Self>) -> bool {
-        let last = self
-            .entries
-            .borrow()
-            .iter()
-            .rfind(|entry| entry.added)
-            .map(|entry| PickerIntent::Remove {
-                item: entry.row.id.clone(),
-                occurrence: entry.edit_target.occurrence,
-            });
-        let Some(remove) = last else { return false };
-        self.enqueue(Input::Edit(remove));
-        true
+        self.enqueue(Input::Edit(PickerIntent::Add {
+            shown: Some(self.revision.get()),
+            details,
+        }));
     }
 
     /// The Enter keys inside the citation's details: Enter cites, Shift+Enter keeps the change and
@@ -119,10 +97,53 @@ impl Picker {
         undo.is_some_and(|(id, keys)| keys::matches_command(*id, keys, key, modifiers))
     }
 
+    /// Tab goes from the search to the first suggestion. Arrows and Return are the list's only
+    /// while it has the keyboard, so in the search they still move through and cite the results.
+    pub(super) fn scope_key(&self, key: gdk::Key) -> bool {
+        if self.composing.get() || self.format.is_open() || self.details_open.borrow().is_some() {
+            return false;
+        }
+        let Some(first) = self.scopes.first_child() else {
+            return false;
+        };
+        let next = match (self.scopes.focus_child(), key) {
+            (None, gdk::Key::Tab) => Some(first),
+            (Some(row), gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::space) => {
+                if let Ok(button) = row.downcast::<gtk::Button>() {
+                    button.emit_clicked();
+                }
+                return true;
+            }
+            (Some(row), gdk::Key::Up) => row.prev_sibling(),
+            (Some(row), gdk::Key::Down) => row.next_sibling(),
+            _ => return false,
+        };
+        if let Some(row) = next {
+            row.grab_focus();
+        }
+        true
+    }
+
     /// The picker's keys on every other control, once an input method and that control pass them on.
     pub(super) fn window_keys(self: &Rc<Self>, window: &impl IsA<gtk::Widget>) {
         let released = gtk::EventControllerKey::new();
         released.set_propagation_phase(gtk::PropagationPhase::Capture);
+        released.connect_key_pressed(glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |_, key, code, modifiers| {
+                if picker.scopes.focus_child().is_some()
+                    && (modifiers & gtk::accelerator_get_default_mod_mask()).is_empty()
+                    && picker.scope_key(key)
+                {
+                    picker.held_key.set(Some(code));
+                    return glib::Propagation::Stop;
+                }
+                glib::Propagation::Proceed
+            }
+        ));
         released.connect_key_released(glib::clone!(
             #[weak(rename_to = picker)]
             self,
@@ -237,7 +258,6 @@ impl Picker {
         else {
             return false;
         };
-        self.enqueue(Input::Edit(PickerIntent::Highlight { item: item.clone() }));
         self.submit(Some(item), DeliveryVariant::Primary);
         true
     }

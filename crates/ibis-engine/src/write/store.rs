@@ -2,6 +2,7 @@
 //! the app's settings, as recent citations are. Each file is written whole
 //! and atomically with Unix mode 0600 in a folder with mode 0700. The oldest reviewed records are discarded when the journal fills. A file that cannot be read is left alone and listed as nothing.
 use super::{FORMAT, MAX_PENDING, MAX_PROPOSAL_BYTES, Proposal, Status, Target, WriteError, WriteProblem};
+use crate::service::now_ms;
 use ibis_core::contract::Fingerprint;
 use ibis_os::atomic_file::{AtomicFile, lock_within, open_private};
 use std::fs;
@@ -270,13 +271,6 @@ pub(super) fn new_id(content: &[u8], attempt: u64) -> String {
 
 pub(super) fn valid_id(id: &str) -> bool {
     id.len() == ID_DIGITS && id.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-}
-
-pub(super) fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|time| u64::try_from(time.as_millis()).unwrap_or(u64::MAX))
-        .unwrap_or(0)
 }
 
 /// Applied library versions retained per library.

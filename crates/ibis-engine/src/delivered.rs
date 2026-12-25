@@ -7,6 +7,7 @@
 //! engine and the app. A power cut ends every app that could ask about it.
 
 use crate::private_list::PrivateList;
+use crate::service::now_ms;
 use ibis_core::contract::Fingerprint;
 use ibis_core::contract::picker::{DeliveryEffect, DeliveryId, DestinationSend, PasteUncertainty};
 use ibis_core::contract::write::{WriteLookup, WriteOutcome, WriteStatus, WriteTarget};
@@ -226,12 +227,6 @@ impl Deliveries {
 
 fn owner(session: Option<&str>) -> Option<Fingerprint> {
     session.map(|id| Fingerprint::of_bytes(id.as_bytes()))
-}
-
-pub(crate) fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_millis() as u64)
 }
 
 #[cfg(test)]

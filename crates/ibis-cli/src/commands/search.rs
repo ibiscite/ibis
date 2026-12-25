@@ -85,7 +85,6 @@ pub(super) fn search<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
                         )
                     }))
         }),
-        ibis_engine::health::SourceFinding::Unknown => true,
     });
     let mut notes = human::search_notes(&search.source_health, &libraries.libraries, names);
     if args.get_flag("explain") {

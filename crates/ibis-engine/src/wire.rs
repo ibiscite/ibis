@@ -35,25 +35,7 @@ impl Serialize for Canonical<'_> {
 /// Stage the complete message before any transport bytes are written.
 pub fn encode(value: &Value, limit: usize) -> Result<Vec<u8>, FrameError> {
     validate_shape_with_limit(value, limit)?;
-    struct Bounded {
-        bytes: Vec<u8>,
-        limit: usize,
-    }
-    impl Write for Bounded {
-        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-            if bytes.len() > self.limit.saturating_sub(self.bytes.len()) {
-                return Err(io::Error::other("message exceeds the size limit"));
-            }
-            self.bytes.extend_from_slice(bytes);
-            Ok(bytes.len())
-        }
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-    let mut output = Bounded { bytes: vec![], limit };
-    serde_json::to_writer(&mut output, &Canonical(value)).map_err(|_| FrameError::TooLarge)?;
-    Ok(output.bytes)
+    ibis_core::bounded_json(&Canonical(value), limit).map_err(|_| FrameError::TooLarge)
 }
 
 /// Count serialized bytes without copying a library object or building JSON.

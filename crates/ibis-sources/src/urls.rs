@@ -3,50 +3,22 @@ use ibis_core::citable::PublicUrl;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-/// The fields a URL check reads and changes: a source's working map, or a
-/// record's variables.
-pub(crate) trait UrlFields {
-    fn text(&self, field: &str) -> Option<&str>;
-    fn drop_field(&mut self, field: &str);
-    fn set_text(&mut self, field: &str, text: String);
-}
-
-impl UrlFields for BTreeMap<String, Value> {
-    fn text(&self, field: &str) -> Option<&str> {
-        self.get(field).and_then(Value::as_str)
-    }
-    fn drop_field(&mut self, field: &str) {
-        self.remove(field);
-    }
-    fn set_text(&mut self, field: &str, text: String) {
-        self.insert(field.into(), Value::String(text));
-    }
-}
-
-impl UrlFields for ibis_core::contract::Csl {
-    fn text(&self, field: &str) -> Option<&str> {
-        self.get(field).and_then(Value::as_str)
-    }
-    fn drop_field(&mut self, field: &str) {
-        self.remove(field);
-    }
-    fn set_text(&mut self, field: &str, text: String) {
-        self.insert(field.into(), Value::String(text));
-    }
-}
-
-pub(crate) fn remove_private_urls(csl: &mut impl UrlFields) -> bool {
+pub(crate) fn remove_private_urls(csl: &mut BTreeMap<String, Value>) -> bool {
     let mut removed = false;
     for field in ["URL", "archive-url"] {
-        if csl.text(field).is_some_and(|url| PublicUrl::new(url).is_none()) {
-            csl.drop_field(field);
+        if csl
+            .get(field)
+            .and_then(Value::as_str)
+            .is_some_and(|url| PublicUrl::new(url).is_none())
+        {
+            csl.remove(field);
             removed = true;
         }
     }
-    if let Some(note) = csl.text("note") {
+    if let Some(note) = csl.get("note").and_then(Value::as_str) {
         let (safe, note_removed) = without_private_urls(note);
         if note_removed {
-            csl.set_text("note", safe);
+            csl.insert("note".into(), Value::String(safe));
             removed = true;
         }
     }

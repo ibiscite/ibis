@@ -6,7 +6,7 @@
 //
 // A field is `b<n>` (the nth field of the main text), `n<note>.<n>` (in a
 // footnote) or `e<note>.<n>` (in an endnote), counted from 1 as Word counts.
-import { checkUnchanged, editText, joinPrefs, PLACEHOLDER, PREF, prefPieces, WordActionError } from "./client.mjs";
+import { checkUnchanged, editText, isBibliography, joinPrefs, PLACEHOLDER, PREF, prefPieces, WordActionError } from "./client.mjs";
 
 // Word for Windows gives a new Addin field no result, so text written into it
 // lands after the field. A field from Open XML keeps an empty result to fill.
@@ -122,19 +122,16 @@ async function untracked(context, mode, work) {
   return done;
 }
 
-/**
- * Whether each range is text that only the other `version` of the tracked
- * document has: a deletion is not in the "Current" one, an insertion not in
- * the "Original". Word that cannot say leaves every citation as it reads.
- */
+// An empty string is meaningful. A failed read cannot authorize a write.
+function reviewed({ value }) {
+  if (typeof value !== "string") throw new WordActionError("actionAutomationFailed");
+  return value;
+}
+
 async function missingFrom(context, version, ranges) {
-  try {
-    const texts = ranges.map((range) => range.getReviewedText(version));
-    await context.sync();
-    return texts.map(({ value }, at) => !value && Boolean(ranges[at].text));
-  } catch {
-    return ranges.map(() => false);
-  }
+  const texts = ranges.map((range) => range.getReviewedText(version));
+  await context.sync();
+  return texts.map((text, at) => !reviewed(text) && Boolean(ranges[at].text));
 }
 
 const letters = (text) => text.replace(/[\s\p{C}]/gu, "");
@@ -145,23 +142,15 @@ const letters = (text) => text.replace(/[\s\p{C}]/gu, "");
  * part, so such a citation is held as it is. One only inserted whole is not.
  */
 async function trackedParts(context, ranges, reload) {
-  try {
-    const texts = ranges.map((range) => ["Current", "Original"].map((version) => range.getReviewedText(version)));
-    reloadFields(reload);
-    await context.sync();
-    const parts = texts.map(([current, original], at) => [current.value, original.value, ranges[at].text]);
-    return {
-      deleted: parts.map(([current, , text]) => !current && Boolean(text)),
-      held: parts.map(([current, original, text]) => Boolean(current)
-        && (original ? current !== original : letters(current) !== letters(text))),
-    };
-  } catch {
-    if (reload.length) {
-      reloadFields(reload);
-      await context.sync();
-    }
-    return { deleted: ranges.map(() => false), held: ranges.map(() => false) };
-  }
+  const texts = ranges.map((range) => ["Current", "Original"].map((version) => range.getReviewedText(version)));
+  reloadFields(reload);
+  await context.sync();
+  const parts = texts.map(([current, original], at) => [reviewed(current), reviewed(original), ranges[at].text]);
+  return {
+    deleted: parts.map(([current, , text]) => !current && Boolean(text)),
+    held: parts.map(([current, original, text]) => Boolean(current)
+      && (original ? current !== original : letters(current) !== letters(text))),
+  };
 }
 
 /** Every field with its Word object, in document order; a note's at its reference. */
@@ -390,7 +379,7 @@ async function writeAll(context, found, snapshot, answer, replacements, beginWri
   beginWrite?.();
   await untracked(context, found.tracking,
     (track) => writeEdits(context, found, answer, byId, newById, decided, track));
-  return { written: answer.edits.length, kept: answer.kept, ...(tracked ? { tracked } : {}) };
+  return { written: answer.edits.length, kept: answer.kept, ...(answer.warning ? { warning: answer.warning } : {}), ...(tracked ? { tracked } : {}) };
 }
 
 async function writeEdits(context, found, answer, byId, newById, decided, track) {
@@ -755,7 +744,7 @@ export function styledRuns(xml) {
   const body = xml.match(/<w:body>([\s\S]*)<\/w:body>/)?.[1] ?? "";
   return [...body.matchAll(/<w:r(?:\s[^>]*)?>([\s\S]*?)<\/w:r>/g)].flatMap(([, run]) => {
     const look = run.match(/<w:rPr>([\s\S]*?)<\/w:rPr>/)?.[1] ?? "";
-    const value = (name) => look.match(new RegExp(`<w:${name}(?:\\s+w:val="([^"]*)")?[^>]*>`));
+    const value = (name) => look.match(new RegExp(`<w:${name}(?=[\\s/>])(?:\\s+w:val="([^"]*)")?[^>]*>`));
     const on = (name) => {
       const found = value(name);
       return Boolean(found) && !["0", "false", "off", "none"].includes(found[1]);
@@ -1002,7 +991,9 @@ export function textDocument(office, { rows = false, nowhere, unsaved, around = 
   async function type(text, beginWrite = () => {}) {
     const at = await around();
     beginWrite();
-    await put(`${at.keep}${spaceAfter(at.before) ? " " : ""}${text}`, office.CoercionType.Text);
+    const joined = `${at.keep}${spaceAfter(at.before) ? " " : ""}${text}`;
+    // As text, Excel would split one cell at its line breaks and tabs.
+    await (at.single ? put([[joined]], office.CoercionType.Matrix) : put(joined, office.CoercionType.Text));
     await at.settle?.(text);
   }
   return {
@@ -1031,7 +1022,7 @@ export function textDocument(office, { rows = false, nowhere, unsaved, around = 
         const edit = edits.get(field.id);
         if (!edit) continue;
         const lines = edit.paragraphs.map((runs) => runs.map((run) => run.text).join(""));
-        if (edit.code.includes("ZOTERO_BIBL")) {
+        if (isBibliography(edit)) {
           if (rows) await put(lines.map((line) => [line]), office.CoercionType.Matrix);
           else {
             const at = await around();

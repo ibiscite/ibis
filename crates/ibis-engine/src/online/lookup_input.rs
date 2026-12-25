@@ -28,6 +28,11 @@ pub(crate) fn accepts_text(text: &str) -> bool {
                     || crate::service::verification::is_reference(text)))
 }
 
+pub(crate) fn identifier_title(title: &str) -> bool {
+    let title = title.trim();
+    parse_lookup(title).is_some() || http::link(title).is_ok()
+}
+
 // A supplied page keeps its exact path and fragment. Bare identifiers without
 // a metadata catalogue use their public resolver instead of a title search.
 pub(crate) fn web_address(text: &str) -> Option<String> {

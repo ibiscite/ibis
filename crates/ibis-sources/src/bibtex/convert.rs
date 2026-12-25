@@ -38,9 +38,9 @@ pub(crate) fn convert(
         entry
             .get(field)
             .map(|c| {
-                let mut found = BTreeSet::new();
+                let mut found = false;
                 let plain = clean(&strip_tex(&c.format_verbatim(), &mut found));
-                if found.is_empty() {
+                if !found {
                     plain
                 } else {
                     unknown.borrow_mut().insert(field);
@@ -50,23 +50,19 @@ pub(crate) fn convert(
             .filter(|s| !s.is_empty())
     };
     let field_pieces = |field: &'static str| -> Option<Vec<Piece>> {
-        let mut found = BTreeSet::new();
+        let mut found = false;
         let pieces = pieces_from_chunks(entry.get(field)?.iter().map(|c| &c.v), &mut found);
-        if found.is_empty() {
+        if !found {
             return Some(pieces);
         }
         unknown.borrow_mut().insert(field);
-        Some(vec![Piece::Text {
-            text: raw_encoded(field).unwrap_or_default(),
-        }])
+        Some(vec![Piece::Text(raw_encoded(field).unwrap_or_default())])
     };
     let rich = |main: &'static str, sub: &[(&'static str, &str)]| -> Option<Vec<Piece>> {
         let mut pieces = field_pieces(main)?;
         for (field, separator) in sub {
             if let Some(more) = field_pieces(field) {
-                pieces.push(Piece::Text {
-                    text: (*separator).to_string(),
-                });
+                pieces.push(Piece::Text((*separator).to_string()));
                 pieces.extend(more);
             }
         }
@@ -134,8 +130,7 @@ pub(crate) fn convert(
     let authors = match entry.author() {
         Ok(people) => names(people, own_fields.get("author").map(String::as_str)),
         Err(RetrievalError::Missing(_)) => Vec::new(),
-        Err(err) => {
-            let _ = err;
+        Err(_) => {
             problems.push(Problem::new(WarningCause::Names, Some("author")));
             Vec::new()
         }
@@ -272,7 +267,7 @@ pub(crate) fn convert(
         variables.insert("genre".to_string(), readable.to_string());
     }
 
-    let issued = issued(entry, problems);
+    let issued = date_value(entry, "date", problems, || entry.date());
     let dates = other_dates(entry, problems);
     // Identifiers and URLs share one limited verbatim decoder over resolved
     // text, before any parser can consume a backslash or apply typography.
@@ -357,6 +352,9 @@ pub(crate) fn convert(
     if !keywords.is_empty() {
         csl.insert("keyword".into(), json!(keywords.join(", ")));
     }
+    if crate::urls::remove_private_urls(&mut csl) {
+        problems.push(Problem::new(WarningCause::Link, Some("url")));
+    }
     // Search-only preprint identifiers never become guessed CSL variables.
     Record {
         // BibDesk writes date-added, JabRef creationdate (and timestamp in
@@ -420,7 +418,7 @@ fn date_json(date: Issued) -> Value {
     }
     result
 }
-pub(super) use crate::days_in_month;
+use crate::days_in_month;
 
 // ---------- Names ----------
 
@@ -519,10 +517,6 @@ fn wholly_braced(name: &str) -> bool {
 }
 
 // ---------- Dates ----------
-
-fn issued(entry: &Entry, problems: &mut Vec<Problem>) -> Option<Value> {
-    date_value(entry, "date", problems, || entry.date())
-}
 
 /// Further CSL date variables: access date, original date, event date.
 fn other_dates(entry: &Entry, problems: &mut Vec<Problem>) -> BTreeMap<String, Value> {
@@ -635,11 +629,7 @@ fn numeric_date_value(
             let (start, end) = match date.value {
                 DateValue::At(d) => (to_partial(d), None),
                 DateValue::Between(a, b) => (to_partial(a), Some(to_partial(b))),
-                DateValue::Before(d) => {
-                    problems.push(Problem::new(WarningCause::Date, Some(field)));
-                    (to_partial(d), None)
-                }
-                DateValue::After(d) => {
+                DateValue::Before(d) | DateValue::After(d) => {
                     problems.push(Problem::new(WarningCause::Date, Some(field)));
                     (to_partial(d), None)
                 }
@@ -673,8 +663,7 @@ fn numeric_date_value(
             }
         }
         Err(RetrievalError::Missing(_)) => None,
-        Err(err) => {
-            let _ = err;
+        Err(_) => {
             problems.push(Problem::new(WarningCause::Date, Some(field)));
             None
         }
@@ -867,20 +856,20 @@ fn babel_to_bcp47(name: &str) -> Option<&'static str> {
 
 #[derive(Debug, Clone, PartialEq)]
 enum Piece {
-    Text { text: String },
+    Text(String),
     Tag(&'static str),
 }
 
 /// Turn parser chunks into text pieces and markup tags. Braced (verbatim)
 /// and math chunks retain their case inside a `nocase` span.
-fn pieces_from_chunks<'a>(chunks: impl Iterator<Item = &'a Chunk>, unknown: &mut BTreeSet<String>) -> Vec<Piece> {
+fn pieces_from_chunks<'a>(chunks: impl Iterator<Item = &'a Chunk>, unknown: &mut bool) -> Vec<Piece> {
     let mut pieces = Vec::new();
     let mut chunks = chunks.peekable();
     while let Some(chunk) = chunks.next() {
         match chunk {
-            Chunk::Normal(s) => tex_pieces(s, true, &mut pieces, unknown),
+            Chunk::Normal(s) => tex_pieces(s, &mut pieces, unknown),
             // Without a letter there is no case to keep, as in the second dash of `-{-}`.
-            Chunk::Verbatim(s) if !s.contains(char::is_alphabetic) => tex_pieces(s, true, &mut pieces, unknown),
+            Chunk::Verbatim(s) if !s.contains(char::is_alphabetic) => tex_pieces(s, &mut pieces, unknown),
             Chunk::Verbatim(s) => {
                 // A braced first letter, such as `{\"U}ber` or `{B}ayesian`,
                 // protects the word it starts. Protecting the letter alone
@@ -898,13 +887,13 @@ fn pieces_from_chunks<'a>(chunks: impl Iterator<Item = &'a Chunk>, unknown: &mut
                     _ => None,
                 };
                 pieces.push(Piece::Tag("<span class=\"nocase\">"));
-                tex_pieces(s, true, &mut pieces, unknown);
+                tex_pieces(s, &mut pieces, unknown);
                 if let Some((word, _)) = rest {
-                    tex_pieces(word, true, &mut pieces, unknown);
+                    tex_pieces(word, &mut pieces, unknown);
                 }
                 pieces.push(Piece::Tag("</span>"));
                 if let Some((_, after)) = rest {
-                    tex_pieces(after, true, &mut pieces, unknown);
+                    tex_pieces(after, &mut pieces, unknown);
                 }
             }
             Chunk::Math(s) => math_pieces(s, &mut pieces, unknown),
@@ -922,7 +911,7 @@ fn single_letter(text: &str) -> bool {
 /// Math: symbols as in text, plus `^`/`_` as superscript and subscript.
 /// Protect the whole chunk so subtitle processing cannot change its operators
 /// or variable names, including text surrounding superscripts and subscripts.
-fn math_pieces(math: &str, out: &mut Vec<Piece>, unknown: &mut BTreeSet<String>) {
+fn math_pieces(math: &str, out: &mut Vec<Piece>, unknown: &mut bool) {
     out.push(Piece::Tag("<span class=\"nocase\">"));
     let mut rest = math;
     let mut plain = String::new();
@@ -959,14 +948,14 @@ fn math_pieces(math: &str, out: &mut Vec<Piece>, unknown: &mut BTreeSet<String>)
             let len = after.chars().next().map_or(0, char::len_utf8);
             (&after[..len], &after[len..])
         };
-        tex_pieces(&std::mem::take(&mut plain), true, out, unknown);
+        tex_pieces(&std::mem::take(&mut plain), out, unknown);
         out.push(Piece::Tag(open));
-        tex_pieces(script, true, out, unknown);
+        tex_pieces(script, out, unknown);
         out.push(Piece::Tag(close));
         rest = remainder;
     }
     plain.push_str(rest);
-    tex_pieces(&plain, true, out, unknown);
+    tex_pieces(&plain, out, unknown);
     out.push(Piece::Tag("</span>"));
 }
 
@@ -1152,17 +1141,15 @@ fn tex_symbol(name: &str) -> Option<&'static str> {
 
 /// Translate TeX in a field: formatting commands and declarations become CSL
 /// tags, symbol commands become Unicode, wrapper commands keep their
-/// argument, and anything else is kept as written and recorded in `unknown`.
-fn tex_pieces(text: &str, grouping_braces: bool, out: &mut Vec<Piece>, unknown: &mut BTreeSet<String>) {
+/// argument, and anything else is kept as written and sets `unknown`.
+fn tex_pieces(text: &str, out: &mut Vec<Piece>, unknown: &mut bool) {
     let mut buf = String::new();
     let mut chars = text.char_indices().peekable();
     // Open brace groups; index 0 is the whole text.
     let mut groups: Vec<Group> = vec![Group::default()];
     let flush = |buf: &mut String, out: &mut Vec<Piece>| {
         if !buf.is_empty() {
-            out.push(Piece::Text {
-                text: std::mem::take(buf),
-            });
+            out.push(Piece::Text(std::mem::take(buf)));
         }
     };
     while let Some((i, c)) = chars.next() {
@@ -1237,12 +1224,12 @@ fn tex_pieces(text: &str, grouping_braces: bool, out: &mut Vec<Piece>, unknown: 
                         buf.push_str(&name);
                         buf.push('{');
                         group.literal = true;
-                        unknown.insert(name);
+                        *unknown = true;
                     }
                     groups.push(group);
                 } else {
                     // Unknown command without an argument: keep it visible.
-                    unknown.insert(name.clone());
+                    *unknown = true;
                     buf.push('\\');
                     buf.push_str(&name);
                     if skipped_space {
@@ -1250,42 +1237,28 @@ fn tex_pieces(text: &str, grouping_braces: bool, out: &mut Vec<Piece>, unknown: 
                     }
                 }
             }
-            '{' if grouping_braces => groups.push(Group::default()),
-            '{' => {
-                buf.push('{');
-                if let Some(group) = groups.last_mut() {
-                    group.literal_depth += 1;
-                }
-            }
+            '{' => groups.push(Group::default()),
             '}' => {
-                let literal_close = groups.last().is_some_and(|g| g.literal_depth > 0);
-                if literal_close {
-                    buf.push('}');
-                    if let Some(group) = groups.last_mut() {
-                        group.literal_depth -= 1;
-                    }
-                } else if groups.len() > 1 {
-                    if let Some(group) = groups.pop() {
-                        if group.literal {
-                            buf.push('}');
-                            // A brace group right after is the command's next argument.
-                            if chars.peek().is_some_and(|(_, c)| *c == '{') {
-                                chars.next();
-                                buf.push('{');
-                                groups.push(Group {
-                                    literal: true,
-                                    ..Group::default()
-                                });
-                                continue;
-                            }
-                        }
-                        if !group.closes.is_empty() {
-                            flush(&mut buf, out);
-                            out.extend(group.closes.into_iter().rev().map(Piece::Tag));
+                if groups.len() > 1
+                    && let Some(group) = groups.pop()
+                {
+                    if group.literal {
+                        buf.push('}');
+                        // A brace group right after is the command's next argument.
+                        if chars.peek().is_some_and(|(_, c)| *c == '{') {
+                            chars.next();
+                            buf.push('{');
+                            groups.push(Group {
+                                literal: true,
+                                ..Group::default()
+                            });
+                            continue;
                         }
                     }
-                } else if !grouping_braces {
-                    buf.push('}');
+                    if !group.closes.is_empty() {
+                        flush(&mut buf, out);
+                        out.extend(group.closes.into_iter().rev().map(Piece::Tag));
+                    }
                 }
             }
             _ => buf.push(c),
@@ -1304,8 +1277,6 @@ struct Group {
     closes: Vec<&'static str>,
     /// The group is the argument of an unknown command kept as written.
     literal: bool,
-    /// Literal `{` characters opened inside this group (non-grouping mode).
-    literal_depth: usize,
 }
 
 /// Render pieces as CSL rich text, escaping markup characters in text.
@@ -1313,7 +1284,7 @@ fn render(pieces: &[Piece]) -> String {
     let mut out = String::new();
     for piece in pieces {
         match piece {
-            Piece::Text { text, .. } => {
+            Piece::Text(text) => {
                 for c in text.chars() {
                     match c {
                         '&' => out.push_str("&amp;"),
@@ -1387,13 +1358,13 @@ fn command_url(value: &str) -> Option<&str> {
 }
 
 /// Plain text of a field: TeX symbols decoded, formatting removed.
-fn strip_tex(text: &str, unknown: &mut BTreeSet<String>) -> String {
+fn strip_tex(text: &str, unknown: &mut bool) -> String {
     let mut pieces = Vec::new();
-    tex_pieces(text, true, &mut pieces, unknown);
+    tex_pieces(text, &mut pieces, unknown);
     pieces
         .into_iter()
         .filter_map(|p| match p {
-            Piece::Text { text, .. } => Some(text),
+            Piece::Text(text) => Some(text),
             Piece::Tag(_) => None,
         })
         .collect()
@@ -1504,7 +1475,7 @@ mod tests {
     use super::*;
 
     fn title(chunks: &[Chunk]) -> String {
-        let pieces = pieces_from_chunks(chunks.iter(), &mut BTreeSet::new());
+        let pieces = pieces_from_chunks(chunks.iter(), &mut false);
         render(&pieces)
     }
 

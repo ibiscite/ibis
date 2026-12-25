@@ -90,9 +90,12 @@ final class PickerScreenTests: XCTestCase {
         try await eventually { store.settled && !store.scopeSuggestions.isEmpty }
         let completion = try XCTUnwrap(store.scopeSuggestions.first)
         XCTAssertTrue(completion.query.hasPrefix("north lib:"))
-        store.type(completion.query)
+        XCTAssertTrue(store.canHoldFocus(.completeScope(completion.query), focused: nil))
+        store.completeScope(completion.query)
         try await eventually { store.settled && !store.rows.isEmpty }
+        XCTAssertEqual(store.query, completion.query)
         XCTAssertTrue(store.scopeSuggestions.isEmpty)
+        XCTAssertFalse(store.canHoldFocus(.completeScope(completion.query), focused: nil))
     }
 
     @MainActor

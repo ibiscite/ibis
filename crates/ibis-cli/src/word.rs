@@ -423,6 +423,15 @@ fn edit(
             result if with_app => {
                 let (insertion, code) = match result {
                     Ok(Outcome::Written {
+                        warning: Some(warning),
+                        stale,
+                        ..
+                    }) => {
+                        // Both name something to settle, so both are said.
+                        let message = stale.into_iter().fold(warning, |said, more| format!("{said} {more}"));
+                        (WordInsertion::WrittenWithWarning { message }, ExitCode::Ok)
+                    }
+                    Ok(Outcome::Written {
                         edited, held, stale, ..
                     }) => {
                         let edited = edited + held;

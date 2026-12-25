@@ -108,7 +108,7 @@ impl Home {
                 .css_classes(["boxed-list"])
                 .build();
             let mut controls = vec![];
-            let count = Rc::new(Cell::new(0usize));
+
             for (index, row) in review.rows.into_iter().enumerate() {
                 let exp = adw::ExpanderRow::builder()
                     .use_markup(false)
@@ -134,30 +134,15 @@ impl Home {
                 let check = gtk::CheckButton::new();
                 check.update_property(&[gtk::accessible::Property::Label(&row.title)]);
                 exp.add_prefix(&check);
-                match row.state {
-                    IntakeState::Blocked => check.set_sensitive(false),
-                    IntakeState::Selected => {
-                        check.set_active(true);
-                        count.set(count.get() + 1);
-                    }
-                    IntakeState::Available => {}
-                }
-                check.connect_toggled(glib::clone!(
-                    #[weak]
-                    save,
-                    #[strong]
-                    count,
-                    move |c| {
-                        count.set(if c.is_active() {
-                            count.get() + 1
-                        } else {
-                            count.get() - 1
-                        });
-                        save.set_sensitive(count.get() > 0);
-                    }
-                ));
+                check.set_sensitive(row.state != IntakeState::Blocked);
+                check.set_active(row.state == IntakeState::Selected);
+                let title = row.title_prompt.map(|prompt| {
+                    let title = adw::EntryRow::builder().title(prompt).build();
+                    exp.add_row(&title);
+                    title
+                });
                 // Built when they are first shown: a review can list 1,000 works.
-                exp.set_enable_expansion(!row.details.is_empty());
+                exp.set_enable_expansion(title.is_some() || !row.details.is_empty());
                 let details = RefCell::new(row.details);
                 let show = move |exp: &adw::ExpanderRow| {
                     if exp.is_expanded() {
@@ -173,17 +158,47 @@ impl Home {
                     }
                 };
                 exp.connect_expanded_notify(show);
-                controls.push((index, check));
+                exp.set_expanded(title.is_some());
+                controls.push((index, check, title));
             }
             group.add(&list);
-            save.set_sensitive(count.get() > 0);
             let revision = review.revision;
+            let controls = Rc::new(controls);
+            let refresh = {
+                let controls = Rc::downgrade(&controls);
+                let save = save.downgrade();
+                let label = words.review_intake.clone();
+                let done = review.save;
+                Rc::new(move || {
+                    let (Some(controls), Some(save)) = (controls.upgrade(), save.upgrade()) else {
+                        return;
+                    };
+                    let selected = || controls.iter().filter(|(_, check, _)| check.is_active());
+                    let pending = selected().any(|(_, _, title)| title.is_some());
+                    save.set_label(if pending { &label } else { &done });
+                    save.set_sensitive(
+                        selected().next().is_some()
+                            && selected().all(|(_, _, title)| {
+                                title.as_ref().is_none_or(|entry| !entry.text().trim().is_empty())
+                            }),
+                    );
+                })
+            };
+            for (_, check, title) in controls.iter() {
+                let update = refresh.clone();
+                check.connect_toggled(move |_| update());
+                if let Some(title) = title {
+                    let update = refresh.clone();
+                    title.connect_changed(move |_| update());
+                }
+            }
+            refresh();
+            let rows = controls.clone();
             let picks = Rc::new(move || {
-                controls
-                    .iter()
-                    .filter(|(_, check)| check.is_active())
-                    .map(|(index, _)| *index)
-                    .collect()
+                rows.iter()
+                    .filter(|(_, check, _)| check.is_active())
+                    .map(|(index, _, _)| *index)
+                    .collect::<Vec<_>>()
             });
             if let Some(label) = review.look_up {
                 let look_up = button(&label, false);
@@ -196,7 +211,26 @@ impl Home {
             }
             self.on_click(&save, move |home| {
                 let picks = picks();
-                apply(home, HomeLibraryChange::SaveIntake { revision, picks });
+                let change = if picks.iter().any(|&i| controls[i].2.is_some()) {
+                    let titles = picks
+                        .iter()
+                        .map(|&i| {
+                            controls[i]
+                                .2
+                                .as_ref()
+                                .map(|entry| entry.text().to_string())
+                                .unwrap_or_default()
+                        })
+                        .collect();
+                    HomeLibraryChange::ReviewTitles {
+                        revision,
+                        picks,
+                        titles,
+                    }
+                } else {
+                    HomeLibraryChange::SaveIntake { revision, picks }
+                };
+                apply(home, change);
             });
         } else {
             let input = editor();

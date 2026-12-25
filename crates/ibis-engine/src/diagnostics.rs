@@ -82,7 +82,7 @@ pub fn settings_check(loaded: Option<&settings::Loaded>) -> DiagnosticCheck {
     let reason = settings_reason(loaded);
     let status = match reason {
         "config-ok" => CheckStatus::Ok,
-        "config-missing" => CheckStatus::Findings,
+        "config-missing" | "backup-folder-missing" => CheckStatus::Findings,
         _ => CheckStatus::Failed,
     };
     check(CheckName::Settings, status, settings_code(reason))
@@ -105,6 +105,11 @@ pub fn settings_reason(loaded: Option<&settings::Loaded>) -> &'static str {
     match loaded.problem.as_ref() {
         Some(problem) => settings_problem(problem),
         None if loaded.primary_read == settings::PrimaryRead::Missing => "config-missing",
+        None if settings::folder::folder(&loaded.settings)
+            .is_some_and(|folder| crate::settings_backup::within(move || !folder.is_dir()) == Some(true)) =>
+        {
+            "backup-folder-missing"
+        }
         None => "config-ok",
     }
 }

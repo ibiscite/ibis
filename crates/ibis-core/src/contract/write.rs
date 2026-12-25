@@ -114,7 +114,7 @@ impl WriteProblem {
             | Self::StringConflict => R::ReviewLibrary,
             Self::AddingDisabled | Self::ZoteroAuthorization => R::ReviewLibrary,
         };
-        let code = self.name();
+        let code = super::wire_name(self);
         let mut id = format!("refusal-{code}");
         if field.is_some() {
             id.push_str("-field");
@@ -152,13 +152,6 @@ impl WriteProblem {
             | Self::KeptByBetterBibtex => ErrorCode::BadInput,
             _ => ErrorCode::SourceUnavailable,
         }
-    }
-
-    fn name(self) -> String {
-        serde_json::to_value(self)
-            .ok()
-            .and_then(|code| code.as_str().map(str::to_owned))
-            .unwrap_or_default()
     }
 }
 

@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+from tempfile import gettempdir
 from time import monotonic, sleep
 
 
@@ -29,7 +30,9 @@ def wait(process, condition, description, *, interval=.2):
     deadline = monotonic() + 20
     while monotonic() < deadline:
         if process.poll() is not None:
-            raise AssertionError(f"Ibis exited while waiting for {description} (exit {process.returncode})")
+            crash = Path(gettempdir()) / f"ibis-crash-{process.pid}.txt"  # App.xaml.cs writes it in a test profile.
+            why = " | ".join(crash.read_text(encoding="utf-8", errors="replace").split("\n")[:12]) if crash.exists() else ""
+            raise AssertionError(f"Ibis exited while waiting for {description} (exit {process.returncode}) {why}".strip())
         if result := condition():
             return result
         sleep(interval)

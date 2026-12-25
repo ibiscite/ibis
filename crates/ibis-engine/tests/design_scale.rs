@@ -122,24 +122,10 @@ fn literals() -> BTreeMap<String, usize> {
 
 #[test]
 fn shells_use_design_roles() {
-    let path = root().join("fixtures/design-exceptions.txt");
     let found = literals();
-    let written: String = found.iter().map(|(key, count)| format!("{key} {count}\n")).collect();
-    if std::env::var_os("IBIS_WRITE_DESIGN_EXCEPTIONS").is_some() {
-        let header = "# Literal shell spacing, padding, margins or radii, with counts by file.\n\
-             # Use generated design roles. The list may only shrink.\n";
-        fs::write(&path, format!("{header}{written}")).unwrap();
-        return;
-    }
-    let file = fs::read_to_string(&path).unwrap();
-    let listed: String = file
-        .lines()
-        .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
-        .map(|line| format!("{line}\n"))
-        .collect();
-    assert_eq!(
-        listed, written,
-        "design scale: use a named role for each literal and shrink the list when an exception is fixed"
+    assert!(
+        found.is_empty(),
+        "Use named design roles for these literals: {found:#?}"
     );
 }
 

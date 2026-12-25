@@ -50,7 +50,7 @@ fn declared_actions() {
         Ok(Engine::new()?.without_file_watches().with_documents_in_process())
     };
     let engine = fresh().unwrap().with_online_settings(settings.clone());
-    engine.open_file_observed(&library, &Cancellation::default()).unwrap();
+    engine.open_file_id(&library, &Cancellation::default()).unwrap();
     let mut remaining = ActionId::ALL.to_vec();
     remaining.retain(|&id| !public::case(id, &engine, &root, file));
 

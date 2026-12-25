@@ -484,8 +484,8 @@ internal sealed class PickerEngine : IDisposable
                     word = await wordHeld!(grant, token);
                     effect = word switch
                     {
-                        WordInsertionWritten => new DeliveryEffectWordInserted(),
-                        WordInsertionRefused => new DeliveryEffectWriteFailed(),
+                        WordInsertionWritten or WordInsertionWrittenWithWarning => new DeliveryEffectWordInserted(),
+                        WordInsertionRefused or WordInsertionDamaged => new DeliveryEffectWriteFailed(),
                         _ => effect,
                     };
                     effectAt = TimingStart();

@@ -55,7 +55,7 @@ mod service;
 
 pub use catalog::{Curated, LocaleEntry, Release, StyleEntry, StylePage, curated, files, locales, style_title, styles};
 use ibis_core::citable::FieldProjection;
-use ibis_core::contract::{CitationForm, CitationRequest, CitationResult, OutputSpec, Snapshot};
+use ibis_core::contract::{CitationForm, CitationRequest, CitationResult, Snapshot};
 pub use input::CitationRepresentations;
 pub use service::{CancellationToken, FormatTask};
 use std::sync::Arc;
@@ -101,31 +101,15 @@ pub enum FormatError {
 pub(crate) const WORKER_STACK_BYTES: usize = 8 * 1024 * 1024;
 const MAX_JS_STACK_BYTES: usize = WORKER_STACK_BYTES / 4;
 
-/// Bounds are independent of library size. Zero never means unlimited.
-#[derive(Debug, Clone)]
-struct Limits {
-    pub memory_bytes: usize,
-    pub stack_bytes: usize,
-    pub input_bytes: usize,
-    pub output_bytes: usize,
-    /// Maximum outstanding requests, including the running request.
-    pub queue: usize,
-    /// The longest a job may stand still: each citation a document has written starts it anew.
-    pub timeout: Duration,
-}
-impl Default for Limits {
-    fn default() -> Self {
-        Self {
-            // Chicago notes with 3,000 citations take about 200 MB the first time.
-            memory_bytes: 512 * 1024 * 1024,
-            stack_bytes: MAX_JS_STACK_BYTES,
-            input_bytes: 4 * 1024 * 1024,
-            output_bytes: 4 * 1024 * 1024,
-            queue: 8,
-            timeout: Duration::from_secs(30),
-        }
-    }
-}
+/// Bounds are independent of library size. Chicago notes with 3,000 citations use about 200 MB on the first run.
+const MAX_MEMORY_BYTES: usize = 512 * 1024 * 1024;
+const MAX_INPUT_BYTES: usize = 4 * 1024 * 1024;
+const MAX_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
+/// Includes the running request.
+const MAX_OUTSTANDING: usize = 8;
+/// Each citation written in a document restarts the timeout.
+const TIMEOUT: Duration = Duration::from_secs(30);
+
 /// The styles checked most closely, each against a pinned Zotero result. All
 /// the others come from the bundle: see [`styles`]. No runtime downloads.
 pub const STYLES: [(&str, &str); 5] = [
@@ -149,7 +133,7 @@ pub struct Cluster {
 
 /// The forms one reference can be cited in with the style `id`.
 pub fn style_forms(id: &str) -> Result<Vec<CitationForm>, FormatError> {
-    input::style_forms(id)
+    Ok(input::forms(catalog::resolve(id)?.as_ref()))
 }
 
 /// `style_forms` and `style_writes_entries` for many styles at once; `None`
@@ -159,8 +143,9 @@ pub fn describe_styles(ids: &[&str]) -> Vec<Option<(Vec<CitationForm>, bool)>> {
 }
 
 /// Whether the style `id` writes reference entries, never in-text citations.
+/// A numbered style cannot number one citation without the document.
 pub fn style_writes_entries(id: &str) -> Result<bool, FormatError> {
-    input::style_writes_entries(id)
+    Ok(catalog::resolve(id)?.traits.numeric)
 }
 
 /// The full reference in this style, including for styles that only cite in notes or inline.
@@ -182,18 +167,12 @@ pub use output::DocumentAnswer;
 impl Formatter {
     pub fn new() -> Result<Self, FormatError> {
         Ok(Self {
-            service: Arc::new(service::Service::new(Limits::default())?),
+            service: Arc::new(service::Service::new()?),
         })
     }
     /// Requests share one bounded FIFO worker.
     pub fn format(&self, snapshot: &Snapshot, request: &CitationRequest) -> Result<CitationResult, FormatError> {
-        self.service
-            .submit(input::prepare(snapshot, request, self.service.limits())?)?
-            .wait()
-    }
-    /// Refuse an unknown style or locale before formatting starts.
-    pub fn check_output(output: &OutputSpec, locale: Option<&str>) -> Result<(), FormatError> {
-        input::check_output(output, locale)
+        self.service.submit(input::prepare(snapshot, request)?)?.wait()
     }
     /// Format an engine request with validated output and locale, projecting the
     /// bibliographic metadata before it reaches the processor.
@@ -205,18 +184,17 @@ impl Formatter {
         project_fields: FieldProjection,
         representations: CitationRepresentations,
     ) -> Result<FormatTask, FormatError> {
-        self.service.submit(input::prepare_resolved(
+        self.service.submit(input::prepare_with(
             &snapshot,
             &request,
-            self.service.limits(),
             output,
             project_fields,
             representations,
+            None,
         )?)
     }
     pub fn submit(&self, snapshot: Arc<Snapshot>, request: CitationRequest) -> Result<FormatTask, FormatError> {
-        self.service
-            .submit(input::prepare(&snapshot, &request, self.service.limits())?)
+        self.service.submit(input::prepare(&snapshot, &request)?)
     }
     /// One document's citations as one sequence, with its reference list:
     /// `clusters` in document order, every item of `request` in exactly one.
@@ -228,21 +206,21 @@ impl Formatter {
         output: &ResolvedOutput,
         clusters: &[Cluster],
     ) -> Result<FormatTask, FormatError> {
-        let prepared = input::prepare_document(snapshot, request, self.service.limits(), output, clusters)?;
+        let prepared = input::prepare_document(snapshot, request, output, clusters)?;
         self.service.submit(prepared)
     }
     /// Whether the style `id` writes its citations as notes.
     pub fn style_writes_notes(id: &str) -> Result<bool, FormatError> {
-        input::style_writes_notes(id)
+        Ok(catalog::resolve(id)?.traits.note)
     }
     /// Whether the style `id` cites with raised numbers, which stand right
     /// after their word.
     pub fn style_raises_numbers(id: &str) -> Result<bool, FormatError> {
-        input::style_raises_numbers(id)
+        Ok(catalog::resolve(id)?.traits.raised)
     }
     /// Whether the style `id` sets its bibliography with a hanging indent.
     pub fn style_hangs_entries(id: &str) -> Result<bool, FormatError> {
-        input::style_hangs_entries(id)
+        Ok(catalog::resolve(id)?.traits.hanging_indent)
     }
     /// Best-effort startup work. Call off the UI thread; no library is read and
     /// no citation is published. A foreground request retires late warm-ups.

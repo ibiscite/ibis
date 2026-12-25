@@ -205,36 +205,8 @@ fn file_in(block: usize, offset: usize, length: usize, unpacked: &mut Unpacked) 
 }
 
 fn rows() -> Result<Vec<StyleRow>, FormatError> {
-    #[derive(Deserialize)]
-    struct Row(
-        String,
-        String,
-        String,
-        Option<String>,
-        Option<String>,
-        Option<String>,
-        Vec<String>,
-        usize,
-        usize,
-        usize,
-    );
     let (_, rows, _) = sections()?;
-    let rows: Vec<Row> = serde_json::from_slice(&unpack(rows)?).map_err(|_| FormatError::Runtime)?;
-    Ok(rows
-        .into_iter()
-        .map(|row| StyleRow {
-            id: row.0,
-            title: row.1,
-            updated: row.2,
-            parent: row.3,
-            locale: row.4,
-            format: row.5,
-            fields: row.6,
-            block: row.7,
-            offset: row.8,
-            length: row.9,
-        })
-        .collect())
+    serde_json::from_slice(&unpack(rows)?).map_err(|_| FormatError::Runtime)
 }
 
 /// The style's current id. A name typed by a person ("APA", "Chicago author date") is
@@ -502,22 +474,7 @@ pub fn files() -> Result<Vec<(String, String)>, FormatError> {
     let mut cache: Option<(usize, Vec<u8>)> = None;
     let mut files = Vec::new();
     let mut read = |path: String, block: usize, offset: usize, length: usize| {
-        if cache.as_ref().is_none_or(|(held, _)| *held != block) {
-            let (_, _, blocks) = sections()?;
-            let &(start, compressed, _) = header()?.blocks.get(block).ok_or(FormatError::Runtime)?;
-            let frame = blocks
-                .get(start..start.saturating_add(compressed))
-                .ok_or(FormatError::Runtime)?;
-            cache = Some((block, unpack(frame)?));
-        }
-        let bytes = cache.as_ref().map(|(_, bytes)| bytes).ok_or(FormatError::Runtime)?;
-        let bytes = bytes
-            .get(offset..offset.saturating_add(length))
-            .ok_or(FormatError::Runtime)?;
-        files.push((
-            path,
-            String::from_utf8(bytes.to_vec()).map_err(|_| FormatError::Runtime)?,
-        ));
+        files.push((path, file_in(block, offset, length, &mut cache)?));
         Ok::<_, FormatError>(())
     };
     for row in rows()? {

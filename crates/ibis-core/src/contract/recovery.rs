@@ -208,7 +208,7 @@ pub struct Problem {
     pub info: RecoveryInfo,
 }
 
-fn name(code: impl Serialize) -> String {
+pub fn wire_name(code: impl Serialize) -> String {
     serde_json::to_value(code)
         .ok()
         .and_then(|value| value.as_str().map(str::to_owned))
@@ -317,7 +317,7 @@ impl EngineError {
                 ErrorReason::SettingsInvalid => R::ReviewSettings,
                 ErrorReason::SettingsUnavailable => R::Retry,
             };
-            return RecoveryInfo::new(&format!("reason-{}", name(reason)), recovery);
+            return RecoveryInfo::new(&format!("reason-{}", wire_name(reason)), recovery);
         }
         let recovery = match self.code {
             ErrorCode::Usage | ErrorCode::BadInput => R::EditInput,
@@ -330,18 +330,7 @@ impl EngineError {
                 reason: NoRecoveryReason::Cancelled,
             },
         };
-        RecoveryInfo::new(&format!("error-{}", name(self.code)), recovery)
-    }
-}
-
-impl Problem {
-    pub fn recover_with(mut self, recovery: Recovery) -> Self {
-        self.info.recovery = recovery;
-        self
-    }
-    pub fn on(mut self, surface: CitationSurface) -> Self {
-        self.info.message.context = Some(surface);
-        self
+        RecoveryInfo::new(&format!("error-{}", wire_name(self.code)), recovery)
     }
 }
 
@@ -354,7 +343,7 @@ impl From<EngineError> for Problem {
             return refusal.on_line(error.detail.and_then(|detail| detail.line));
         }
         Self {
-            code: error.reason.map_or_else(|| name(error.code), name),
+            code: error.reason.map_or_else(|| wire_name(error.code), wire_name),
             info: error.recovery_info(),
         }
     }
@@ -394,7 +383,7 @@ macro_rules! citation_diagnostics {
                 };
                 // Contract 1 classifies these inputs separately; only their words are shared.
                 let code = match self {
-                    Self::TooManyKeys | Self::TooManyRecords | Self::TooManyRecordItems => name(EngineError::citation(self).code),
+                    Self::TooManyKeys | Self::TooManyRecords | Self::TooManyRecordItems => wire_name(EngineError::citation(self).code),
                     _ => code.into(),
                 };
                 let mut info = RecoveryInfo::new(self.message_id(), recovery);

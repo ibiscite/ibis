@@ -858,7 +858,7 @@ final class EngineClientTests: XCTestCase {
         _ = try await client.openWhenRead(fixture.opening)
         let before = try await client.typed("north")
 
-        _ = try await client.act(.add)
+        _ = try await client.act(.add(details: nil, shown: before.revision))
         fixture.stop(signal: SIGKILL)
         // The added reference went with the old session: an intent is refused
         // rather than applied to a new, empty one, until the shell opens again.

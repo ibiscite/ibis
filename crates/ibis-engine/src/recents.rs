@@ -1,5 +1,4 @@
-//! Bounded recent identities on disk; session references and undo only in memory.
-use crate::MAX_CITATION_ITEMS;
+//! Bounded recent identities on disk.
 use ibis_core::contract::picker::PickerHistoryDocument;
 use ibis_core::contract::{ItemRef, LibraryObject, Snapshot, SnapshotObject};
 use ibis_os::sync::MutexExt;
@@ -12,7 +11,6 @@ use std::{
 
 pub(crate) mod learning;
 
-const MAX_UNDO: usize = 20;
 const MAX_GROUPS: usize = 20;
 const MAX_RECENT: usize = 30;
 
@@ -103,13 +101,6 @@ fn valid_document(document: &PickerHistoryDocument) -> bool {
         && document.identity.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-/// Undo restores removed identities without discarding newer citations.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Undo {
-    Removed { item: ItemRef, at: usize },
-    Reset { items: Vec<ItemRef>, overflowed: bool },
-}
-
 #[derive(Debug, Default)]
 pub struct List {
     path: Option<PathBuf>,
@@ -117,14 +108,6 @@ pub struct List {
     enabled: bool,
     pub forget_failed: bool,
     epoch: Arc<()>,
-    /// In the order first cited; each record once.
-    pub items: Vec<ItemRef>,
-    pub undo: Vec<Undo>,
-    /// References left off because the list reached the citation limit.
-    pub overflowed: bool,
-    pub revision: u32,
-    /// This run's citations per app, in the order first cited there; memory only.
-    here: Vec<(String, Vec<ItemRef>)>,
     /// Grouped deliveries from this run, without the groups read from disk.
     opening: Vec<RecentGroup>,
     /// Only the deliveries that have yet to be merged into the on-disk history.
@@ -184,49 +167,12 @@ impl List {
     pub(crate) fn apps(&self) -> impl Iterator<Item = &str> {
         self.entries.iter().map(|group| group.app.as_str())
     }
-    /// What this app's reference list holds: the references cited into it since
-    /// Ibis opened, in the order first cited there, that are still in the list
-    /// (Remove, Reset List and Undo apply to it too).
-    pub fn cited_here(&self, app: &str) -> Vec<ItemRef> {
-        self.app_items(app)
-            .iter()
-            .filter(|item| self.items.contains(item))
-            .cloned()
-            .collect()
-    }
-
-    /// References cited in this app, before any edits to a combined list.
-    pub(crate) fn app_items(&self, app: &str) -> &[ItemRef] {
-        self.here
-            .iter()
-            .find(|(id, _)| id == app)
-            .map_or(&[], |(_, cited)| cited.as_slice())
-    }
     fn forget(&mut self) {
         self.epoch = Arc::new(());
         self.entries = Arc::default();
-        self.here.clear();
         self.opening.clear();
         self.pending.clear();
         self.forget_failed = true;
-    }
-    pub(crate) fn note_here(&mut self, app: &str, items: &[ItemRef]) {
-        let at = match self.here.iter().position(|(id, _)| id == app) {
-            Some(at) => at,
-            None => {
-                if self.here.len() >= 20 {
-                    self.here.remove(0);
-                }
-                self.here.push((app.into(), Vec::new()));
-                self.here.len() - 1
-            }
-        };
-        let cited = &mut self.here[at].1;
-        for item in items {
-            if !cited.contains(item) && cited.len() < MAX_CITATION_ITEMS {
-                cited.push(item.clone());
-            }
-        }
     }
     fn record(
         &mut self,
@@ -235,9 +181,6 @@ impl List {
         document: Option<&PickerHistoryDocument>,
         items: &[ItemRef],
     ) {
-        if let Some(app) = app.filter(|app| valid(app) && Arc::ptr_eq(epoch, &self.epoch)) {
-            self.note_here(app, items);
-        }
         let Some(app) = app.filter(|app| valid(app) && self.enabled && Arc::ptr_eq(epoch, &self.epoch)) else {
             return;
         };
@@ -261,69 +204,6 @@ impl List {
         merge_group(Arc::make_mut(&mut self.entries), update.clone());
         merge_group(&mut self.opening, update.clone());
         merge_group(&mut self.pending, update);
-    }
-    pub fn add(&mut self, cited: impl IntoIterator<Item = ItemRef>) {
-        for item in cited {
-            if !self.items.contains(&item) {
-                if self.items.len() >= MAX_CITATION_ITEMS {
-                    self.overflowed = true;
-                } else {
-                    self.items.push(item);
-                }
-                self.revision = self.revision.wrapping_add(1);
-            }
-        }
-    }
-
-    fn push_undo(&mut self, undo: Undo) {
-        if self.undo.len() >= MAX_UNDO {
-            self.undo.remove(0);
-        }
-        self.undo.push(undo);
-    }
-
-    pub fn remove(&mut self, item: &ItemRef) {
-        if let Some(at) = self.items.iter().position(|existing| existing == item) {
-            let item = self.items.remove(at);
-            self.push_undo(Undo::Removed { item, at });
-            self.revision = self.revision.wrapping_add(1);
-        }
-    }
-
-    pub fn reset(&mut self) {
-        if !self.items.is_empty() {
-            let items = std::mem::take(&mut self.items);
-            let overflowed = std::mem::take(&mut self.overflowed);
-            self.push_undo(Undo::Reset { items, overflowed });
-            self.revision = self.revision.wrapping_add(1);
-        }
-    }
-
-    pub fn undo(&mut self) {
-        let (mut restored, overflowed) = match self.undo.pop() {
-            Some(Undo::Removed { item, at }) if !self.items.contains(&item) => {
-                let mut restored = self.items.clone();
-                restored.insert(at.min(restored.len()), item);
-                (restored, false)
-            }
-            Some(Undo::Reset { items, overflowed }) => (items, overflowed),
-            _ => return,
-        };
-        let newer = std::mem::take(&mut self.items);
-        let mut room = MAX_CITATION_ITEMS - newer.len();
-        restored.retain(|item| {
-            if newer.contains(item) {
-                return true;
-            }
-            let restore = room > 0;
-            room = room.saturating_sub(1);
-            self.overflowed |= !restore;
-            restore
-        });
-        self.overflowed |= overflowed;
-        self.items = restored;
-        self.add(newer);
-        self.revision = self.revision.wrapping_add(1);
     }
 }
 
@@ -366,9 +246,6 @@ impl Default for SessionReferences {
 impl SessionReferences {
     pub fn lock(&self) -> std::sync::MutexGuard<'_, List> {
         self.list.recover_lock()
-    }
-    pub fn items(&self) -> Vec<ItemRef> {
-        self.lock().items.clone()
     }
     pub fn record(
         &self,

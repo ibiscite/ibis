@@ -116,39 +116,6 @@ fn changed_record_refuses_commit_even_when_the_text_is_identical() {
         .unwrap();
     assert_eq!(fresh.text, shown.text);
 }
-
-#[test]
-fn a_record_the_style_cannot_write_is_named_and_keeps_its_neighbours() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("invented.bib");
-    std::fs::write(&path,"@book{others2026,title={Synthetic signals},author={Taylor, Avery and others},year={2026}}\n@book{morgan2025,title={Synthetic noise},author={Morgan, Ann},year={2025}}\n").unwrap();
-    let engine = Engine::new().unwrap().without_file_watches();
-    engine.open_file_observed(&path, &Cancellation::default()).unwrap();
-    let ids: Vec<_> = engine
-        .snapshot()
-        .unwrap()
-        .objects()
-        .iter()
-        .map(|object| object.object.id().clone())
-        .collect();
-    let shown = engine
-        .citations()
-        .bibliography(
-            SessionId::PICKER,
-            ids.clone(),
-            "apa".into(),
-            Cancellation::default(),
-            false,
-        )
-        .unwrap()
-        .run()
-        .unwrap()
-        .unwrap();
-    assert_eq!(shown.left_out, ["others2026"]);
-    assert!(shown.text.contains("Morgan, A. (2025)"));
-    assert!(!shown.text.contains("Taylor"));
-}
-
 #[test]
 fn a_full_registry_refuses_admission_without_evicting_a_connection() {
     let engine = engine();
@@ -198,7 +165,6 @@ fn golden_cases_have_the_same_preview_and_commit_through_the_session_api() {
                         .map(|object| object.fingerprints.cite.clone())
                         .unwrap_or_else(|| Fingerprint::of_bytes(b"missing")),
                     locator: pick.locator.clone(),
-                    locator_input: None,
                     form: pick.form,
                     prefix: (!pick.prefix.is_empty())
                         .then(|| pick.prefix.iter().map(|run| run.text.as_str()).collect()),
@@ -211,7 +177,6 @@ fn golden_cases_have_the_same_preview_and_commit_through_the_session_api() {
             keep_order: case.request.keep_order,
             input_language: case.request.input_language,
             output_locale: case.request.output_locale,
-            sample: false,
         };
         let preview = engine
             .citations()
@@ -356,78 +321,4 @@ fn oversized_reference_fields_are_refused_before_formatting_without_echoing_them
             "This citation has too much text. Shorten its fields or remove references."
         );
     }
-}
-
-/// Two invented works; only the second has a field that could not be converted.
-fn two_records_the_second_warned() -> Engine {
-    let LibraryObject::Record(first) = engine().snapshot().unwrap().objects()[0].object.clone() else {
-        panic!("record")
-    };
-    let mut second = first.clone();
-    second.id.key = "work-2".into();
-    second.citation_keys[0].value = "Second2026".into();
-    second.warnings = vec![CitationWarningCode::SourceField];
-    let objects = vec![LibraryObject::Record(first), LibraryObject::Record(second)];
-    Engine::from_snapshot(Arc::new(Snapshot::new(objects).unwrap()))
-}
-fn every_record(engine: &Engine, output: &str) -> Draft {
-    let snapshot = engine.snapshot().unwrap();
-    let items: Vec<_> = snapshot
-        .objects()
-        .iter()
-        .map(|record| json!({"id": record.object.id(), "cite": record.fingerprints.cite}))
-        .collect();
-    serde_json::from_value(json!({"items": items, "output": {"kind": "preset", "name": output}})).unwrap()
-}
-
-#[test]
-fn a_share_example_is_what_choosing_it_copies_and_keeps_the_shown_citation() {
-    let engine = two_records_the_second_warned();
-    let shown = engine
-        .citations()
-        .preview(
-            SessionId::PICKER,
-            every_record(&engine, "pandoc"),
-            Cancellation::default(),
-        )
-        .unwrap()
-        .run()
-        .unwrap();
-    let bibtex = OutputSpec::Preset { name: "bibtex".into() };
-    let example = engine
-        .citations()
-        .example(
-            SessionId::PICKER,
-            &shown.ticket,
-            &shown.content_hash,
-            bibtex,
-            Cancellation::default(),
-        )
-        .unwrap()
-        .run()
-        .unwrap()
-        .unwrap();
-    // The shown citation is still the one Enter copies.
-    let checked = engine
-        .citations()
-        .commit(SessionId::PICKER, &shown.ticket, &shown.content_hash)
-        .unwrap();
-    assert_eq!(checked.check(&engine).unwrap().content().text, shown.text);
-    drop(checked);
-    let chosen = engine
-        .citations()
-        .preview(
-            SessionId::PICKER,
-            every_record(&engine, "bibtex"),
-            Cancellation::default(),
-        )
-        .unwrap()
-        .run()
-        .unwrap();
-    let copied = engine
-        .citations()
-        .commit(SessionId::PICKER, &chosen.ticket, &chosen.content_hash)
-        .unwrap();
-    assert_eq!(copied.check(&engine).unwrap().content().text, example);
-    assert!(example.contains("Second2026"));
 }

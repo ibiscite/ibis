@@ -11,7 +11,8 @@ mod references;
 mod review;
 
 pub(crate) use checked_documents::CheckedDocuments;
-pub(crate) use library::{Beside, record_form};
+pub(crate) use library::Beside;
+pub use library::record_form;
 use offers::{Change, Memory, Offers};
 pub(crate) use offers::{Rename, Target};
 

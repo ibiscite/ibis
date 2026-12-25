@@ -530,6 +530,7 @@ pub enum PickerRowFlagKind {
     Retraction,
     Correction,
     DeadLink,
+    Unfinished,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -890,7 +891,16 @@ pub enum WordInsertion {
         stale: Option<String>,
     },
     /// Nothing was written.
-    Refused { reason: WordRefusal },
+    Refused {
+        reason: WordRefusal,
+    },
+    /// An unreadable citation stopped the insert before any write.
+    Damaged {
+        message: String,
+    },
+    WrittenWithWarning {
+        message: String,
+    },
     /// Word may or may not have written it.
     Unconfirmed {},
     /// Word didn't confirm the insert or that tracking was restored.
@@ -1411,6 +1421,10 @@ pub enum PickerIntent {
         target: Option<PickerEditTarget>,
     },
     ClosePalette,
+    CompleteScope {
+        shown: u64,
+        index: usize,
+    },
     RemoveFilter {
         query: String,
         start: usize,
@@ -1484,7 +1498,15 @@ pub enum PickerIntent {
         run_action: bool,
     },
     /// Stage all pending references and clear the search. Never removes one.
-    Add,
+    Add {
+        shown: Option<u64>,
+        /// The reference whose details were open.
+        details: Option<ItemRef>,
+    },
+    /// A fresh press in an empty search.
+    Backspace {
+        shown: u64,
+    },
     /// Open a reference: its PDF, else its link. Without `item`, the one
     /// highlighted once earlier input is answered.
     OpenReference {
@@ -1735,6 +1757,8 @@ pub struct PickerState {
     /// Rises with every reply, so a shell can drop one that arrives late.
     pub revision: u64,
     pub query: String,
+    /// This reply sets the search unless the person has typed since.
+    pub query_set: bool,
     /// The next key replaces this search: it came back with the picker, or from the selection.
     pub query_selected: bool,
     /// After `Dismiss`: how long the unfinished work stays, only in this engine. No update

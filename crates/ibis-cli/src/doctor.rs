@@ -144,6 +144,14 @@ impl Checks {
                 chosen.app
             ));
         }
+        if defaults == Defaults::App
+            && !args.contains_id("config")
+            && let Ok((_, path)) = crate::settings_backup::settings_file()
+            && let Some(loaded) = health::inspect_config(path, cancel)
+            && diagnostics::settings_reason(Some(&loaded)) == "backup-folder-missing"
+        {
+            config = config_report(Some(loaded));
+        }
         let libraries = match app {
             // Why the app's libraries could not be read, in the words other commands use.
             Some(Err(failure)) if matches.get_flag("app-libraries") || failure.code() != ErrorCode::Usage => {
@@ -183,7 +191,7 @@ impl Checks {
     fn findings(&self) -> bool {
         [&self.libraries, &self.config, &self.adapters]
             .iter()
-            .any(|check| check["status"] == "failed")
+            .any(|check| check["status"] == "failed" || check["status"] == "findings")
             || self
                 .sources
                 .iter()
@@ -355,6 +363,9 @@ fn check(status: &str, reason: &str) -> Value {
 
 fn config_report(loaded: Option<settings::Loaded>) -> Value {
     let reason = diagnostics::settings_reason(loaded.as_ref());
+    if reason == "backup-folder-missing" {
+        return json!({"status":"findings","code":reason,"message":cli("settings-backup-folder-missing", &[]),"from_backup":false});
+    }
     let mut result = check(if reason == "config-ok" { "ok" } else { "failed" }, reason);
     result["from_backup"] = json!(loaded.is_some_and(|loaded| loaded.from_backup));
     result
@@ -385,8 +396,7 @@ fn look(
     cancel: &Cancellation,
 ) -> Result<Vec<Looked>, Failure> {
     let file = |path: &PathBuf, chosen_in| Looked {
-        library: health::inspect_file(health::InspectionPolicy::ReadOnly, path, cancel)
-            .map_err(|reason| (LibraryKind::File, "failed", reason)),
+        library: health::inspect_file(path, cancel).map_err(|reason| (LibraryKind::File, "failed", reason)),
         chosen_in,
     };
     let zotero = |chosen_in| Looked {

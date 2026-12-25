@@ -1189,6 +1189,7 @@ fn a_lookup_sends_nothing_unticked_changed_or_alike() {
         at_first.contains("unknown") && !at_first.contains("first"),
         "{at_first}"
     );
+    assert_eq!(first.look_up.as_deref(), Some("Try Again"));
     assert_eq!(first.rows.len(), 4, "{}", json!(first.rows));
     let look_up = |review: &IntakeReview, picks| {
         let revision = review.revision;
@@ -1223,10 +1224,19 @@ fn a_lookup_sends_nothing_unticked_changed_or_alike() {
     // Saving asks nothing, also when it has to show the review again.
     let private = row(&changed, "10.5555/private");
     let unknown = row(&changed, "10.5555/unknown");
+    assert!(
+        page.work
+            .change_library(SaveIntake {
+                revision: changed.revision,
+                picks: vec![unknown]
+            })
+            .is_err()
+    );
+    assert_eq!(asked(), "");
     paper(page.dir.path(), "third", "Another invented third", "10.5555/another");
     let again = page.review(SaveIntake {
         revision: changed.revision,
-        picks: vec![private, unknown],
+        picks: vec![private],
     });
     assert_eq!(asked(), "");
     assert!(titles(&again).contains(&"Another invented third"));
@@ -1274,16 +1284,48 @@ fn a_tick_stays_with_the_file_it_was_given_to() {
 
 #[test]
 fn intake_offline_keeps_what_was_given_and_reads_a_case_here() {
-    let mut page = Page::new("");
+    let page = Page::new("");
     page.settings(json!({"online_actions":false}));
     let all =
         page.pasted("10.1234/invented\n9780306406157\narXiv:2301.12345\n12345678\nhttps://example.org/invented/page");
     assert_eq!(all.rows.len(), 5);
     let off = |row: &IntakeRow| row.reason.contains("Online actions are off");
     assert!(all.rows.iter().all(off), "{}", json!(all.rows));
-    page.change(ticked(&all));
-    assert_eq!(page.all().total, 5);
-    assert!(page.text().contains("https://example.org/invented/page"));
+    assert!(all.rows.iter().all(|row| row.reason.contains("Not looked up yet")));
+    assert!(
+        page.work
+            .change_library(SaveIntake {
+                revision: all.revision,
+                picks: vec![0]
+            })
+            .is_err()
+    );
+    assert_eq!(page.text(), "");
+    assert!(all.rows.iter().all(|row| row.title_prompt.is_some()));
+    assert!(
+        page.work
+            .change_library(ReviewTitles {
+                revision: all.revision,
+                picks: vec![0],
+                titles: vec!["10.1234/invented".into()]
+            })
+            .is_err()
+    );
+    let titled = page.review(ReviewTitles {
+        revision: all.revision,
+        picks: vec![0],
+        titles: vec!["Invented tides".into()],
+    });
+    let index = titled
+        .rows
+        .iter()
+        .position(|row| row.title == "Invented tides")
+        .unwrap();
+    page.change(SaveIntake {
+        revision: titled.revision,
+        picks: vec![index],
+    });
+    assert!(page.text().contains("Invented tides"));
     let case = page.pasted("Reed v. Marsh, 410 U.S. 113 (1973)");
     assert!(!off(&case.rows[0]), "{}", json!(case.rows));
     assert!(case.rows[0].details.len() > 2, "{}", json!(case.rows));

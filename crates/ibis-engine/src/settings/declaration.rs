@@ -171,9 +171,6 @@ pub enum Binding {
     Action {
         key: Action,
     },
-    OpenLink {
-        url: &'static str,
-    },
     /// The control carries its own operation (detail, library, integration or field).
     Control,
     /// Open the declared detail with a summary of its current state.
@@ -258,7 +255,6 @@ pub enum StatusEffect {
 #[schemars(rename = "SettingsButtonCommand")]
 pub enum Action {
     ReloadLibrary,
-    OpenPage,
     OpenLanguageSettings,
     CopyDiagnostics,
     OpenSettingsFile,
@@ -441,37 +437,6 @@ macro_rules! rows {
 }
 ibis_core::preference_table!(rows);
 
-/// A row bound to a fact the shell owns.
-struct Fact {
-    id: RowId,
-    label: &'static str,
-    help_line: &'static str,
-    help: &'static str,
-    search_words: &'static [&'static str],
-    control: Control,
-    key: Native,
-    capability: Capability,
-}
-
-impl From<Fact> for Row {
-    fn from(fact: Fact) -> Self {
-        Self {
-            id: fact.id,
-            label: fact.label,
-            help_line: fact.help_line,
-            help: fact.help,
-            search_words: fact.search_words,
-            control: fact.control,
-            binding: Binding::Native { key: fact.key },
-            enabled_when: None,
-            capability: fact.capability,
-
-            settings_key: None,
-            target: None,
-        }
-    }
-}
-
 fn group(id: &'static str, title: Option<&'static str>, rows: Vec<Row>) -> Group {
     Group {
         id,
@@ -482,38 +447,13 @@ fn group(id: &'static str, title: Option<&'static str>, rows: Vec<Row>) -> Group
     }
 }
 
-/// The libraries Ibis searches, each with its status and fix.
-fn library_row() -> Row {
-    Row {
-        id: RowId::Library,
-        label: "picker-library-region",
-        help_line: "picker-native-settings-library-description",
-        help: "picker-native-settings-library-description",
-        search_words: &[
-            "picker-find-source-unnamed",
-            "picker-native-settings-replace-library",
-            "palette-words-choose-source",
-            "choice-use-zotero",
-        ],
-        control: Control::Library {
-            choose: "picker-choose-library-menu",
-        },
-        binding: Binding::Control,
-        enabled_when: None,
-        capability: Capability::Always,
-
-        settings_key: None,
-        target: None,
-    }
-}
-
 /// The opening shortcut. Linux's desktop portal owns it; the Mac and Windows record it.
 pub(super) fn shortcut_help_line_id() -> &'static str {
     shortcut_row(Platform::HERE).help_line
 }
 
 pub(super) fn library_help_line_id() -> &'static str {
-    library_row().help_line
+    "picker-native-settings-library-description"
 }
 
 pub(super) fn picker_key_help_lines() -> impl Iterator<Item = (PickerActionId, &'static str)> {
@@ -534,39 +474,44 @@ fn shortcut_row(platform: Platform) -> Row {
         Platform::Windows => ("settings-shortcut-edge-line", "settings-shortcut-edge"),
         Platform::Linux => ("settings-shortcut-line", "settings-shortcut-line"),
     };
-    Fact {
-        id: RowId::Shortcut,
-        label: "picker-native-open",
-        help_line,
+    Row {
         help,
         search_words: &["settings-shortcut-words", "shortcuts-use-default"],
-        control: Control::Shortcut {
-            recordable,
-            unavailable: (!recordable).then_some("shortcuts-refusal-unavailable"),
-        },
-        key: Native::OpeningShortcut,
-        capability: Capability::Always,
+        ..command_row(
+            RowId::Shortcut,
+            "picker-native-open",
+            help_line,
+            Control::Shortcut {
+                recordable,
+                unavailable: (!recordable).then_some("shortcuts-refusal-unavailable"),
+            },
+            Binding::Native {
+                key: Native::OpeningShortcut,
+            },
+        )
     }
-    .into()
 }
 
 /// Whether the system lets Ibis paste, with the way to allow it.
 fn paste_access_row(platform: Platform) -> Row {
-    Fact {
-        id: RowId::PasteAccess,
-        label: "picker-native-settings-paste-access",
-        help_line: "settings-paste-access-line",
+    Row {
         help: if matches!(platform, Platform::Linux) {
             "settings-paste-access-line"
         } else {
             "general-paste-guide-why"
         },
         search_words: &["settings-paste-words", "settings-permission-words"],
-        control: Control::Status { states: PASTE_ACCESS },
-        key: Native::PasteAccess,
         capability: Capability::PastePermission,
+        ..command_row(
+            RowId::PasteAccess,
+            "picker-native-settings-paste-access",
+            "settings-paste-access-line",
+            Control::Status { states: PASTE_ACCESS },
+            Binding::Native {
+                key: Native::PasteAccess,
+            },
+        )
     }
-    .into()
 }
 
 /// The sidebar in display order, with each system's icon beside the page title.
@@ -646,32 +591,38 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                     "settings-updates",
                     vec![
                         updates_row(),
-                        Fact {
-                            id: R::AutomaticUpdates,
-                            label: "settings-updates-automatic",
-                            help_line: "settings-updates-automatic-line",
+                        Row {
                             help: "settings-updates-automatic-description",
                             search_words: &["settings-updates-words"],
-                            control: Control::Toggle { default: true },
-                            key: Native::AutomaticUpdates,
                             capability: Capability::Updates,
-                        }
-                        .into(),
-                        Fact {
-                            id: R::UpdateChannel,
-                            label: "settings-updates-channel",
-                            help_line: "settings-updates-channel-line",
+                            ..command_row(
+                                R::AutomaticUpdates,
+                                "settings-updates-automatic",
+                                "settings-updates-automatic-line",
+                                Control::Toggle { default: true },
+                                Binding::Native {
+                                    key: Native::AutomaticUpdates,
+                                },
+                            )
+                        },
+                        Row {
                             help: "settings-updates-channel-description",
                             search_words: &["settings-updates-words"],
-                            control: Control::Choice {
-                                options: UPDATE_CHANNELS,
-                                default: "stable",
-                                style: ChoiceStyle::Segmented,
-                            },
-                            key: Native::UpdateChannel,
                             capability: Capability::Updates,
-                        }
-                        .into(),
+                            ..command_row(
+                                R::UpdateChannel,
+                                "settings-updates-channel",
+                                "settings-updates-channel-line",
+                                Control::Choice {
+                                    options: UPDATE_CHANNELS,
+                                    default: "stable",
+                                    style: ChoiceStyle::Segmented,
+                                },
+                                Binding::Native {
+                                    key: Native::UpdateChannel,
+                                },
+                            )
+                        },
                     ],
                 ),
                 section(
@@ -762,12 +713,15 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                     "source",
                     "settings-library-source",
                     vec![
-                        Row {
-                            help_line: "settings-source-status",
-                            help: "settings-source-status",
-                            search_words: &[],
-                            ..library_row()
-                        },
+                        command_row(
+                            R::Library,
+                            "picker-library-region",
+                            "settings-source-status",
+                            Control::Library {
+                                choose: "picker-choose-library-menu",
+                            },
+                            Binding::Control,
+                        ),
                         detail(
                             R::LibraryDetails,
                             "settings-library-details",
@@ -1104,20 +1058,18 @@ fn shortcut_groups(platform: Platform) -> Vec<Group> {
         (Section::Help, "help", "settings-keys-help"),
     ];
     let key_row = |(command, id)| Row {
-        id,
-        label: crate::keys::label_id(command),
-        help_line: "settings-key-line",
         help: "settings-key-help",
         search_words: &["settings-key-words"],
-        control: Control::Shortcut {
-            recordable: true,
-            unavailable: None,
-        },
-        binding: Binding::PickerKey { command },
-        enabled_when: None,
-        capability: Capability::Always,
-        settings_key: None,
-        target: None,
+        ..command_row(
+            id,
+            crate::keys::label_id(command),
+            "settings-key-line",
+            Control::Shortcut {
+                recordable: true,
+                unavailable: None,
+            },
+            Binding::PickerKey { command },
+        )
     };
     let mut groups = Vec::new();
     let mut unkeyed = Vec::new();
@@ -1284,17 +1236,11 @@ fn access_row(
     states: &'static [StatusState],
     capability: Capability,
 ) -> Row {
-    Fact {
-        id,
-        label,
-        help_line: line,
-        help: line,
+    Row {
         search_words: &["settings-permission-words"],
-        control: Control::Status { states },
-        key,
         capability,
+        ..command_row(id, label, line, Control::Status { states }, Binding::Native { key })
     }
-    .into()
 }
 
 const fn status(id: &'static str, text: &'static str, action: StatusEffect, label: &'static str) -> StatusState {
@@ -1334,17 +1280,17 @@ const PORTAL_ACCESS: &[StatusState] = &[
     ),
 ];
 fn login_row() -> Row {
-    Fact {
-        id: RowId::LoginItem,
-        label: "general-login-label",
-        help_line: "general-login-description",
-        help: "general-login-description",
+    Row {
         search_words: &["settings-startup-words"],
-        control: Control::Toggle { default: false },
-        key: Native::LoginItem,
         capability: Capability::LoginItem,
+        ..command_row(
+            RowId::LoginItem,
+            "general-login-label",
+            "general-login-description",
+            Control::Toggle { default: false },
+            Binding::Native { key: Native::LoginItem },
+        )
     }
-    .into()
 }
 
 /// The release channel shared by the native updaters.
@@ -1360,97 +1306,77 @@ const UPDATE_CHANNELS: &[OptionLabel] = &[
 ];
 
 fn updates_row() -> Row {
-    Fact {
-        id: RowId::Updates,
-        label: "settings-updates-check",
-        help_line: "settings-updates-check-description",
-        help: "settings-updates-check-description",
+    Row {
         search_words: &["settings-updates-words"],
-        control: Control::Status { states: UPDATES },
-        key: Native::Updates,
         capability: Capability::Updates,
+        ..command_row(
+            RowId::Updates,
+            "settings-updates-check",
+            "settings-updates-check-description",
+            Control::Status { states: UPDATES },
+            Binding::Native { key: Native::Updates },
+        )
     }
-    .into()
 }
 
 fn editor_row() -> Row {
     Row {
-        id: RowId::EditorEndpoint,
-        label: "citations-editor",
-        help_line: "settings-permission-editor-line",
         help: "citations-editor-description",
         search_words: &["citations-editor-words"],
-        control: Control::EditorEndpoint,
-        binding: Binding::Control,
-        enabled_when: None,
-        capability: Capability::Always,
-
-        settings_key: None,
-        target: None,
+        ..command_row(
+            RowId::EditorEndpoint,
+            "citations-editor",
+            "settings-permission-editor-line",
+            Control::EditorEndpoint,
+            Binding::Control,
+        )
     }
 }
 
 /// Each online service's switch, drawn by the engine's detail page.
 fn online_services_row() -> Row {
     Row {
-        id: RowId::OnlineServices,
-        label: "settings-online-services",
-        help_line: "settings-online-services-line",
         help: "settings-online-services-help",
         search_words: &["settings-online-services-words"],
-        control: Control::Detail {
-            button: None,
-            target: Detail::OnlineServices {},
-        },
-        binding: Binding::Control,
-        // The detail also manages local keys. Only its network switches depend on consent.
-        enabled_when: None,
-        capability: Capability::Always,
-
-        settings_key: None,
-        target: None,
+        ..detail(
+            RowId::OnlineServices,
+            "settings-online-services",
+            "settings-online-services-line",
+            None,
+            Detail::OnlineServices {},
+        )
     }
 }
 
 /// The email Unpaywall asks for; Unpaywall stays off until one is set.
 fn unpaywall_email_row() -> Row {
     Row {
-        id: RowId::UnpaywallEmail,
-        label: "settings-unpaywall-email",
-        help_line: "settings-unpaywall-email-line",
-        help: "settings-unpaywall-email-line",
         search_words: &["settings-online-services-words"],
-        control: Control::Text {
-            placeholder: Some("settings-unpaywall-email-placeholder"),
-        },
-        binding: Binding::Control,
         enabled_when: Some(Condition::On {
             key: Preference::OnlineActions,
         }),
-        capability: Capability::Always,
-
-        settings_key: None,
-        target: None,
+        ..command_row(
+            RowId::UnpaywallEmail,
+            "settings-unpaywall-email",
+            "settings-unpaywall-email-line",
+            Control::Text {
+                placeholder: Some("settings-unpaywall-email-placeholder"),
+            },
+            Binding::Control,
+        )
     }
 }
 
 fn ai_row() -> Row {
     Row {
-        id: RowId::AiApps,
-        label: "ai-apps-group",
-        help_line: "ai-apps-description",
-        help: "ai-apps-description",
         search_words: &["ai-apps-words"],
-        control: Control::Detail {
-            button: None,
-            target: Detail::Assistants {},
-        },
-        binding: Binding::Control,
-        enabled_when: None,
-        capability: Capability::Always,
-
-        settings_key: None,
-        target: None,
+        ..detail(
+            RowId::AiApps,
+            "ai-apps-group",
+            "ai-apps-description",
+            None,
+            Detail::Assistants {},
+        )
     }
 }
 
@@ -1464,21 +1390,14 @@ pub(crate) fn integration_row(
     search: &'static [&'static str],
 ) -> Row {
     Row {
-        id,
-        label,
-        help_line: line,
         help,
         search_words: search,
-        control: Control::Integration { app },
-        binding: Binding::Control,
-        enabled_when: None,
         capability: if app == WritingApp::Word {
             Capability::WordPane
         } else {
             Capability::Always
         },
-        settings_key: None,
-        target: None,
+        ..command_row(id, label, line, Control::Integration { app }, Binding::Control)
     }
 }
 
@@ -2084,11 +2003,7 @@ impl Platform {
     }
 
     pub const fn id(self) -> &'static str {
-        match self {
-            Self::MacOS => "macos",
-            Self::Windows => "windows",
-            Self::Linux => "linux",
-        }
+        crate::app_context::system_name(self.system())
     }
 
     fn supports(self, capability: Capability) -> bool {
@@ -2323,23 +2238,16 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         }
     }
     for id in [
-        onboarding.title,
         "shortcuts-configure",
         "settings-matching",
         "settings-clear-query",
         "onboarding-card-close",
-        "settings-doi-field",
         "settings-import-button",
         "settings-export-button",
-        "settings-licence-no-text",
         "settings-copy-key",
         "settings-pause-ai",
         "settings-resume-ai",
         "app-tray-help",
-        "settings-pause-paste",
-        "app-tray-help",
-        "settings-resume-paste",
-        "settings-tool-installed",
         "settings-reset-page-confirm",
         "settings-cancel",
         // The title of the question a Google Docs sidebar asks, while its row rests.
@@ -2348,8 +2256,6 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "picker-order-style",
         "picker-order-kept",
         "picker-word-not-done",
-        "settings-library-path",
-        "settings-library-details",
         "settings-detail-refresh",
         "settings-tool-path-installed",
         "settings-custom-style-load",
@@ -2358,17 +2264,8 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "settings-open-failed",
         "settings-page-reset-done",
         "settings-reset-row",
-        "settings-copy-key",
-        "settings-about-creator",
-        "settings-licences-search",
-        "settings-citation-style-default",
-        "settings-format-default",
-        "settings-zotero-profile-default",
-        "settings-import-confirm",
-        "settings-import-confirm-line",
         "settings-found-title",
         "settings-use-found",
-        "settings-welcome-library-line",
         "about-fact-thoth",
         "about-fact-scarlet",
         "about-fact-bill",
@@ -2376,7 +2273,6 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "about-fact-label",
         "onboarding-progress",
         "onboarding-back",
-        "onboarding-next",
     ] {
         add(id)?;
     }
@@ -2490,13 +2386,13 @@ mod tests {
             .chain(welcome.writing.iter().flat_map(|place| &place.setup))
         {
             assert_eq!(
-                matches!(row.binding, Binding::Action { .. } | Binding::OpenLink { .. }),
+                matches!(row.binding, Binding::Action { .. }),
                 matches!(row.control, Control::Action { .. }),
                 "{platform:?} {:?}",
                 row.id
             );
             if let Binding::Action { key } = row.binding {
-                assert_eq!(matches!(key, Action::OpenPage), row.target.is_some());
+                assert!(row.target.is_none());
                 if matches!(key, Action::OpenLanguageSettings) {
                     assert!(matches!(platform, Platform::MacOS));
                 }
@@ -2770,7 +2666,6 @@ mod tests {
                 .filter_map(|row| match row.binding {
                     Binding::Preference { key } => Some(key.file_key()),
                     Binding::Native { .. }
-                    | Binding::OpenLink { .. }
                     | Binding::Action { .. }
                     | Binding::PickerKey { .. }
                     | Binding::Control

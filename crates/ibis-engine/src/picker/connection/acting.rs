@@ -18,7 +18,13 @@ impl<'a> Connection<'a> {
 
     pub(super) fn act(&mut self, intent: PickerIntent) -> Result<PickerState, EngineError> {
         // Some connection-owned intents never reach the session.
-        self.session.observe_input(&intent);
+        let before = self.session.observe_input(&intent);
+        let mut state = self.apply_intent(intent)?;
+        state.query_set = before.is_some_and(|text| text != state.query);
+        Ok(state)
+    }
+
+    fn apply_intent(&mut self, intent: PickerIntent) -> Result<PickerState, EngineError> {
         if self.session.app_reference_list().is_some() {
             self.history().enabled(&self.settings);
         }

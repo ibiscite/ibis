@@ -528,6 +528,11 @@ def journey(app, env, step):
                 wait(process, lambda: act(home, "HomeLibraryFocus", reviewQuery={"id": "LibraryAdd"}),
                      "Add in My Library")
                 look(picture(home))
+                press(home, check.CTRL, 0xBC)
+                settings = window("Ibis Settings")
+                press(settings, check.ESCAPE)
+                wait(process, lambda: settings not in driver.windows(), "Settings to close")
+                show_window(driver, process, "Ibis")
                 press(home, 0x12, 0x73)
                 wait(process, lambda: home not in driver.windows(), "Home to close")
 

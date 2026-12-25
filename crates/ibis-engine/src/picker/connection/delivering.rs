@@ -315,14 +315,29 @@ impl<'a> Connection<'a> {
             }
             Err(error) => {
                 self.services.problems.note(method, error.problem());
-                let error = match error {
-                    crate::citations::SessionError::Engine(error) => error,
-                    _ => ErrorCode::Cancelled.into(),
+                use crate::citations::SessionError;
+                let refusal = match error {
+                    SessionError::WriterRefused(reason) => {
+                        let error = EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::NotTaken);
+                        ShellError {
+                            text: reason.sentence(Some(self.language)),
+                            ..self.refusal(error)
+                        }
+                    }
+                    SessionError::Engine(error) if error.reason == Some(ErrorReason::NotTaken) => {
+                        let app = target_label.as_deref().unwrap_or_default();
+                        ShellError {
+                            text: crate::catalogue::say(self.language, "picker-delivery-not-taken", &[("app", app)]),
+                            ..self.refusal(error)
+                        }
+                    }
+                    SessionError::Engine(error) => self.refusal(error),
+                    _ => self.refusal(ErrorCode::Cancelled.into()),
                 };
-                if error.reason == Some(ErrorReason::NotTaken) {
-                    self.session.not_taken();
+                if refusal.reason == Some(ErrorReason::NotTaken) {
+                    self.session.not_taken(&refusal.text);
                 }
-                Ok(Turned::Reply(Err(self.refusal(error))))
+                Ok(Turned::Reply(Err(refusal)))
             }
         }
     }

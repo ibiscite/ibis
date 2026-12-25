@@ -488,16 +488,3 @@ pub fn picker_filter_tokens(query: &str) -> impl Iterator<Item = (usize, &str)> 
         valid.then_some((token.as_ptr() as usize - query.as_ptr() as usize, token))
     })
 }
-
-pub fn without_filters(query: &str) -> Option<String> {
-    let mut removed = false;
-    let plain = split(query, char::is_whitespace)
-        .filter(|token| !token.is_empty())
-        .filter(|token| {
-            let keep = field(token.strip_prefix('-').unwrap_or(token)).0.is_none();
-            removed |= !keep;
-            keep
-        })
-        .collect::<Vec<_>>();
-    removed.then(|| plain.join(" "))
-}

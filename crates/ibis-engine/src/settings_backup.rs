@@ -110,8 +110,7 @@ pub fn message(error: &BackupError) -> String {
         }
         BackupError::NotSaved(_) => say(None, "settings-backup-not-saved", &[]),
         BackupError::NotDownloaded => {
-            let platform = serde_json::to_value(crate::SYSTEM).ok();
-            let platform = platform.as_ref().and_then(serde_json::Value::as_str).unwrap_or("other");
+            let platform = crate::app_context::system_name(crate::SYSTEM);
             say(None, "settings-backup-not-downloaded", &[("platform", platform)])
         }
         BackupError::Unreadable(error) if error.kind() == io::ErrorKind::NotFound => {

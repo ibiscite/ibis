@@ -190,14 +190,12 @@ enum SettingsBinding: Hashable, Sendable {
     case preference(key: SettingsPreference)
     case native(key: SettingsNative)
     case action(key: SettingsButtonCommand)
-    case openLink(url: String)
     case control
     case detailLink
     case pickerKey(command: PickerActionId)
 }
 enum SettingsButtonCommand: String, Hashable, Sendable {
     case reloadLibrary = "reload-library"
-    case openPage = "open-page"
     case openLanguageSettings = "open-language-settings"
     case copyDiagnostics = "copy-diagnostics"
     case openSettingsFile = "open-settings-file"
@@ -3307,7 +3305,6 @@ enum SettingsDeclaration {
         "recommended-why-online": .recommendedWhyOnline,
         "recommended-why-recent": .recommendedWhyRecent,
         "settings-about-app-name": .settingsAboutAppName,
-        "settings-about-creator": .settingsAboutCreator,
         "settings-about-licence": .settingsAboutLicence,
         "settings-about-licence-line": .settingsAboutLicenceLine,
         "settings-about-links": .settingsAboutLinks,
@@ -3338,7 +3335,6 @@ enum SettingsDeclaration {
         "settings-choose": .settingsChoose,
         "settings-citation-locale": .settingsCitationLocale,
         "settings-citation-locale-line": .settingsCitationLocaleLine,
-        "settings-citation-style-default": .settingsCitationStyleDefault,
         "settings-citing": .settingsCiting,
         "settings-citing-formats": .settingsCitingFormats,
         "settings-clear-history": .settingsClearHistory,
@@ -3363,7 +3359,6 @@ enum SettingsDeclaration {
         "settings-detail-refresh": .settingsDetailRefresh,
         "settings-diagnostics": .settingsDiagnostics,
         "settings-diagnostics-line": .settingsDiagnosticsLine,
-        "settings-doi-field": .settingsDoiField,
         "settings-double-click": .settingsDoubleClick,
         "settings-double-click-line": .settingsDoubleClickLine,
         "settings-double-click-words": .settingsDoubleClickWords,
@@ -3374,14 +3369,11 @@ enum SettingsDeclaration {
         "settings-file": .settingsFile,
         "settings-file-line": .settingsFileLine,
         "settings-file-open": .settingsFileOpen,
-        "settings-format-default": .settingsFormatDefault,
         "settings-found-title": .settingsFoundTitle,
         "settings-general": .settingsGeneral,
         "settings-google-docs": .settingsGoogleDocs,
         "settings-import": .settingsImport,
         "settings-import-button": .settingsImportButton,
-        "settings-import-confirm": .settingsImportConfirm,
-        "settings-import-confirm-line": .settingsImportConfirmLine,
         "settings-import-line": .settingsImportLine,
         "settings-install-cli": .settingsInstallCli,
         "settings-install-cli-button": .settingsInstallCliButton,
@@ -3407,7 +3399,6 @@ enum SettingsDeclaration {
         "settings-library-details": .settingsLibraryDetails,
         "settings-library-details-description": .settingsLibraryDetailsDescription,
         "settings-library-include": .settingsLibraryInclude,
-        "settings-library-path": .settingsLibraryPath,
         "settings-library-reload": .settingsLibraryReload,
         "settings-library-reload-line": .settingsLibraryReloadLine,
         "settings-library-source": .settingsLibrarySource,
@@ -3417,8 +3408,6 @@ enum SettingsDeclaration {
         "settings-libreoffice-line": .settingsLibreofficeLine,
         "settings-libreoffice-needed": .settingsLibreofficeNeeded,
         "settings-libreoffice-words": .settingsLibreofficeWords,
-        "settings-licence-no-text": .settingsLicenceNoText,
-        "settings-licences-search": .settingsLicencesSearch,
         "settings-matching": .settingsMatching,
         "settings-monochrome-menu-bar": .settingsMonochromeMenuBar,
         "settings-monochrome-menu-bar-line": .settingsMonochromeMenuBarLine,
@@ -3449,7 +3438,6 @@ enum SettingsDeclaration {
         "settings-paste-words": .settingsPasteWords,
         "settings-pause-ai": .settingsPauseAi,
         "settings-pause-ai-line": .settingsPauseAiLine,
-        "settings-pause-paste": .settingsPausePaste,
         "settings-permission-ai-line": .settingsPermissionAiLine,
         "settings-permission-editor-line": .settingsPermissionEditorLine,
         "settings-permission-off": .settingsPermissionOff,
@@ -3504,7 +3492,6 @@ enum SettingsDeclaration {
         "settings-reset-picker-keys-line": .settingsResetPickerKeysLine,
         "settings-reset-row": .settingsResetRow,
         "settings-resume-ai": .settingsResumeAi,
-        "settings-resume-paste": .settingsResumePaste,
         "settings-row-authors": .settingsRowAuthors,
         "settings-row-authors-line": .settingsRowAuthorsLine,
         "settings-row-citekey": .settingsRowCitekey,
@@ -3535,7 +3522,6 @@ enum SettingsDeclaration {
         "settings-surprises-words": .settingsSurprisesWords,
         "settings-text-size-words": .settingsTextSizeWords,
         "settings-tips-words": .settingsTipsWords,
-        "settings-tool-installed": .settingsToolInstalled,
         "settings-tool-path-installed": .settingsToolPathInstalled,
         "settings-unpaywall-email": .settingsUnpaywallEmail,
         "settings-unpaywall-email-line": .settingsUnpaywallEmailLine,
@@ -3626,7 +3612,6 @@ enum SettingsDeclaration {
         "settings-zotero-better-bibtex": .settingsZoteroBetterBibtex,
         "settings-zotero-groups": .settingsZoteroGroups,
         "settings-zotero-profile": .settingsZoteroProfile,
-        "settings-zotero-profile-default": .settingsZoteroProfileDefault,
         "settings-zotero-profile-line": .settingsZoteroProfileLine,
         "settings-zotero-web": .settingsZoteroWeb,
         "settings-zotero-web-key": .settingsZoteroWebKey,

@@ -9,6 +9,7 @@
 
 use super::session::PickerSession;
 use crate::delivered::Deliveries;
+use crate::service::now_ms;
 use crate::service::verification::ConfirmedWork;
 use crate::settings::{LibrarySetting, writer_lock};
 use crate::{Engine, request};
@@ -19,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime};
 
 pub const KEPT_FOR: Duration = Duration::from_secs(PICKER_DRAFT_RETENTION_SECONDS);
 const MAX_BYTES: u64 = 256 * 1024;
@@ -209,6 +210,7 @@ impl Drafts {
 /// citation is available to an engine recovering from the file.
 #[derive(Default)]
 pub struct PickerResume {
+    pub(super) not_taken: Option<ibis_core::contract::picker::PickerStatus>,
     pub(super) citation: PickerDraft,
     pub(super) query: String,
     /// The next key replaces the search: nobody typed it in this opening.
@@ -226,6 +228,7 @@ impl PickerResume {
     /// What the search shows while the library is still being read. The rest waits for it.
     pub(super) fn while_loading(&self) -> Self {
         Self {
+            not_taken: self.not_taken.clone(),
             query: self.query.clone(),
             typed: self.typed.clone(),
             ..Self::default()
@@ -305,12 +308,6 @@ impl PickerSession {
             .filter(|id| crate::outputs::is_custom_style(id) || crate::outputs::find(id).is_some());
         self.restored(found, missing, draft.keep_order, held);
     }
-}
-
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_millis() as u64)
 }
 
 #[cfg(test)]

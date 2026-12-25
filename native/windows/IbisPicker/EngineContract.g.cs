@@ -2378,6 +2378,7 @@ public sealed partial record HomeJobState(
 [JsonDerivedType(typeof(HomeLibraryChangeAttachPdf), "attach-pdf")]
 [JsonDerivedType(typeof(HomeLibraryChangeReadIntake), "read-intake")]
 [JsonDerivedType(typeof(HomeLibraryChangeLookUpIntake), "look-up-intake")]
+[JsonDerivedType(typeof(HomeLibraryChangeReviewTitles), "review-titles")]
 [JsonDerivedType(typeof(HomeLibraryChangeSaveIntake), "save-intake")]
 public abstract partial record HomeLibraryChange;
 public sealed partial record HomeLibraryChangeSave(
@@ -2396,6 +2397,10 @@ public sealed partial record HomeLibraryChangeReadIntake(
 public sealed partial record HomeLibraryChangeLookUpIntake(
     [property: JsonPropertyName("picks"), JsonRequired] ulong[] Picks,
     [property: JsonPropertyName("revision"), JsonRequired] ulong Revision) : HomeLibraryChange;
+public sealed partial record HomeLibraryChangeReviewTitles(
+    [property: JsonPropertyName("picks"), JsonRequired] ulong[] Picks,
+    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
+    [property: JsonPropertyName("titles"), JsonRequired] string[] Titles) : HomeLibraryChange;
 public sealed partial record HomeLibraryChangeSaveIntake(
     [property: JsonPropertyName("picks"), JsonRequired] ulong[] Picks,
     [property: JsonPropertyName("revision"), JsonRequired] ulong Revision) : HomeLibraryChange;
@@ -2918,7 +2923,8 @@ public sealed partial record IntakeRow(
     [property: JsonPropertyName("reason"), JsonRequired] string Reason,
     [property: JsonPropertyName("state"), JsonRequired] IntakeState State,
     [property: JsonPropertyName("title"), JsonRequired] string Title,
-    [property: JsonPropertyName("existing")] ItemRef? Existing = null);
+    [property: JsonPropertyName("existing")] ItemRef? Existing = null,
+    [property: JsonPropertyName("title_prompt")] string? TitlePrompt = null);
 
 [JsonConverter(typeof(IntakeStateConverter))]
 public enum IntakeState { Selected, Available, Blocked }
@@ -4204,6 +4210,7 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentType), "type")]
 [JsonDerivedType(typeof(PickerIntentOpenPalette), "open-palette")]
 [JsonDerivedType(typeof(PickerIntentClosePalette), "close-palette")]
+[JsonDerivedType(typeof(PickerIntentCompleteScope), "complete-scope")]
 [JsonDerivedType(typeof(PickerIntentRemoveFilter), "remove-filter")]
 [JsonDerivedType(typeof(PickerIntentSort), "sort")]
 [JsonDerivedType(typeof(PickerIntentSelected), "selected")]
@@ -4216,6 +4223,7 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentPreview), "preview")]
 [JsonDerivedType(typeof(PickerIntentEnter), "enter")]
 [JsonDerivedType(typeof(PickerIntentAdd), "add")]
+[JsonDerivedType(typeof(PickerIntentBackspace), "backspace")]
 [JsonDerivedType(typeof(PickerIntentOpenReference), "open-reference")]
 [JsonDerivedType(typeof(PickerIntentReopenLast), "reopen-last")]
 [JsonDerivedType(typeof(PickerIntentRowAction), "row-action")]
@@ -4258,6 +4266,9 @@ public sealed partial record PickerIntentType(
 public sealed partial record PickerIntentOpenPalette(
     [property: JsonPropertyName("target")] PickerEditTarget? Target = null) : PickerIntent;
 public sealed partial record PickerIntentClosePalette : PickerIntent;
+public sealed partial record PickerIntentCompleteScope(
+    [property: JsonPropertyName("index"), JsonRequired] ulong Index,
+    [property: JsonPropertyName("shown"), JsonRequired] ulong Shown) : PickerIntent;
 public sealed partial record PickerIntentRemoveFilter(
     [property: JsonPropertyName("query"), JsonRequired] string Query,
     [property: JsonPropertyName("start"), JsonRequired] ulong Start) : PickerIntent;
@@ -4288,7 +4299,11 @@ public sealed partial record PickerIntentEnter(
     [property: JsonPropertyName("seen")] ItemRef? Seen = null,
     [property: JsonPropertyName("shown")] ulong? Shown = null,
     [property: JsonPropertyName("variant")] DeliveryVariant? Variant = null) : PickerIntent;
-public sealed partial record PickerIntentAdd : PickerIntent;
+public sealed partial record PickerIntentAdd(
+    [property: JsonPropertyName("details")] ItemRef? Details = null,
+    [property: JsonPropertyName("shown")] ulong? Shown = null) : PickerIntent;
+public sealed partial record PickerIntentBackspace(
+    [property: JsonPropertyName("shown"), JsonRequired] ulong Shown) : PickerIntent;
 public sealed partial record PickerIntentOpenReference(
     [property: JsonPropertyName("item")] ItemRef? Item = null) : PickerIntent;
 public sealed partial record PickerIntentReopenLast : PickerIntent;
@@ -4838,7 +4853,7 @@ public sealed partial record PickerRowFlag(
     [property: JsonPropertyName("action")] PickerRowCommand? Action = null);
 
 [JsonConverter(typeof(PickerRowFlagKindConverter))]
-public enum PickerRowFlagKind { Correction, DeadLink, Retraction }
+public enum PickerRowFlagKind { Correction, DeadLink, Unfinished, Retraction }
 
 internal sealed class PickerRowFlagKindConverter : JsonConverter<PickerRowFlagKind>
 {
@@ -4846,6 +4861,7 @@ internal sealed class PickerRowFlagKindConverter : JsonConverter<PickerRowFlagKi
     {
         "correction" => PickerRowFlagKind.Correction,
         "dead-link" => PickerRowFlagKind.DeadLink,
+        "unfinished" => PickerRowFlagKind.Unfinished,
         "retraction" => PickerRowFlagKind.Retraction,
         _ => null,
     };
@@ -4854,6 +4870,7 @@ internal sealed class PickerRowFlagKindConverter : JsonConverter<PickerRowFlagKi
     {
         PickerRowFlagKind.Correction => "correction",
         PickerRowFlagKind.DeadLink => "dead-link",
+        PickerRowFlagKind.Unfinished => "unfinished",
         PickerRowFlagKind.Retraction => "retraction",
         _ => throw new JsonException($"Unknown PickerRowFlagKind {value}"),
     };
@@ -5076,6 +5093,7 @@ public sealed partial record PickerState(
     [property: JsonPropertyName("keep_order"), JsonRequired] bool KeepOrder,
     [property: JsonPropertyName("query"), JsonRequired] string Query,
     [property: JsonPropertyName("query_selected"), JsonRequired] bool QuerySelected,
+    [property: JsonPropertyName("query_set"), JsonRequired] bool QuerySet,
     [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
     [property: JsonPropertyName("screen"), JsonRequired] PickerScreen Screen,
     [property: JsonPropertyName("status"), JsonRequired] PickerStatus[] Status,
@@ -7801,6 +7819,8 @@ internal sealed class WordEffectConverter : JsonConverter<WordEffect>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "outcome", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(WordInsertionWritten), "written")]
 [JsonDerivedType(typeof(WordInsertionRefused), "refused")]
+[JsonDerivedType(typeof(WordInsertionDamaged), "damaged")]
+[JsonDerivedType(typeof(WordInsertionWrittenWithWarning), "written-with-warning")]
 [JsonDerivedType(typeof(WordInsertionUnconfirmed), "unconfirmed")]
 [JsonDerivedType(typeof(WordInsertionTrackingOff), "tracking-off")]
 public abstract partial record WordInsertion;
@@ -7809,6 +7829,10 @@ public sealed partial record WordInsertionWritten(
     [property: JsonPropertyName("stale")] string? Stale = null) : WordInsertion;
 public sealed partial record WordInsertionRefused(
     [property: JsonPropertyName("reason"), JsonRequired] WordRefusal Reason) : WordInsertion;
+public sealed partial record WordInsertionDamaged(
+    [property: JsonPropertyName("message"), JsonRequired] string Message) : WordInsertion;
+public sealed partial record WordInsertionWrittenWithWarning(
+    [property: JsonPropertyName("message"), JsonRequired] string Message) : WordInsertion;
 public sealed partial record WordInsertionUnconfirmed : WordInsertion;
 public sealed partial record WordInsertionTrackingOff : WordInsertion;
 

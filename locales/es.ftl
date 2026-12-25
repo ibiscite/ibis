@@ -1097,7 +1097,6 @@ picker-project-moved =
 picker-editor-waiting = Preparando la cita para tu editor en { $format }. Pulsa Esc para cancelar.
 # The header names the format an editor asked for; this line says only who asked.
 picker-delivery-editor = Editor
-picker-find-source-unnamed = Localizar…
 picker-open-library = Abrir biblioteca
 picker-matched-in =
     { $field ->
@@ -1236,7 +1235,6 @@ picker-delivery-uncertain =
        *[partial-input] Ibis no pudo enviar el comando Pegar por completo. { picker-delivery-check }
     }
 picker-delivery-sent-copy-failed = Cita insertada en la aplicación. Ibis no pudo copiarla.
-picker-delivery-app-unconfirmed = Cita enviada. { picker-delivery-check }
 picker-delivery-app-unconfirmed-copy-failed = Cita enviada. Revisa el documento. Ibis no pudo copiar la cita.
 picker-delivery-app-unconfirmed-generic = Cita enviada. Revisa el documento antes de volver a intentarlo.
 picker-delivery-app-confirmed-generic = Cita insertada en la aplicación.
@@ -1251,6 +1249,10 @@ picker-delivery-waiting = Esperando a { $app }…
 picker-word-insert-editable = Insertar cita editable
 picker-word-inserted = Se insertó una cita editable en Word.
 picker-word-insert-failed = No se insertó. Word no pudo añadir la cita. Sigue en el selector.
+picker-damaged-kept = No se pudo leer la cita { $position } «{ $text }» y quedó intacta — revísala antes de actualizar.
+picker-insert-unknown = Ibis no pudo confirmar la inserción — revisa el documento antes de volver a intentarlo.
+picker-writer-damaged = Ibis no pudo leer la cita { $position } «{ $text }» — corrígela en Writer y vuelve a intentarlo.
+picker-damaged-citation = Ibis no pudo leer la cita { $position } «{ $text }» — corrígela con Sustituir en el panel de Word y vuelve a intentarlo.
 picker-word-refused =
     { $reason ->
         [automation] No se insertó. macOS aún no permite que Ibis controle Word. En Privacidad y seguridad › Automatización, activa Microsoft Word en la sección de Ibis.
@@ -1585,6 +1587,8 @@ picker-online-confirm-lookup = ¿Quieres activar las acciones en línea para añ
 picker-online-confirm-pdf = ¿Buscar { $id } en línea? Ibis envía el identificador que ha leído en el PDF.
 picker-online-save-to-stage = Guardar esta referencia para añadirla a un borrador
 # A search result's flag from the last online check, shown as a card while the row is selected.
+picker-flag-unfinished = Referencia incompleta
+picker-flag-needs-title = Esta referencia necesita un título.
 picker-flag-retracted = Retractado
 picker-flag-withdrawn = Retirado
 picker-flag-partial = Retractado parcialmente
@@ -1653,7 +1657,6 @@ picker-format-unpin = Dejar de fijar el formato
 picker-format-remember-app = Usar por omisión para esta app
 picker-format-options = Opciones de formato
 picker-format-back-to-references = Volver a las referencias
-palette-words-choose-source = biblioteca archivo bib Zotero abrir cambiar elegir
 palette-words-peek = detalles vista previa vista rápida información
 palette-words-settings = ajustes opciones preferencias configurar
 reason-strict-citation = El modo estricto requiere una cita completa sin pérdidas ni problemas de fuentes.
@@ -1743,13 +1746,7 @@ app-settings-error-invalid = El archivo de ajustes no es válido. Abre Ajustes p
 app-settings-error-newer = Los ajustes proceden de una versión más reciente de Ibis. Actualiza Ibis antes de cambiarlos.
 app-settings-error-read-only = Los ajustes son de solo lectura. Cambia los permisos del archivo de ajustes para poder escribir en él y vuelve a intentarlo.
 
-app-command-page-missing = Referencia { $number }: { $label } necesita una página o un intervalo. Escríbelo después de la etiqueta o borra { $label }.
-app-command-page-invalid = Referencia { $number }: después de la etiqueta { $label } debe haber una página o un intervalo válidos. Corrige el valor o borra { $label }.
-app-command-locator-missing = Referencia { $number }: { $label } necesita un valor. Escríbelo después de la etiqueta o borra el localizador.
-app-command-locator-invalid = Referencia { $number }: { $label } necesita un valor válido. Corrígelo o borra el localizador.
 app-reference-number = Referencia { $number }
-app-command-locator-conflict = Referencia { $number }: no se puede combinar un localizador introducido a mano con uno capturado.
-app-command-bibliography-unsupported = Este estilo no admite las siguientes referencias: { $references }. Quítalas de la lista para continuar.
 
 ## MCP validation facts.
 
@@ -2480,6 +2477,7 @@ word-pane-shortcut = Pulsa { $keys } para volver a Ibis con la búsqueda lista.
 word-pane-plain-text = Aquí las citas se insertan como texto sin formato. Ibis guarda las referencias citadas en el archivo para generar su lista de referencias.
 word-pane-reference-list = Insertar lista de referencias
 word-pane-nowhere = Haz clic donde quieras insertar la cita, en el texto de una diapositiva o en una celda, y vuelve a intentarlo.
+word-pane-already-added = Esta referencia ya está en la cita con otros detalles. Quítala de ahí para añadirla de nuevo.
 word-pane-unsaved = La cita está disponible, pero Ibis no pudo registrarla en la lista de referencias.
 word-pane-search-library = Buscar en tu biblioteca
 word-pane-search-replacement = Buscar otra referencia
@@ -2849,10 +2847,6 @@ picker-native-repeat-reference = Volver a citar esta referencia
 picker-reference-already-added = Esta obra ya está en la cita. Elige «{ picker-native-repeat-reference }» para añadirla de nuevo.
 picker-native-paste-reference-bibtex = Pegar BibTeX de las referencias citadas
 picker-native-copy-reference-bibtex = Copiar BibTeX de las referencias citadas
-picker-delivery-sent-to-app = { $named ->
-    [yes] Cita insertada en { $app }.
-   *[no] Cita insertada en la aplicación.
-}
 picker-suggestion-zotero-selection = { $count ->
     [one] 1 referencia seleccionada en Zotero
     [many] { $count } referencias seleccionadas en Zotero
@@ -2952,6 +2946,7 @@ settings-backup-folder-waiting = Hay ajustes más recientes pendientes
 settings-backup-folder-choose = Elegir carpeta…
 settings-backup-folder-change = Cambiar carpeta…
 settings-backup-folder-stop = Detener
+settings-backup-folder-missing = Falta la carpeta de copias. Las copias se reanudarán cuando vuelva o elijas otra carpeta.
 settings-backup-folder-slow = La carpeta de copias no responde. Ibis lo intentará más tarde.
 settings-backup-folder-words = sincronización nube iCloud Dropbox OneDrive otro equipo copia
 settings-backup-from-macos = Ajustes más recientes de tu Mac
@@ -3793,6 +3788,7 @@ record-length = Acorta el texto y elimina los caracteres nulos.
 intake-review = Revisar referencias
 intake-folder = Elegir carpeta…
 intake-changed = Cambió un archivo o tu biblioteca. Ibis volvió a leerlo. Revisa la lista actualizada antes de guardar.
+intake-pending = Aún sin consultar
 intake-no-title = Esta referencia no tiene título.
 intake-folder-empty = Ibis no encontró referencias ni PDF legibles en esta carpeta.
 intake-unreadable = Ibis no pudo leer esta entrada. Revisa el formato y la puntuación.

@@ -31,6 +31,20 @@ impl Work {
                 let inputs = intake::Inputs::given(paths, text).map_err(|error| self.words.error(error))?;
                 read(inputs, None, Default::default())
             }
+            ReviewTitles {
+                revision,
+                picks,
+                titles,
+            } => {
+                let (inputs, decided) = self
+                    .intake
+                    .recover_lock()
+                    .as_ref()
+                    .ok_or_else(|| self.words.error(stale()))?
+                    .titled(revision, &picks, &titles)
+                    .map_err(|_| self.words.get("picker-flag-needs-title"))?;
+                read(inputs, None, decided)
+            }
             LookUpIntake { revision, picks } => {
                 let (mut inputs, decided) = self.again(revision, &picks)?;
                 inputs.online = true;

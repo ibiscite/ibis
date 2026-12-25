@@ -13,11 +13,9 @@
 // `ibis options` name the library, as for any `ibis` command (`--file refs.bib`).
 // IBIS names the `ibis` command; the default is `ibis` on the PATH.
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { desktop, desktopSnapshot, WordActionError } from "./client.mjs";
-
-const US = "\u001f";
-const RS = "\u001e";
 
 // Every value reaches AppleScript as an argument, never in its source. A
 // failure names Word's error number only: its message can quote the document.
@@ -51,8 +49,8 @@ end shownText`;
 
 const READ = `${PLAIN}
 on run argv
-  set unitSep to ASCII character 31
-  set recordSep to ASCII character 30
+  set unitSep to item 1 of argv
+  set recordSep to item 2 of argv
   set out to ""
   tell application "Microsoft Word"
     set d to active document
@@ -90,12 +88,15 @@ on run argv
 end run`;
 
 /** The front document's Zotero fields in document order, a note's at its reference. */
-export function read() {
+export function read(run = osascript) {
+  // Word uses ASCII 30 and 31 for hyphens. Choose fresh separators for each read.
+  const column = randomUUID();
+  const recordSep = randomUUID();
   const fields = [];
   const properties = [];
   let name = "";
-  for (const record of osascript(READ).split(RS)) {
-    const [kind, ...rest] = record.split(US);
+  for (const record of run(READ, [column, recordSep]).split(recordSep)) {
+    const [kind, ...rest] = record.split(column);
     if (kind === "D") name = rest[0];
     if (kind === "F") {
       const [id, at, note, code, text] = rest;

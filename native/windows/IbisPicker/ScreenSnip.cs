@@ -33,8 +33,7 @@ internal static class ScreenSnip
             var options = new LauncherOptions { TargetApplicationPackageFamilyName = "Microsoft.ScreenSketch_8wekyb3d8bbwe" };
             WinRT.Interop.InitializeWithWindow.Initialize(options, window);
             var uri = new Uri("ms-screenclip://capture/image?rectangle&api-version=1.2&user-agent=Ibis&x-request-correlation-id=" + id);
-            var reply = await Launcher.LaunchUriForResultsAsync(uri, options).AsTask(cancellation)
-                .WaitAsync(TimeSpan.FromSeconds(30), cancellation);
+            var reply = await Launcher.LaunchUriForResultsAsync(uri, options).AsTask(cancellation);
             cancellation.ThrowIfCancellationRequested();
             if (reply.Status != LaunchUriStatus.Success)
                 throw new InvalidDataException();

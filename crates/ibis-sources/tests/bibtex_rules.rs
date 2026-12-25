@@ -11,8 +11,6 @@ use ibis_sources::WarningCode;
 use serde_json::json;
 use unicode_normalization::UnicodeNormalization;
 
-// --- language tags and stored title case (#331, #1530) --------------------
-
 #[test]
 fn language_names_become_bcp47_tags() {
     let r = load(
@@ -36,8 +34,6 @@ fn a_braced_first_letter_protects_its_whole_word() {
         )
     );
 }
-
-// --- names -----------------------------------------------------------------
 
 #[test]
 fn a_lowercase_von_part_stays_with_the_surname_unless_useprefix_is_false() {
@@ -100,8 +96,6 @@ fn chapter_authors_are_both_author_and_book_author() {
     assert_eq!(c["container-author"][0]["family"], "Doe");
 }
 
-// --- positional macros (#349) ---------------------------------------------
-
 #[test]
 fn future_definitions_and_direct_self_redefinitions_still_warn() {
     let loaded = load(
@@ -127,8 +121,6 @@ fn chained_macros_keep_every_part() {
     assert_eq!(text(&r, "m", "container-title"), Some("Alpha Beta"));
     assert!(r.warnings.is_empty(), "{:?}", r.warnings);
 }
-
-// --- inheritance (#344) ------------------------------------------------------
 
 #[test]
 fn nested_inheritance_reaches_the_grandparent() {
@@ -194,8 +186,6 @@ fn conference_alias_inherits_its_proceedings_title() {
     assert_eq!(text(&r, "paper", "type"), Some("paper-conference"));
     assert_eq!(text(&r, "paper", "container-title"), Some("Synthetic Proceedings"));
 }
-
-// --- dates, titles and text fidelity ----------------------------------------
 
 #[test]
 fn invalid_or_unreadable_dates_are_reported_not_silently_changed() {

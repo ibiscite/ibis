@@ -2211,6 +2211,7 @@ enum HomeLibraryChange: Codable, Hashable, Sendable {
     case attachPdf(author: String, item: ItemRef, path: String, title: String, year: String)
     case readIntake(paths: [String], text: String)
     case lookUpIntake(picks: [UInt64], revision: UInt64)
+    case reviewTitles(picks: [UInt64], revision: UInt64, titles: [String])
     case saveIntake(picks: [UInt64], revision: UInt64)
 
     private enum CodingKeys: String, CodingKey {
@@ -2226,6 +2227,7 @@ enum HomeLibraryChange: Codable, Hashable, Sendable {
         case text = "text"
         case picks = "picks"
         case revision = "revision"
+        case titles = "titles"
     }
 
     init(from decoder: Decoder) throws {
@@ -2236,6 +2238,7 @@ enum HomeLibraryChange: Codable, Hashable, Sendable {
         case "attach-pdf": self = .attachPdf(author: try container.decode(String.self, forKey: .author), item: try container.decode(ItemRef.self, forKey: .item), path: try container.decode(String.self, forKey: .path), title: try container.decode(String.self, forKey: .title), year: try container.decode(String.self, forKey: .year))
         case "read-intake": self = .readIntake(paths: try container.decode([String].self, forKey: .paths), text: try container.decode(String.self, forKey: .text))
         case "look-up-intake": self = .lookUpIntake(picks: try container.decode([UInt64].self, forKey: .picks), revision: try container.decode(UInt64.self, forKey: .revision))
+        case "review-titles": self = .reviewTitles(picks: try container.decode([UInt64].self, forKey: .picks), revision: try container.decode(UInt64.self, forKey: .revision), titles: try container.decode([String].self, forKey: .titles))
         case "save-intake": self = .saveIntake(picks: try container.decode([UInt64].self, forKey: .picks), revision: try container.decode(UInt64.self, forKey: .revision))
         default: throw DecodingError.dataCorruptedError(forKey: .action, in: container, debugDescription: "Unknown HomeLibraryChange")
         }
@@ -2265,6 +2268,11 @@ enum HomeLibraryChange: Codable, Hashable, Sendable {
             try container.encode("look-up-intake", forKey: .action)
             try container.encode(picks, forKey: .picks)
             try container.encode(revision, forKey: .revision)
+        case let .reviewTitles(picks, revision, titles):
+            try container.encode("review-titles", forKey: .action)
+            try container.encode(picks, forKey: .picks)
+            try container.encode(revision, forKey: .revision)
+            try container.encode(titles, forKey: .titles)
         case let .saveIntake(picks, revision):
             try container.encode("save-intake", forKey: .action)
             try container.encode(picks, forKey: .picks)
@@ -3147,6 +3155,16 @@ struct IntakeRow: Codable, Hashable, Sendable {
     let reason: String
     let state: IntakeState
     let title: String
+    let titlePrompt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case details = "details"
+        case existing = "existing"
+        case reason = "reason"
+        case state = "state"
+        case title = "title"
+        case titlePrompt = "title_prompt"
+    }
 }
 
 enum IntakeState: String, Codable, Hashable, Sendable {
@@ -4189,6 +4207,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case type(query: String)
     case openPalette(target: PickerEditTarget?)
     case closePalette
+    case completeScope(index: UInt64, shown: UInt64)
     case removeFilter(query: String, start: UInt64)
     case sort(sort: PickerSort)
     case selected(text: String)
@@ -4200,7 +4219,8 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case move(shown: UInt64?, step: Int64)
     case preview
     case enter(clicked: ItemRef?, copy: Bool?, page: PickerEnterPage?, press: UInt64?, runAction: Bool, seen: ItemRef?, shown: UInt64?, variant: DeliveryVariant?)
-    case add
+    case add(details: ItemRef?, shown: UInt64?)
+    case backspace(shown: UInt64)
     case openReference(item: ItemRef?)
     case reopenLast
     case rowAction(action: PickerRowAction, item: ItemRef)
@@ -4242,6 +4262,8 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case intent = "intent"
         case query = "query"
         case target = "target"
+        case index = "index"
+        case shown = "shown"
         case start = "start"
         case sort = "sort"
         case text = "text"
@@ -4249,7 +4271,6 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case lines = "lines"
         case titles = "titles"
         case item = "item"
-        case shown = "shown"
         case step = "step"
         case clicked = "clicked"
         case copy = "copy"
@@ -4258,9 +4279,9 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case runAction = "run_action"
         case seen = "seen"
         case variant = "variant"
+        case details = "details"
         case action = "action"
         case occurrence = "occurrence"
-        case details = "details"
         case keepSearch = "keep_search"
         case on = "on"
         case id = "id"
@@ -4288,6 +4309,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "type": self = .type(query: try container.decode(String.self, forKey: .query))
         case "open-palette": self = .openPalette(target: try container.decodeIfPresent(PickerEditTarget.self, forKey: .target))
         case "close-palette": self = .closePalette
+        case "complete-scope": self = .completeScope(index: try container.decode(UInt64.self, forKey: .index), shown: try container.decode(UInt64.self, forKey: .shown))
         case "remove-filter": self = .removeFilter(query: try container.decode(String.self, forKey: .query), start: try container.decode(UInt64.self, forKey: .start))
         case "sort": self = .sort(sort: try container.decode(PickerSort.self, forKey: .sort))
         case "selected": self = .selected(text: try container.decode(String.self, forKey: .text))
@@ -4299,7 +4321,8 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "move": self = .move(shown: try container.decodeIfPresent(UInt64.self, forKey: .shown), step: try container.decode(Int64.self, forKey: .step))
         case "preview": self = .preview
         case "enter": self = .enter(clicked: try container.decodeIfPresent(ItemRef.self, forKey: .clicked), copy: try container.decodeIfPresent(Bool.self, forKey: .copy), page: try container.decodeIfPresent(PickerEnterPage.self, forKey: .page), press: try container.decodeIfPresent(UInt64.self, forKey: .press), runAction: try container.decode(Bool.self, forKey: .runAction), seen: try container.decodeIfPresent(ItemRef.self, forKey: .seen), shown: try container.decodeIfPresent(UInt64.self, forKey: .shown), variant: try container.decodeIfPresent(DeliveryVariant.self, forKey: .variant))
-        case "add": self = .add
+        case "add": self = .add(details: try container.decodeIfPresent(ItemRef.self, forKey: .details), shown: try container.decodeIfPresent(UInt64.self, forKey: .shown))
+        case "backspace": self = .backspace(shown: try container.decode(UInt64.self, forKey: .shown))
         case "open-reference": self = .openReference(item: try container.decodeIfPresent(ItemRef.self, forKey: .item))
         case "reopen-last": self = .reopenLast
         case "row-action": self = .rowAction(action: try container.decode(PickerRowAction.self, forKey: .action), item: try container.decode(ItemRef.self, forKey: .item))
@@ -4351,6 +4374,10 @@ enum PickerIntent: Codable, Hashable, Sendable {
             try container.encodeIfPresent(target, forKey: .target)
         case .closePalette:
             try container.encode("close-palette", forKey: .intent)
+        case let .completeScope(index, shown):
+            try container.encode("complete-scope", forKey: .intent)
+            try container.encode(index, forKey: .index)
+            try container.encode(shown, forKey: .shown)
         case let .removeFilter(query, start):
             try container.encode("remove-filter", forKey: .intent)
             try container.encode(query, forKey: .query)
@@ -4392,8 +4419,13 @@ enum PickerIntent: Codable, Hashable, Sendable {
             try container.encodeIfPresent(seen, forKey: .seen)
             try container.encodeIfPresent(shown, forKey: .shown)
             try container.encodeIfPresent(variant, forKey: .variant)
-        case .add:
+        case let .add(details, shown):
             try container.encode("add", forKey: .intent)
+            try container.encodeIfPresent(details, forKey: .details)
+            try container.encodeIfPresent(shown, forKey: .shown)
+        case let .backspace(shown):
+            try container.encode("backspace", forKey: .intent)
+            try container.encode(shown, forKey: .shown)
         case let .openReference(item):
             try container.encode("open-reference", forKey: .intent)
             try container.encodeIfPresent(item, forKey: .item)
@@ -4956,6 +4988,7 @@ struct PickerRowFlag: Codable, Hashable, Sendable {
 enum PickerRowFlagKind: String, Codable, Hashable, Sendable {
     case correction = "correction"
     case deadLink = "dead-link"
+    case unfinished = "unfinished"
     case retraction = "retraction"
 }
 
@@ -5154,6 +5187,7 @@ struct PickerState: Codable, Hashable, Sendable {
     let palette: PickerPalette?
     let query: String
     let querySelected: Bool
+    let querySet: Bool
     let readsAs: String?
     let resumed: String?
     let revision: UInt64
@@ -5183,6 +5217,7 @@ struct PickerState: Codable, Hashable, Sendable {
         case palette = "palette"
         case query = "query"
         case querySelected = "query_selected"
+        case querySet = "query_set"
         case readsAs = "reads_as"
         case resumed = "resumed"
         case revision = "revision"
@@ -8342,6 +8377,8 @@ enum WordEffect: String, Codable, Hashable, Sendable {
 enum WordInsertion: Codable, Hashable, Sendable {
     case written(edited: UInt64, stale: String?)
     case refused(reason: WordRefusal)
+    case damaged(message: String)
+    case writtenWithWarning(message: String)
     case unconfirmed
     case trackingOff
 
@@ -8350,6 +8387,7 @@ enum WordInsertion: Codable, Hashable, Sendable {
         case edited = "edited"
         case stale = "stale"
         case reason = "reason"
+        case message = "message"
     }
 
     init(from decoder: Decoder) throws {
@@ -8357,6 +8395,8 @@ enum WordInsertion: Codable, Hashable, Sendable {
         switch try container.decode(String.self, forKey: .outcome) {
         case "written": self = .written(edited: try container.decode(UInt64.self, forKey: .edited), stale: try container.decodeIfPresent(String.self, forKey: .stale))
         case "refused": self = .refused(reason: try container.decode(WordRefusal.self, forKey: .reason))
+        case "damaged": self = .damaged(message: try container.decode(String.self, forKey: .message))
+        case "written-with-warning": self = .writtenWithWarning(message: try container.decode(String.self, forKey: .message))
         case "unconfirmed": self = .unconfirmed
         case "tracking-off": self = .trackingOff
         default: throw DecodingError.dataCorruptedError(forKey: .outcome, in: container, debugDescription: "Unknown WordInsertion")
@@ -8373,6 +8413,12 @@ enum WordInsertion: Codable, Hashable, Sendable {
         case let .refused(reason):
             try container.encode("refused", forKey: .outcome)
             try container.encode(reason, forKey: .reason)
+        case let .damaged(message):
+            try container.encode("damaged", forKey: .outcome)
+            try container.encode(message, forKey: .message)
+        case let .writtenWithWarning(message):
+            try container.encode("written-with-warning", forKey: .outcome)
+            try container.encode(message, forKey: .message)
         case .unconfirmed:
             try container.encode("unconfirmed", forKey: .outcome)
         case .trackingOff:

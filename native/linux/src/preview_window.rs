@@ -362,7 +362,6 @@ pub fn peek(
         };
         let controls = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
         let failed = gtk::Label::builder()
-            .label(word("picker-native-request-failed"))
             .wrap(true)
             .xalign(0.0)
             .css_classes(["error"])
@@ -420,7 +419,8 @@ pub fn peek(
                             }
                         }
                         Ok(Effect::File { .. } | Effect::None {} | Effect::Print { .. } | Effect::PageText { .. }) => {}
-                        Err(_) if current() => {
+                        Err(error) if current() => {
+                            failed.set_label(&error);
                             failed.set_visible(true);
                             failed.announce(&failed.text(), gtk::AccessibleAnnouncementPriority::Medium);
                         }

@@ -3,12 +3,13 @@
 //! online methods write it; it holds DOIs, links and what services said
 //! about them, never library text.
 use super::{LinkStatus, RetractionStatus, WorkUpdate};
+pub(crate) use crate::service::now_secs as now;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
 const FILE: &str = "online-status.json";
 const DAY: u64 = 24 * 60 * 60;
@@ -56,12 +57,6 @@ pub(crate) struct Status {
     pub links: BTreeMap<String, LinkRecord>,
     #[serde(default)]
     pub review_position: BTreeMap<String, (u64, usize)>,
-}
-
-pub(crate) fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |time| time.as_secs())
 }
 
 /// Whether `checked` is recent enough for `ttl`.

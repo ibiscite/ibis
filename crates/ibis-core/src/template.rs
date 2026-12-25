@@ -158,27 +158,16 @@ impl Template {
             }
             if !text.is_empty() {
                 text.push('\n');
-                display.nodes.push(node(None, "\n".into()));
+                display.nodes.push(DisplayNode::plain(None, "\n".into()));
             }
             text.push_str(&rendered);
             if text.len() > MAX_OUTPUT_BYTES {
                 return Err(CitationError::OutputTooLarge);
             }
-            display.nodes.push(node(Some(index), rendered));
+            display.nodes.push(DisplayNode::plain(Some(index), rendered));
             outcomes.push(ItemOutcome::Rendered { item: index });
         }
         Ok(CitationResult::new(text, None, None, display, outcomes, losses, vec![]).with_warnings(warnings))
-    }
-}
-
-fn node(item: Option<usize>, text: String) -> DisplayNode {
-    DisplayNode {
-        blocks: vec![],
-        item,
-        content: vec![DisplayRun {
-            text,
-            ..DisplayRun::default()
-        }],
     }
 }
 

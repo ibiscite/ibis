@@ -307,6 +307,20 @@ pub(crate) fn document(json: &str, items: usize) -> Result<DocumentAnswer, Forma
 
 /// Runs with each stretch of whitespace one space, trimmed at both ends.
 fn folded(runs: Vec<DisplayRun>) -> Vec<DisplayRun> {
+    let mut out = collapsed(runs);
+    while let Some(last) = out.last_mut() {
+        let trimmed = last.text.trim_end_matches(' ').len();
+        last.text.truncate(trimmed);
+        if !last.text.is_empty() {
+            break;
+        }
+        out.pop();
+    }
+    out
+}
+
+// Keep the trailing space for callers with different end-trimming rules.
+fn collapsed(runs: Vec<DisplayRun>) -> Vec<DisplayRun> {
     let mut out: Vec<DisplayRun> = Vec::new();
     let mut space = true;
     for mut run in runs {
@@ -326,14 +340,6 @@ fn folded(runs: Vec<DisplayRun>) -> Vec<DisplayRun> {
         if !run.text.is_empty() {
             out.push(run);
         }
-    }
-    while let Some(last) = out.last_mut() {
-        let trimmed = last.text.trim_end_matches(' ').len();
-        last.text.truncate(trimmed);
-        if !last.text.is_empty() {
-            break;
-        }
-        out.pop();
     }
     out
 }
@@ -593,33 +599,13 @@ fn blocks_match(text: &str, html: &str, superscripts: &BTreeMap<char, String>) -
     let Ok(parsed) = parse_html(&spaced) else {
         return false;
     };
-    let collapse = |text: &str, out: &mut String, last_space: &mut bool| {
-        for ch in text.chars() {
-            if js_space(ch) {
-                if !*last_space {
-                    out.push(' ');
-                }
-                *last_space = true;
-            } else {
-                out.push(ch);
-                *last_space = false;
-            }
-        }
-    };
-    let mut last_space = true;
-    let runs: Vec<_> = parsed
-        .runs
-        .iter()
-        .map(|run| {
-            let mut text = String::new();
-            collapse(&run.text, &mut text, &mut last_space);
-            DisplayRun { text, ..run.clone() }
-        })
-        .collect();
-    let (mut flat, mut space) = (String::new(), true);
-    collapse(text, &mut flat, &mut space);
-    let mut runs = runs;
-    if let Some(last) = runs.iter_mut().rev().find(|run| !run.text.is_empty()) {
+    let flat = collapsed(vec![DisplayRun {
+        text: text.to_owned(),
+        ..Default::default()
+    }]);
+    let flat = flat.first().map_or("", |run| run.text.as_str());
+    let mut runs = collapsed(parsed.runs);
+    if let Some(last) = runs.last_mut() {
         last.text = last.text.trim_end().to_owned();
     }
     presentation_matches(flat.trim_end(), &runs, superscripts)
@@ -908,24 +894,11 @@ fn decode_entities(text: &str) -> Result<String, FormatError> {
             return Err(FormatError::Runtime);
         };
         let entity = &after[..end];
-        let ch = match entity {
-            "amp" => '&',
-            "lt" => '<',
-            "gt" => '>',
-            "quot" => '"',
-            "apos" => '\'',
-            "nbsp" => '\u{a0}',
-            value if value.starts_with("#x") => u32::from_str_radix(&value[2..], 16)
-                .ok()
-                .and_then(char::from_u32)
-                .ok_or(FormatError::Runtime)?,
-            value if value.starts_with('#') => value[1..]
-                .parse::<u32>()
-                .ok()
-                .and_then(char::from_u32)
-                .ok_or(FormatError::Runtime)?,
-            _ => return Err(FormatError::Runtime),
-        };
+        let ch = entity
+            .strip_prefix('#')
+            .and_then(|digits| digits.parse().ok())
+            .and_then(char::from_u32)
+            .ok_or(FormatError::Runtime)?;
         out.push(ch);
         rest = &after[end + 1..];
     }

@@ -8,7 +8,7 @@
 //! The shared runner enforces the parser memory ceiling as well as the
 //! deadline; Office marker and reference counts are bounded inside the child.
 
-use crate::zotero_local::closed::{ClosedError, with_local_file};
+use crate::zotero_local::closed::with_local_file;
 use ibis_core::contract::{
     Cite, DisplayRun, DocumentEntry, Locator, MAX_QUOTE_CHARS, MAX_TEXT_BYTES, Manuscript, ScanProblem, TextKind,
 };
@@ -244,12 +244,6 @@ pub fn read_attachment(
     let read = with_local_file(path, cancelled, READ_BUDGET, move |file| {
         let mut bytes = Vec::new();
         file.take(max + 1).read_to_end(&mut bytes).map(|_| bytes)
-    })
-    .map_err(|error| match error {
-        ClosedError::NotFound => Refusal::Missing,
-        ClosedError::CloudOnly => Refusal::CloudOnly,
-        ClosedError::TimedOut | ClosedError::Cancelled => Refusal::TimedOut,
-        _ => Refusal::NotLocal,
     })?
     .ok_or(Refusal::Missing)?
     .map_err(|_| Refusal::NotLocal)?;

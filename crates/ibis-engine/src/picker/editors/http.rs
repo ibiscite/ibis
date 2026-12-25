@@ -142,6 +142,38 @@ fn read_head(stream: &mut TcpStream) -> Result<Vec<u8>, Refusal> {
     }
 }
 
+fn disconnected(peer: &mut (impl Read + Write), answering: &Mutex<bool>) -> bool {
+    loop {
+        match peer.read(&mut [0]) {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Ok(0) => break,
+            _ => return true,
+        }
+    }
+    // A FIN alone also means a reader waiting for the reply. An interim
+    // HTTP response elicits a reset from a fully closed socket. Serialize
+    // these probes with the final response and never send citation data.
+    loop {
+        let sending = answering.recover_lock();
+        if *sending {
+            return false;
+        }
+        if peer.write_all(b"HTTP/1.1 102 Processing\r\n\r\n").is_err() {
+            return true;
+        }
+        drop(sending);
+        thread::sleep(Duration::from_millis(500));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn abandoned_editor_after_eof() {
+    // No more input, and the editor is no longer reading either.
+    let mut closed = io::Cursor::new(&mut [][..]);
+    assert!(disconnected(&mut closed, &Mutex::new(false)));
+}
+
 fn serve(mut stream: TcpStream, port: u16, token: &str, editors: &Weak<Editors>, stopped: &AtomicBool) {
     let mut written = None;
     let response = read_head(&mut stream)
@@ -153,21 +185,17 @@ fn serve(mut stream: TcpStream, port: u16, token: &str, editors: &Weak<Editors>,
                 CaywRequest::Pick(pick) => {
                     let mut watched = stream.try_clone().map_err(|_| Refusal::Unavailable)?;
                     watched.set_read_timeout(None).map_err(|_| Refusal::Unavailable)?;
+                    watched
+                        .set_write_timeout(Some(WRITE_DEADLINE))
+                        .map_err(|_| Refusal::Unavailable)?;
                     let until = Instant::now() + ANSWER_DEADLINE;
                     let (id, answer) = editors.begin(pick, stopped, until)?;
                     let watched_id = id.clone();
                     let peer = Arc::downgrade(&editors);
-                    // EOF is legal after a GET: the reader may have only shut
-                    // down its write half. A reset or extra bytes still cancel.
+                    let answering = Arc::new(Mutex::new(false));
+                    let sending = answering.clone();
                     let disconnect = thread::Builder::new().name("ibis-editor-client".into()).spawn(move || {
-                        let mut byte = [0];
-                        let read = loop {
-                            match watched.read(&mut byte) {
-                                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                                read => break read,
-                            }
-                        };
-                        if !matches!(read, Ok(0))
+                        if disconnected(&mut watched, &sending)
                             && let Some(editors) = peer.upgrade()
                         {
                             editors.cancel(&watched_id);
@@ -177,7 +205,9 @@ fn serve(mut stream: TcpStream, port: u16, token: &str, editors: &Weak<Editors>,
                         editors.cancel(&id);
                         return Err(Refusal::Unavailable);
                     }
-                    match answer.recv_timeout(until.saturating_duration_since(Instant::now())) {
+                    let result = answer.recv_timeout(until.saturating_duration_since(Instant::now()));
+                    *answering.recover_lock() = true;
+                    match result {
                         Ok(answer) => {
                             written = Some((editors, id, answer.until, answer.written));
                             Ok(answer.text)

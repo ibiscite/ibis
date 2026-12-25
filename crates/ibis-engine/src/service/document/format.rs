@@ -402,7 +402,7 @@ pub(super) fn suffix(cite: &ibis_core::contract::Cite, scan: bool) -> Result<Ric
     affix(&cite.suffix, scan)
 }
 
-fn plain(text: &str) -> RichText {
+pub(super) fn plain(text: &str) -> RichText {
     if text.is_empty() {
         return Vec::new();
     }

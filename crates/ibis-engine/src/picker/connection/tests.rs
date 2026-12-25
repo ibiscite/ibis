@@ -277,7 +277,10 @@ fn a_citation_waits_in_the_library_it_was_collected_in() {
         picker.open(false);
         let mut collect = |query: &str| {
             picker.act(PickerIntent::Type { query: query.into() });
-            picker.act(PickerIntent::Add)
+            picker.act(PickerIntent::Add {
+                shown: None,
+                details: None,
+            })
         };
         collect("moss 12");
         let item = collect("vale 17").citation[1].row.id.clone();
@@ -301,7 +304,10 @@ fn a_citation_waits_in_the_library_it_was_collected_in() {
         picker.choose(&second);
         picker.open(true);
         picker.act(PickerIntent::Type { query: "fen 13".into() });
-        let other = cited(&picker.act(PickerIntent::Add));
+        let other = cited(&picker.act(PickerIntent::Add {
+            shown: None,
+            details: None,
+        }));
         assert_eq!(other.len(), 1);
         picker.choose(&first);
         assert_eq!(cited(&picker.open(true).1.state), kept);
@@ -405,7 +411,10 @@ fn a_citation_of_the_document_is_shown_as_the_document_holds_it() {
     picker.act(PickerIntent::Type {
         query: "moss 12".into(),
     });
-    let own = cited(&picker.act(PickerIntent::Add));
+    let own = cited(&picker.act(PickerIntent::Add {
+        shown: None,
+        details: None,
+    }));
     picker.act(PickerIntent::Dismiss);
 
     let lost = json!({"type":"book","title":"Lost Lanterns","author":[{"family":"Fen","given":"Bo"}],"issued":{"date-parts":[[1999]]}});
@@ -504,7 +513,10 @@ fn return_sends_a_changed_citation_whole() {
     picker.act(PickerIntent::Type {
         query: "moss 12".into(),
     });
-    let state = picker.act(PickerIntent::Add);
+    let state = picker.act(PickerIntent::Add {
+        shown: None,
+        details: None,
+    });
     assert_eq!(titles(&state), ["Lost Lanterns", "Tide Tables"]);
     assert_eq!(
         state.forms,
@@ -571,7 +583,10 @@ fn a_citation_being_changed_stays_so_until_it_is_sent_or_left() {
     picker.act(PickerIntent::Type {
         query: "moss 12".into(),
     });
-    let own = cited(&picker.act(PickerIntent::Add));
+    let own = cited(&picker.act(PickerIntent::Add {
+        shown: None,
+        details: None,
+    }));
     picker.act(PickerIntent::Dismiss);
     let mut asked = held(&json!([{"uris":[atlas], "itemData":data}]));
     asked.code = asked
@@ -646,7 +661,10 @@ fn a_press_in_another_app_right_after_a_library_change_finds_its_citation() {
     picker.act(PickerIntent::Type {
         query: "vale 17".into(),
     });
-    let harbour = cited(&picker.act(PickerIntent::Add));
+    let harbour = cited(&picker.act(PickerIntent::Add {
+        shown: None,
+        details: None,
+    }));
     assert_eq!(harbour.len(), 1);
 
     // Pressed before the picker has opened the chosen library.
@@ -654,7 +672,10 @@ fn a_press_in_another_app_right_after_a_library_change_finds_its_citation() {
     picker.act(PickerIntent::Dismiss);
     assert_eq!(cited(&picker.open_with(press()).1.state), []);
     picker.act(PickerIntent::Type { query: "fen 13".into() });
-    let river = cited(&picker.act(PickerIntent::Add));
+    let river = cited(&picker.act(PickerIntent::Add {
+        shown: None,
+        details: None,
+    }));
     assert_eq!(river.len(), 1);
 
     // Pressed while that library is still being read.
@@ -706,6 +727,7 @@ fn a_library_switch_is_undone_by_the_picker_notice_that_says_it() {
     picker.choose(&empty);
     for reload in [true, false] {
         let (opening, opened) = picker.open(reload);
+        assert!(opening.query_set);
         undoes(&opening);
         undoes(&opened.state);
         let screen = opened.state.screen.empty.expect("an empty library says so");
@@ -723,14 +745,19 @@ fn a_library_switch_is_undone_by_the_picker_notice_that_says_it() {
     undoes(&picker.open(false).1.state);
     // Undone in the middle of a search, the library from before starts with an empty one.
     picker.act(PickerIntent::Type { query: "delta".into() });
-    reopens(&picker.act(PickerIntent::Undo));
+    let undo = picker.act(PickerIntent::Undo);
+    assert!(!undo.query_set);
+    reopens(&undo);
     let (_, back) = picker.open(false);
     assert_eq!(back.libraries[0].file.as_deref(), Some(first.as_str()));
     assert_eq!(back.state.query, "");
     picker.choose(&second);
     picker.open(false);
     picker.act(PickerIntent::Type { query: "delta".into() });
-    let added = picker.act(PickerIntent::Add);
+    let added = picker.act(PickerIntent::Add {
+        shown: None,
+        details: None,
+    });
     assert!(added.screen.notice.is_none() && added.can_undo);
     let removed = picker.act(PickerIntent::Undo);
     assert!(removed.effect.is_none() && removed.citation.iter().all(|entry| !entry.added));
@@ -967,7 +994,13 @@ fn a_citation_being_built_never_takes_the_same_key_from_another_library() {
     };
     open(&mut picker);
     assert_eq!(found(&mut picker), ["Invented Tides"]);
-    act(&mut picker, PickerIntent::Add);
+    act(
+        &mut picker,
+        PickerIntent::Add {
+            shown: None,
+            details: None,
+        },
+    );
 
     choose(&second);
     open(&mut picker);

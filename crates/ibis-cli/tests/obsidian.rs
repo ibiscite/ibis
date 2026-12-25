@@ -47,6 +47,21 @@ fn obsidian_setup_installs_updates_and_removes_the_plugin_in_a_vault() {
     std::fs::write(by_hand.join("main.js"), "by hand").unwrap_or_else(|e| panic!("{e}"));
     std::fs::write(by_hand.join("manifest.json"), "{}").unwrap_or_else(|e| panic!("{e}"));
 
+    for action in ["setup", "remove"] {
+        assert!(
+            !obsidian(
+                &home,
+                &profile,
+                &[action, "--vault", essays.to_str().unwrap_or_default()]
+            )
+            .0
+        );
+    }
+    assert_eq!(
+        std::fs::read_to_string(by_hand.join("main.js")).unwrap_or_default(),
+        "by hand"
+    );
+
     // Obsidian's vaults by name, newest first; none is looked inside until Ibis is set up there.
     let (ok, status) = obsidian(&home, &profile, &["status"]);
     assert!(ok, "{status}");
@@ -106,7 +121,7 @@ fn obsidian_setup_installs_updates_and_removes_the_plugin_in_a_vault() {
     );
 
     // A later version, from Obsidian's own updater, is not taken back.
-    let later = r#"{"id": "ibis", "version": "99.0.0"}"#;
+    let later = r#"{"id": "ibis", "name":"Ibis", "author":"Ibis contributors", "version": "99.0.0"}"#;
     std::fs::write(folder.join("manifest.json"), later).unwrap_or_else(|e| panic!("{e}"));
     std::fs::write(folder.join("main.js"), "later").unwrap_or_else(|e| panic!("{e}"));
     let (ok, updated) = obsidian(&home, &profile, &["update"]);
@@ -322,4 +337,43 @@ fn a_plugin_turned_on_while_ibis_sets_up_stays_on() {
     let enabled = std::fs::read_to_string(&plugins).unwrap_or_default();
     let enabled: serde_json::Value = serde_json::from_str(&enabled).unwrap_or_default();
     assert_eq!(enabled, serde_json::json!(["dataview", "calendar", "ibis"]));
+}
+
+#[test]
+fn synced_obsidian_plugin_can_be_adopted_or_removed() -> std::io::Result<()> {
+    let home = TestHome::new().unwrap_or_else(|e| panic!("{e}"));
+    let run = |action, path: &Path| {
+        obsidian(
+            &home,
+            home.path(),
+            &[action, "--vault", path.to_str().unwrap_or_default()],
+        )
+        .0
+    };
+    let original = home.path().join("Original");
+    std::fs::create_dir_all(original.join(".obsidian"))?;
+    assert!(run("setup", &original));
+    for action in ["setup", "remove"] {
+        let vault = home.path().join(action);
+        let folder = vault.join(".obsidian/plugins/ibis");
+        std::fs::create_dir_all(&folder)?;
+        for name in ["main.js", "manifest.json", "styles.css"] {
+            std::fs::copy(original.join(".obsidian/plugins/ibis").join(name), folder.join(name))?;
+        }
+        for name in ["data.json", "Draft.md"] {
+            std::fs::write(folder.join(name), "keep")?;
+        }
+        let script = folder.join("main.js");
+        let original_script = std::fs::read(&script)?;
+        std::fs::write(&script, "different plugin")?;
+        assert!(!run(action, &vault));
+        assert_eq!(std::fs::read_to_string(&script)?, "different plugin");
+        std::fs::write(&script, original_script)?;
+        assert!(run(action, &vault), "{action}");
+        assert_eq!(folder.join("main.js").exists(), action == "setup");
+        for name in ["data.json", "Draft.md"] {
+            assert_eq!(std::fs::read_to_string(folder.join(name))?, "keep");
+        }
+    }
+    Ok(())
 }

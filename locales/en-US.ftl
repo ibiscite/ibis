@@ -899,6 +899,7 @@ settings-backup-folder-waiting = Newer settings waiting
 settings-backup-folder-choose = Choose Folder…
 settings-backup-folder-change = Change Folder…
 settings-backup-folder-stop = Stop
+settings-backup-folder-missing = The backup folder is missing. Backups will resume when it returns or you choose another folder.
 settings-backup-folder-slow = The backup folder isn’t answering. Ibis tries again later.
 settings-backup-folder-words = sync cloud icloud dropbox onedrive another computer copy
 settings-backup-from-macos = Newer settings from your Mac
@@ -1487,7 +1488,6 @@ picker-project-moved =
 picker-editor-waiting = Citing for your editor in { $format }. Esc cancels.
 # The header names the format an editor asked for; this line says only who asked.
 picker-delivery-editor = Editor
-picker-find-source-unnamed = Find…
 picker-open-library = Open library
 picker-matched-in =
     { $field ->
@@ -1610,13 +1610,7 @@ picker-delivery-paste-sent =
 picker-delivery-paste-sent-generic = Paste sent.
 picker-delivery-clipboard-changed = The clipboard changed. Copy the citation again.
 picker-delivery-prior-paste = A paste may already have been sent.
-picker-delivery-sent-to-app =
-    { $named ->
-        [yes] Cited in { $app }.
-       *[no] Cited in the app.
-    }
 picker-delivery-sent-copy-failed = Cited in the app. Ibis couldn’t copy the citation.
-picker-delivery-app-unconfirmed = Citation sent. { picker-delivery-check }
 picker-delivery-app-unconfirmed-copy-failed = Citation sent. Check your document. Ibis couldn’t copy the citation.
 picker-delivery-app-unconfirmed-generic = Citation sent. Check your document before trying again.
 picker-delivery-app-confirmed-generic = Cited in the app.
@@ -1645,6 +1639,10 @@ picker-delivery-waiting = Waiting for { $app }…
 picker-word-insert-editable = Insert Editable Citation
 picker-word-inserted = Inserted an editable citation in Word.
 picker-word-insert-failed = Not inserted. Word couldn’t add the citation. It’s still in the picker.
+picker-damaged-kept = Citation { $position } “{ $text }” couldn’t be read and was left unchanged — check it before refreshing.
+picker-insert-unknown = Ibis couldn’t confirm the insertion — check the document before trying again.
+picker-writer-damaged = Ibis couldn’t read citation { $position } “{ $text }” — repair it in Writer and try again.
+picker-damaged-citation = Ibis couldn’t read citation { $position } “{ $text }” — repair it with Swap in the Word pane and try again.
 # Why nothing was written into Word; $reason is one of the engine's codes.
 picker-word-refused =
     { $reason ->
@@ -2122,6 +2120,8 @@ picker-online-confirm-lookup = Turn on Online actions to add references? Online 
 picker-online-confirm-pdf = Look online for { $id }? Ibis sends the identifier from the PDF.
 picker-online-save-to-stage = Save this reference to add it to a draft.
 # A search result's flag from the last online check, shown as a card while the row is selected.
+picker-flag-unfinished = Unfinished reference
+picker-flag-needs-title = This reference needs a title.
 picker-flag-retracted = Retracted
 picker-flag-withdrawn = Withdrawn
 picker-flag-partial = Partly retracted
@@ -2197,7 +2197,6 @@ picker-format-unpin = Unpin Format
 picker-format-remember-app = Make Default for This App
 picker-format-options = Format Options
 picker-format-back-to-references = Back to References
-palette-words-choose-source = library file bib zotero open switch change
 palette-words-peek = details preview quick look info
 palette-words-settings = preferences options configure
 reason-strict-citation = Strict mode requires a complete citation without losses or source problems.
@@ -2325,13 +2324,7 @@ app-settings-error-invalid = The settings file isn’t valid. Open Settings to r
 app-settings-error-newer = Settings were written by a newer version of Ibis. Update Ibis before changing them.
 app-settings-error-read-only = Settings are read-only. Make the settings file writable before trying again.
 
-app-command-page-missing = Reference { $number }: { $label } needs a page or range. Enter one after the label, or clear { $label }.
-app-command-page-invalid = Reference { $number }: { $label } needs a valid page or range after its label. Correct it, or clear { $label }.
-app-command-locator-missing = Reference { $number }: { $label } needs a value. Enter one after the label, or clear the locator.
-app-command-locator-invalid = Reference { $number }: { $label } needs a valid value. Correct it, or clear the locator.
 app-reference-number = Reference { $number }
-app-command-locator-conflict = Reference { $number }: a typed locator and a captured locator can’t be combined.
-app-command-bibliography-unsupported = This style can’t write these references: { $references }. Remove them from this list to continue.
 
 ## MCP validation facts.
 mcp-error-arguments = arguments must be an object.
@@ -2364,7 +2357,6 @@ mcp-note-problems = { $count ->
    *[other] { $library } has { $count } problems, so references may be missing or incomplete. The libraries tool lists them.
 }
 mcp-note-repeated-key = More than one entry has the key { $key }. Ibis uses the first, as LaTeX does. Tell the user.
-mcp-note-unknown = Something in a library needs checking. Ask the user to open Check Library in Ibis.
 mcp-error-target = Send only one of { $value }, path (absolute) or library. With none, every open library is checked.
 mcp-error-set = set must be a list of CSL-JSON objects, the records of a reference set.
 mcp-error-item = each item must be an object with a ref from search.
@@ -3585,6 +3577,10 @@ obsidian-base-key = Key
 obsidian-show-references = Show references in this note
 obsidian-edit-citation = Edit citation
 obsidian-open-note-for = Open note for { $key }
+obsidian-open-reference = Open cited reference in Zotero or Ibis
+obsidian-open-reference-for = Open { $key } in Zotero or Ibis
+obsidian-choose-reference = Which reference do you mean by { $key }?
+obsidian-choose-key = Put the cursor on the key of the reference to open.
 # How many works a note cites, in the References view and the status bar.
 obsidian-byline-pair = { $first } and { $second }
 obsidian-byline-others = { $first } { row-et-al }
@@ -3621,6 +3617,12 @@ obsidian-add-to = Add to { $library }
 obsidian-cancel = Cancel
 # Quoting a reference's PDF, with the page the quotation is printed on.
 obsidian-quote-from-pdf = Quote from a reference’s PDF
+obsidian-insert-highlights = Insert highlights from Zotero
+obsidian-pick-highlights = Shift+Enter selects highlights. Enter inserts them.
+obsidian-all-highlights = Insert all highlights missing from this note
+obsidian-no-highlights = Ibis found no Zotero highlights for { $key }.
+obsidian-already-inserted = All highlights are already in this note.
+obsidian-highlight-no-page = Zotero gave no page for one or more highlights. Those citations have no page.
 obsidian-quote-reference-placeholder = Search for the reference to quote
 obsidian-quote-placeholder = Type words from { $key }’s PDF
 obsidian-quote-type-words = Type three or more letters of the words to quote
@@ -3636,6 +3638,7 @@ obsidian-style-default = Use the default style ({ $style })
 obsidian-in-use = in use
 obsidian-style-set = Ibis: this note now cites in { $style }.
 obsidian-copy-note = Copy note with formatted citations
+obsidian-unformatted = Not copied. Choose a citation Ibis couldn’t format to go to it.
 obsidian-note-copied = Ibis: note copied with its citations and references in { $style }.
 obsidian-left-out = Ibis: this citation format can’t show the page or the words around the citation, so they were left out.
 obsidian-references-heading = References
@@ -3672,6 +3675,7 @@ word-pane-shortcut = { $keys } brings Ibis back with the search ready.
 word-pane-plain-text = Citations here are plain text. Ibis keeps what this file cites for its reference list.
 word-pane-reference-list = Insert Reference List
 word-pane-nowhere = Click where the citation goes, in a slide’s text or a cell, then try again.
+word-pane-already-added = This reference is already in the citation with other details. Remove it there to add it again.
 word-pane-unsaved = The citation is in, but Ibis couldn’t note it for the reference list.
 word-pane-search-library = Search your library
 word-pane-search-replacement = Search for a replacement
@@ -4059,6 +4063,7 @@ record-length = Shorten this text and remove any null characters.
 intake-review = Review References
 intake-folder = Choose Folder…
 intake-changed = A file or your library changed. Ibis read it again. Review the updated list before saving.
+intake-pending = Not looked up yet
 intake-no-title = This reference doesn’t have a title.
 intake-folder-empty = Ibis couldn’t find any readable references or PDFs in this folder.
 intake-unreadable = Ibis couldn’t read this entry. Check its format and punctuation.

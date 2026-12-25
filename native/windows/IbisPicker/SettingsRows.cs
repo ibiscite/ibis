@@ -66,6 +66,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     private static string Text(string id) => SettingsDeclaration.Text(id);
 
+    /// <summary>Repair, Remove or Reset is asking, so Escape answers it rather than closing the window.</summary>
+    internal bool DialogOpen { get; private set; }
     internal bool LibraryMenuOpen => libraryChoices.IsOpen;
     /// <summary>A shortcut recorder is listening, so Escape cancels it rather than closing the window.</summary>
     internal bool Recording => recordingOpening || recording is not null;
@@ -246,9 +248,10 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                 }
                 email.KeyDown += (_, args) =>
                 {
-                    if (args.Key != Windows.System.VirtualKey.Enter)
+                    // Escape closes the window, before the field loses the keyboard.
+                    if (args.Key is not (Windows.System.VirtualKey.Enter or Windows.System.VirtualKey.Escape))
                         return;
-                    args.Handled = true;
+                    args.Handled = args.Key == Windows.System.VirtualKey.Enter;
                     Save();
                 };
                 email.LostFocus += (_, _) => Save();
@@ -261,16 +264,6 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             },
             onAction: action =>
             {
-                if (row.Target is { } target && Navigate is { } navigate)
-                {
-                    card.Content = focus = Button(Text(action.Button), () => navigate(target));
-                    return;
-                }
-                if (row.Binding is SettingsBinding.OpenLink link)
-                {
-                    card.Content = focus = new HyperlinkButton { Content = Text(action.Button), NavigateUri = new Uri(link.Url) };
-                    return;
-                }
                 var actionKey = ((SettingsBinding.Action)row.Binding).Key;
                 Action run = actionKey switch
                 {
@@ -280,15 +273,11 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                         ShowProblem(null);
                         openFile!(this);
                     },
-                    SettingsButtonCommand.ResetSettings => () =>
-                    {
-                        ShowProblem(null);
-                        ConfirmReset();
-                    },
-                    SettingsButtonCommand.RepairIbis => () => Maintain(MaintenanceAction.Repair),
-                    SettingsButtonCommand.RemoveIbis => () => Maintain(MaintenanceAction.Uninstall),
+                    SettingsButtonCommand.ResetSettings => () => RunDialog(ConfirmReset),
+                    SettingsButtonCommand.RepairIbis => () => RunDialog(() => Maintain(MaintenanceAction.Repair)),
+                    SettingsButtonCommand.RemoveIbis => () => RunDialog(() => Maintain(MaintenanceAction.Uninstall)),
                     SettingsButtonCommand.ReloadLibrary => reloadLibrary,
-                    SettingsButtonCommand.OpenPage or SettingsButtonCommand.OpenLanguageSettings =>
+                    SettingsButtonCommand.OpenLanguageSettings =>
                         throw new InvalidOperationException(actionKey.ToString()),
                 };
                 var button = Button(Text(action.Button), run);
@@ -345,8 +334,19 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             state.Text = saved?.RowStates?.FirstOrDefault(shown => shown.Row == row)?.Text ?? "";
     }
 
+
+    private async void RunDialog(Func<Task> show)
+    {
+        if (DialogOpen || closed)
+            return;
+        ShowProblem(null);
+        DialogOpen = true;
+        try { await show(); }
+        finally { DialogOpen = false; }
+    }
+
     /// <summary>Reset asks first, as on the Mac; Cancel is the default, and Undo stays for a few seconds after.</summary>
-    private async void ConfirmReset()
+    private async Task ConfirmReset()
     {
         if (window.Content is not FrameworkElement { XamlRoot: { } root } content || closed)
             return;
@@ -367,11 +367,10 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     /// Repair or Remove Ibis: the engine's plan, confirmed, then what happened. Remove ends as
     /// Windows apps do: Ibis stops starting with Windows, opens Installed apps and quits.
     /// </summary>
-    private async void Maintain(MaintenanceAction action)
+    private async Task Maintain(MaintenanceAction action)
     {
         if (window.Content is not FrameworkElement { XamlRoot: { } root } content || closed)
             return;
-        ShowProblem(null);
         try
         {
             using var engine = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,

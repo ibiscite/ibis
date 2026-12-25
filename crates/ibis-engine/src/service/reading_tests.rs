@@ -85,6 +85,28 @@ fn attachment_snapshot(title: &str, media_type: &str, content: &[u8]) -> Snapsho
 }
 
 #[test]
+fn a_cited_page_opens_the_selected_zotero_pdf() {
+    let snapshot = attachment_snapshot("Invented atlas", "application/pdf", b"invented");
+    let library = LibraryId::digest(b"invented-reading");
+    let mut info = LibraryInfo::clean(
+        library.clone(),
+        LibraryKind::Snapshot,
+        &[],
+        snapshot.fingerprints().full.clone(),
+    );
+    info.zotero = Some(ZoteroLibrary::User);
+    let engine = Engine::new().unwrap();
+    engine.shared.install(info, &snapshot, None).unwrap();
+    let request = serde_json::from_value(json!({
+        "item": {"by":"id", "value":{"library":library,"key":"atlas"}},
+        "target": {"kind":"printed", "printed":"23"}
+    }))
+    .unwrap();
+    let link = engine.zotero_link(&request, &Cancellation::default()).unwrap();
+    assert_eq!(link.value.uri, "zotero://open-pdf/library/items/PDFA0001?page=23");
+}
+
+#[test]
 fn attachment_outline_omits_private_titles_and_malformed_media_types() {
     for private in [
         "file:///synthetic/private/letter.pdf",

@@ -535,6 +535,10 @@ pub enum ExitCode {
     Cancelled = 130,
 }
 impl ExitCode {
+    pub fn from_check(clean: bool) -> Self {
+        if clean { Self::Ok } else { Self::Findings }
+    }
+
     pub const ALL: [Self; 9] = [
         Self::Ok,
         Self::Findings,

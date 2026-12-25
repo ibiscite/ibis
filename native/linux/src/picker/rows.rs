@@ -132,7 +132,11 @@ pub(crate) fn reference_row(
 ) -> (gtk::ListBoxRow, gtk::Box) {
     let date = row_date(row).unwrap_or_default();
     let note = note.unwrap_or_default();
-    let spoken = joined([row.bylines.first().map_or("", String::as_str), date, note], " · ");
+    let flag = row.flag.as_ref().map_or("", |flag| flag.title.as_str());
+    let spoken = joined(
+        [flag, row.bylines.first().map_or("", String::as_str), date, note],
+        " · ",
+    );
     let reasons = row.match_reasons.join(" · ");
     let label = |value: &str, lines, classes: &[&str]| {
         gtk::Label::builder()
@@ -196,6 +200,7 @@ pub(crate) fn reference_row(
     let tooltip = joined(
         [
             row.title.as_str(),
+            flag,
             &row.full_byline,
             &reasons,
             row.citation_key.as_deref().unwrap_or_default(),

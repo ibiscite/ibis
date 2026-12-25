@@ -399,6 +399,16 @@ public sealed partial class PickerWindow
         }
     }
 
+    /// <summary>The person went on typing in another app, which keeps the keyboard and would cover the picker.
+    /// A notice could go unseen: do not disturb hides it.</summary>
+    private void RaiseWithoutKeyboard()
+    {
+        const uint inPlace = 0x13; // SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
+        SetWindowPos(Handle, -1, 0, 0, 0, 0, inPlace); // HWND_TOPMOST
+        if (AppWindow.Presenter is not OverlappedPresenter { IsAlwaysOnTop: true })
+            SetWindowPos(Handle, -2, 0, 0, 0, 0, inPlace); // HWND_NOTOPMOST: over the others until one is clicked
+    }
+
     private void DismissPopup(bool returnFocus = false)
     {
         if (ShortcutRegistered || notificationArea?.IsRegistered == true)
@@ -486,7 +496,7 @@ public sealed partial class PickerWindow
         bool shown = AppWindow.IsVisible;
         pickerDialog?.Hide();
         openFlyout?.Hide();
-        ClosePeek();
+        HidePeek();
         EndPractice();
         if (shown && !forDelivery && !keepCapture)
         {

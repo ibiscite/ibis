@@ -222,7 +222,6 @@ pub(super) const MONTHS: [(&str, &str); 12] = [
 ];
 
 #[derive(Clone)]
-#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 struct EffectiveField {
     name: String,
     value: String,
@@ -247,23 +246,6 @@ pub(crate) struct Resolver<'a, 's> {
     entries: &'a [RawEntry<'s>],
     index: HashMap<String, usize>,
     index_folded: HashMap<String, usize>,
-    /// Work counts that let tests prove a wide file stays linear without a clock.
-    #[cfg(test)]
-    work: Work,
-}
-
-#[cfg(test)]
-#[derive(Default)]
-struct Work {
-    /// Field values expanded, across every entry and parent evaluation.
-    expansions: Cell<usize>,
-    /// Field-name index lookups: one per own field and one per merged candidate.
-    name_probes: Cell<usize>,
-}
-
-#[cfg(test)]
-fn tick(cell: &Cell<usize>) {
-    cell.set(cell.get() + 1);
 }
 
 /// An entry ready for parsing, plus problems found while resolving it.
@@ -317,16 +299,7 @@ impl<'a, 's> Resolver<'a, 's> {
             entries,
             index,
             index_folded,
-            #[cfg(test)]
-            work: Work::default(),
         }
-    }
-
-    /// One field-name lookup in an index (never a search through the fields).
-    fn indexed<T>(&self, lookup: T) -> T {
-        #[cfg(test)]
-        tick(&self.work.name_probes);
-        lookup
     }
 
     fn find(&self, key: &str) -> Option<usize> {
@@ -467,8 +440,6 @@ impl<'a, 's> Resolver<'a, 's> {
                 return Rc::default();
             }
             let mut field_problems = Vec::new();
-            #[cfg(test)]
-            tick(&self.work.expansions);
             let value = self.expand(
                 &field.name,
                 &field.parts,
@@ -505,7 +476,7 @@ impl<'a, 's> Resolver<'a, 's> {
                 "crossref" => crossref_key = Some(super::convert::literal_value(&value)).filter(|k| !k.is_empty()),
                 _ => {
                     // As in Biber and Pandoc, a repeated field keeps its last value.
-                    if let Some(&position) = self.indexed(own_positions.get(field.name.as_str())) {
+                    if let Some(&position) = own_positions.get(field.name.as_str()) {
                         let existing = &mut own[position];
                         if root {
                             walk.problems
@@ -645,8 +616,7 @@ impl<'a, 's> Resolver<'a, 's> {
                 ) {
                     return Rc::default();
                 }
-                if !DATE_PARTS.contains(&field.name.as_str()) && self.indexed(merged_names.insert(field.name.as_str()))
-                {
+                if !DATE_PARTS.contains(&field.name.as_str()) && merged_names.insert(field.name.as_str()) {
                     merged.push(field.clone());
                 }
             }

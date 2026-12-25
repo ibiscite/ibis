@@ -75,11 +75,7 @@ pub(crate) fn libraries(engine: &Engine, request: LibrariesRequest, cancel: &Can
     listed.value.zotero_web_key_saved = key_saved;
     cancel.check()?;
     // Listing what is wrong with each library is this answer's own work.
-    let exit_code = if listed.source_health.is_ok() {
-        ExitCode::Ok
-    } else {
-        ExitCode::Findings
-    };
+    let exit_code = ExitCode::from_check(listed.source_health.is_ok());
     checked(listed, exit_code)
 }
 
@@ -90,7 +86,7 @@ pub(crate) fn search(engine: &Engine, request: SearchRequest, cancel: &Cancellat
         // What nobody finds may be in an entry that could not be read.
         source_findings: stale || (result.hits.is_empty() && !result.source_health.is_ok()),
         data: result,
-        exit_code: if stale { ExitCode::Findings } else { ExitCode::Ok },
+        exit_code: ExitCode::from_check(!stale),
         text: None,
     }
     .bounded()
@@ -136,11 +132,7 @@ pub(crate) fn records(engine: &Engine, request: RecordsRequest, cancel: &Cancell
 
 pub(crate) fn project(engine: &Engine, request: ProjectRequest, cancel: &Cancellation) -> Checked<ProjectResult> {
     let result = engine.project(&request, cancel)?;
-    let exit_code = if result.value.settled() {
-        ExitCode::Ok
-    } else {
-        ExitCode::Findings
-    };
+    let exit_code = ExitCode::from_check(result.value.settled());
     checked(result, exit_code)
 }
 
@@ -167,11 +159,7 @@ pub(crate) fn bib(
 
 pub(crate) fn check(engine: &Engine, request: CheckRequest, cancel: &Cancellation) -> Checked<CheckResult> {
     let result = engine.check_document(&request, cancel)?;
-    let exit_code = if result.value.settled() {
-        ExitCode::Ok
-    } else {
-        ExitCode::Findings
-    };
+    let exit_code = ExitCode::from_check(result.value.settled());
     checked(result, exit_code)
 }
 
@@ -203,11 +191,7 @@ pub(crate) fn reference_set(
             }
             return Ok(DispatchResult {
                 text: Some(text),
-                exit_code: if report.has_findings() {
-                    ExitCode::Findings
-                } else {
-                    ExitCode::Ok
-                },
+                exit_code: ExitCode::from_check(!report.has_findings()),
                 source_findings: false,
                 data,
             });
@@ -277,11 +261,7 @@ pub(crate) fn page_image(
 pub(crate) fn share(engine: &Engine, request: ShareRequest, cancel: &Cancellation) -> Checked<ShareResult> {
     let result = engine.share(&request, cancel)?;
     // A reference left out of a file it was asked for is a finding.
-    let exit_code = if result.value.complete() {
-        ExitCode::Ok
-    } else {
-        ExitCode::Findings
-    };
+    let exit_code = ExitCode::from_check(result.value.complete());
     checked(result, exit_code)
 }
 
@@ -291,11 +271,7 @@ pub(crate) fn export_bib(
     cancel: &Cancellation,
 ) -> Checked<ExportBibResult> {
     let result = engine.export_bib(&request, cancel)?;
-    let exit_code = if result.value.complete() {
-        ExitCode::Ok
-    } else {
-        ExitCode::Findings
-    };
+    let exit_code = ExitCode::from_check(result.value.complete());
     checked(result, exit_code)
 }
 

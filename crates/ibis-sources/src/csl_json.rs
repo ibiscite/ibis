@@ -380,52 +380,7 @@ fn numeric_id(value: f64) -> Option<String> {
     if !value.is_finite() || value.abs() > 9_007_199_254_740_991.0 {
         return None;
     }
-    if value == 0.0 {
-        return Some("0".into());
-    }
-    let text = serde_json::Number::from_f64(value)?.to_string();
-    let negative = text.starts_with('-');
-    let unsigned = text.trim_start_matches('-');
-    let (mantissa, exponent) = unsigned
-        .split_once(['e', 'E'])
-        .map_or(Some((unsigned, 0)), |(mantissa, exponent)| {
-            exponent.parse::<i32>().ok().map(|exponent| (mantissa, exponent))
-        })?;
-    let point = mantissa.find('.').unwrap_or(mantissa.len()) as i32;
-    let mut digits: String = mantissa.chars().filter(|character| *character != '.').collect();
-    let leading = digits.bytes().take_while(|byte| *byte == b'0').count();
-    digits.drain(..leading);
-    if digits.is_empty() {
-        return Some("0".into());
-    }
-    let position = point + exponent - leading as i32;
-    while digits.len() > 1 && digits.ends_with('0') {
-        digits.pop();
-    }
-    let scientific = position - 1;
-    let mut result = if !(-6..21).contains(&scientific) {
-        let rest = if digits.len() > 1 {
-            format!(".{}", &digits[1..])
-        } else {
-            String::new()
-        };
-        format!(
-            "{}{rest}e{}{scientific}",
-            &digits[..1],
-            if scientific >= 0 { "+" } else { "" }
-        )
-    } else if position <= 0 {
-        format!("0.{}{digits}", "0".repeat((-position) as usize))
-    } else if position as usize >= digits.len() {
-        format!("{digits}{}", "0".repeat(position as usize - digits.len()))
-    } else {
-        let position = position as usize;
-        format!("{}.{}", &digits[..position], &digits[position..])
-    };
-    if negative {
-        result.insert(0, '-');
-    }
-    Some(result)
+    Some(ryu_js::Buffer::new().format_finite(value).to_owned())
 }
 
 pub(crate) fn valid_type(value: &str) -> bool {

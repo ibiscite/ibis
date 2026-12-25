@@ -414,18 +414,6 @@ impl Engine {
         })
     }
 
-    /// The original entry of one loaded record.
-    pub fn original_entry(&self, item: &ItemRef, cancel: &Cancellation) -> Result<EntryResult, EngineError> {
-        Ok(self
-            .entry_checked(
-                &EntryRequest {
-                    item: ItemSelector::Id(item.clone()),
-                },
-                cancel,
-            )?
-            .value)
-    }
-
     pub(super) fn entry_checked(
         &self,
         request: &EntryRequest,

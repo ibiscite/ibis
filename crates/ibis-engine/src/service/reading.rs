@@ -295,27 +295,44 @@ impl Engine {
             .filter(|_| matches!(parent.object, LibraryObject::Record(_)))
             .and_then(|info| info.zotero)
             .ok_or_else(|| EngineError::because(ErrorCode::BadInput, ErrorReason::ZoteroReferenceNeeded))?;
-        let uri = match &request.target {
-            ZoteroLinkTarget::Reveal {} => item_uri(library, &id.key),
-            ZoteroLinkTarget::Pdf { attachment, page } => {
-                let owner = self.owner(&state, parent)?;
-                let found = self.listed(&state, &owner, parent)?;
-                let mut pdfs = found.iter().filter(|pdf| {
-                    !pdf.link_only
-                        && pdf.media_type.eq_ignore_ascii_case("application/pdf")
-                        && attachment.as_ref().is_none_or(|key| pdf.key == *key)
-                });
-                let pdf = pdfs
-                    .next()
-                    .ok_or_else(|| EngineError::because(ErrorCode::NotFound, ErrorReason::ZoteroPdfMissing))?;
-                if !first && pdfs.next().is_some() {
-                    return Err(EngineError::because(
-                        ErrorCode::BadInput,
-                        ErrorReason::ZoteroPdfChoiceNeeded,
-                    ));
-                }
-                pdf_uri(library, &pdf.key, *page)
+        let (attachment, page) = match &request.target {
+            ZoteroLinkTarget::Reveal {} => (None, None),
+            ZoteroLinkTarget::Pdf { attachment, page } => (attachment.as_ref(), *page),
+            ZoteroLinkTarget::Printed { printed } => {
+                let places = self
+                    .settings_path()
+                    .filter(|path| {
+                        crate::settings::load(path)
+                            .cites()
+                            .is_ok_and(|s| s.portable.recent_citations())
+                    })
+                    .map(crate::picker::PdfPlaces::beside);
+                let page = self
+                    .printed_page(id, printed, places.as_ref(), cancel)
+                    .or_else(|| printed.parse().ok());
+                (None, page)
             }
+        };
+        let uri = if matches!(request.target, ZoteroLinkTarget::Reveal {}) {
+            item_uri(library, &id.key)
+        } else {
+            let owner = self.owner(&state, parent)?;
+            let found = self.listed(&state, &owner, parent)?;
+            let mut pdfs = found.iter().filter(|pdf| {
+                !pdf.link_only
+                    && pdf.media_type.eq_ignore_ascii_case("application/pdf")
+                    && attachment.is_none_or(|key| pdf.key == *key)
+            });
+            let pdf = pdfs
+                .next()
+                .ok_or_else(|| EngineError::because(ErrorCode::NotFound, ErrorReason::ZoteroPdfMissing))?;
+            if !first && pdfs.next().is_some() {
+                return Err(EngineError::because(
+                    ErrorCode::BadInput,
+                    ErrorReason::ZoteroPdfChoiceNeeded,
+                ));
+            }
+            pdf_uri(library, &pdf.key, page)
         }
         .ok_or_else(|| error(ErrorCode::NotFound))?;
         cancel.check()?;

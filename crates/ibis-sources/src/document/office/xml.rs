@@ -219,17 +219,7 @@ pub fn validate(xml: &str) -> Result<(), Refusal> {
 /// The character an entity reference stands for: only XML's own five and
 /// character references; any other name is an undeclared entity.
 pub fn reference(reference: &BytesRef<'_>) -> Result<char, Refusal> {
-    if reference.is_char_ref() {
-        return reference.resolve_char_ref().ok().flatten().ok_or(Refusal::Damaged);
-    }
-    match reference.as_bytes() {
-        b"amp" => Ok('&'),
-        b"lt" => Ok('<'),
-        b"gt" => Ok('>'),
-        b"quot" => Ok('"'),
-        b"apos" => Ok('\''),
-        _ => Err(Refusal::Damaged),
-    }
+    crate::xml_character(reference).ok_or(Refusal::Damaged)
 }
 
 /// The value of attribute `name` on an element, unescaped.

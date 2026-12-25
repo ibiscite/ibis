@@ -331,7 +331,6 @@ picker-project-moved =
     }
 picker-editor-waiting = 正在以 { $format } 为你的编辑器引用。按 Esc 取消。
 picker-delivery-editor = 编辑器
-picker-find-source-unnamed = 查找…
 picker-open-library = 打开文献库
 picker-matched-in =
     { $field ->
@@ -424,7 +423,6 @@ picker-delivery-uncertain =
        *[partial-input] Ibis 未能完成发送粘贴。{ picker-delivery-check }
     }
 picker-delivery-sent-copy-failed = 已在应用中插入引用。Ibis 未能拷贝引用。
-picker-delivery-app-unconfirmed = 已发送引用。{ picker-delivery-check }
 picker-delivery-app-unconfirmed-copy-failed = 已发送引用。请检查文稿。Ibis 未能拷贝引用。
 picker-delivery-app-unconfirmed-generic = 已发送引用。重试前请检查文稿。
 picker-delivery-app-confirmed-generic = 已在应用中插入引用。
@@ -439,6 +437,10 @@ picker-delivery-waiting = 正在等待 { $app }…
 picker-word-insert-editable = 插入可编辑引用
 picker-word-inserted = 已在 Word 中插入可编辑的引用。
 picker-word-insert-failed = 未插入。Word 无法添加此引用。引用仍在选取器中。
+picker-damaged-kept = 无法读取第 { $position } 条引文“{ $text }”，已保留原文，请在刷新前检查。
+picker-insert-unknown = Ibis 无法确认是否已插入，请在重试前检查文稿。
+picker-writer-damaged = Ibis 无法读取第 { $position } 条引文“{ $text }”，请在 Writer 中修复后重试。
+picker-damaged-citation = Ibis 无法读取第 { $position } 条引文“{ $text }”，请在 Word 窗格中用“替换”修复后重试。
 picker-word-refused =
     { $reason ->
         [automation] 未插入。macOS 尚未允许 Ibis 控制 Word。请在“隐私与安全性”›“自动化”中，打开 Ibis 下的 Microsoft Word。
@@ -472,6 +474,8 @@ picker-online-lookup-title = 在线查询
 picker-online-confirm-lookup = 要打开“在线操作”来添加参考文献吗？在线查询会发送你提交的标识符、网址或搜索文本。粘贴的法律引注由 Ibis 在本设备上读取。
 picker-online-confirm-pdf = 要在线查询 { $id } 吗？Ibis 会发送 PDF 中的标识符。
 picker-online-save-to-stage = 保存此参考文献，即可将其添加到草稿。
+picker-flag-unfinished = 未完成的参考文献
+picker-flag-needs-title = 请填写这条参考文献的标题。
 picker-flag-retracted = 已撤稿
 picker-flag-withdrawn = 已撤回
 picker-flag-partial = 部分撤稿
@@ -802,7 +806,6 @@ palette-reveal-in-zotero = 在 Zotero 中显示
 palette-page-example = 选择一条带 PDF 的参考文献，然后输入 >open at page 42。
 palette-search-formats = 搜索格式
 palette-no-formats = 没有匹配的格式
-palette-words-choose-source = 文献库 文件 切换 更改 打开 library file bib zotero open switch change
 palette-words-peek = 详细信息 预览 快速查看 信息 details preview quick look info
 palette-words-settings = 偏好 选项 配置 设置 preferences options configure
 
@@ -1377,6 +1380,7 @@ word-pane-shortcut = 按 { $keys } 可返回 Ibis，并准备好搜索。
 word-pane-plain-text = 此处的引用是纯文本。Ibis 会记录此文件引用的内容，用于参考文献列表。
 word-pane-reference-list = 插入参考文献列表
 word-pane-nowhere = 请点按引用要放置的位置（幻灯片文本或单元格中），然后重试。
+word-pane-already-added = 当前引文已包含此文献，但详细信息不同。请先将其移除，再重新添加。
 word-pane-unsaved = 引用已插入，但 Ibis 无法将其记入参考文献列表。
 word-pane-search-library = 搜索你的文献库
 word-pane-search-replacement = 搜索替代项
@@ -2161,13 +2165,7 @@ app-project-error-invalid = 项目定义无效。请检查“设置”。
 app-settings-error-unreadable = 无法读取或保存设置文件。
 app-settings-error-newer = 设置由较新版本的 Ibis 写入。更改前请先更新 Ibis。
 app-settings-error-read-only = 设置为只读。请先让设置文件可写，然后重试。
-app-command-page-missing = 参考文献 { $number }：{ $label } 需要页码或范围。请在标签后输入，或清除 { $label }。
-app-command-page-invalid = 参考文献 { $number }：{ $label } 后需要有效的页码或范围。请更正，或清除 { $label }。
-app-command-locator-missing = 参考文献 { $number }：{ $label } 需要一个值。请在标签后输入，或清除定位。
-app-command-locator-invalid = 参考文献 { $number }：{ $label } 需要有效的值。请更正，或清除定位。
 app-reference-number = 参考文献 { $number }
-app-command-locator-conflict = 参考文献 { $number }：输入的定位和捕获的定位不能合并。
-app-command-bibliography-unsupported = 此样式无法写出这些参考文献：{ $references }。请从列表中移除它们以继续。
 app-settings-error-changed = 保存时设置发生了变化。请重试。
 app-settings-error-busy = 另一个 Ibis 正在保存设置。请等待其完成后重试。
 app-settings-error-document-format = 请为文稿选择样式。
@@ -2586,10 +2584,6 @@ picker-native-repeat-reference = 再次引用此文献
 picker-reference-already-added = 当前引文已包含此文献。选择“{ picker-native-repeat-reference }”可再次添加。
 picker-native-paste-reference-bibtex = 粘贴所引文献的 BibTeX
 picker-native-copy-reference-bibtex = 拷贝所引文献的 BibTeX
-picker-delivery-sent-to-app = { $named ->
-    [yes] 已在 { $app } 中引用。
-   *[no] 已在应用中引用。
-}
 picker-suggestion-zotero-selection = { $count ->
    *[other] 已在 Zotero 中选择 { $count } 条参考文献
 }
@@ -2679,6 +2673,7 @@ settings-backup-folder-waiting = 有更新的设置待处理
 settings-backup-folder-choose = 选取文件夹…
 settings-backup-folder-change = 更改文件夹…
 settings-backup-folder-stop = 停止
+settings-backup-folder-missing = 找不到备份文件夹。文件夹恢复或选择其他文件夹后将继续备份。
 settings-backup-folder-slow = 备份文件夹没有响应。Ibis 稍后会重试。
 settings-backup-folder-words = 同步 云 iCloud Dropbox OneDrive 另一台电脑 副本
 settings-backup-from-macos = 来自 Mac 的更新设置
@@ -3504,6 +3499,7 @@ record-length = 请缩短文本并删除空字符。
 intake-review = 检查参考文献
 intake-folder = 选择文件夹…
 intake-changed = 文件或文献库已更改，Ibis 已重新读取。请在保存前检查更新后的列表。
+intake-pending = 尚未查询
 intake-no-title = 此参考文献没有标题。
 intake-folder-empty = Ibis 在此文件夹中找不到可读取的参考文献或 PDF。
 intake-unreadable = Ibis 无法读取此条目。请检查格式和标点。

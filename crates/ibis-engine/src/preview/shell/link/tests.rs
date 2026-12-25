@@ -764,6 +764,22 @@ impl Fixture {
 }
 
 #[test]
+fn open_in_reports_a_moved_pdf() {
+    let f = Fixture::new("");
+    let mut view = f.view();
+    let open = |view: &mut View| view.act(Act::new(1, Action::Open), &mut f.context()).unwrap();
+    assert!(matches!(
+        open(&mut view),
+        Reply::Effect {
+            value: Effect::Uri { .. },
+            ..
+        }
+    ));
+    fs::remove_file(&f.file).unwrap();
+    assert!(matches!(open(&mut view), Reply::Failure { message, .. } if message == word("preview-error-missing", &[])));
+}
+
+#[test]
 fn sharing_a_linked_file_checks_the_original_bytes_even_after_restore() {
     let f = Fixture::new("\n");
     let (mut view, _) = f.create();

@@ -48,11 +48,9 @@ struct PickerView: View {
                 .anchor(.footerChrome)
         } else {
             if let empty = store.screen?.empty {
-                if store.scopeSuggestions.isEmpty {
-                    EmptyStateView(state: empty, store: store, focus: $focusedControl)
-                        .anchor(.emptyBody)
-                        .anchor(.results)
-                }
+                EmptyStateView(state: empty, store: store, focus: $focusedControl)
+                    .anchor(.emptyBody)
+                    .anchor(.results)
                 Spacer(minLength: 0).fillsPicker()
             } else if store.showsList {
                 ResultsList(store: store)
@@ -133,7 +131,7 @@ struct PickerView: View {
             if store.showsSearchOptions {
                 PickerSearchOptions(store: store, focus: $focusedControl)
             }
-            if let readsAs = store.readsAs, store.scopeSuggestions.isEmpty {
+            if let readsAs = store.readsAs {
                 Text(readsAs).macTextStyle(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     .measured("readsAs")
                     .pickerTextColumn()
@@ -878,6 +876,7 @@ extension PickerRowFlagKind {
         switch self {
         case .retraction: "exclamationmark.triangle"
         case .correction: "info.circle"
+        case .unfinished: "pencil"
         case .deadLink: "personalhotspot.slash"
         }
     }

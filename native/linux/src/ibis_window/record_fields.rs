@@ -203,41 +203,17 @@ impl People {
 impl Home {
     pub(super) fn new_reference(self: &Rc<Self>) {
         let dialog = adw::Dialog::builder().content_width(560).content_height(700).build();
-        self.load_record(dialog, None);
+        self.load_record(&dialog, None);
+        dialog.present(Some(&self.window));
     }
 
-    fn load_record(self: &Rc<Self>, dialog: adw::Dialog, update: Option<(RecordDraft, gtk::Label)>) {
-        let (draft, error) = update.unzip();
-        let home = self.clone();
-        dialog.set_sensitive(false);
-        dialog.set_can_close(false);
-        glib::spawn_future_local(async move {
-            let answer = home
-                .call(move |stream| {
-                    stream.request_home_record(&HomeRecordRequest {
-                        language: ibis_engine::catalogue::language(),
-                        draft,
-                    })
-                })
-                .await;
-            dialog.set_sensitive(true);
-            dialog.set_can_close(true);
-            match answer {
-                Ok(form) => {
-                    home.draw_record(&dialog, form);
-                    if error.is_none() {
-                        dialog.present(Some(&home.window));
-                    }
-                }
-                Err(e) => {
-                    if let Some(error) = error {
-                        return sheet_problem(&error, &problem(&e));
-                    }
-                    home.messages.borrow_mut()[slot(HomeSection::Library)] = Some(problem(&e));
-                    home.render();
-                }
-            }
+    // The form depends only on the draft and language. The connection may be busy checking the library.
+    fn load_record(self: &Rc<Self>, dialog: &adw::Dialog, draft: Option<RecordDraft>) {
+        let form = ibis_engine::home::record_form(HomeRecordRequest {
+            language: ibis_engine::catalogue::language(),
+            draft,
         });
+        self.draw_record(dialog, form);
     }
 
     pub(super) fn draw_record(self: &Rc<Self>, dialog: &adw::Dialog, form: RecordForm) {
@@ -360,11 +336,9 @@ impl Home {
             #[weak]
             dialog,
             #[strong]
-            error,
-            #[strong]
             draft,
             move |kind| {
-                home.load_record(dialog, Some((draft(kind.selected()), error.clone())));
+                home.load_record(&dialog, Some(draft(kind.selected())));
             }
         ));
         save.connect_clicked(glib::clone!(

@@ -106,15 +106,6 @@ async fn integration(action: IntegrationAction) -> IntegrationResult {
         })
 }
 
-fn link_row(row: &Row, words: &BTreeMap<&'static str, String>, url: &str, button: &str) -> adw::ActionRow {
-    let shown = action_row(row, words);
-    let link = gtk::LinkButton::with_label(url, &words[button]);
-    link.set_valign(gtk::Align::Center);
-    shown.add_suffix(&link);
-    shown.set_activatable_widget(Some(&link));
-    shown
-}
-
 fn integration_row(
     app: WritingApp,
     row: &Row,
@@ -421,30 +412,6 @@ impl Settings {
                             preferences.push(preference);
                             rendered
                         }
-                        // A page of its own opens from its whole row, with GNOME's chevron.
-                        Control::Action { .. } if let Some(target) = row.target => {
-                            let shown = action_row(row, &declaration.words);
-                            shown.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-                            shown.set_activatable(true);
-                            let target = declaration
-                                .pages
-                                .iter()
-                                .find(|page| page.id == target)
-                                .map(|page| page.title);
-                            shown.connect_activated(glib::clone!(
-                                #[weak]
-                                pages,
-                                move |_| {
-                                    if let Some(target) = target {
-                                        pages.set_visible_child_name(target);
-                                    }
-                                }
-                            ));
-                            shown
-                        }
-                        Control::Action { button } if let Binding::OpenLink { url } = row.binding => {
-                            link_row(row, &declaration.words, url, button)
-                        }
                         Control::Action { button } => {
                             let Binding::Action { key } = row.binding else {
                                 unreachable!("a button needs a command")
@@ -470,7 +437,6 @@ impl Settings {
                                     Action::RepairIbis => maintain(&window, MaintenanceAction::Repair),
                                     Action::RemoveIbis => maintain(&window, MaintenanceAction::Uninstall),
                                     Action::CopyDiagnostics => settings_act(SettingsAct::Diagnostics),
-                                    Action::OpenPage => unreachable!("page links are drawn above"),
                                     Action::OpenLanguageSettings => unreachable!("macOS only"),
                                 }
                             ));

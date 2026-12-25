@@ -5,8 +5,8 @@ use super::Problem;
 use crate::WarningCause;
 use biblatex::{Chunk, Date, DateValue, Spanned};
 
-use super::convert::days_in_month;
 use super::resolve::MONTHS;
+use crate::days_in_month;
 
 /// The publication-date fields handled together by [`merge_dates`].
 pub(super) const DATE_PARTS: [&str; 4] = ["date", "year", "month", "day"];

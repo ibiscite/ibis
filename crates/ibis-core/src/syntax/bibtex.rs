@@ -235,32 +235,17 @@ pub(super) fn write_entry(out: &mut impl Write, key: &str, fields: &CitableField
                     continue;
                 }
             }
-            if let Some(parts) = date.get("date-parts").and_then(Value::as_array).filter(|dates| {
-                // Only emit a structured date if it has usable parts.
-                !dates.is_empty()
-                    && dates.len() <= 2
-                    && dates.iter().all(|date| {
-                        date.as_array()
-                            .is_some_and(|parts| parts.len() <= 3 && parts.iter().all(|part| part.as_i64().is_some()))
-                    })
-                    && dates
-                        .iter()
-                        .any(|date| date.as_array().is_some_and(|parts| !parts.is_empty()))
-            }) {
+            if let Some(parts) = date.get("date-parts").and_then(Value::as_array) {
                 write!(out, "  {bib} = {{")?;
-                for (index, date) in parts.iter().take(2).enumerate() {
+                for (index, date) in parts.iter().filter_map(Value::as_array).enumerate() {
                     if index > 0 {
                         out.write_all(b"/")?;
                     }
-                    if let Some(parts) = date.as_array() {
-                        for (index, part) in parts.iter().take(3).enumerate() {
-                            if let Some(number) = part.as_i64() {
-                                if index == 0 {
-                                    iso_year(out, number)?;
-                                } else {
-                                    write!(out, "-{number:02}")?;
-                                }
-                            }
+                    for (index, number) in date.iter().filter_map(Value::as_i64).enumerate() {
+                        if index == 0 {
+                            iso_year(out, number)?;
+                        } else {
+                            write!(out, "-{number:02}")?;
                         }
                     }
                 }

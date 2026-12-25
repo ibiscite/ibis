@@ -114,7 +114,7 @@ pub struct PickerSession {
     pub(super) has_last_citation: bool,
     scope: Option<PickerFormatScope>,
     held: Option<String>,
-    held_return: Option<enter::Press>,
+    held_return: Option<(enter::Press, Option<ItemRef>)>,
     /// Presses made on screens before this revision mean nothing any more.
     presses_from: u64,
     /// The last screen before the picker last closed.
@@ -322,6 +322,7 @@ impl PickerSession {
             recent,
             has_last_citation: self.has_last_citation,
             scope: Some(scope),
+            not_taken: resume.not_taken.take(),
             query_offered: resume.query_offered,
             query: std::mem::take(&mut resume.query),
             selected: self.selected.take(),
@@ -346,7 +347,9 @@ impl PickerSession {
         if ready {
             self.resume_citation(engine, resume);
         }
-        self.refresh(engine)
+        let mut state = self.refresh(engine);
+        state.query_set = true;
+        state
     }
 
     /// Install the read into the live session. Search, presentation and
@@ -375,7 +378,8 @@ impl PickerSession {
             self.offer_clue(engine, source, &text, expires);
             state = self.state(engine);
         }
-        if let Some(press) = self.held_return.take()
+        if let Some((press, clicked)) = self.held_return.take()
+            && (clicked.is_none() || clicked == state.highlight)
             && self.opening.ready()
             // Never run a recovery button or command that just appeared.
             && matches!(state.screen.enter_action, Some(PickerEnterAction::Deliver))
@@ -522,17 +526,18 @@ impl PickerSession {
     }
 
     /// The app never took the citation. It stays here, with a button to send it again.
-    pub(super) fn not_taken(&mut self) {
-        let app = self.delivery_target().unwrap_or_default();
+    pub(super) fn not_taken(&mut self, reason: &str) {
         self.forget_preview();
-        self.not_taken = Some(problem_status(
-            self.language,
-            PickerProblemKind::NotTaken,
-            "picker-delivery-not-taken",
-            Some(("app", &app)),
-            Some(PickerFix::DeliverAgain),
-            None,
-        ));
+        let cause = PickerProblemKind::NotTaken;
+        self.not_taken = Some(PickerStatus {
+            kind: cause.kind(),
+            cause,
+            text: reason.to_owned(),
+            fix: Some(PickerFix::DeliverAgain),
+            subject: None,
+            item: None,
+            occurrence: None,
+        });
     }
 
     pub(super) fn last_search(&self) -> Option<&str> {
@@ -605,8 +610,16 @@ impl PickerSession {
     }
 
     pub(super) fn set_receipt(&mut self, receipt: &mut DeliveryReceipt) {
-        // A kept-open picker comes back and says it itself.
-        receipt.say_outside = receipt.show && receipt.needs_attention && !self.surface.keep_open;
+        // A refusal belongs to the draft until the person acts. Even a pinned
+        // picker stays hidden if the person moved on to another document.
+        if matches!(
+            receipt.effect,
+            ibis_core::contract::picker::DeliveryEffect::WriteFailed {}
+        ) {
+            self.not_taken(&receipt.text);
+        } else {
+            receipt.say_outside = receipt.show && receipt.needs_attention && !self.surface.keep_open;
+        }
         self.notices.set_receipt(receipt, Instant::now());
     }
 
@@ -665,6 +678,7 @@ impl PickerSession {
         };
         let correcting = self.take_correction();
         Some(PickerResume {
+            not_taken: self.not_taken.take(),
             // One of the document's is never the ordinary draft.
             citation: if correcting.is_none() {
                 self.draft()
@@ -1093,7 +1107,7 @@ impl PickerSession {
         self.query_offered && self.selected.as_deref() == Some(&self.query)
     }
 
-    pub(super) fn observe_input(&mut self, intent: &PickerIntent) {
+    pub(super) fn observe_input(&mut self, intent: &PickerIntent) -> Option<String> {
         self.early = self.early.filter(|_| intent.is_passive());
         if !intent.is_passive()
             && !matches!(
@@ -1109,15 +1123,25 @@ impl PickerSession {
         }
         if !intent.is_passive() {
             self.entered = matches!(intent, PickerIntent::Enter { .. }).then(Instant::now);
-            self.not_taken = None;
+            if !matches!(intent, PickerIntent::Dismiss) {
+                self.not_taken = None;
+            }
         }
+        // Type echoes the field. Other actions can replace it, even by calling Type.
+        (!matches!(intent, PickerIntent::Type { .. })).then(|| self.query.clone())
     }
 
     pub(super) fn chooses_rows(intent: &PickerIntent) -> bool {
         use PickerIntent::*;
         matches!(
             intent,
-            Type { .. } | ScreenText { .. } | ClearSearch | StartOver | Move { .. } | Highlight { .. }
+            Type { .. }
+                | CompleteScope { .. }
+                | ScreenText { .. }
+                | ClearSearch
+                | StartOver
+                | Move { .. }
+                | Highlight { .. }
         )
     }
 
@@ -1126,15 +1150,17 @@ impl PickerSession {
         match (self.refused, intent) {
             (
                 Some(refused),
-                Add | OpenReference { .. } | Toggle { .. } | Move { .. } | Highlight { .. } | Enter { .. },
+                Add { .. } | OpenReference { .. } | Toggle { .. } | Move { .. } | Highlight { .. } | Enter { .. },
             ) => Err(refused),
             _ => Ok(()),
         }
     }
 
     pub fn act(&mut self, engine: &Engine, intent: PickerIntent) -> Result<PickerState, EngineError> {
-        self.observe_input(&intent);
-        self.apply_intent(engine, intent)
+        let before = self.observe_input(&intent);
+        let mut state = self.apply_intent(engine, intent)?;
+        state.query_set = before.is_some_and(|text| text != state.query);
+        Ok(state)
     }
 
     pub(super) fn apply_intent(&mut self, engine: &Engine, intent: PickerIntent) -> Result<PickerState, EngineError> {
@@ -1257,6 +1283,11 @@ impl PickerSession {
                 self.close_palette(engine)?;
             }
             ClosePalette => {}
+            CompleteScope { shown, index } => {
+                if let Some(query) = self.scope_query(shown, index) {
+                    return self.act(engine, Type { query });
+                }
+            }
             RemoveFilter { query, start } if query == self.query && self.palette_input().is_none() => {
                 let end = picker_filter_tokens(&self.query)
                     .find(|(offset, _)| *offset == start)
@@ -1279,6 +1310,14 @@ impl PickerSession {
                     self.highlight = None;
                 }
                 self.search(engine)?;
+                // Sorted another way, the same words can lose the chosen row. What took its place counts.
+                // A search nobody asked for never forgets it: the row can be back in the next answer.
+                if self.chosen.is_none()
+                    && self.highlight.is_some()
+                    && let Some(typing) = self.typed.last_mut()
+                {
+                    typing.picked = None;
+                }
             }
             Highlight { item } => {
                 self.point_on_screens(&item);
@@ -1311,14 +1350,18 @@ impl PickerSession {
                 {
                     return Ok(self.state(engine));
                 }
-                if self.opening.loading()
-                    && self.palette_input().is_none()
-                    && clicked.is_none()
-                    && page.is_none()
-                    && variant != DeliveryVariant::ReferenceList
-                {
-                    self.held_return = Some(press);
-                    return Ok(self.state(engine));
+                if self.palette_input().is_none() && page.is_none() && variant != DeliveryVariant::ReferenceList {
+                    if let Some(item) = &clicked {
+                        if !self.rows().any(|row| row.id == *item) {
+                            return Ok(self.state(engine));
+                        }
+                        self.point_on_screens(item);
+                        self.pick(item.clone());
+                    }
+                    if self.opening.loading() {
+                        self.held_return = Some((press, clicked));
+                        return Ok(self.state(engine));
+                    }
                 }
                 return self.enter(engine, press, clicked, page, run_action);
             }
@@ -1344,8 +1387,12 @@ impl PickerSession {
                     }
                 }
             }
-            Add if self.palette_input().is_none() => self.add_pending(engine, false)?,
-            Add => {}
+            Backspace { shown } => self.backspace(shown),
+            Add { shown, details } => {
+                if self.palette_input().is_none() && details.as_ref().is_none_or(|item| self.proposed_on(shown, item)) {
+                    self.add_pending(engine, false)?;
+                }
+            }
             CiteSuggestion => {
                 self.expire_suggestion();
                 if let Some(card) = self.suggestion_card.take() {
@@ -1676,28 +1723,15 @@ impl PickerSession {
                 .chosen
                 .as_ref()
                 .is_some_and(|item| self.added_index(item, None).is_some());
-        if !shelf_selected
-            && !self
-                .highlight
-                .as_ref()
-                .is_some_and(|id| self.rows().any(|row| &row.id == id))
-        {
-            // A search in between can miss the row, for a page not yet typed out.
-            let back = self.typed.last().and_then(|typing| typing.picked.as_ref());
-            let back = back.and_then(|picked| self.rows().find(|row| row.id == picked.item));
-            self.chosen = back.map(|row| row.id.clone());
-            self.highlight = self
-                .chosen
-                .clone()
-                .or_else(|| self.rows().next().map(|row| row.id.clone()));
-            // Sorted another way, the same words can lose the row. What took its place counts.
-            if same
-                && self.chosen.is_none()
-                && self.highlight.is_some()
-                && let Some(typing) = self.typed.last_mut()
-            {
-                typing.picked = None;
-            }
+        // A search in between can miss the row, for a page not yet typed out or a library read again.
+        let back = self.typed.last().and_then(|typing| typing.picked.as_ref());
+        let back = back.and_then(|picked| self.rows().find(|row| row.id == picked.item));
+        let back = back.map(|row| row.id.clone());
+        let shown = |id: &ItemRef| self.rows().any(|row| &row.id == id);
+        let returns = self.chosen.is_none() && back.is_some();
+        if !shelf_selected && (returns || !self.highlight.as_ref().is_some_and(shown)) {
+            self.highlight = back.clone().or_else(|| self.rows().next().map(|row| row.id.clone()));
+            self.chosen = back;
         }
         // What stays selected is still the choice, for the words as they are now.
         if self.chosen.is_some() && self.chosen == self.highlight {
@@ -2951,7 +2985,7 @@ impl PickerSession {
                     && (several || !matches!(section.kind, PickerSectionKind::Best | PickerSectionKind::Closest)));
         }
         if palette.is_none() && screen.search_prompt.is_some() {
-            if cfg!(target_os = "macos") && self.opening.ready() && !self.practice {
+            if !self.word_pane() && self.opening.ready() && !self.practice {
                 screen.scope_suggestions = engine.picker_scopes(&self.query);
             }
             screen.empty_search_hint = (search_empty && self.added.is_empty() && self.choices.commands_in_search)
@@ -2960,12 +2994,17 @@ impl PickerSession {
                 .then(|| catalogue::count_in(language, "picker-chosen-count", self.added.len()).unwrap_or_default());
             screen.repeat_reference = (!self.added.is_empty() && self.can_repeat(format.as_deref()))
                 .then(|| crate::catalogue::say(language, "picker-native-repeat-reference", &[]));
-            screen.filters = picker_filter_tokens(&self.query)
-                .map(|(start, token)| PickerFilter {
-                    start,
-                    label: token.to_owned(),
-                })
-                .collect();
+            if screen.scope_suggestions.is_some() {
+                screen.empty = None;
+                reads_as = None;
+            } else {
+                screen.filters = picker_filter_tokens(&self.query)
+                    .map(|(start, token)| PickerFilter {
+                        start,
+                        label: token.to_owned(),
+                    })
+                    .collect();
+            }
             screen.sort = self.sort;
             screen.sort_options = screen
                 .actions
@@ -3047,6 +3086,7 @@ impl PickerSession {
             announcement: None,
             revision: self.revision,
             query: self.query.clone(),
+            query_set: false,
             query_selected: self.query_offered && !self.query.is_empty(),
             kept_seconds: (self.dismissed_at.is_some()).then_some(ibis_core::contract::PICKER_DRAFT_RETENTION_SECONDS),
             screen,
