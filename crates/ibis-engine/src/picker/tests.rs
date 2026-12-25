@@ -2442,8 +2442,8 @@ fn picker_primary_button_follows_return_across_screens() {
 
     let none = act(&mut picker, &engine, json!({"intent":"type","query":"zzqxv"}));
     assert!(none.screen.empty.as_ref().unwrap().primary.is_some());
-    assert!(none.screen.enter_action.is_none());
-    assert_eq!(primary_count(&none.screen), 0);
+    assert!(matches!(none.screen.enter_action, Some(PickerEnterAction::Recovery)));
+    assert_eq!(primary_count(&none.screen), 1);
     let idle = press_return(&mut picker, &none);
     assert!(idle.deliver.is_none() && idle.effect.is_none());
 
@@ -2478,6 +2478,42 @@ fn picker_primary_button_follows_return_across_screens() {
     let recovered = press_return(&mut picker, &blocked);
     assert!(recovered.deliver.is_none());
     assert_eq!(recovered.effect, Some(PickerEffect::Run { action }));
+}
+
+#[test]
+fn return_looks_up_only_the_shown_empty_query_once() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"zzqxv"}));
+    let enter = json!({"intent":"enter","run_action":true,"shown":state.revision});
+    let first = act(&mut picker, &engine, enter.clone());
+    assert!(first.deliver.is_none());
+    assert!(picker.awaiting_lookup_consent());
+    assert!(first.screen.enter_action.is_none());
+    let second = act(&mut picker, &engine, enter);
+    assert!(second.effect.is_none() && second.deliver.is_none());
+}
+
+#[test]
+fn a_queued_return_cannot_cite_the_lookup_result_before_it_is_shown() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    // Legal references use the same lookup locally, without a network or consent prompt.
+    let shown = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"type","query":"Reed v. Marsh, 410 U.S. 113 (1973)"}),
+    );
+    let enter = json!({"intent":"enter","run_action":true,"shown":shown.revision});
+    let result = act(&mut picker, &engine, enter.clone());
+    assert!(
+        result.highlight.is_some() && result.deliver.is_none(),
+        "{}",
+        json!(result.screen.empty)
+    );
+    let queued = act(&mut picker, &engine, enter);
+    assert!(queued.deliver.is_none() && queued.effect.is_none());
+    assert!(queued.highlight == result.highlight);
 }
 
 #[test]
@@ -4276,6 +4312,15 @@ fn zoteros_retraction_mark_flags_a_row_offline_and_crossref_wins() {
         warnings: Vec::new(),
         identifiers: Vec::new(),
     };
+    let mut unfinished = record.clone();
+    unfinished.csl.insert("title".into(), json!("10.5555/Invented.1"));
+    assert_eq!(
+        super::flag(None, &unfinished, false, Language::English)
+            .unwrap()
+            .0
+            .title,
+        "Unfinished reference"
+    );
     // No online check at all: Zotero's mark alone flags the row.
     let (flag, page) = super::flag(None, &record, true, Language::English).unwrap();
     assert!(flag.kind == PickerRowFlagKind::Retraction && flag.title == "Retracted");

@@ -4091,8 +4091,10 @@ fn picker_announcements_follow_the_visible_reply_and_cancel_stale_results() {
     let replacement = &empty["announcement"]["results"];
     assert_eq!(replacement["keep_count"], false);
     assert!(replacement["selection"].is_null());
-    let refused = act(json!({"intent":"enter","shown":empty["revision"],"run_action":true}));
-    assert_eq!(refused["announcement"]["hint"], refused["screen"]["empty"]["title"]);
+    // Return starts the offered lookup, and the question it asks first is said.
+    let asked = act(json!({"intent":"enter","shown":empty["revision"],"run_action":true}));
+    assert!(asked["announcement"]["notice"].is_string(), "{asked}");
+    assert_eq!(asked["announcement"]["notice"], asked["screen"]["notice"]["text"]);
 
     act(json!({"intent":"type","query":">clear search"}));
     let command = act(json!({"intent":"enter","run_action":true}));

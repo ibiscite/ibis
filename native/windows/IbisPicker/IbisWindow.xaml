@@ -37,7 +37,7 @@
         </TitleBar.IconSource>
     </TitleBar>
     <NavigationView x:Name="Navigation" Grid.Row="1" PaneDisplayMode="Auto" OpenPaneLength="200"
-                    IsBackButtonVisible="Collapsed" IsSettingsVisible="False"
+                    IsBackButtonVisible="Collapsed"
                     Background="Transparent" ItemInvoked="NavigationItemInvoked"
                     AllowDrop="True" DragOver="DocumentDragOver" Drop="DocumentDropped">
         <NavigationView.MenuItems>

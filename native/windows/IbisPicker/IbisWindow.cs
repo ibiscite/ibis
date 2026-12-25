@@ -20,6 +20,7 @@ public sealed partial class IbisWindow : Window
     private Func<PickerEngine, HomeWords, Task>? pendingCommand;
     internal Action<ItemRef, string?>? OpenReferencePreview { get; set; }
     internal Action<string>? LookUpPdf { get; set; }
+    internal Action? ShowSettings { get; set; }
     internal Action? StartReferences { get; set; }
     private readonly Queue<Func<PickerEngine, Task>> pendingFiles = new();
     private HomeDocument? document;
@@ -42,6 +43,23 @@ public sealed partial class IbisWindow : Window
         WindowChrome.Extend(this, WindowTitleBar, SettingsDeclaration.Text("app"));
         RetryButton.Content = SettingsDeclaration.Text("tryAgain");
         Navigation.Loaded += WindowLoaded;
+        void Shortcut(VirtualKey key, Func<bool> invoke)
+        {
+            var shortcut = new Microsoft.UI.Xaml.Input.KeyboardAccelerator
+            {
+                Key = key,
+                Modifiers = VirtualKeyModifiers.Control,
+            };
+            shortcut.Invoked += (_, args) => args.Handled = invoke();
+            Root.KeyboardAccelerators.Add(shortcut);
+        }
+        Shortcut((VirtualKey)0xBC, () =>
+        {
+            ShowSettings?.Invoke();
+            return true;
+        });
+        Shortcut(VirtualKey.F, () => ReferenceEquals(Navigation.SelectedItem, LibraryItem)
+            && LibrarySearch.Focus(FocusState.Keyboard));
         Navigation.SelectionChanged += NavigationSelectionChanged;
         LibraryCommands.Closed += (_, _) =>
         {
@@ -60,6 +78,8 @@ public sealed partial class IbisWindow : Window
     private async void WindowLoaded(object sender, RoutedEventArgs args)
     {
         Navigation.Loaded -= WindowLoaded;
+        if (Navigation.SettingsItem is NavigationViewItem settings)
+            settings.SelectsOnInvoked = false;
         SizeOnOpen();
         await LoadAsync();
     }
@@ -98,7 +118,9 @@ public sealed partial class IbisWindow : Window
 
     private async void NavigationItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
     {
-        if (args.InvokedItemContainer == ChooseItem)
+        if (args.IsSettingsInvoked)
+            ShowSettings?.Invoke();
+        else if (args.InvokedItemContainer == ChooseItem)
             await ChooseDocumentAsync();
     }
 

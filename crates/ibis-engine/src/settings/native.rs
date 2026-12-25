@@ -1240,7 +1240,10 @@ fn row_states(pause_ai: bool, folder: Option<&SettingsBackupFolder>) -> Vec<Sett
                         Some(SettingsBackupFolder { offer: Some(_), .. }) => {
                             crate::catalogue::say(None, "settings-backup-folder-waiting", &[])
                         }
-                        Some(folder) => folder.name.clone(),
+                        Some(folder) => folder
+                            .problem
+                            .as_ref()
+                            .map_or_else(|| folder.name.clone(), |problem| format!("{} · {problem}", folder.name)),
                         None => crate::catalogue::say(None, "settings-backup-folder-none", &[]),
                     };
                     return SettingsRowState { row, text };
@@ -1463,6 +1466,7 @@ fn folder_state(settings: &Settings) -> Option<SettingsBackupFolder> {
     let say = |id: &str| crate::catalogue::say(None, id, &[]);
     let (offer, problem) = match state {
         None => (None, Some(say("settings-backup-folder-slow"))),
+        Some(State::Missing) => (None, Some(say("settings-backup-folder-missing"))),
         Some(State::Empty | State::Current { .. }) => (None, None),
         // The terminal's message continues "error: "; Settings shows it as a sentence.
         Some(State::Unusable(error)) => (None, Some(sentence(&crate::settings_backup::message(&error)))),
@@ -3065,6 +3069,38 @@ mod tests {
         );
         set_key(&first, "backup_folder", serde_json::Value::Null).unwrap();
         assert_eq!(get_key(&first, "backup_folder").unwrap(), serde_json::Value::Null);
+    }
+
+    #[test]
+    fn missing_backup_folder_warns_and_recovers() {
+        let directory = tempfile::tempdir().unwrap();
+        let owner = Owner::open(directory.path().join("settings.json"));
+        let cloud = directory.path().join("cloud");
+        std::fs::create_dir(&cloud).unwrap();
+        set_key(&owner, "backup_folder", serde_json::json!(cloud)).unwrap();
+        std::fs::remove_dir_all(&cloud).unwrap();
+        set_key(&owner, "show_tips", serde_json::json!(false)).unwrap();
+        let problem = || folder_state(&owner.read().settings).unwrap().problem;
+        assert!(problem().is_some());
+        let saved = read_settings(SettingsReadRequest::Read {}, &owner, None).unwrap();
+        assert!(
+            saved
+                .row_states
+                .iter()
+                .any(|row| row.row == SettingsRowId::BackupFolder && row.text.contains("missing"))
+        );
+        assert_eq!(
+            crate::diagnostics::settings_reason(Some(&owner.read())),
+            "backup-folder-missing"
+        );
+        assert!(!cloud.exists());
+        std::fs::create_dir(&cloud).unwrap();
+        assert!(problem().is_none());
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !super::super::folder::file(&cloud).exists() {
+            assert!(std::time::Instant::now() < until);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
     }
 
     #[test]

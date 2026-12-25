@@ -2211,6 +2211,7 @@ enum HomeLibraryChange: Codable, Hashable, Sendable {
     case attachPdf(author: String, item: ItemRef, path: String, title: String, year: String)
     case readIntake(paths: [String], text: String)
     case lookUpIntake(picks: [UInt64], revision: UInt64)
+    case reviewTitles(picks: [UInt64], revision: UInt64, titles: [String])
     case saveIntake(picks: [UInt64], revision: UInt64)
 
     private enum CodingKeys: String, CodingKey {
@@ -2226,6 +2227,7 @@ enum HomeLibraryChange: Codable, Hashable, Sendable {
         case text = "text"
         case picks = "picks"
         case revision = "revision"
+        case titles = "titles"
     }
 
     init(from decoder: Decoder) throws {
@@ -2236,6 +2238,7 @@ enum HomeLibraryChange: Codable, Hashable, Sendable {
         case "attach-pdf": self = .attachPdf(author: try container.decode(String.self, forKey: .author), item: try container.decode(ItemRef.self, forKey: .item), path: try container.decode(String.self, forKey: .path), title: try container.decode(String.self, forKey: .title), year: try container.decode(String.self, forKey: .year))
         case "read-intake": self = .readIntake(paths: try container.decode([String].self, forKey: .paths), text: try container.decode(String.self, forKey: .text))
         case "look-up-intake": self = .lookUpIntake(picks: try container.decode([UInt64].self, forKey: .picks), revision: try container.decode(UInt64.self, forKey: .revision))
+        case "review-titles": self = .reviewTitles(picks: try container.decode([UInt64].self, forKey: .picks), revision: try container.decode(UInt64.self, forKey: .revision), titles: try container.decode([String].self, forKey: .titles))
         case "save-intake": self = .saveIntake(picks: try container.decode([UInt64].self, forKey: .picks), revision: try container.decode(UInt64.self, forKey: .revision))
         default: throw DecodingError.dataCorruptedError(forKey: .action, in: container, debugDescription: "Unknown HomeLibraryChange")
         }
@@ -2265,6 +2268,11 @@ enum HomeLibraryChange: Codable, Hashable, Sendable {
             try container.encode("look-up-intake", forKey: .action)
             try container.encode(picks, forKey: .picks)
             try container.encode(revision, forKey: .revision)
+        case let .reviewTitles(picks, revision, titles):
+            try container.encode("review-titles", forKey: .action)
+            try container.encode(picks, forKey: .picks)
+            try container.encode(revision, forKey: .revision)
+            try container.encode(titles, forKey: .titles)
         case let .saveIntake(picks, revision):
             try container.encode("save-intake", forKey: .action)
             try container.encode(picks, forKey: .picks)
@@ -3147,6 +3155,15 @@ struct IntakeRow: Codable, Hashable, Sendable {
     let reason: String
     let state: IntakeState
     let title: String
+    let titlePrompt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case details = "details"
+        case reason = "reason"
+        case state = "state"
+        case title = "title"
+        case titlePrompt = "title_prompt"
+    }
 }
 
 enum IntakeState: String, Codable, Hashable, Sendable {
@@ -4956,6 +4973,7 @@ struct PickerRowFlag: Codable, Hashable, Sendable {
 enum PickerRowFlagKind: String, Codable, Hashable, Sendable {
     case correction = "correction"
     case deadLink = "dead-link"
+    case unfinished = "unfinished"
     case retraction = "retraction"
 }
 

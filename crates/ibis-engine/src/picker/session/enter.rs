@@ -253,6 +253,9 @@ impl PickerSession {
             return Ok(state);
         }
         let mut state = self.state(engine);
+        if press.offer == Some(Offer::Recover(PickerActionId::LookupOnline)) && Offer::of(&state) != press.offer {
+            return Ok(state);
+        }
         // What the button said holds. If the citation can't be editable after all, or a
         // setting changed, the button says so first, and the next Return decides.
         if press.editable == Some(true)
@@ -274,6 +277,12 @@ impl PickerSession {
                 Some(Offer::Deliver) => {}
                 Some(Offer::Confirm(confirm)) => {
                     self.confirm_lookup(engine, confirm)?;
+                    let state = self.state(engine);
+                    self.retire_presses(&state);
+                    return Ok(state);
+                }
+                Some(Offer::Recover(PickerActionId::LookupOnline)) => {
+                    self.run_online(engine, PickerActionId::LookupOnline)?;
                     let state = self.state(engine);
                     self.retire_presses(&state);
                     return Ok(state);
