@@ -467,6 +467,31 @@ class WriterLiveTest(unittest.TestCase):
         self.assertEqual(self.mark().getString(), "(Vale, 2024)")
         self.assertEqual(self.items(), [held])
 
+    def test_edit_citation_leaves_word_fields_pasted_elsewhere_until_the_answer(self):
+        self.type("Mine.")
+        self.cite(VALE)
+        self.type(" And")
+        self.cite(FEN)
+        code = self.writer.Writer(self.document).read()["fields"][1]["code"]
+        self.document.getUndoManager().undo()
+        self.type(" pasted: ")
+        field = self.document.createInstance("com.sun.star.text.Fieldmark")
+        self.body.insertTextContent(self.body.getEnd(), field, False)
+        self.writer.set_code(field, "ADDIN " + code.rpartition(" RND")[0])
+        cursor = self.body.createTextCursorByRange(field.getAnchor().getEnd())
+        cursor.goLeft(1, False)
+        self.body.insertString(cursor, "(Fen, 2023)", False)
+        self.assertEqual(len(self.writer.from_word(self.document)), 1)
+        self.document.setModified(False)
+        asked = self.ask_to_edit()
+        self.assertEqual(len(self.writer.from_word(self.document)), 1)
+        self.assertFalse(self.document.isModified())
+        kept = {"kept": {"index": 0, "was": {}, "now": {"prefix": "see"}}}
+        self.assertEqual(self.correct(asked, kept), [])
+        self.assertEqual(self.writer.from_word(self.document), [])
+        self.assertIn("(see Vale, 2024)", self.body.getString())
+        self.assertIn("(Fen, 2023)", self.body.getString())
+
     def test_an_edited_citation_keeps_the_order_the_person_gave_it(self):
         self.type("Claim.")
         self.cite(VALE)

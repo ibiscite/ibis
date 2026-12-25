@@ -132,18 +132,22 @@ def edit(command, *args):
             survey = writer.look_over()
         # Text pasted from a Word file brings Word's fields with it.
         pasted = from_word(document, survey.word)
-        step = Step(document, title) if pasted else None
-        failed = "failed"
-        try:
-            done, failed = run(writer, "to-writer", title=title) if pasted else (None, None)
-            if not failed:
-                done, failed = run(
-                    writer, command, *args, title=title, moved=moved, dialog=dialog,
-                    confirm_zotero=lambda: ask(WORDS["adopt-zotero"]))
-        finally:
-            if step:
-                failed = step.end(failed)
-            remember(document)
+        answer = lambda: run(  # noqa: E731
+            writer, command, *args, title=title, moved=moved, dialog=dialog,
+            confirm_zotero=lambda: ask(WORDS["adopt-zotero"]))
+        # Edit Citation changes nothing before the picker answers, unless the cursor is in one of these.
+        done, failed = answer() if command == "change" else (None, None)
+        if command != "change" or pasted and failed == "not-in-citation":
+            step = Step(document, title) if pasted else None
+            failed = "failed"
+            try:
+                done, failed = run(writer, "to-writer", title=title) if pasted else (None, None)
+                if not failed:
+                    done, failed = answer()
+            finally:
+                if step:
+                    failed = step.end(failed)
+                remember(document)
     # Nothing waited from the picker: it took its citation back and pasted it.
     if failed in ("no-citation", "cancelled") or failed == "no-ibis" and command == "insert":
         return False
