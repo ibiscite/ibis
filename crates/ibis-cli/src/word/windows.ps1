@@ -304,15 +304,9 @@ function Write-Preferences($doc, $pref, $pieces) {
   }
 }
 
-function Write-Edits($doc, $edits) {
+function Write-Edits($fields, $edits) {
   foreach ($edit in $edits) {
-    $entry = Find-Field $doc $edit.id
-    if (!$entry -or [string]$entry.field.Code.Text -cne $edit.expect -or
-        [string]$entry.field.Result.Text -cne $edit.oldText) {
-      $edit.id
-      continue
-    }
-    $field = $entry.field
+    $field = $fields[$edit.id]
     $field.Code.Text = $edit.code
     if ($edit.codeOnly) { continue }
     $field.Result.Text = $edit.text
@@ -533,7 +527,18 @@ $undo = $null
       }
       'write' {
         # The preferences go last, because Undo does not bring them back.
-        $data = @(Without-Tracking $doc { Write-Edits $doc $request.edits })
+        $checked = @{}
+        foreach ($edit in $request.edits) {
+          $entry = Find-Field $doc $edit.id
+          if (!$entry -or [string]$entry.field.Code.Text -cne $edit.expect -or
+              [string]$entry.field.Result.Text -cne $edit.oldText) {
+            [Console]::Out.WriteLine('{"changed":true}')
+            [Console]::Out.Flush()
+            continue requests
+          }
+          $checked[$edit.id] = $entry.field
+        }
+        $null = Without-Tracking $doc { Write-Edits $checked $request.edits }
         if ($null -ne $request.pieces) {
           Write-Preferences $doc $request.pref $request.pieces
         }

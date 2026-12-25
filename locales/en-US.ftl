@@ -1687,12 +1687,6 @@ picker-word-refused =
         [too-large] Not inserted. { word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
-# $count: citations elsewhere in the document whose text changed while Ibis worked.
-picker-word-inserted-changed =
-    { picker-word-inserted } { $count ->
-        [one] 1 other citation wasn’t updated because its text changed.
-       *[other] { $count } other citations weren’t updated because their text changed.
-    }
 # $count: citations elsewhere in the document that the person rewrote by hand.
 picker-word-inserted-edited =
     { picker-word-inserted } { $count ->
@@ -3787,7 +3781,6 @@ word-pane-no-clues = No placeholders found.
 word-pane-invalid-clue-empty-reference = Every part of a placeholder needs a reference.
 word-pane-invalid-clue-too-long = This placeholder is too long.
 word-pane-invalid-clue-too-many-references = There are too many references in this placeholder.
-word-pane-changed = Some citations changed in Word. Refresh the list and try again.
 word-pane-unavailable = Ibis couldn’t answer. Open Ibis, then try again.
 word-pane-nothing-added = Nothing was added. Ibis ran out of time, which can happen in a long document. Try again.
 word-pane-no-library = Choose a library in Ibis, then try again.

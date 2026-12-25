@@ -17,6 +17,7 @@ const executable = process.env.IBIS;
 assert.ok(executable, "Run cargo test --locked -p ibis --test all -- --exact plugins::word");
 const LIBRARY = `@book{vale2024, author = {Vale, Avery}, title = {Lanterns of the North}, year = {2024}, publisher = {Imaginary Press}}
 @article{fen2023, author = {Fen, Rowan}, title = {Clouds over invented hills}, journal = {Journal of Made-up Weather}, shortjournal = {J Made-up Weather}, year = {2023}, volume = {4}, pages = {1--9}, url = {https://example.org/clouds}}
+@book{reed2025, author = {Reed, Robin}, title = {Invented Shores}, year = {2025}}
 `;
 let folder;
 let library;
@@ -508,7 +509,7 @@ test("Find Placeholders previews matches and Cite All writes the confirmed field
     assert.deepEqual(request.fields.map(({ id }) => id), writes ? ["clue-0", "b1", "clue-3"] : ["b1"]);
     return ibis(request);
   }, "apa");
-  assert.deepEqual(result.changed, []);
+  assert.equal(result.written, 2);
   assert.equal(word.texts()[1], "[cite: Vale lanterns]");
   assert.equal(word.texts()[2], "[cite: leave this alone]");
   const fields = (await doc.read()).fields;
@@ -648,7 +649,7 @@ test("citations, a locator edit and a bibliography in Zotero's fields", async ()
   await apa(word, "edit", { field: "b1", key: "vale2024", page: "41" });
   assert.equal(word.texts()[0], "(Vale, 2024, p. 41)");
   assert.equal(JSON.parse(word.main[0].code.slice(" ADDIN ZOTERO_ITEM CSL_CITATION ".length)).citationID, id);
-  assert.deepEqual(await run("refresh", {}, document(word.context), ibis), { written: 0, changed: [], kept: [] });
+  assert.deepEqual(await run("refresh", {}, document(word.context), ibis), { written: 0, kept: [] });
 });
 
 test("a bibliography under a last section's heading gets its own, and one under its own heading does not", async () => {
@@ -817,6 +818,41 @@ test("a pane insertion renumbers existing fields and keeps the document style", 
   assert.match(fields[2].text, /Vale.*Fen/s);
   assert.equal((await run("refresh", {}, doc, ibis)).written, 0);
 });
+
+async function numberedPaper() {
+  const word = new Word();
+  const doc = document(word.context);
+  await run("insert", { style: "ieee", key: "fen2023" }, doc, ibis);
+  await run("insert", { key: "vale2024" }, doc, ibis);
+  word.caret = 0;
+  return { word, doc, numbers: () => citedFields(word).map((field) => field.result.text) };
+}
+
+for (const property of ["code", "text"]) {
+  test(`a late change to field ${property} refuses the entire IEEE insertion`, async () => {
+    const { word, doc, numbers } = await numberedPaper();
+    const [fen, vale] = citedFields(word);
+    const before = await doc.read();
+    // Change the last edit when Word reloads it after checking the snapshot.
+    vale.load = (name) => {
+      assert.equal(name, "code");
+      if (property === "code") vale.code = fen.code;
+      else vale.result.load = (name) => {
+        assert.equal(name, "text");
+        vale.result.insertText("[2] edited", "Replace");
+        delete vale.result.load;
+      };
+      delete vale.load;
+    };
+    const format = async (params) => ({ ...await ibis(params), prefs: "new preferences" });
+    await assert.rejects(run("insert", { key: "reed2025" }, doc, format, () => assert.fail("write started")),
+      { word: "actionDocumentChanged" });
+    before.fields[1][property] = property === "code" ? fen.code : "[2] edited";
+    assert.deepEqual(await doc.read(), before);
+    await run("insert", { key: "reed2025" }, doc, ibis);
+    assert.deepEqual(numbers(), ["[1]", "[2]", property === "code" ? "[2]" : "[2] edited"]);
+  });
+}
 
 test("a citation takes the font around it only where that differs from the paragraph's style", async () => {
   const word = new Word();
