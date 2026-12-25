@@ -356,7 +356,6 @@ fn writer_renders_both_options_in_the_same_refresh() {
         panic!("Writer could not format the document");
     };
     assert!(bibliography(&on).contains("https://example.org/clouds"));
-    assert!(bibliography(&on).contains("J Imag Weather"));
     apply(&mut request, &on);
     let again = answer(&engine, &request);
     assert_eq!(again.prefs, on.prefs);
@@ -391,32 +390,42 @@ fn document_preferences_include_urls_of_paginated_articles() {
     assert_eq!(bibliography(&answer(&bare, &request)), bibliography(&off));
 }
 
+/// As Zotero prints them: only a style that abbreviates journals does, with
+/// MEDLINE's abbreviation when the document asks for it, else the item's own.
 #[test]
-fn document_preferences_use_item_journal_abbreviations() {
-    let (engine, _folder) = open(Some(JOURNALS));
-    let mut request = journal_document();
-    let off = answer(&engine, &request);
-    assert!(bibliography(&off).contains("Journal of Imaginary Weather"));
-    assert!(!bibliography(&off).contains("J Imag Weather"));
-
-    apply(&mut request, &off);
-    request.prefs = Some(off.prefs.replace(
-        r#"name="automaticJournalAbbreviations" value="false""#,
-        r#"name="automaticJournalAbbreviations" value="true""#,
-    ));
-    // A Zotero field can carry the abbreviation under its legacy CSL alias.
-    request.fields[0].code = request.fields[0]
-        .code
-        .replace("container-title-short", "journalAbbreviation");
-    let (bare, _bare_folder) = open(None);
-    let on = answer(&bare, &request);
-    assert_eq!(on.prefs, request.prefs.clone().unwrap());
-    assert!(bibliography(&on).contains("J Imag Weather"));
-    assert!(!bibliography(&on).contains("Journal of Imaginary Weather"));
-    assert!(bibliography(&on).contains("Imaginary Tides"));
-    apply(&mut request, &on);
-    request.prefs = Some(off.prefs.clone());
-    assert_eq!(bibliography(&answer(&bare, &request)), bibliography(&off));
+fn journals_are_abbreviated_only_by_a_style_that_does() {
+    let trial = "@article{vale, author = {Vale, Avery}, title = {Tides}, journal = {The New England Journal of Medicine}, SHORTyear = {2024}, volume = {3}, pages = {1--9}}\n";
+    let own = trial.replace("SHORT", "shortjournal = {NEJM}, ");
+    let none = trial.replace("SHORT", "");
+    let full = "New England Journal of Medicine";
+    for (library, style, medline, name) in [
+        (&own, "apa", true, full),
+        (&own, "apa", false, full),
+        (&own, "vancouver", true, "N Engl J Med"),
+        (&own, "vancouver", false, "NEJM"),
+        (&none, "vancouver", true, "N Engl J Med"),
+        (&none, "vancouver", false, full),
+    ] {
+        let (engine, _folder) = open(Some(library));
+        let mut request = journal_document();
+        request.style = Some(style.into());
+        request.fields[0].set = Some(FieldSet::Citation(vec![cite("vale", None)]));
+        let first = answer(&engine, &request);
+        let on = r#"name="automaticJournalAbbreviations" value="true""#;
+        assert!(first.prefs.contains(on), "a new document has them, as in Zotero");
+        apply(&mut request, &first);
+        request.prefs = Some(first.prefs.replace(on, &on.replace("true", &medline.to_string())));
+        let second = answer(&engine, &request);
+        apply(&mut request, &second);
+        let shown = &request.fields.iter().find(|field| field.id == "bib").unwrap().text;
+        assert!(shown.contains(name), "{style} {medline}: {shown}");
+        assert!(
+            [full, "N Engl J Med", "NEJM"]
+                .iter()
+                .all(|other| *other == name || !shown.contains(other)),
+            "{shown}"
+        );
+    }
 }
 
 #[test]
