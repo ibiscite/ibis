@@ -134,10 +134,34 @@ impl Picker {
             #[upgrade_or]
             glib::Propagation::Proceed,
             move |_, key, code, modifiers| {
-                if picker.scopes.focus_child().is_some()
-                    && (modifiers & gtk::accelerator_get_default_mod_mask()).is_empty()
-                    && picker.scope_key(key)
-                {
+                let modifiers = modifiers & gtk::accelerator_get_default_mod_mask();
+                if picker.peek_pane.is_mapped() {
+                    let pane = &picker.peek_pane;
+                    let inside = pane.has_focus() || pane.focus_child().is_some();
+                    if key == gdk::Key::Tab && modifiers.is_empty() {
+                        if picker.format.button.has_focus() {
+                            return pane.child_focus(gtk::DirectionType::TabForward).into();
+                        }
+                        if inside {
+                            return (pane.child_focus(gtk::DirectionType::TabForward) || picker.commands.grab_focus())
+                                .into();
+                        }
+                    }
+                    if matches!(key, gdk::Key::ISO_Left_Tab | gdk::Key::Tab)
+                        && modifiers == gdk::ModifierType::SHIFT_MASK
+                    {
+                        if inside {
+                            return (pane.child_focus(gtk::DirectionType::TabBackward)
+                                || picker.format.button.grab_focus()
+                                || picker.search.grab_focus_without_selecting())
+                            .into();
+                        }
+                        if picker.format.button.has_focus() {
+                            return picker.search.grab_focus_without_selecting().into();
+                        }
+                    }
+                }
+                if picker.scopes.focus_child().is_some() && modifiers.is_empty() && picker.scope_key(key) {
                     picker.held_key.set(Some(code));
                     return glib::Propagation::Stop;
                 }

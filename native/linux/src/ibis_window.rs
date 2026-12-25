@@ -1562,8 +1562,9 @@ impl Home {
 
     fn on_click(self: &Rc<Self>, button: &gtk::Button, run: impl Fn(&Rc<Self>) + 'static) {
         let home = Rc::downgrade(self);
-        button.connect_clicked(move |_| {
-            if let Some(home) = home.upgrade() {
+        button.connect_clicked(move |button| {
+            let Some(home) = home.upgrade() else { return };
+            if button.is_sensitive() && button.root().is_some() && !home.defer_details(button) {
                 run(&home);
             }
         });
@@ -1746,10 +1747,10 @@ impl Home {
         let close = gtk::Button::builder()
             .icon_name("window-close-symbolic")
             .valign(gtk::Align::Center)
-            .tooltip_text(word("picker-native-close-window"))
+            .tooltip_text(word("picker-native-notice-dismiss"))
             .css_classes(["flat"])
             .build();
-        close.update_property(&[gtk::accessible::Property::Label(&word("picker-native-close-window"))]);
+        close.update_property(&[gtk::accessible::Property::Label(&word("picker-native-notice-dismiss"))]);
         self.on_click(&close, |home| {
             home.receipt.take();
             home.render();

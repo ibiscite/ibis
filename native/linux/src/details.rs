@@ -212,12 +212,12 @@ pub fn editor(
     let fields = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(design::GAP_GROUP)
-        .width_request(340)
         .build();
     fields.append(
         &gtk::Label::builder()
             .label(&entry.row.title)
             .wrap(true)
+            .wrap_mode(gtk::pango::WrapMode::WordChar)
             .xalign(0.0)
             .css_classes(["heading"])
             .build(),
