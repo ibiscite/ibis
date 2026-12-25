@@ -317,6 +317,10 @@ impl ClipboardMark {
     }
 }
 
+/// Held by each test that writes to the clipboard, as there is only one.
+#[cfg(all(test, target_os = "windows"))]
+pub static ONE_CLIPBOARD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -512,6 +516,7 @@ mod tests {
         if std::env::var_os("CI").is_none() && std::env::var_os("IBIS_TEST_CLIPBOARD").is_none() {
             return Ok(());
         }
+        let _alone = ONE_CLIPBOARD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // A stable native HWND for this clipboard-only test; no UI is shown.
         let owner = winsafe::HWND::GetDesktopWindow();
         let text = "Ŝynthetic 山田";

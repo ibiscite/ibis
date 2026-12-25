@@ -202,6 +202,7 @@ fn window(raw: usize) -> w::HWND {
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::windows_clipboard::ONE_CLIPBOARD;
     use super::super::write;
     use super::*;
     use clipboard_win::Clipboard;
@@ -269,6 +270,7 @@ mod tests {
             eprintln!("skipped: it would replace what is copied on this computer");
             return;
         }
+        let _alone = ONE_CLIPBOARD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let named = |name| raw::register_format(name).unwrap().get();
         let (html, own) = (named("HTML Format"), named("Ibis invented private format"));
         let text = utf16("Copied before 山田");

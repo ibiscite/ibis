@@ -1,11 +1,3 @@
 # A test that hangs fails after four minutes instead of holding the run for good.
 [profile.default]
 slow-timeout = { period = "60s", terminate-after = 4 }
-
-# Each test runs in a process of its own, and there is one clipboard.
-[test-groups]
-clipboard = { max-threads = 1 }
-
-[[profile.default.overrides]]
-filter = 'package(ibis-native) & test(/paste::windows(_clipboard|::give_back)::tests::/)'
-test-group = "clipboard"
