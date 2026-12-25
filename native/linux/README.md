@@ -1,7 +1,7 @@
 # Native Linux picker
 
 The GTK picker opens a library from the command line or from **Welcome** or
-**Settings → Libraries**. Choose a bibliography file, or choose **Use Zotero**
+**Settings › Libraries**. Choose a bibliography file, or choose **Use Zotero**
 when Ibis finds Zotero. With no library and no Zotero installation, the picker
 offers **Try Sample References**. Practice shows the citation in Ibis and
 leaves the clipboard alone.
@@ -22,13 +22,13 @@ editor also shows the text before and after and the forms the current format
 can write for that reference. Enter in the editor cites. Alt+Enter
 or Escape closes it and returns focus to Search. Ctrl+Z undoes a draft edit and Ctrl+Shift+Z redoes it. Type
 `>` to find picker commands, including **Redo**. Its fixed key also appears
-in **Settings → Shortcuts**. When Ibis resumes an unfinished citation, it
+in **Settings › Shortcuts**. When Ibis resumes an unfinished citation, it
 shows where you left off. Choose **Start Over** from the header menu to clear
 the draft.
 
 Enter delivers the preview and hides the picker by default. Ctrl+C, with no
 text selected, copies even when automatic paste is on. Enable automatic paste in
-**Settings → Citing** or in Welcome’s optional setup. X11 uses XTest and
+**Settings › Citing** or in Welcome’s optional setup. X11 uses XTest and
 waits for the window that had focus to regain it. Wayland requests
 keyboard-only Remote Desktop access and uses accessibility window-activation events to check focus. If
 focus or permission is unavailable, the citation stays on the clipboard.
