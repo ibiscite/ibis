@@ -14,6 +14,8 @@ public sealed partial class PickerWindow
 {
     private readonly Button noticeAction = new();
     private PickerScreen? screen;
+    // Kept while the picker opens again: right after a citation that takes seconds, and typing doesn't wait.
+    private PickerKeyChord? addKey;
     private PickerNotice? notice;
     private (ulong Opening, NoticePrompt Prompt)? reportedNotice;
     private PickerPalette? palette;
@@ -92,6 +94,8 @@ public sealed partial class PickerWindow
     private void ShowScreen(PickerState? state)
     {
         screen = state?.Screen;
+        if (screen is not null)
+            addKey = screen.AddKey;
         palette = state?.Palette;
         ShowSearchPrompt();
         ShowBands();
@@ -417,7 +421,7 @@ public sealed partial class PickerWindow
         if (PickerKeys.Has(Action(PickerActionId.Copy)?.Keys, pressed) &&
             origin is TextBox { SelectionLength: > 0 } field && !(searchSelectionIsSeeded && field == Search))
             return false;
-        if (!formatOpen && screen?.AddKey is { } add && PickerKeys.Has([add], pressed))
+        if (!formatOpen && (screen is not null || Search.IsEnabled) && addKey is { } add && PickerKeys.Has([add], pressed))
         {
             if (!args.KeyStatus.WasKeyDown)
                 AddAndSearch();
