@@ -85,6 +85,9 @@ public partial class App : Application
         this.startup = startup;
         this.activationPipe = activationPipe;
         this.launch = launch;
+        if (WindowsLoginItem.TestProfile)
+            UnhandledException += (_, args) => File.AppendAllText(
+                Path.Combine(Path.GetTempPath(), $"ibis-crash-{Environment.ProcessId}.txt"), $"{args.Message}\n{args.Exception}\n");
         InitializeComponent();
     }
 
