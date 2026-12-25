@@ -1171,7 +1171,28 @@ fn detail(id: RowId, label: &'static str, line: &'static str, button: Option<&'s
     } else {
         Binding::Control
     };
-    command_row(id, label, line, Control::Detail { button, target }, binding)
+    // The labels on the page it opens, so a search for one finds the way there.
+    let search_words: &[&str] = match &target {
+        Detail::Library {} => &[
+            "settings-library-include",
+            "settings-zotero-adding",
+            "settings-zotero-groups",
+            "settings-zotero-better-bibtex",
+            "settings-zotero-auto-export",
+            "attachment-text-outside-label",
+        ],
+        Detail::ZoteroWeb {} => &["settings-zotero-web-key", "settings-zotero-web-sync"],
+        Detail::Projects {} => &[
+            "settings-project-format",
+            "settings-project-bibliography",
+            "settings-project-append-bibliography",
+        ],
+        _ => &[],
+    };
+    Row {
+        search_words,
+        ..command_row(id, label, line, Control::Detail { button, target }, binding)
+    }
 }
 
 fn command_row(id: RowId, label: &'static str, line: &'static str, control: Control, binding: Binding) -> Row {
@@ -2560,6 +2581,15 @@ mod tests {
         assert_eq!(first("COMPÁCT"), Some(RowId::Density), "{platform:?}");
         assert!(declaration.search("  ").is_empty());
         assert!(declaration.search("zzzz").is_empty());
+        // A row on a page behind another row leads to that row.
+        for (words, row) in [
+            ("adding to zotero", RowId::LibraryDetails),
+            ("better bibtex", RowId::LibraryDetails),
+            ("api key", RowId::ZoteroWeb),
+        ] {
+            let hits = declaration.search(words);
+            assert!(hits.iter().any(|hit| hit.row == row), "{words}: {hits:?}");
+        }
         let hits = declaration.search("library");
         assert_eq!(
             hits[0],
