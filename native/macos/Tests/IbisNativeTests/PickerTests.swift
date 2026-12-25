@@ -384,7 +384,7 @@ final class PickerTests: XCTestCase {
         try await eventually { store.isOpening }
         try send("f", key: UInt16(kVK_ANSI_F), flags: [.command, .shift], to: panel)
         try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
-        XCTAssertFalse(panel.shown)
+        XCTAssertFalse(panel.isVisible)
     }
 
     /// Sends the keys as a keyboard does: arrows carry the function and keypad flags.
