@@ -128,7 +128,7 @@ class Desk:
     def start_ibis(self):
         self.ibis = self.open(self.bundle, "--show")
         self.running.append(self.ibis)
-        self.hands.app = SimpleNamespace(pid=self.ibis, bundle=self.bundle)
+        self.hands.app = SimpleNamespace(pid=self.ibis, bundle=self.bundle, poll=lambda: None if self.ibis in self.programs() else 0)
         os.environ["IBIS_TRY_PID"] = str(self.ibis)
         os.environ["IBIS_TRY_EDITOR"] = ""
         wait(self.hands.picker_onscreen, "Ibis showed no picker")
