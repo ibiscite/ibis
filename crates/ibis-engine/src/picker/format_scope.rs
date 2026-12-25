@@ -303,7 +303,7 @@ pub(super) fn menu(
             .as_deref()
             .filter(|_| can_remember_for_app)
             .map(|id| match super::actions::owner_name(None, None, id) {
-                Some(name) => crate::catalogue::say(language, "picker-native-remember-format", &[("app", &name)]),
+                Some(name) => crate::catalogue::say(language, "picker-why-make-default-for", &[("app", &name)]),
                 None => crate::catalogue::say(language, "picker-format-remember-app", &[]),
             }),
     }
@@ -382,4 +382,74 @@ pub fn change_format(
         })
         .map_err(|error| error.code())?;
     next.ok_or_else(|| ErrorCode::BadInput.into())
+}
+
+#[test]
+fn chooser_names_the_app_default_and_one_time_choice() {
+    let saved = Settings::default();
+    let lang = Language::English;
+    let label = |app: &str| {
+        let mut scope = for_destination(&saved, None, None);
+        scope.remembers_for = Some(app.into());
+        menu(
+            lang,
+            &PickerFormatMenuRequest {
+                query: String::new(),
+                revision: 1,
+                selection: None,
+            },
+            menu_choices(lang, None, None, &[], &[]),
+            &scope,
+            Some("apa"),
+            &saved,
+            false,
+        )
+        .remember_label
+    };
+    assert_eq!(label("invented.editor").as_deref(), Some("Make Default for This App"));
+    let (app, name) = if cfg!(target_os = "macos") {
+        ("com.anthropic.claudefordesktop", "Claude")
+    } else if cfg!(windows) {
+        ("obsidian.exe", "Obsidian")
+    } else {
+        ("obsidian", "Obsidian")
+    };
+    assert_eq!(
+        label(app),
+        Some(crate::catalogue::say(
+            lang,
+            "picker-why-make-default-for",
+            &[("app", name)]
+        ))
+    );
+    assert_eq!(crate::catalogue::say(lang, "picker-why-use-once", &[]), "Use Once");
+}
+
+#[test]
+fn chooser_opens_on_the_current_style_before_key_formats() {
+    let saved = Settings::default();
+    let lang = Language::English;
+    let menu = menu(
+        lang,
+        &PickerFormatMenuRequest {
+            query: String::new(),
+            revision: 1,
+            selection: None,
+        },
+        menu_choices(lang, None, None, &[], &[]),
+        &for_destination(&saved, None, None),
+        Some("apa"),
+        &saved,
+        false,
+    );
+    assert_eq!(menu.preferred_selection.as_deref(), Some("apa"));
+    let position = |label: &str| {
+        menu.groups
+            .iter()
+            .position(|group| group.label == crate::catalogue::say(lang, label, &[]))
+    };
+    assert!(
+        matches!((position("picker-formatted-styles"), position("picker-key-formats")),
+        (Some(styles), Some(keys)) if styles < keys)
+    );
 }

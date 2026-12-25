@@ -20,7 +20,7 @@ final class EngineClientTests: XCTestCase {
                   FileManager.default.createFile(atPath: document.path, contents: Data("Vale".utf8)) else {
                 return .unconfirmed
             }
-            return .written(edited: 0)
+            return .written(edited: 0, stale: nil)
         })
         let presentation = PickerPresentation(copy: nil, hasPreviousZotero: nil, pasteReady: true, targetName: nil,
                                               wordPane: nil, zoteroPresence: nil)
@@ -71,9 +71,11 @@ final class EngineClientTests: XCTestCase {
               result='{"kind":"empty"}' ;;
             *atlas.pdf*)
               result='{"kind":"open","value":{"doc":1,"identity":"atlas","handle_key":"first","cite_enabled":true,"pages":9,"title":"Atlas","zotero":false,"anchor":{"place":{"page":7,"y":0},"revision":"spring"}}}' ;;
+            *'"preview/find"'*|*'"preview/go-to"'*)
+              result='{"kind":"failure","message":"Invented page is offline","no_pdf":false,"title":"Atlas","retry":true}' ;;
             *'"preview/page"'*)
               [ -e remembered ] || exit 5
-              result='{"kind":"page","value":{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","indicator":"xiv","description":"Page xiv"}}' ;;
+              result='{"kind":"page","value":{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","short":"xiv","indicator":"Page xiv of 9","description":"Page xiv"}}' ;;
             *'"preview/highlights"'*)
               result='{"kind":"highlights","value":{"highlights":[]}}' ;;
             *'"preview/words"'*|*'"preview/keys"'*|*'"preview/outline"'*)
@@ -89,7 +91,7 @@ final class EngineClientTests: XCTestCase {
                 *'"doc":2'*) result='{"kind":"link","value":{"cancel_label":"Cancel","confirm_enabled":true,"confirm_label":"Link","count_label":"","create_enabled":true,"create_label":"Create","create_selected":true,"doc":2,"empty":"","query":"","rows":[],"search_label":"Find","title":"Link","turn":1}}' ;;
                 *'"text":"xiv"'*)
                   touch remembered
-                  result='{"kind":"effect","relabeled":[{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","indicator":"xiv","description":"Page xiv"}],"value":{"kind":"added"}}' ;;
+                  result='{"kind":"effect","relabeled":[{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","short":"xiv","indicator":"Page xiv of 9","description":"Page xiv"}],"value":{"kind":"added"}}' ;;
                 *'"text":"chap."'*) result='{"kind":"effect","relabeled":[],"value":{"kind":"page","problem":"Not a page number"}}' ;;
                 *) exit 6 ;;
               esac ;;
@@ -136,6 +138,25 @@ final class EngineClientTests: XCTestCase {
     }
 
     @MainActor
+    func testFailedFindAndPrintedPageKeepTheReason() async throws {
+        let fixture = try Fixture()
+        let client = try previewClient(fixture)
+        let request = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("atlas.pdf")))
+        let reader = PreviewReader(client: client, request: request)
+        reader.setDocument(try await client.open(request), compact: true)
+        reader.query = "harbour"
+        reader.find(reader.query)
+        try await eventually { !reader.searching }
+        XCTAssertEqual(reader.searchFailure, "Invented page is offline")
+        XCTAssertEqual(reader.matchLabel, reader.word("find-incomplete"))
+        reader.find("")
+        XCTAssertNil(reader.searchFailure)
+        reader.printed = "xiv"
+        reader.goToPrinted()
+        try await eventually { reader.status == "Invented page is offline" }
+    }
+
+    @MainActor
     func testThePageFieldKeepsWhatIsTypedAndTakesTheNumberOnceKnown() async throws {
         let fixture = try Fixture()
         let client = try previewClient(fixture)
@@ -152,6 +173,7 @@ final class EngineClientTests: XCTestCase {
         reader.pages = "xiv"
         reader.cite()
         try await eventually(observed: reader.status) { added == 1 && reader.pageInfo[7]?.label == "xiv" }
+        XCTAssertEqual(reader.pageInfo[7]?.short, "xiv")
         XCTAssertEqual(reader.pages, "xiv")
         // Typed text goes away with its page.
         reader.pages = "xiv-xv"
@@ -212,7 +234,7 @@ final class EngineClientTests: XCTestCase {
 
     func testWordInsertionRequiresAnExplicitOutcome() {
         let cases: [(String, WordInsertion)] = [
-            (#"{"outcome":"written","edited":2}"#, .written(edited: 2)),
+            (#"{"outcome":"written","edited":2}"#, .written(edited: 2, stale: nil)),
             (#"{"outcome":"refused","reason":"zotero"}"#, .refused(reason: .zotero)),
             (#"{"outcome":"unconfirmed"}"#, .unconfirmed),
             ("", .unconfirmed),

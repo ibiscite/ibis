@@ -79,13 +79,19 @@ impl ScreenInput<'_> {
         } else {
             (self.practice || searchable).then(|| w("picker-search-label"))
         };
-        let format_name = self
-            .format
-            .and_then(outputs::find)
-            .map(|format| super::output_name(&format, lang))
-            .unwrap_or_else(|| w("citations-unlisted"));
-        let format_accessibility_label =
-            crate::catalogue::say(lang, "picker-native-format-value", &[("format", &format_name)]);
+        let (format_name, format_accessibility_label) = match self.format.map(outputs::find) {
+            Some(None) => {
+                let missing = w("picker-missing-style");
+                (missing.clone(), missing)
+            }
+            entry => {
+                let name = entry
+                    .flatten()
+                    .map_or_else(|| w("citations-unlisted"), |format| super::output_name(&format, lang));
+                let label = crate::catalogue::say(lang, "picker-native-format-value", &[("format", &name)]);
+                (name, label)
+            }
+        };
         let format_owner = self
             .scope
             .and_then(|scope| scope.remembers_for.as_deref())
@@ -189,6 +195,7 @@ impl ScreenInput<'_> {
                 let enabled = (cmd.enabled)(&context) || notice_command == Some(id);
                 let label = match id {
                     Toggle => toggle.clone(),
+                    KeepOrder if self.keep_order => w("picker-use-style-order"),
                     ReferenceList => reference_list_label.clone(),
                     Actions if mac => w("picker-commands"),
                     Copy => copy.clone(),
@@ -402,6 +409,20 @@ impl ScreenInput<'_> {
                 ),
                 Some(_) => (E::NewLibrary, w("picker-native-search-hint"), None, None, None),
             };
+            let retry = self
+                .query
+                .trim()
+                .strip_prefix('-')
+                .filter(|text| {
+                    text.starts_with(char::is_alphabetic)
+                        && !text.split_whitespace().next().unwrap_or_default().contains(':')
+                })
+                .filter(|_| matches!(kind, E::NoMatches));
+            let (primary, secondary) = if retry.is_some() {
+                (Some(ClearSearch), primary)
+            } else {
+                (primary, secondary)
+            };
             let action = |id| {
                 let mut action = actions.iter().find(|action| action.id == id)?.clone();
                 let original = action.label.clone();
@@ -412,6 +433,12 @@ impl ScreenInput<'_> {
                     (E::Unreadable, OpenSource) => action.label = w("picker-open-zotero"),
                     (E::Missing, ChooseLibrary) => action.label = w("picker-native-settings-replace-library"),
                     (E::PracticeOffer | E::PracticeSearch, ChooseLibrary) => action.label = w("picker-use-own-library"),
+                    (E::NoMatches, ClearSearch) if let Some(query) = retry => {
+                        action.keys.clear();
+                        action.intent = Some(Box::new(PickerIntent::Type { query: query.into() }));
+                        action.label =
+                            crate::catalogue::say(lang, "word-pane-cite-again", &[("title", &bounded(query, 60))]);
+                    }
                     (E::NoMatches, LookupOnline) => action.label = lookup_label(lang, self.query.trim()),
                     _ => {}
                 }

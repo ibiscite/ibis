@@ -30,7 +30,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     private var preferences: Set<AnyCancellable> = []
     var keyboardFocus: FocusState<PickerControl?>.Binding?
     var openSettings: (() -> Void)?
-    var openCited: (() -> Void)?
+    var openList: ((HomeLibraryListId) -> Void)?
     var addReference: (() -> Void)?
     var openHome: (([ItemRef]) -> Void)?
     var openHomeDraft: (([ItemRef]) -> Void)?
@@ -368,9 +368,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             return (site.data.map { String(decoding: UnsafeBufferPointer(start: $0, count: site.len), as: UTF8.self) },
                     selection, clue)
         }
-        if let file, ["docx", "odt", "md", "tex"].contains(file.pathExtension.lowercased()) {
-            store.openDocument = file
-        }
+        store.openDocument = file
         show(takeFocus: takeFocus)
     }
 
@@ -642,6 +640,30 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         return false
     }
 
+    private func tabInDetails(backwards: Bool) -> Bool {
+        guard store.editingTarget != nil, let order = store.catalog?.detailsTabOrder else { return false }
+        let controls = order.compactMap { control -> NSControl? in
+            switch control {
+            case .locatorKind: store.locatorMenu
+            case .locatorValue: store.locatorField
+            case .prefix: store.prefixField
+            case .suffix: store.suffixField
+            case .showAs: store.formMenu
+            }
+        }.filter { $0.window != nil && !$0.isHiddenOrHasHiddenAncestor }
+        guard let current = controls.firstIndex(where: {
+            $0.window?.firstResponder === $0 || ($0 as? NSTextField)?.hasFocus == true
+        }) else { return false }
+        let next = current + (backwards ? -1 : 1)
+        if controls.indices.contains(next) {
+            let control = controls[next]
+            control.window?.makeFirstResponder(control)
+        } else {
+            store.closeCitationDetails()
+        }
+        return true
+    }
+
     /// One router for the picker's keys, so every command works from every control.
     func routeKey(_ event: NSEvent) -> Bool {
         let responder = (event.window ?? self).firstResponder
@@ -676,6 +698,8 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
                 return false
             }
         }
+        if event.keyCode == 48, modifiers.isEmpty || modifiers == [.shift],
+           tabInDetails(backwards: modifiers.contains(.shift)) { return true }
         // The citation, unless the person marked other text to copy.
         if store.matchingAction(character, modifiers: modifiers) == .copy, hasOwnSelection { return false }
         if PickerActionKey(store.screen?.addKey)?.matches(character, modifiers: modifiers) == true {

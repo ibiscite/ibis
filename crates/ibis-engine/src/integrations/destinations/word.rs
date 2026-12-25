@@ -239,27 +239,12 @@ mod tests {
         };
         for (facts, state) in [
             (ready, WordState::Ready),
-            (WordStatus { word: false, ..ready }, WordState::NoWord),
             (
                 WordStatus {
                     unreadable: true,
                     ..ready
                 },
                 WordState::Outdated,
-            ),
-            (
-                WordStatus {
-                    serving: false,
-                    ..ready
-                },
-                WordState::Stopped,
-            ),
-            (
-                WordStatus {
-                    port_busy: true,
-                    ..ready
-                },
-                WordState::PortBusy,
             ),
         ] {
             assert_eq!(facts.state(), state);

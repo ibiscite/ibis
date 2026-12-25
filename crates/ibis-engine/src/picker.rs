@@ -321,6 +321,13 @@ fn open_result(
         format_scope,
         state,
         formats: picker_formats(language),
+        details_tab_order: vec![
+            PickerDetailControl::LocatorKind,
+            PickerDetailControl::LocatorValue,
+            PickerDetailControl::Prefix,
+            PickerDetailControl::Suffix,
+            PickerDetailControl::ShowAs,
+        ],
         forms: CitationForm::ALL
             .into_iter()
             .map(|form| PickerForm {
@@ -340,6 +347,10 @@ fn open_result(
             })
             .collect(),
         paste_enabled: editor_form.is_none() && loaded.cites().is_ok_and(|saved| saved.portable.paste()),
+        document_extensions: crate::home::document::EXTENSIONS
+            .iter()
+            .map(|ext| (*ext).into())
+            .collect(),
         library_extensions: crate::library_file_extensions().map(str::to_owned).collect(),
         appearance: settings.portable.appearance(),
         accent: settings.portable.accent(),
@@ -360,9 +371,9 @@ fn picker_formats(language: Language) -> Vec<PickerFormat> {
         if entry.exports_records {
             (2, "picker-share-formats")
         } else if matches!(entry.output, OutputSpec::Csl { .. }) {
-            (1, "picker-formatted-styles")
+            (0, "picker-formatted-styles")
         } else {
-            (0, "picker-key-formats")
+            (1, "picker-key-formats")
         }
     };
     formats.sort_by_key(|entry| group(entry).0);
@@ -811,6 +822,7 @@ pub(crate) fn row(item: &SnapshotObject, language: Language, details: RowDetails
 }
 
 fn search_row(
+    query: &ibis_core::search::query::QueryExplanation,
     hit: &crate::service::SearchHit,
     status: Option<&crate::online::status::Status>,
     zotero: Option<&ibis_sources::zotero_source::ZoteroReading>,
@@ -818,7 +830,15 @@ fn search_row(
     details: RowDetails,
 ) -> Option<PickerRow> {
     let mut row = row(&hit.item, language, details)?;
-    row.match_reasons = match_reasons(&hit.matched, hit.highlight.as_ref(), hit.typo, hit.partial, language);
+    let hidden = hit.matched.contains(&ibis_core::search::MatchField::Author) && hidden_author_match(&row, query);
+    row.match_reasons = match_reasons(
+        &hit.matched,
+        hit.highlight.as_ref(),
+        hit.typo,
+        hit.partial,
+        hidden,
+        language,
+    );
     if let LibraryObject::Record(record) = &hit.item.object {
         let retracted = zotero.is_some_and(|zotero| zotero.retracted(&record.id));
         row.flag = flag(status, record, retracted, language).map(|(flag, _)| flag);
@@ -929,18 +949,41 @@ pub(crate) fn search_display(
     Some(crate::service::SearchDisplay {
         title: row.title,
         byline: row.full_byline,
-        match_reasons: match_reasons(&hit.matched, hit.highlight.as_ref(), hit.typo, hit.partial, language),
+        match_reasons: match_reasons(
+            &hit.matched,
+            hit.highlight.as_ref(),
+            hit.typo,
+            hit.partial,
+            false,
+            language,
+        ),
     })
 }
 
 /// How many pages a row names before it stops.
 const PAGES_NAMED: usize = 4;
 
+fn hidden_author_match(row: &PickerRow, query: &ibis_core::search::query::QueryExplanation) -> bool {
+    use ibis_core::search::normalize;
+    let byline = normalize(row.bylines.first().map_or("", String::as_str));
+    let authors = normalize(&row.authors.join(" "));
+    query
+        .terms
+        .iter()
+        .filter(|term| !term.negated && matches!(term.field.as_deref(), None | Some("author")))
+        .any(|term| {
+            normalize(&term.value)
+                .split_whitespace()
+                .any(|word| authors.contains(word) && !byline.contains(word))
+        })
+}
+
 fn match_reasons(
     matched: &[ibis_core::search::MatchField],
     highlight: Option<&ibis_core::search::HighlightPages>,
     typo: bool,
     partial: bool,
+    hidden_author: bool,
     language: Language,
 ) -> Vec<String> {
     use ibis_core::search::MatchField::*;
@@ -974,6 +1017,8 @@ fn match_reasons(
     let visible = matched.iter().any(|field| matches!(field, Title | Author));
     let field = if matched.contains(&Attachment) {
         Some("attachment")
+    } else if hidden_author {
+        Some("author")
     } else if visible {
         None
     } else {
@@ -1024,7 +1069,7 @@ fn source_status(health: health::SourceHealth, language: Language) -> Vec<Picker
                 }
                 health::SourceFinding::SourceWarnings { count, .. } => (
                     PickerProblemKind::LibraryWarnings,
-                    catalogue::count_in(language, "library-entries-to-check", count).unwrap_or_default(),
+                    health::entries_to_check(language, count),
                     None,
                 ),
                 health::SourceFinding::Unknown => return None,
@@ -1326,7 +1371,16 @@ pub(crate) fn search(
         let rows = result
             .hits
             .iter()
-            .filter_map(|hit| search_row(hit, flags.as_deref(), zotero.as_ref(), language, details))
+            .filter_map(|hit| {
+                search_row(
+                    &result.parsed_query,
+                    hit,
+                    flags.as_deref(),
+                    zotero.as_ref(),
+                    language,
+                    details,
+                )
+            })
             .collect();
         (
             vec![PickerSection {

@@ -132,6 +132,16 @@ impl Proposals {
     }
 }
 
+impl Proposal {
+    pub(crate) fn awaits_confirmation(&self, saved: Option<&settings::Settings>) -> bool {
+        self.status == Status::Pending
+            && self
+                .source
+                .as_ref()
+                .is_some_and(|source| permission(saved, &source.app).is_ok())
+    }
+}
+
 const PAGE: usize = 100;
 
 fn verified(proposal: &Proposal) -> bool {
@@ -165,6 +175,14 @@ fn evidence(proposal: &Proposal) -> String {
 }
 
 pub(crate) fn state(settings_path: &Path, language: Language, offset: usize) -> Result<AiAdditionState, WriteError> {
+    state_with_pending(settings_path, language, offset).map(|(state, _)| state)
+}
+
+pub(crate) fn state_with_pending(
+    settings_path: &Path,
+    language: Language,
+    offset: usize,
+) -> Result<(AiAdditionState, usize), WriteError> {
     review_page(settings_path, language, offset, zotero::authorized)
 }
 
@@ -173,7 +191,7 @@ fn review_page(
     language: Language,
     offset: usize,
     authorized: impl FnOnce() -> bool,
-) -> Result<AiAdditionState, WriteError> {
+) -> Result<(AiAdditionState, usize), WriteError> {
     let store = Proposals::beside(settings_path);
     super::files::settle_all(&store);
     let entries = store.list()?;
@@ -230,14 +248,9 @@ fn review_page(
     let mut pending = entries
         .iter()
         .rev()
-        .filter(|proposal| proposal.status == Status::Pending)
-        .filter(|proposal| {
-            proposal
-                .source
-                .as_ref()
-                .is_some_and(|source| permission(saved, &source.app).is_ok())
-        });
-    let count = applied_count + pending.clone().count();
+        .filter(|proposal| proposal.awaits_confirmation(saved));
+    let waiting = pending.clone().count();
+    let count = applied_count + waiting;
     let confirmation = pending.next().and_then(|proposal| {
         let source = proposal.source.as_ref()?;
         let reason = reason(proposal, language);
@@ -281,7 +294,7 @@ fn review_page(
         Some(settings::LibrarySetting::Zotero(_))
     );
     let authorized = local && authorized();
-    Ok(AiAdditionState {
+    let state = AiAdditionState {
         label: if count == 0 {
             word("ai-add-reviewed", &[])
         } else {
@@ -303,7 +316,8 @@ fn review_page(
             };
             word(id, &[])
         }),
-    })
+    };
+    Ok((state, waiting))
 }
 
 pub(crate) fn authorize_zotero() -> Result<(), WriteError> {
@@ -469,7 +483,7 @@ impl Engine {
 fn only_local_zotero_needs_permission_and_refusal_allows_retry() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.json");
-    let other = review_page(&path, Language::English, 0, || unreachable!()).unwrap();
+    let other = review_page(&path, Language::English, 0, || unreachable!()).unwrap().0;
     assert!(!other.authorize_zotero && other.zotero_status.is_none());
 
     std::fs::write(&path, r#"{"library":{"zotero":"user"}}"#).unwrap();
@@ -479,7 +493,7 @@ fn only_local_zotero_needs_permission_and_refusal_allows_retry() {
     );
     let refused = state(&path, Language::English, 0).unwrap();
     assert!(refused.authorize_zotero && refused.zotero_status.unwrap().contains("Always Allow"));
-    let allowed = review_page(&path, Language::English, 0, || true).unwrap();
+    let allowed = review_page(&path, Language::English, 0, || true).unwrap().0;
     assert!(!allowed.authorize_zotero);
     assert_eq!(
         allowed.zotero_status.as_deref(),

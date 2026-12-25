@@ -325,6 +325,9 @@ public sealed partial class PickerWindow
             case PickerActionId.OpenIbisWindow:
                 OpenIbisWindow();
                 break;
+            case PickerActionId.ReviewAiAdditions:
+                OpenIbisWindow()?.ReviewAiAdditions();
+                break;
             case PickerActionId.CitedSinceOpening:
                 OpenIbisWindow(new HomeLibraryListIdCitedSinceOpening());
                 break;
@@ -448,6 +451,9 @@ public sealed partial class PickerWindow
                 EscapePicker();
             return true;
         }
+        if (mode == PickerMode.Editor && pressed is "Tab" or "Shift+Tab" &&
+            editor is not null && catalog is not null && origin is not null)
+            return editor.Tab(origin, catalog.DetailsTabOrder, pressed == "Shift+Tab", CloseDetails);
         // The citation, unless the person selected other text to copy.
         if (PickerKeys.Has(Action(PickerActionId.Copy)?.Keys, pressed) &&
             origin is TextBox { SelectionLength: > 0 } field && !(searchSelectionIsSeeded && field == Search))

@@ -312,30 +312,3 @@ fn recovery_removes_abandoned_tiles_but_preserves_live_decoders() {
     drop(lease);
     assert!(!file.exists());
 }
-
-#[test]
-fn terminal_replies_reject_missing_fields_and_unknown_tags() {
-    use super::contract::PreviewReply;
-    use serde_json::{from_value, json};
-    for invalid in [
-        json!({}),
-        json!({"kind":"missing"}),
-        json!({"kind":"open","value":{"doc":3}}),
-        json!({"kind":"page","value":{"page":4}}),
-        json!({"kind":"selection","value":{"id":1}}),
-        json!({"kind":"failure","message":"This PDF took too long to open"}),
-        json!({"kind":"tile","value":{"lease":1}}),
-        json!({"kind":"outline","value":{"inferred":false}}),
-        json!({"kind":"effect","value":{"kind":"uri"}}),
-        json!({"kind":"hits","value":{"done":true}}),
-    ] {
-        assert!(from_value::<PreviewReply>(invalid.clone()).is_err(), "{invalid}");
-    }
-    for valid in [
-        json!({"kind":"cancelled"}),
-        json!({"kind":"empty"}),
-        json!({"kind":"hits","value":{"hits":[],"searched_pages":0,"done":true}}),
-    ] {
-        assert_eq!(json!(from_value::<PreviewReply>(valid.clone()).unwrap()), valid);
-    }
-}

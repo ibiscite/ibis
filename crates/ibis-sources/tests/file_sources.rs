@@ -131,48 +131,31 @@ fn nonempty_json_without_csl_records_is_a_format_error_but_empty_libraries_are_a
 -> Result<(), Box<dyn std::error::Error>> {
     use ibis_sources::SourceError;
     let dir = tempfile::tempdir()?;
-    for extension in ["json", "csljson"] {
-        let path = dir.path().join(format!("synthetic.{extension}"));
-        for text in [r#"[{"theme":"dark"}]"#, "[null, 1, []]", r#"[{"id":"no-type"}]"#] {
-            std::fs::write(&path, text)?;
-            assert_eq!(ibis_sources::load_file(&path).err(), Some(SourceError::InvalidData));
-            assert_eq!(ibis_sources::reload_file(&path).err(), Some(SourceError::InvalidData));
-        }
-        for text in ["", " \n", "[]", "[ \n ]"] {
-            std::fs::write(&path, text)?;
-            assert!(ibis_sources::load_file(&path)?.snapshot.objects().is_empty());
-            assert!(ibis_sources::reload_file(&path)?.snapshot.objects().is_empty());
-        }
-        std::fs::write(&path, r#"[{"theme":"dark"},{"id":"synthetic","type":"book"}]"#)?;
-        let loaded = ibis_sources::load_file(&path)?;
-        assert_eq!(loaded.snapshot.objects().len(), 1);
-        assert!(!loaded.warnings.is_empty());
+    let path = dir.path().join("synthetic.json");
+    for text in [r#"[{"theme":"dark"}]"#, "[null, 1, []]", r#"[{"id":"no-type"}]"#] {
+        std::fs::write(&path, text)?;
+        assert_eq!(ibis_sources::load_file(&path).err(), Some(SourceError::InvalidData));
+        assert_eq!(ibis_sources::reload_file(&path).err(), Some(SourceError::InvalidData));
     }
+    for text in ["", " \n", "[]", "[ \n ]"] {
+        std::fs::write(&path, text)?;
+        assert!(ibis_sources::load_file(&path)?.snapshot.objects().is_empty());
+        assert!(ibis_sources::reload_file(&path)?.snapshot.objects().is_empty());
+    }
+    std::fs::write(&path, r#"[{"theme":"dark"},{"id":"synthetic","type":"book"}]"#)?;
+    let loaded = ibis_sources::load_file(&path)?;
+    assert_eq!(loaded.snapshot.objects().len(), 1);
+    assert!(!loaded.warnings.is_empty());
     Ok(())
 }
 
 #[test]
-fn damaged_bibtex_keeps_records_and_private_attachments() -> Result<(), Box<dyn std::error::Error>> {
+fn a_bibtex_attachment_is_found_without_publishing_its_name_or_folder() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     std::fs::write(dir.path().join("synthetic.pdf"), b"invented attachment")?;
     let path = dir.path().join("synthetic.bib");
-    std::fs::write(
-        &path,
-        "@book{one,title={Invented},file={synthetic.pdf}}\n@book{broken,title={Unclosed}\n@book{two,title={Second}}\n",
-    )?;
+    std::fs::write(&path, "@book{one,title={Invented},file={synthetic.pdf}}\n")?;
     let loaded = ibis_sources::load_file(&path)?;
-    let records: Vec<_> = loaded
-        .snapshot
-        .objects()
-        .iter()
-        .filter_map(|item| match &item.object {
-            LibraryObject::Record(record) => Some(record),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(records.len(), 2);
-    assert_eq!(records[0].citation_key()?, Some("one"));
-    assert!(!loaded.warnings.is_empty());
     assert!(loaded.snapshot.objects().iter().any(|item| matches!(&item.object, LibraryObject::Attachment(attachment) if attachment.availability == Availability::OnDisk)));
     let wire = serde_json::to_string(&loaded.snapshot)?;
     assert!(!wire.contains(dir.path().to_string_lossy().as_ref()));

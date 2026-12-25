@@ -16,6 +16,11 @@
 .ibis-results { background: none; }
 .ibis-results > row { padding: 0; }
 .ibis-row-title { font-weight: 600; }
+/* A row's buttons fade in on it, in the space kept for them. */
+.ibis-row-actions { opacity: 0; transition: opacity 150ms; }
+.ibis-results > row:hover .ibis-row-actions,
+.ibis-results > row:selected .ibis-row-actions,
+.ibis-results.ibis-touched .ibis-row-actions { opacity: 1; }
 .ibis-match-reason { font-style: italic; }
 .ibis-results-heading { margin: var(--ibis-gap-related) var(--ibis-gap-group); }
 

@@ -76,14 +76,6 @@ fn page_marks(
 
 const PAGE_GAP: f64 = 44.0;
 
-/// The lines before a passage stay in view, an inch of them in thousandths of a point.
-fn with_lines_before(place: PreviewPlace) -> PreviewPlace {
-    PreviewPlace {
-        y: place.y.saturating_sub(72_000).max(0),
-        ..place
-    }
-}
-
 fn page_width(viewport: i32, manual: Option<i32>) -> i32 {
     manual.unwrap_or_else(|| (viewport - 36).max(300))
 }
@@ -201,6 +193,7 @@ struct Reader {
     find_count: gtk::Label,
     matches: gtk::Box,
     current_hit: Cell<Option<usize>>,
+    find_failed: Cell<bool>,
     anchor_hit: RefCell<Option<Hit>>,
     anchored_query: RefCell<Option<String>>,
     hits: RefCell<Vec<Hit>>,
@@ -225,6 +218,12 @@ struct Reader {
     follow_generation: Cell<u64>,
     pages_field: cite::Pages,
     page_dialog: glib::WeakRef<adw::AlertDialog>,
+}
+
+/// Under a page in the sidebar: its printed number, or else its place in the PDF.
+fn short_label(meta: &PageMeta) -> String {
+    let place = || word_with("preview-pdf-page", &[("page", &meta.page.to_string())]);
+    meta.label.clone().unwrap_or_else(place)
 }
 
 fn page_widget(meta: &PageMeta, width: i32, scale: u32) -> Option<Page> {
@@ -353,12 +352,22 @@ pub fn peek(
             {
                 preview.show_marks(Vec::new(), marks);
                 view.append(&preview.widget);
+                let caption = gtk::Label::new(Some(&meta.short));
+                caption.set_tooltip_text(Some(&meta.indicator));
+                view.append(&caption);
             }
         }
         let Some(view) = slot.upgrade().filter(|_| current()) else {
             return;
         };
         let controls = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
+        let failed = gtk::Label::builder()
+            .label(word("picker-native-request-failed"))
+            .wrap(true)
+            .xalign(0.0)
+            .css_classes(["error"])
+            .visible(false)
+            .build();
         for (label, action) in [
             ("preview-cite-page", Action::Cite),
             ("preview-open-in", Action::Open),
@@ -372,9 +381,12 @@ pub fn peek(
                 button.set_sensitive(opened.reference.is_some());
             }
             let (lease, slot, expand, updated) = (lease.clone(), slot.clone(), expand.clone(), updated.clone());
+            let failed = failed.clone();
             button.connect_clicked(move |button| {
                 let button = button.downgrade();
                 let (lease, slot, expand, updated) = (lease.clone(), slot.clone(), expand.clone(), updated.clone());
+                let failed = failed.clone();
+                failed.set_visible(false);
                 glib::spawn_future_local(async move {
                     let current = || slot.upgrade().is_some_and(|view| view.root().is_some());
                     let effect = lease
@@ -395,9 +407,9 @@ pub fn peek(
                         return;
                     };
                     match effect {
-                        Ok(Effect::Added {}) => updated(),
+                        Ok(Effect::Added { .. }) => updated(),
                         Ok(Effect::Page { .. }) => expand(true),
-                        Ok(Effect::Copy { text, html, rtf }) => copy(&parent.clipboard(), &text, html, rtf),
+                        Ok(Effect::Copy { text, html, rtf, .. }) => copy(&parent.clipboard(), &text, html, rtf),
                         Ok(Effect::Uri { uri }) => {
                             gtk::UriLauncher::new(&uri).launch(Some(&parent), gio::Cancellable::NONE, |_| {})
                         }
@@ -407,13 +419,18 @@ pub fn peek(
                                 button.set_sensitive(false);
                             }
                         }
-                        Ok(Effect::File { .. } | Effect::None {} | Effect::Print { .. } | Effect::PageText { .. })
-                        | Err(_) => {}
+                        Ok(Effect::File { .. } | Effect::None {} | Effect::Print { .. } | Effect::PageText { .. }) => {}
+                        Err(_) if current() => {
+                            failed.set_visible(true);
+                            failed.announce(&failed.text(), gtk::AccessibleAnnouncementPriority::Medium);
+                        }
+                        Err(_) => {}
                     }
                 });
             });
             controls.append(&button);
         }
+        controls.append(&failed);
         view.append(&controls);
     });
 }
@@ -505,7 +522,7 @@ pub fn choose_file(app: &adw::Application) {
     let filters = gio::ListStore::new::<gtk::FileFilter>();
     filters.append(&filter);
     let dialog = gtk::FileDialog::builder()
-        .title(word("preview-open-window"))
+        .title(word("preview-open"))
         .filters(&filters)
         .build();
     let owner = app.clone();
@@ -688,7 +705,6 @@ pub fn open(
     for child in [
         find_bar.clone().upcast::<gtk::Widget>(),
         scroll.clone().upcast(),
-        status.clone().upcast(),
         retry_page.clone().upcast(),
         toolbar.upcast(),
         change_selection.clone().upcast(),
@@ -698,6 +714,7 @@ pub fn open(
     split.set_content(Some(&reader_content));
     let body = adw::ToolbarView::new();
     body.add_top_bar(&header);
+    body.add_bottom_bar(&status);
     body.set_content(Some(&split));
     let layout = adw::BreakpointBin::new();
     layout.set_child(Some(&body));
@@ -744,6 +761,7 @@ pub fn open(
         find_count,
         matches,
         current_hit: Cell::new(None),
+        find_failed: Cell::new(false),
         anchor_hit: RefCell::default(),
         anchored_query: RefCell::default(),
         hits: RefCell::default(),
@@ -967,7 +985,7 @@ impl Reader {
                     || reader.open.get(),
                 )
                 .await;
-            let mut opened = match result {
+            let opened = match result {
                 Ok(Reply::Open { value }) => *value,
                 other => {
                     if reader.open.get() {
@@ -990,9 +1008,6 @@ impl Reader {
             if !reader.open.get() {
                 reader.client.close(opened.doc).await;
                 return;
-            }
-            if opened.anchor.hit.is_some() {
-                opened.anchor.place = with_lines_before(opened.anchor.place);
             }
             if let Some(existing) = find_reader(|existing| {
                 !Rc::ptr_eq(existing, &reader) && existing.identity.borrow().as_ref() == Some(&opened.identity)
@@ -1443,7 +1458,7 @@ impl Reader {
 
     fn populate_pages(&self) {
         let labels: Vec<_> = (1..=self.page_count.get())
-            .map(|page| word_with("preview-go-to-pdf-page", &[("page", &page.to_string())]))
+            .map(|page| word_with("preview-pdf-page", &[("page", &page.to_string())]))
             .collect();
         let labels: Vec<_> = labels.iter().map(String::as_str).collect();
         self.pages.splice(0, 0, &labels);
@@ -1496,7 +1511,7 @@ impl Reader {
             if current()
                 && let Some(label) = label.upgrade()
             {
-                label.set_text(&meta.indicator);
+                label.set_text(&short_label(&meta));
             }
             let longest = meta.width.max(meta.height).max(1) as u32;
             let scale = (144_000_000 / longest).clamp(1, 16_000);
@@ -1749,8 +1764,9 @@ impl Reader {
             return;
         };
 
-        if self.pages.string(number - 1).as_deref() != Some(meta.indicator.as_str()) {
-            self.pages.splice(number - 1, 1, &[&meta.indicator]);
+        let label = short_label(&meta);
+        if self.pages.string(number - 1).as_deref() != Some(label.as_str()) {
+            self.pages.splice(number - 1, 1, &[&label]);
         }
         let weak = Rc::downgrade(self);
         page.connect_selection(move |from, to, presses, modifiers| {
@@ -2032,6 +2048,7 @@ impl Reader {
         let generation = self.find_revision.get() + 1;
         self.find_revision.set(generation);
         self.hits.borrow_mut().clear();
+        self.find_failed.set(false);
         self.current_hit.set(None);
         self.draw_marks();
         self.find_count.set_text("");
@@ -2058,8 +2075,13 @@ impl Reader {
                     )
                     .await;
                 let Ok(Reply::Hits { value: found }) = found else {
+                    if current() {
+                        reader.find_failed.set(true);
+                        reader.match_count();
+                    }
                     return;
                 };
+                let done = found.done || found.searched_pages <= from;
                 if !current() {
                     return;
                 }
@@ -2083,8 +2105,11 @@ impl Reader {
                 } else {
                     reader.draw_marks();
                 }
-                reader.match_count();
-                if found.done || found.searched_pages <= from {
+                // None yet is not none: the rest of the paper is still searched.
+                if done || !reader.hits.borrow().is_empty() {
+                    reader.match_count();
+                }
+                if done {
                     break;
                 }
                 from = found.searched_pages;
@@ -2099,7 +2124,7 @@ impl Reader {
         self.current_hit.set(Some(index));
         self.draw_marks();
         self.match_count();
-        self.navigate(with_lines_before(place), true);
+        self.navigate(place, true);
     }
 
     fn step_match(self: &Rc<Self>, step: i32) {
@@ -2116,13 +2141,18 @@ impl Reader {
     fn match_count(&self) {
         let count = self.hits.borrow().len().to_string();
         let index = self.current_hit.get().map(|index| index + 1).unwrap_or(0).to_string();
-        self.find_count.set_text(&if count == "0" {
-            word("preview-no-matches")
+        let mut message = if count == "0" {
+            word(if self.find_failed.get() { "preview-find-incomplete" } else { "preview-no-matches" })
         } else {
             word_with("preview-match-count", &[("index", &index), ("count", &count)])
-        });
+        };
+        if self.find_failed.get() && count != "0" {
+            message.push_str(" · ");
+            message.push_str(&word("preview-find-incomplete"));
+        }
+        self.find_count.set_text(&message);
         self.find_count
-            .announce(&self.find_count.text(), gtk::AccessibleAnnouncementPriority::Low);
+            .announce(&message, gtk::AccessibleAnnouncementPriority::Low);
     }
 
     fn select(self: &Rc<Self>, range: Option<PageRange>, presses: i32, modifiers: gdk::ModifierType) {
@@ -2242,13 +2272,18 @@ impl Reader {
                     reader.say(&word("preview-error-print"));
                 }
                 Effect::PageText { scanned, text } => reader.show_page_text(&window, &text, scanned),
-                Effect::Copy { text, html, rtf } => {
+                Effect::Copy {
+                    text,
+                    html,
+                    rtf,
+                    notice,
+                } => {
                     copy(&window.clipboard(), &text, html, rtf);
-                    reader.say(&word("preview-copied"));
+                    reader.say(&notice.unwrap_or_else(|| word("preview-copied")));
                 }
-                Effect::Added {} => {
+                Effect::Added { notice } => {
                     (reader.picker_updated)();
-                    reader.say(&word("palette-added"));
+                    reader.say(&notice.unwrap_or_else(|| word("palette-added")));
                 }
                 Effect::Uri { uri } => {
                     gtk::UriLauncher::new(&uri).launch(Some(&window), gio::Cancellable::NONE, |_| {})
@@ -2308,7 +2343,7 @@ impl Reader {
                 ]);
             }
             if value.page > 0 && value.page <= self.pages.n_items() {
-                self.pages.splice(value.page - 1, 1, &[&value.indicator]);
+                self.pages.splice(value.page - 1, 1, &[&short_label(&value)]);
             }
             if self.place.get().page == value.page {
                 self.indicator.set_label(&value.indicator);

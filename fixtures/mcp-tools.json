@@ -99,6 +99,28 @@
                   },
                   "container": {},
                   "doi": {},
+                  "losses": {
+                    "items": {
+                      "properties": {
+                        "field": {
+                          "type": "string"
+                        },
+                        "item": {
+                          "type": "integer"
+                        },
+                        "reason": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "item",
+                        "field",
+                        "reason"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
                   "matched": {
                     "items": {
                       "type": "string"
@@ -260,6 +282,28 @@
             "library_notes": {
               "items": {
                 "type": "string"
+              },
+              "type": "array"
+            },
+            "losses": {
+              "items": {
+                "properties": {
+                  "field": {
+                    "type": "string"
+                  },
+                  "item": {
+                    "type": "integer"
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "item",
+                  "field",
+                  "reason"
+                ],
+                "type": "object"
               },
               "type": "array"
             },

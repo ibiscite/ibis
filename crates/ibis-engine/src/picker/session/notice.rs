@@ -420,6 +420,16 @@ pub(super) fn tip(text: String, prompt: NoticePrompt, command: Option<PickerActi
     }
 }
 
+pub(super) fn ai_additions(language: Language, count: usize) -> Option<PickerNotice> {
+    if count == 0 {
+        return None;
+    }
+    Some(PickerNotice {
+        command: Some(PickerActionId::ReviewAiAdditions),
+        ..remark(crate::catalogue::count_in(language, "ai-add-to-confirm", count)?)
+    })
+}
+
 pub(super) fn remark(text: String) -> PickerNotice {
     PickerNotice {
         id: 0,

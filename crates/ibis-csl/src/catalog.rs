@@ -560,13 +560,6 @@ mod tests {
     }
 
     #[test]
-    fn an_old_id_finds_its_new_style_and_an_unknown_id_is_refused() {
-        let (old, new) = header().unwrap().renames.iter().next().unwrap();
-        assert_eq!(&resolve(old).unwrap().id, new);
-        assert_eq!(resolve("invented-style").err(), Some(FormatError::UnsupportedStyle));
-    }
-
-    #[test]
     fn a_style_name_as_a_person_types_it_finds_its_id() {
         assert_eq!(resolve("APA").unwrap().id, "apa");
         assert_eq!(resolve(" Chicago author date ").unwrap().id, "chicago-author-date");

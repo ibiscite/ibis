@@ -2917,7 +2917,8 @@ public sealed partial record IntakeRow(
     [property: JsonPropertyName("details"), JsonRequired] RecordProperty[] Details,
     [property: JsonPropertyName("reason"), JsonRequired] string Reason,
     [property: JsonPropertyName("state"), JsonRequired] IntakeState State,
-    [property: JsonPropertyName("title"), JsonRequired] string Title);
+    [property: JsonPropertyName("title"), JsonRequired] string Title,
+    [property: JsonPropertyName("existing")] ItemRef? Existing = null);
 
 [JsonConverter(typeof(IntakeStateConverter))]
 public enum IntakeState { Selected, Available, Blocked }
@@ -3601,7 +3602,7 @@ public sealed partial record PickerAction(
     [property: JsonPropertyName("refusal")] PickerStatus? Refusal = null);
 
 [JsonConverter(typeof(PickerActionIdConverter))]
-public enum PickerActionId { FocusFooter, Toggle, Page, CitationDetails, AddReference, Peek, QuickLookPdf, OpenReference, Format, WhyFormat, KeepOrder, Undo, Redo, StartOver, ReopenLast, DeliverBibliography, CopyEntry, ReferenceList, RowMenu, ClearSearch, SearchFromScreen, RespondToNotice, DismissNotice, OpenSource, OpenIbisWindow, ShareReferences, VerifyCitations, LocateLibrary, ChooseLibrary, Reload, SortRelevance, SortYear, SortDateAdded, CitedSinceOpening, LargerText, SmallerText, ResetTextSize, LargerPicker, KeepOpen, ResetPosition, Settings, Actions, KeyboardHelp, Copy, Deliver, Practice, LookupOnline, RetractionCheck, FindFreeCopy, DeadLinkCheck, ArchiveLink, SaveArchiveLink, CopyOnlineResult, WordBibliography, WordRefresh, WordRestyle, AllowPaste, AllowFileAccess, Library, OpenAtPage, RevealInZotero, EnableOnlineLookup, AddLookupBibtex, AddLookupZotero, SaveCitationKeys, UndoLookup }
+public enum PickerActionId { FocusFooter, Toggle, Page, CitationDetails, AddReference, Peek, QuickLookPdf, OpenReference, Format, WhyFormat, KeepOrder, Undo, Redo, StartOver, ReopenLast, DeliverBibliography, CopyEntry, ReferenceList, RowMenu, ClearSearch, SearchFromScreen, RespondToNotice, DismissNotice, OpenSource, OpenIbisWindow, ShareReferences, VerifyCitations, LocateLibrary, ChooseLibrary, Reload, SortRelevance, SortYear, SortDateAdded, CitedSinceOpening, LargerText, SmallerText, ResetTextSize, LargerPicker, KeepOpen, ResetPosition, Settings, Actions, KeyboardHelp, Copy, Deliver, Practice, LookupOnline, RetractionCheck, FindFreeCopy, DeadLinkCheck, ArchiveLink, SaveArchiveLink, CopyOnlineResult, WordBibliography, WordRefresh, WordRestyle, ReviewAiAdditions, AllowPaste, AllowFileAccess, Library, OpenAtPage, RevealInZotero, EnableOnlineLookup, AddLookupBibtex, AddLookupZotero, SaveCitationKeys, UndoLookup }
 
 internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
 {
@@ -3663,6 +3664,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         "word-bibliography" => PickerActionId.WordBibliography,
         "word-refresh" => PickerActionId.WordRefresh,
         "word-restyle" => PickerActionId.WordRestyle,
+        "review-ai-additions" => PickerActionId.ReviewAiAdditions,
         "allow-paste" => PickerActionId.AllowPaste,
         "allow-file-access" => PickerActionId.AllowFileAccess,
         "library" => PickerActionId.Library,
@@ -3734,6 +3736,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         PickerActionId.WordBibliography => "word-bibliography",
         PickerActionId.WordRefresh => "word-refresh",
         PickerActionId.WordRestyle => "word-restyle",
+        PickerActionId.ReviewAiAdditions => "review-ai-additions",
         PickerActionId.AllowPaste => "allow-paste",
         PickerActionId.AllowFileAccess => "allow-file-access",
         PickerActionId.Library => "library",
@@ -3848,6 +3851,38 @@ public sealed partial record PickerDeliveryReceiptRequest(
     [property: JsonPropertyName("delivery"), JsonRequired] string Delivery,
     [property: JsonPropertyName("effect"), JsonRequired] DeliveryEffect Effect,
     [property: JsonPropertyName("word")] WordInsertion? Word = null);
+
+[JsonConverter(typeof(PickerDetailControlConverter))]
+public enum PickerDetailControl { LocatorKind, LocatorValue, Prefix, Suffix, ShowAs }
+
+internal sealed class PickerDetailControlConverter : JsonConverter<PickerDetailControl>
+{
+    internal static PickerDetailControl? Parse(string? wire) => wire switch
+    {
+        "locator-kind" => PickerDetailControl.LocatorKind,
+        "locator-value" => PickerDetailControl.LocatorValue,
+        "prefix" => PickerDetailControl.Prefix,
+        "suffix" => PickerDetailControl.Suffix,
+        "show-as" => PickerDetailControl.ShowAs,
+        _ => null,
+    };
+
+    internal static string Wire(PickerDetailControl value) => value switch
+    {
+        PickerDetailControl.LocatorKind => "locator-kind",
+        PickerDetailControl.LocatorValue => "locator-value",
+        PickerDetailControl.Prefix => "prefix",
+        PickerDetailControl.Suffix => "suffix",
+        PickerDetailControl.ShowAs => "show-as",
+        _ => throw new JsonException($"Unknown PickerDetailControl {value}"),
+    };
+
+    public override PickerDetailControl Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown PickerDetailControl");
+
+    public override void Write(Utf8JsonWriter writer, PickerDetailControl value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
 
 public sealed partial record PickerDetails(
     [property: JsonPropertyName("form")] CitationForm? Form = null,
@@ -4483,6 +4518,8 @@ public sealed partial record PickerOpenResult(
     [property: JsonPropertyName("accent"), JsonRequired] Accent Accent,
     [property: JsonPropertyName("appearance"), JsonRequired] Appearance Appearance,
     [property: JsonPropertyName("density"), JsonRequired] Density Density,
+    [property: JsonPropertyName("details_tab_order"), JsonRequired] PickerDetailControl[] DetailsTabOrder,
+    [property: JsonPropertyName("document_extensions"), JsonRequired] string[] DocumentExtensions,
     [property: JsonPropertyName("double_click_sends"), JsonRequired] bool DoubleClickSends,
     [property: JsonPropertyName("first_run"), JsonRequired] bool FirstRun,
     [property: JsonPropertyName("format_scope"), JsonRequired] PickerFormatScope FormatScope,
@@ -5367,8 +5404,10 @@ public abstract partial record PreviewWireEffect;
 public sealed partial record PreviewWireEffectCopy(
     [property: JsonPropertyName("text"), JsonRequired] string Text,
     [property: JsonPropertyName("html")] string? Html = null,
+    [property: JsonPropertyName("notice")] string? Notice = null,
     [property: JsonPropertyName("rtf")] string? Rtf = null) : PreviewWireEffect;
-public sealed partial record PreviewWireEffectAdded : PreviewWireEffect;
+public sealed partial record PreviewWireEffectAdded(
+    [property: JsonPropertyName("notice")] string? Notice = null) : PreviewWireEffect;
 public sealed partial record PreviewWireEffectPrint(
     [property: JsonPropertyName("lease"), JsonRequired] ulong Lease,
     [property: JsonPropertyName("path"), JsonRequired] string Path) : PreviewWireEffect;
@@ -5504,6 +5543,7 @@ public sealed partial record PreviewWirePageReply(
     [property: JsonPropertyName("indicator"), JsonRequired] string Indicator,
     [property: JsonPropertyName("page"), JsonRequired] ulong Page,
     [property: JsonPropertyName("rotation"), JsonRequired] ulong Rotation,
+    [property: JsonPropertyName("short"), JsonRequired] string Short,
     [property: JsonPropertyName("width"), JsonRequired] long Width,
     [property: JsonPropertyName("label")] string? Label = null,
     [property: JsonPropertyName("through")] string? Through = null);
@@ -7765,7 +7805,8 @@ internal sealed class WordEffectConverter : JsonConverter<WordEffect>
 [JsonDerivedType(typeof(WordInsertionTrackingOff), "tracking-off")]
 public abstract partial record WordInsertion;
 public sealed partial record WordInsertionWritten(
-    [property: JsonPropertyName("edited"), JsonRequired] ulong Edited) : WordInsertion;
+    [property: JsonPropertyName("edited"), JsonRequired] ulong Edited,
+    [property: JsonPropertyName("stale")] string? Stale = null) : WordInsertion;
 public sealed partial record WordInsertionRefused(
     [property: JsonPropertyName("reason"), JsonRequired] WordRefusal Reason) : WordInsertion;
 public sealed partial record WordInsertionUnconfirmed : WordInsertion;

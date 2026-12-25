@@ -131,8 +131,8 @@ pub(crate) fn read(
         Target::Remembered {} => remembered(&saved, None)?,
         Target::RememberedApp { app } => remembered(&saved, Some(app))?,
         Target::AppFormat { app } => app_formats(&saved, app, query.clone())?,
-        Target::Assistants {} => assistant_list(assistants()?, false),
-        Target::AssistantGrants {} => assistant_list(assistants()?, true),
+        Target::Assistants {} => assistant_list(assistants()?, false, engine),
+        Target::AssistantGrants {} => assistant_list(assistants()?, true, engine),
         Target::Assistant { id } => assistant(assistants()?, &id, saved.preferences.online_actions)?,
         Target::Import {} => backup(true),
         Target::ImportPreflight { file } => {
@@ -1084,7 +1084,7 @@ fn remembered(saved: &SettingsResult, target: Option<AppId>) -> Result<Page, Eng
     Ok(Page::new("settings-remembered", rows).search("settings-list-search"))
 }
 
-fn assistant_list(result: SettingsAiResult, grants_only: bool) -> Page {
+fn assistant_list(result: SettingsAiResult, grants_only: bool, engine: &crate::Engine) -> Page {
     let mut rows = Vec::new();
     for app in &result.apps {
         let open = || navigate(Target::Assistant { id: app.id.clone() });
@@ -1185,10 +1185,15 @@ fn assistant_list(result: SettingsAiResult, grants_only: bool) -> Page {
                 }),
             ),
         );
-        rows.push(
-            Row::new("refresh", crate::catalogue::say(None, "ai-apps-description", &[]))
-                .button("ai-apps-refresh", Effect::Refresh {}),
-        );
+        let mut refresh = Row::new("refresh", crate::catalogue::say(None, "ai-apps-description", &[]))
+            .button("ai-apps-refresh", Effect::Refresh {});
+        if let Ok(store) = engine.project_store()
+            && let count @ 1.. = store.to_confirm()
+            && let Some(line) = crate::catalogue::counted("ai-add-to-confirm", &[], &[("count", count)])
+        {
+            refresh = refresh.help(line);
+        }
+        rows.push(refresh);
         let mut setup = Row::new("setup", crate::catalogue::say(None, "ai-apps-manual-setup", &[]));
         if let Some(text) = &result.setup {
             setup = setup
@@ -2026,10 +2031,6 @@ fn ai_access_reports_current_state_and_offers_the_opposite_action() {
         )
         .unwrap();
         let row = &page.groups[0].rows[0];
-        assert_eq!(
-            row.help.as_deref(),
-            Some("Stop all assistant requests across Ibis until you resume access.")
-        );
         assert_eq!(row.value.as_deref(), Some(if paused { "Paused" } else { "On" }));
         assert!(matches!(&row.controls[..], [Control::Button {
             action: Effect::Change { request: Change::PauseAi { paused: next }, .. }, ..

@@ -198,12 +198,12 @@ impl Selector {
             .spacing(design::GAP_RELATED)
             .build();
         sheet.append(&preview);
-        sheet.append(&entry_heading);
-        sheet.append(&entry);
         let divider = gtk::Separator::new(gtk::Orientation::Horizontal);
         note.bind_property("visible", &divider, "visible").sync_create().build();
         sheet.append(&divider);
         sheet.append(&note);
+        sheet.append(&entry_heading);
+        sheet.append(&entry);
         let paper = gtk::ScrolledWindow::builder()
             .child(&sheet)
             .hscrollbar_policy(gtk::PolicyType::Never)

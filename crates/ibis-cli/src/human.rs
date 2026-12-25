@@ -159,7 +159,11 @@ fn summary_reply(
                 .map(|output| {
                     format!(
                         "{}\t{}\t{}",
-                        field(&output.id),
+                        if ibis_engine::outputs::is_custom_style(&output.id) {
+                            String::new()
+                        } else {
+                            field(&output.id)
+                        },
                         field(&output.name),
                         field(output.example.as_deref().unwrap_or_default())
                     )
@@ -1301,12 +1305,13 @@ pub(super) fn code_sentence(code: ErrorCode) -> String {
 }
 
 pub(super) fn file_failure(path: &Path, error: EngineError) -> String {
+    unopened(path, &file_reason(path, error))
+}
+
+pub(super) fn unopened(path: &Path, reason: &str) -> String {
     cli(
         "cli-file-unopened",
-        &[
-            ("path", &field(&path.display().to_string())),
-            ("reason", &file_reason(path, error)),
-        ],
+        &[("path", &field(&path.display().to_string())), ("reason", reason)],
     )
 }
 
@@ -1324,12 +1329,7 @@ pub(super) fn file_reason(path: &Path, error: EngineError) -> String {
         return reason_sentence(reason);
     }
     let code = error.code;
-    // The bounded read has already failed; looking again is bounded too, so a
-    // stalled disk or a path just replaced by a pipe cannot hold the command.
-    // Without an answer in time, the read's own reason stands.
-    let probed = path.to_owned();
-    let found = crate::bounded(move || path_reason(&probed)).flatten();
-    found.unwrap_or_else(|| match code {
+    path_reason(path).unwrap_or_else(|| match code {
         ErrorCode::BadInput => catalogue::text("cli-file-unreadable", None, &[]).unwrap_or_default(),
         ErrorCode::SourceUnavailable => cli("cli-file-busy", &[]),
         ErrorCode::ResourceLimit => cli("cli-file-too-large", &[]),
@@ -1338,21 +1338,29 @@ pub(super) fn file_reason(path: &Path, error: EngineError) -> String {
 }
 
 /// What the path itself shows: missing, a folder, or a file this program may not read.
-fn path_reason(path: &Path) -> Option<String> {
-    let link_to_nothing = std::fs::symlink_metadata(path).is_ok()
-        && std::fs::metadata(path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
-    if std::fs::symlink_metadata(path).is_err() || link_to_nothing {
-        Some(cli("cli-file-missing", &[]))
-    } else if path.is_dir() {
-        Some(cli("cli-file-is-folder", &[]))
-    } else if std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file())
-        // Only a regular file is opened to check: opening a pipe or a device can block.
-        && std::fs::File::open(path).is_err_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied)
-    {
-        Some(cli("cli-file-permission", &[]))
-    } else {
-        None
-    }
+pub(super) fn path_reason(path: &Path) -> Option<String> {
+    // The bounded read has already failed; looking again is bounded too, so a
+    // stalled disk or a path just replaced by a pipe cannot hold the command.
+    // Without an answer in time, the read's own reason stands.
+    let path = path.to_owned();
+    crate::bounded(move || {
+        use std::io::ErrorKind;
+        let reason = match std::fs::metadata(&path) {
+            Err(error) if error.kind() == ErrorKind::NotFound => "cli-file-missing",
+            Err(error) if error.kind() == ErrorKind::PermissionDenied => "cli-file-permission",
+            Ok(metadata) if metadata.is_dir() => "cli-file-is-folder",
+            // Only open regular files. Opening a pipe or a device can block.
+            Ok(metadata)
+                if metadata.is_file()
+                    && std::fs::File::open(&path).is_err_and(|error| error.kind() == ErrorKind::PermissionDenied) =>
+            {
+                "cli-file-permission"
+            }
+            _ => return None,
+        };
+        Some(cli(reason, &[]))
+    })
+    .flatten()
 }
 
 pub(super) fn zotero_failure(error: EngineError, profiles: &[String]) -> String {

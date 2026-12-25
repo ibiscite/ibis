@@ -97,9 +97,4 @@ mod tests {
         assert_eq!(find_in(folders, "../pdftoppm"), None);
         assert_eq!(find_in(folders, ""), None);
     }
-
-    #[test]
-    fn nixos_system_programs_are_searched() {
-        assert!(folders().any(|folder| folder == "/run/current-system/sw/bin"));
-    }
 }

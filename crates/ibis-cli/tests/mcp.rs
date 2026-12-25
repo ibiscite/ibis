@@ -98,13 +98,6 @@ fn a_session_runs_over_newline_delimited_stdio() {
             .iter()
             .all(|icon| icon["src"].as_str().unwrap().starts_with("data:image/"))
     );
-    // A known prefix of the PNG signature proves the encoding.
-    assert!(
-        icons[0]["src"]
-            .as_str()
-            .unwrap()
-            .starts_with("data:image/png;base64,iVBORw0KGgo")
-    );
     let names: Vec<&str> = replies[1]["result"]["tools"]
         .as_array()
         .unwrap()
@@ -293,6 +286,35 @@ fn search_handles_disambiguate_shared_keys_and_refuse_changed_content() {
         refused["structuredContent"]["error"]["code"], "invalid-stale-reference",
         "{refused}"
     );
+}
+
+#[test]
+fn withheld_fields_are_named_without_disclosing_the_value() {
+    let (_dir, engine) = library(
+        "synthetic.bib",
+        "@book{lamp, author={Lee, Kim}, title={/home/ada/private.pdf}, year={2024}}",
+    );
+    let search = tool(&engine, "search", json!({"query":"lamp"}));
+    let hit = &search["structuredContent"]["hits"][0];
+    let shown = tool(&engine, "show", json!({"ref":hit["ref"]}));
+    let cited = tool(
+        &engine,
+        "cite",
+        json!({"items":[{"ref":hit["ref"]}],"form":"bibliography-only"}),
+    );
+    for (answer, record) in [
+        (&cited, &cited["structuredContent"]),
+        (&search, hit),
+        (&shown, &shown["structuredContent"]),
+    ] {
+        let serialized = answer.to_string();
+        for fragment in ["private", "/ada", "/home"] {
+            assert!(!serialized.contains(fragment));
+        }
+        assert_eq!(record["losses"][0]["field"], "title");
+        assert_eq!(record["losses"][0]["reason"], "unsupported");
+        assert!(answer["content"][0]["text"].as_str().unwrap().contains("title"));
+    }
 }
 
 #[test]
@@ -825,12 +847,6 @@ fn online_tools_follow_the_engine_switch_and_mcp_cannot_call_user_write_actions(
     let tools = mcp::handle(&engine, &mut writable, &modern(10, "tools/list", json!({}))).unwrap();
     let tools = tools["result"]["tools"].as_array().unwrap();
     assert!(tools.iter().any(|tool| tool["name"] == "add_reference"));
-    // Checks of links rest until after the first release.
-    assert!(
-        !tools
-            .iter()
-            .any(|tool| ["archive_link", "dead_link_check"].contains(&tool["name"].as_str().unwrap()))
-    );
 
     let bib = dir.path().join("synthetic.bib");
     let before = std::fs::read(&bib).unwrap();
@@ -869,10 +885,6 @@ fn online_tools_follow_the_engine_switch_and_mcp_cannot_call_user_write_actions(
         assert_eq!(answer["result"]["isError"], true, "{answer}");
         assert!(!answer.to_string().contains("Invented private"), "{answer}");
     }
-    assert_eq!(
-        call("archive_link", json!({"url":"http://127.0.0.1:9"}))["error"]["message"],
-        "Unknown tool"
-    );
 }
 
 #[test]

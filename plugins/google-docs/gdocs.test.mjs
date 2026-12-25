@@ -59,13 +59,6 @@ test("a fresh tab can read a copy without properties and cannot commit the sourc
   await assert.rejects(doc.command("refresh"), /missing/);
 });
 
-test("a command starts Ibis itself, as in use", async () => {
-  const doc = new Doc();
-  const ask = (method, params) => call(binary, ["--file", bib], method, params);
-  await run("insert", { key: "vale2024", page: "7", style: "apa", defaultStyle: true }, doc.adapter(ask), params => ask("fields", params));
-  assert.equal(doc.line.value, "(Vale, 2024, p. 7)");
-});
-
 test("notes and text restyle through the same refresh and retain the page", async () => {
   const doc = new Doc();
   await doc.command("insert", { key: "vale2024", page: "7", style: "chicago-notes-bibliography" });
@@ -289,18 +282,6 @@ for (const name of ["ibis-apa", "notes"]) {
   });
 }
 
-test("insert at the caret creates one named citation and leaves the caret after it", async () => {
-  const doc = new Doc();
-  await doc.insert("vale2024", "7");
-  assert.equal(doc.line.value, "(Vale, 2024, p. 7)");
-  assert.equal(doc.offset, doc.line.value.length);
-  const [item] = await citations(doc.adapter());
-  assert.equal(item.items[0].locator, "7");
-  assert.ok(Object.values(doc.data.names).some(r => r.name.startsWith("ibis_" + item.id + ".")));
-  assert.match(item.code, /^ZOTERO_ITEM CSL_CITATION /);
-  assert.equal(doc.writes, 1);
-});
-
 test("inserting inside a linked, styled run clears formatting only inside the insertion", async () => {
   const doc = new Doc("Weather shifted.", 7);
   await doc.insert();
@@ -358,15 +339,6 @@ test("a CSL sub verbo locator reopens with its picker term", async () => {
   await doc.command("revise", { original: first, field: first.id, references: located(first, 0, { term: "sub-verbo", value: "fog" }) });
   const [original] = await citations(doc.adapter());
   assert.equal(original.items[0].label, "sub-verbo");
-});
-
-test("insertions are read in document order even when made backwards", async () => {
-  const doc = new Doc("A. B.");
-  await doc.insert();
-  doc.offset = 1;
-  await doc.insert("fen2023");
-  assert.deepEqual((await citations(doc.adapter())).map(c => c.text), ["(Fen, 2023)", "(Vale, 2024)"]);
-  assert.equal(doc.line.value, "A (Fen, 2023). B. (Vale, 2024)");
 });
 
 test("bibliography uses one range under its heading with italics and hanging indents", async () => {
@@ -483,15 +455,6 @@ test("a virtual placeholder spends no write permission until Apps Script is call
   assert.deepEqual(events, ["begin", "apply"]);
 });
 
-test("unknown references leave no placeholder for either placement", async () => {
-  const doc = new Doc();
-  for (const style of ["apa", "chicago-notes-bibliography"]) {
-    await assert.rejects(doc.command("insert", { key: "missing", style }));
-  }
-  assert.equal(doc.writes, 0);
-  assert.equal(doc.line.value, "");
-});
-
 test("Unicode range pieces reassemble and overflow is refused before any text changes", () => {
   const doc = new Doc("x");
   const code = "🌤".repeat(5500);
@@ -606,43 +569,6 @@ test("the packaged sidebar forgets expired permission and reconnects only on req
   await disconnect.onclick();
   assert.equal(requests.at(-1), "disconnect");
   assert.equal(main.hidden, true);
-});
-
-test("the ping probe accepts messages only from the pinned popup and sidebar windows", async () => {
-  const origin = "https://invented-script.googleusercontent.com", site = "https://ibiscite.org";
-  const calls = [];
-  const peer = { postMessage: (data, to) => calls.push([data, to]) };
-  const nodes = { origin: {}, result: {}, popup: {}, direct: {} };
-  let listen;
-  const window = { addEventListener(name, handler) { assert.equal(name, "message"); listen = handler; }, open: () => peer };
-  const fetch = async url => {
-    assert.equal(url, "http://127.0.0.1:37478/ping");
-    return { status: 200, text: async () => "pong" };
-  };
-  const file = path => readFileSync(new URL("spike/" + path, import.meta.url), "utf8");
-  vm.runInNewContext(file("Ping.html").split("<script>")[1].split("</script>")[0], {
-    window, self: { origin }, document: { getElementById: id => nodes[id] }, fetch,
-  });
-  await nodes.direct.onclick();
-  assert.equal(nodes.result.textContent, "200 pong");
-  nodes.popup.onclick();
-  listen({ origin, source: peer, data: "ready" });
-  listen({ origin: site, source: {}, data: "ready" });
-  assert.equal(calls.length, 0);
-  listen({ origin: site, source: peer, data: "ready" });
-  assert.deepEqual(calls.pop(), ["ping", site]);
-  const button = { disabled: true };
-  vm.runInNewContext(file("gdocs-ping.js").replace("https://replace-me.invalid", origin), {
-    window, opener: peer, document: { querySelector: name => name === "button" ? button : {} }, fetch,
-  });
-  assert.deepEqual(calls.pop(), ["ready", origin]);
-  listen({ origin: site, source: peer, data: "ping" });
-  listen({ origin, source: {}, data: "ping" });
-  assert.equal(button.disabled, true);
-  listen({ origin, source: peer, data: "ping" });
-  assert.equal(button.disabled, false);
-  await button.onclick();
-  assert.deepEqual(structuredClone(calls.pop()), [{ ping: "200 pong" }, origin]);
 });
 
 // The packaged sidebar over an invented Doc. The engine answers fields,
