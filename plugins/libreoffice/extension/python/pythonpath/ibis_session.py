@@ -211,7 +211,7 @@ def run(writer, command, *args, title="", moved=None, **asked):
             elif "failed" in message:
                 failed = message["failed"]
             elif "done" in message:
-                done = message["done"]
+                done = {**message["done"], "corrected": message.get("corrected")}
             watchdog = wait()
             if "done" in message:
                 break

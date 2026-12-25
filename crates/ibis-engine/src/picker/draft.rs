@@ -214,6 +214,8 @@ pub struct PickerResume {
     pub(super) typed: Vec<super::session::Typed>,
     pub(super) dismissed_for: Option<Duration>,
     pub(super) destination: Option<ibis_core::destination::AppId>,
+    /// Instead of `citation`: one of the open document, to be changed.
+    pub(super) correcting: Option<super::correction::Correcting>,
 }
 
 impl PickerResume {

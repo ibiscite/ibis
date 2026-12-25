@@ -600,7 +600,7 @@ class Writer:
             yield field, obj
 
     def read(self):
-        self.snapshot = {"properties": read_prefs(self.properties),
+        self.snapshot = {"document": self.document.RuntimeUID, "properties": read_prefs(self.properties),
                          "fields": [field for field, _ in self.fields()]}
         return self.snapshot
 

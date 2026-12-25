@@ -200,7 +200,7 @@ impl PickerSession {
         use PickerSuggestionKind::*;
         if !self.opening.searchable()
             || self.practice
-            || self.is_editor()
+            || self.asked_from_outside()
             || self.word_pane()
             || !self.query.is_empty()
             || self.palette_input().is_some()

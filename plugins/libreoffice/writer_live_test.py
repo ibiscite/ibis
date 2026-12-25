@@ -83,8 +83,8 @@ class WriterLiveTest(unittest.TestCase):
             return self.menu.YES if question and self.yes else None
 
         self.menu.message_box = self.files.message_box = message_box
-        self.menu.dialog = lambda title, entries=None, **_: (
-            next(index for index, name in enumerate(entries) if name == self.answer) if entries else self.answer)
+        self.menu.dialog = lambda title, entries, **_: (
+            next(index for index, name in enumerate(entries) if name == self.answer))
         self.open("private:factory/swriter")
 
     def tearDown(self):
@@ -107,13 +107,13 @@ class WriterLiveTest(unittest.TestCase):
         self.body.insertString(self.body.getEnd(), text, False)
         self.view().gotoRange(self.body.getEnd(), False)
 
-    def cite(self, *references, style="apa", pressed=None, windows=0):
+    def cite(self, *references, style="apa", pressed=None, windows=0, corrected=None):
         type(self).serial += 1
         token = str(self.serial).zfill(32)
         request = self.requests / f"{token}.json"
         request.touch(mode=0o600)
         request.write_text(json.dumps({"token": token, "until_ms": int(time.time() * 1000) + 4900, "citation": {
-            "style": style, "references": references}}))
+            "style": style, "references": references}, **({"corrected": corrected} if corrected else {})}))
         said = self.command("insert", token, str(pressed or self.session.now()), str(windows))
         self.waits = request.exists()  # Unclaimed: the picker takes it back.
         return said
@@ -401,23 +401,190 @@ class WriterLiveTest(unittest.TestCase):
     def test_the_time_a_person_takes_in_a_dialog_is_not_counted(self):
         self.type("Claim.")
         self.cite(VALE)
-        self.view().gotoRange(self.within(self.mark(), 3), False)
 
-        def looking_up_the_page(*_, **__):
+        def comparing_the_styles(entries, **_):
             time.sleep(3)
-            return "41"
+            return list(entries).index("MLA")
 
-        self.menu.dialog = looking_up_the_page
+        self.menu.dialog = comparing_the_styles
         deadline, self.session.DEADLINE = self.session.DEADLINE, 2
         self.addCleanup(setattr, self.session, "DEADLINE", deadline)
-        self.assertEqual(self.command("locator"), [])
-        self.assertEqual(self.mark().getString(), "(Vale, 2024, p. 41)")
+        self.assertEqual(self.command("restyle"), [])
+        self.assertEqual(self.mark().getString(), "(Vale)")
+
+    def ask_to_edit(self, index=0):
+        """Edit Citation on one of the citations: what the picker opens on."""
+        self.view().gotoRange(self.within(self.mark(index), 3), False)
+        opened = []
+        keep, self.menu.open_picker = self.menu.open_picker, lambda: opened.append(True)
+        try:
+            self.assertEqual(self.command("change_citation"), [])
+        finally:
+            self.menu.open_picker = keep
+        self.assertEqual(opened, [True])
+        question = self.requests / "correct.json"
+        self.addCleanup(question.unlink, missing_ok=True)
+        return json.loads(question.read_text())["asked"]
+
+    def correct(self, asked, *cites, unsorted=False):
+        """The picker's answer to it."""
+        return self.cite(corrected={"asked": asked, "cites": cites, "unsorted": unsorted})
+
+    def everything(self):
+        marks = self.document.getReferenceMarks()
+        return self.body.getString(), [marks.getByIndex(index).Name for index in range(marks.Count)]
+
+    def test_leaving_the_picker_leaves_the_citation_exactly_as_it_was(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.document.setModified(False)
+        before = self.everything()
+        asked = self.ask_to_edit()
+        self.assertEqual(asked["code"], before[1][0])
+        self.assertTrue(asked["style"].endswith("apa"), asked["style"])
+        # Esc sends nothing, so nothing more happens here.
+        self.assertEqual(self.everything(), before)
+        self.assertFalse(self.document.isModified())
+
+    def test_an_edited_citation_goes_back_with_every_change(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        held = self.items()[0]
+        now = {"locator": {"term": "page", "value": "41"}, "prefix": "see ", "suffix": " and after", "form": "year-only"}
+        asked = self.ask_to_edit()
+        self.assertEqual(self.correct(asked, {"kept": {"index": 0, "was": {}, "now": now}}, {"new": FEN}), [])
+        self.assertEqual(self.document.getReferenceMarks().Count, 1)
+        text = self.mark().getString()
+        for part in ("see 2024", "p. 41", "and after", "Fen, 2023"):
+            self.assertIn(part, text)
+        # No library here has either of them. The document's own details stay to the letter.
+        kept = self.items()[0]
+        for key in ("uris", "itemData"):
+            self.assertEqual(kept[key], held[key])
+        # And back again, without the second one.
+        asked = self.ask_to_edit()
+        self.assertEqual(self.correct(asked, {"kept": {"index": 0, "was": now, "now": {}}}), [])
+        self.assertEqual(self.mark().getString(), "(Vale, 2024)")
+        self.assertEqual(self.items(), [held])
+
+    def test_edit_citation_leaves_word_fields_pasted_elsewhere_until_the_answer(self):
+        self.type("Mine.")
+        self.cite(VALE)
+        self.type(" And")
+        self.cite(FEN)
+        code = self.writer.Writer(self.document).read()["fields"][1]["code"]
+        self.document.getUndoManager().undo()
+        self.type(" pasted: ")
+        field = self.document.createInstance("com.sun.star.text.Fieldmark")
+        self.body.insertTextContent(self.body.getEnd(), field, False)
+        self.writer.set_code(field, "ADDIN " + code.rpartition(" RND")[0])
+        cursor = self.body.createTextCursorByRange(field.getAnchor().getEnd())
+        cursor.goLeft(1, False)
+        self.body.insertString(cursor, "(Fen, 2023)", False)
+        self.assertEqual(len(self.writer.from_word(self.document)), 1)
+        self.document.setModified(False)
+        asked = self.ask_to_edit()
+        self.assertEqual(len(self.writer.from_word(self.document)), 1)
+        self.assertFalse(self.document.isModified())
+        kept = {"kept": {"index": 0, "was": {}, "now": {"prefix": "see"}}}
+        self.assertEqual(self.correct(asked, kept), [])
+        self.assertEqual(self.writer.from_word(self.document), [])
+        self.assertIn("(see Vale, 2024)", self.body.getString())
+        self.assertIn("(Fen, 2023)", self.body.getString())
+
+    def test_an_edited_citation_keeps_the_order_the_person_gave_it(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        kept = {"kept": {"index": 0, "was": {}, "now": {}}}
+        self.assertEqual(self.correct(self.ask_to_edit(), kept, {"new": FEN}), [])
+        self.assertEqual(self.mark().getString(), "(Fen, 2023; Vale, 2024)")
+        both = [{"kept": {"index": index, "was": {}, "now": {}}} for index in range(2)]
+        self.assertEqual(self.correct(self.ask_to_edit(), *both, unsorted=True), [])
+        self.assertEqual(self.mark().getString(), "(Vale, 2024; Fen, 2023)")
+        self.assertEqual(self.correct(self.ask_to_edit(), *both), [])
+        self.assertEqual(self.mark().getString(), "(Fen, 2023; Vale, 2024)")
+
+    def test_a_page_the_style_does_not_print_stops_only_who_asks_for_it(self):
+        page = {"locator": {"term": "page", "value": "41"}}
+        self.type("Claim.")
+        self.cite({**VALE, **page})
+        self.restyle("Nature")
+        kept = {"kept": {"index": 0, "was": page, "now": page}}
+        self.assertEqual(self.correct(self.ask_to_edit(), kept, {"new": FEN}), [])
+        self.assertEqual(self.items()[0]["locator"], "41")
+        before = self.everything()
+        more = {"kept": {"index": 1, "was": {}, "now": page}}
+        self.assertEqual(self.correct(self.ask_to_edit(), kept, more), [self.words["refusal-locator-not-printed"]])
+        self.assertEqual(self.everything(), before)
+
+    def items(self, index=0):
+        name = self.document.getReferenceMarks().getByIndex(index).Name
+        return json.loads(name[name.index("{"):name.rindex("}") + 1])["citationItems"]
+
+    def test_an_edit_goes_back_only_to_the_citation_it_came_from(self):
+        change = {"kept": {"index": 0, "was": {}, "now": {"locator": {"term": "page", "value": "41"}}}}
+        self.type("Claim.")
+        self.cite(VALE)
+        self.type(" Another.")
+        self.cite(VALE)
+        # Two alike: the second one was asked for, and a new citation has come before both since.
+        asked = self.ask_to_edit(1)
+        self.body.insertString(self.body.getStart(), "Before. ", False)
+        self.view().gotoRange(self.within(self.body.getStart(), 6), False)
+        self.cite(FEN)
+        self.assertEqual(self.correct(asked, change), [])
+        self.assertEqual(self.body.getString().count("(Vale, 2024, p. 41)"), 1)
+        self.assertRegex(self.body.getString(), r"Claim\.? ?\(Vale, 2024\).*Another\.? ?\(Vale, 2024, p\. 41\)")
+        # The same answer once more finds the citation changed.
+        before = self.everything()
+        self.assertEqual(self.correct(asked, change), [self.words["citation-changed"]])
+        self.assertEqual(self.everything(), before)
+
+    def test_an_edit_of_a_deleted_citation_changes_nothing(self):
+        change = {"kept": {"index": 0, "was": {}, "now": {"prefix": "see "}}}
+        self.type("Claim.")
+        self.cite(VALE)
+        self.type(" Another.")
+        self.cite(FEN)
+        asked = self.ask_to_edit()
+        self.mark().setString("")
+        before = self.everything()
+        self.assertEqual(self.correct(asked, change), [self.words["citation-changed"]])
+        self.assertEqual(self.everything(), before)
+
+    def test_an_edit_never_reaches_a_copy_of_the_document(self):
+        change = {"kept": {"index": 0, "was": {}, "now": {"prefix": "see "}}}
+        self.type("Claim.")
+        self.cite(VALE)
+        path = self.save_as("copied.odt")
+        first, asked = self.document, self.ask_to_edit()
+        before = self.everything()
+        copy = self.desktop.loadComponentFromURL(path.as_uri(), "_blank", 0, (property_value("AsTemplate", True),))
+        self.addCleanup(lambda: (copy.setModified(False), copy.close(True)))
+        self.in_front(copy)
+        self.body = copy.getText()
+        self.assertEqual(self.everything(), before)
+        self.assertEqual(self.correct(asked, change), [self.words["citation-changed"]])
+        self.assertEqual(self.everything(), before)
+        self.in_front(first)
+        self.body = first.getText()
+        self.assertEqual(self.everything(), before)
+
+    def test_an_edited_citation_keeps_words_the_person_wrote_in_it(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.within(self.mark(), 1, 4).setString("VALE")
+        self.command("refresh")
+        asked = self.ask_to_edit()
+        said = self.correct(asked, {"kept": {"index": 0, "was": {}, "now": {"prefix": "see "}}})
+        self.assertEqual(said, [self.words["kept-edited"]])
+        self.assertIn("VALE", self.mark().getString())
 
     def test_editing_away_from_a_citation_does_not_ask_for_the_main_text(self):
         self.type("Claim.")
         self.cite(VALE)
         self.type(" More words in the main text.")
-        self.assertNotEqual(self.command("locator"), [self.words["selection"]])
+        self.assertEqual(self.command("change_citation"), [self.words["not-in-citation"]])
 
     def test_a_command_with_a_frame_selected_gives_a_message(self):
         self.type("Claim.")

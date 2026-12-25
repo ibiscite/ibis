@@ -55,16 +55,16 @@ mod shorthand;
 pub use bibfile::*;
 pub use clues::{ClueCandidate, CluesRequest, CluesResult};
 pub(crate) use document::OnlineDocument;
-pub(crate) use document::bibliography_heading;
 pub use document::{
-    CheckRequest, CheckResult, Checked as DocumentChecked, CitationPlace, ExportRequest, ExportResult, Field,
-    FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest, FieldsResult,
-    Finding, FormatIssue, FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult, KeptField,
-    KeptReason, ManuscriptKind, MissingHelp, MoveStep, PlacementRequest, PlacementResult, Problem as DocumentProblem,
-    Read as DocumentRead, ReferenceSetEdit, ReferenceSetRequest, ReferenceSetResult, ReviewRequest, SetOffer,
-    SpacedCitation, Which, WordInsertion, WordParagraph, WordPlacement, WordSelection, WordStep, citation_spaces,
-    missing_work, own_bibliography, plan_placement, plan_word_placement,
+    CheckRequest, CheckResult, Checked as DocumentChecked, CitationPlace, CorrectedCite, ExportRequest, ExportResult,
+    Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest,
+    FieldsResult, Finding, FormatIssue, FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult,
+    KeptField, KeptReason, ManuscriptKind, MissingHelp, MoveStep, PlacementRequest, PlacementResult,
+    Problem as DocumentProblem, Read as DocumentRead, ReferenceSetEdit, ReferenceSetRequest, ReferenceSetResult,
+    ReviewRequest, SetOffer, SpacedCitation, Which, WordInsertion, WordParagraph, WordPlacement, WordSelection,
+    WordStep, citation_spaces, missing_work, own_bibliography, plan_placement, plan_word_placement,
 };
+pub(crate) use document::{CitedInField, bibliography_heading};
 pub use ibis_sources::project::{Doubt, EntryRefusal, KeyCheck, ProjectProblem, ProjectRead};
 pub use project::{
     EntryResult, ProjectAssessment, ProjectAssessmentState, ProjectKey, ProjectMutation, ProjectResult,

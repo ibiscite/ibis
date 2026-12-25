@@ -1473,10 +1473,10 @@ pub use placement::{
 };
 mod format;
 mod missing;
-pub(crate) use fields::bibliography_heading;
+pub(crate) use fields::{Cited as CitedInField, bibliography_heading};
 pub use fields::{
-    Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest,
-    FieldsResult, KeptField, KeptReason, ReviewRequest,
+    CorrectedCite, Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal,
+    FieldsRequest, FieldsResult, KeptField, KeptReason, ReviewRequest,
 };
 pub use format::{FormatIssue, FormatRefusal, FormatReport, FormatRequest, FormatResult, Issue as FormatIssueKind};
 pub use missing::{MissingHelp, missing_work};

@@ -416,6 +416,22 @@ pub(crate) enum Outcome {
     },
 }
 
+impl Outcome {
+    /// The document needed no change.
+    pub(crate) fn nothing() -> Self {
+        Self::Written {
+            written: 0,
+            kept: 0,
+            edited: 0,
+            held: 0,
+            changed: 0,
+            unresolved: None,
+            outdated: false,
+            tracked: false,
+        }
+    }
+}
+
 #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde passes the field by reference")]
 fn is_zero(count: &usize) -> bool {
     *count == 0
@@ -510,7 +526,13 @@ fn run_steps(
             if !snapshot.fields.contains(&original) {
                 return Err(Problem::Changed);
             }
-            let answer = ask(&snapshot, Some((&original.id, set)), false)?;
+            let answer = match ask(&snapshot, Some((&original.id, set.clone())), false) {
+                Err(Problem::Refused(reason)) if reason == "zotero-confirmation" => {
+                    document.confirm_zotero()?;
+                    ask(&snapshot, Some((&original.id, set)), true)?
+                }
+                result => result?,
+            };
             return store(document, &snapshot, &answer, None);
         }
         Command::Refresh | Command::RefreshFromLibrary => {

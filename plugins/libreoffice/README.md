@@ -15,9 +15,12 @@ In Writer:
   0.9 seconds Ibis can paste plain text if it takes the request back. Once
   Writer claims it, Ibis never pastes a second copy. Check the document before
   retrying an interrupted command.
-- **Ibis › Edit citation** changes a locator. Put the cursor in the citation,
-  choose a reference if there are several, and enter a page or a labelled
-  locator such as `ch. 3`. Clear the value to remove it.
+- **Ibis › Edit Citation…** opens the picker on the citation at the cursor, with
+  its references in it. Add or remove references, and change their pages and the
+  words around them. Press Enter to write the citation again, or Esc to
+  leave it as it is. A reference your library doesn't have, or has another work
+  for, keeps the details in the document. The answer goes only to that citation:
+  if it changed or is gone, Ibis says so and changes nothing.
 - **Ibis › Add Bibliography** adds a heading and a bibliography after the
   cursor, with the style’s hanging indent.
 - A document has one bibliography. Asked for a second, Ibis says so and leaves

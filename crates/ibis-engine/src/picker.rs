@@ -17,6 +17,7 @@ mod announcements;
 pub mod assistant;
 pub(crate) mod commands;
 pub mod connection;
+pub(crate) mod correction;
 pub(crate) mod delivery;
 pub use delivery::disconnected_receipt;
 pub mod design;
@@ -296,6 +297,7 @@ fn open_result(
             history_document: None,
             paste_refusal: None,
             writer_ready: false,
+            corrects: false,
             presentation: PickerPresentation::default(),
         },
     );
@@ -418,6 +420,8 @@ pub struct PickerOpening {
     pub(crate) paste_refusal: Option<CopyReason>,
     /// Writer is in front and its Ibis add-on can insert without a paste.
     pub(crate) writer_ready: bool,
+    /// It opens on a citation of the document, which is never the ordinary draft.
+    pub(crate) corrects: bool,
     pub(crate) presentation: PickerPresentation,
     editor_form: Option<CitationForm>,
 }
