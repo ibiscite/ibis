@@ -281,7 +281,10 @@ def edit(command, *args):
     # A new citation says what stays as it is only once in a document.
     new = command == "insert" and not (done or {}).get("corrected")
     if failed:
-        say(WORDS.get(failed, WORDS["failed"]))
+        if failed.startswith("refusal-unknown-style:"):
+            say(failed.split(":", 1)[1] + "\n" + WORDS["refusal-unknown-style"])
+        else:
+            say(WORDS.get(failed, WORDS["failed"]))
         return False
     # All of it in one message: each names something else to settle.
     told = []

@@ -25,7 +25,7 @@ error-cancelled = リクエストはキャンセルされました。
 
 ## Why, when the code alone cannot say.
 
-reason-unknown-style = その名前のスタイルはありません。
+reason-unknown-style = 選択したスタイルが見つかりません。「設定」›「引用」で.cslファイルを追加するか、別のスタイルを選択してください。
 reason-unknown-output = その IDの出力形式はありません。
 reason-unknown-locale = その言語での引用には対応していません。
 reason-duplicate-key = 同じ引用キーを持つ項目がライブラリに複数あるため、Ibisはすべてスキップします。項目ごとに異なるキーを付けてください。
@@ -1270,7 +1270,7 @@ picker-word-refused =
         [another-work] 挿入されませんでした。{ word-pane-refusal-another-work }
         [citation] 挿入されませんでした。書類の引用スタイルでは、この引用の書式を設定できません。
         [locator] 挿入されませんでした。書類の引用スタイルでは、入力したページや節を表示できません。
-        [style] 挿入されませんでした。Ibisはこの書類の引用スタイルを使用できません。書類に別のスタイルを選択してください。
+        [style] 挿入されませんでした。 「設定」›「引用」で.cslファイルを追加するか、別のスタイルを選択してください。
         [too-large] 挿入されませんでした。{ word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
@@ -1849,6 +1849,7 @@ picker-native-resumed-minutes =
     }
 picker-native-format = 形式
 picker-native-cite-highlight = このページを引用
+picker-missing-style = スタイルが見つかりません
 picker-native-format-value = 形式：{ $format }
 picker-native-search-hint = 著者名やタイトルなど、ライブラリ内の情報で検索できます。
 picker-type-for-actions = 「>」を入力してコマンドを検索
@@ -2556,7 +2557,7 @@ word-pane-action-clues-changed = 文書が変更されました。仮の引用�
 word-pane-action-field-missing = Wordに新しいフィールドが保持されませんでした。
 word-pane-action-clues-not-formatted = Ibisで選択した仮の引用すべての書式を設定できませんでした。
 word-pane-refusal-no-style = この書類の引用スタイルを選択してください。
-word-pane-refusal-unknown-style = Ibisはこの引用スタイルを認識できません。
+word-pane-refusal-unknown-style = 引用スタイルを使用できません。「設定」›「引用」で.cslファイルを追加するか、別のスタイルを選択してください。
 word-pane-refusal-unreadable-prefs = この書類の引用設定を読み込めませんでした。
 word-pane-refusal-unreadable-field = Ibisは引用を読み込めませんでした。不足している参考文献がないか確認し、「置き換え」を試してください。
 word-pane-refusal-second-bibliography = この書類にはすでに文献リストがあります。更新すると項目が最新になります。

@@ -372,3 +372,17 @@ fn a_draft_never_brings_back_another_work_under_the_same_key() {
     let state = session(&engine, "apa").reopen_last(&engine, kept).unwrap();
     assert_eq!(state.citation[0].note.as_deref(), Some("p. 37"));
 }
+
+#[test]
+fn a_missing_custom_style_stays_with_the_draft() {
+    let (_library, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    act(&mut picker, &engine, json!({"intent":"type","query":"vale"}));
+    act(&mut picker, &engine, json!({"intent":"add"}));
+    let mut draft = picker.draft();
+    let id = "custom-0123456789abcdef0123456789abcdef";
+    draft.held = Some(id.into());
+    picker.restore_citation(&engine, draft);
+    assert_eq!(picker.draft().held.as_deref(), Some(id));
+    assert!(picker.state(&engine).screen.preview.is_none());
+}

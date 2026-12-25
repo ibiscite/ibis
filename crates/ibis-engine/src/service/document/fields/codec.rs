@@ -1,10 +1,12 @@
 //! Zotero field envelopes and document preferences. Preserve opaque data
 //! when the same manuscript moves between hosts.
 use super::{EngineError, ErrorCode, FieldsApp, Map, Value, error, random_id};
+use crate::settings::custom_styles;
 use ibis_csl::DocumentOptions;
 use quick_xml::events::Event;
 use serde::{Deserialize, Serialize};
 
+const IBIS_PREFIX: &str = "https://ibiscite.org/styles/";
 const STYLE_PREFIX: &str = "http://www.zotero.org/styles/";
 pub(super) const SCHEMA: &str = "https://github.com/citation-style-language/schema/raw/master/csl-citation.json";
 pub(super) const CITATION: &str = "ZOTERO_ITEM CSL_CITATION ";
@@ -110,6 +112,7 @@ pub(super) fn settled<'a>(
 pub(super) struct Prefs {
     pub(super) xml: String,
     pub(super) written: Written,
+    pub(super) title: Option<String>,
     /// The style and language Ibis last wrote here.
     note: Option<String>,
     pub(super) options: DocumentOptions,
@@ -225,24 +228,39 @@ pub(super) fn rewrap(app: FieldsApp, code: &str) -> Option<String> {
 
 const NOTE_FOOTNOTES: &str = r#"<pref name="noteType" value="1"/>"#;
 
+// Zotero reads id. Keep the exact local file identity alongside it, even
+// for a derivative whose author left a bundled style's URL in the file.
+fn style_attributes(style: &str) -> String {
+    use quick_xml::escape::escape;
+    if let Some((title, url)) = custom_styles::document_info(style) {
+        let url = url.unwrap_or_else(|| format!("{IBIS_PREFIX}{style}"));
+        return format!(
+            r#"id="{url}" ibisStyle="{style}" ibisSource="{url}" ibisTitle="{}""#,
+            escape(&title)
+        );
+    }
+    format!(r#"id="{STYLE_PREFIX}{}""#, escape(style))
+}
+
 impl Prefs {
     /// The preferences of a document that had none.
     pub(super) fn fresh(style: &str, app: FieldsApp, session: &str) -> String {
         let note = Written::note(style, None);
-        let notes = ibis_csl::Formatter::style_writes_notes(style).unwrap_or(false);
+        let notes = custom_styles::resolve(style, None)
+            .map(|style| style.writes_notes())
+            .unwrap_or(false);
         let field_type = app.field_type();
         format!(
             concat!(
                 r#"<data data-version="3" zotero-version="10.0"><session id="{session}"/>"#,
-                r#"<style id="{prefix}{style}" hasBibliography="1" bibliographyStyleHasBeenSet="0"/>"#,
+                r#"<style {style} hasBibliography="1" bibliographyStyleHasBeenSet="0"/>"#,
                 r#"<prefs><pref name="fieldType" value="{field_type}"/>{note}"#,
                 r#"<pref name="includeURL" value="false"/>"#,
                 r#"<pref name="automaticJournalAbbreviations" value="true"/>"#,
                 r#"<pref name="{written}" value="{noted}"/></prefs></data>"#
             ),
             session = quick_xml::escape::escape(session),
-            prefix = STYLE_PREFIX,
-            style = quick_xml::escape::escape(style),
+            style = style_attributes(style),
             field_type = field_type,
             note = if notes { NOTE_FOOTNOTES } else { "" },
             written = WRITTEN,
@@ -262,6 +280,7 @@ impl Prefs {
                 style: String::new(),
                 locale: None,
             },
+            title: None,
             note: None,
             options: DocumentOptions::default(),
             left_notes: false,
@@ -315,7 +334,18 @@ impl Prefs {
                                 return None;
                             }
                             let id = get("id")?;
-                            let old = id.strip_prefix(STYLE_PREFIX).unwrap_or(id);
+                            let external = custom_styles::zotero_slug(id)
+                                .or_else(|| id.strip_prefix(IBIS_PREFIX).filter(|s| custom_styles::valid(s)))
+                                .unwrap_or(id);
+                            // A co-author may have changed id in Zotero.
+                            let local =
+                                get("ibisStyle").filter(|s| get("ibisSource") == Some(id) && custom_styles::valid(s));
+                            let old = local.unwrap_or(external);
+                            if local.is_some() && requested.is_none_or(|style| style == old) {
+                                result.title = get("ibisTitle")
+                                    .filter(|s| !s.is_empty() && s.len() <= 256)
+                                    .map(String::from);
+                            }
                             if old.is_empty() {
                                 return None;
                             }
@@ -326,8 +356,12 @@ impl Prefs {
                             result.written.style = old.into();
                             let style = requested.unwrap_or(old);
                             if style != old {
-                                let id = quick_xml::escape::escape(style);
-                                changes.push((attr("id")?.2.clone(), format!(r#"id="{STYLE_PREFIX}{id}""#)));
+                                changes.push((attr("id")?.2.clone(), style_attributes(style)));
+                                for key in ["ibisStyle", "ibisSource", "ibisTitle"] {
+                                    if let Some((_, _, span)) = attr(key) {
+                                        changes.push((span.start - 1..span.end, String::new()));
+                                    }
+                                }
                             }
                             if wanted != locale {
                                 let at = end - if opens { 1 } else { 2 };
@@ -447,12 +481,16 @@ impl Prefs {
         }
         if let Some(style) = requested.filter(|s| *s != result.written.style) {
             // Only the document can say so for a style Ibis does not carry.
-            result.left_notes = ibis_csl::Formatter::style_writes_notes(&result.written.style).unwrap_or_else(|_| {
-                note.as_ref()
-                    .is_some_and(|(_, kind)| matches!(kind.as_str(), "1" | "2"))
-            });
+            result.left_notes = custom_styles::resolve(&result.written.style, None)
+                .map(|style| style.writes_notes())
+                .unwrap_or_else(|_| {
+                    note.as_ref()
+                        .is_some_and(|(_, kind)| matches!(kind.as_str(), "1" | "2"))
+                });
             result.written.style = style.into();
-            let notes = ibis_csl::Formatter::style_writes_notes(style).unwrap_or(false);
+            let notes = custom_styles::resolve(style, None)
+                .map(|style| style.writes_notes())
+                .unwrap_or(false);
             if let Some((span, kind)) = note {
                 if !notes {
                     changes.push((span, String::new()));

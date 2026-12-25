@@ -600,7 +600,8 @@ fn refresh(
         return Ok(Err(FieldsRefusal::UnreadablePrefs));
     };
     let lost = request.app == FieldsApp::Word && request.fields.is_empty() && prefs.from_writer;
-    let resolved = match ibis_csl::ResolvedOutput::new(&prefs.written.style, prefs.written.locale.as_deref()) {
+    let resolved = match crate::settings::custom_styles::resolve(&prefs.written.style, prefs.written.locale.as_deref())
+    {
         Ok(resolved) => resolved.with_document_options(prefs.options),
         // What happened to the citations matters more than their style.
         Err(ibis_csl::FormatError::UnsupportedStyle | ibis_csl::FormatError::InvalidLocale) if lost => {
@@ -611,12 +612,14 @@ fn refresh(
             }));
         }
         Err(ibis_csl::FormatError::UnsupportedStyle | ibis_csl::FormatError::InvalidLocale) => {
-            return Ok(Err(FieldsRefusal::UnknownStyle(prefs.written.style)));
+            return Ok(Err(FieldsRefusal::UnknownStyle(
+                prefs.title.unwrap_or(prefs.written.style),
+            )));
         }
         Err(failure) => return Err(formatter_error(failure)),
     };
-    let notes = ibis_csl::Formatter::style_writes_notes(&prefs.written.style).map_err(formatter_error)?;
-    let raised = ibis_csl::Formatter::style_raises_numbers(&prefs.written.style).map_err(formatter_error)?;
+    let notes = resolved.writes_notes();
+    let raised = resolved.raises_numbers();
 
     let mut ids = HashSet::new();
     let mut citation_ids = HashSet::new();

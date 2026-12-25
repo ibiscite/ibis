@@ -5624,3 +5624,27 @@ fn details_tab_order_reaches_show_as_after_the_suffix() {
         json!(["locator-kind", "locator-value", "prefix", "suffix", "show-as"])
     );
 }
+
+#[test]
+fn unavailable_style_stays_visible_and_cannot_be_copied() {
+    let (_dir, engine) = two_books();
+    for id in ["custom-0123456789abcdef0123456789abcdef", "future-style"] {
+        let mut saved = crate::settings::Settings::default();
+        saved.portable.output = Some(id.into());
+        let scope = super::format_scope::for_destination(&saved, None, None);
+        assert_eq!(scope.format.as_deref(), Some(id));
+        let mut picker = PickerSession::default();
+        picker.open(&engine, ready_library(), scope, Vec::new(), Language::English, None);
+        let state = typed(&mut picker, &engine, "vale");
+        assert_eq!(state.screen.format_name, "Style missing");
+        assert_eq!(state.screen.format_accessibility_label, state.screen.format_name);
+        let notice = state.screen.notice.unwrap();
+        assert_eq!(
+            notice.text,
+            "The style you chose is missing. Add its .csl file in Settings › Citing, or choose another."
+        );
+        assert!(notice.status.unwrap().fix == Some(PickerFix::ChooseFormat));
+        assert!(!state.screen.preview_pending && state.screen.shown_preview.is_none());
+        assert!(state.screen.preview.is_none());
+    }
+}

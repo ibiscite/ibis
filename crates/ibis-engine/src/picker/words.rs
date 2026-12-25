@@ -468,6 +468,10 @@ fn locator_terms(language: Language) -> Vec<(String, String)> {
 pub fn word_pane_words(language: Language) -> WordPaneWords {
     let mut words = plugin_words("word-pane-", language);
     words.insert(
+        "missingStyle".into(),
+        PluginWord::Text(crate::catalogue::say(language, "picker-missing-style", &[])),
+    );
+    words.insert(
         "libraryKept".into(),
         PluginWord::Text(crate::catalogue::say(language, "app-library-not-refreshed", &[])),
     );

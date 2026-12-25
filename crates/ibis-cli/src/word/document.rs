@@ -251,6 +251,7 @@ pub(crate) enum Problem {
     Halfway,
     /// The engine refused, with its reason.
     Refused(String),
+    MissingStyle(String),
     /// The engine could not be asked.
     Engine,
     /// The selection is not in the main text.
@@ -283,6 +284,7 @@ impl Problem {
             Self::NoDocument => WordRefusal::NoDocument,
             Self::Switched => WordRefusal::NotInFront,
             Self::Changed => WordRefusal::Changed,
+            Self::MissingStyle(_) => WordRefusal::Style,
             Self::Refused(reason) => match reason.as_str() {
                 "zotero-confirmation" => WordRefusal::Zotero,
                 "unreadable-prefs" | "unreadable-field" | "same-id" => WordRefusal::Unreadable,
@@ -331,6 +333,10 @@ impl Problem {
             Self::TrackingOff => "Word stopped answering. Check the document: the change can be incomplete, and Track Changes can be off now.".to_owned(),
             Self::Halfway => ibis_engine::catalogue::text("word-pane-action-halfway", None, &[])
                 .unwrap_or_else(|| Self::Changed.sentence()),
+            Self::MissingStyle(style) => {
+                let message = Self::Refused("unknown-style".into()).sentence();
+                if ibis_engine::outputs::is_custom_style(style) { message } else { format!("{style} — {message}") }
+            }
             Self::Refused(reason) if reason == "citations-lost" => {
                 ibis_engine::catalogue::text("word-pane-citations-lost", None, &[]).unwrap_or_else(|| reason.clone())
             }
@@ -461,6 +467,7 @@ fn is_zero(count: &usize) -> bool {
 fn answered(result: FieldsResult) -> Result<FieldsAnswer, Problem> {
     match result {
         FieldsResult::Refreshed(answer) => Ok(*answer),
+        FieldsResult::Refused(ibis_engine::FieldsRefusal::UnknownStyle(style)) => Err(Problem::MissingStyle(style)),
         FieldsResult::Refused(refusal) => Err(Problem::Refused(
             serde_json::to_value(&refusal)
                 .ok()

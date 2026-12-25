@@ -275,9 +275,11 @@ export function mountPane(page, office, word, host, platform) {
     : (callback) => word.run((context) => callback(wordDocument(context, (request) => rpc("placement", request))));
   const fields = (params) => rpc("fields", params);
   const style = get("style");
+  const unlistedStyle = (id) => /^custom-[0-9a-f]{32}$/.test(id) ? words.missingStyle : id;
+  let defaultStyle = words.defaultStyle;
   const newStyle = () => {
     const typed = (style.control?.value ?? "").trim();
-    return (typed === style.displayValue ? style.value : typed) || words.defaultStyle;
+    return (typed === style.displayValue ? style.value : typed) || defaultStyle;
   };
   // Fluent matches the displayed title on blur. Commit a typed CSL ID too,
   // including IDs that are prefixes of a suggested title.
@@ -350,7 +352,8 @@ export function mountPane(page, office, word, host, platform) {
     return svg;
   }
 
-  rpc("styles", { limit: 100 }).then(({ styles, locales = [] }) => {
+  rpc("styles", { limit: 100 }).then(({ styles, locales = [], installed = [], defaultStyle: saved }) => {
+    defaultStyle = saved ?? defaultStyle;
     const languages = get("language-options");
     for (const { tag, english } of [...locales].sort((a, b) => a.english.localeCompare(b.english))) {
       const option = element("fluent-option", null, english);
@@ -358,11 +361,17 @@ export function mountPane(page, office, word, host, platform) {
       languages.append(option);
     }
     const list = get("style-options");
-    for (const { id, title } of styles) {
+    for (const { id, title } of [...styles, ...installed]) {
       const option = element("fluent-option", null, title);
       option.setAttribute("value", id);
-      option.selected = id === (shownStyle ?? words.defaultStyle);
+      option.selected = id === (shownStyle ?? defaultStyle);
       list.append(option);
+    }
+    if (!shownStyle && !style.options.some(({ value }) => value === defaultStyle)) {
+      const custom = style.querySelector("fluent-option[freeform]");
+      custom.value = defaultStyle;
+      custom.textContent = unlistedStyle(defaultStyle);
+      custom.selected = true;
     }
   }).catch(() => {
     // The field still accepts a style ID when the catalogue is unavailable.
@@ -386,6 +395,7 @@ export function mountPane(page, office, word, host, platform) {
     if (error.word === "emptyLeft") return words.emptyLeft(errorMessage(error.cause));
     if (error.word === "actionFieldsRefused") {
       const message = words.refusals[error.values.reason] ?? words.didNotFinish;
+      if (error.values.style && unlistedStyle(error.values.style) === error.values.style) return `${error.values.style} — ${message}`;
       const { citation } = error.values;
       return citation ? fill("refusalNamed", { message, citation }) : message;
     }
@@ -784,7 +794,7 @@ export function mountPane(page, office, word, host, platform) {
     const option = match ?? style.querySelector("fluent-option[freeform]");
     if (!match) {
       option.value = id;
-      option.textContent = id;
+      option.textContent = unlistedStyle(id);
     }
     // One check: the dropdown keeps an earlier option selected otherwise.
     for (const other of style.options) other.selected = other === option;

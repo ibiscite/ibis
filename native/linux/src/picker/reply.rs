@@ -231,7 +231,12 @@ impl Picker {
         }
         // The palette takes the frame: no preview strip or action row beside it.
         self.details_button.set_visible(
-            !self.practice.get() && !state.citation.is_empty() && state.palette.is_none() && !self.format.is_open(),
+            !self.practice.get()
+                && state.palette.is_none()
+                && !self.format.is_open()
+                && (state.screen.preview.is_some()
+                    || state.screen.shown_preview.is_some()
+                    || state.screen.chosen_label.is_some()),
         );
         let added = state.citation.iter().filter(|entry| entry.added).count();
         self.reference_count.set_visible(added > 1);
@@ -375,7 +380,10 @@ impl Picker {
             (None, Some(shown)) if pending => Some((&shown.display, shown.text.as_str())),
             _ => None,
         };
-        let preview_text = shown.map_or("", |(_, text)| text);
+        let preview_text = shown.map_or_else(
+            || state.screen.chosen_label.as_deref().unwrap_or_default(),
+            |(_, text)| text,
+        );
         // Italic titles and other styling show as they will paste, as on the Mac.
         match shown.and_then(|(display, text)| display_markup(display, text)) {
             Some(markup) => self.preview.set_markup(&markup),

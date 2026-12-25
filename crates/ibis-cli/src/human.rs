@@ -159,7 +159,11 @@ fn summary_reply(
                 .map(|output| {
                     format!(
                         "{}\t{}\t{}",
-                        field(&output.id),
+                        if ibis_engine::outputs::is_custom_style(&output.id) {
+                            String::new()
+                        } else {
+                            field(&output.id)
+                        },
                         field(&output.name),
                         field(output.example.as_deref().unwrap_or_default())
                     )

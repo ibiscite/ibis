@@ -271,7 +271,9 @@ function page(value) {
 
 /** The CSL style ID a document's preferences name, or null for a document without one. */
 export function documentStyle({ prefs }) {
+  const local = /<style\s[^>]*\bibisStyle="(custom-[a-f0-9]{32})"/.exec(prefs ?? "")?.[1];
   const id = /<style\s[^>]*\bid="([^"]+)"/.exec(prefs ?? "")?.[1];
+  if (local && id && /<style\s[^>]*\bibisSource="([^"]+)"/.exec(prefs)?.[1] === id) return local;
   return id ? id.replace(/^https?:\/\/www\.zotero\.org\/styles\//, "") : null;
 }
 
@@ -404,6 +406,7 @@ async function ask(ibis, params) {
   // The reason is one of Ibis's fixed codes; the rest can quote the document.
   if (result.outcome !== "refreshed") {
     const reason = String(result.reason ?? "unknown").replace(/[^a-z-]/g, "");
+    if (reason === "unknown-style") throw new WordActionError("actionFieldsRefused", { reason, style: result.detail });
     // Which citation stopped it: the engine says its field, the document shows its text.
     const id = result.detail?.field ?? result.detail;
     const field = params.fields.find((field) => field.id === id);
