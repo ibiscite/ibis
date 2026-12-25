@@ -206,7 +206,7 @@ pub struct PickerSession {
     notices: notice::Notices,
     /// Undo took this library switch back; the connection owns the settings.
     pub(super) undone_library: Option<u64>,
-    pub(super) awaiting_confirmation: usize,
+    pub(super) additions: Option<crate::additions::Additions>,
     pub(super) assistant_notice: Option<PickerNotice>,
     pub(super) project_reference: Option<ibis_core::contract::picker::ProjectOpenReference>,
     choices: PickerChoices,
@@ -310,7 +310,7 @@ impl PickerSession {
         let last_search = std::mem::take(&mut self.last_search);
         *self = Self {
             wake: self.wake.take(),
-            awaiting_confirmation: self.awaiting_confirmation,
+            additions: self.additions.take(),
             language,
             opened_for_editor: opening.editor_form.is_some(),
             presentation: std::mem::take(&mut opening.presentation),
@@ -2659,7 +2659,7 @@ impl PickerSession {
                 if self.practice || warnings.is_some() {
                     return None;
                 }
-                notice::ai_additions(language, self.awaiting_confirmation)
+                notice::ai_additions(language, self.additions.as_ref()?.awaiting_confirmation())
             });
         let mut notice = self.notice_opening.project(
             NoticeProjection {

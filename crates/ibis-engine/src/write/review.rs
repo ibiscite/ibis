@@ -132,6 +132,16 @@ impl Proposals {
     }
 }
 
+impl Proposal {
+    pub(crate) fn awaits_confirmation(&self, saved: Option<&settings::Settings>) -> bool {
+        self.status == Status::Pending
+            && self
+                .source
+                .as_ref()
+                .is_some_and(|source| permission(saved, &source.app).is_ok())
+    }
+}
+
 const PAGE: usize = 100;
 
 fn verified(proposal: &Proposal) -> bool {
@@ -238,13 +248,7 @@ fn review_page(
     let mut pending = entries
         .iter()
         .rev()
-        .filter(|proposal| proposal.status == Status::Pending)
-        .filter(|proposal| {
-            proposal
-                .source
-                .as_ref()
-                .is_some_and(|source| permission(saved, &source.app).is_ok())
-        });
+        .filter(|proposal| proposal.awaits_confirmation(saved));
     let waiting = pending.clone().count();
     let count = applied_count + waiting;
     let confirmation = pending.next().and_then(|proposal| {

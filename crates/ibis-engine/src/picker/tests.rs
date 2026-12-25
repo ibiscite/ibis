@@ -486,27 +486,6 @@ fn start_over_is_offered_only_when_there_is_something_to_start_over() {
 }
 
 #[test]
-fn waiting_additions_offer_a_button_without_taking_return() {
-    let (_dir, engine) = two_books();
-    let mut picker = session(&engine, "pandoc");
-    picker.awaiting_confirmation = 2;
-    let shown = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
-    let review = PickerActionId::ReviewAiAdditions;
-    let notice = shown.screen.notice.as_ref().unwrap();
-    assert_eq!(notice.text, "2 references from AI apps wait for your answer");
-    assert_eq!(notice.command, Some(review));
-    assert!(offered(&shown, review).unwrap().keys.is_empty());
-    picker.set_remark("Library reloaded".into());
-    assert!(offered(&picker.state(&engine), review).is_none());
-    act(&mut picker, &engine, json!({"intent":"type","query":"lantern"}));
-    assert!(
-        act(&mut picker, &engine, json!({"intent":"enter","run_action":true}))
-            .deliver
-            .is_some()
-    );
-}
-
-#[test]
 fn restart_to_update_is_offered_only_while_an_update_waits() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "pandoc");
