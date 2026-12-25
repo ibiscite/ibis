@@ -96,9 +96,9 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         return card;
     }
 
-    internal PressCard WelcomeCard(string title, Action action)
+    internal PressCard WelcomeCard(string title, Action action, string line = "")
     {
-        var card = NewCard(title, "");
+        var card = NewCard(title, line);
         AutomationProperties.SetName(card, title);
         card.Press = action;
         return card;
@@ -581,6 +581,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             reset.IsEnabled = CanChangeOpening;
             card.Description = openingProblem ?? helpLine;
             warning.IsOpen = LiveShortcut is null && openingProblem is null;
+            warning.Visibility = warning.IsOpen ? Visibility.Visible : Visibility.Collapsed;
         }
     }
 
@@ -742,8 +743,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             {
                 FocusDefault?.Invoke();
                 action();
-            });
-            ToolTipService.SetToolTip(card, line);
+            }, line);
             AutomationProperties.SetHelpText(card, line);
             panel.Children.Add(card);
         }

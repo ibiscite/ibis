@@ -101,8 +101,9 @@ public sealed partial class WelcomeWindow : Window
     {
         var row = new Grid { ColumnSpacing = DesignTokens.GapRelated };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        row.ColumnDefinitions.Add(new ColumnDefinition());
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        // "Press Enter" reads as one line; the next moves are a list with their keys at the end.
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = done is null ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = done is null ? GridLength.Auto : new GridLength(1, GridUnitType.Star) });
         if (done is bool tick)
         {
             var mark = new FontIcon { FontSize = 16, Glyph = tick ? "\uE73E" : "\uEA3A" };
@@ -112,7 +113,7 @@ public sealed partial class WelcomeWindow : Window
         var label = new TextBlock { Text = Text(title), TextWrapping = TextWrapping.Wrap };
         if (done == true)
             AutomationProperties.SetItemStatus(label, Text(Words.Landed.Next));
-        var cap = new ContentPresenter { ContentTemplate = (DataTemplate)Layout.Resources["Keycap"], Content = key };
+        var cap = new ContentPresenter { ContentTemplate = (DataTemplate)Layout.Resources["Keycap"], Content = key, HorizontalAlignment = HorizontalAlignment.Left };
         Grid.SetColumn(label, 1);
         Grid.SetColumn(cap, 2);
         row.Children.Add(label);

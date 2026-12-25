@@ -30,40 +30,43 @@
         </TitleBar>
         <ScrollViewer x:Name="PageScroll" Grid.Row="1" Padding="{StaticResource WelcomePageInset}"
                       HorizontalContentAlignment="Stretch" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel x:Name="Column" Spacing="{StaticResource GapRelated}">
-                <BitmapIcon x:Name="Bird" UriSource="ms-appx:///Assets/PickerMark.png"
-                            HorizontalAlignment="Center" Foreground="{ThemeResource PickerMarkBrush}"
-                            AutomationProperties.AccessibilityView="Raw" />
-                <StackPanel>
-                    <TextBlock x:Name="Heading" Style="{StaticResource TitleTextBlockStyle}" TextAlignment="Center"
-                               AutomationProperties.HeadingLevel="Level1" TextWrapping="Wrap" />
-                    <TextBlock x:Name="Line" TextAlignment="Center" TextWrapping="Wrap"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
-                <StackPanel x:Name="Library" Spacing="{StaticResource GapTight}">
-                    <TextBlock x:Name="ChoicesTitle" Style="{StaticResource BodyStrongTextBlockStyle}"
-                               AutomationProperties.HeadingLevel="Level2" TextWrapping="Wrap" />
-                    <StackPanel x:Name="Choices" Spacing="{StaticResource GapTight}" />
-                </StackPanel>
-                <StackPanel x:Name="PracticePage" Spacing="{StaticResource GapRelated}">
-                    <Border Padding="{StaticResource WelcomeCardInset}" CornerRadius="{ThemeResource OverlayCornerRadius}"
-                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-                        <!-- A Run cannot follow the theme by itself, so this holds the citation's colour. -->
-                        <ContentPresenter x:Name="Accent" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}">
-                            <TextBlock x:Name="Sentence" Style="{StaticResource BodyLargeTextBlockStyle}" FontFamily="Georgia"
-                                       TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                                       ><Run x:Name="Prefix" /><Run x:Name="Citation" /><Run x:Name="Suffix" /></TextBlock>
-                        </ContentPresenter>
-                    </Border>
-                    <StackPanel x:Name="Hints" Spacing="{StaticResource GapTight}" />
-                    <StackPanel x:Name="Before" Spacing="{StaticResource GapTight}">
-                        <TextBlock x:Name="BeforeTitle" Style="{StaticResource BodyStrongTextBlockStyle}"
-                                   AutomationProperties.HeadingLevel="Level2" TextWrapping="Wrap" />
+            <!-- A column with a greatest width stands in the middle of a Grid, not of a ScrollViewer. -->
+            <Grid>
+                <StackPanel x:Name="Column" Spacing="{StaticResource GapGroup}">
+                    <BitmapIcon x:Name="Bird" UriSource="ms-appx:///Assets/PickerMark.png"
+                                HorizontalAlignment="Center" Foreground="{ThemeResource PickerMarkBrush}"
+                                AutomationProperties.AccessibilityView="Raw" />
+                    <StackPanel>
+                        <TextBlock x:Name="Heading" Style="{StaticResource TitleTextBlockStyle}" TextAlignment="Center"
+                                   AutomationProperties.HeadingLevel="Level1" TextWrapping="Wrap" />
+                        <TextBlock x:Name="Line" TextAlignment="Center" TextWrapping="Wrap"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
+                    <StackPanel x:Name="Library" Spacing="{StaticResource GapTight}">
+                        <TextBlock x:Name="ChoicesTitle" Style="{StaticResource BodyStrongTextBlockStyle}"
+                                   AutomationProperties.HeadingLevel="Level2" TextWrapping="Wrap" />
+                        <StackPanel x:Name="Choices" Spacing="{StaticResource GapTight}" />
+                    </StackPanel>
+                    <StackPanel x:Name="PracticePage" Spacing="{StaticResource GapGroup}">
+                        <Border Padding="{StaticResource WelcomeCardInset}" CornerRadius="{ThemeResource OverlayCornerRadius}"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                            <!-- A Run cannot follow the theme by itself, so this holds the citation's colour. -->
+                            <ContentPresenter x:Name="Accent" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}">
+                                <TextBlock x:Name="Sentence" Style="{StaticResource BodyLargeTextBlockStyle}" FontFamily="Georgia"
+                                           TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                           ><Run x:Name="Prefix" /><Run x:Name="Citation" /><Run x:Name="Suffix" /></TextBlock>
+                            </ContentPresenter>
+                        </Border>
+                        <StackPanel x:Name="Hints" Spacing="{StaticResource GapTight}" />
+                        <StackPanel x:Name="Before" Spacing="{StaticResource GapTight}">
+                            <TextBlock x:Name="BeforeTitle" Style="{StaticResource BodyStrongTextBlockStyle}"
+                                       AutomationProperties.HeadingLevel="Level2" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </StackPanel>
+                    <InfoBar x:Name="Status" Severity="Error" IsClosable="False" AutomationProperties.LiveSetting="Polite" />
                 </StackPanel>
-                <InfoBar x:Name="Status" Severity="Error" IsClosable="False" AutomationProperties.LiveSetting="Polite" />
-            </StackPanel>
+            </Grid>
         </ScrollViewer>
         <Border Grid.Row="2" BorderThickness="0,1,0,0"
                 BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
