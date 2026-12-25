@@ -335,14 +335,16 @@ pub(crate) fn identifiers(engine: &Engine, request: CheckOnlineRequest, cancel: 
             }
         }
         let online = http.as_ref().filter(|_| !limited && asked < MAX_ONLINE);
-        let wants_online = match text(&fields, "DOI") {
+        // An empty field, as some exports leave behind, is no DOI to repair.
+        let doi = text(&fields, "DOI").filter(|raw| !raw.trim().is_empty());
+        let wants_online = match doi {
             Some(raw) => public_doi(raw).is_some(),
             None => text(&fields, "title").is_some() && year(&fields).is_some(),
         };
         if http.is_some() && online.is_none() && wants_online {
             not_checked += 1;
         }
-        match text(&fields, "DOI") {
+        match doi {
             Some(raw) => match public_doi(raw) {
                 None => issues.push(issue("DOI", raw, IdentifierProblem::InvalidDoi)),
                 Some(doi) => {

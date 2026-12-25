@@ -9181,7 +9181,7 @@
           }
         },
         "argumentsRequiredElseHelp": false,
-        "description": "Print the highlights and notes made on a reference in Ibis and Zotero",
+        "description": "Print the highlights and notes made on a reference in Zotero",
         "groups": {},
         "hidden": false,
         "longFlag": null,

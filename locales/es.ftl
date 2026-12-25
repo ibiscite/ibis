@@ -230,10 +230,8 @@ app-open-link-title = Abrir enlace
 # A change an AI app proposes for the library. $title and $label name the reference.
 # Why an addition was refused. $field names a field. $count and $kib are numbers.
 -proposal-ask-again = Pídele a la app que creó la propuesta que vuelva a proponer el cambio.
--proposal-choose-library = Usa `additions` para ver en qué bibliotecas abiertas se puede escribir o pide al usuario que abra una.
+-proposal-choose-library = Usa `libraries` para ver en qué bibliotecas abiertas se puede escribir o pide al usuario que abra una.
 -proposal-edit-input = Revisa la propuesta y vuelve a intentarlo.
-refusal-unknown-proposal = Ninguna propuesta tiene este identificador.
-    .app = Abre «Añadido por IA» en Ajustes para actualizar la lista.
 refusal-proposal-unreadable = El archivo de esta propuesta no se puede leer.
     .app = { -proposal-ask-again }
 refusal-store-unreadable = Ibis no pudo leer la carpeta de propuestas. Comprueba que Ibis tenga permiso para leerla y vuelve a intentarlo.

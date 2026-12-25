@@ -985,3 +985,47 @@ fn mcp_operation_timing_is_opt_in_and_does_not_change_stdout() {
         }
     }
 }
+
+/// A real `.bib` is never clean. An answer about one good reference says nothing
+/// of the rest, and the library list names each fault with its line.
+#[test]
+fn a_messy_library_is_explained_where_it_matters_and_only_there() {
+    let entries = "@book{lantern, title={Invented lanterns}, author={Lee, Ada}, year={2024}}\n\
+        @book{twin, title={First twin}, author={Lee, Ada}, year={2020}}\n\
+        @book{twin, title={Second twin}, author={Lee, Ada}, year={2021}}\n\
+        @book{torn, title={Never closed}\n";
+    let (directory, engine) = library("messy.bib", entries);
+    let notes = |answer: &Value| {
+        let notes = answer["structuredContent"]["library_notes"].clone();
+        serde_json::from_value::<Vec<String>>(notes).unwrap_or_default()
+    };
+
+    let clean = tool(&engine, "search", json!({"query":"lanterns"}));
+    assert_eq!(notes(&clean), Vec::<String>::new(), "{clean}");
+    let reference = clean["structuredContent"]["hits"][0]["ref"].clone();
+    for (name, arguments) in [
+        ("show", json!({"ref":reference})),
+        ("cite", json!({"items":[{"ref":reference}]})),
+    ] {
+        let answer = tool(&engine, name, arguments);
+        assert_eq!(answer["isError"], false, "{answer}");
+        assert_eq!(notes(&answer), Vec::<String>::new(), "{name}");
+    }
+
+    let twin = tool(&engine, "search", json!({"query":"twin"}));
+    assert!(notes(&twin)[0].contains("twin"), "{twin}");
+    let missing = tool(&engine, "search", json!({"query":"zeppelin"}));
+    assert!(notes(&missing)[0].starts_with("messy has 2 problems"), "{missing}");
+
+    let listed = tool(&engine, "libraries", json!({}));
+    let library = &listed["structuredContent"]["libraries"][0];
+    assert_eq!(library["name"], "messy");
+    assert_eq!(library["problems_total"], 2);
+    let problems = library["problems"].to_string();
+    assert!(
+        problems.contains("line 3, twin") && problems.contains("line 4"),
+        "{problems}"
+    );
+    let folder = directory.path().to_str().unwrap();
+    assert!(!listed.to_string().contains(folder), "{listed}");
+}

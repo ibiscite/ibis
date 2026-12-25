@@ -1480,6 +1480,25 @@ impl Verification {
             if !problems.is_empty() {
                 problems.insert_str(0, " · ");
             }
+            // "Not found" means little without the places that were asked.
+            if citation.status == VerificationStatus::NotFound && !citation.checked.is_empty() {
+                let asked: Vec<_> = citation
+                    .checked
+                    .iter()
+                    .map(|source| {
+                        word(match source {
+                            VerificationSource::Library => "verify-source-library",
+                            VerificationSource::Doi => "verify-source-doi",
+                            VerificationSource::Crossref => "verify-source-crossref",
+                            VerificationSource::Openalex => "verify-source-openalex",
+                            VerificationSource::CourtListener => "verify-source-court-listener",
+                        })
+                    })
+                    .collect();
+                let asked = asked.join(", ");
+                problems.push_str(" · ");
+                problems.push_str(&crate::catalogue::say(language, "verify-asked", &[("sources", &asked)]));
+            }
             lines.push(format!(
                 "{} · {} · {status}{key}{problems}",
                 citation.line, citation.citation

@@ -99,8 +99,6 @@ reason-source-permission = لم يسمح نظام التشغيل لـ Ibis بأ�
 reason-source-failed = لم يقرأ محوّل المصدر المكتبة: لم يستطع، أو توقف، أو استغرق وقتًا طويلًا، أو أجاب بطريقة لا يقبلها Ibis.
 reason-strict-citation = يتطلب الوضع الصارم استشهادًا كاملًا بلا خسائر أو مشكلات في المصدر.
     .app = تحقّق من المصدر وخيارات الاستشهاد قبل إعادة المحاولة.
-refusal-unknown-proposal = لا يوجد اقتراح بهذا المعرّف.
-    .app = افتح «أضافه الذكاء الاصطناعي» في الإعدادات لتحديث القائمة.
 refusal-proposal-unreadable = تعذّرت قراءة ملف هذا الاقتراح.
     .app = { -proposal-ask-again }
 refusal-store-unreadable = تعذّر على Ibis قراءة مجلد الاقتراحات. تحقّق من أن Ibis يستطيع قراءته، ثم حاول مجددًا.
@@ -2755,7 +2753,7 @@ settings-zotero-web-row-line = استخدم مكتبتك على zotero.org دو�
 settings-zotero-web-set-up = إعداد…
 choice-use-zotero-web = استخدم zotero.org…
 
--proposal-choose-library = استخدم `additions` لعرض المكتبات المفتوحة القابلة للكتابة، أو اطلب من المستخدم فتح إحداها.
+-proposal-choose-library = استخدم `libraries` لعرض المكتبات المفتوحة القابلة للكتابة، أو اطلب من المستخدم فتح إحداها.
 -proposal-edit-input = عدّل الاقتراح وحاول مرة أخرى.
 -cli-name-library = حدّد مكتبة باستخدام --file PATH أو --zotero أو --zotero-group ID
 about-idea = اقترح فكرة

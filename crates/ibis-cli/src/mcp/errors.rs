@@ -50,6 +50,8 @@ pub(super) enum ToolProblem {
     Set,
     BibPath,
     Target,
+    Project,
+    NoProject,
 }
 impl ToolProblem {
     pub(super) fn problem(self, args: &[(&str, &str)]) -> (ErrorCode, Problem) {
@@ -59,6 +61,7 @@ impl ToolProblem {
             Self::AttachmentText
             | Self::Highlights
             | Self::Writes
+            | Self::NoProject
             | Self::Paused
             | Self::SearchDisabled
             | Self::OutputsDisabled => (ErrorCode::SourceUnavailable, R::ReviewSettings),
@@ -98,7 +101,8 @@ impl ToolProblem {
             | Self::Quotation
             | Self::Set
             | Self::BibPath
-            | Self::Target => (ErrorCode::BadInput, R::EditInput),
+            | Self::Target
+            | Self::Project => (ErrorCode::BadInput, R::EditInput),
         };
         let name = serde_json::to_value(self)
             .ok()

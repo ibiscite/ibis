@@ -70,7 +70,8 @@ pub(super) fn check_output() -> Value {
             }},
             "file": {"type": "string", "description": "For a refusal: document or set."},
             "reason": {"type": "string", "description": "For a refusal: why it was not read."},
-            "source_health": {"type": "object"},
+            "library_notes": {"type": "array", "items": {"type": "string"}},
+            "source_health": health_output(false),
             "provenance": {"type": "string"}
         },
         "required": ["outcome", "settled"]
@@ -162,10 +163,9 @@ pub(super) fn check(
             answer
         }
     };
-    answer["source_health"] = json!(result.source_health);
     // A renamed key's current name comes from the library.
     answer["provenance"] = json!(PROVENANCE);
-    Ok(answer)
+    noted(answer, engine, &result.source_health, &About::Libraries)
 }
 
 pub(super) fn bib_input() -> Value {

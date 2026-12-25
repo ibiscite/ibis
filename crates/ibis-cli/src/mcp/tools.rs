@@ -69,7 +69,7 @@ const fn action<M: Row>(title: &'static str, adapt: Option<SessionTool>) -> Tool
         title,
         description: M::DOCS,
         input: || M::METHOD.params_schema(),
-        output: || M::METHOD.result_schema(),
+        output: || outline(M::METHOD.result_schema()),
         answer: Answer::Action(M::METHOD, adapt),
     }
 }
@@ -94,9 +94,10 @@ const TOOLS: &[Tool] = &[
         ..action::<methods::Cite>("Format a citation", Some(cite))
     },
     Tool {
-        description: "List the libraries Ibis has open, with each one's health and warnings, so an empty search can be explained.",
+        description: "List the open libraries: each one's id, whether references can be added to it, and what is wrong in it, entry by entry. Call it when a search misses something the user expects. Also names the projects whose bibliography takes additions.",
         input: || json!({"type": "object", "properties": {}, "additionalProperties": false}),
-        ..action::<methods::Libraries>("List open libraries", None)
+        output: libraries_output,
+        ..action::<methods::Libraries>("List open libraries", Some(libraries))
     },
     Tool {
         description: "Check the citations in a manuscript's text against the user's library and, with set, a reference set: each key no library holds, damaged citation or changed record, at its line and column.",
@@ -112,8 +113,8 @@ const TOOLS: &[Tool] = &[
         ..action::<methods::Bib>("Check a .bib file", Some(checking::check_bib))
     },
     Tool {
-        description: "Find CSL style ids by journal or style name, and the locales cite accepts.",
-        ..action::<methods::Styles>("Find citation styles", None)
+        description: "Find CSL style ids by journal or style name. With no query, also lists the locales cite accepts.",
+        ..action::<methods::Styles>("Find citation styles", Some(styles))
     },
     Tool {
         description: "Check citations, a reference list or your own answer's references before relying on them: each is matched against the user's library, then with online against DOI registries (and with search, by title on Crossref and OpenAlex), and every matched DOI is checked for retractions. Not found means no source Ibis may ask knows it, not that it is fake. A row with problems needs review. Never adds a reference.",
@@ -243,6 +244,22 @@ fn entry(tool: &Tool, online: bool, searches: bool) -> Value {
     entry
 }
 
+/// A result's own fields and their types. What lies deeper is in the answer
+/// itself; written out it would fill a third of an agent's tool list.
+fn outline(schema: Value) -> Value {
+    let kind = |property: &Value| match property["type"].as_str() {
+        Some(kind) => json!({"type": kind}),
+        None => json!({}),
+    };
+    let properties: Map<String, Value> = schema["properties"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(name, property)| (name.clone(), kind(property)))
+        .collect();
+    json!({"type": "object", "properties": properties, "required": schema["required"]})
+}
+
 /// Clients can validate either a successful answer or the required recovery data.
 fn output_schema(mut success: Value) -> Value {
     // The shared contract describes the closed recovery vocabulary. Keep the
@@ -256,13 +273,6 @@ fn output_schema(mut success: Value) -> Value {
     }]});
     if let Some(fields) = success.as_object_mut() {
         fields.remove("type");
-        // Local references such as #/$defs/StyleInfo resolve from the root,
-        // even after wrapping the answer in oneOf.
-        for key in ["$schema", "$defs"] {
-            if let Some(value) = fields.remove(key) {
-                schema[key] = value;
-            }
-        }
     }
     schema["oneOf"][0] = success;
     schema
@@ -516,12 +526,14 @@ pub(super) fn call(
 ) -> Value {
     let searches = session.search_enabled();
     let answered = reach(engine, searches, tool, arguments).and_then(|engine| {
-        let (mut data, text) = answer(&engine, session, tool, arguments, cancel)?;
+        let answered = answer(&engine, session, tool, arguments, cancel);
         // An online check can take minutes. Switched off meanwhile, its answer
-        // stays here. What was added is saved already, so the app hears of it.
+        // stays here, and so does a refusal, which can tell what a library lacks.
+        // What was added is saved already, so the app hears of it.
         if !matches!(tool.answer, Answer::Adds(_)) {
             still_allowed(&engine, session, tool, searches, cancel)?;
         }
+        let (mut data, text) = answered?;
         let media = media(&mut data);
         // The bound is on what is sent: the summary and the structured
         // content. A page image or file is bounded where it is made.
@@ -641,10 +653,7 @@ fn answer(
     let data = match tool.answer {
         Answer::Action(method, None) => {
             let id = method.action().ok_or(EngineError::new(ErrorCode::Usage))?;
-            // The libraries adapter only lists. It never accepts a source operation.
-            let params = if method == Method::Libraries {
-                Value::Null
-            } else if let Some(target) = online::target(method, fields)? {
+            let params = if let Some(target) = online::target(method, fields)? {
                 json!({"target": target})
             } else {
                 arguments.clone()
@@ -663,6 +672,12 @@ fn answer(
             }
             if method == Method::Verify {
                 data["provenance"] = json!(PROVENANCE);
+                let health: SourceHealth = serde_json::from_value(data["source_health"].clone())
+                    .map_err(|_| EngineError::new(ErrorCode::Internal))?;
+                return noted(data, engine, &health, &About::Libraries).map(|data| {
+                    let text = super::summary::text(tool.name, &data);
+                    (data, text)
+                });
             }
             data
         }
@@ -703,44 +718,164 @@ fn known(arguments: &Map<String, Value>, schema: &Value, tool: &str) -> Result<(
     }
 }
 
-/// Sentences about the libraries behind an answer, when something could change what it means.
-fn library_notes(engine: &Engine, health: &SourceHealth) -> Result<Vec<String>, EngineError> {
+/// What an answer rests on, which decides what is worth saying about its libraries.
+enum About<'a> {
+    /// These references. A fault in some other entry says nothing about them.
+    References(&'a [&'a SnapshotObject]),
+    /// All a library holds: something was not found, or everything was read.
+    Libraries,
+}
+
+fn note(id: &str, args: &[(&str, &str)]) -> String {
+    ibis_engine::catalogue::text(id, None, args).unwrap_or_default()
+}
+
+/// Sentences about the libraries behind an answer, only when one could change what it means.
+fn library_notes(engine: &Engine, health: &SourceHealth, about: &About) -> Result<Vec<String>, EngineError> {
     let libraries = engine.libraries()?.libraries;
+    let name = |id| view::clean(&engine.picker_library_name(id).unwrap_or_default());
     let mut notes = vec![];
     if libraries.iter().all(|library| library.objects == 0) {
-        notes.push("The open library holds no references.".to_owned());
+        notes.push(note("mcp-note-empty", &[]));
     }
-    let found = |refresh: bool| {
-        health
-            .findings
-            .iter()
-            .any(|finding| matches!(finding, SourceFinding::RefreshFailed { .. }) == refresh)
+    for finding in &health.findings {
+        match finding {
+            SourceFinding::RefreshFailed {
+                library, error, reason, ..
+            } => {
+                let error = EngineError {
+                    reason: *reason,
+                    ..EngineError::new(*error)
+                };
+                let reason = ibis_engine::catalogue::error(&error, Audience::Agent);
+                notes.push(note(
+                    "mcp-note-refresh",
+                    &[("library", &name(library)), ("reason", &reason)],
+                ));
+            }
+            SourceFinding::SourceWarnings { library, count } if matches!(about, About::Libraries) => {
+                notes.push(note(
+                    "mcp-note-problems",
+                    &[("library", &name(library)), ("count", &count.to_string())],
+                ));
+            }
+            SourceFinding::SourceWarnings { .. } => {}
+            SourceFinding::Unknown => notes.push(note("mcp-note-unknown", &[])),
+        }
+    }
+    let About::References(references) = about else {
+        return Ok(notes);
     };
-    if found(true) {
-        notes.push(
-            "A library changed and could not be read again, so this answer comes from its last good copy. Ask the user to check it."
-                .to_owned(),
-        );
-    }
-    // Sources report a skipped entry under several warning codes, so any warning counts.
-    if found(false) {
-        notes.push(
-            "The library has warnings, so entries may be missing or incomplete, for example two entries with one citation key. `ibis libraries` lists them for the user."
-                .to_owned(),
-        );
+    let mut repeated = std::collections::BTreeSet::new();
+    for reference in *references {
+        let LibraryObject::Record(record) = &reference.object else {
+            continue;
+        };
+        let library = libraries.iter().find(|library| library.id == record.id.library);
+        if let Some(library) = library
+            && let Some(key) = record.citation_key().ok().flatten()
+            && library.duplicate_keys.contains_key(key)
+            && repeated.insert(key)
+        {
+            notes.push(note("mcp-note-repeated-key", &[("key", &view::clean(key))]));
+        }
     }
     Ok(notes)
 }
 
 /// The answer with the health of the libraries it came from, as `ibis --json`
 /// and RPC give it, and sentences about it for the agent to pass on.
-fn with_library_notes(mut answer: Value, engine: &Engine, health: &SourceHealth) -> Result<Value, Refusal> {
-    let notes = library_notes(engine, health)?;
+fn noted(mut answer: Value, engine: &Engine, health: &SourceHealth, about: &About) -> Result<Value, Refusal> {
+    let notes = library_notes(engine, health, about)?;
     if !notes.is_empty() {
         answer["library_notes"] = json!(notes);
     }
     answer["source_health"] = json!(health);
     Ok(answer)
+}
+
+/// Problems one library lists at most; `problems_total` counts them all.
+const MAX_PROBLEMS: usize = 25;
+
+fn libraries_output() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "libraries": {"type": "array", "items": {"type": "object", "properties": {
+                "id": {"type": "string"}, "name": {"type": "string"}, "kind": {"type": "string"},
+                "references": {"type": "integer"}, "can_add": {"type": "boolean"},
+                "problems": {"type": "array", "items": {"type": "string"}},
+                "problems_total": {"type": "integer"}
+            }, "required": ["id", "name", "kind", "references", "can_add", "problems", "problems_total"]}},
+            "projects": {"type": "array", "items": {"type": "string"}},
+            "library_notes": {"type": "array", "items": {"type": "string"}},
+            "provenance": {"type": "string"}
+        },
+        "required": ["libraries", "projects", "provenance"]
+    })
+}
+
+/// The open libraries by name, never by path, with what is wrong in each.
+fn libraries(engine: &Engine, session: &Session, _: &Map<String, Value>, _: &Cancellation) -> Result<Value, Refusal> {
+    let checked = engine.libraries_checked()?;
+    let mut refreshed = checked.source_health;
+    // Each problem is listed below, so a count of them says nothing more.
+    refreshed
+        .findings
+        .retain(|finding| !matches!(finding, SourceFinding::SourceWarnings { .. }));
+    let notes = library_notes(engine, &refreshed, &About::Libraries)?;
+    let adding = session.can_add();
+    let libraries: Vec<_> = checked
+        .value
+        .libraries
+        .iter()
+        .map(|library| {
+            let problems: Vec<_> = library.warnings.iter().take(MAX_PROBLEMS).map(problem).collect();
+            json!({
+                "id": library.id,
+                "name": view::clean(&engine.picker_library_name(&library.id).unwrap_or_default()),
+                "kind": library.kind,
+                "references": library.objects,
+                "can_add": adding && writing::can_add(library),
+                "problems": problems,
+                "problems_total": library.warnings_total,
+            })
+        })
+        .collect();
+    let projects = if adding { writing::projects(session) } else { vec![] };
+    let mut answer = json!({"libraries": libraries, "projects": projects, "provenance": PROVENANCE});
+    if !notes.is_empty() {
+        answer["library_notes"] = json!(notes);
+    }
+    Ok(answer)
+}
+
+/// One problem as `ibis libraries` words it, with the line to look at.
+fn problem(warning: &ibis_sources::SourceWarning) -> String {
+    let named = warning.entry.is_some() || warning.key.is_some();
+    let said = view::clean(&crate::human::entry_warning(warning));
+    match warning.line.filter(|_| named) {
+        Some(line) => format!("line {line}, {said}"),
+        None => said,
+    }
+}
+
+/// The locales are 60 lines, wanted once: only a call without a query lists them.
+fn styles(
+    engine: &Engine,
+    _: &Session,
+    arguments: &Map<String, Value>,
+    cancel: &Cancellation,
+) -> Result<Value, Refusal> {
+    let params = Value::Object(arguments.clone());
+    let id = Method::Styles.action().ok_or(EngineError::new(ErrorCode::Usage))?;
+    let mut found = engine.run_action(Surface::Public, id, &params, cancel)?.data;
+    if arguments.contains_key("query")
+        && let Some(found) = found.as_object_mut()
+    {
+        found.remove("locales");
+    }
+    Ok(found)
 }
 
 /// The same health `ibis --json` and RPC give, for the libraries behind the answer.
@@ -901,6 +1036,7 @@ fn search(
         }
         hits.push(Value::Object(data));
     }
+    let hits_shown = hits.len();
     let mut answer = json!({"hits": hits, "complete": complete, "provenance": PROVENANCE});
     if !result.ignored.is_empty() {
         answer["ignored"] = json!(
@@ -936,7 +1072,13 @@ fn search(
             answer["public_links"] = json!(list.public_links);
         }
     }
-    with_library_notes(answer, engine, &result.source_health)
+    let found: Vec<_> = result.hits.iter().take(hits_shown).map(|hit| &hit.item).collect();
+    let about = if found.is_empty() || answer.get("missing").is_some() {
+        About::Libraries
+    } else {
+        About::References(&found)
+    };
+    noted(answer, engine, &result.source_health, &about)
 }
 
 /// The libraries whose PDFs a search by this app looks through.
@@ -1013,7 +1155,12 @@ fn show(engine: &Engine, _: &Session, arguments: &Map<String, Value>, cancel: &C
                 data.insert("citation_keys".into(), json!(record.citation_keys));
             }
             data.insert("provenance".into(), json!(PROVENANCE));
-            with_library_notes(Value::Object(data), engine, &source_health)
+            noted(
+                Value::Object(data),
+                engine,
+                &source_health,
+                &About::References(&[&shown]),
+            )
         }
         // Notes, annotations and the rest are not shared with agents.
         _ => Err(EngineError::new(ErrorCode::NotFound).into()),
@@ -1287,6 +1434,7 @@ fn cite(
         ));
     }
     let mut answer = written(&result, count)?;
+    let snapshot = engine.snapshot()?;
     answer["provenance"] = json!(PROVENANCE);
     if let Some(destination) = destination {
         answer["destination"] = json!(destination);
@@ -1294,7 +1442,12 @@ fn cite(
     if let Some(bibliography) = bibliography {
         answer["bibliography"] = json!(bibliography);
     }
-    with_library_notes(answer, engine, &source_health)
+    let cited: Vec<_> = request
+        .items
+        .iter()
+        .filter_map(|item| snapshot.get(&item.item))
+        .collect();
+    noted(answer, engine, &source_health, &About::References(&cited))
 }
 
 fn strict(arguments: &Map<String, Value>) -> Result<bool, Refusal> {
@@ -1628,6 +1781,13 @@ fn an_answer_stays_here_when_the_app_was_switched_off_meanwhile() {
     let held = ask(Answer::Lists(switched_off));
     assert_eq!(held["structuredContent"]["error"]["code"], "invalid-search-disabled");
     assert!(!held.to_string().contains("Invented Lamp"));
+    let refused: SessionTool = |_, session, _, _| {
+        let denied = r#"{"schema_version":2,"ai_search_denied":["codex"]}"#;
+        std::fs::write(session.access_path().unwrap(), denied).unwrap();
+        Err(EngineError::new(ErrorCode::NotFound).into())
+    };
+    let held = ask(Answer::Lists(refused));
+    assert_eq!(held["structuredContent"]["error"]["code"], "invalid-search-disabled");
     // So does a proposal, when only proposing was switched off.
     let export = tools().find(|tool| tool.name == "propose_export").unwrap();
     let still = || still_allowed(&engine, &session, export, true, &Cancellation::default());

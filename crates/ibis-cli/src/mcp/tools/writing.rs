@@ -3,6 +3,7 @@ use super::*;
 use crate::mcp::Session;
 use ibis_core::contract::LibraryId;
 use ibis_core::contract::picker::PickerOutputKind;
+use ibis_engine::LibraryInfo;
 use ibis_engine::picker::assistant;
 use ibis_engine::write::{AddReference, Proposal, Proposals};
 use serde::Deserialize;
@@ -18,7 +19,7 @@ pub(super) const TOOLS: &[Tool] = &[
                 "properties": {
                     "identifier":{"type":"string","description":"DOI, arXiv ID, ISBN or PubMed ID. Needed unless fields is given."},
                     "fields":{"type":"object","description":"Optional CSL-JSON metadata, with a title if no identifier resolves."},
-                    "library":{"type":"string","description":"A library id from additions. Needed when several libraries can be added to."}
+                    "library":{"type":"string","description":"A library id from libraries with can_add. Needed when several have it."}
                 },
                 "additionalProperties":false
             })
@@ -33,7 +34,10 @@ pub(super) const TOOLS: &[Tool] = &[
         input: || {
             json!({
                 "type":"object",
-                "properties":{"project":{"type":"string","minLength":1,"maxLength":80},"ref":{"type":"string"}},
+                "properties":{
+                    "project":{"type":"string","minLength":1,"maxLength":80,"description":"A name from projects in libraries."},
+                    "ref":{"type":"string","description":"A ref from search."}
+                },
                 "required":["project","ref"],
                 "additionalProperties":false
             })
@@ -43,18 +47,17 @@ pub(super) const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "additions",
-        title: "List addition targets and statuses",
-        description: "Find the IDs of open writable libraries, and statuses for this connected app's recent addition requests.",
+        title: "List your additions",
+        description: "What became of the references this app asked to add: waiting for the user, added, declined or undone.",
         input: || json!({"type":"object","properties":{},"additionalProperties":false}),
         output: || {
             json!({
                 "type":"object",
                 "properties": {
                     "additions":{"type":"array","items":addition_schema()},
-                    "libraries":{"type":"array","items":{"type":"object","required":["library","kind","references"]}},
                     "provenance":{"type":"string"}
                 },
-                "required":["additions","libraries","provenance"]
+                "required":["additions","provenance"]
             })
         },
         answer: Answer::Lists(additions),
@@ -198,6 +201,14 @@ fn append_to_project(
         .and_then(Value::as_str)
         .ok_or_else(|| Refusal::bad(ToolProblem::Arguments, &[]))?
         .to_owned();
+    let projects = projects(session);
+    if !projects.contains(&project) {
+        return Err(if projects.is_empty() {
+            Refusal::bad(ToolProblem::NoProject, &[])
+        } else {
+            Refusal::bad(ToolProblem::Project, &[("names", &projects.join(", "))])
+        });
+    }
     let item = selected(engine, arguments, cancel)?.value.object.id().clone();
     add(engine, session, AddReference::Project { project, item }, cancel)
 }
@@ -248,7 +259,7 @@ fn addition(proposal: &Proposal) -> Value {
     reply
 }
 
-fn additions(engine: &Engine, session: &Session, _: &Map<String, Value>, _: &Cancellation) -> Result<Value, Refusal> {
+fn additions(_: &Engine, session: &Session, _: &Map<String, Value>, _: &Cancellation) -> Result<Value, Refusal> {
     let settings = session
         .access_path()
         .ok_or_else(|| Refusal::bad(ToolProblem::Writes, &[]))?;
@@ -264,17 +275,29 @@ fn additions(engine: &Engine, session: &Session, _: &Map<String, Value>, _: &Can
     } else {
         vec![]
     };
-    let libraries: Vec<_> = engine
-        .libraries()?
-        .libraries
-        .into_iter()
-        .filter(|library| {
-            library.zotero.is_some()
-                || library
-                    .capabilities
-                    .contains(&ibis_sources::SourceCapability::Proposals)
-        })
-        .map(|library| json!({"library":library.id,"kind":library.kind,"references":library.objects}))
-        .collect();
-    Ok(json!({"additions":mine,"libraries":libraries,"provenance":PROVENANCE}))
+    Ok(json!({"additions":mine,"provenance":PROVENANCE}))
+}
+
+/// Whether Ibis can add a reference to this library.
+pub(super) fn can_add(library: &LibraryInfo) -> bool {
+    library.zotero.is_some()
+        || library
+            .capabilities
+            .contains(&ibis_sources::SourceCapability::Proposals)
+}
+
+/// The projects whose bibliography the person lets additions go to, by name.
+pub(super) fn projects(session: &Session) -> Vec<String> {
+    let Some(path) = session.access_path() else {
+        return vec![];
+    };
+    let loaded = ibis_engine::settings::load(path);
+    let projects = loaded.cites().map(|settings| {
+        let writings = settings.device.writings.iter();
+        writings
+            .filter(|project| project.appends())
+            .map(|project| project.name.clone())
+            .collect()
+    });
+    projects.unwrap_or_default()
 }

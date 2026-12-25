@@ -99,8 +99,6 @@ reason-source-permission = 操作系统不允许 Ibis 向文献管理器请求�
 reason-source-failed = 来源适配器没有读取文献库：它无法读取、已停止、耗时过长，或者其响应方式 Ibis 不接受。
 reason-strict-citation = 严格模式要求引用完整，没有信息丢失或来源问题。
     .app = 请检查来源和引用选项，然后重试。
-refusal-unknown-proposal = 没有该 ID 的提议。
-    .app = 请打开“设置”中的“AI 添加”以刷新列表。
 refusal-proposal-unreadable = 无法读取此提议的文件。
     .app = { -proposal-ask-again }
 refusal-store-unreadable = Ibis 无法读取提议文件夹。请确认 Ibis 可以读取它，然后重试。
@@ -2467,7 +2465,7 @@ settings-zotero-web-row-line = 无需 Zotero 应用即可使用你在 zotero.org
 settings-zotero-web-set-up = 设置…
 choice-use-zotero-web = 使用 zotero.org…
 
--proposal-choose-library = 使用 `additions` 查看已打开且可写入的文献库，或请用户打开一个。
+-proposal-choose-library = 使用 `libraries` 查看已打开且可写入的文献库，或请用户打开一个。
 -proposal-edit-input = 请修改提案后重试。
 -cli-name-library = 用 --file PATH、--zotero 或 --zotero-group ID 指定文献库
 about-idea = 提出建议

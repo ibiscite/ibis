@@ -980,7 +980,7 @@ fn wrap_warning(text: &str, width: usize) -> Vec<String> {
     lines
 }
 
-fn entry_warning(warning: &SourceWarning) -> String {
+pub(crate) fn entry_warning(warning: &SourceWarning) -> String {
     let label = warning
         .entry
         .as_deref()
