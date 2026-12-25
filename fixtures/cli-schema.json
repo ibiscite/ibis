@@ -15408,7 +15408,7 @@
               },
               {
                 "const": "duplicate-title",
-                "description": "The same title and year, with no DOI that tells them apart.",
+                "description": "The same title, year and authors, and nothing that tells them apart.",
                 "type": "string"
               },
               {
@@ -37532,7 +37532,7 @@
               },
               {
                 "const": "duplicate-title",
-                "description": "The same title and year, with no DOI that tells them apart.",
+                "description": "The same title, year and authors, and nothing that tells them apart.",
                 "type": "string"
               },
               {
