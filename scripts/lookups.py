@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Ask every lookup service once, through the real program: python3 scripts/lookups.py [IBIS]
+
+The tests answer for these services with invented replies, so they cannot tell
+when a service changes. `scripts/dev.sh check real` runs this before a release.
+
+A wrong answer fails. So does "the service couldn't answer" when a plain
+request to the same service is answered. A service that is down only warns.
+Only public identifiers of well-known works are sent.
+"""
+import json, os, subprocess, sys, tempfile, time, urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+# What a person types, what its title holds, and an address of the service that answers it.
+ASKED = [
+    ("10.1038/nature12373", "thermometry in a living cell", "https://doi.org/10.1038/nature12373"),
+    ("10.5061/dryad.8515", "A new malaria agent", "https://doi.org/10.5061/dryad.8515"),
+    ("arXiv:1706.03762", "Attention Is All You Need", "https://export.arxiv.org/api/query?id_list=1706.03762"),
+    ("PMID:23903748", "thermometry in a living cell", "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pubmed&id=23903748"),
+    ("PMC4221854", "thermometry in a living cell", "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pmc&id=4221854"),
+    ("ISBN 9780306406157", "Error-correction coding", "https://openlibrary.org/api/books?bibkeys=ISBN:9780306406157&format=json"),
+    ("https://openalex.org/W2741809807", "The state of OA", "https://api.openalex.org/works/W2741809807"),
+    ("Kucsko, G. (2013). Nanometre-scale thermometry in a living cell. Nature, 500, 54-58.",
+     "thermometry in a living cell", "https://api.crossref.org/works/10.1038/nature12373"),
+    ("NCT04280705", "Adaptive COVID-19 Treatment Trial", "https://clinicaltrials.gov/api/v2/studies/NCT04280705"),
+    ("FR Doc. 2021-10460", "Cybersecurity", "https://www.federalregister.gov/api/v1/documents/2021-10460.json"),
+    ("Q42", "Douglas Adams", "https://www.wikidata.org/wiki/Special:EntityData/Q42.json"),
+    ("pypi:requests", "requests", "https://pypi.org/pypi/requests/json"),
+    ("cran:ggplot2", "Grammar of Graphics", "https://crandb.r-pkg.org/ggplot2"),
+    ("npm:react", "react", "https://registry.npmjs.org/react/latest"),
+    ("github:psf/requests", "requests", "https://api.github.com/repos/psf/requests"),
+    ("https://zenodo.org/records/24692789", "pandas", "https://zenodo.org/api/records/24692789"),
+    # The DOI for all versions of a Zenodo record, which its newest one does not answer for.
+    ("10.5281/zenodo.3509134", "pandas", "https://zenodo.org/api/records/3509134"),
+    ("https://www.gutenberg.org/ebooks/1342", "Pride and Prejudice", "https://www.gutenberg.org/ebooks/1342"),
+]
+UNANSWERED = {"online-service", "online-limited", "online-offline", "timed-out"}
+
+
+def look_up(ibis, asked):
+    with tempfile.TemporaryDirectory(prefix="ibis-lookups-", ignore_cleanup_errors=True) as home:
+        library = os.path.join(home, "empty.bib")
+        open(library, "w").close()
+        ran = subprocess.run(
+            [ibis, "lookup", "--json", "--file", library, asked], text=True, encoding="utf-8",
+            capture_output=True, env=os.environ | {"IBIS_TEST_PROFILE": "0", "IBIS_CONFIG_DIR": home})
+    answer = json.loads(ran.stdout)
+    if answer["ok"]:
+        return answer["data"]["record"].get("title", ""), None
+    return None, answer["error"].get("reason") or answer["error"]["code"]
+
+
+def answers(address):
+    request = urllib.request.Request(address, headers={"User-Agent": "Ibis (https://ibiscite.org)"})
+    try:
+        with urllib.request.urlopen(request, timeout=15):
+            return True
+    except OSError:
+        return False
+
+
+def outcome(ibis, asked, expected, address):
+    title, problem = look_up(ibis, asked)
+    if problem in UNANSWERED:
+        if not answers(address):
+            return f"no answer from the service, not checked ({problem})"
+        time.sleep(10)
+        title, problem = look_up(ibis, asked)
+    if problem:
+        return f"FAILED: {problem}"
+    return "ok" if expected.casefold() in title.casefold() else f"FAILED: got “{title}”"
+
+
+def main():
+    ibis = sys.argv[1] if len(sys.argv) > 1 else "target/debug/ibis"
+    with ThreadPoolExecutor(6) as at_once:
+        said = list(at_once.map(lambda row: outcome(ibis, *row), ASKED))
+    for row, result in zip(ASKED, said):
+        print(f"{row[0][:60]:60} {result}")
+    if failed := sum(result.startswith("FAILED") for result in said):
+        raise SystemExit(f"{failed} of {len(ASKED)} lookups failed.")
+
+
+if __name__ == "__main__":
+    main()

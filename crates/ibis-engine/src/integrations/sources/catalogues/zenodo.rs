@@ -38,7 +38,14 @@ fn digits(text: &str) -> bool {
 
 fn read(http: &Http, name: &str) -> Result<Value, EngineError> {
     let url = endpoint(http, "https://zenodo.org/api/records/", &[name])?;
-    project(&metadata(http, &url, JSON)?, name)
+    let response = http.get(&url, JSON)?;
+    // The number that stands for every version leads to the newest one, which
+    // has a DOI of its own. The registry holds the record of the DOI asked for.
+    if response.status().is_redirection() {
+        let doi = format!("10.5281/zenodo.{name}");
+        return lookup_crossref::doi_record(http, &doi, &crate::Cancellation::default());
+    }
+    project(&metadata_response(response)?, name)
 }
 
 /// A CSL item from `https://zenodo.org/api/records/ID`.

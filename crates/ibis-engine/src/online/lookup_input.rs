@@ -383,14 +383,14 @@ impl http::Http {
     pub(crate) fn identified(&self, id: Identifier, cancel: &Cancellation) -> Result<Value, EngineError> {
         if id.kind == "arxiv" || id.kind == "doi" && arxiv_from_doi(&id.value).is_some() {
             let arxiv = arxiv_from_doi(&id.value).unwrap_or(id.value);
-            return lookup_arxiv::record(self, &arxiv).or_else(|_| {
+            return or_next(lookup_arxiv::record(self, &arxiv), || {
                 cancel.check()?;
                 lookup_crossref::doi_record(self, &arxiv_doi(&arxiv), cancel)
             });
         }
         match id.kind.as_str() {
             "doi" => lookup_crossref::doi_record(self, &id.value, cancel),
-            "isbn" => lookup_open_library::record(self, &id.value).or_else(|_| {
+            "isbn" => or_next(lookup_open_library::record(self, &id.value), || {
                 cancel.check()?;
                 lookup_crossref::isbn_record(self, &id.value)
             }),
@@ -398,6 +398,20 @@ impl http::Http {
             _ => Err(input()),
         }
     }
+}
+
+/// The first service's record, or else the next one's. Only when both looked
+/// is it missing: a first that never answered says so.
+fn or_next(
+    first: Result<Value, EngineError>,
+    next: impl FnOnce() -> Result<Value, EngineError>,
+) -> Result<Value, EngineError> {
+    first.or_else(|unanswered| {
+        next().map_err(|error| match error.code {
+            ErrorCode::NotFound => unanswered,
+            _ => error,
+        })
+    })
 }
 
 #[cfg(test)]

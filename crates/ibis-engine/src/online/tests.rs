@@ -208,6 +208,12 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
             "Location: https://api.datacite.org/10.5555/lanterns\r\n",
             "",
         ),
+        "/api/records/1234566" => ("302 Found", "Location: /api/records/1234567\r\n", ""),
+        "/10.5281/zenodo.1234566" => (
+            "200 OK",
+            "",
+            r#"{"type":"software","title":"Lantern Kit","DOI":"10.5281/ZENODO.1234566"}"#,
+        ),
         "/10.5555/unsafe" => ("302 Found", "Location: https://api.openalex.org/works/W42\r\n", ""),
         "/10.5555/again" => ("302 Found", "Location: https://api.crossref.org/10.5555/alias\r\n", ""),
         "/pypi/lantern-kit/json" => ("200 OK", "", r#"{"info":{"name":"lantern-kit"}}"#),
@@ -270,6 +276,8 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
             "",
             r#"{"results":[{"id":"https://openalex.org/W42","doi":"https://doi.org/10.5555/open-lanterns","title":"Invented open lanterns","type":"article","publication_date":"2026-04-02","primary_location":{"source":{"display_name":"Invented Lights","type":"journal"}},"best_oa_location":{"pdf_url":"https://example.invalid/lanterns.pdf"},"authorships":[{"author":{"display_name":"Bo Vale"}}]}]}"#,
         ),
+        "/api/books" if target.contains("ISBN%3A9780000000439") => ("503 Service Unavailable", "", ""),
+        "/works" if target.contains("isbn%3A9780000000439") => ("200 OK", "", r#"{"message":{"items":[]}}"#),
         "/works" if target.contains("isbn%3A9780000000422") => (
             "200 OK",
             "",
@@ -410,6 +418,28 @@ fn an_isbn_returns_the_book_with_the_exact_isbn() {
         server.requests.lock().unwrap()[0].line,
         "GET /api/books?bibkeys=ISBN%3A9780000000422&jscmd=data&format=json HTTP/1.1\r\n"
     );
+}
+
+#[test]
+fn a_book_service_that_did_not_answer_is_not_a_missing_book() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let request = json!({"identifier":"9780000000439"});
+    let error = engine
+        .dispatch(Method::Lookup, &request, &Cancellation::default())
+        .unwrap_err();
+    assert_eq!(error.reason, Some(ErrorReason::OnlineService));
+}
+
+#[test]
+fn a_zenodo_doi_for_all_versions_keeps_its_own_record() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let result = dispatch(&engine, Method::Lookup, json!({"identifier":"10.5281/zenodo.1234566"}));
+    assert_eq!(result["record"]["DOI"], "10.5281/zenodo.1234566");
+    assert_eq!(result["record"]["title"], "Lantern Kit");
 }
 
 #[test]
