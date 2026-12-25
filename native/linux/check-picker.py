@@ -20,7 +20,7 @@ from gi.repository import GLib
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from native_check import Try, library, say, until
+from native_check import Try, library, say, say_one, until
 
 
 def plain(name):
@@ -1067,20 +1067,14 @@ class LibraryPage:
         return row
 
     def press(self, name):
+        if name == say("home-attach-pdf"):
+            key("Return")  # The chosen reference's details have its commands.
         click(self.window, name)
 
     def menu(self, button, *entries):
         click(self.window, button)
         for name in entries:
             click(self.window, name, item=True)
-
-    def act(self, *entries):
-        # The chosen references have their own More menu, below the list's.
-        more = wait(lambda: len(found := self.shown(say("picker-more"), pyatspi.ROLE_TOGGLE_BUTTON)) == 2 and found[1],
-                    "nothing was chosen")
-        assert more.queryAction().doAction(0)
-        for name in entries:
-            click(self.window, name)
 
     def save(self, button=None):
         if button:
@@ -1197,10 +1191,13 @@ class LibraryPage:
             os.kill(engine, signal.SIGCONT)
 
     def counted(self, number):
-        wait(lambda: self.shown(str(number)), f"the commands were not for {number} references")
+        # Only several references have a count. One is the row that is chosen.
+        wait(lambda: self.shown(str(number)) if number > 1 else not self.shown(say("home-local-cancel")) and
+             len([row for row in self.rows().values() if row.getState().contains(pyatspi.STATE_SELECTED)]) == 1,
+             f"the commands were not for {number} references")
 
     def undo(self, button):
-        self.press(button)
+        self.tool(button)
 
     def said(self, message):
         wait(lambda: self.shown(message), f"the Library did not say {message}")
@@ -1224,6 +1221,7 @@ class LibraryPage:
 
     def page_text(self, title, words):
         self.choose(title)
+        key("Return")
         self.press(say("home-open-reference"))
         frame = wait(self.reader, "the Reader did not show the PDF")
         output("xdotool", "windowactivate", "--sync", output("xdotool", "search", "--onlyvisible", "--name", f"^{frame.name}$"))
@@ -1245,7 +1243,7 @@ class LibraryPage:
         wait(lambda: not self.reader(), "the Reader did not close")
 
     def tool(self, name):
-        self.press(name)
+        self.menu(say("picker-native-main-menu"), name)
 
     def to_library(self):
         self.reopen()
