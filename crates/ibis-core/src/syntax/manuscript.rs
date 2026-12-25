@@ -128,8 +128,12 @@ const CROSS_REFERENCES: [&str; 20] = [
 ];
 
 fn cross_reference(key: &str) -> bool {
-    key.split_once('-')
-        .is_some_and(|(head, tail)| !tail.is_empty() && CROSS_REFERENCES.contains(&head))
+    key.split_once('-').is_some_and(|(head, tail)| {
+        !tail.is_empty()
+            && CROSS_REFERENCES
+                .iter()
+                .any(|prefix| head.eq_ignore_ascii_case(prefix) && head[1..] == prefix[1..])
+    })
 }
 
 /// Blanks the front matter `text` starts with up to `end`, except the values
@@ -578,7 +582,13 @@ fn latex(
         }
         let cites: Vec<Cite> = keys
             .into_iter()
-            .filter(|(key, _)| *key != "*")
+            .filter(|(key, _)| {
+                *key != "*"
+                    && !key
+                        .as_bytes()
+                        .windows(2)
+                        .any(|pair| matches!(pair, [b'#', b'1'..=b'9']))
+            })
             .inspect(|(key, _)| written.push(marker::place(text, key)))
             .map(|(key, locator)| Cite {
                 key: key.to_owned(),
@@ -1042,6 +1052,16 @@ fn unmarked(text: &str, kind: TextKind) -> String {
             (TextKind::Latex, '~') => out.push(' '),
             (_, '*' | '`') if kind != TextKind::Latex => {}
             (TextKind::Typst, '_') => {}
+            (TextKind::Markdown | TextKind::Quarto, '_') => {
+                let inner = out.ends_with(char::is_alphanumeric);
+                let mut count = 1;
+                while chars.next_if_eq(&'_').is_some() {
+                    count += 1;
+                }
+                if inner && chars.peek().is_some_and(|c| c.is_alphanumeric()) {
+                    out.extend(std::iter::repeat_n('_', count));
+                }
+            }
             _ => out.push(c),
         }
     }

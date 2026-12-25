@@ -209,9 +209,10 @@ fn a_following_page_or_typst_supplement_is_read_and_nocite_is_named() {
 #[test]
 fn a_manuscript_with_no_library_named_is_checked_against_its_own_bib() {
     let project = Project::new();
+    project.write("more.bib", "@book{lantern, title={Invented Lanterns}, year={2022}}\n");
     project.write(
         "draft.tex",
-        "See \\cite{atlas2026} and \\cite{ghost}.\n\\bibliography{refs}\n",
+        "See \\cite{atlas2026} and \\cite{ghost}. Also \\cite{lantern}.\n\\bibliography{refs,more}\n",
     );
     let output = project
         .home
@@ -228,6 +229,7 @@ fn a_manuscript_with_no_library_named_is_checked_against_its_own_bib() {
         "{stdout}"
     );
     assert!(!stdout.contains("atlas2026"), "{stdout}");
+    assert!(!stdout.contains("lantern"), "{stdout}");
 }
 
 #[test]

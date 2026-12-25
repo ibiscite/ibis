@@ -458,10 +458,6 @@ picker-word-refused =
         [too-large] 未插入。{ word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
-picker-word-inserted-changed =
-    { picker-word-inserted }{ $count ->
-       *[other] 另有 { $count } 条引用因文本已更改而未更新。
-    }
 picker-word-inserted-edited =
     { picker-word-inserted }{ $count ->
        *[other] 另有 { $count } 条引用保留了你修改的文本。
@@ -1490,7 +1486,6 @@ word-pane-no-clues = 没有找到占位符。
 word-pane-invalid-clue-empty-reference = 占位符的每个部分都需要一条参考文献。
 word-pane-invalid-clue-too-long = 此占位符太长。
 word-pane-invalid-clue-too-many-references = 此占位符中的参考文献太多。
-word-pane-changed = Word 中有些引用已更改。请刷新列表后重试。
 word-pane-unavailable = Ibis 无法响应。请打开 Ibis 后重试。
 word-pane-nothing-added = 未添加任何内容。Ibis 未能及时完成，文档较长时可能会出现这种情况。请重试。
 word-pane-no-library = 请在 Ibis 中选择文献库，然后重试。
