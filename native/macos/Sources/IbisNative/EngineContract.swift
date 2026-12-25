@@ -4621,6 +4621,7 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
     let accent: Accent
     let appearance: Appearance
     let density: Density
+    let documentExtensions: [String]
     let doubleClickSends: Bool
     let firstRun: Bool
     let formatScope: PickerFormatScope
@@ -4646,6 +4647,7 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
         case accent = "accent"
         case appearance = "appearance"
         case density = "density"
+        case documentExtensions = "document_extensions"
         case doubleClickSends = "double_click_sends"
         case firstRun = "first_run"
         case formatScope = "format_scope"
@@ -5723,6 +5725,7 @@ struct PreviewWirePageReply: Codable, Hashable, Sendable {
     let label: String?
     let page: UInt64
     let rotation: UInt64
+    let short: String
     let through: String?
     let width: Int64
 }

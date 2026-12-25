@@ -90,6 +90,13 @@ struct Widgets {
 }
 
 impl Browser {
+    pub(super) fn share_ids(&self) -> Vec<ItemRef> {
+        if !self.chosen.borrow().is_empty() {
+            return self.ids();
+        }
+        self.view.borrow().iter().flat_map(|view| &view.rows).map(|row| row.item.clone()).collect()
+    }
+
     pub(super) fn ids(&self) -> Vec<ItemRef> {
         self.chosen.borrow().iter().cloned().collect()
     }

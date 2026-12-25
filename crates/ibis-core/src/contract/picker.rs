@@ -84,6 +84,7 @@ pub struct PickerOpenResult {
     pub formats: Vec<PickerFormat>,
     pub forms: Vec<PickerForm>,
     pub locators: Vec<PickerLocator>,
+    pub document_extensions: Vec<String>,
     pub library_extensions: Vec<String>,
     pub paste_enabled: bool,
     pub appearance: Appearance,

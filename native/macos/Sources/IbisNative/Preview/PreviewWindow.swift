@@ -21,6 +21,7 @@ final class PreviewReader: ObservableObject {
     @Published private(set) var matches: [PreviewMatches.Hit] = []
     @Published private(set) var currentMatch: Int?
     @Published private(set) var searching = false
+    @Published private(set) var searchFailure: String?
     @Published private(set) var selection: PreviewSelection? {
         didSet { fillPages(again: selection?.id != oldValue?.id) }
     }
@@ -358,6 +359,7 @@ final class PreviewReader: ObservableObject {
 
     func find(_ value: String, moveToFirst: Bool = false) {
         searchTask?.cancel()
+        searchFailure = nil
         jumpsToMatch = moveToFirst
         matches = []
         currentMatch = nil
@@ -379,9 +381,26 @@ final class PreviewReader: ObservableObject {
                 } while !Task.isCancelled
                 if !Task.isCancelled { self?.searching = false }
             } catch {
-                if !Task.isCancelled { self?.searching = false }
+                guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
+                searchFailure = (error as? PreviewFailure)?.message ?? pickerError(error)
+                searching = false
             }
         }
+    }
+
+    nonisolated static func matchCount(total: Int, index: Int?, searching: Bool, failed: Bool, empty: Bool,
+                                       word: (String, [(String, String)]) -> String) -> String {
+        let warning = failed ? word("find-incomplete", []) : ""
+        if total == 0 {
+            return failed || searching || empty ? warning : word("no-matches", [])
+        }
+        let count = word("find-count", [("index", String((index ?? -1) + 1)), ("count", String(total))])
+        return failed ? count + " · " + warning : count
+    }
+
+    var matchLabel: String {
+        Self.matchCount(total: matches.count, index: currentMatch, searching: searching,
+                        failed: searchFailure != nil, empty: query.isEmpty, word: word)
     }
 
     func closeFind() {
@@ -408,7 +427,9 @@ final class PreviewReader: ObservableObject {
                     self.showGo = true
                 }
             } catch {
-                if !Task.isCancelled { self?.status = pickerError(error) }
+                guard !Task.isCancelled, let self, self.document?.doc == document.doc,
+                      self.printed.trimmingCharacters(in: .whitespacesAndNewlines) == label else { return }
+                report(error)
             }
         }
     }
@@ -423,7 +444,7 @@ final class PreviewReader: ObservableObject {
         currentMatch = index
         move(to: PreviewPlace(matches[index].place))
         if let window {
-            let count = word("find-count", [("index", String(index + 1)), ("count", String(matches.count))])
+            let count = matchLabel
             NSAccessibility.post(element: window, notification: .announcementRequested,
                 userInfo: [.announcement: count, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
         }
@@ -947,7 +968,7 @@ private struct PreviewRoot: View {
                                 reader.find($0, moveToFirst: true)
                             })
             if reader.searching { ProgressView().controlSize(.small) }
-            Text(count).monospacedDigit()
+            Text(reader.matchLabel).monospacedDigit()
             Button(reader.word("previous-match"), systemImage: "chevron.up") { reader.stepMatch(-1) }
                 .labelStyle(.iconOnly)
             Button(reader.word("next-match"), systemImage: "chevron.down") { reader.stepMatch(1) }
@@ -958,13 +979,6 @@ private struct PreviewRoot: View {
         .padding(DesignTokens.gapRelated)
     }
 
-    private var count: String {
-        if reader.matches.isEmpty { return reader.searching || reader.query.isEmpty ? "" : reader.word("no-matches") }
-        return reader.word("find-count", [
-            ("index", String((reader.currentMatch ?? -1) + 1)), ("count", String(reader.matches.count))
-        ])
-    }
-
     private var footer: some View {
         HStack {
             if let page = reader.pageInfo[reader.current.page] {
@@ -972,7 +986,7 @@ private struct PreviewRoot: View {
                     .monospacedDigit()
                     .help(page.description)
             }
-            if let status = reader.status { Text(status).foregroundStyle(.secondary).lineLimit(2) }
+            if let status = reader.searchFailure ?? reader.status { Text(status).foregroundStyle(.secondary).lineLimit(2) }
             Spacer()
             if let label = reader.document?.linkLabel {
                 Button(label) { reader.act(.linkReference) }

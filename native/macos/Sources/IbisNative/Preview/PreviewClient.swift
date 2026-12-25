@@ -97,6 +97,7 @@ struct PreviewPageInfo: Equatable {
     let label: String?
     /// From where the last citation began through this page.
     let through: String?
+    let short: String
     let indicator: String
     let description: String
 
@@ -106,6 +107,7 @@ struct PreviewPageInfo: Equatable {
         height = Int(page.height)
         label = page.label
         through = page.through
+        short = page.short
         indicator = page.indicator
         description = page.description
     }

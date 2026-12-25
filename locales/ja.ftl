@@ -3533,14 +3533,12 @@ cli-export-bib-written = { $count ->
 }
 
 preview-window = プレビュー
-preview-open = プレビューを開く
-open-preview = プレビューを開く
-preview-open-window = プレビューを開く
+preview-open = PDFを開く
 preview-passage-missing = 入力した語句のあるページが見つかりませんでした。引用する前にページを確認してください。
 preview-passage-partly = この PDF は長いため、すべてのページを確認していません。語句は別のページにもある可能性があります。
 preview-passage-several = 入力した語句は複数のページ（{ $count }）にあります。このページでよいか確認してください。
 preview-passage-unplaced = 入力した語句のあるページが見つかりませんでした。引用するページを入力してください。
-preview-recent = プレビューを開く…
+preview-recent = PDFを開く…
 preview-contents = 目次
 preview-pages = ページ
 preview-sidebar = サイドバーを表示／非表示
@@ -3554,6 +3552,7 @@ preview-previous-page = 前のページ
 preview-next-page = 次のページ
 preview-find-count = 全{ $count }件中{ $index }件目
 preview-match-count = 全{ $count }件中{ $index }件目
+preview-find-incomplete = 検索が完了しませんでした
 preview-no-matches = 一致する結果はありません
 preview-no-text = このページはテキストのない画像です
 preview-page-text = ページのテキスト

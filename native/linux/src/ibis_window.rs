@@ -1671,7 +1671,7 @@ impl Home {
         };
         self.model.borrow().as_ref()?;
         match section {
-            HomeSection::Library => selection(self.library.ids(), None),
+            HomeSection::Library => selection(self.library.share_ids(), None),
             HomeSection::ThisDocument => match self.document.borrow().as_ref() {
                 Some(document) => {
                     let reports = self.reports.borrow();

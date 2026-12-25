@@ -368,9 +368,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             return (site.data.map { String(decoding: UnsafeBufferPointer(start: $0, count: site.len), as: UTF8.self) },
                     selection, clue)
         }
-        if let file, ["docx", "odt", "md", "tex"].contains(file.pathExtension.lowercased()) {
-            store.openDocument = file
-        }
+        store.openDocument = file
         show(takeFocus: takeFocus)
     }
 

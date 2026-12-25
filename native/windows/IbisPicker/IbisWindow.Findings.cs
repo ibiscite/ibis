@@ -72,6 +72,7 @@ public sealed partial class IbisWindow
     {
         ClearPreview();
         ReviewControls.Children.Clear();
+        AttentionTitle.Text = report.Findings.Length > 0 ? model!.Words.NeedsAttention : "";
         var plan = report.Tools?.Review;
         var step = index is int i ? plan?.Evidence[i] : null;
         var primary = step?.Primary ?? plan?.Primary;

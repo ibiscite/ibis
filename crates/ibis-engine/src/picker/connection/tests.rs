@@ -201,6 +201,15 @@ fn cited(state: &PickerState) -> Vec<(String, Option<String>)> {
 }
 
 #[test]
+fn picker_offers_every_document_format_the_library_checks() {
+    let rig = Switching::new();
+    let mut picker = rig.picker();
+    picker.choose(&rig.file("atlas.bib", "@book{atlas,title={Island Atlas}}"));
+    let (_, opened) = picker.open(false);
+    assert_eq!(opened.document_extensions, crate::home::document::EXTENSIONS);
+}
+
+#[test]
 fn a_citation_waits_in_the_library_it_was_collected_in() {
     for recent_citations in [true, false] {
         let rig = Switching::new();

@@ -168,7 +168,7 @@ impl State {
             }
             StatusCommand::IbisWindow => vec![Entry::Run(Action::IbisWindow, word("home-open"))],
             StatusCommand::OpenPreview => {
-                let mut entries = vec![Entry::Run(Action::OpenPreview, word("preview-open-window"))];
+                let mut entries = vec![Entry::Run(Action::OpenPreview, word("preview-open"))];
                 entries.extend(self.preview.iter().map(|(title, target, library)| {
                     Entry::Run(
                         Action::OpenRecentPreview(target.clone(), library.clone()),

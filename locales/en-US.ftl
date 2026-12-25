@@ -3888,14 +3888,12 @@ home-library-checked-days = { $count ->
 
 ## PDF previews
 preview-window = Preview
-preview-open = Open Preview
-open-preview = Open Preview
-preview-open-window = Open Preview
+preview-open = Open PDF
 preview-passage-missing = Ibis couldn’t find the page with your words. Check the page before you cite it.
 preview-passage-partly = This PDF is long, so Ibis didn’t check every page. Your words may be on another page too.
 preview-passage-several = Your words are on several pages ({ $count }). Check that this is the one you want.
 preview-passage-unplaced = Ibis couldn’t find the page with your words. Enter the page you want to cite.
-preview-recent = Open Preview…
+preview-recent = Open PDF…
 preview-contents = Contents
 preview-pages = Pages
 preview-sidebar = Toggle Sidebar
@@ -3909,6 +3907,7 @@ preview-previous-page = Previous Page
 preview-next-page = Next Page
 preview-find-count = { $index } of { $count }
 preview-match-count = { $index } of { $count }
+preview-find-incomplete = Search incomplete
 preview-no-matches = No matches
 preview-no-text = This page is an image without text
 preview-page-text = Page Text
