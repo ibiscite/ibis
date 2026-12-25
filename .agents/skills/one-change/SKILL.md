@@ -25,6 +25,9 @@ Keep out what is not needed for it: a second fault found on the way becomes its 
    fails, read its one line, never the log:
    `gh api repos/ibiscite/ibis/commits/SHA/check-runs --jq '.check_runs[] | select(.conclusion == "failure") | .id'`,
    then `gh api repos/ibiscite/ibis/check-runs/ID/annotations --jq '.[].message'`.
+   If it broke in a test your change can't touch, repeat the failed job once. If it breaks
+   again, look for a branch named after the test. Only if there is none, push `fix/TEST-NAME`
+   and repair it there: an unsteady test is often a real fault in Ibis.
 8. **Close it**: delete the line in TODO.md, the branch, the worktree and old notes that are
    no longer true. The next change starts in a fresh conversation.
 
