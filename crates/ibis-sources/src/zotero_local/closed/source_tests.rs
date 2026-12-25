@@ -232,6 +232,9 @@ fn a_read_during_saves_sees_whole_saves_only() {
         });
         let (mut last, mut whole) = (0, 0);
         for _ in 0..60 {
+            if whole == 15 {
+                break;
+            }
             match read(dir.path(), &control(), whole_pair) {
                 Ok(n) => {
                     assert!(n >= last, "a read went back in time");

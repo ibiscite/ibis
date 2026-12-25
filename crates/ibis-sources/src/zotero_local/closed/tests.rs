@@ -12,9 +12,16 @@ pub(crate) fn fixture() -> tempfile::TempDir {
     dir
 }
 
-pub(super) fn edit(dir: &Path, sql: &str) {
+/// The synthetic database, for more rows without a wait for the disk after each.
+pub(crate) fn open(dir: &Path) -> rusqlite::Connection {
     let db = rusqlite::Connection::open(dir.join("zotero.sqlite")).unwrap_or_else(|_| panic!("synthetic edit"));
-    db.execute_batch(sql).unwrap_or_else(|_| panic!("synthetic SQL"));
+    db.pragma_update(None, "synchronous", "OFF")
+        .unwrap_or_else(|_| panic!("synthetic edit"));
+    db
+}
+
+pub(super) fn edit(dir: &Path, sql: &str) {
+    open(dir).execute_batch(sql).unwrap_or_else(|_| panic!("synthetic SQL"));
 }
 
 pub(super) fn control() -> Control {

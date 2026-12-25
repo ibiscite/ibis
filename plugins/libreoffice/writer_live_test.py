@@ -164,7 +164,10 @@ class WriterLiveTest(unittest.TestCase):
                 tuple(property_value(name, value) for name, value in options.items()))
 
     def mark(self, index=0):
-        return self.document.getReferenceMarks().getByIndex(index).getAnchor()
+        """A citation by its place in the text: Writer lists them by name, which is random."""
+        placed = [portion.ReferenceMark for portion in self.writer.everything(self.document)
+                  if portion.TextPortionType == "ReferenceMark" and portion.IsStart]
+        return placed[index].getAnchor()
 
     def within(self, anchor, start, length=0):
         cursor = anchor.getText().createTextCursorByRange(anchor.getStart())

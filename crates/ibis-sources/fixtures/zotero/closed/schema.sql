@@ -1,5 +1,8 @@
 -- Invented minimal subset of Zotero's physical userdata tables (AGPL-3.0-or-later).
 -- Layout verified against upstream 10.0.9; no user data.
+-- One write and no wait for the disk: hundreds of tests make this file, and none pulls the plug.
+PRAGMA synchronous=OFF;
+BEGIN;
 CREATE TABLE version(schema TEXT PRIMARY KEY,version INTEGER);
 CREATE TABLE libraries(libraryID INTEGER PRIMARY KEY,type TEXT);
 CREATE TABLE groups(groupID INTEGER PRIMARY KEY,libraryID INTEGER UNIQUE,name TEXT);
@@ -37,3 +40,4 @@ INSERT INTO itemData VALUES(10,1,1),(10,2,2),(10,3,3),(11,1,1),(11,5,5);
 INSERT INTO creators VALUES(1,'Ada','Example',0),(2,'','Synthetic Institute',1);
 INSERT INTO creatorTypes VALUES(1,'author'),(2,'editor');
 INSERT INTO itemCreators VALUES(10,2,2,1),(10,1,1,0);
+COMMIT;
