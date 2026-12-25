@@ -5209,13 +5209,17 @@ fn down_cannot_run_a_command_that_was_not_on_screen() {
     let mut picker = session(&engine, "apa");
     let shown = typed(&mut picker, &engine, ">zzzzzz");
     assert!(shown.highlight.is_none());
+    // A command typed out runs at once, however fast Return follows.
+    typed(&mut picker, &engine, ">settings");
+    let enter = |revision: u64| json!({"intent":"enter","shown":revision,"run_action":true});
+    assert!(act(&mut picker, &engine, enter(shown.revision)).effect.is_some());
+    let shown = typed(&mut picker, &engine, ">zzzzzz");
     typed(&mut picker, &engine, ">settings");
     act(
         &mut picker,
         &engine,
         json!({"intent":"move","step":1,"shown":shown.revision}),
     );
-    let enter = |revision: u64| json!({"intent":"enter","shown":revision,"run_action":true});
     let first = act(&mut picker, &engine, enter(shown.revision));
     assert!(first.effect.is_none() && first.palette.is_some());
     assert!(act(&mut picker, &engine, enter(first.revision)).effect.is_some());

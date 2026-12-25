@@ -1281,6 +1281,7 @@ impl PickerSession {
                 self.point_on_screens(&item);
                 if self.palette_input().is_some() {
                     if self.palette_rows.contains(&item) {
+                        self.unconfirmed = None;
                         self.palette_highlight = Some(item);
                     }
                 } else if self.rows().any(|row| row.id == item) {
@@ -1298,12 +1299,15 @@ impl PickerSession {
                 page,
                 run_action,
             } => {
-                if clicked.is_none() && self.palette_input().is_some() && !self.command_seen(shown) {
-                    return Ok(self.state(engine));
-                }
                 let Some(press) = self.press(press, shown, variant, copy, seen) else {
                     return Ok(self.state(engine));
                 };
+                if clicked.is_none()
+                    && self.palette_input().is_some()
+                    && self.palette_highlight.as_ref().is_some_and(|id| self.unconfirmed(id))
+                {
+                    return Ok(self.state(engine));
+                }
                 if self.opening.loading()
                     && self.palette_input().is_none()
                     && clicked.is_none()
@@ -1318,9 +1322,15 @@ impl PickerSession {
             Move { step, shown } => {
                 let target = self.move_on_screen(shown, step);
                 if self.palette_input().is_some() {
-                    self.palette_highlight = target
-                        .filter(|id| self.palette_rows.contains(id))
-                        .or_else(|| moved(&self.palette_rows, self.palette_highlight.as_ref(), step));
+                    let meant = target.filter(|id| self.palette_rows.contains(id));
+                    let known = meant.is_some() || shown.is_none();
+                    self.palette_highlight =
+                        meant.or_else(|| moved(&self.palette_rows, self.palette_highlight.as_ref(), step));
+                    self.unconfirmed = self
+                        .palette_highlight
+                        .clone()
+                        .filter(|_| !known)
+                        .map(|id| (id, self.revision));
                 } else if let Some(item) = target.filter(|id| self.rows().any(|row| row.id == *id)) {
                     self.pick(item);
                 } else {
@@ -1679,6 +1689,11 @@ impl PickerSession {
             self.keep_choice();
         }
         Ok(())
+    }
+
+    /// An arrow reached this row or command in a list nobody has seen yet.
+    fn unconfirmed(&self, item: &ItemRef) -> bool {
+        self.unconfirmed.as_ref().is_some_and(|(moved_to, _)| moved_to == item)
     }
 
     /// The person moved to a row.
@@ -2112,7 +2127,7 @@ impl PickerSession {
                 .and_then(|found| found.segments.last())
                 .filter(|segment| !segment.complete)
                 .and_then(|segment| segment.row.as_ref());
-            decided = self.unconfirmed.as_ref().is_none_or(|(item, _)| *item != row.id)
+            decided = !self.unconfirmed(&row.id)
                 && (self.chosen.as_ref() == Some(&row.id) || best.is_some_and(|best| best.id == row.id));
             entries.push(proposed(entries.len(), row, self.cited_details(&row.id)));
         }

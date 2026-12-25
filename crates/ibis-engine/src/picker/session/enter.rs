@@ -141,15 +141,6 @@ impl PickerSession {
         screen.moved_to.clone()
     }
 
-    pub(super) fn command_seen(&self, shown: Option<u64>) -> bool {
-        let Some(revision) = shown else { return true };
-        self.shown
-            .iter()
-            .rfind(|screen| screen.revision == revision)
-            .and_then(|screen| screen.moved_to.as_ref().or(screen.highlight.as_ref()))
-            == self.palette_highlight.as_ref()
-    }
-
     /// A suggestion joins the screen that is up, without a new revision.
     pub(super) fn note_suggestion(&mut self) {
         let pages = self.suggested_pages();
@@ -198,7 +189,7 @@ impl PickerSession {
         self.unconfirmed = self.unconfirmed.take().filter(|(item, moved)| {
             !screen.is_some_and(|screen| screen.revision > *moved && screen.highlight.as_ref() == Some(item))
         });
-        let seen = seen.filter(|_| self.unconfirmed.is_none());
+        let seen = seen.filter(|item| !self.unconfirmed(item));
         // A pane has no button of its own to hold to: only what it cites must have been on screen.
         if self.word_pane() {
             return Some(Press {
@@ -222,8 +213,9 @@ impl PickerSession {
             seen: match shown {
                 None => seen,
                 Some(_) => screen
-                    .filter(|screen| screen.query == self.query && self.unconfirmed.is_none())
-                    .and_then(|screen| screen.highlight.clone()),
+                    .filter(|screen| screen.query == self.query)
+                    .and_then(|screen| screen.highlight.clone())
+                    .filter(|item| !self.unconfirmed(item)),
             },
             plan: screen.and_then(|screen| screen.plan).or(copies),
             editable: screen.map(|screen| screen.editable),
