@@ -2067,7 +2067,7 @@ delight-citation = { $count ->
     }
 ai-apps-group = 这台电脑上的应用
 ai-apps-description = 将 Ibis 连接到这台电脑上的 AI 应用。
-ai-apps-words = 代理 连接 断开 移除 手动设置 agents MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AI apps connect disconnect remove manual setup
+ai-apps-words = 代理 连接 断开 移除 手动设置 agents MCP Claude Codex Cursor VS Code Copilot Gemini Antigravity Devin Windsurf LM Studio Zed Cline ChatGPT AI apps connect disconnect remove manual setup
 ai-apps-empty = 这台电脑上没有找到受支持的 AI 应用。
 ai-apps-refresh = 刷新
 ai-apps-not-connected = 未连接

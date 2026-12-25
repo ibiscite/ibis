@@ -1803,8 +1803,8 @@ ibis agents remove           # undo; other servers stay
 ```
 
 Setup finds Claude Code, Claude Desktop, Codex and the ChatGPT desktop app,
-Cursor, VS Code, Gemini CLI, Windsurf and LM Studio, using
-`ibis mcp --app-libraries`, and lists what it would write where before it asks.
+Cursor, VS Code, Google Antigravity, Gemini CLI, Devin Desktop (Windsurf until
+2026), LM Studio, Zed and Cline, using `ibis mcp --app-libraries`, and lists what it would write where before it asks.
 Claude Code uses its own `mcp add` command. Codex, its IDE extension and the
 ChatGPT desktop app share `~/.codex/config.toml` (or `$CODEX_HOME`), which gets
 one `[mcp_servers.ibis]` table, keeping its comments and other servers. VS Code
@@ -1813,7 +1813,8 @@ tool on. Other apps get a JSON merge that preserves other servers and settings.
 Ibis keeps a private `<file>.ibis-backup-N` for each direct edit to an
 existing file. A `<file>.ibis-lock` serializes Ibis writes to that file. Ibis
 refuses links, unreadable files and changes based on an outdated connection.
-Claude Desktop and LM Studio need a durable full CLI path. The Ibis plugin
+Claude Desktop, Antigravity, Devin Desktop, LM Studio, Zed and Cline need a
+durable full CLI path. The Ibis plugin
 already connects Claude Code, so setup adds nothing there.
 
 Status reports `connected`, `not-connected`, `stale`, `different` or

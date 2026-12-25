@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "ibis",
-  "version": "0.3.13",
-  "description": "Cite from your own reference library: search Zotero, BibTeX or CSL-JSON and format citations from real records or add missing references.",
+  "version": "0.4.1",
+  "description": "Search and cite from your own Zotero or BibTeX library, and check the citations in a document.",
   "author": {
     "name": "Ibis contributors",
     "url": "https://github.com/ibiscite"
@@ -16,7 +16,7 @@
       "interface": {
         "displayName": "Ibis",
         "shortDescription": "Cite from your own library",
-        "longDescription": "Search your Zotero, BibTeX or CSL-JSON reference library and format citations from real records. Ibis reads the library chosen in the app. It can add new references and asks before adding unverified metadata. Requires the ibis command on PATH with support for --app-libraries and a connected Ibis MCP server.",
+        "longDescription": "Search your Zotero, BibTeX or CSL-JSON library, format citations from the records it holds, and check the citations, quotations and references of a document. Ibis reads the library you chose in its app. A reference it suggests waits in Ibis until you approve it. Needs Ibis installed, with the ibis command on PATH.",
         "developerName": "Ibis contributors",
         "category": "Productivity",
         "websiteURL": "https://ibiscite.org",

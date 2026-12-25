@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -118,6 +118,11 @@ test("the registry entry meets the registry's limits and names each release bund
   assert.equal(entry.name, NAME);
   assert.ok(entry.description.length <= 100, entry.description);
   assert.equal(entry.version, "1.2.3");
+  assert.ok(entry.title.length <= 100);
+  for (const { src } of entry.icons) {
+    const [, file] = /^https:\/\/raw\.githubusercontent\.com\/ibiscite\/ibis\/v1\.2\.3\/(.+)$/.exec(src);
+    assert.ok(src.length <= 255 && existsSync(new URL(`../${file}`, import.meta.url)), src);
+  }
   for (const item of entry.packages) {
     assert.equal(item.registryType, "mcpb");
     // The registry requires "mcp" in the address.

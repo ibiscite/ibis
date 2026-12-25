@@ -341,6 +341,9 @@ jobs:
         run: |
           cd dist
           for sums in SHA256SUMS-*.txt; do sha256sum --check "$sums"; done
+      - name: Check the MCP Registry entry before anything is public
+        if: env.CHANNEL != 'nightly'
+        run: bash scripts/mcp-registry.sh check "$VERSION" dist
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.0
         with:
           subject-path: dist/*
@@ -424,9 +427,4 @@ jobs:
             gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --source-ref refs/heads/main \
               --source-digest "$GITHUB_SHA" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
           done
-          node scripts/mcpb.mjs server "$VERSION" bundles > server.json
-          curl -fsSL --retry 3 -o mcp-publisher.tar.gz https://github.com/modelcontextprotocol/registry/releases/download/v1.8.21/mcp-publisher_linux_amd64.tar.gz
-          echo "ca2e5b24e8fc2718be4bb58ab086b39b7d60c79840c24b2057bc3f36d6ab2a59  mcp-publisher.tar.gz" | sha256sum --check
-          tar -xzf mcp-publisher.tar.gz mcp-publisher
-          ./mcp-publisher login github-oidc
-          ./mcp-publisher publish server.json
+          bash scripts/mcp-registry.sh publish "$VERSION" bundles

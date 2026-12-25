@@ -18,6 +18,7 @@ const read = (path) => readFileSync(join(root, path), "utf8");
 
 export const NAME = "io.github.ibiscite/ibis";
 export const SCHEMA = "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json";
+const ICON = "brand/exports/png/ibis-app-icon-256.png";
 /** Each bundle's system, its MCPB platform and the CLI archives it is made from. */
 export const SYSTEMS = {
   macOS: { platform: "darwin", renderer: "libpdfium.dylib", archive: /^ibis-macOS-.+\.tar\.gz$/ },
@@ -125,7 +126,7 @@ export function bundle(out, version, archives) {
       renderer.files.push(`pdfium/${secondary}/combined.txt`);
       writeFileSync(index, `${JSON.stringify(inventory)}\n`);
     }
-    copyFileSync(join(root, "brand/exports/png/ibis-app-icon-256.png"), join(content, "icon.png"));
+    copyFileSync(join(root, ICON), join(content, "icon.png"));
     writeFileSync(join(content, "manifest.json"), `${JSON.stringify(manifest(system, version), null, 2)}\n`);
     // Replace OUT only once the new bundle is whole.
     const zipped = join(work, "bundle.mcpb");
@@ -199,9 +200,10 @@ export function server(version, hashes) {
     $schema: SCHEMA,
     name: NAME,
     title: shared.display_name,
-    description: "Search your Zotero or BibTeX library and cite real records, read-only and offline.",
+    description: shared.description,
     version,
     websiteUrl: shared.homepage,
+    icons: [{ src: `${shared.repository.url.replace("github.com", "raw.githubusercontent.com")}/v${version}/${ICON}`, mimeType: "image/png", sizes: ["256x256"] }],
     repository: { url: shared.repository.url, source: "github" },
     packages: systems.map((system) => ({
       registryType: "mcpb",

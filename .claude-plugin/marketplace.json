@@ -6,7 +6,7 @@
     {
       "name": "ibis",
       "source": "./plugins/ibis",
-      "description": "Cite from your own reference library, read-only and offline."
+      "description": "Search and cite from your own Zotero or BibTeX library, and check the citations in a document."
     }
   ]
 }
