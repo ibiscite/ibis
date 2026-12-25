@@ -325,8 +325,8 @@ def edit_bibliography(*_):
 
 
 def unlink_dialog(text):
-    shown = Dialog("unlink-title", 280, 110, "unlink-confirm")
-    shown.add("message", "FixedText", 8, 8, 264, 74, Label=text, MultiLine=True)
+    shown = Dialog("unlink-title", 280, 84, "unlink-confirm")
+    shown.add("message", "FixedText", 8, 8, 264, 48, Label=text, MultiLine=True)
     shown.run(lambda: shown.control("cancel").setFocus(), lambda: None)
 
 
