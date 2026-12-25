@@ -534,6 +534,39 @@ fn a_citation_edited_by_hand_or_marked_dont_update_is_kept() {
     assert!(answer.edits.iter().all(|edit| edit.id == "bib" || edit.code_only));
 }
 
+/// Astra: "[1] (see also)" stayed "[1]" after a new citation went before it.
+#[test]
+fn a_citation_edited_by_hand_is_named_once_its_number_moved() {
+    let (engine, _folder) = open(None);
+    let mut request = word_fixture("apa");
+    request.style = Some("ieee".into());
+    let numbered = answer(&engine, &request);
+    apply(&mut request, &numbered);
+    assert_eq!(request.fields[0].text, "[1]");
+    request.fields[0].text = "[1] (see also)".into();
+    let same = answer(&engine, &request);
+    assert_eq!((same.kept.len(), same.stale), (1, None));
+
+    let mut repeat = request.clone();
+    let mut before = request.fields[1].clone();
+    before.id = "before".into();
+    repeat.fields.insert(0, before);
+    let moved = answer(&engine, &repeat);
+    let stale = crate::catalogue::unmarked(moved.stale.as_deref().unwrap());
+    assert_eq!(
+        stale,
+        "Edited by hand and now out of date: “[1] (see also)” would now be “[2]”."
+    );
+    // Its text stays, and it is named again until the person settles it.
+    apply(&mut repeat, &moved);
+    assert_eq!(repeat.fields[1].text, "[1] (see also)");
+    assert_eq!(answer(&engine, &repeat).stale, moved.stale);
+    repeat.fields[1].set = Some(FieldSet::Keep);
+    let settled = answer(&engine, &repeat);
+    apply(&mut repeat, &settled);
+    assert_eq!(answer(&engine, &repeat).stale, None);
+}
+
 #[test]
 fn a_copied_citation_gets_its_own_id_and_a_restyle_rewrites_every_citation() {
     let (engine, _folder) = open(None);

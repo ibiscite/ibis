@@ -422,6 +422,9 @@ pub(crate) enum Outcome {
         /// Those of `kept` whose text holds more than Ibis can write again.
         #[serde(skip_serializing_if = "is_zero")]
         held: usize,
+        /// Names the edited ones that are out of date by now.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        stale: Option<String>,
         /// Names the references the current library does not have.
         #[serde(skip_serializing_if = "Option::is_none")]
         unresolved: Option<String>,
@@ -442,6 +445,7 @@ impl Outcome {
             kept: 0,
             edited: 0,
             held: 0,
+            stale: None,
             unresolved: None,
             outdated: false,
             tracked: false,
@@ -745,6 +749,7 @@ pub(crate) fn carry(document: &mut dyn Document, app: FieldsApp) -> Result<Outco
         kept: 0,
         edited: 0,
         held: 0,
+        stale: None,
         unresolved: None,
         outdated: false,
         tracked: snapshot.tracked,
@@ -791,6 +796,7 @@ fn store(
         kept: answer.kept.len(),
         edited: kept(KeptReason::Edited),
         held: kept(KeptReason::Held),
+        stale: answer.stale.clone(),
         unresolved: answer.unresolved.clone(),
         outdated: answer.outdated,
         tracked: snapshot.tracked,

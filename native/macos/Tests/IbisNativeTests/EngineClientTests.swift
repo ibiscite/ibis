@@ -20,7 +20,7 @@ final class EngineClientTests: XCTestCase {
                   FileManager.default.createFile(atPath: document.path, contents: Data("Vale".utf8)) else {
                 return .unconfirmed
             }
-            return .written(edited: 0)
+            return .written(edited: 0, stale: nil)
         })
         let presentation = PickerPresentation(copy: nil, hasPreviousZotero: nil, pasteReady: true, targetName: nil,
                                               wordPane: nil, zoteroPresence: nil)
@@ -212,7 +212,7 @@ final class EngineClientTests: XCTestCase {
 
     func testWordInsertionRequiresAnExplicitOutcome() {
         let cases: [(String, WordInsertion)] = [
-            (#"{"outcome":"written","edited":2}"#, .written(edited: 2)),
+            (#"{"outcome":"written","edited":2}"#, .written(edited: 2, stale: nil)),
             (#"{"outcome":"refused","reason":"zotero"}"#, .refused(reason: .zotero)),
             (#"{"outcome":"unconfirmed"}"#, .unconfirmed),
             ("", .unconfirmed),

@@ -382,6 +382,10 @@ pub struct FieldsAnswer {
     pub edits: Vec<FieldEdit>,
     /// Fields left as they are, and why.
     pub kept: Vec<KeptField>,
+    /// Names the citations worded by hand that Ibis would write another way by
+    /// now, such as one whose number moved, and what it would write.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stale: Option<String>,
     /// Names the references the library did not match, which keep the details
     /// the document carries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -970,6 +974,7 @@ fn refresh(
     let delayed = (waits || prefs.delay_updates) && count != 0;
     let mut edits = Vec::new();
     let mut kept = Vec::new();
+    let mut stale = Vec::new();
     let mut entries = Vec::new();
     for (((field, read), cited), note) in request.fields.iter().zip(reads).zip(cited).zip(numbers) {
         cancel.check()?;
@@ -1008,6 +1013,13 @@ fn refresh(
                 if defer || kept_as.is_some() {
                     if let Some(reason) = kept_as {
                         kept.push(keep(reason));
+                        // Held back, every citation waits, not only this one.
+                        if !defer
+                            && reason == KeptReason::Edited
+                            && old_plain.is_some_and(|written| written != plain && written != field.text)
+                        {
+                            stale.push((field.text.as_str(), plain));
+                        }
                     }
                     // The person's text stays, but a copy needs its own identity
                     // and every citation of a work carries its newest record, or
@@ -1198,12 +1210,46 @@ fn refresh(
         steps,
         edits,
         kept,
+        stale: stale_edits(&stale),
         unresolved: unmatched(unresolved.into_values().collect()),
         unprinted,
         damaged: Vec::new(),
         outdated: false,
         entries,
     }))
+}
+
+/// Shows the first few citations worded by hand beside what they would be now,
+/// and counts the rest.
+fn stale_edits(stale: &[(&str, String)]) -> Option<String> {
+    const NAMED: usize = 3;
+    let clip = |text: &str| {
+        const LONGEST: usize = 60;
+        let text = text.trim();
+        match text.char_indices().nth(LONGEST) {
+            Some((end, _)) => format!("{}…", text[..end].trim_end()),
+            None => text.to_owned(),
+        }
+    };
+    let (named, rest) = stale.split_at(stale.len().min(NAMED));
+    let citations: Vec<_> = named
+        .iter()
+        .map(|(text, now)| {
+            crate::catalogue::say(
+                None,
+                "document-stale-edit",
+                &[("text", &clip(text)), ("now", &clip(now))],
+            )
+        })
+        .collect();
+    if citations.is_empty() {
+        return None;
+    }
+    crate::catalogue::counted(
+        "document-stale-edits",
+        &[("citations", &citations.join("; "))],
+        &[("more", rest.len())],
+    )
 }
 
 /// Names the first few of the references no library matched, and counts the rest.
