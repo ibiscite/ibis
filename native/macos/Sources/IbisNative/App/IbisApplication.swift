@@ -110,10 +110,26 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             }
         }
         store.birdLooksUp = { [weak self] in self?.statusMenu.lookUp() }
-        store.didReceiveDelivery = { text, _ in
-            // A closed picker has no notice line. The pill never takes the keyboard,
-            // and the sentence never holds the citation.
-            NoticeHUD.shared.show(text)
+        store.didReceiveDelivery = { text, effect in
+            guard case .writeFailed = effect, Bundle.main.bundleURL.pathExtension == "app" else {
+                NoticeHUD.shared.show(text)
+                return
+            }
+            Task { @MainActor in
+                let center = UNUserNotificationCenter.current()
+                guard await center.notificationSettings().authorizationStatus == .authorized else {
+                    NoticeHUD.shared.show(text)
+                    return
+                }
+                let content = UNMutableNotificationContent()
+                content.title = "Ibis"
+                content.body = text
+                do {
+                    try await center.add(UNNotificationRequest(identifier: "delivery", content: content, trigger: nil))
+                } catch {
+                    NoticeHUD.shared.show(text)
+                }
+            }
         }
         store.didSaveSettings = { [weak self] saved in
             guard let self else { return }
@@ -897,6 +913,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         await MainActor.run {
             switch identifier {
             case AppUpdates.notificationID: showSettings()
+            case "delivery": summonPicker()
             default: break
             }
         }

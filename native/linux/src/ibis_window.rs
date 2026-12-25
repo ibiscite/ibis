@@ -946,8 +946,9 @@ impl Home {
             work,
             HomeWork::Share { .. } | HomeWork::AcknowledgePack { .. } | HomeWork::Upload { .. }
         );
-        // A check changes what the Library page says.
+        // Like a refresh, a check reads the library. Keep the list and Add menu usable.
         if matches!(work, HomeWork::CheckLibrary {}) {
+            self.library.reading.set(true);
             self.overview_stale.set(true);
         }
         self.busy.set(true);
@@ -968,6 +969,7 @@ impl Home {
             if generation != home.generation.get() {
                 return;
             }
+            home.library.reading.set(false);
             home.cancel_job.take();
             match answer {
                 Ok(state) => home.complete(state, work, destination),
@@ -1806,6 +1808,7 @@ mod tests {
     fn the_library_keeps_typed_words_and_its_buttons_stay_in_place() {
         adw::init().unwrap();
         let app = adw::Application::builder()
+            .application_id("org.ibiscite.Test.Library")
             .flags(gio::ApplicationFlags::NON_UNIQUE)
             .build();
         app.register(gio::Cancellable::NONE).unwrap();
@@ -1829,6 +1832,24 @@ mod tests {
         // Typed words are the search at once: a list drawn right after a key must not bring back the words from before.
         home.busy.set(true);
         assert_eq!(home.library_words_typed("DNA"), "DNA");
+        // A click leaves the keyboard on Refresh. Its shortcut must reach the library.
+        let select = gtk::ShortcutTrigger::parse_string("<Control>a").unwrap();
+        assert!(
+            home.refresh
+                .observe_controllers()
+                .iter::<glib::Object>()
+                .filter_map(|c| c.unwrap().downcast::<gtk::ShortcutController>().ok())
+                .any(|keys| keys.iter::<glib::Object>().any(|s| s
+                    .unwrap()
+                    .downcast::<gtk::Shortcut>()
+                    .unwrap()
+                    .trigger()
+                    .is_some_and(|t| t.to_str() == select.to_str())))
+        );
+        home.new_reference();
+        let form = home.window.visible_dialog().unwrap();
+        assert!(form.is_sensitive());
+        form.force_close();
         home.busy.set(false);
         for section in SECTIONS {
             home.section.set(section);

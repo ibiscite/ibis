@@ -31,7 +31,7 @@ fn two_records_give_an_apa_citation_and_no_library_changes() {
     let path = dir.path().join("invented.bib");
     std::fs::write(&path, "@book{kept,title={Invented Kept}}\n").unwrap();
     let engine = Engine::new().unwrap().without_file_watches();
-    engine.open_file_observed(&path, &Cancellation::default()).unwrap();
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
     let before = serde_json::to_value(engine.libraries().unwrap()).unwrap();
     let snapshot = engine.snapshot().unwrap().fingerprints().clone();
     let cited = records(&engine, apa(two())).unwrap();

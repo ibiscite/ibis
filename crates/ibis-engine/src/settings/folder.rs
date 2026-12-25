@@ -60,11 +60,15 @@ pub fn new_computer() -> String {
 /// What the backup folder holds, seen from this computer.
 #[derive(Debug)]
 pub enum State {
+    Missing,
     /// No copy yet: this computer writes one after its next change.
     Empty,
     /// The copy is this computer's own, or holds these settings already.
     /// `same` says it holds exactly these settings.
-    Current { origin: Option<Origin>, same: bool },
+    Current {
+        origin: Option<Origin>,
+        same: bool,
+    },
     /// Another computer kept different settings there. Nothing changes until
     /// the person applies them or keeps their own.
     Offer {
@@ -80,6 +84,9 @@ pub enum State {
 /// What the folder copy means for `current`. The caller bounds how long a
 /// synced folder may take to answer.
 pub fn state(folder: &Path, current: &Settings) -> State {
+    if !folder.is_dir() {
+        return State::Missing;
+    }
     let path = file(folder);
     match path.try_exists() {
         Ok(false) => return State::Empty,
@@ -125,6 +132,7 @@ pub fn keep(settings: &Settings, version: &str, now: u64) -> io::Result<bool> {
         return Ok(false);
     };
     match state(&folder, settings) {
+        State::Missing => return Err(io::ErrorKind::NotFound.into()),
         State::Empty | State::Current { same: false, .. } => {}
         // A copy that holds these settings already keeps the computer that
         // made it: applying it writes nothing back, so Undo offers it again.
@@ -139,12 +147,7 @@ pub fn keep(settings: &Settings, version: &str, now: u64) -> io::Result<bool> {
     Ok(true)
 }
 
-/// Seconds since 1970 now.
-pub fn now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |time| time.as_secs())
-}
+pub use crate::service::now_secs as now;
 
 #[cfg(test)]
 mod tests {

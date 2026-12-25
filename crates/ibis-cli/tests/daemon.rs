@@ -642,7 +642,7 @@ fn the_socket_and_stdio_return_the_generated_methods() {
     let file = home.library();
     ibis_engine::identity::use_key_file(home.config().join("com.ibiscite.ibis/library-ids.key"), true).unwrap();
     let engine = Engine::new().unwrap();
-    engine.open_file_observed(&file, &Cancellation::default()).unwrap();
+    engine.open_file_id(&file, &Cancellation::default()).unwrap();
     let _process = Process(home.command().arg("daemon").spawn().unwrap());
     let mut daemon = home.connect(Path::new(IBIS));
     let opened = rpc(
@@ -2647,8 +2647,15 @@ fn desktop_editor_delivery_obeys_claims_disconnects_and_revocation() {
     picker.call("library/open", json!({"language":"en-US"}));
     picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
     picker.call("picker/act", json!({"intent":"add"}));
+    let abandoned = editor_http(port, "format=pandoc", "");
+    assert!(desktop_event(&mut wait, "editor")["request"].is_string());
+    drop(abandoned);
+    assert!(desktop_event(&mut wait, "editor")["request"].is_null());
     let mut editor = editor_http(port, "format=citet&clipboard=1", "");
     editor.shutdown(std::net::Shutdown::Write).unwrap();
+    let mut interim = [0; b"HTTP/1.1 102 Processing\r\n\r\n".len()];
+    editor.read_exact(&mut interim).unwrap();
+    assert_eq!(&interim, b"HTTP/1.1 102 Processing\r\n\r\n");
     let request = desktop_event(&mut wait, "editor");
     assert!(request["request"].is_string(), "{request}");
     assert!(http_reply(editor_http(port, "format=pandoc", "")).starts_with("HTTP/1.1 409 "));
@@ -2689,10 +2696,24 @@ fn desktop_editor_delivery_obeys_claims_disconnects_and_revocation() {
     assert_eq!(grant["plan"]["action"], "send-to-editor");
     assert_eq!(grant["give_back"], false);
     editor.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
-    assert!(editor.read(&mut [0]).is_err_and(|error| matches!(
-        error.kind(),
-        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
-    )));
+    // Only interim responses may arrive before the shell acknowledges the copy.
+    loop {
+        match editor.peek(&mut [0]) {
+            Ok(1) => {
+                editor.read_exact(&mut interim).unwrap();
+                assert_eq!(&interim, b"HTTP/1.1 102 Processing\r\n\r\n");
+            }
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                ) =>
+            {
+                break;
+            }
+            other => panic!("unexpected editor read: {other:?}"),
+        }
+    }
     editor.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
     assert_eq!(picker.finish_editor_delivery()["result"], true);
     assert!(http_reply(editor).ends_with("\r\n\r\n\\citet{lantern}"));
@@ -4091,8 +4112,10 @@ fn picker_announcements_follow_the_visible_reply_and_cancel_stale_results() {
     let replacement = &empty["announcement"]["results"];
     assert_eq!(replacement["keep_count"], false);
     assert!(replacement["selection"].is_null());
-    let refused = act(json!({"intent":"enter","shown":empty["revision"],"run_action":true}));
-    assert_eq!(refused["announcement"]["hint"], refused["screen"]["empty"]["title"]);
+    // Return starts the offered lookup, and the question it asks first is said.
+    let asked = act(json!({"intent":"enter","shown":empty["revision"],"run_action":true}));
+    assert!(asked["announcement"]["notice"].is_string(), "{asked}");
+    assert_eq!(asked["announcement"]["notice"], asked["screen"]["notice"]["text"]);
 
     act(json!({"intent":"type","query":">clear search"}));
     let command = act(json!({"intent":"enter","run_action":true}));

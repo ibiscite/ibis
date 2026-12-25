@@ -91,7 +91,7 @@ seconds after one more citation; Chicago notes take 25 and 2.
 Selected data is size-checked
 before allocating a JSON copy. Runtime initialization and regular-expression execution share the interrupt boundary.
 
-The five current styles and English locale are embedded from this crate's
+Styles and output locales come from this crate's
 [pinned vendor assets](vendor/README.md). Their manifest,
 licences and notices stay authoritative. There is no runtime file or network
 loader. ICU4X handles collation and locale-sensitive casing; QuickJS alone
@@ -122,14 +122,8 @@ ignoring layout affixes. Missing or empty coverage refuses the candidate cluster
 is exposed as rendered. This uses one pass over existing output under the same
 heap/deadline limits, and never scans for processor marker strings.
 
-The 0.2 adapter carries today's locators and author suppression. Prefixes and
-suffixes, including plain and styled runs, are omitted with separate typed
-`Prefix`/`Suffix` losses until the 0.4 citation builder supplies a correct rich
-affix implementation. Bibliography-only output also reports locator or author
-suppression loss and does not promise caller-controlled sorting. Non-English
-metadata is supported; explicit output locales other than `en`/`en-US` are
-refused until more locale assets are bundled. Raw Zotero-to-CSL conversion belongs
-to the source adapter, not this crate.
+The bridge restores plain and styled affixes after formatting. Bibliography-only
+output reports lost locators or author suppression. The style controls sorting.
 
 # Evidence
 

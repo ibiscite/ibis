@@ -21,7 +21,7 @@ pub struct FoundFile {
 }
 
 /// JabRef's two path lists, open libraries first.
-#[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
 const JABREF_KEYS: [&str; 2] = ["lastEdited", "recentDatabases"];
 
 // People choose where to export. Probe common names directly in shared
@@ -102,7 +102,7 @@ pub fn jabref_files_in(home: &Path) -> Vec<FoundFile> {
     found
 }
 
-/// The raw values of JabRef's path lists, in [`JABREF_KEYS`] order.
+/// The raw values of JabRef's path lists, open libraries first.
 #[allow(clippy::disallowed_methods)]
 fn jabref_lists(home: &Path) -> Vec<String> {
     #[cfg(target_os = "linux")]
@@ -136,8 +136,8 @@ fn jabref_lists(home: &Path) -> Vec<String> {
         if std::env::var_os("USERPROFILE").as_deref() != Some(home.as_os_str()) {
             return Vec::new();
         }
-        JABREF_KEYS
-            .iter()
+        ["last/Edited", "recent/Databases"]
+            .into_iter()
             .filter_map(|key| {
                 use std::os::windows::process::CommandExt as _;
                 // No console window: a background engine has none to share,
@@ -145,7 +145,7 @@ fn jabref_lists(home: &Path) -> Vec<String> {
                 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
                 let output = std::process::Command::new("reg.exe")
                     .args(["query", r"HKCU\Software\JavaSoft\Prefs\org\jabref", "/v"])
-                    .arg(windows_java_string(key))
+                    .arg(key)
                     .stdin(std::process::Stdio::null())
                     .creation_flags(CREATE_NO_WINDOW)
                     .output()
@@ -229,7 +229,7 @@ fn plist_values(xml: &[u8], path: &[&str], keys: &[&str]) -> Vec<String> {
                 }
             }
             Ok(Event::GeneralRef(entity)) => {
-                if let (Some(text), Ok(c)) = (text.as_mut(), reference(&entity)) {
+                if let (Some(text), Some(c)) = (text.as_mut(), crate::xml_character(&entity)) {
                     text.push(c);
                 }
             }
@@ -274,49 +274,8 @@ fn attribute(element: &quick_xml::events::BytesStart<'_>, name: &[u8]) -> Option
         .map(|value| value.into_owned())
 }
 
-/// The character an entity reference stands for: XML's own five and
-/// character references.
-#[cfg(any(target_os = "macos", test))]
-fn reference(reference: &quick_xml::events::BytesRef<'_>) -> Result<char, ()> {
-    if reference.is_char_ref() {
-        return reference.resolve_char_ref().ok().flatten().ok_or(());
-    }
-    match reference.as_bytes() {
-        b"amp" => Ok('&'),
-        b"lt" => Ok('<'),
-        b"gt" => Ok('>'),
-        b"quot" => Ok('"'),
-        b"apos" => Ok('\''),
-        _ => Err(()),
-    }
-}
-
 /// Java's registry spelling of a name: `/` before capitals, `//` for `\`,
 /// `\` for `/`, and `/u` with four hex digits outside printable ASCII.
-#[cfg(any(windows, test))]
-fn windows_java_string(value: &str) -> String {
-    let mut encoded = String::new();
-    for c in value.chars() {
-        match c {
-            '\\' => encoded.push_str("//"),
-            '/' => encoded.push('\\'),
-            c if c.is_ascii_uppercase() => {
-                encoded.push('/');
-                encoded.push(c);
-            }
-            c if (' '..='\u{7e}').contains(&c) => encoded.push(c),
-            c => {
-                let mut units = [0; 2];
-                for unit in c.encode_utf16(&mut units) {
-                    encoded.push_str(&format!("/u{unit:04x}"));
-                }
-            }
-        }
-    }
-    encoded
-}
-
-/// The reverse of [`windows_java_string`].
 #[cfg(any(windows, test))]
 fn java_from_windows(value: &str) -> String {
     let mut units: Vec<u16> = Vec::new();
@@ -458,9 +417,11 @@ mod tests {
 
     #[test]
     fn decodes_the_windows_registry_spelling() {
-        assert_eq!(windows_java_string("recentDatabases"), "recent/Databases");
         let path = r"C:\Users\Invented\Été refs.bib;D:\b.bib";
-        assert_eq!(java_from_windows(&windows_java_string(path)), path);
+        assert_eq!(
+            java_from_windows("/C:///Users///Invented///u00c9t/u00e9 refs.bib;/D://b.bib"),
+            path
+        );
         let output = "\r\nHKEY_CURRENT_USER\\Software\\JavaSoft\\Prefs\\org\\jabref\r\n    last/Edited    REG_SZ    /C:///Users//thesis.bib\r\n";
         assert_eq!(
             reg_value(output).map(|value| java_from_windows(&value)).as_deref(),

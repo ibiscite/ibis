@@ -32,6 +32,7 @@ public sealed partial class IbisWindow
     {
         internal IntakeRow Row { get; } = row;
         internal bool Picked { get; set; } = row.State == IntakeState.Selected;
+        internal string Title { get; set; } = "";
         internal bool Open { get; set; }
         internal ulong Index { get; } = (ulong)index;
     }
@@ -73,6 +74,16 @@ public sealed partial class IbisWindow
             var button = new Button { Content = open };
             button.Click += (_, _) => show(existing);
             panel.Children.Add(button);
+        }
+        if (row.TitlePrompt is { } prompt)
+        {
+            var title = new TextBox { Header = prompt, Text = line.Title };
+            title.TextChanged += (_, _) =>
+            {
+                line.Title = title.Text;
+                picked();
+            };
+            panel.Children.Add(title);
         }
         if (row.Details.Length == 0) return;
         var details = new StackPanel { Spacing = DesignTokens.GapTight };
@@ -165,8 +176,13 @@ public sealed partial class IbisWindow
             content.Children.Add(failure);
             if (review.Message is { } message) content.Children.Add(ReviewText(message));
             var lines = review.Rows.Select((row, index) => new IntakeLine(row, index)).ToArray();
-            dialog.PrimaryButtonText = review.Save;
-            void EnableSave() => dialog.IsPrimaryButtonEnabled = lines.Any(line => line.Picked);
+            bool NeedsTitle() => lines.Any(line => line.Picked && line.Row.TitlePrompt is not null);
+            void EnableSave()
+            {
+                dialog.PrimaryButtonText = NeedsTitle() ? words.ReviewIntake : review.Save;
+                dialog.IsPrimaryButtonEnabled = lines.Any(line => line.Picked)
+                    && lines.All(line => !line.Picked || line.Row.TitlePrompt is null || !string.IsNullOrWhiteSpace(line.Title));
+            }
             ItemRef? existing = null;
             content.Children.Add(new ItemsRepeater
             {
@@ -178,7 +194,10 @@ public sealed partial class IbisWindow
             dialog.SecondaryButtonText = review.LookUp ?? "";
             ulong[] Picks() => lines.Where(line => line.Picked).Select(line => line.Index).ToArray();
             lookUp = () => new HomeLibraryChangeLookUpIntake(Revision: review.Revision, Picks: Picks());
-            save = () => new HomeLibraryChangeSaveIntake(Revision: review.Revision, Picks: Picks());
+            save = () => NeedsTitle()
+                ? new HomeLibraryChangeReviewTitles(Revision: review.Revision, Picks: Picks(),
+                    Titles: lines.Where(line => line.Picked).Select(line => line.Title).ToArray())
+                : new HomeLibraryChangeSaveIntake(Revision: review.Revision, Picks: Picks());
             var answer = await dialog.ShowAsync();
             if (existing is not null)
             {

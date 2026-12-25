@@ -76,11 +76,10 @@ fn an_unrecognised_app_still_copies_in_a_secure_field_or_elevated() {
 
 #[test]
 fn an_explicit_app_paste_choice_allows_only_ordinary_targets() {
-    let permission = serde_json::from_value::<PastePermission>(serde_json::json!({
-        "enabled": true, "granted": true, "app": "paste"
-    }));
-    assert!(permission.is_ok(), "per-app paste approval is a separate permission");
-    let permission = permission.unwrap_or(ON);
+    let permission = PastePermission {
+        app: Some(AppPaste::Paste),
+        ..ON
+    };
     assert_eq!(decide(&target(mac("org.example.writer")), permission), Decision::Paste);
     for app in APPS.iter().filter(|app| app.safety != PasteSafety::Normal) {
         let target = target(AppId {

@@ -431,7 +431,9 @@ citation logic of their own:
   numbered and lettered as the whole note is, with the note's reference list
   to match; a note's `csl` and `lang` properties choose its style. If the selected
   reference changes while citing, Ibis asks you to search again and leaves the
-  note alone. It runs on Obsidian's desktop apps only and is not yet in
+  note alone. On desktop you can open a cited reference and insert Zotero
+  highlights. Phones and tablets show citations and lists as a computer last
+  showed them when you sync the plugin and its settings. The plugin is not yet in
   Obsidian's community directory. Settings › Editors › Obsidian, or `ibis obsidian setup --vault FOLDER`, installs the copy
   that comes with Ibis and turns it on; Obsidian from Flathub or the Snap Store
   is found too, and `ibis obsidian update`

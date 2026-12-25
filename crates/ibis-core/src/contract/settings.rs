@@ -256,20 +256,9 @@ impl OnlineService {
 /// Each row gives the wire variant, saved field, type and switch default
 /// or choice style, then the label, help line (optionally a longer tooltip),
 /// search words, capability, optional systems and optional enabling switch.
-/// Recovery excludes Online Actions. Only the full table inserts it after Paste.
 #[macro_export]
 macro_rules! preference_table {
     ($then:ident) => {
-        $crate::preference_table! { @rows $then,
-            OnlineActions online_actions: bool(true) {
-                "settings-online-actions", "settings-permission-online-line" => "settings-online-actions-help",
-                ["settings-online-actions-words"], Always },
-        }
-    };
-    ($then:ident, interface) => {
-        $crate::preference_table! { @rows $then, }
-    };
-    (@rows $then:ident, $($online:tt)*) => {
         $then! {
             Appearance appearance: Appearance(Menu) {
                 "look-appearance", "look-appearance-description",
@@ -359,7 +348,9 @@ macro_rules! preference_table {
             Paste paste: bool(true) {
                 "general-paste-label", "general-paste-description",
                 ["settings-paste-words"], NativePaste },
-            $($online)*
+            OnlineActions online_actions: bool(true) {
+                "settings-online-actions", "settings-permission-online-line" => "settings-online-actions-help",
+                ["settings-online-actions-words"], Always },
             GiveBackClipboard give_back_clipboard: bool(true) {
                 "picker-native-settings-give-back", "picker-native-settings-give-back-line" => "picker-native-settings-give-back-description",
                 ["picker-native-settings-give-back-words"], ClipboardRestore if Paste },

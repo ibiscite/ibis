@@ -31,7 +31,7 @@ use ibis_core::citable::CitableFields;
 use ibis_core::contract::picker::{PickerDetails, PickerWordReference};
 use ibis_core::contract::{
     CitationError, CitationForm, CitationItem, DisplayRun, EngineError, ErrorCode, ItemRef, LibraryId, LibraryObject,
-    Locator, LocatorTerm, Script, TextRun,
+    Locator, LocatorTerm, Script,
 };
 use ibis_csl::DocumentOptions;
 use schemars::JsonSchema;
@@ -246,6 +246,18 @@ fn bibliography_kept(json: &Value, text: &str) -> Option<KeptReason> {
 }
 
 impl Field {
+    fn edit_code(&self, code: String) -> FieldEdit {
+        FieldEdit {
+            id: self.id.clone(),
+            expect: self.code.clone(),
+            code,
+            paragraphs: Vec::new(),
+            text: self.text.clone(),
+            indent: None,
+            code_only: true,
+        }
+    }
+
     fn sets_locator(&self) -> bool {
         match &self.set {
             Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_)) => true,
@@ -398,6 +410,8 @@ pub struct FieldsAnswer {
     /// of the document waits too: the last one's repair settles it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub damaged: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
     /// The current library could not be read, so the document's own details were used.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub outdated: bool,
@@ -468,17 +482,27 @@ pub enum FieldsRefusal {
     UnreadablePrefs,
     /// A field's code could not be read.
     UnreadableField(String),
+    Damaged {
+        field: String,
+        message: String,
+    },
     /// The document has a bibliography, and one list serves all of it.
     SecondBibliography,
     /// Two fields share one id.
     SameId(String),
     /// A reference the libraries cannot give.
-    Reference { field: String, problem: KeyProblem },
+    Reference {
+        field: String,
+        problem: KeyProblem,
+    },
     /// This field cites another work than the reference to cite now, which has
     /// got its citation key since. Writing one would change the other.
     AnotherWork(String),
     /// The style cannot cite this field's reference this way.
-    Citation { field: String, problem: CitationError },
+    Citation {
+        field: String,
+        problem: CitationError,
+    },
     /// The style would print the citation this field was asked to become
     /// without its locator.
     LocatorNotPrinted(String),
@@ -621,6 +645,56 @@ fn refresh(
     let notes = resolved.writes_notes();
     let raised = resolved.raises_numbers();
 
+    // Decide with the actual document style, including any inherited rules.
+    // During an independent insert leave every existing field and list alone.
+    let mut filtered;
+    let mut warning = None;
+    let inserting = count == 1
+        && request.fields.iter().any(|field| {
+            matches!(field.set, Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_)))
+                && (field.code.trim().is_empty()
+                    || matches!(Read::parse(&field.code), Some(Read::Citation { json, .. }) if json.is_empty()))
+        });
+    let request = if inserting
+        && matches!(request.app, FieldsApp::Word | FieldsApp::Libreoffice)
+        && let Some((position, field)) = request
+            .fields
+            .iter()
+            .filter(|field| {
+                field.set.is_none()
+                    && field
+                        .code
+                        .trim_start()
+                        .trim_start_matches("ADDIN ")
+                        .starts_with("ZOTERO_ITEM ")
+            })
+            .enumerate()
+            .find(|(_, field)| field.damaged() || Read::parse(&field.code).is_none())
+    {
+        let safe = resolved.independent_citations();
+        let id = match (safe, request.app) {
+            (true, _) => "picker-damaged-kept",
+            (false, FieldsApp::Libreoffice) => "picker-writer-damaged",
+            _ => "picker-damaged-citation",
+        };
+        let text: String = field.text.trim().chars().take(80).collect();
+        let message = crate::catalogue::say(None, id, &[("position", &(position + 1).to_string()), ("text", &text)]);
+        if !safe {
+            return Ok(Err(FieldsRefusal::Damaged {
+                field: field.id.clone(),
+                message,
+            }));
+        }
+        warning = Some(message);
+        filtered = request.clone();
+        // Still validate readable fields, including ownership and library conflicts.
+        filtered
+            .fields
+            .retain(|f| f.set.is_some() || (!f.damaged() && Read::parse(&f.code).is_some()));
+        &filtered
+    } else {
+        request
+    };
     let mut ids = HashSet::new();
     let mut citation_ids = HashSet::new();
     let mut reads = Vec::with_capacity(request.fields.len());
@@ -982,6 +1056,9 @@ fn refresh(
     let mut entries = Vec::new();
     for (((field, read), cited), note) in request.fields.iter().zip(reads).zip(cited).zip(numbers) {
         cancel.check()?;
+        if warning.is_some() && field.set.is_none() {
+            continue;
+        }
         let defer = delayed && field.set.is_none();
         if (review || defer) && field.set.is_none() && fresh.is_empty() {
             continue;
@@ -1030,15 +1107,7 @@ fn refresh(
                     // the next refresh would take an older one back.
                     with_fresh_data(&mut json, &fresh);
                     if convert || Read::parse(&field.code).is_some_and(|read| !read.same(&json)) {
-                        edits.push(FieldEdit {
-                            id: field.id.clone(),
-                            expect: field.code.clone(),
-                            code: citation_code(request.app, &json, &suffix)?,
-                            paragraphs: Vec::new(),
-                            text: field.text.clone(),
-                            indent: None,
-                            code_only: true,
-                        });
+                        edits.push(field.edit_code(citation_code(request.app, &json, &suffix)?));
                     }
                     continue;
                 }
@@ -1094,15 +1163,7 @@ fn refresh(
                 // Its entries can be looked at while the list itself is kept.
                 if protected.is_some_and(|reason| reason != KeptReason::Edited || !looks) {
                     if convert {
-                        edits.push(FieldEdit {
-                            id: field.id.clone(),
-                            expect: field.code.clone(),
-                            code: bibliography_code(request.app, &json, &suffix)?,
-                            paragraphs: Vec::new(),
-                            text: field.text.clone(),
-                            indent: None,
-                            code_only: true,
-                        });
+                        edits.push(field.edit_code(bibliography_code(request.app, &json, &suffix)?));
                     }
                     continue;
                 }
@@ -1227,6 +1288,7 @@ fn refresh(
         unresolved: unmatched(unresolved.into_values().collect()),
         unprinted,
         damaged: Vec::new(),
+        warning,
         outdated: false,
         entries,
     }))
@@ -1658,17 +1720,7 @@ impl Field {
     pub fn carry(app: FieldsApp, prefs: Option<&str>, fields: &[Self]) -> (Option<String>, Vec<FieldEdit>) {
         let edits = fields
             .iter()
-            .filter_map(|field| {
-                Some(FieldEdit {
-                    id: field.id.clone(),
-                    expect: field.code.clone(),
-                    code: rewrap(app, &field.code)?,
-                    paragraphs: Vec::new(),
-                    text: field.text.clone(),
-                    indent: None,
-                    code_only: true,
-                })
-            })
+            .filter_map(|field| Some(field.edit_code(rewrap(app, &field.code)?)))
             .collect();
         let prefs = prefs.map(|xml| Prefs::read(xml, app, None).map_or_else(|| xml.to_owned(), |prefs| prefs.xml));
         (prefs, edits)
@@ -1758,8 +1810,8 @@ fn read_cite(
     let item = CitationItem {
         form: flag("author-only").then_some(CitationForm::AuthorOnly),
         locator,
-        prefix: runs(text("prefix")),
-        suffix: runs(text("suffix")),
+        prefix: super::format::plain(text("prefix")),
+        suffix: super::format::plain(text("suffix")),
         suppress_author: flag("suppress-author"),
         ..CitationItem::new(ibis_core::contract::ItemRef {
             library: library.clone(),
@@ -1805,18 +1857,6 @@ fn plain_run(text: &str) -> DisplayRun {
         small_caps: false,
         underline: false,
     }
-}
-
-fn runs(text: &str) -> Vec<TextRun> {
-    if text.is_empty() {
-        return Vec::new();
-    }
-    vec![TextRun {
-        text: text.into(),
-        italic: false,
-        bold: false,
-        script: Script::Normal,
-    }]
 }
 
 /// The CSL locator label Zotero writes for a term.

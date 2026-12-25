@@ -83,7 +83,6 @@ public sealed partial class PickerWindow
                 palette is null || shownState?.Query != Search.Text || !Search.IsEnabled)
                 return;
             args.Handled = true;
-            // The tap can arrive before the selection reply. Run the command the person tapped.
             BeginInput();
             Press(clicked: command.Row.Id, runAction: true, origin: Search);
         };
@@ -190,6 +189,7 @@ public sealed partial class PickerWindow
         }
         var window = new IbisWindow
         {
+            ShowSettings = () => OpenSettings(),
             OpenReferencePreview = (item, library) => OpenPreviewWindow(WinPreviewTarget.Reference(item), libraryFile: library),
             LookUpPdf = path => LookUp(new PickerIntentLookupPdf(path)),
         };

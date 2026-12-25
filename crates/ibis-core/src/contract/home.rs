@@ -685,6 +685,11 @@ pub enum HomeLibraryChange {
         revision: u64,
         picks: Vec<usize>,
     },
+    ReviewTitles {
+        revision: u64,
+        picks: Vec<usize>,
+        titles: Vec<String>,
+    },
     SaveIntake {
         revision: u64,
         /// The ticked rows, by their place.
@@ -717,6 +722,7 @@ pub enum IntakeState {
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct IntakeRow {
     pub existing: Option<ItemRef>,
+    pub title_prompt: Option<String>,
     pub title: String,
     pub state: IntakeState,
     pub reason: String,

@@ -34,7 +34,7 @@ impl Folder {
             .without_file_watches()
             .with_document_reader(env!("CARGO_BIN_EXE_ibis").into());
         engine
-            .open_file_observed(&root.join("refs.bib"), &Cancellation::default())
+            .open_file_id(&root.join("refs.bib"), &Cancellation::default())
             .unwrap();
         Self { folder, engine }
     }
@@ -379,7 +379,7 @@ fn incomplete_bibliography_editors_refuse_the_document_even_with_complete_author
     .unwrap();
     folder
         .engine
-        .open_file_observed(&folder.path("chapter.bib"), &Cancellation::default())
+        .open_file_id(&folder.path("chapter.bib"), &Cancellation::default())
         .unwrap();
     std::fs::write(
         folder.path("draft.docx"),

@@ -76,7 +76,18 @@ impl Client {
         if !current() {
             return Err(io::ErrorKind::Interrupted.into());
         }
-        let (reply, mut completions) = self.send::<M>(params).await?;
+        let first = self.send::<M>(params).await;
+        // A dead standalone pipe was discarded by the transport. Only a fresh open
+        // makes sense on a new connection: document ids belong to the old one.
+        let (reply, mut completions) = if self.picker.is_none()
+            && M::METHOD == shell_methods::PreviewOpen::METHOD
+            && first.as_ref().is_err_and(|e| e.kind() == io::ErrorKind::BrokenPipe)
+            && current()
+        {
+            self.send::<M>(params).await?
+        } else {
+            first?
+        };
         let Reply::Started { job } = reply else {
             return Ok(reply);
         };
@@ -111,10 +122,11 @@ impl Client {
         &self,
         params: PreviewActRequest,
         current: impl Fn() -> bool,
-    ) -> io::Result<ibis_core::contract::preview::PreviewEffect> {
-        match self.request_preview_act(&params, current).await? {
-            Reply::Effect { value, .. } => Ok(value),
-            _ => Err(io::ErrorKind::InvalidData.into()),
+    ) -> std::result::Result<ibis_core::contract::preview::PreviewEffect, String> {
+        match self.request_preview_act(&params, current).await {
+            Ok(Reply::Effect { value, .. }) => Ok(value),
+            Ok(Reply::Failure { message, .. }) => Err(message),
+            _ => Err(crate::word("picker-native-request-failed")),
         }
     }
 
@@ -199,6 +211,37 @@ fn failed() -> io::Error {
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    #[test]
+    fn a_dead_standalone_connection_retries_open_only_once() {
+        let calls = Rc::new(Cell::new(0));
+        let count = calls.clone();
+        let client = Client::new(None, move |_, _| {
+            count.set(count.get() + 1);
+            Box::pin(async { Err(failed()) })
+        });
+        glib::MainContext::new().block_on(async {
+            let open = PreviewOpenRequest {
+                target: PreviewTargetRequest::File {
+                    path: "tides.pdf".into(),
+                },
+                library_file: None,
+                printed: None,
+                words: None,
+                peek: None,
+                handoff: None,
+            };
+            assert!(client.request_preview_open(&open, || true).await.is_err());
+            assert_eq!(calls.get(), 2);
+            assert!(
+                client
+                    .request_preview_page(&PreviewPageRequest { doc: 1, page: 1 }, || true)
+                    .await
+                    .is_err()
+            );
+            assert_eq!(calls.get(), 3);
+        });
+    }
 
     #[test]
     fn early_changes_are_scoped_and_superseded_jobs_are_cancelled() {

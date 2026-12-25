@@ -147,6 +147,10 @@ pub struct ZoteroLinkRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum ZoteroLinkTarget {
+    /// Open the reference's PDF at a printed page, as in the picker.
+    Printed {
+        printed: String,
+    },
     Reveal {},
     Pdf {
         /// The key of the PDF attachment. Omit when the reference has one PDF.
@@ -326,10 +330,11 @@ pub use ibis_core::contract::change::{EntryFields, PersonName};
 
 /// How a key is made from the first author's family name, the year and the
 /// title, for an invented reference by Vale (2024), “Paper lanterns”.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum KeyPattern {
     /// `vale2024paper`
+    #[default]
     AuthorYearWord,
     /// `vale2024Paper`
     AuthorYearTitle,
