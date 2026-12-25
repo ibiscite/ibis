@@ -1315,7 +1315,8 @@ public sealed partial class PickerWindow : Window
             }
         }
         SetNoticePaused(AppWindow.IsVisible && NoticeBar.IsOpen && (pointerOnNotice || focused) &&
-            notice is { } shown && (shown.RemainingMs is not null || pausedNotice == shown.Id)
+            notice is { } shown && shown.Command != PickerActionId.OpenSource &&
+            (shown.RemainingMs is not null || pausedNotice == shown.Id)
             ? shown.Id : null);
     }
 
