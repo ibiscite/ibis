@@ -181,6 +181,7 @@ pub struct PickerSession {
     pub(super) owes_preview: bool,
     /// The citation last shown, kept on screen while the next is pending.
     last_shown: Option<PickerShownPreview>,
+    shown_order: Vec<(ItemRef, Option<u64>)>,
     format_previews: HashMap<String, PickerFormatPreviewResult>,
     peeks: peek::Peeks,
     problem: Option<PickerStatus>,
@@ -1404,9 +1405,21 @@ impl PickerSession {
             }
             Reorder { item, occurrence, step } => {
                 if let Some(index) = self.added_index(&item, occurrence) {
+                    let ranks: HashMap<_, _> = self
+                        .shown_order
+                        .iter()
+                        .filter_map(|(_, id)| *id)
+                        .enumerate()
+                        .map(|(i, id)| (id, i))
+                        .collect();
+                    let Some(&index) = ranks.get(&self.added[index].occurrence) else {
+                        return Ok(self.state(engine));
+                    };
                     let next = index as i64 + i64::from(step);
                     if next != index as i64 && (0..self.added.len() as i64).contains(&next) {
                         self.save_undo();
+                        self.added
+                            .sort_by_key(|entry| ranks.get(&entry.occurrence).copied().unwrap_or(usize::MAX));
                         self.added.swap(index, next as usize);
                         self.keep_order = true;
                     }
@@ -2420,7 +2433,7 @@ impl PickerSession {
         let keep_order = self.keep_order && entries.len() > 1;
         let defer = std::mem::take(&mut self.defer_preview) && !self.practice;
         let mut pending = false;
-        let (preview, render_problem) = match &format {
+        let (mut preview, render_problem) = match &format {
             Some(format) if !entries.is_empty() && !self.blocked() => {
                 let unchanged = self.rendered.as_ref().is_some_and(|cached| {
                     cached.format == *format
@@ -2484,6 +2497,42 @@ impl PickerSession {
             }
         };
         self.owes_preview = pending;
+        // Targets and form requests still address the draft. Only the preview's
+        // display nodes address the rows on screen.
+        if let Some(shown) = &mut preview {
+            let mut ranks = vec![usize::MAX; entries.len()];
+            for (rank, owner) in shown.display.nodes.iter().filter_map(|node| node.item).enumerate() {
+                if let Some(place) = ranks.get_mut(owner) {
+                    *place = (*place).min(rank);
+                }
+            }
+            if !keep_order && !ranks.contains(&usize::MAX) {
+                entries.sort_by_key(|entry| ranks[entry.edit_target.index]);
+                for (position, entry) in entries.iter().enumerate() {
+                    ranks[entry.edit_target.index] = position;
+                }
+                for node in &mut shown.display.nodes {
+                    node.item = node.item.and_then(|index| ranks.get(index).copied());
+                }
+            }
+        } else if pending {
+            let ranks: HashMap<_, _> = self
+                .shown_order
+                .iter()
+                .enumerate()
+                .map(|(i, (item, id))| ((item, *id), i))
+                .collect();
+            entries.sort_by_key(|entry| {
+                ranks
+                    .get(&(&entry.row.id, entry.edit_target.occurrence))
+                    .copied()
+                    .unwrap_or(usize::MAX)
+            });
+        }
+        self.shown_order = entries
+            .iter()
+            .map(|entry| (entry.row.id.clone(), entry.edit_target.occurrence))
+            .collect();
         let mut status: Vec<PickerStatus> = self.problem.iter().cloned().collect();
         if let Some(found) = &self.found {
             status.extend(found.status.iter().cloned());

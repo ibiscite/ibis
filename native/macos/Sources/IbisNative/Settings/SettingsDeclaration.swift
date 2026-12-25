@@ -3284,6 +3284,8 @@ enum SettingsDeclaration {
         "picker-online-free-copy": .pickerOnlineFreeCopy,
         "picker-online-lookup": .pickerOnlineLookup,
         "picker-online-retraction": .pickerOnlineRetraction,
+        "picker-order-kept": .pickerOrderKept,
+        "picker-order-style": .pickerOrderStyle,
         "picker-reload-library": .pickerReloadLibrary,
         "picker-reopen-last": .pickerReopenLast,
         "picker-row-quick-look-pdf": .pickerRowQuickLookPdf,

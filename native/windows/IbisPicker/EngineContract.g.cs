@@ -3848,6 +3848,38 @@ public sealed partial record PickerDeliveryReceiptRequest(
     [property: JsonPropertyName("effect"), JsonRequired] DeliveryEffect Effect,
     [property: JsonPropertyName("word")] WordInsertion? Word = null);
 
+[JsonConverter(typeof(PickerDetailControlConverter))]
+public enum PickerDetailControl { LocatorKind, LocatorValue, Prefix, Suffix, ShowAs }
+
+internal sealed class PickerDetailControlConverter : JsonConverter<PickerDetailControl>
+{
+    internal static PickerDetailControl? Parse(string? wire) => wire switch
+    {
+        "locator-kind" => PickerDetailControl.LocatorKind,
+        "locator-value" => PickerDetailControl.LocatorValue,
+        "prefix" => PickerDetailControl.Prefix,
+        "suffix" => PickerDetailControl.Suffix,
+        "show-as" => PickerDetailControl.ShowAs,
+        _ => null,
+    };
+
+    internal static string Wire(PickerDetailControl value) => value switch
+    {
+        PickerDetailControl.LocatorKind => "locator-kind",
+        PickerDetailControl.LocatorValue => "locator-value",
+        PickerDetailControl.Prefix => "prefix",
+        PickerDetailControl.Suffix => "suffix",
+        PickerDetailControl.ShowAs => "show-as",
+        _ => throw new JsonException($"Unknown PickerDetailControl {value}"),
+    };
+
+    public override PickerDetailControl Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown PickerDetailControl");
+
+    public override void Write(Utf8JsonWriter writer, PickerDetailControl value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
 public sealed partial record PickerDetails(
     [property: JsonPropertyName("form")] CitationForm? Form = null,
     [property: JsonPropertyName("locator")] Locator? Locator = null,
@@ -4482,6 +4514,7 @@ public sealed partial record PickerOpenResult(
     [property: JsonPropertyName("accent"), JsonRequired] Accent Accent,
     [property: JsonPropertyName("appearance"), JsonRequired] Appearance Appearance,
     [property: JsonPropertyName("density"), JsonRequired] Density Density,
+    [property: JsonPropertyName("details_tab_order"), JsonRequired] PickerDetailControl[] DetailsTabOrder,
     [property: JsonPropertyName("double_click_sends"), JsonRequired] bool DoubleClickSends,
     [property: JsonPropertyName("first_run"), JsonRequired] bool FirstRun,
     [property: JsonPropertyName("format_scope"), JsonRequired] PickerFormatScope FormatScope,

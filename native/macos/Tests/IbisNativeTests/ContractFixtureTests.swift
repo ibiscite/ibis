@@ -117,10 +117,12 @@ final class ContractFixtureTests: XCTestCase {
         XCTAssertEqual(opened.libraries.first?.condition, .ready)
         let both = try reply(PickerActMethod.self, "picker-act.type-more.json")
         XCTAssertEqual(both.citation.count, 2)
-        XCTAssertEqual(both.citation.first?.row.title, "Invented Lantern")
         let delivered = try reply(PickerDeliverMethod.self, "picker-deliver.json")
         // The invented app's default format follows the engine that recorded the capture.
         XCTAssertTrue(["[@lantern; @bridge]", "(Fen & Oro, 2024; Vale, 2026)"].contains(delivered.text), delivered.text)
+        // A style that sorts puts the typed reference first, as in its citation.
+        XCTAssertEqual(both.citation.first?.row.title,
+                       delivered.text.hasPrefix("[@lantern") ? "Invented Lantern" : "Invented Bridge")
         XCTAssertEqual(delivered.plan.action, .copy)
         let receipt = try reply(PickerDeliveryReceiptMethod.self, "picker-delivery-receipt.json")
         XCTAssertEqual(receipt.effect, .copied(reason: nil))

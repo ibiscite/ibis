@@ -116,7 +116,7 @@ fn escape_keeps_the_citation_and_start_over_can_be_undone() {
         act(&mut picker, &engine, json!({"intent":"type","query":query}));
         act(&mut picker, &engine, json!({"intent":"add"}));
     }
-    let entry = picker.state(&engine).citation[0].clone();
+    let entry = picker.state(&engine).citation[1].clone();
     act(
         &mut picker,
         &engine,

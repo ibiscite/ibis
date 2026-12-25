@@ -35,8 +35,8 @@ use ibis_core::contract::home::{HomeLibraryListId, HomeSection};
 use ibis_core::contract::picker::{
     DeliveryAction, DeliveryEffect, DeliveryId, DeliveryVariant, NoticeFeedback, NoticePrompt, PasteUncertainty,
     PickerAction, PickerActionId, PickerAdditionReview, PickerAnnouncement, PickerChangeFormatRequest, PickerDelivery,
-    PickerDeliveryReceiptRequest, PickerDragRequest, PickerEditTarget, PickerEffect, PickerEmptyKind,
-    PickerEnterAction, PickerEntry, PickerEscapeStep, PickerForm, PickerFormsRequest, PickerIntent,
+    PickerDeliveryReceiptRequest, PickerDetailControl, PickerDragRequest, PickerEditTarget, PickerEffect,
+    PickerEmptyKind, PickerEnterAction, PickerEntry, PickerEscapeStep, PickerForm, PickerFormsRequest, PickerIntent,
     PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerOpenResult, PickerPalette, PickerPeek,
     PickerPeekRequest, PickerPracticeRequest, PickerResultAnnouncement, PickerRowMenu, PickerSection,
     PickerSectionKind, PickerShelf, PickerState, PickerStayRule, PickerSuggestionKind, TrayLibraryCommand,
@@ -202,6 +202,8 @@ pub(crate) struct Picker {
     /// The reference whose editor is open.
     details_item: RefCell<Option<ItemRef>>,
     details_header: gtk::Box,
+    order_status: gtk::Label,
+    order_button: gtk::Button,
     /// The citation's own commands, as the engine lists them.
     citation_options: gtk::MenuButton,
     citation_menu: gio::Menu,
@@ -226,6 +228,7 @@ pub(crate) struct Picker {
     /// The saved text size, which the size keys step from.
     text_size: Cell<TextSize>,
     entries: RefCell<Vec<PickerEntry>>,
+    details_tab_order: RefCell<Vec<PickerDetailControl>>,
     locators: RefCell<Vec<PickerLocator>>,
     forms: RefCell<Vec<PickerForm>>,
     offered_forms: RefCell<Vec<ibis_core::contract::CitationForm>>,
@@ -809,6 +812,8 @@ mod tests {
             &entry,
             &[],
             &forms.iter().collect::<Vec<_>>(),
+            &[],
+            || {},
             move |intent| sent.borrow_mut().push(intent),
             || {},
         );

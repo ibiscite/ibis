@@ -1061,6 +1061,7 @@ picker-no-matches-for = 「{ $query }」に一致する結果はありません�
 picker-no-matches-in-library = 「{ $name }」に一致する結果がありません。オンラインで調べるか、検索語を減らしてください。
 picker-clear-search = 検索内容を消去
 picker-more = その他
+picker-use-style-order = スタイルの順序を使う
 picker-keep-my-order = 指定した順序を保持
 # $app: the app's own name. The list holds this app's citations from this run of Ibis.
 picker-keep-open = ウインドウを開いたままにする

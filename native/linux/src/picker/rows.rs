@@ -269,11 +269,10 @@ pub(crate) fn display_markup(display: &DisplayTree, text: &str) -> Option<String
 pub(super) fn restored_selection(previous: &[PickerEntry], entries: &[PickerEntry], index: usize) -> usize {
     previous
         .get(index)
-        .and_then(|entry| entry.edit_target.occurrence)
-        .and_then(|id| {
-            entries
-                .iter()
-                .position(|entry| entry.edit_target.occurrence == Some(id))
+        .and_then(|selected| {
+            entries.iter().position(|entry| {
+                entry.row.id == selected.row.id && entry.edit_target.occurrence == selected.edit_target.occurrence
+            })
         })
         .unwrap_or_else(|| index.min(entries.len().saturating_sub(1)))
 }

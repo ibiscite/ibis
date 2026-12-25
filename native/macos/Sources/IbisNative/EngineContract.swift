@@ -3835,6 +3835,14 @@ struct PickerDeliveryReceiptRequest: Codable, Hashable, Sendable {
     let word: WordInsertion?
 }
 
+enum PickerDetailControl: String, Codable, Hashable, Sendable {
+    case locatorKind = "locator-kind"
+    case locatorValue = "locator-value"
+    case prefix = "prefix"
+    case suffix = "suffix"
+    case showAs = "show-as"
+}
+
 struct PickerDetails: Codable, Hashable, Sendable {
     let form: CitationForm?
     let locator: Locator?
@@ -4623,6 +4631,7 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
     let accent: Accent
     let appearance: Appearance
     let density: Density
+    let detailsTabOrder: [PickerDetailControl]
     let doubleClickSends: Bool
     let firstRun: Bool
     let formatScope: PickerFormatScope
@@ -4648,6 +4657,7 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
         case accent = "accent"
         case appearance = "appearance"
         case density = "density"
+        case detailsTabOrder = "details_tab_order"
         case doubleClickSends = "double_click_sends"
         case firstRun = "first_run"
         case formatScope = "format_scope"
