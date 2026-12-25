@@ -202,15 +202,16 @@ impl PreviewSession {
                 }
                 let completion = match work {
                     PreviewWork::Open(_) | PreviewWork::OpenConfigured { .. } => {
-                        let (target, printed, quote, library, profile) = match work {
-                            PreviewWork::Open(target) => (target, None, None, None, None),
+                        let (target, printed, quote, passage, library, profile) = match work {
+                            PreviewWork::Open(target) => (target, None, None, None, None, None),
                             PreviewWork::OpenConfigured {
                                 target,
                                 printed,
                                 quote,
+                                passage,
                                 library,
                                 profile,
-                            } => (target, printed, quote, library, profile),
+                            } => (target, printed, quote, passage, library, profile),
                             _ => unreachable!(),
                         };
                         let file = matches!(target, PreviewTarget::File(_));
@@ -222,7 +223,7 @@ impl PreviewSession {
                             })
                             .map_err(PreviewError::from)
                             .and_then(|()| {
-                                let at = (printed.as_deref(), quote.as_deref());
+                                let at = (printed.as_deref(), quote.as_deref(), passage.as_ref());
                                 shared.open(&engine, target, at, &tried, &cancel, deadline)
                             })
                             .map(|(document, opened)| {

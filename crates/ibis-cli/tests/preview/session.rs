@@ -57,6 +57,7 @@ fn session_shares_a_revision_until_last_close_and_disconnect() {
                 target: PreviewTarget::File(file.clone()),
                 printed: Some("A-3".into()),
                 quote: Some("Turning east".into()),
+                passage: None,
                 library: None,
                 profile: None,
             },
@@ -164,4 +165,88 @@ fn reader_link_reads_identifiers_from_the_frozen_pdf() {
     let details = reader.snapshot_details(bytes.into(), &|| false).unwrap();
     assert_eq!(details.title.as_deref(), Some("The Red Kite"));
     assert_eq!(details.doi.as_deref(), Some("10.5555/kite"));
+}
+
+#[test]
+fn a_pdf_opens_at_the_words_a_search_found_in_it() {
+    use ibis_core::contract::LibraryObject;
+    use ibis_core::search::{SearchContent, SnapshotIndex};
+    use ibis_sources::pdf::invented::invented_pdf;
+
+    if !ibis_engine::test_support::has_pdfium() {
+        return;
+    }
+    let root = ibis_engine::test_support::scratch().unwrap();
+    let pages: Vec<String> = (1..=400)
+        .map(|n| {
+            let heading = format!("Coastal notes {n}\n");
+            let filler = "The ridges of sand move with every tide and\nthe wind that follows it.\n".repeat(20);
+            let found = match n {
+                12 => "shallow water. Then the ridges",
+                310 => "Here the shal-\nlow ridges form in winter",
+                _ => "",
+            };
+            heading + &filler + found
+        })
+        .collect();
+    let pages: Vec<&str> = pages.iter().map(String::as_str).collect();
+    std::fs::write(root.path().join("coast.pdf"), invented_pdf(&pages, None)).unwrap();
+    let bib = root.path().join("coast.bib");
+    std::fs::write(
+        &bib,
+        "@book{coast,title={Coast},author={Vale, Ada},file={:coast.pdf:PDF}}",
+    )
+    .unwrap();
+    let engine = Engine::new().unwrap().without_file_watches();
+    engine.open_file_id(&bib, &Cancellation::default()).unwrap();
+    let snapshot = engine.snapshot().unwrap();
+    let record = |object: &LibraryObject| matches!(object, LibraryObject::Record(_)).then(|| object.id().clone());
+    let item = snapshot
+        .objects()
+        .iter()
+        .find_map(|found| record(&found.object))
+        .unwrap();
+    let mut content = SearchContent::default();
+    content.add_attachment(item.clone(), "shallow water ridges harbor");
+    let index = SnapshotIndex::new(snapshot);
+    let pool = PreviewPool::new(PathBuf::from(env!("CARGO_BIN_EXE_ibis"))).unwrap();
+    let mut session = pool.session(&engine);
+    let mut generation = 0;
+    let view = session.view().unwrap();
+    let mut open = |words: &str, printed: Option<&str>| {
+        generation += 1;
+        let work = PreviewWork::OpenConfigured {
+            target: PreviewTarget::Item {
+                item: ItemSelector::Id(item.clone()),
+                attachment: None,
+            },
+            printed: printed.map(String::from),
+            quote: None,
+            passage: Some(index.passage(words, &item, &content, &|| false).unwrap()),
+            library: None,
+            profile: None,
+        };
+        let job = session.start(view, generation, work).unwrap();
+        let start = std::time::Instant::now();
+        let PreviewResult::Opened(opened) = finish(&mut session, job).unwrap() else {
+            panic!()
+        };
+        eprintln!("{words}: {:?} {:?}", start.elapsed(), opened.sought);
+        opened
+    };
+    let opened = open("vale shallow ridges", None);
+    let hit = opened.hit.clone().unwrap();
+    assert_eq!(opened.sought, Some(Sought { pages: 1, whole: true }));
+    assert_eq!(hit.place.page, 310);
+    assert_eq!((hit.rects.len(), hit.place.y), (2, hit.rects[0].top));
+    // Words the index knows, but no page has.
+    let opened = open("harbor", None);
+    assert_eq!((opened.sought.unwrap().pages, opened.hit.is_none()), (0, true));
+    // Many pages answer equally well, and the first is shown.
+    let opened = open("ridges", None);
+    assert_eq!(opened.sought.unwrap().pages, 400);
+    assert_eq!(opened.hit.as_ref().unwrap().place.page, 1);
+    // A page the person named comes before the words.
+    let opened = open("shallow ridges", Some("2"));
+    assert_eq!((opened.sought, opened.hit.is_none()), (None, true));
 }

@@ -9,6 +9,7 @@ pub(crate) mod shell;
 
 use crate::{Cancellation, Engine, TextAvailability, request::ItemSelector};
 use ibis_core::contract::{EngineError, Fingerprint, ItemRef};
+use ibis_core::search::{Passage, PassagePlace};
 use ibis_os::sync::MutexExt;
 use ibis_sources::pdf::render::{OPEN_TIME, Renderer, Reply, Request};
 use ibis_sources::zotero_local::{AnnotationPlace, ItemAnnotation};
@@ -16,7 +17,7 @@ use std::{
     collections::HashMap,
     path::PathBuf,
     sync::{Arc, Mutex, Weak},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 pub use cache::TileLease;
@@ -90,9 +91,23 @@ pub struct PreviewDocument {
     pub first: Result<PageInfo, RenderError>,
     pub at: Option<u32>,
     pub hit: Option<contract::PreviewHit>,
+    /// How the look for a search's words went, when it was for them.
+    pub sought: Option<Sought>,
     /// The number each page shows, read when a printed page was asked for.
     pub shown: Option<Vec<Option<String>>>,
 }
+
+/// How the look for a search's words in a PDF went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sought {
+    /// How many pages answer the search equally well.
+    pub pages: u32,
+    /// Whether every page could be read in time.
+    pub whole: bool,
+}
+
+/// How long opening a PDF may look for a search's words. The first page waits for it.
+const PASSAGE_TIME: Duration = Duration::from_secs(4);
 
 /// The pages that show the number `printed`, whether or not a citation can carry it.
 pub(super) fn pages_shown<'a>(shown: &'a [Option<String>], printed: &str) -> impl Iterator<Item = u32> + 'a {
@@ -156,6 +171,8 @@ pub enum PreviewWork {
         target: PreviewTarget,
         printed: Option<String>,
         quote: Option<String>,
+        /// The words of the search that found this PDF.
+        passage: Option<Passage>,
         library: Option<crate::settings::LibrarySetting>,
         profile: Option<String>,
     },
@@ -259,7 +276,7 @@ impl Shared {
         &self,
         engine: &Engine,
         target: PreviewTarget,
-        (printed, quote): (Option<&str>, Option<&str>),
+        (printed, quote, passage): (Option<&str>, Option<&str>, Option<&Passage>),
         tried: &Mutex<Tried>,
         cancel: &Cancellation,
         deadline: Instant,
@@ -313,6 +330,12 @@ impl Shared {
             };
             shell::quote_hit(n, &text, quote)
         });
+        // A page the person named is where they want to be.
+        let found = passage.filter(|_| printed.is_none()).map(|passage| {
+            let until = deadline.min(Instant::now() + PASSAGE_TIME);
+            seek(renderer, passage, &stopped, until)
+        });
+        let (sought, hit) = found.map_or((None, hit), |(sought, hit)| (Some(sought), hit));
         drop(guard);
         cancel.check()?;
         Ok((
@@ -324,10 +347,47 @@ impl Shared {
                 first,
                 at,
                 hit,
+                sought,
                 shown,
             },
         ))
     }
+}
+
+/// Reads the pages in order for the best place that has the words. Of places
+/// that answer the search equally well it takes the first.
+fn seek(
+    renderer: &mut Renderer,
+    passage: &Passage,
+    stopped: &dyn Fn() -> bool,
+    until: Instant,
+) -> (Sought, Option<contract::PreviewHit>) {
+    let mut sought = Sought { pages: 0, whole: true };
+    let mut best: Option<(PassagePlace, contract::PreviewHit)> = None;
+    for n in 1..=renderer.pages() {
+        if stopped() || Instant::now() >= until {
+            sought.whole = false;
+            break;
+        }
+        let Ok(Reply::Text(text)) = renderer.call(Request::Text(n), stopped).map(|output| output.reply) else {
+            sought.whole = false;
+            continue;
+        };
+        let Some(place) = passage.place(&text.text) else {
+            continue;
+        };
+        match &best {
+            Some((found, _)) if place.fit < found.fit => {}
+            Some((found, _)) if !place.beats(found) => sought.pages += 1,
+            found => {
+                let same = found.as_ref().is_some_and(|(found, _)| found.fit == place.fit);
+                sought.pages = if same { sought.pages + 1 } else { 1 };
+                let hit = shell::passage_hit(n, &text, &place);
+                best = Some((place, hit));
+            }
+        }
+    }
+    (sought, best.map(|(_, hit)| hit))
 }
 
 fn page(renderer: &mut Renderer, n: u32, stopped: &dyn Fn() -> bool) -> Result<PageInfo, RenderError> {
@@ -445,7 +505,7 @@ impl Document {
                 // Keep inferred contents responsive on a long document. The
                 // native window can still jump and search throughout the PDF.
                 let mut entries = Vec::new();
-                let until = Instant::now() + std::time::Duration::from_millis(450);
+                let until = Instant::now() + Duration::from_millis(450);
                 let running = || stopped() || Instant::now() >= until;
                 for n in 1..=renderer.pages() {
                     if running() || entries.len() >= 256 {

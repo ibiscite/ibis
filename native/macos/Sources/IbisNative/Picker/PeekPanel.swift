@@ -363,6 +363,13 @@ private struct PeekEngineView: View {
             }
             if let document = reader.document {
                 Divider()
+                if let status = reader.status {
+                    Text(status).macTextStyle(.subheadline).foregroundStyle(supportingInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, DesignTokens.gapGroup)
+                        .padding(.top, DesignTokens.gapRelated)
+                }
                 controls(document)
             }
         }
