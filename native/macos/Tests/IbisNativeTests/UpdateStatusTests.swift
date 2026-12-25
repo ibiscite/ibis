@@ -148,7 +148,7 @@ final class UpdateStatusTests: XCTestCase {
     @MainActor
     func testARequestedRestartWaitsOnlyForTheCitationAndASecondBlockStagesAgain() {
         var citing = true, first = 0, second = 0
-        let staged = StagedUpdate(canRestart: { !citing }, isIdle: { false }, defaults: TestDefaults(), interval: 3600)
+        let staged = StagedUpdate(canRestart: { !citing }, isIdle: { false }, defaults: MemoryPreferences(), interval: 3600)
         staged.stage { first += 1 }
         XCTAssertFalse(staged.request(), "a citation in progress holds even a requested restart")
         XCTAssertFalse(staged.installIfIdle())
@@ -168,7 +168,7 @@ final class UpdateStatusTests: XCTestCase {
     @MainActor
     func testWithAutomaticUpdatesOffOnlyTheButtonInstallsAndItRetriesSoon() async throws {
         var citing = false, installs = 0
-        let staged = StagedUpdate(canRestart: { !citing }, isIdle: { true }, defaults: TestDefaults(), interval: 3600)
+        let staged = StagedUpdate(canRestart: { !citing }, isIdle: { true }, defaults: MemoryPreferences(), interval: 3600)
         staged.quiet = false
         staged.stage { installs += 1 }
         try await Task.sleep(for: .milliseconds(100))

@@ -716,6 +716,11 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
+    /// Reads the Word document while the person chooses, so Return waits less.
+    @MainActor func readAhead(_ destination: AccessibilityWindow.WordDestination) {
+        if insertWord == nil { destination.readAhead(binary, configuration) }
+    }
+
     /// A nonzero write receipt is reported to the daemon even when paste is
     /// refused. The shell holds the daemon's grant through copy and paste.
     ///
@@ -790,7 +795,7 @@ final class EngineClient: @unchecked Sendable {
                         effect = .destinationSent(copied: receipt != 0, send: sent)
                     } else {
                         switch result {
-                        case nil where word == .unconfirmed: effect = .unknown(uncertainty: .wordField)
+                        case nil where word == .unconfirmed || word == .trackingOff: effect = .unknown(uncertainty: .wordField)
                         case nil: effect = .writeFailed
                         case IbisPasted: effect = held ? .wordInserted : .pasteSent
                         case let result?:
