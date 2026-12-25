@@ -254,6 +254,9 @@
             "files_readable": {
               "type": "boolean"
             },
+            "guidance": {
+              "type": "string"
+            },
             "library_notes": {
               "items": {
                 "type": "string"
@@ -522,6 +525,9 @@
       "oneOf": [
         {
           "properties": {
+            "guidance": {
+              "type": "string"
+            },
             "libraries": {
               "items": {
                 "properties": {
@@ -698,6 +704,9 @@
               },
               "type": "array"
             },
+            "guidance": {
+              "type": "string"
+            },
             "keys": {
               "type": "integer"
             },
@@ -836,6 +845,9 @@
               },
               "type": "array"
             },
+            "guidance": {
+              "type": "string"
+            },
             "more": {
               "type": "integer"
             },
@@ -905,6 +917,9 @@
       "oneOf": [
         {
           "properties": {
+            "guidance": {
+              "type": "string"
+            },
             "locales": {
               "type": "array"
             },
@@ -999,6 +1014,9 @@
             "complete": {
               "type": "boolean"
             },
+            "guidance": {
+              "type": "string"
+            },
             "related": {},
             "source_health": {}
           },
@@ -1051,6 +1069,9 @@
           "properties": {
             "failed": {
               "type": "integer"
+            },
+            "guidance": {
+              "type": "string"
             },
             "ocr_page": {},
             "ocr_pages": {},
@@ -1128,6 +1149,9 @@
                 "type": "object"
               },
               "type": "array"
+            },
+            "guidance": {
+              "type": "string"
             },
             "library_notes": {
               "items": {
@@ -1218,6 +1242,9 @@
         {
           "properties": {
             "attachment": {
+              "type": "string"
+            },
+            "guidance": {
               "type": "string"
             },
             "library_notes": {
@@ -1327,6 +1354,9 @@
             "complete": {
               "type": "boolean"
             },
+            "guidance": {
+              "type": "string"
+            },
             "library_notes": {
               "items": {
                 "type": "string"
@@ -1418,6 +1448,9 @@
           "properties": {
             "already_queued_or_indexed": {
               "type": "integer"
+            },
+            "guidance": {
+              "type": "string"
             },
             "progress": {},
             "queued": {
@@ -1515,6 +1548,9 @@
                 "string",
                 "null"
               ]
+            },
+            "guidance": {
+              "type": "string"
             },
             "library_notes": {
               "items": {
@@ -1621,6 +1657,9 @@
             "attachment": {
               "type": "string"
             },
+            "guidance": {
+              "type": "string"
+            },
             "height": {
               "type": "integer"
             },
@@ -1707,6 +1746,9 @@
             },
             "bytes": {
               "type": "integer"
+            },
+            "guidance": {
+              "type": "string"
             },
             "library_notes": {
               "items": {
@@ -1795,6 +1837,9 @@
       "oneOf": [
         {
           "properties": {
+            "guidance": {
+              "type": "string"
+            },
             "highlights": {
               "items": {
                 "required": [
@@ -1901,6 +1946,9 @@
             "citation": {
               "type": "string"
             },
+            "guidance": {
+              "type": "string"
+            },
             "id": {},
             "open_pdf": {},
             "record": {},
@@ -1973,6 +2021,9 @@
             "checks": {
               "type": "array"
             },
+            "guidance": {
+              "type": "string"
+            },
             "unresolved_citations": {
               "type": "integer"
             }
@@ -2042,6 +2093,9 @@
           "properties": {
             "checks": {
               "type": "array"
+            },
+            "guidance": {
+              "type": "string"
             },
             "not_checked": {
               "type": "integer"
@@ -2113,6 +2167,9 @@
               "type": "array"
             },
             "diff": {
+              "type": "string"
+            },
+            "guidance": {
               "type": "string"
             },
             "held_back": {
@@ -2196,6 +2253,9 @@
             "diff": {
               "type": "string"
             },
+            "guidance": {
+              "type": "string"
+            },
             "held_back": {
               "type": "integer"
             },
@@ -2274,6 +2334,9 @@
         {
           "properties": {
             "addition": {
+              "type": "string"
+            },
+            "guidance": {
               "type": "string"
             },
             "key": {
@@ -2358,6 +2421,9 @@
         {
           "properties": {
             "addition": {
+              "type": "string"
+            },
+            "guidance": {
               "type": "string"
             },
             "key": {
@@ -2459,6 +2525,9 @@
               },
               "type": "array"
             },
+            "guidance": {
+              "type": "string"
+            },
             "provenance": {
               "type": "string"
             }
@@ -2523,6 +2592,9 @@
       "oneOf": [
         {
           "properties": {
+            "guidance": {
+              "type": "string"
+            },
             "message": {
               "type": "string"
             },
@@ -2590,6 +2662,9 @@
       "oneOf": [
         {
           "properties": {
+            "guidance": {
+              "type": "string"
+            },
             "message": {
               "type": "string"
             },

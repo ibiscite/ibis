@@ -11,6 +11,7 @@
 //! answer has a size bound. Nothing here opens a network connection.
 #![forbid(unsafe_code)]
 
+use ibis_engine::settings::{self, agent_access};
 use ibis_engine::{Cancellation, Engine, protocol};
 use ibis_os::sync::MutexExt;
 use serde_json::{Value, json};
@@ -44,15 +45,22 @@ const INSTRUCTIONS: &str = "Search the user's reference libraries and format cit
 
 fn instructions(session: &Session) -> String {
     let say = |message| ibis_engine::catalogue::text(message, None, &[]).unwrap_or_default();
-    if !session.search_enabled() {
-        return say("mcp-search-off-instructions");
+    let paused = session.paused();
+    let saved = session.discovery_settings();
+    if !session.search_in(saved.as_ref()) {
+        return say(if paused {
+            "mcp-error-paused"
+        } else {
+            "mcp-search-off-instructions"
+        });
     }
     let mut said = INSTRUCTIONS.to_owned();
     // First, as an app may read no further. The rest holds once access is back.
-    if session.paused() {
+    if paused {
         said = format!("{} {said}", say("mcp-error-paused"));
     }
-    if session.can_add() {
+    let app = session.settings_client.as_deref().unwrap_or(agent_access::MANUAL);
+    if saved.as_ref().is_some_and(|s| agent_access::adding_enabled(s, app)) {
         said = format!("{said} {}", say("mcp-add-instructions"));
     }
     said
@@ -405,14 +413,22 @@ impl Session {
             .is_some_and(|path| ibis_engine::settings::agent_access::paused(path, self.settings_client.as_deref()))
     }
 
+    // Only discovery previews Resume. Never save this copy or use it for calls.
+    fn discovery_settings(&self) -> Option<settings::Settings> {
+        let mut saved = settings::load(self.access_path()?).cites().ok()?.clone();
+        saved.device.pause_ai = false;
+        Some(saved)
+    }
+
+    fn search_in(&self, saved: Option<&settings::Settings>) -> bool {
+        self.settings_client
+            .as_deref()
+            .is_none_or(|id| saved.is_some_and(|s| agent_access::search_enabled(s, id)))
+    }
+
     fn search_enabled(&self) -> bool {
-        self.settings_client.as_deref().is_none_or(|app| {
-            self.access_path().is_some_and(|path| {
-                ibis_engine::settings::load(path)
-                    .cites()
-                    .is_ok_and(|saved| ibis_engine::settings::agent_access::search_enabled(saved, app))
-            })
-        })
+        let loaded = self.access_path().map(settings::load);
+        self.search_in(loaded.as_ref().and_then(|s| s.cites().ok()))
     }
 
     fn can_read_highlights(&self) -> bool {
@@ -426,13 +442,6 @@ impl Session {
     fn can_add(&self) -> bool {
         self.access_path()
             .is_some_and(|path| ibis_engine::write::enabled(path, self.settings_client.as_deref()))
-    }
-
-    fn can_propose_output(&self) -> bool {
-        self.settings_client
-            .as_deref()
-            .zip(self.access_path())
-            .is_some_and(|(app, path)| ibis_engine::picker::assistant::permitted(path, app))
     }
 
     fn record(&self, engine: &Engine, tool: &str, arguments: &Value, succeeded: bool) {

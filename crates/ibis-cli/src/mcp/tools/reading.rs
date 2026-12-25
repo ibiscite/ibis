@@ -68,13 +68,7 @@ pub(super) const TOOLS: &[Tool] = &[
 pub(in crate::mcp) const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Whether some open library lets AI apps read its attachment text.
-pub(super) fn offered(engine: &Engine, session: &Session) -> bool {
-    let Some(path) = session.access_path() else {
-        return false;
-    };
-    let loaded = ibis_engine::settings::load(path);
-    let Ok(settings) = loaded.cites() else { return false };
-    let app = session.settings_client.as_deref();
+pub(super) fn offered(engine: &Engine, settings: &ibis_engine::settings::Settings, app: Option<&str>) -> bool {
     engine.libraries().is_ok_and(|listed| {
         listed
             .libraries
