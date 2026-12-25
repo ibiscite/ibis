@@ -294,6 +294,26 @@ fn a_reference_says_where_to_change_it() {
     assert_eq!(json!(edit.target), json!({"command":"reveal","path":file}));
 }
 
+/// The details say when a page was read, in words, and leave out what only a program reads.
+#[test]
+fn details_give_the_access_date_and_no_number_of_the_source() {
+    let mut page = Page::named(
+        "library.json",
+        r#"[{"id":"4711","citation-key":"lamp","type":"webpage","title":"Invented lamp",
+            "accessed":{"date-parts":[[2026,3,9]]}}]"#,
+    );
+    let item = page.all().rows.remove(0).item;
+    let view = page.read(HomeLibraryQuery {
+        selected: Some(item),
+        ..Default::default()
+    });
+    let details = json!(view.selected.unwrap());
+    let shown = details.to_string();
+    assert!(shown.contains("2026"), "{shown}");
+    assert!(!shown.contains(r#""label":"id""#), "{shown}");
+    assert!(!shown.contains("date-parts"), "{shown}");
+}
+
 /// Nobody can add to a format Ibis only reads.
 #[test]
 fn a_library_ibis_only_reads_offers_no_new_reference() {
