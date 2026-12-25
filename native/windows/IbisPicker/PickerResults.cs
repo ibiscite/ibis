@@ -38,6 +38,11 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
             .Where(part => !string.IsNullOrWhiteSpace(part)).Select(part => $"\u2068{part}\u2069"));
     }
 
+    private PickerRowFlag? Flag => Row.Flag is { Kind: not PickerRowFlagKind.DeadLink } flag ? flag : null;
+    public string FlagTitle => Flag?.Title ?? "";
+    public string FlagLine => Flag?.Line ?? "";
+    public Visibility FlagVisibility => Flag is null ? Visibility.Collapsed : Visibility.Visible;
+
     public string AddedLabel => SettingsDeclaration.Text("cited");
     public Visibility AddedVisibility { get; private set; } = Visibility.Collapsed;
     /// <summary>A reference row can be added or removed with the mouse; a command row cannot.</summary>
@@ -83,7 +88,7 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
         string? bylineKind = Row.ItemType is "dataset" or "software" ? Row.KindLabel : null;
         string?[] parts = !Toggles
             ? [Row.Title, Refusal, Shortcut]
-            : [Row.Title, Row.Flag?.Title, .. Row.Authors, Row.Journal, bylineKind, Row.DateText, Note, .. Row.MatchReasons,
+            : [Row.Title, FlagTitle, .. Row.Authors, Row.Journal, bylineKind, Row.DateText, Note, .. Row.MatchReasons,
                 AddedVisibility == Visibility.Visible ? AddedLabel : null, bylineKind is null ? Row.KindLabel : null, Row.CitationKey];
         return string.Join(", ", parts.Where(part => !string.IsNullOrWhiteSpace(part)).Select(part => $"\u2068{part}\u2069"));
     }
@@ -92,7 +97,7 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
         Row.Command == next.Command && (next.Command is not { } id ||
             (commands?.FirstOrDefault(action => action.Id == id) is { } current &&
              Shortcut == (PickerKeys.Shown(current) ?? "") && Refusal == current.Refusal?.Text)) &&
-        Row.Id == next.Id && Row.Title == next.Title &&
+        Row.Id == next.Id && Row.Title == next.Title && Row.Flag == next.Flag &&
         Row.Bylines.SequenceEqual(next.Bylines) && Row.MatchReasons.SequenceEqual(next.MatchReasons) &&
         Row.DateText == next.DateText && Row.ItemType == next.ItemType && Row.KindLabel == next.KindLabel && Note == nextNote;
 }

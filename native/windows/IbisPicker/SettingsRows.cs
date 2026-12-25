@@ -280,13 +280,9 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                         ShowProblem(null);
                         openFile!(this);
                     },
-                    SettingsButtonCommand.ResetSettings => () =>
-                    {
-                        ShowProblem(null);
-                        ConfirmReset();
-                    },
-                    SettingsButtonCommand.RepairIbis => () => Maintain(MaintenanceAction.Repair),
-                    SettingsButtonCommand.RemoveIbis => () => Maintain(MaintenanceAction.Uninstall),
+                    SettingsButtonCommand.ResetSettings => () => RunDialog(ConfirmReset),
+                    SettingsButtonCommand.RepairIbis => () => RunDialog(() => Maintain(MaintenanceAction.Repair)),
+                    SettingsButtonCommand.RemoveIbis => () => RunDialog(() => Maintain(MaintenanceAction.Uninstall)),
                     SettingsButtonCommand.ReloadLibrary => reloadLibrary,
                     SettingsButtonCommand.OpenPage or SettingsButtonCommand.OpenLanguageSettings =>
                         throw new InvalidOperationException(actionKey.ToString()),
@@ -345,8 +341,20 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             state.Text = saved?.RowStates?.FirstOrDefault(shown => shown.Row == row)?.Text ?? "";
     }
 
+    private bool dialogOpen;
+
+    private async void RunDialog(Func<Task> show)
+    {
+        if (dialogOpen || closed)
+            return;
+        ShowProblem(null);
+        dialogOpen = true;
+        try { await show(); }
+        finally { dialogOpen = false; }
+    }
+
     /// <summary>Reset asks first, as on the Mac; Cancel is the default, and Undo stays for a few seconds after.</summary>
-    private async void ConfirmReset()
+    private async Task ConfirmReset()
     {
         if (window.Content is not FrameworkElement { XamlRoot: { } root } content || closed)
             return;
@@ -367,11 +375,10 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     /// Repair or Remove Ibis: the engine's plan, confirmed, then what happened. Remove ends as
     /// Windows apps do: Ibis stops starting with Windows, opens Installed apps and quits.
     /// </summary>
-    private async void Maintain(MaintenanceAction action)
+    private async Task Maintain(MaintenanceAction action)
     {
         if (window.Content is not FrameworkElement { XamlRoot: { } root } content || closed)
             return;
-        ShowProblem(null);
         try
         {
             using var engine = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,

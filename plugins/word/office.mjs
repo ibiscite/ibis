@@ -6,7 +6,7 @@
 //
 // A field is `b<n>` (the nth field of the main text), `n<note>.<n>` (in a
 // footnote) or `e<note>.<n>` (in an endnote), counted from 1 as Word counts.
-import { checkUnchanged, editText, joinPrefs, PLACEHOLDER, PREF, prefPieces, WordActionError } from "./client.mjs";
+import { checkUnchanged, editText, isBibliography, joinPrefs, PLACEHOLDER, PREF, prefPieces, WordActionError } from "./client.mjs";
 
 // Word for Windows gives a new Addin field no result, so text written into it
 // lands after the field. A field from Open XML keeps an empty result to fill.
@@ -736,7 +736,7 @@ export function styledRuns(xml) {
   const body = xml.match(/<w:body>([\s\S]*)<\/w:body>/)?.[1] ?? "";
   return [...body.matchAll(/<w:r(?:\s[^>]*)?>([\s\S]*?)<\/w:r>/g)].flatMap(([, run]) => {
     const look = run.match(/<w:rPr>([\s\S]*?)<\/w:rPr>/)?.[1] ?? "";
-    const value = (name) => look.match(new RegExp(`<w:${name}(?:\\s+w:val="([^"]*)")?[^>]*>`));
+    const value = (name) => look.match(new RegExp(`<w:${name}(?=[\\s/>])(?:\\s+w:val="([^"]*)")?[^>]*>`));
     const on = (name) => {
       const found = value(name);
       return Boolean(found) && !["0", "false", "off", "none"].includes(found[1]);
@@ -1011,7 +1011,7 @@ export function textDocument(office, { rows = false, nowhere, unsaved, around = 
         const edit = edits.get(field.id);
         if (!edit) continue;
         const lines = edit.paragraphs.map((runs) => runs.map((run) => run.text).join(""));
-        if (edit.code.includes("ZOTERO_BIBL")) {
+        if (isBibliography(edit)) {
           if (rows) await put(lines.map((line) => [line]), office.CoercionType.Matrix);
           else {
             const at = await around();

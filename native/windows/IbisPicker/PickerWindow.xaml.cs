@@ -1141,6 +1141,7 @@ public sealed partial class PickerWindow : Window
         ShowResultsArea();
         ShowFooter();
         ShowPreviewStrip();
+        UpdatePeek();
         if (!detailsOpen && active && Search.IsEnabled)
             Search.Focus(FocusState.Programmatic);
         return true;

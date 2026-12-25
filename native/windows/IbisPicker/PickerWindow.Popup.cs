@@ -486,7 +486,7 @@ public sealed partial class PickerWindow
         bool shown = AppWindow.IsVisible;
         pickerDialog?.Hide();
         openFlyout?.Hide();
-        ClosePeek();
+        HidePeek();
         EndPractice();
         if (shown && !forDelivery && !keepCapture)
         {

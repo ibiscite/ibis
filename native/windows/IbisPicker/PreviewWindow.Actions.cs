@@ -184,12 +184,12 @@ public sealed partial class PreviewWindow
         }
         else if (typing)
             return;
-        else if (control && args.Key == VirtualKey.C && selection is not null)
-            _ = RunAction("copy");
         else if (args.Key == VirtualKey.Enter && FindField.FocusState != FocusState.Unfocused)
             MoveMatch(Held(VirtualKey.Shift) ? -1 : 1);
         else if (FindField.FocusState != FocusState.Unfocused || document is not { } opened)
             return;
+        else if (control && args.Key == VirtualKey.C && selection is not null)
+            _ = RunAction("copy");
         else if (args.Key is VirtualKey.PageUp or VirtualKey.PageDown || alt && args.Key is VirtualKey.Up or VirtualKey.Down)
             NavigateTo(new(args.Key is VirtualKey.PageUp or VirtualKey.Up
                 ? Math.Max(1, place.Page - 1) : Math.Min(opened.Pages, place.Page + 1)));
