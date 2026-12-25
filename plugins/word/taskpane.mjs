@@ -594,7 +594,7 @@ export function mountPane(page, office, word, host, platform) {
           node.addEventListener("click", event => {
             // Only the engine moves selection, for pointer and keyboard alike.
             event.stopPropagation();
-            if (busy) return;
+            if (busy || event.detail > 1) return;
             input.focus({ preventScroll: true });
             card?.end();
             void act({ intent: "highlight", item: row.id }).catch(failed);
@@ -1032,9 +1032,13 @@ export function mountPane(page, office, word, host, platform) {
   // grants it as Word's citation fields hold it, the pane writes it, then
   // says the write ended. Text before it, such as a quotation, goes in first.
   async function insertCitation(before, clicked = null) {
-    if (chosenDetails()) await addHighlighted();
-    const seen = clicked ?? library.seen();
+    if (chosenDetails()) {
+      await addHighlighted();
+      // The clicked row is in the citation now, with its details.
+      clicked = null;
+    }
     const shown = library.state()?.revision;
+    const seen = clicked ?? library.seen();
     const state = await library.act({ intent: "enter", seen, shown, clicked, page: null, run_action: false });
     // A guess the person has not seen stays up to choose from.
     if (!state.deliver || !state.screen.preview) return;
