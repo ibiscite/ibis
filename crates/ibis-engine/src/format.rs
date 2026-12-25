@@ -45,9 +45,10 @@ fn kind(app: Option<&AppId>) -> (FormatKind, &'static str, bool) {
     }
 }
 
-/// A listed output of the right kind, by id; anything else reads as no choice.
+/// Ignore choices for the other kind of app. Preserve unavailable document styles.
 fn listed(id: Option<&str>, kind: FormatKind) -> Option<std::borrow::Cow<'static, outputs::OutputInfo>> {
-    outputs::find(id?).filter(|entry| kind_of(&entry.output) == kind)
+    let entry = outputs::or_default(Some(id?));
+    (kind_of(&entry.output) == kind).then_some(entry)
 }
 
 fn choice(entry: &outputs::OutputInfo, from: FormatFrom, kind: FormatKind) -> FormatChoice {
@@ -67,7 +68,10 @@ pub fn choose(settings: &Settings, app: Option<&AppId>) -> FormatChoice {
         return chosen;
     }
     // This app's format was chosen in it, so it holds whatever its kind.
-    if let Some(entry) = app.and_then(|app| settings.app_output(app)).and_then(outputs::find) {
+    if let Some(entry) = app
+        .and_then(|app| settings.app_output(app))
+        .map(|id| outputs::or_default(Some(id)))
+    {
         return choice(&entry, FormatFrom::App, kind);
     }
     usual(settings, app)
@@ -104,7 +108,7 @@ pub fn choose_at(settings: &Settings, app: Option<&AppId>, site: Option<&AppId>)
     let owner = kind_owner(app, site);
     let mut chosen = if let Some(chosen) = writing_choice(settings, app, owner) {
         chosen
-    } else if let Some(entry) = settings.app_output(at).and_then(outputs::find) {
+    } else if let Some(entry) = settings.app_output(at).map(|id| outputs::or_default(Some(id))) {
         choice(&entry, FormatFrom::App, kind(owner).0)
     } else if lookup(at).is_some() {
         usual(settings, Some(at))
@@ -122,7 +126,7 @@ pub fn usual_at(settings: &Settings, app: Option<&AppId>, site: Option<&AppId>) 
 
 /// The app or website whose remembered format [`choose_at`] uses, if one does.
 pub fn remembered_for<'a>(settings: &Settings, app: Option<&'a AppId>, site: Option<&'a AppId>) -> Option<&'a AppId> {
-    let saved = |id: &&AppId| settings.app_output(id).and_then(outputs::find).is_some();
+    let saved = |id: &&AppId| settings.app_output(id).is_some();
     match site_for(app, site) {
         Some(site) if saved(&site) => Some(site),
         Some(site) if lookup(site).is_some() => None,
@@ -163,7 +167,7 @@ fn usual_of(settings: &Settings, kind: FormatKind, suggestion: &str) -> FormatCh
     if let Some(entry) = listed(yours, kind) {
         return choice(&entry, FormatFrom::Yours, kind);
     }
-    let entry = outputs::find(suggestion).unwrap_or_else(|| outputs::or_default(None));
+    let entry = outputs::or_default(Some(suggestion));
     choice(&entry, FormatFrom::Suggestion, kind)
 }
 
@@ -171,7 +175,13 @@ fn usual_of(settings: &Settings, kind: FormatKind, suggestion: &str) -> FormatCh
 /// session: its format, in any kind of app, since the person chose it there.
 pub fn for_writing(output: &OutputSpec, writing: WritingName, app: Option<&AppId>) -> FormatChoice {
     FormatChoice {
-        id: outputs::named(output).map(|entry| entry.id.clone()),
+        id: outputs::named(output)
+            .map(|entry| entry.id.clone())
+            .or_else(|| match output {
+                OutputSpec::Csl { style } => Some(style.clone()),
+                OutputSpec::Preset { name } => Some(name.clone()),
+                _ => None,
+            }),
         output: output.clone(),
         from: FormatFrom::Writing,
         kind: kind(app).0,

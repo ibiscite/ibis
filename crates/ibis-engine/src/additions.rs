@@ -159,6 +159,7 @@ struct State {
     undo: Option<ProjectAppendUndo>,
     notice: Option<ProjectNotice>,
     desktops: Vec<Weak<Subscription>>,
+    awaiting_confirmation: usize,
     language: Language,
 }
 
@@ -381,6 +382,23 @@ impl Additions {
             state.undo = None;
             state.publish();
         }
+    }
+
+    pub fn has_desktop(&self) -> bool {
+        self.0
+            .state
+            .recover_lock()
+            .desktops
+            .iter()
+            .any(|desktop| desktop.strong_count() > 0)
+    }
+
+    pub fn awaiting_confirmation(&self) -> usize {
+        self.0.state.recover_lock().awaiting_confirmation
+    }
+
+    pub fn set_awaiting_confirmation(&self, count: usize) {
+        self.0.state.recover_lock().awaiting_confirmation = count;
     }
 
     pub fn listen(&self, desktop: &Arc<Subscription>, language: Language) {

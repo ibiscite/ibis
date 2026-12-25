@@ -296,8 +296,11 @@ pub enum PreviewEffect {
         text: String,
         html: Option<String>,
         rtf: Option<String>,
+        notice: Option<String>,
     },
-    Added {},
+    Added {
+        notice: Option<String>,
+    },
     Print {
         path: String,
         lease: u64,

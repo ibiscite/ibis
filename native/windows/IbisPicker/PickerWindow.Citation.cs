@@ -243,10 +243,10 @@ public sealed partial class PickerWindow
             };
             row.Click += (_, _) => EditDetails(entry.EditTarget);
             AutomationProperties.SetName(row, title);
-            var host = new Grid();
-            host.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            host.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            host.Children.Add(row);
+            var place = new Grid();
+            place.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            place.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            place.Children.Add(row);
             if (entry.EditTarget.Occurrence is { } added)
             {
                 var remove = new Button
@@ -260,16 +260,16 @@ public sealed partial class PickerWindow
                 ToolTipService.SetToolTip(remove, label);
                 remove.Click += (_, _) => SubmitAct(new PickerIntentRemove(item, Occurrence: added));
                 Grid.SetColumn(remove, 1);
-                host.Children.Add(remove);
+                place.Children.Add(remove);
                 bool hovered = false;
                 void UpdateRemove() => remove.Opacity = hovered || row.FocusState != FocusState.Unfocused ||
                     remove.FocusState != FocusState.Unfocused ? 1 : 0;
-                host.PointerEntered += (_, _) => { hovered = true; UpdateRemove(); };
-                host.PointerExited += (_, _) => { hovered = false; UpdateRemove(); };
-                host.GotFocus += (_, _) => UpdateRemove();
-                host.LostFocus += (_, _) => UpdateRemove();
+                place.PointerEntered += (_, _) => { hovered = true; UpdateRemove(); };
+                place.PointerExited += (_, _) => { hovered = false; UpdateRemove(); };
+                place.GotFocus += (_, _) => UpdateRemove();
+                place.LostFocus += (_, _) => UpdateRemove();
             }
-            list.Children.Add(host);
+            list.Children.Add(place);
         }
         if (mode != PickerMode.References)
             focused = 0;

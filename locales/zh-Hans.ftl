@@ -10,7 +10,7 @@ app-settings-error-invalid = 设置文件无效。请打开“设置”进行检
     .settings = settings.json 无效，因此 Ibis 正在使用你上次有效的设置。
 
 -proposal-ask-again = 请让提出此更改的应用重新提议。
-reason-unknown-style = 没有该名称的样式。
+reason-unknown-style = 找不到所选样式。请在“设置”›“引用”中添加其 .csl 文件，或选择其他样式。
 reason-unknown-output = 没有该 ID 的输出。
 reason-unknown-locale = 该引用语言不可用。
 reason-duplicate-key = 文献库中有多个条目使用此引用键，因此 Ibis 会全部跳过。请为每个条目设置唯一的键。
@@ -241,7 +241,6 @@ picker-native-login-item-remove = 移除登录项
 picker-native-window-menu = 窗口
 picker-native-close-window = 关闭窗口
 picker-native-help-menu = 帮助
-picker-native-paste-step-return = 请返回你的文稿并再次打开 Ibis。按 Return 键重试。
 picker-native-shortcut-needs-modifier =
     { $platform ->
         [windows] 请包含 Ctrl 或 Alt。仅 Shift 不够。
@@ -275,7 +274,6 @@ picker-format-remembered = 已为 { $app } 记住。
 picker-format-suggested = 为 { $app } 建议。
 picker-format-held = { $format } 仅用于本次粘贴。
 picker-pick-heading-default = 默认格式
-picker-pick-heading-this-paste = 仅本次粘贴
 picker-citation-details = 引用详细信息
 picker-details = 详细信息
 picker-dismiss = 关闭
@@ -455,7 +453,7 @@ picker-word-refused =
         [another-work] 未插入。{ word-pane-refusal-another-work }
         [citation] 未插入。文稿的引用样式无法格式化此引用。
         [locator] 未插入。文稿的引用样式无法显示你输入的页码或章节。
-        [style] 未插入。Ibis 无法使用此文稿的引用样式。请为文稿选择其他样式。
+        [style] 未插入。 请在“设置”›“引用”中添加 .csl 文件，或选择其他样式。
         [too-large] 未插入。{ word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
@@ -519,7 +517,6 @@ picker-keys-deliver = 粘贴与拷贝
 picker-format-pin = 固定格式
 picker-format-unpin = 取消固定格式
 picker-format-remember-app = 设为此应用的默认格式
-picker-format-menu-remembered = 为此应用记住的格式：{ $format }
 picker-format-options = 格式选项
 picker-format-back-to-references = 返回参考文献
 picker-native-app = Ibis
@@ -537,6 +534,7 @@ picker-native-start-over = 重新开始
 picker-native-resumed-now = 从上次离开的地方继续，刚刚
 picker-native-format = 格式
 picker-native-cite-highlight = 引用此页
+picker-missing-style = 样式缺失
 picker-native-format-value = 格式，{ $format }
 picker-native-search-hint = 可按文献库中的任何内容搜索。
 picker-type-for-actions = 输入 > 查看命令
@@ -689,8 +687,6 @@ picker-allow-paste = 打开粘贴…
 picker-native-secure-input-shortcut = “安全键盘输入”已打开。快捷键可能不可用。
 picker-native-access-title = 允许 { $app } 粘贴
 picker-native-access-why = { $app } 需要辅助功能权限，才能在你来自的应用中按 ⌘V。它绝不会读取你输入的内容。
-picker-native-access-turn-on = 在列表中打开 { $app }
-picker-native-access-drag = 列表中没有？请将此图标拖入。
 picker-native-move-earlier = 前移
 picker-native-main-menu = 主菜单
 picker-native-move-later = 后移
@@ -702,8 +698,6 @@ picker-native-read-more = { $count ->
 picker-native-engine-disconnected = Ibis 引擎已停止。请重试。
 picker-native-engine-invalid = Ibis 引擎发送了无效的响应。
 picker-native-editor-delivery-unconfirmed = Ibis 无法确认编辑器是否已收到引文。
-picker-native-engine-peer = Ibis 无法验证其本地引擎。
-picker-native-engine-newer = 有更新版本的 Ibis 正在运行。请退出此 Ibis 并打开较新的版本。
 picker-native-engine-launch = Ibis 无法启动其本地引擎。
 picker-native-engine-busy = 另一个 Ibis 送出操作正在进行。
 picker-native-engine-changed = 引用已更改。请检查后重试。
@@ -818,7 +812,6 @@ settings-about = 关于 Ibis
 settings-list-search = 搜索
 settings-search = 搜索设置
 settings-no-results = 没有与“{ $query }”匹配的设置
-about-version = 版本 { $version }
 general-login-place =
     { $platform ->
         [macos] “系统设置”>“通用”>“登录项”
@@ -1344,9 +1337,6 @@ onboarding-title = 欢迎使用 Ibis
 onboarding-progress = 第 { $value } 步，共 { $count } 步
 onboarding-back = 返回
 onboarding-next = 继续
-onboarding-card-title = 按 { $value } 打开 Ibis
-onboarding-card-line = Ibis 打开后，这张卡片会关闭。
-onboarding-card-taken = 另一个应用正在使用 { $value }。
 onboarding-card-change = 更改快捷键
 onboarding-card-close = 关闭
 look-text-size-line = 选取器和“设置”中文字的大小。
@@ -1373,7 +1363,6 @@ about-website = 网站
 about-source = 源代码
 about-problem = 报告问题
 about-licences = 许可证
-about-free = 基于 AGPL 3.0 的自由软件
 
 ## The Word pane and Obsidian
 
@@ -1496,7 +1485,7 @@ word-pane-action-clues-changed = 文档已更改。请重新查找占位符。
 word-pane-action-field-missing = Word 未保留新域。
 word-pane-action-clues-not-formatted = Ibis 未能为所有选定的占位符设置格式。
 word-pane-refusal-no-style = 请为此文稿选择引用样式。
-word-pane-refusal-unknown-style = Ibis 无法识别此引用样式。
+word-pane-refusal-unknown-style = 引用样式不可用。请在“设置”›“引用”中添加 .csl 文件，或选择其他样式。
 word-pane-refusal-unreadable-prefs = Ibis 无法读取此文稿中的引用偏好设置。
 word-pane-refusal-unreadable-field = Ibis 无法读取某条引用。请检查是否缺少参考文献，并尝试“替换”。
 word-pane-refusal-second-bibliography = 此文稿已有参考文献表。更新它即可更新其中的条目。
@@ -1912,34 +1901,19 @@ locator-short-timestamp = 时间
 locator-short-title-locator = 标题
 locator-short-version = 版
 locator-short-act = 法案
-reader-cite = 引用此页
 reader-page-in-view = 当前页
 reader-thumbnails = 页面
-reader-pages = PDF 的页面
 reader-region = { $title } 的页面
 reader-page-of = PDF 第 { $index } 页，共 { $count } 页
 reader-page-unavailable = 无法显示 PDF 第 { $index } 页。
-reader-find = 在 PDF 中查找
-reader-find-tip = 在 PDF 中查找（⌘F）
-reader-quick-look = 快速查看
 reader-printed-page = 印刷页码
-reader-printed = 印刷页码
 reader-printed-tip = 输入页面上印的页码
-reader-quote = 拷贝并附上引用
-reader-quote-tip = 拷贝所选内容及其引用
-reader-quote-needs = 请在有印刷页码的页面上选择文本
-reader-quote-copied = 已拷贝带引用的引文。
-reader-quote-failed = 无法拷贝引文。
 reader-no-matches = 没有匹配项
-reader-match = 第 { $index } 个，共 { $count } 个
 reader-previous-match = 上一个匹配项
 reader-next-match = 下一个匹配项
 reader-close-find = 关闭查找
-reader-close-find-tip = 关闭查找（Esc）
-reader-page-thumbnails = 页面缩略图
 reader-recently-cited = 最近引用于
 reader-open-in-zotero = 在 Zotero 中打开
-reader-open-in-zotero-tip = 在 Zotero 中打开此页
 verify-command = 检查引用
 verify-unsupported-file = 请选择受支持的稿件文件。
 verify-in-library = 已在文献库中找到
@@ -2308,7 +2282,6 @@ source-warning-work-limit = 文献库太大，无法完整读取。
 source-warning-invalid-attachment = 有一个附件链接无效。
 source-warning-pdfs-not-kept = 此文件夹中有 Ibis 尚未保存的 PDF。
 choice-use-zotero = 使用 Zotero
-choice-zotero-help = 你的 Zotero 文献库，无论 Zotero 是否打开
 choice-library-file = 选择文献库文件…
 bib-change-apply = { $count ->
    *[other] 应用 { $count } 处更改

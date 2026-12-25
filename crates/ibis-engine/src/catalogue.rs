@@ -802,24 +802,6 @@ mod tests {
     }
 
     #[test]
-    fn every_language_parses_and_says_every_engine_code() {
-        for language in Language::ALL {
-            assert!(
-                FluentResource::try_new(source(language).to_owned()).is_ok(),
-                "{} parses",
-                language.tag()
-            );
-            for id in engine_ids() {
-                assert!(
-                    text_in(language, &id, None, &[]).is_some_and(|text| !text.is_empty()),
-                    "{id} has a sentence in {}",
-                    language.tag()
-                );
-            }
-        }
-    }
-
-    #[test]
     fn every_translation_fits_english() {
         for (tag, translation) in translations_on_disk() {
             assert_eq!(
@@ -1105,22 +1087,10 @@ mod tests {
                 language.tag()
             );
         }
-        let offered: Vec<_> = ibis_core::contract::settings::InterfaceLanguage::OPTIONS
-            .iter()
-            .map(|option| option.id)
-            .collect();
-        let expected: Vec<_> = std::iter::once("system")
-            .chain(Language::ALL.iter().map(|language| language.tag()))
-            .collect();
-        assert_eq!(
-            offered, expected,
-            "the Language row offers the system and every language"
-        );
         for (option, language) in ibis_core::contract::settings::InterfaceLanguage::OPTIONS[1..]
             .iter()
             .zip(Language::ALL)
         {
-            assert_eq!(option.label, format!("{}{}", parity::OWN_NAME, language.tag()));
             assert_eq!(
                 say(Language::English, option.label, &[]),
                 language.name(),

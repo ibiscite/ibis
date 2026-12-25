@@ -34,7 +34,7 @@ pub(super) struct Browser {
     pub waiting: Cell<bool>,
     pub reading: Cell<bool>,
     pub pending: RefCell<Vec<String>>,
-    pub saving: RefCell<Option<adw::Dialog>>,
+    pub saving: RefCell<Option<(adw::Dialog, gtk::Label)>>,
     updating_search: Cell<bool>,
 }
 
@@ -209,8 +209,29 @@ impl Home {
         self.run_in(HomeWork::LibraryChange { change }, HomeSection::Library);
     }
 
+    /// Saves what a form or review holds, right away or after the work under way. The dialog stays until it is saved.
+    pub(super) fn save_from(self: &Rc<Self>, dialog: adw::Dialog, error: gtk::Label, change: HomeLibraryChange) {
+        dialog.set_can_close(false);
+        if self.busy.get() {
+            self.next.replace(Some(Box::new(move |home| home.save_from(dialog.clone(), error.clone(), change.clone()))));
+            return;
+        }
+        self.library.saving.replace(Some((dialog, error)));
+        self.change_library(change);
+    }
+
     pub(super) fn read_library(self: &Rc<Self>) {
         self.load_library(false, false, false)
+    }
+
+    /// The next page, as the end of the list is on screen. Not when the list itself is to be read again.
+    fn more_rows(self: &Rc<Self>) {
+        let more = |view: &HomeLibraryView| view.rows.len() < view.total;
+        if self.library.stale.get() || self.overview_stale.get() {
+            self.read_library();
+        } else if self.library.view.borrow().as_ref().is_some_and(more) {
+            self.load_library(true, false, false);
+        }
     }
 
     /// Zotero is still being read: ask again once the engine expects more.
@@ -233,11 +254,14 @@ impl Home {
     }
 
     fn load_library(self: &Rc<Self>, more: bool, all: bool, again: bool) {
-        // The window's first answer asks for the library itself. Asked at the same time, the second
-        // question would end the first one's connection.
+        // The window's first answer asks for the library itself.
         if self.model.borrow().is_none() || self.busy.replace(true) {
-            if !more {
-                self.library.stale.set(true)
+            if all {
+                self.next.replace(Some(Box::new(|home| home.load_library(false, true, false))));
+            } else if !more {
+                self.library.stale.set(true);
+            } else if self.next.borrow().is_none() {
+                self.next.replace(Some(Box::new(Self::more_rows)));
             }
             return;
         }
@@ -455,9 +479,8 @@ impl Home {
         scroller.connect_edge_reached(move |_, edge| {
             if edge == gtk::PositionType::Bottom
                 && let Some(h) = weak.upgrade()
-                && h.library.view.borrow().as_ref().is_some_and(|v| v.rows.len() < v.total)
             {
-                h.load_library(true, false, false);
+                h.more_rows();
             }
         });
         let empty = adw::StatusPage::builder()
@@ -758,6 +781,13 @@ impl Home {
             glib::Propagation::Proceed
         });
         list.add_controller(keys);
+    }
+
+    /// The keyboard in the search field, with its words selected to type over.
+    pub(super) fn find_in_library(&self) {
+        if let Some(widgets) = self.library.widgets.get() {
+            widgets.search.grab_focus();
+        }
     }
 
     fn choose_nothing(self: &Rc<Self>) {

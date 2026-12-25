@@ -25,7 +25,7 @@ error-cancelled = リクエストはキャンセルされました。
 
 ## Why, when the code alone cannot say.
 
-reason-unknown-style = その名前のスタイルはありません。
+reason-unknown-style = 選択したスタイルが見つかりません。「設定」›「引用」で.cslファイルを追加するか、別のスタイルを選択してください。
 reason-unknown-output = その IDの出力形式はありません。
 reason-unknown-locale = その言語での引用には対応していません。
 reason-duplicate-key = 同じ引用キーを持つ項目がライブラリに複数あるため、Ibisはすべてスキップします。項目ごとに異なるキーを付けてください。
@@ -217,7 +217,6 @@ picker-native-login-item-remove = ログイン項目を削除
 picker-native-window-menu = ウインドウ
 picker-native-close-window = ウインドウを閉じる
 picker-native-help-menu = ヘルプ
-picker-native-paste-step-return = 書類に戻ってIbisを開き直してください。Returnキーを押すと再試行できます。
 picker-native-shortcut-needs-modifier =
     { $platform ->
         [windows] Ctrl キーか Alt キーを含めてください。Shift キーだけでは使えません。
@@ -765,7 +764,6 @@ shortcuts-action-text-size = テキストを大きくまたは小さくする
 
 about-copy-version = バージョンをコピー
 about-version-copied = バージョンをコピーしました。
-about-version = バージョン { $version }
 about-mission = 1つのショートカットで、どのアプリからでもライブラリの参考文献を引用できます。
 about-fact-thoth = 古代エジプトでは、トキは書記の神トートを表していました。
 about-fact-scarlet = ショウジョウトキの鮮やかな赤色は、餌のエビやカニに由来します。
@@ -777,7 +775,6 @@ about-website = ウェブサイト
 about-source = ソースコード
 about-problem = 問題を報告する
 about-licences = ライセンス
-about-free = AGPL 3.0で提供されるフリーソフトウェア
 
 # Settings window pages and visual choices.
 settings-list-search = 検索
@@ -863,41 +860,25 @@ settings-copied-text-words = 通知 コピー クリップボード 確認
 undo-removed = { $reference }を削除しました。
 
 choice-use-zotero = Zoteroを使用
-choice-zotero-help = Zoteroを開いていても、閉じていてもライブラリを利用できます
 choice-library-file = ライブラリファイルを選択…
 keys-shortcut = ショートカット
 
 ## The picker, setup, menus, notices and receipts.
 
-reader-cite = このページを引用
 reader-page-in-view = 表示中のページ
 reader-thumbnails = ページ
-reader-pages = PDFのページ
 reader-region = { $title }のページ
 # The PDF reader beside the picker. $index and $count are numbers.
 reader-page-of = PDF { $index }／{ $count }ページ
 reader-page-unavailable = PDFの{ $index }ページ目を表示できません。
-reader-find = PDF内を検索
-reader-find-tip = PDF内を検索（⌘F）
-reader-quick-look = クイックルック
 reader-printed-page = 印刷ページ番号
-reader-printed = 印刷ページ
 reader-printed-tip = ページに印刷されている番号を入力
-reader-quote = 引用付きでコピー
-reader-quote-tip = 選択したテキストを出典付きでコピー
-reader-quote-needs = ページ番号が印刷されたページでテキストを選択
-reader-quote-copied = 引用文を出典付きでコピーしました。
-reader-quote-failed = 引用文をコピーできませんでした。
 reader-no-matches = 一致はありません
-reader-match = { $index }／{ $count }件
 reader-previous-match = 前の一致箇所
 reader-next-match = 次の一致箇所
 reader-close-find = 検索を閉じる
-reader-close-find-tip = 検索を閉じる（Esc）
-reader-page-thumbnails = ページのサムネール
 reader-recently-cited = 最近の引用先
 reader-open-in-zotero = Zoteroで開く
-reader-open-in-zotero-tip = このページをZoteroで開く
 peek-type = 種類
 key-source-bibtex = BibTeXファイル
 key-source-csl-json = CSL-JSONファイル
@@ -978,9 +959,6 @@ onboarding-title = Ibisへようこそ
 onboarding-progress = ステップ { $value }／{ $count }
 onboarding-back = 戻る
 onboarding-next = 続ける
-onboarding-card-title = { $value } で Ibis を開く
-onboarding-card-line = このカードはIbisが開くと閉じます。
-onboarding-card-taken = 別のアプリが{ $value }を使用しています。
 onboarding-card-change = ショートカットを変更
 onboarding-card-close = 閉じる
 # The Demo window: the real picker over sample references, pasting into a pretend document.
@@ -1023,7 +1001,6 @@ picker-format-remembered = { $app } 用に記憶しました。
 picker-format-suggested = { $app }におすすめの形式です。
 picker-format-held = { $format } は今回のペーストにだけ適用されます。
 picker-pick-heading-default = デフォルトの形式
-picker-pick-heading-this-paste = 今回のペーストのみ
 picker-citation-details = 引用の詳細
 picker-details = 詳細
 picker-undo = 取り消す
@@ -1263,7 +1240,7 @@ picker-word-refused =
         [another-work] 挿入されませんでした。{ word-pane-refusal-another-work }
         [citation] 挿入されませんでした。書類の引用スタイルでは、この引用の書式を設定できません。
         [locator] 挿入されませんでした。書類の引用スタイルでは、入力したページや節を表示できません。
-        [style] 挿入されませんでした。Ibisはこの書類の引用スタイルを使用できません。書類に別のスタイルを選択してください。
+        [style] 挿入されませんでした。 「設定」›「引用」で.cslファイルを追加するか、別のスタイルを選択してください。
         [too-large] 挿入されませんでした。{ word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
@@ -1627,7 +1604,6 @@ palette-no-formats = 該当する形式はありません。
 picker-format-pin = 形式をピンで固定
 picker-format-unpin = 形式の固定を解除
 picker-format-remember-app = このアプリのデフォルトに設定
-picker-format-menu-remembered = このアプリ用に記憶した形式：{ $format }
 picker-format-options = 形式のオプション
 picker-format-back-to-references = 参考文献に戻る
 palette-words-peek = 詳細 プレビュー クイックルック 情報
@@ -1835,6 +1811,7 @@ picker-native-resumed-minutes =
     }
 picker-native-format = 形式
 picker-native-cite-highlight = このページを引用
+picker-missing-style = スタイルが見つかりません
 picker-native-format-value = 形式：{ $format }
 picker-native-search-hint = 著者名やタイトルなど、ライブラリ内の情報で検索できます。
 picker-type-for-actions = 「>」を入力してコマンドを検索
@@ -1993,8 +1970,6 @@ picker-allow-paste = ペーストをオンにする…
 picker-native-secure-input-shortcut = 「セキュアキーボード入力」がオンになっています。ショートカットを使用できない場合があります。
 picker-native-access-title = { $app } にペーストを許可
 picker-native-access-why = { $app } が元のアプリで ⌘V を押すには、アクセシビリティへのアクセスが必要です。入力した内容は読み取りません。
-picker-native-access-turn-on = リストで{ $app }をオンにする
-picker-native-access-drag = リストに表示されていない場合は、このアイコンをリストにドラッグしてください。
 picker-native-move-earlier = 前に移動
 picker-native-main-menu = メインメニュー
 picker-native-move-later = 後ろに移動
@@ -2008,8 +1983,6 @@ picker-native-read-more =
 picker-native-engine-disconnected = Ibisエンジンが停止しました。もう一度お試しください。
 picker-native-engine-invalid = Ibisエンジンは無効な応答を送信しました。
 picker-native-editor-delivery-unconfirmed = Ibisはエディターに引用が届いたことを確認できませんでした。
-picker-native-engine-peer = このコンピュータのIbisエンジンを確認できませんでした。
-picker-native-engine-newer = 新しいバージョンのIbisが起動しています。このIbisを終了し、新しいバージョンを開いてください。
 picker-native-engine-launch = このコンピュータのIbisエンジンを起動できませんでした。
 picker-native-engine-busy = Ibisは別の引用を出力中です。
 picker-native-engine-changed = 引用が変更されました。内容を確認してから、もう一度お試しください。
@@ -2537,7 +2510,7 @@ word-pane-action-clues-changed = 文書が変更されました。仮の引用�
 word-pane-action-field-missing = Wordに新しいフィールドが保持されませんでした。
 word-pane-action-clues-not-formatted = Ibisで選択した仮の引用すべての書式を設定できませんでした。
 word-pane-refusal-no-style = この書類の引用スタイルを選択してください。
-word-pane-refusal-unknown-style = Ibisはこの引用スタイルを認識できません。
+word-pane-refusal-unknown-style = 引用スタイルを使用できません。「設定」›「引用」で.cslファイルを追加するか、別のスタイルを選択してください。
 word-pane-refusal-unreadable-prefs = この書類の引用設定を読み込めませんでした。
 word-pane-refusal-unreadable-field = Ibisは引用を読み込めませんでした。不足している参考文献がないか確認し、「置き換え」を試してください。
 word-pane-refusal-second-bibliography = この書類にはすでに文献リストがあります。更新すると項目が最新になります。

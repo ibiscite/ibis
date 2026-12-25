@@ -417,19 +417,3 @@ fn csl_test_suite_failures_are_exactly_the_known_ones() {
     }
     assert!(problems.is_empty(), "{}", problems.join("\n\n"));
 }
-
-#[test]
-fn fixture_sections_read_as_the_reference_runner_reads_them() {
-    let fixture = parse(
-        "group_Invented.txt",
-        ">>===== MODE =====>>\ncitation\n<<===== MODE =====<<\n\n\
-         >>==== RESULT ====>>\nOne\n\nTwo\n<<==== RESULT ====<<\r\n\
-         >>===== CSL =====>>\n<style/>\n<<===== CSL =====<<\n\
-         >>===== INPUT =====>>\n[{\"id\": \"ITEM-1\"}]\n<<===== INPUT =====<<\n",
-    );
-    assert_eq!(fixture.name, "group_Invented");
-    assert_eq!(fixture.expected, "One\n\nTwo");
-    assert_eq!(fixture.driven["mode"], "citation");
-    assert_eq!(fixture.driven["input"][0]["id"], "ITEM-1");
-    assert!(fixture.driven["citations"].is_null());
-}

@@ -320,10 +320,9 @@ pub(super) fn cite<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     let answer = engine
         .cite_keys(&request, writing, cancel)
         .map_err(|error| match error.reason {
-            Some(ErrorReason::UnknownStyle) if writing.is_none() => Failure::explained(
-                error,
-                unknown_style(args.get_one::<String>("style").map_or("", String::as_str)),
-            ),
+            Some(ErrorReason::UnknownStyle) if writing.is_none() => {
+                Failure::explained(error, unknown_style(&output_name(&output)))
+            }
             Some(ErrorReason::UnknownLocale) if writing.is_none() => Failure::explained(
                 error,
                 cli(

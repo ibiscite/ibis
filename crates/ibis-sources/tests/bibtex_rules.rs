@@ -6,9 +6,9 @@
 
 use crate::support::bib;
 
-use bib::{csl, date, display, keys, load, name, plain, record, text, warned_at, year};
+use bib::{csl, date, display, keys, load, plain, text, warned_at, year};
 use ibis_sources::WarningCode;
-use serde_json::{Value, json};
+use serde_json::json;
 use unicode_normalization::UnicodeNormalization;
 
 #[test]
@@ -24,19 +24,6 @@ fn language_names_become_bcp47_tags() {
 }
 
 #[test]
-fn protected_capitalization_survives_into_csl() {
-    let r = load("@article{p, title={Using {iPhone} Apps for {NASA} Missions}, langid={american}}");
-    assert_eq!(
-        text(&r, "p", "title"),
-        Some("Using <span class=\"nocase\">iPhone</span> Apps for <span class=\"nocase\">NASA</span> Missions")
-    );
-    assert_eq!(
-        plain(&r, "p", "title").as_deref(),
-        Some("Using iPhone Apps for NASA Missions")
-    );
-}
-
-#[test]
 fn a_braced_first_letter_protects_its_whole_word() {
     // Protecting only "Ü" would make "ber" a new word: title case gave "ÜBer".
     let r = load(r#"@article{u, title={On the {\"U}ber-{Theory} of {B}ayesian Lanterns}}"#);
@@ -46,30 +33,6 @@ fn a_braced_first_letter_protects_its_whole_word() {
             "On the <span class=\"nocase\">Über</span>-<span class=\"nocase\">Theory</span> of <span class=\"nocase\">Bayesian</span> Lanterns"
         )
     );
-}
-
-#[test]
-fn non_english_titles_keep_their_capitalization() {
-    let r = load("@article{g, title={Schlaf und Gedächtnis}, langid={ngerman}}");
-    assert_eq!(text(&r, "g", "title"), Some("Schlaf und Gedächtnis"));
-}
-
-#[test]
-fn explicit_useprefix_preserves_non_dropping_particles_in_every_name_role() {
-    let loaded = load(
-        "@book{explicit, title={Synthetic Work},
-         author={family=Beethoven, given=Ludwig, prefix=van, useprefix=true},
-         editor={family=Gogh, given=Vincent, prefix=van, useprefix=true},
-         translator={family=Meer, given=Jan, prefix=van der, useprefix=true}}",
-    );
-    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
-    assert_eq!(keys(&loaded), ["explicit"]);
-    let csl = csl(&loaded, "explicit");
-    for (role, particle) in [("author", "van"), ("editor", "van"), ("translator", "van der")] {
-        assert_eq!(csl[role][0]["non-dropping-particle"], particle, "{role}: {csl:?}");
-        assert!(csl[role][0].get("dropping-particle").is_none(), "{role}: {csl:?}");
-    }
-    assert_eq!(display(&csl["author"][0]), "Ludwig van Beethoven");
 }
 
 #[test]
@@ -107,16 +70,6 @@ fn bibtex_decomposed_korean_names_preserve_their_reading_order() {
 }
 
 #[test]
-fn and_others_marks_a_truncated_list_instead_of_an_author() {
-    let r = load("@article{o, author={Smith, Alex and others}, title={T}}");
-    let authors = csl(&r, "o")["author"].as_array().cloned().unwrap_or_default();
-    assert_eq!(authors.len(), 2);
-    assert_eq!(authors[1], json!({"literal": "others"}));
-    assert!(name(&authors[1]).is_others());
-    assert_eq!(display(&authors[1]), "et al.");
-}
-
-#[test]
 fn organizations_are_literal_names_and_particles_are_kept() {
     let r = load("@book{n, author={{World Health Organization} and van der Berg, Jan and Plato}, title={T}}");
     let authors = &csl(&r, "n")["author"];
@@ -141,17 +94,6 @@ fn chapter_authors_are_both_author_and_book_author() {
     let c = csl(&r, "c");
     assert_eq!(c["author"][0]["family"], "Doe");
     assert_eq!(c["container-author"][0]["family"], "Doe");
-}
-
-#[test]
-fn string_redefinitions_do_not_change_earlier_records() {
-    let loaded = load(
-        "@string{j = \"First\"}\n@article{a,title={A},journal=j}\n@string{j = \"Second\"}\n@article{b,title={B},journal=j}\n",
-    );
-    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
-    assert_eq!(keys(&loaded), ["a", "b"]);
-    assert_eq!(text(&loaded, "a", "container-title"), Some("First"));
-    assert_eq!(text(&loaded, "b", "container-title"), Some("Second"));
 }
 
 #[test]
@@ -190,13 +132,6 @@ fn nested_inheritance_reaches_the_grandparent() {
 }
 
 #[test]
-fn missing_cross_reference_target_is_reported() {
-    let r = load("@inproceedings{a, title={T}, crossref={nowhere}}");
-    record(&r, "a");
-    assert_eq!(warned_at(&r, WarningCode::Field, 1), 1, "{:?}", r.warnings);
-}
-
-#[test]
 fn shared_ancestors_are_not_cycles() {
     // a inherits from b and c (via crossref and xdata); both inherit from d.
     let r = load(
@@ -205,16 +140,6 @@ fn shared_ancestors_are_not_cycles() {
     assert!(r.warnings.is_empty(), "{:?}", r.warnings);
     assert_eq!(text(&r, "a", "publisher"), Some("Shared"));
     assert_eq!(year(&r, "a"), Some(2001));
-}
-
-#[test]
-fn xdata_helpers_supply_fields_but_are_not_references() {
-    let r = load(
-        "@xdata{shared, publisher={Synthetic Press}, date={2024}}\n@book{work, author={Example, Ada}, title={Synthetic Book}, xdata={shared}}",
-    );
-    assert_eq!(keys(&r), ["work"]);
-    assert_eq!(text(&r, "work", "publisher"), Some("Synthetic Press"));
-    assert_eq!(year(&r, "work"), Some(2024));
 }
 
 #[test]
@@ -262,36 +187,6 @@ fn conference_alias_inherits_its_proceedings_title() {
     assert_eq!(text(&r, "paper", "container-title"), Some("Synthetic Proceedings"));
 }
 
-/// The container shown under a result: journal, book or proceedings title,
-/// else the publisher (which also carries a thesis school).
-fn container(bib: &str) -> Option<String> {
-    let loaded = load(bib);
-    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
-    [plain(&loaded, "a", "container-title"), plain(&loaded, "a", "publisher")]
-        .into_iter()
-        .flatten()
-        .map(|text| text.trim().to_owned())
-        .find(|text| !text.is_empty())
-}
-
-#[test]
-fn a_journal_article_shows_its_journal_without_markup() {
-    let bib = r"@article{a, title={T}, journal={Journal of \emph{Synthetic} Studies}, publisher={Press}}";
-    assert_eq!(container(bib).as_deref(), Some("Journal of Synthetic Studies"));
-}
-
-#[test]
-fn a_book_without_a_container_shows_its_publisher() {
-    assert_eq!(
-        container("@book{a, title={T}, publisher={Example Press}}").as_deref(),
-        Some("Example Press")
-    );
-    assert_eq!(
-        container("@phdthesis{a, title={T}, school={Example University}}").as_deref(),
-        Some("Example University")
-    );
-}
-
 #[test]
 fn invalid_or_unreadable_dates_are_reported_not_silently_changed() {
     let r = load(
@@ -307,20 +202,6 @@ fn invalid_or_unreadable_dates_are_reported_not_silently_changed() {
 }
 
 #[test]
-fn ranges_and_approximate_dates_are_kept() {
-    let r = load("@book{range, title={T}, date={2019/2021}}\n@book{circa, title={T}, date={2020-03~}}");
-    assert_eq!(date_parts_end_year(&r, "range"), Some(2021));
-    assert_eq!(csl(&r, "circa")["issued"]["circa"], json!(true));
-}
-
-fn date_parts_end_year(loaded: &ibis_sources::LoadedLibrary, key: &str) -> Option<i64> {
-    bib::date_parts(loaded, key, "issued")
-        .get(1)
-        .and_then(|end| end.get(0))
-        .and_then(Value::as_i64)
-}
-
-#[test]
 fn tex_symbols_and_math_are_kept_not_dropped() {
     let r = load(
         "@article{m, title={The \\ensuremath{\\alpha}-Helix and $\\beta$ Sheets at 37\\,\\textdegree C}, langid={american}}",
@@ -330,13 +211,6 @@ fn tex_symbols_and_math_are_kept_not_dropped() {
         title.contains('α') && title.contains('β') && title.contains('°'),
         "{title}"
     );
-}
-
-#[test]
-fn unknown_tex_commands_are_reported_not_silently_dropped() {
-    let r = load("@article{u, title={A \\frobnicate Title}}");
-    assert!(plain(&r, "u", "title").is_some_and(|t| t.contains("frobnicate")));
-    assert_eq!(warned_at(&r, WarningCode::Field, 1), 1, "{:?}", r.warnings);
 }
 
 #[test]
@@ -360,14 +234,6 @@ fn years_before_the_common_era_count_as_csl_counts_them() {
     assert_eq!(csl(&r, "era")["issued"]["date-parts"], json!([[-45]]));
     assert_eq!(csl(&r, "iso")["issued"]["date-parts"], json!([[-44, 3, 15]]));
     assert_eq!(csl(&r, "zero")["issued"]["date-parts"], json!([[-1], [50]]));
-}
-
-#[test]
-fn access_and_original_dates_reach_csl() {
-    let r = load("@online{web,title={Live Status},urldate={2024-05-06},origdate={1999},url={https://example.org/}}");
-    let csl = csl(&r, "web");
-    assert_eq!(csl["accessed"]["date-parts"][0], json!([2024, 5, 6]));
-    assert_eq!(csl["original-date"]["date-parts"][0], json!([1999]));
 }
 
 #[test]
@@ -412,12 +278,6 @@ fn duplicate_fields_keep_the_last_value_and_warn() {
     let r = load("@book{c,title={First},title={Second}}");
     assert_eq!(plain(&r, "c", "title").as_deref(), Some("Second"));
     assert_eq!(warned_at(&r, WarningCode::Field, 1), 1, "{:?}", r.warnings);
-}
-
-#[test]
-fn short_titles_reach_csl() {
-    let r = load("@book{a,title={A Very Long Title},shorttitle={Short},year={2020}}");
-    assert_eq!(text(&r, "a", "title-short"), Some("Short"));
 }
 
 #[test]

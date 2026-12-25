@@ -434,6 +434,7 @@ internal static class PublicDeadlines
     internal const int Call = 20000;
     internal const int Check = 10000;
     internal const int CheckIdentifiers = 900000;
+    internal const int Choices = 10000;
     internal const int Cite = 10000;
     internal const int Clues = 10000;
     internal const int DeadLinkCheck = 900000;
@@ -2916,7 +2917,8 @@ public sealed partial record IntakeRow(
     [property: JsonPropertyName("details"), JsonRequired] RecordProperty[] Details,
     [property: JsonPropertyName("reason"), JsonRequired] string Reason,
     [property: JsonPropertyName("state"), JsonRequired] IntakeState State,
-    [property: JsonPropertyName("title"), JsonRequired] string Title);
+    [property: JsonPropertyName("title"), JsonRequired] string Title,
+    [property: JsonPropertyName("existing")] ItemRef? Existing = null);
 
 [JsonConverter(typeof(IntakeStateConverter))]
 public enum IntakeState { Selected, Available, Blocked }
@@ -3600,7 +3602,7 @@ public sealed partial record PickerAction(
     [property: JsonPropertyName("refusal")] PickerStatus? Refusal = null);
 
 [JsonConverter(typeof(PickerActionIdConverter))]
-public enum PickerActionId { FocusFooter, Toggle, Page, CitationDetails, AddReference, Peek, QuickLookPdf, OpenReference, Format, WhyFormat, KeepOrder, Undo, Redo, StartOver, ReopenLast, DeliverBibliography, CopyEntry, ReferenceList, RowMenu, ClearSearch, SearchFromScreen, RespondToNotice, DismissNotice, OpenSource, OpenIbisWindow, ShareReferences, VerifyCitations, LocateLibrary, ChooseLibrary, Reload, SortRelevance, SortYear, SortDateAdded, CitedSinceOpening, LargerText, SmallerText, ResetTextSize, LargerPicker, KeepOpen, ResetPosition, Settings, Actions, KeyboardHelp, Copy, Deliver, Practice, LookupOnline, RetractionCheck, FindFreeCopy, DeadLinkCheck, ArchiveLink, SaveArchiveLink, CopyOnlineResult, WordBibliography, WordRefresh, WordRestyle, AllowPaste, AllowFileAccess, Library, OpenAtPage, RevealInZotero, EnableOnlineLookup, AddLookupBibtex, AddLookupZotero, SaveCitationKeys, UndoLookup }
+public enum PickerActionId { FocusFooter, Toggle, Page, CitationDetails, AddReference, Peek, QuickLookPdf, OpenReference, Format, WhyFormat, KeepOrder, Undo, Redo, StartOver, ReopenLast, DeliverBibliography, CopyEntry, ReferenceList, RowMenu, ClearSearch, SearchFromScreen, RespondToNotice, DismissNotice, OpenSource, OpenIbisWindow, ShareReferences, VerifyCitations, LocateLibrary, ChooseLibrary, Reload, SortRelevance, SortYear, SortDateAdded, CitedSinceOpening, LargerText, SmallerText, ResetTextSize, LargerPicker, KeepOpen, ResetPosition, Settings, Actions, KeyboardHelp, Copy, Deliver, Practice, LookupOnline, RetractionCheck, FindFreeCopy, DeadLinkCheck, ArchiveLink, SaveArchiveLink, CopyOnlineResult, WordBibliography, WordRefresh, WordRestyle, ReviewAiAdditions, AllowPaste, AllowFileAccess, Library, OpenAtPage, RevealInZotero, EnableOnlineLookup, AddLookupBibtex, AddLookupZotero, SaveCitationKeys, UndoLookup }
 
 internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
 {
@@ -3662,6 +3664,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         "word-bibliography" => PickerActionId.WordBibliography,
         "word-refresh" => PickerActionId.WordRefresh,
         "word-restyle" => PickerActionId.WordRestyle,
+        "review-ai-additions" => PickerActionId.ReviewAiAdditions,
         "allow-paste" => PickerActionId.AllowPaste,
         "allow-file-access" => PickerActionId.AllowFileAccess,
         "library" => PickerActionId.Library,
@@ -3733,6 +3736,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         PickerActionId.WordBibliography => "word-bibliography",
         PickerActionId.WordRefresh => "word-refresh",
         PickerActionId.WordRestyle => "word-restyle",
+        PickerActionId.ReviewAiAdditions => "review-ai-additions",
         PickerActionId.AllowPaste => "allow-paste",
         PickerActionId.AllowFileAccess => "allow-file-access",
         PickerActionId.Library => "library",
@@ -5401,8 +5405,10 @@ public abstract partial record PreviewWireEffect;
 public sealed partial record PreviewWireEffectCopy(
     [property: JsonPropertyName("text"), JsonRequired] string Text,
     [property: JsonPropertyName("html")] string? Html = null,
+    [property: JsonPropertyName("notice")] string? Notice = null,
     [property: JsonPropertyName("rtf")] string? Rtf = null) : PreviewWireEffect;
-public sealed partial record PreviewWireEffectAdded : PreviewWireEffect;
+public sealed partial record PreviewWireEffectAdded(
+    [property: JsonPropertyName("notice")] string? Notice = null) : PreviewWireEffect;
 public sealed partial record PreviewWireEffectPrint(
     [property: JsonPropertyName("lease"), JsonRequired] ulong Lease,
     [property: JsonPropertyName("path"), JsonRequired] string Path) : PreviewWireEffect;
@@ -7800,7 +7806,8 @@ internal sealed class WordEffectConverter : JsonConverter<WordEffect>
 [JsonDerivedType(typeof(WordInsertionTrackingOff), "tracking-off")]
 public abstract partial record WordInsertion;
 public sealed partial record WordInsertionWritten(
-    [property: JsonPropertyName("edited"), JsonRequired] ulong Edited) : WordInsertion;
+    [property: JsonPropertyName("edited"), JsonRequired] ulong Edited,
+    [property: JsonPropertyName("stale")] string? Stale = null) : WordInsertion;
 public sealed partial record WordInsertionRefused(
     [property: JsonPropertyName("reason"), JsonRequired] WordRefusal Reason) : WordInsertion;
 public sealed partial record WordInsertionUnconfirmed : WordInsertion;

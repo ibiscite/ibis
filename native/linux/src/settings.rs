@@ -536,6 +536,28 @@ impl Settings {
         navigation.add(&adw::NavigationPage::new(&split, &word("shortcuts-command-settings")));
         toast.set_child(Some(&navigation));
         window.set_content(Some(&toast));
+        // On a page inside another, Escape goes back; on the first it closes Settings.
+        let back = gtk::ShortcutController::new();
+        back.set_propagation_phase(gtk::PropagationPhase::Capture);
+        back.add_shortcut(gtk::Shortcut::new(
+            gtk::ShortcutTrigger::parse_string("Escape"),
+            Some(gtk::CallbackAction::new(glib::clone!(
+                #[weak]
+                window,
+                #[weak]
+                navigation,
+                #[upgrade_or]
+                glib::Propagation::Proceed,
+                move |_, _| {
+                    if window.visible_dialog().is_none() && navigation.pop() {
+                        glib::Propagation::Stop
+                    } else {
+                        glib::Propagation::Proceed
+                    }
+                }
+            ))),
+        ));
+        window.add_controller(back);
 
         Self {
             window,
@@ -1231,6 +1253,10 @@ struct KeyRows {
     rows: Vec<KeyRow>,
     /// The command whose button waits for a key.
     recording: Cell<Option<PickerActionId>>,
+    /// Takes the keys of `window` while a button waits. Put there anew each time, so that it comes
+    /// before every other shortcut of Settings.
+    pressed: gtk::EventControllerKey,
+    window: glib::WeakRef<adw::Window>,
     /// The command last changed, whose row shows the engine's refusal.
     asked: Cell<Option<PickerActionId>>,
     set_key: Box<dyn Fn(PickerActionId, Option<String>)>,
@@ -1290,6 +1316,8 @@ impl KeyRows {
         let keys = Rc::new(Self {
             rows,
             recording: Cell::new(None),
+            pressed: gtk::EventControllerKey::new(),
+            window: window.downgrade(),
             asked: Cell::new(None),
             set_key: Box::new(set_key),
         });
@@ -1310,10 +1338,9 @@ impl KeyRows {
             });
         }
         // The next key pressed while a button waits becomes that command's key.
-        let pressed = gtk::EventControllerKey::new();
-        pressed.set_propagation_phase(gtk::PropagationPhase::Capture);
+        keys.pressed.set_propagation_phase(gtk::PropagationPhase::Capture);
         let weak = Rc::downgrade(&keys);
-        pressed.connect_key_pressed(move |_, key, code, state| {
+        keys.pressed.connect_key_pressed(move |_, key, code, state| {
             let Some(keys) = weak.upgrade() else {
                 return glib::Propagation::Proceed;
             };
@@ -1332,7 +1359,6 @@ impl KeyRows {
             }
             glib::Propagation::Stop
         });
-        window.add_controller(pressed);
         let weak = Rc::downgrade(&keys);
         window.connect_hide(move |_| {
             if let Some(keys) = weak.upgrade() {
@@ -1344,6 +1370,13 @@ impl KeyRows {
 
     fn record(&self, command: Option<PickerActionId>) {
         self.recording.set(command);
+        if let Some(window) = self.window.upgrade() {
+            match (command, self.pressed.widget()) {
+                (Some(_), None) => window.add_controller(self.pressed.clone()),
+                (None, Some(_)) => window.remove_controller(&self.pressed),
+                _ => {}
+            }
+        }
         for row in &self.rows {
             let label = if command == Some(row.command) {
                 word("shortcuts-record")
@@ -1369,6 +1402,7 @@ impl KeyRows {
     }
 
     fn saved(&self, state: &SettingsResult) {
+        let asked = self.asked.take();
         for row in &self.rows {
             let saved = state.keys.iter().find(|key| key.command == row.command);
             row.shown.replace(
@@ -1380,7 +1414,7 @@ impl KeyRows {
             let refusal = state
                 .key_refusal
                 .as_deref()
-                .filter(|_| self.asked.get() == Some(row.command));
+                .filter(|_| asked == Some(row.command));
             row.row.set_subtitle(refusal.unwrap_or(&row.help_line));
         }
         self.record(self.recording.get());
@@ -1388,7 +1422,8 @@ impl KeyRows {
     }
 
     fn rejected(&self) {
-        if let Some(row) = self.rows.iter().find(|row| Some(row.command) == self.asked.get()) {
+        let asked = self.asked.take();
+        if let Some(row) = self.rows.iter().find(|row| Some(row.command) == asked) {
             row.row.set_subtitle(&word("settings-choice-failed"));
         }
         self.set_enabled(true);

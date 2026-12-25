@@ -261,7 +261,7 @@ impl Home {
             };
             glib::spawn_future_local(async move {
                 if !matches!(
-                    gio::spawn_blocking(move || copy_pack(&source, &destination)).await,
+                    gio::spawn_blocking(move || save_pack(&source, &destination)).await,
                     Ok(Ok(()))
                 ) {
                     pack_error(&error);
@@ -313,6 +313,15 @@ fn dismissed(error: &glib::Error) -> bool {
     error.matches(gtk::DialogError::Dismissed) || error.matches(gio::IOErrorEnum::Cancelled)
 }
 
+/// Over a file only: the file dialog has asked whether to replace it.
+fn save_pack(source: &gio::File, destination: &gio::File) -> Result<(), glib::Error> {
+    let cancel = gio::Cancellable::NONE;
+    if source.query_file_type(gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS, cancel) == gio::FileType::Directory {
+        return copy_pack(source, destination);
+    }
+    source.copy(destination, gio::FileCopyFlags::OVERWRITE, cancel, None)
+}
+
 fn copy_pack(source: &gio::File, destination: &gio::File) -> Result<(), glib::Error> {
     let cancel = gio::Cancellable::NONE;
     if source.query_file_type(gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS, cancel) != gio::FileType::Directory {
@@ -340,14 +349,23 @@ mod tests {
         let saved = folder.join("saved");
         let source = gio::File::for_path(&staged);
         let destination = gio::File::for_path(&saved);
-        copy_pack(&source, &destination).unwrap();
+        save_pack(&source, &destination).unwrap();
         std::fs::write(staged.join("reading-list.txt"), b"New pack").unwrap();
-        assert!(copy_pack(&source, &destination).is_err());
+        assert!(save_pack(&source, &destination).is_err());
         assert_eq!(
             std::fs::read(saved.join("reading-list.txt")).unwrap(),
             b"Invented reference"
         );
         assert_eq!(std::fs::read(staged.join("reading-list.txt")).unwrap(), b"New pack");
+        // A single file replaces the one the person agreed to replace.
+        let list = folder.join("list.txt");
+        std::fs::write(&list, b"Old list").unwrap();
+        save_pack(
+            &gio::File::for_path(staged.join("reading-list.txt")),
+            &gio::File::for_path(&list),
+        )
+        .unwrap();
+        assert_eq!(std::fs::read(&list).unwrap(), b"New pack");
         std::fs::remove_dir_all(folder).unwrap();
     }
 }

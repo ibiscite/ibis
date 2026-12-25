@@ -523,6 +523,15 @@ fn default_styles_limit() -> usize {
 #[serde(deny_unknown_fields)]
 pub struct OutputsRequest {}
 
+/// What the `choices` method answers for.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ChoicesRequest {
+    /// The app that asks, by the identifier this system gives it.
+    #[serde(default)]
+    pub app: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SchemaRequest {

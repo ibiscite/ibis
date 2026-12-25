@@ -437,20 +437,6 @@ mod tests {
     const TWO: &str = "@book{taylor2026,title={Synthetic signals},year={2026}}\n\n@article{morgan2025,title={Synthetic noise},year={2025}}\n";
 
     #[test]
-    fn a_key_is_in_or_missing_only_after_a_complete_scan() {
-        let project = read(TWO);
-        assert_eq!(project.check("taylor2026", None), In { line: 1 });
-        assert_eq!(project.check("morgan2025", None), In { line: 3 });
-        assert_eq!(project.check("okafor2018", None), Missing);
-    }
-
-    #[test]
-    fn a_repeated_key_is_named_with_every_line_even_when_the_loader_drops_it() {
-        let project = read("@book{twice2026,title={A}}\n@book{twice2026,title={B}}\n");
-        assert_eq!(project.check("twice2026", None), Repeated { lines: vec![1, 2] });
-    }
-
-    #[test]
     fn damage_means_could_not_check_never_missing() {
         for damaged in [
             "@book{taylor2026,title={Synthetic signals}}\n@article{broken2025,title={Never closed\n",

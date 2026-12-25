@@ -879,12 +879,15 @@ pub struct PickerDeliveryReceiptRequest {
 }
 
 /// What became of a citation held for Word.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum WordInsertion {
     Written {
         /// Other citations left with the text the person gave them.
         edited: usize,
+        /// Says which of them are out of date by now, and what they would be.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stale: Option<String>,
     },
     /// Nothing was written.
     Refused { reason: WordRefusal },

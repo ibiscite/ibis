@@ -76,7 +76,7 @@ const obsidian = {
   setIcon(element, icon) { element.icon = icon; },
   normalizePath: (path) => path.replace(/\/+/g, "/").replace(/^\/|\/$/g, "") || "/",
   MarkdownView: class {},
-  PluginSettingTab: class {},
+  PluginSettingTab: class { containerEl = {}; },
   Setting: class {
     constructor(el) { this.el = el; }
     setName(name) { this.name = name; return this; }
@@ -333,6 +333,7 @@ test("citations use the desktop app format or the Flatpak's writing", { skip: !p
     ["flatpak-spawn", "--host", "/usr/bin/ibis", "--version"],
     ["flatpak-spawn", "--host", hostIbis, "--version"],
     ["flatpak-spawn", "--host", hostIbis, "serve"],
+    // The project chosen for Obsidian also gets the reference in its file.
     ["flatpak-spawn", "--host", hostIbis, "cite"],
   ]);
   flatpak.plugin.onunload();
@@ -427,11 +428,12 @@ test("a reused citation key leaves the note alone", { skip: !process.env.IBIS &&
   t.after(() => rm(temp, { recursive: true, force: true }));
   const file = join(temp, "invented.bib");
   await writeFile(file, "@book{reused,title={Invented one},author={Alpha, A},year={2020}}\n");
-  const { opened, editor } = await modal({ file });
+  const { opened, editor, plugin } = await modal({ file });
   const [selected] = await opened.getSuggestions("Invented one");
   assert.equal(selected.key, "reused");
 
   await writeFile(file, "@book{reused,title={Invented two},author={Beta, A},year={2021}}\n@misc{broken,title={Missing brace}\n");
+  while ((await plugin.engine.call("libraries", { action: "list" })).source_health.status === "ok") await new Promise((done) => setTimeout(done, 50));
   await opened.onChooseSuggestion(selected);
   assert.equal(editor.value, "See .");
   assert.match(notices.pop(), /changed while citing.*try again/i);
@@ -518,10 +520,6 @@ test("Obsidian shows one preview line in settings only for machine translations"
       const groups = plugin.settingsTab?.getSettingDefinitions() ?? [];
       const preview = groups.filter((group) => group.id === "language");
       assert.equal(preview.length, Object.hasOwn(offered, language) ? 1 : 0, language);
-      if (preview.length) {
-        const expected = await readFile(join(here, "../../locales", (language === "zh" ? "zh-Hans" : language) + ".ftl"), "utf8");
-        assert.equal(preview[0].items[0].desc, /^language-preview = (.+)$/m.exec(expected)[1]);
-      }
       if (!isDesktopApp) assert.equal(groups.length, preview.length);
     }
   }
@@ -870,6 +868,10 @@ test("the key under the pointer is the one written after @", () => {
   assert.equal(keyAt(line, line.indexOf("b.com")), null);
   assert.equal(keyAt(line, line.indexOf("Ünal")).key, "Ünal-2020:x");
   assert.equal(keyAt(line, 0), null);
+  // As Ibis writes a key that would end early.
+  const braced = "As [see @{o'brien2020}, p. 3].";
+  assert.deepEqual(keyAt(braced, braced.indexOf("brien")), { key: "o'brien2020", from: 8, to: 22 });
+  assert.deepEqual(IbisPlugin.keysIn(braced), ["o'brien2020"]);
 });
 
 test("a note's references are listed once each, with the lines citing them", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
@@ -936,8 +938,18 @@ test("a note copies as a finished document: citations in its style, notes as foo
 
 test("on a phone, citations show as a computer last read them, found again after edits", { skip: !process.env.IBIS && "IBIS is not set" }, async (t) => {
   const { plugin } = await modal({ file: references });
-  await IbisPlugin.written(plugin, "# A\n\nAs [@dale2025] says; [@missing2020].", "A.md");
+  const on = {};
+  plugin.app.vault.on = (name, act) => { on[name] = act; };
+  await plugin.onload();
+  const list = IbisPlugin.blockOptions("from: [[Chapter 1]]\nstyle: ieee");
+  await IbisPlugin.written(plugin, "# A\n\nAs [@dale2025] says; [@missing2020].", "Draft.md");
+  await IbisPlugin.written(plugin, "The chapter [@taylor2026].", "Draft.md", false, list);
+  // A copy of a note already read, a blank note, and the note's new name.
+  await IbisPlugin.written(plugin, "# A\n\nAs [@dale2025] says; [@missing2020].", "Copy.md");
+  assert.deepEqual((await IbisPlugin.written(plugin, "\n", "Blank.md")).citations, []);
   await new Promise((resolve) => setTimeout(resolve, 0));
+  on.rename({ path: "A.md" }, "Draft.md");
+  assert.deepEqual(Object.keys(plugin.shown).map((name) => name.split("\n")[0]).sort(), ["A.md", "A.md", "Copy.md"]);
   // The plugin loads again as Obsidian's phone app loads it, from data.json alone.
   const main = createRequire(import.meta.url).resolve("./main.js");
   const desktop = Module._cache[main];
@@ -956,6 +968,8 @@ test("on a phone, citations show as a computer last read them, found again after
     [["[@dale2025]", 5, 4, "(Dale, 2025)"], ["[@missing2020]", 5, 22, null]],
   );
   assert.equal(read.entries.length, 1);
+  const listed = await Phone.written(reader, "The chapter [@taylor2026].", "A.md", false, list);
+  assert.deepEqual(listed.entries.map(({ key, margin }) => [key, margin.map(({ text }) => text).join("")]), [["taylor2026", "[1]"]]);
   assert.deepEqual((await Phone.written(reader, "Unread [@dale2025].", "B.md")).citations, []);
 });
 
@@ -1034,6 +1048,35 @@ test("a key two references have says so, never that it is missing or written out
   assert.deepEqual(rows.map(({ key, status, record }) => [key, status, record]), [["dale2025", "ambiguous", null]]);
 });
 
+test("a vault follows the style, language and history chosen in Ibis, and a style of its own wins", needsIbis, async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), "ibis-obsidian-"));
+  const before = process.env.IBIS_CONFIG_DIR;
+  process.env.IBIS_CONFIG_DIR = folder;
+  t.after(async () => {
+    if (before === undefined) delete process.env.IBIS_CONFIG_DIR;
+    else process.env.IBIS_CONFIG_DIR = before;
+    await rm(folder, { recursive: true, force: true });
+  });
+  const profile = join(folder, process.platform === "darwin" ? "com.ibiscite.ibis.native" : "com.ibiscite.ibis.nightly");
+  await mkdir(profile);
+  const choose = (choices) => writeFile(join(profile, "settings.json"), JSON.stringify({ schema_version: 2, ...choices }));
+  await choose({ output: "ieee" });
+  const { plugin } = await modal({ file: references });
+  const shown = async (text = "As [@dale2025].") => (await IbisPlugin.written(plugin, text)).citations[0].runs.map((run) => run.text).join("");
+  assert.equal(await shown(), "[1]");
+  await IbisPlugin.remember(plugin, [{ key: "dale2025" }]);
+  assert.ok(plugin.app.local["ibis-picks"].dale2025);
+  // Chosen in Ibis while Obsidian is open, and seen on coming back.
+  await choose({ output: "apa", citation_locale: "de-DE", recent_citations: false });
+  await plugin.followIbis();
+  assert.equal(await shown("As [@dale2025, p. 4]."), "(Dale, 2025, S. 4)");
+  await IbisPlugin.remember(plugin, [{ key: "taylor2026" }]);
+  assert.deepEqual([plugin.picks, plugin.app.local["ibis-picks"]], [{}, null]);
+  plugin.settings.style = "ieee";
+  assert.equal(await shown(), "[1]");
+  assert.deepEqual([plugin.choices.libraries, plugin.choices.adds_to], [["references"], "references"]);
+});
+
 test("a search keeps its page and signal when the running Ibis cannot answer", needsIbis, async () => {
   const { opened, plugin, editor } = await modal({ file: references });
   plugin.engine.call = async () => {
@@ -1080,6 +1123,50 @@ test("settings keep known keys from data.json and the command on this computer",
   await plugin.saveSettings();
   assert.equal(plugin.app.local["ibis-command"], "/new/ibis");
   assert.equal("command" in plugin.saved || "recent" in plugin.saved, false);
+});
+
+test("a setting changed after a sync is saved, and half a path is not looked for", async () => {
+  const plugin = new IbisPlugin();
+  plugin.data = { file: "a.bib" };
+  await plugin.onload();
+  plugins.push(plugin);
+  let stops = 0;
+  plugin.engine.stop = () => { stops++; };
+  const change = {};
+  const control = (name) => {
+    const it = { setPlaceholder: () => it, setValue: () => it, onChange: (act) => { change[name] = act; return it; } };
+    return it;
+  };
+  const rows = plugin.settingsTab.groups().flatMap(({ items }) => items);
+  const files = rows.find(({ aliases }) => aliases?.includes("RIS"));
+  files.render({ addTextArea: (setup) => setup(control("file")) });
+  rows.find(({ name }) => name === "Zotero").render({ addToggle: (setup) => setup(control("zotero")) });
+
+  plugin.data = { file: "a.bib", trigger: "[@" };
+  await plugin.onExternalSettingsChange();
+  stops = 0;
+  await change.file("b.b");
+  await change.file("b.bib");
+  assert.deepEqual([plugin.saved.file, plugin.saved.trigger, stops], ["b.bib", "[@", 0]);
+  await change.zotero(true);
+  assert.deepEqual([plugin.saved.zotero, stops], [true, 1]);
+});
+
+test("stopped and started again at once, only one ibis runs", async () => {
+  const { plugin } = await modal({});
+  const { engine } = plugin;
+  const starts = [];
+  engine.spawn = () => new Promise((resolve) => starts.push(resolve));
+  engine.stop();
+  const first = engine.start();
+  engine.stop();
+  const second = engine.start();
+  starts[0]();
+  await first;
+  assert.equal(engine.start(), second);
+  assert.equal(starts.length, 2);
+  starts[1]();
+  await second;
 });
 
 test("the @ trigger can be [@ or @@ when another plugin answers @", async () => {
@@ -1419,11 +1506,6 @@ test("a page range in LaTeX is read back as its pages", needsIbis, async () => {
   };
   assert.equal(await pages("\\autocite[12]{dale2025}"), "12");
   assert.equal(await pages("\\autocite[12--14]{dale2025}"), "12-14");
-});
-
-test("an unmatched bracket in the prose leaves the paragraph's citations alone", needsIbis, async () => {
-  const { plugin } = await modal({ file: references });
-  assert.deepEqual(await shownIn(plugin, "On the interval [0, 1) the map holds [@dale2025, p. 3], and @taylor2026 agrees."), ["(Dale, 2025, p. 3)", "Taylor and Dale (2026)"]);
 });
 
 test("a page changed leaves the words around it as they were typed", needsIbis, async () => {

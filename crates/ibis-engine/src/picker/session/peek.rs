@@ -76,12 +76,7 @@ impl PickerSession {
             .and_then(outputs::find)
             .map(|output| {
                 if output.exports_records {
-                    self.scope
-                        .as_ref()
-                        .and_then(|scope| scope.usual_format.as_deref())
-                        .and_then(outputs::find)
-                        .filter(|output| can_remember(output))
-                        .unwrap_or_else(|| outputs::or_default(None))
+                    outputs::or_default(self.scope.as_ref().and_then(|scope| scope.usual_format.as_deref()))
                 } else {
                     output
                 }

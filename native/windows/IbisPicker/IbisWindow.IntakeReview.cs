@@ -56,7 +56,7 @@ public sealed partial class IbisWindow
         }
     }
 
-    private static void DrawIntakeLine(StackPanel panel, IntakeLine line, string more, Action picked)
+    private static void DrawIntakeLine(StackPanel panel, IntakeLine line, string more, Action picked, string open, Action<ItemRef> show)
     {
         var row = line.Row;
         var check = new CheckBox { Content = ReviewText(row.Title), IsChecked = line.Picked, IsEnabled = row.State != IntakeState.Blocked };
@@ -68,6 +68,12 @@ public sealed partial class IbisWindow
         };
         panel.Children.Add(check);
         panel.Children.Add(ReviewText(row.Reason));
+        if (row.Existing is { } existing)
+        {
+            var button = new Button { Content = open };
+            button.Click += (_, _) => show(existing);
+            panel.Children.Add(button);
+        }
         if (row.Details.Length == 0) return;
         var details = new StackPanel { Spacing = DesignTokens.GapTight };
         foreach (var detail in row.Details)
@@ -161,17 +167,25 @@ public sealed partial class IbisWindow
             var lines = review.Rows.Select((row, index) => new IntakeLine(row, index)).ToArray();
             dialog.PrimaryButtonText = review.Save;
             void EnableSave() => dialog.IsPrimaryButtonEnabled = lines.Any(line => line.Picked);
+            ItemRef? existing = null;
             content.Children.Add(new ItemsRepeater
             {
                 Layout = new StackLayout { Spacing = DesignTokens.GapGroup }, ItemsSource = lines,
-                ItemTemplate = new IntakeRows((panel, line) => DrawIntakeLine(panel, line, words.ReviewIntake, EnableSave)),
+                ItemTemplate = new IntakeRows((panel, line) => DrawIntakeLine(panel, line, words.ReviewIntake, EnableSave,
+                    words.OpenReference, item => { existing = item; dialog.Hide(); })),
             });
             EnableSave();
             dialog.SecondaryButtonText = review.LookUp ?? "";
             ulong[] Picks() => lines.Where(line => line.Picked).Select(line => line.Index).ToArray();
             lookUp = () => new HomeLibraryChangeLookUpIntake(Revision: review.Revision, Picks: Picks());
             save = () => new HomeLibraryChangeSaveIntake(Revision: review.Revision, Picks: Picks());
-            if (Next(await dialog.ShowAsync()) is not { } next) return;
+            var answer = await dialog.ShowAsync();
+            if (existing is not null)
+            {
+                await OpenReferenceAsync(client, existing);
+                return;
+            }
+            if (Next(answer) is not { } next) return;
             change = next;
         }
     }

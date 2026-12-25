@@ -1,8 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
 use super::*;
-use std::hint::black_box;
-use std::time::Duration;
 
 // Candidate index for measuring shared membership across renders. Keep the
 // snapshot and its derived data together so the index cannot outlive its input.
@@ -132,65 +130,4 @@ fn pdf_row_menus_follow_snapshot_refresh() {
     assert_eq!(pdf_rows(&updated), [item("work-00001".into())]);
     assert_same_menus(&updated, &refreshed.menus(&session, &engine, &sections));
     assert_same_menus(&original, &first.menus(&session, &engine, &sections));
-}
-
-// IBIS_TEST_PROFILE=1 cargo test --release -p ibis-engine --lib row_menu_latency -- --ignored --nocapture
-#[test]
-#[ignore = "row menu benchmark for the release build"]
-fn row_menu_latency() {
-    let objects = (0..80_000)
-        .map(record)
-        .chain((0..80_000).step_by(4).map(|number| pdf(number, Availability::OnDisk)))
-        .collect();
-    let engine = Engine::from_snapshot(Arc::new(Snapshot::new(objects).unwrap()));
-    let snapshot = engine.snapshot().unwrap();
-    let sections = [section(&snapshot, 32)];
-    let session = PickerSession::default();
-    let start = Instant::now();
-    let indexed = IndexedPdfs::new(snapshot);
-    let build = start.elapsed();
-    let scan = || session.row_menus(black_box(&engine), black_box(&sections), &[]);
-    let lookup = || {
-        let engine = black_box(&engine);
-        let snapshot = engine.snapshot().unwrap();
-        assert!(Arc::ptr_eq(&snapshot, &indexed.snapshot));
-        session.row_menus_with_pdfs(engine, &snapshot, black_box(&sections), &[], |item| {
-            indexed.parents.contains(item)
-        })
-    };
-    let baseline = scan();
-    assert_eq!(pdf_rows(&baseline).len(), 8);
-    assert_same_menus(&baseline, &lookup());
-
-    fn sample(render: impl FnOnce() -> Vec<PickerRowMenu>) -> Duration {
-        let start = Instant::now();
-        let menus = black_box(render());
-        let elapsed = start.elapsed();
-        drop(menus);
-        elapsed
-    }
-
-    let mut scanned = Vec::new();
-    let mut cached = Vec::new();
-    for turn in 0..100 {
-        if turn % 2 == 0 {
-            scanned.push(sample(scan));
-            cached.push(sample(lookup));
-        } else {
-            cached.push(sample(lookup));
-            scanned.push(sample(scan));
-        }
-    }
-    println!(
-        "100,000 objects, 32 visible rows, index build {:.2} ms",
-        build.as_secs_f64() * 1_000.0
-    );
-    for (name, samples) in [("rescan", &mut scanned), ("indexed", &mut cached)] {
-        samples.sort_unstable();
-        println!(
-            "{name}: p50 {:.2} µs, p95 {:.2} µs",
-            samples[49].as_secs_f64() * 1_000_000.0,
-            samples[94].as_secs_f64() * 1_000_000.0
-        );
-    }
 }

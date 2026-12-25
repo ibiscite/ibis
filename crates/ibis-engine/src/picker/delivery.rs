@@ -509,7 +509,7 @@ pub(super) fn receipt(
         }
         DeliveryEffect::WordInserted {} => {
             counts_for_login = true;
-            word_inserted(language, word)
+            word_inserted(language, word.as_ref())
         }
         DeliveryEffect::DestinationSent { send, copied } => {
             counts_for_login = send == DestinationSend::Confirmed;
@@ -569,7 +569,10 @@ pub(super) fn receipt(
     let copied_text = delivered_text.filter(|_| confirmation && show && preferences.show_copied_text());
     let needs_attention = match effect {
         DeliveryEffect::Copied { .. } => !confirmation,
-        DeliveryEffect::PasteSent {} | DeliveryEffect::WordInserted {} => false,
+        DeliveryEffect::PasteSent {} => false,
+        DeliveryEffect::WordInserted {} => {
+            matches!(&word, Some(WordInsertion::Written { stale: Some(_), .. }))
+        }
         DeliveryEffect::DestinationSent { send, copied } => send != DestinationSend::Confirmed || !copied,
         DeliveryEffect::Unknown { .. } | DeliveryEffect::WriteFailed {} => true,
     };
@@ -586,9 +589,12 @@ pub(super) fn receipt(
 }
 
 /// The insertion, and what it left alone elsewhere in the document.
-fn word_inserted(language: Language, word: Option<WordInsertion>) -> String {
+fn word_inserted(language: Language, word: Option<&WordInsertion>) -> String {
     let (id, count) = match word {
-        Some(WordInsertion::Written { edited }) if edited > 0 => ("picker-word-inserted-edited", edited),
+        Some(WordInsertion::Written { stale: Some(stale), .. }) => {
+            return crate::catalogue::say(language, "picker-word-inserted-stale", &[("stale", stale)]);
+        }
+        Some(WordInsertion::Written { edited, .. }) if *edited > 0 => ("picker-word-inserted-edited", *edited),
         _ => return crate::catalogue::say(language, "picker-word-inserted", &[]),
     };
     crate::catalogue::count_in(language, id, count).unwrap_or_default()

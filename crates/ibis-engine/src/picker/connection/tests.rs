@@ -193,6 +193,60 @@ impl Switcher<'_> {
     }
 }
 
+#[test]
+fn waiting_additions_reach_a_separate_picker_before_the_daily_tip() {
+    use ibis_core::contract::system_actions::{AiAdditionDecision, SystemReferenceChange};
+
+    let rig = Switching::new();
+    let file = rig.file("books.bib", "@book{atlas,title={Island Atlas},author={Vale, Ann}}");
+    let saved = json!({"library":{"bibtex":file},"online_actions":false});
+    std::fs::write(&rig.settings, saved.to_string()).unwrap();
+    let mut picker = rig.picker();
+    picker.open(false);
+    let fields = json!({
+        "type":"article-journal", "title":"Quiet signals",
+        "author":[{"family":"Vale"}], "issued":{"date-parts":[[2024]]}
+    });
+    let proposal = picker
+        .picker
+        .engine
+        .add_from_ai(
+            &rig.settings,
+            Some("codex"),
+            "Codex",
+            crate::write::AddReference::Library {
+                library: None,
+                identifier: None,
+                fields: fields.as_object().unwrap().clone(),
+            },
+            &Cancellation::default(),
+        )
+        .unwrap();
+    let mut desktop = rig.picker();
+    desktop.call(ShellMethod::ChangesSubscribe, json!({"desktop":true}));
+    let review = PickerActionId::ReviewAiAdditions;
+    for _ in 0..3 {
+        let state = picker.open(false).1.state;
+        let notice = state.screen.notice.unwrap();
+        assert_eq!(notice.text, "One reference from an AI app waits for your answer");
+        assert_eq!(notice.command, Some(review));
+        let action = state.screen.actions.iter().find(|a| a.id == review).unwrap();
+        assert!(action.keys.is_empty());
+    }
+    let found = picker.act(PickerIntent::Type { query: "Atlas".into() });
+    assert_eq!(found.screen.notice.unwrap().command, Some(review));
+    desktop.call(
+        ShellMethod::SystemReferenceChange,
+        json!(SystemReferenceChange::ReviewAiAddition {
+            decision: AiAdditionDecision::DontAdd { id: proposal.id },
+        }),
+    );
+    let cleared = picker.act(PickerIntent::Type { query: String::new() });
+    assert!(cleared.screen.actions.iter().all(|a| a.id != review));
+    let reopened = picker.open(false).1.state;
+    assert!(reopened.screen.notice.unwrap().kind == PickerNoticeKind::Tip);
+}
+
 fn cited(state: &PickerState) -> Vec<(String, Option<String>)> {
     let added = state.citation.iter().filter(|entry| entry.added);
     added

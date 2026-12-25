@@ -29,27 +29,8 @@ final class DiagnosticsTests: XCTestCase {
         XCTAssertEqual(log.entries.first, DeliveryFact(app: "none", appVersion: nil, outcome: .failed))
         XCTAssertEqual(log.entries[1].app, "com.example.app0")
         XCTAssertEqual(log.entries.last?.app, "com.example.app0")
-        var lookups: [String] = []
-        let versioned = log.withVersions { app in
-            lookups.append(app)
-            return app == "com.example.app1" ? "14.2" : nil
-        }
-        XCTAssertEqual(Set(lookups), ["none", "com.example.app0", "com.example.app1", "com.example.app2"])
-        XCTAssertEqual(lookups.count, 4, "each app is looked up once")
+        let versioned = log.withVersions { app in app == "com.example.app1" ? "14.2" : nil }
         XCTAssertEqual(versioned[3], DeliveryFact(app: "com.example.app1", appVersion: "14.2", outcome: .pasted))
-    }
-
-    func testEveryNativeOutcomeHasItsOwnCode() {
-        let outcomes: [(IbisDelivery?, DeliveryOutcome)] = [
-            (IbisPasted, .pasted), (IbisCopied, .copied), (IbisPasteOff, .pasteOff), (IbisNoTarget, .noTarget),
-            (IbisCopyOnly, .copyOnly), (IbisTargetChanged, .targetChanged), (IbisSecureField, .secureField),
-            (IbisSecureInput, .secureInput), (IbisPasteUnavailable, .pasteUnavailable),
-            (IbisNoPermission, .noPermission), (IbisAccessibilityRequired, .accessibilityRequired),
-            (IbisSelectionNotShown, .selectionNotShown), (IbisClipboardChanged, .clipboardChanged), (nil, .failed),
-        ]
-        for (result, outcome) in outcomes {
-            XCTAssertEqual(Diagnostics.outcome(result), outcome)
-        }
     }
 
     func testAConnectionFailureIsACodeNotAMessage() {

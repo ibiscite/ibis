@@ -136,12 +136,7 @@ if [[ "$mode" == package ]]; then
   mkdir -p "$(dirname "$scratch")"
   sparkle_dir=$(mktemp -d "$(dirname "$scratch")/sparkle-inputs.XXXXXX")
   trap 'rm -rf -- "$sparkle_dir"' EXIT
-  if [[ -n "${IBIS_SPARKLE_ARCHIVE:-}" ]]; then
-    cp "$IBIS_SPARKLE_ARCHIVE" "$sparkle_dir/input.tar.xz"
-    bash scripts/sparkle.sh verify "$sparkle_dir/input.tar.xz"
-  else
-    bash scripts/sparkle.sh download "$sparkle_dir/input.tar.xz"
-  fi
+  bash scripts/sparkle.sh download "$sparkle_dir/input.tar.xz"
   tar -xJf "$sparkle_dir/input.tar.xz" -C "$sparkle_dir" ./Sparkle.framework ./LICENSE
   link_sdk+=(-Xswiftc -F -Xswiftc "$sparkle_dir" -Xlinker -F -Xlinker "$sparkle_dir"
              -Xlinker -framework -Xlinker Sparkle

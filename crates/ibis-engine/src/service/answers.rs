@@ -374,7 +374,7 @@ fn checked<T: Serialize>(result: health::Checked<T>, exit_code: ExitCode) -> Che
 }
 
 /// Styles, outputs and schemas read no library, so no library's health bears on them.
-fn catalogue<T: Serialize>(data: T, cancel: &Cancellation) -> Answer<T> {
+pub(super) fn catalogue<T: Serialize>(data: T, cancel: &Cancellation) -> Answer<T> {
     cancel.check()?;
     DispatchResult {
         data,

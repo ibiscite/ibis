@@ -64,9 +64,12 @@ fn an_apps_own_format_beats_yours_whatever_its_kind() {
         said(&settings, Some(&obsidian)),
         ("modern-language-association".into(), FormatFrom::App)
     );
-    // An id this Ibis does not list reads as no choice.
+    // An unavailable app choice must not silently give way to another format.
     settings.remember_app_output(&obsidian, "invented-output".into());
-    assert_eq!(said(&settings, Some(&obsidian)), ("typst".into(), FormatFrom::Yours));
+    assert_eq!(
+        said(&settings, Some(&obsidian)),
+        ("invented-output".into(), FormatFrom::App)
+    );
 }
 
 #[test]

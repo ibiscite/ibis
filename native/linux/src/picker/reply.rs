@@ -3,6 +3,39 @@
 use super::*;
 
 impl Picker {
+    /// Scroll by whole rows. GTK's clamp_page can leave half a tall title above the selection.
+    pub(super) fn reveal_row(&self, row: &gtk::ListBoxRow) {
+        let Some(view) = self.results.ancestor(gtk::ScrolledWindow::static_type()) else {
+            return;
+        };
+        let Some(adjustment) = self.results.adjustment() else {
+            return;
+        };
+        let Some(bounds) = row.compute_bounds(&view) else {
+            return;
+        };
+        let end = bounds.y() + bounds.height();
+        if adjustment.value() == 0. && bounds.y() >= 0. && end <= view.height() as f32 {
+            return;
+        }
+        let mut top = bounds.y();
+        if top > 0. {
+            for index in (0..row.index()).rev() {
+                let Some(previous) = self.results.row_at_index(index).and_then(|r| r.compute_bounds(&view)) else {
+                    break;
+                };
+                if end - previous.y() > (view.height() + view.margin_bottom()) as f32 {
+                    break;
+                }
+                top = previous.y();
+                if top <= 0. {
+                    break;
+                }
+            }
+        }
+        adjustment.set_value(adjustment.value() + f64::from(top));
+    }
+
     /// The result rows wholly in view, top to bottom: the rows Alt+1 to 9 reach.
     pub(super) fn visible_rows(&self) -> Vec<gtk::ListBoxRow> {
         let Some(view) = self.results.ancestor(gtk::ScrolledWindow::static_type()) else {
@@ -198,7 +231,12 @@ impl Picker {
         }
         // The palette takes the frame: no preview strip or action row beside it.
         self.details_button.set_visible(
-            !self.practice.get() && !state.citation.is_empty() && state.palette.is_none() && !self.format.is_open(),
+            !self.practice.get()
+                && state.palette.is_none()
+                && !self.format.is_open()
+                && (state.screen.preview.is_some()
+                    || state.screen.shown_preview.is_some()
+                    || state.screen.chosen_label.is_some()),
         );
         let added = state.citation.iter().filter(|entry| entry.added).count();
         self.reference_count.set_visible(added > 1);
@@ -294,11 +332,8 @@ impl Picker {
                 self.search.reset_relation(gtk::AccessibleRelation::ActiveDescendant);
             }
         }
-        if let Some((bounds, adjustment)) = row
-            .and_then(|row| row.compute_bounds(&self.results))
-            .zip(self.results.adjustment())
-        {
-            adjustment.clamp_page(f64::from(bounds.y()), f64::from(bounds.y() + bounds.height()));
+        if let Some(row) = row {
+            self.reveal_row(&row);
         }
 
         // The highlighted command’s refusal belongs to this band alone.
@@ -345,7 +380,10 @@ impl Picker {
             (None, Some(shown)) if pending => Some((&shown.display, shown.text.as_str())),
             _ => None,
         };
-        let preview_text = shown.map_or("", |(_, text)| text);
+        let preview_text = shown.map_or_else(
+            || state.screen.chosen_label.as_deref().unwrap_or_default(),
+            |(_, text)| text,
+        );
         // Italic titles and other styling show as they will paste, as on the Mac.
         match shown.and_then(|(display, text)| display_markup(display, text)) {
             Some(markup) => self.preview.set_markup(&markup),
@@ -441,6 +479,7 @@ impl Picker {
         }
         trailing.append(&check);
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_TIGHT);
+        actions.add_css_class("ibis-row-actions");
         let named = |key| word_with(key, &[("name", &row.title)]);
         let toggle = if mark.is_some() {
             row_action("list-remove-symbolic", &named("picker-remove-named"))

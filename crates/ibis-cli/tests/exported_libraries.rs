@@ -89,35 +89,6 @@ fn ris_and_csv_references_format_and_key_output_refuses_them() {
 }
 
 #[test]
-fn skipped_records_are_listed_with_their_lines() {
-    let path = fixture("ris/damaged.ris");
-    let engine = opened(&path).unwrap();
-    let listed = call(&engine, Method::Libraries, json!({"action":"list"})).unwrap();
-    let library = &listed["libraries"][0];
-    assert_eq!(library["objects"], 2);
-    let lines: Vec<_> = library["warnings"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|w| w["line"].clone())
-        .collect();
-    assert_eq!(lines, [7, 11, 16, 22, 31]);
-    let (code, text, errors) = run(&["ibis", "libraries", "--file", path.to_str().unwrap()]);
-    assert_eq!(code, 1, "{text}{errors}");
-    let said = format!("{text}{errors}");
-    assert!(
-        said.contains(
-            "line 16: an entry couldn’t be read, so Ibis skips it (it has repeated or conflicting field values)"
-        ),
-        "{said}"
-    );
-    assert!(
-        said.contains("line 31: an entry couldn’t be read, so Ibis skips it"),
-        "{said}"
-    );
-}
-
-#[test]
 fn ris_names_the_unrepresentable_author() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("reef.json");

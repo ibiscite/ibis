@@ -37,7 +37,7 @@ error-cancelled = The request was canceled.
 
 ## Why, when the code alone cannot say.
 
-reason-unknown-style = No style has that name.
+reason-unknown-style = The style you chose is missing. Add its .csl file in Settings › Citing, or choose another.
     .cli = List the styles with: ibis styles
     .agent = The styles tool lists them.
 reason-unknown-output = No output has that id.
@@ -335,7 +335,6 @@ picker-native-login-item-remove = Remove Login Item
 picker-native-window-menu = Window
 picker-native-close-window = Close Window
 picker-native-help-menu = Help
-picker-native-paste-step-return = Return to your document and open Ibis again. Press Return to try again.
 picker-native-shortcut-needs-modifier =
     { $platform ->
         [windows] Include Ctrl or Alt. Shift alone isn’t enough.
@@ -1041,7 +1040,6 @@ shortcuts-action-text-size = Make text larger or smaller
 
 about-copy-version = Copy Version
 about-version-copied = Version copied.
-about-version = Version { $version }
 about-mission = One shortcut to cite from your library in any app.
 about-fact-thoth = In ancient Egypt the ibis stood for Thoth, the god of writing.
 about-fact-scarlet = A scarlet ibis gets its color from the shrimp and crabs it eats.
@@ -1054,7 +1052,6 @@ about-source = Source Code
 about-problem = Report a Problem
 about-idea = Suggest an Idea
 about-licences = Licenses
-about-free = Free software under the AGPL 3.0
 
 # Settings window pages and visual choices.
 attachment-text-outside-label = Read attachment files outside library folders
@@ -1142,41 +1139,25 @@ settings-copied-text-words = receipt copied clipboard confirmation
 undo-removed = Removed { $reference }
 
 choice-use-zotero = Use Zotero
-choice-zotero-help = Your Zotero library, open or closed
 choice-library-file = Choose a Library File…
 keys-shortcut = Shortcut
 
 ## The picker, setup, menus, notices and receipts.
 
-reader-cite = Cite This Page
 reader-page-in-view = Page in view
 reader-thumbnails = Pages
-reader-pages = Pages of the PDF
 reader-region = Pages of { $title }
 # The PDF reader beside the picker. $index and $count are numbers.
 reader-page-of = PDF page { $index } of { $count }
 reader-page-unavailable = PDF page { $index } is unavailable.
-reader-find = Find in PDF
-reader-find-tip = Find in PDF (⌘F)
-reader-quick-look = Quick Look
 reader-printed-page = Printed page
-reader-printed = Printed
 reader-printed-tip = Enter the number printed on the page
-reader-quote = Copy with Citation
-reader-quote-tip = Copy the selection with its citation
-reader-quote-needs = Select text on a page with a printed number
-reader-quote-copied = Quote with citation copied.
-reader-quote-failed = Couldn’t copy the quotation.
 reader-no-matches = No matches
-reader-match = { $index } of { $count }
 reader-previous-match = Previous Match
 reader-next-match = Next Match
 reader-close-find = Close Find
-reader-close-find-tip = Close Find (Esc)
-reader-page-thumbnails = Page thumbnails
 reader-recently-cited = Recently cited in
 reader-open-in-zotero = Open in Zotero
-reader-open-in-zotero-tip = Open this page in Zotero
 peek-type = Type
 key-source-bibtex = BibTeX file
 key-source-csl-json = CSL-JSON file
@@ -1257,9 +1238,6 @@ onboarding-title = Welcome to Ibis
 onboarding-progress = Step { $value } of { $count }
 onboarding-back = Back
 onboarding-next = Continue
-onboarding-card-title = Press { $value } to open Ibis
-onboarding-card-line = This card closes when Ibis opens.
-onboarding-card-taken = Another app is using { $value }.
 onboarding-card-change = Change Shortcut
 onboarding-card-close = Close
 # The Demo window: the real picker over sample references, pasting into a pretend document.
@@ -1422,7 +1400,6 @@ picker-format-remembered = Remembered for { $app }.
 picker-format-suggested = Suggested for { $app }.
 picker-format-held = { $format } applies to this paste only.
 picker-pick-heading-default = Default format
-picker-pick-heading-this-paste = This paste only
 picker-citation-details = Citation Details
 picker-details = Details
 picker-undo = Undo
@@ -1683,7 +1660,7 @@ picker-word-refused =
         [another-work] Not inserted. { word-pane-refusal-another-work }
         [citation] Not inserted. The document’s citation style can’t format this citation.
         [locator] Not inserted. The document’s citation style can’t show the page or section you entered.
-        [style] Not inserted. Ibis can’t use this document’s citation style. Choose another style for the document.
+        [style] Not inserted. Add the document’s .csl file in Settings › Citing or choose another citation style.
         [too-large] Not inserted. { word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
@@ -1693,6 +1670,8 @@ picker-word-inserted-edited =
         [one] 1 other citation keeps the text you gave it.
        *[other] { $count } other citations keep the text you gave them.
     }
+# $stale: a sentence that names the citations and what they would be now.
+picker-word-inserted-stale = { picker-word-inserted } { $stale }
 picker-word-tracking-off = Word stopped responding. Track Changes may still be off. Check Track Changes and the citation before trying again.
 picker-word-field-unconfirmed = Word didn’t confirm the insert. Check whether the citation is in the document before retrying.
 library-entries-to-check =
@@ -2216,7 +2195,6 @@ palette-no-formats = No matching formats
 picker-format-pin = Pin Format
 picker-format-unpin = Unpin Format
 picker-format-remember-app = Make Default for This App
-picker-format-menu-remembered = Remembered for this app: { $format }
 picker-format-options = Format Options
 picker-format-back-to-references = Back to References
 palette-words-peek = details preview quick look info
@@ -2704,6 +2682,14 @@ cli-project-key-missing = Missing from { $name }
 cli-project-key-unchecked = Couldn’t check { $name }
 cli-project-key-repeated = Key appears more than once (lines { $lines })
 cli-check-summary = Citations read: { $citations }. Keys: { $keys }. Problems: { $problems }.
+# A citation worded by hand ($text), and what Ibis would write in its place today ($now).
+document-stale-edit = “{ $text }” would now be “{ $now }”
+# $citations: one or more of document-stale-edit, separated by semicolons.
+document-stale-edits =
+    { $more ->
+        [0] Edited by hand and now out of date: { $citations }.
+       *[other] Edited by hand and now out of date: { $citations }; and { $more } more.
+    }
 document-unmatched =
     { $more ->
         [0] Ibis couldn’t match these references and kept their saved details: { $titles }.
@@ -2873,6 +2859,7 @@ picker-suggestion-zotero-selection =
         [one] 1 reference selected in Zotero
        *[other] { $count } references selected in Zotero
     }
+picker-missing-style = Style missing
 picker-native-format-value = Format, { $format }
 picker-native-search-hint = Search by anything in your library.
 picker-type-for-actions = Type > for commands
@@ -3089,8 +3076,6 @@ picker-allow-paste = Turn On Pasting…
 picker-native-secure-input-shortcut = Secure Keyboard Entry is on. The shortcut may be unavailable.
 picker-native-access-title = Allow { $app } to paste
 picker-native-access-why = { $app } needs Accessibility access to press ⌘V in the app you came from. It never reads what you type.
-picker-native-access-turn-on = Turn on { $app } in the list
-picker-native-access-drag = Not there? Drag this icon in.
 picker-native-move-earlier = Move Earlier
 picker-native-repeat-reference = Cite This Reference Again
 picker-reference-already-added = This work is already in the citation. Choose { picker-native-repeat-reference } to add it again.
@@ -3107,8 +3092,6 @@ picker-native-read-more =
 picker-native-engine-disconnected = The Ibis engine stopped. Try again.
 picker-native-engine-invalid = The Ibis engine sent an invalid response.
 picker-native-editor-delivery-unconfirmed = Ibis couldn’t confirm that the editor received the citation.
-picker-native-engine-peer = Ibis couldn’t verify its local engine.
-picker-native-engine-newer = A newer Ibis is running. Quit this Ibis and open the newer one.
 picker-native-engine-launch = Ibis couldn’t start its local engine.
 picker-native-engine-busy = Another Ibis delivery is in progress.
 picker-native-engine-changed = The citation changed. Review it before trying again.
@@ -3552,6 +3535,11 @@ obsidian-template-not-found = Ibis: the template { $path } wasn’t found.
 obsidian-folder-not-note = Ibis: { $path } is a folder, not a note.
 obsidian-open-note-placeholder = Open the note for a reference: search by author, title, year or key
 obsidian-no-key-to-name = Ibis: this reference has no citation key to name its note.
+# The first row of the plugin's settings: which libraries the vault searches now.
+obsidian-searching = Libraries in use
+obsidian-searching-about = The libraries this vault searches.
+obsidian-searching-names = This vault searches { $libraries }.
+obsidian-adds-to = New references go to { $library }.
 obsidian-library-files = Library files
 obsidian-library-files-about = A .bib, CSL-JSON or RIS file to search, one path per line: a full path, one starting with ~/, or one in this vault, such as References/library.bib. Leave empty to use the libraries chosen in the Ibis app.
 obsidian-zotero-about = Also search the local Zotero library, open or closed.
@@ -3563,6 +3551,8 @@ obsidian-suggest-about = Typing the trigger in a note lists matching references,
 obsidian-trigger-brackets = [@ inside brackets
 obsidian-style = Citation style
 obsidian-style-about = How notes show citations, and the references panel’s list and Insert reference list write them. A note’s own csl and lang properties, as Pandoc reads them, take its place in that note.
+# A vault with no style of its own; $style is the style chosen in Ibis, such as "APA".
+obsidian-style-follow = As in Ibis ({ $style })
 obsidian-render = Show citations in the style
 obsidian-render-about = In reading view and Live Preview, show each citation as the style prints it in the note, such as (Vale, 2024a, p. 4) or a note’s number. The source shows when the cursor enters it.
 obsidian-reference-notes = Reference notes
@@ -3800,7 +3790,7 @@ word-pane-action-unknown-command = Unknown command: { $command }
 word-pane-action-unknown-field = No such field: { $id }
 word-pane-action-document-switched = Another document came to the front, so Ibis stopped making changes.
 word-pane-refusal-no-style = Choose a citation style for this document.
-word-pane-refusal-unknown-style = Ibis doesn’t recognize this citation style.
+word-pane-refusal-unknown-style = This citation style is unavailable. Add the .csl file in Settings › Citing or choose another style.
 word-pane-refusal-unreadable-prefs = Ibis couldn’t read the citation preferences in this document.
 word-pane-refusal-unreadable-field = Ibis couldn’t read a citation. Check for a missing reference and try Swap.
 word-pane-refusal-second-bibliography = This document already has a bibliography. Refresh it to update the entries.
@@ -3965,6 +3955,7 @@ preview-error-image = Part of this page is too large to draw
 preview-inferred = Inferred
 preview-choose-file = Choose PDF…
 preview-copied = Copied
+preview-unverified = Ibis used the page you entered but couldn’t verify the passage on that page.
 preview-no-printed-page = No page printed { $page } in this PDF
 preview-several-printed-pages = Several pages are printed { $page }
 preview-go-to-pdf-page = Go to PDF Page { $page }
@@ -4068,6 +4059,7 @@ intake-repeat = In this list twice, with different details
 intake-key = Another reference already uses its citation key, so this one gets a new key
 intake-summary = New: { $new }. Already in your library: { $held }. Couldn’t read: { $unread }.
 intake-no-pdf = PDFs Ibis couldn’t open: { $count }.
+intake-existing-pdf = Your library already has this PDF in “{ $title }”. Select this row to add it anyway.
 intake-existing = Already in your library
 intake-alike = Looks like one you already have
 intake-new = New reference

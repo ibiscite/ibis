@@ -32,7 +32,7 @@ error-cancelled = Se canceló la solicitud.
 
 ## Why, when the code alone cannot say.
 
-reason-unknown-style = No hay ningún estilo con ese nombre.
+reason-unknown-style = Falta el estilo que elegiste. Añade su archivo .csl en Ajustes › Citas o elige otro.
 reason-unknown-output = Ningún formato de salida tiene ese identificador.
 reason-unknown-locale = Ese idioma para las citas no está disponible.
 reason-duplicate-key = Más de una entrada de la biblioteca usa esta clave de cita. Ibis omite todas esas entradas. Asigna una clave distinta a cada una.
@@ -224,7 +224,6 @@ picker-native-login-item-remove = Eliminar ítem de inicio
 picker-native-window-menu = Ventana
 picker-native-close-window = Cerrar ventana
 picker-native-help-menu = Ayuda
-picker-native-paste-step-return = Vuelve a tu documento y abre Ibis de nuevo. Pulsa Retorno para intentarlo otra vez.
 picker-native-shortcut-needs-modifier =
     { $platform ->
         [windows] Incluye Ctrl o Alt. Mayús por sí sola no basta.
@@ -774,7 +773,6 @@ shortcuts-action-text-size = Agrandar o reducir el texto
 
 about-copy-version = Copiar versión
 about-version-copied = Versión copiada.
-about-version = Versión { $version }
 about-mission = Un atajo para citar desde tu biblioteca en cualquier app.
 about-fact-thoth = En el antiguo Egipto, el ibis representaba a Thoth, el dios de la escritura.
 about-fact-scarlet = El ibis escarlata debe su color a los camarones y cangrejos que come.
@@ -786,7 +784,6 @@ about-website = Sitio web
 about-source = Código fuente
 about-problem = Informar de un problema
 about-licences = Licencias
-about-free = Software libre bajo la AGPL 3.0
 
 # Settings window pages and visual choices.
 settings-list-search = Buscar
@@ -874,41 +871,25 @@ settings-copied-text-words = aviso copia confirmación portapapeles
 undo-removed = Eliminado { $reference }
 
 choice-use-zotero = Usar Zotero
-choice-zotero-help = Tu biblioteca de Zotero, tanto si Zotero está abierto como si está cerrado
 choice-library-file = Elegir archivo de biblioteca…
 keys-shortcut = Atajo
 
 ## The picker, setup, menus, notices and receipts.
 
-reader-cite = Citar esta página
 reader-page-in-view = Página visible
 reader-thumbnails = Páginas
-reader-pages = Páginas del PDF
 reader-region = Páginas de { $title }
 # The PDF reader beside the picker. $index and $count are numbers.
 reader-page-of = Página { $index } de { $count } del PDF
 reader-page-unavailable = La página { $index } del PDF no está disponible.
-reader-find = Buscar en el PDF
-reader-find-tip = Buscar en el PDF (⌘F)
-reader-quick-look = Vista rápida
 reader-printed-page = Número de página impreso
-reader-printed = Número impreso
 reader-printed-tip = Introduce el número impreso en la página
-reader-quote = Copiar con cita
-reader-quote-tip = Copia la selección con su cita.
-reader-quote-needs = Selecciona texto en una página con un número impreso
-reader-quote-copied = Se copió el fragmento con su cita.
-reader-quote-failed = No se pudo copiar el fragmento con su cita.
 reader-no-matches = No hay coincidencias
-reader-match = { $index } de { $count }
 reader-previous-match = Coincidencia anterior
 reader-next-match = Siguiente coincidencia
 reader-close-find = Cerrar búsqueda
-reader-close-find-tip = Cerrar búsqueda (Esc)
-reader-page-thumbnails = Miniaturas de página
 reader-recently-cited = Citado recientemente en
 reader-open-in-zotero = Abrir en Zotero
-reader-open-in-zotero-tip = Abre esta página en Zotero
 peek-type = Tipo
 key-source-bibtex = Archivo BibTeX
 key-source-csl-json = Archivo CSL-JSON
@@ -989,9 +970,6 @@ onboarding-title = Te damos la bienvenida a Ibis
 onboarding-progress = Paso { $value } de { $count }
 onboarding-back = Atrás
 onboarding-next = Continuar
-onboarding-card-title = Pulsa { $value } para abrir Ibis
-onboarding-card-line = Esta tarjeta se cierra cuando se abre Ibis.
-onboarding-card-taken = Otra app está usando { $value }.
 onboarding-card-change = Cambiar atajo
 onboarding-card-close = Cerrar
 # The Demo window: the real picker over sample references, pasting into a pretend document.
@@ -1034,7 +1012,6 @@ picker-format-remembered = Guardado para { $app }.
 picker-format-suggested = Sugerido para { $app }.
 picker-format-held = Se usará { $format } solo esta vez.
 picker-pick-heading-default = Formato por omisión
-picker-pick-heading-this-paste = Solo esta vez
 picker-citation-details = Detalles de la cita
 picker-details = Detalles
 picker-undo = Deshacer
@@ -1288,7 +1265,7 @@ picker-word-refused =
         [another-work] No se insertó. { word-pane-refusal-another-work }
         [citation] No se insertó. El estilo de cita del documento no puede dar formato a esta cita.
         [locator] No se insertó. El estilo de cita del documento no permite mostrar la página o sección que has introducido.
-        [style] No se insertó. Ibis no puede usar el estilo de cita de este documento. Elige otro estilo para el documento.
+        [style] No se insertó. Añade el archivo .csl en Ajustes › Citas o elige otro estilo.
         [too-large] No se insertó. { word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
@@ -1674,7 +1651,6 @@ palette-no-formats = No hay formatos coincidentes
 picker-format-pin = Fijar formato
 picker-format-unpin = Dejar de fijar el formato
 picker-format-remember-app = Usar por omisión para esta app
-picker-format-menu-remembered = Formato guardado para esta app: { $format }
 picker-format-options = Opciones de formato
 picker-format-back-to-references = Volver a las referencias
 palette-words-peek = detalles vista previa vista rápida información
@@ -1884,6 +1860,7 @@ picker-native-resumed-minutes =
     }
 picker-native-format = Formato
 picker-native-cite-highlight = Citar esta página
+picker-missing-style = Falta el estilo
 picker-native-format-value = Formato, { $format }
 picker-native-search-hint = Busca en tu biblioteca por cualquier dato de la referencia.
 picker-type-for-actions = Escribe > para buscar comandos
@@ -2044,8 +2021,6 @@ picker-allow-paste = Activar el pegado…
 picker-native-secure-input-shortcut = “Entrada de teclado segura” está activada. Es posible que el atajo no funcione.
 picker-native-access-title = Permitir que { $app } pegue
 picker-native-access-why = { $app } necesita permiso de Accesibilidad para pulsar ⌘V en la app desde la que lo abriste. Nunca lee lo que escribes.
-picker-native-access-turn-on = Activa { $app } en la lista
-picker-native-access-drag = Si no está en la lista, arrastra este icono hasta ella.
 picker-native-move-earlier = Mover a una posición anterior
 picker-native-main-menu = Menú principal
 picker-native-move-later = Mover a una posición posterior
@@ -2061,8 +2036,6 @@ picker-native-read-more =
 picker-native-engine-disconnected = El motor de Ibis se ha detenido. Inténtalo de nuevo.
 picker-native-engine-invalid = El motor de Ibis ha enviado una respuesta no válida.
 picker-native-editor-delivery-unconfirmed = Ibis no pudo confirmar que el editor recibiera la cita.
-picker-native-engine-peer = Ibis no pudo verificar su motor local.
-picker-native-engine-newer = Hay una versión más reciente de Ibis en ejecución. Sal de esta versión y abre la más reciente.
 picker-native-engine-launch = Ibis no pudo arrancar su motor local.
 picker-native-engine-busy = Ibis ya está pegando o copiando otra cita.
 picker-native-engine-changed = La cita ha cambiado. Revísala antes de volver a intentarlo.
@@ -2609,7 +2582,7 @@ word-pane-action-clues-changed = El documento cambió. Vuelve a buscar los marca
 word-pane-action-field-missing = Word no conservó el campo nuevo.
 word-pane-action-clues-not-formatted = Ibis no pudo dar formato a todos los marcadores de posición seleccionados.
 word-pane-refusal-no-style = Elige un estilo de cita para este documento.
-word-pane-refusal-unknown-style = Ibis no reconoce este estilo de cita.
+word-pane-refusal-unknown-style = Estilo no disponible. Añade el archivo .csl en Ajustes › Citas o elige otro estilo.
 word-pane-refusal-unreadable-prefs = Ibis no pudo leer los ajustes de las citas de este documento.
 word-pane-refusal-unreadable-field = Ibis no pudo leer una cita. Comprueba si falta alguna referencia y prueba con «Sustituir».
 word-pane-refusal-second-bibliography = Este documento ya tiene una bibliografía. Actualízala para poner al día las entradas.

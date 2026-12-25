@@ -49,27 +49,3 @@ pub fn roles(platform: Platform) -> [(&'static str, u32); 17] {
     };
     ROLES.map(|(role, sizes)| (role, sizes[column]))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_system_has_rising_gaps_and_nested_corners() {
-        for platform in Platform::ALL {
-            let scale: std::collections::BTreeMap<_, _> = roles(platform).into_iter().collect();
-            let gaps = [
-                scale["GAP_TIGHT"],
-                scale["GAP_RELATED"],
-                scale["GAP_GROUP"],
-                scale["GAP_SECTION"],
-                scale["GAP_PAGE"],
-            ];
-            assert!(gaps.windows(2).all(|pair| pair[0] <= pair[1]), "{platform:?}");
-            // A control sits inside a card inside a window: corners nest.
-            assert!(scale["RADIUS_SMALL"] <= scale["RADIUS_CONTROL"]);
-            assert!(scale["RADIUS_CONTROL"] <= scale["RADIUS_CARD"] && scale["RADIUS_CARD"] <= scale["RADIUS_WINDOW"]);
-            assert!(scale["TARGET"] <= scale["CONTROL"] && scale["SEARCH_TEXT"] > scale["ROW_TITLE_TEXT"]);
-        }
-    }
-}

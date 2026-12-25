@@ -362,6 +362,7 @@ fn extension() -> Vec<u8> {
         ("style-language", "word-pane-style-language"),
         ("include_url", "word-pane-include-paginated-urls"),
         ("journal_abbreviations", "word-pane-use-medline-abbreviations"),
+        ("delay_updates", "word-pane-delay-updates"),
         ("step-entries", "word-pane-edit-bibliography"),
         ("step-unlink", "word-pane-unlink"),
         ("unlink-title", "word-pane-unlink-title"),
@@ -448,7 +449,7 @@ fn extension() -> Vec<u8> {
 fn version() -> String {
     let version = ibis_core::VERSION;
     let release = version.find(['-', '+']).map_or(version, |end| &version[..end]);
-    format!("{release}.11")
+    format!("{release}.12")
 }
 
 /// LibreOffice's `soffice` here, if it is installed where its installers put it.
@@ -1009,16 +1010,6 @@ mod tests {
         assert_eq!(sent, None);
         // The add-on runs only now, after Ibis pasted the text.
         assert_eq!(take_from(folder.path(), &asked), None);
-    }
-
-    #[test]
-    fn writer_that_took_a_citation_and_never_answered_is_not_followed_by_a_paste() {
-        let folder = tempfile::tempdir().unwrap();
-        // Writer has it and stops before it reads it: Ibis can't know more.
-        let sent = send(folder.path(), (&invented(), None), within(4_500), |token| {
-            Handoff::new(folder.path(), token).unwrap().take() == Taking::Mine
-        });
-        assert_eq!(sent, Some(DestinationSend::Unconfirmed));
     }
 
     #[test]

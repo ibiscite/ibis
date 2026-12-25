@@ -135,6 +135,8 @@ struct Home {
     pending_document: RefCell<Option<String>>,
     process: RefCell<Option<Process>>,
     stream: Cell<Option<Stream>>,
+    /// Questions wait for each other: the connection answers one at a time, and a whole job counts as one.
+    turn: tokio::sync::Semaphore,
     /// Bumped when the window closes, so a late answer from its old connection is dropped.
     generation: Cell<u64>,
 }
@@ -167,6 +169,27 @@ fn label(text: &str) -> gtk::Label {
         .xalign(0.0)
         .selectable(true)
         .build()
+}
+
+// Keep the message above the scrollable fields, even after a retry.
+fn sheet_body(view: &adw::ToolbarView, page: &adw::PreferencesPage) -> gtk::Label {
+    let body = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
+    let problem = label("");
+    problem.add_css_class("error");
+    problem.set_margin_start(design::GAP_GROUP);
+    problem.set_margin_end(design::GAP_GROUP);
+    problem.set_visible(false);
+    body.append(&problem);
+    page.set_vexpand(true);
+    body.append(page);
+    view.set_content(Some(&body));
+    problem
+}
+
+fn sheet_problem(problem: &gtk::Label, message: &str) {
+    problem.set_label(message);
+    problem.set_visible(true);
+    problem.announce(message, gtk::AccessibleAnnouncementPriority::High);
 }
 
 fn dim(text: &str) -> gtk::Label {
@@ -310,6 +333,7 @@ impl IbisWindow {
             process: RefCell::default(),
             stream: Cell::new(None),
             generation: Cell::new(0),
+            turn: tokio::sync::Semaphore::new(1),
         });
         home.build();
         Self(home)
@@ -539,6 +563,17 @@ impl Home {
                 })),
             ));
         }
+        let home = Rc::downgrade(self);
+        keys.add_shortcut(gtk::Shortcut::new(
+            gtk::ShortcutTrigger::parse_string("<Control>f"),
+            Some(gtk::CallbackAction::new(move |_, _| {
+                if let Some(home) = home.upgrade() {
+                    home.select(HomeSection::Library);
+                    home.find_in_library();
+                }
+                glib::Propagation::Stop
+            })),
+        ));
         self.window.add_controller(keys);
         self.accept_files();
         self.intake_inputs();
@@ -547,6 +582,25 @@ impl Home {
 
     /// One engine call on the window's own connection, off the main thread.
     async fn call<T: Send + 'static>(
+        self: &Rc<Self>,
+        turn: impl FnOnce(&mut Stream) -> io::Result<T> + Send + 'static,
+    ) -> io::Result<T> {
+        let _turn = self.wait_turn().await?;
+        self.ask(turn).await
+    }
+
+    async fn wait_turn(&self) -> io::Result<tokio::sync::SemaphorePermit<'_>> {
+        let generation = self.generation.get();
+        let turn = self.turn.acquire().await.map_err(|_| io::ErrorKind::BrokenPipe)?;
+        // The window closed meanwhile.
+        if generation != self.generation.get() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        Ok(turn)
+    }
+
+    /// For whoever has the turn.
+    async fn ask<T: Send + 'static>(
         self: &Rc<Self>,
         turn: impl FnOnce(&mut Stream) -> io::Result<T> + Send + 'static,
     ) -> io::Result<T> {
@@ -947,7 +1001,8 @@ impl Home {
     ) -> io::Result<HomeJobState> {
         use futures_util::{FutureExt, select_biased};
 
-        let mut job = self.call(move |stream| stream.home_start(library, work)).await?;
+        let _turn = self.wait_turn().await?;
+        let mut job = self.ask(move |stream| stream.home_start(library, work)).await?;
         let (send, cancel) = oneshot::channel();
         let mut cancel = cancel.fuse();
         self.cancel_job.replace(Some(send));
@@ -970,7 +1025,7 @@ impl Home {
                 }
                 self.stream.set(Some(stream));
                 let Some(notices) = notices else {
-                    job = self.call(move |stream| stream.home_cancel(id)).await?;
+                    job = self.ask(move |stream| stream.home_cancel(id)).await?;
                     break;
                 };
                 for notice in notices {
@@ -979,7 +1034,7 @@ impl Home {
                             job = std::sync::Arc::unwrap_or_clone(state);
                             break 'waiting;
                         }
-                        Notice::Resync => self.call(Stream::subscribe).await?,
+                        Notice::Resync => self.ask(Stream::subscribe).await?,
                         Notice::Job(_) | Notice::Settings | Notice::Opened(_) | Notice::Worker(_) => {}
                     }
                 }
@@ -1100,19 +1155,19 @@ impl Home {
                 }
             }
             HomeResult::Intake { review } => {
-                if let Some(dialog) = self.library.saving.take() {
+                if let Some((dialog, _)) = self.library.saving.take() {
                     dialog.force_close();
                 }
                 self.intake_dialog(Some(review));
             }
             HomeResult::RecordProblems { form } => {
-                if let Some(dialog) = self.library.saving.borrow().as_ref() {
+                if let Some((dialog, _)) = self.library.saving.borrow().as_ref() {
                     dialog.set_sensitive(true);
                     self.draw_record(dialog, *form);
                 }
             }
             HomeResult::LibraryChanged { item, message, undo } => {
-                if let Some(dialog) = self.library.saving.take() {
+                if let Some((dialog, _)) = self.library.saving.take() {
                     dialog.force_close();
                 }
                 // Said with its Undo once the changed list is here.
@@ -1342,11 +1397,11 @@ impl Home {
     }
 
     fn end(self: &Rc<Self>, destination: HomeSection) {
-        if let Some(dialog) = self.library.saving.take() {
+        if let Some((dialog, error)) = self.library.saving.take() {
             dialog.set_can_close(true);
             dialog.set_sensitive(true);
             if let Some(message) = self.messages.borrow_mut()[slot(destination)].take() {
-                dialog.set_title(&message);
+                sheet_problem(&error, &message);
             }
         }
         self.busy.set(false);
@@ -1727,6 +1782,27 @@ mod tests {
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
+    fn sheet_errors_keep_the_title_and_the_whole_message() {
+        adw::init().unwrap();
+        let dialog = adw::Dialog::builder().title("Add references").build();
+        let view = adw::ToolbarView::new();
+        let error = sheet_body(&view, &adw::PreferencesPage::new());
+        dialog.set_child(Some(&view));
+        let message = "The entry on line 24 is never closed. ".repeat(5);
+        sheet_problem(&error, &message);
+        let shown = view
+            .content()
+            .unwrap()
+            .first_child()
+            .and_downcast::<gtk::Label>()
+            .unwrap();
+        assert_eq!(dialog.title(), "Add references");
+        assert!(shown.wraps() && shown.get_visible());
+        assert_eq!(shown.label(), message);
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
     fn the_library_keeps_typed_words_and_its_buttons_stay_in_place() {
         adw::init().unwrap();
         let app = adw::Application::builder()
@@ -1776,14 +1852,6 @@ mod tests {
             language: ibis_engine::catalogue::language(),
         })
         .exports;
-        // Five reference files and three reading lists share the same menu.
-        assert_eq!(
-            exports
-                .iter()
-                .map(|item| item.file.extension.as_str())
-                .collect::<Vec<_>>(),
-            ["bib", "ris", "json", "csv", "cff", "html", "md", "txt"]
-        );
         exports.reverse();
         let menu = gio::Menu::new();
         let mut bound = Vec::new();

@@ -113,6 +113,7 @@ pub(in crate::home) struct Proposal {
 }
 
 struct Pdf {
+    size: u64,
     path: PathBuf,
     hash: Fingerprint,
 }
@@ -219,7 +220,7 @@ impl Known {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Met {
     No,
-    /// By its title, authors and year, which two editions can share. The person decides.
+    /// By its file or by title, authors and year. The person decides.
     Alike,
     /// By an identifier, so it is not added again.
     Same,
@@ -227,14 +228,16 @@ enum Met {
 
 /// What the library holds that a candidate can meet.
 struct Saved {
+    attached: HashMap<Fingerprint, (ItemRef, String)>,
     works: Vec<Identity>,
     known: Known,
     /// Every key it answers to, in lower case.
     keys: HashSet<String>,
 }
 impl Saved {
-    fn of(objects: &[Arc<SnapshotObject>]) -> Self {
+    fn of(objects: &[Arc<SnapshotObject>], work: &Work, candidates: &[Candidate]) -> Self {
         let mut saved = Self {
+            attached: HashMap::new(),
             works: vec![],
             known: Known::default(),
             keys: HashSet::new(),
@@ -245,9 +248,66 @@ impl Saved {
             saved.works.push(same);
             saved.keys.extend(record.lookup_keys().map(str::to_lowercase));
         }
+        saved.match_files(objects, work, candidates);
         saved
     }
+
+    // Resolve the destination's attachments once, under the same local-file
+    // rules as an import. Only read files of a size we are looking for.
+    fn match_files(&mut self, objects: &[Arc<SnapshotObject>], work: &Work, candidates: &[Candidate]) {
+        let files = candidates.iter().flat_map(|c| &c.files);
+        let wanted: HashMap<_, _> = files.clone().map(|f| (&f.path, &f.hash)).collect();
+        let sizes: HashSet<_> = files.clone().map(|f| f.size).collect();
+        let hashes: HashSet<_> = files.map(|f| &f.hash).collect();
+        // The save-time snapshot contains records only. Resolve their files from the library.
+        if wanted.is_empty() {
+            return;
+        }
+        let records = objects
+            .iter()
+            .filter_map(|o| Some((o.object.as_record()?, &o.fingerprints.full)));
+        let parents: Vec<_> = records.clone().map(|(r, fingerprint)| (&r.id, fingerprint)).collect();
+        let Some((id, _)) = parents.first() else { return };
+        let Ok(Some(path)) = work.engine.file_path(&id.library) else {
+            return;
+        };
+        let stop = || work.cancel.is_cancelled();
+        let Ok(locations) = ibis_sources::attachment_files(&path, &parents, work.engine.outside_library(), &stop)
+        else {
+            return;
+        };
+        for ((record, _), locations) in records.zip(locations) {
+            for (_, location) in locations {
+                if stop() || self.attached.len() == hashes.len() {
+                    return;
+                }
+                let Ok(Some(path)) = location else { continue };
+                let hash = if let Some(hash) = wanted.get(&path) {
+                    (*hash).clone()
+                } else {
+                    if !path.metadata().is_ok_and(|m| sizes.contains(&m.len())) {
+                        continue;
+                    }
+                    let Ok(data) = bytes(&path, work) else { continue };
+                    Fingerprint::of_bytes(&data)
+                };
+                if hashes.contains(&hash) {
+                    self.attached
+                        .entry(hash)
+                        .or_insert_with(|| (record.id.clone(), summary(record).0));
+                }
+            }
+        }
+    }
+
+    fn attachment(&self, c: &Candidate) -> Option<&(ItemRef, String)> {
+        c.files.iter().find_map(|file| self.attached.get(&file.hash))
+    }
+
     fn meets(&self, c: &Candidate) -> Met {
+        if self.attachment(c).is_some() {
+            return Met::Alike;
+        }
         let at = |place| self.works.get(place);
         if self
             .known
@@ -403,6 +463,7 @@ impl Read<'_> {
     }
     fn unreadable_row(&self, title: String, reason: &str) -> IntakeRow {
         IntakeRow {
+            existing: None,
             title,
             reason: self.work.words.get(reason),
             state: IntakeState::Blocked,
@@ -715,6 +776,7 @@ impl Read<'_> {
                 return None;
             }
         };
+        let size = data.len() as u64;
         self.bytes += data.len();
         if self.full() {
             return None;
@@ -730,6 +792,7 @@ impl Read<'_> {
         };
         Some((
             Pdf {
+                size,
                 path: path.to_owned(),
                 hash,
             },
@@ -876,7 +939,7 @@ impl Read<'_> {
     }
     fn compare(&mut self, there: &[Arc<SnapshotObject>], decided: Decisions) -> Result<Vec<IntakeRow>> {
         let words = self.work.words;
-        let saved = Saved::of(there);
+        let saved = Saved::of(there, self.work, &self.proposal.candidates);
         let mut keys = HashSet::new();
         let mut found = std::mem::take(&mut self.proposal.candidates);
         let decided_before = Earlier::new(decided.works).take(found.iter());
@@ -889,7 +952,11 @@ impl Read<'_> {
             c.key_taken = saved.key_taken(c);
             let mut reasons = vec![];
             let (mut need, mut state) = (Need::New, IntakeState::Selected);
-            if c.met == Met::Same {
+            let existing = saved.attachment(c);
+            if let Some((_, title)) = existing {
+                reasons.push(words.with("intake-existing-pdf", &[("title", title)]));
+                (need, state) = (Need::Decision, IntakeState::Available);
+            } else if c.met == Met::Same {
                 reasons.push(words.get("intake-existing"));
                 (need, state) = (Need::Nothing, IntakeState::Blocked);
             } else {
@@ -913,6 +980,7 @@ impl Read<'_> {
             let left_out = before.as_ref().is_some_and(|before| before.unlisted);
             unlisted.push(left_out);
             if state != IntakeState::Blocked
+                && existing.is_none()
                 && !left_out
                 && let Some(before) = before
             {
@@ -927,6 +995,7 @@ impl Read<'_> {
             reasons.retain(|reason| !reason.is_empty());
             needs.push(need);
             rows.push(IntakeRow {
+                existing: existing.map(|(item, _)| item.clone()),
                 title: summary(&c.record).0,
                 reason: reasons.join(" · "),
                 state,
@@ -963,6 +1032,7 @@ impl Read<'_> {
         if more > 0 {
             let saves = self.proposal.rest.len();
             rows.push(IntakeRow {
+                existing: None,
                 title: words.counted("intake-rest", &[("count", more)]),
                 reason: words.counted("intake-rest-reason", &[("saves", saves), ("left", more - saves)]),
                 state: if saves == 0 {
@@ -1165,7 +1235,7 @@ impl Proposal {
         picks: &[usize],
         there: &[Arc<SnapshotObject>],
     ) -> std::result::Result<Vec<NewWork>, WriteError> {
-        let saved = Saved::of(there);
+        let saved = Saved::of(there, work, &self.candidates);
         let mut picks = picks.to_vec();
         // The first to state a key keeps it, as the review said.
         picks.sort_by_key(|&pick| self.candidates[pick].order);

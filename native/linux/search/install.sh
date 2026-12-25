@@ -1,17 +1,13 @@
 #!/usr/bin/env bash
-# Shared by Debian, Arch, Nix and the /app staging tree.
+# Shared by Debian, Arch and Nix.
 set -euo pipefail
 here=$(dirname "$0")
 share=$1 id=$2 executable=$3
-disabled=false enabled=true
-if [[ ${4:-} == flatpak ]]; then
-  disabled=true enabled=false
-fi
 name=$(sed -n 's/^picker-native-app = //p' "$here/../../../locales/en-US.ftl")
 test -n "$name"
 render() {
   sed -e "s|@ID@|$id|g" -e "s|@PATH@|/${id//.//}/search|g" -e "s|@NAME@|$name|g" \
-      -e "s|@DISABLED@|$disabled|g" -e "s|@ENABLED@|$enabled|g" "$here/$1" |
+      "$here/$1" |
     install -Dm644 /dev/stdin "$share/$2"
 }
 render gnome.ini.in "gnome-shell/search-providers/$id-search-provider.ini"

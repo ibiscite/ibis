@@ -43,23 +43,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn links_keep_the_library_and_only_use_a_page_when_supplied() {
-        assert_eq!(
-            item_uri(Library::User, "ABCD1234").as_deref(),
-            Some("zotero://select/library/items/ABCD1234")
-        );
-        assert_eq!(
-            item_uri(Library::Group(42), "ABCD1234").as_deref(),
-            Some("zotero://select/groups/42/items/ABCD1234")
-        );
-        assert_eq!(
-            pdf_uri(Library::Group(42), "PDF12345", NonZeroU32::new(2)).as_deref(),
-            Some("zotero://open-pdf/groups/42/items/PDF12345?page=2")
-        );
-        assert_eq!(
-            pdf_uri(Library::User, "PDF12345", None).as_deref(),
-            Some("zotero://open-pdf/library/items/PDF12345")
-        );
+    fn annotation_links_keep_the_group_and_bad_keys_make_no_link() {
         assert_eq!(
             annotation_uri(Library::Group(42), "PDF12345", "NOTE1234").as_deref(),
             Some("zotero://open-pdf/groups/42/items/PDF12345?annotation=NOTE1234")

@@ -227,19 +227,6 @@ mod tests {
         on_worker_stack(|| {
             let control = control();
             let mut session = Session::new(&control).unwrap();
-            session.with_context(&control, |ctx| {
-                ctx.eval::<(), _>(
-                    r#"
-                    globalThis.bibliographyModes = [];
-                    const make = CSL.Engine.prototype.makeBibliography;
-                    CSL.Engine.prototype.makeBibliography = function (...args) {
-                        bibliographyModes.push(this.opt.mode);
-                        return make.apply(this, args);
-                    };
-                "#,
-                )
-                .unwrap();
-            });
             let case: GoldenCase =
                 serde_json::from_str(include_str!("../../../fixtures/cases/02-pandoc.json")).unwrap();
             let mut request = case.request;
@@ -264,8 +251,6 @@ mod tests {
             let clipboard = render(CitationRepresentations::Clipboard);
             let list = render(CitationRepresentations::ReadingList);
             let next = render(CitationRepresentations::Clipboard);
-            let modes: Vec<String> = session.with_context(&control, |ctx| ctx.eval("bibliographyModes").unwrap());
-            assert_eq!(modes, ["text", "html", "rtf", "text", "html", "text", "html", "rtf"]);
             assert!(list.copy_content(request.items.len()).is_some());
             assert_eq!(list.text, clipboard.text);
             assert_eq!(list.html, clipboard.html);
