@@ -22,7 +22,7 @@ pub mod query;
 mod readings;
 mod snapshot;
 pub use content::{SearchContent, TextAccess};
-pub use passage::{Passage, PassageFit, PassagePlace};
+pub use passage::{Passage, PassageFit, PassagePlace, PassageSearch};
 pub use query::without_filters;
 use query::{ParsedQuery, Sort, TextTerm, Years};
 use snapshot::Entry;
