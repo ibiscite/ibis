@@ -510,15 +510,6 @@ picker-word-refused =
         [too-large] لم يُدرج. { word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
-picker-word-inserted-changed =
-    { picker-word-inserted } { $count ->
-        [zero] لم تتغيّر استشهادات أخرى.
-        [one] لم يُحدَّث استشهاد آخر لأن نصه تغيّر.
-        [two] لم يُحدَّث استشهادان آخران لأن نصهما تغيّر.
-        [few] لم تُحدَّث { $count } استشهادات أخرى لأن نصها تغيّر.
-        [many] لم يُحدَّث { $count } استشهادًا آخر لأن نصها تغيّر.
-       *[other] لم يُحدَّث { $count } استشهاد آخر لأن نصها تغيّر.
-    }
 picker-word-inserted-edited =
     { picker-word-inserted } { $count ->
         [zero] لم تتغيّر استشهادات أخرى.
@@ -1607,7 +1598,6 @@ word-pane-no-clues = لم يُعثر على عناصر نائبة.
 word-pane-invalid-clue-empty-reference = يحتاج كل جزء من العنصر النائب إلى مرجع.
 word-pane-invalid-clue-too-long = هذا العنصر النائب طويل جدًا.
 word-pane-invalid-clue-too-many-references = في هذا العنصر النائب مراجع كثيرة جدًا.
-word-pane-changed = تغيّرت بعض الاستشهادات في Word. حدّث القائمة وحاول مجددًا.
 word-pane-unavailable = تعذّر على Ibis الإجابة. افتح Ibis، ثم حاول مجددًا.
 word-pane-nothing-added = لم يُضَف شيء. نفد الوقت المتاح لـ Ibis، وقد يحدث هذا في مستند طويل. حاول مجددًا.
 word-pane-no-library = اختر مكتبة في Ibis، ثم حاول مجددًا.

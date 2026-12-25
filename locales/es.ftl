@@ -1292,12 +1292,6 @@ picker-word-refused =
         [too-large] No se insertó. { word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
-picker-word-inserted-changed =
-    { picker-word-inserted } { $count ->
-        [one] Otra cita no se actualizó porque su texto cambió.
-        [many] Otras { $count } citas no se actualizaron porque su texto cambió.
-       *[other] Otras { $count } citas no se actualizaron porque su texto cambió.
-    }
 picker-word-inserted-edited =
     { picker-word-inserted } { $count ->
         [one] Otra cita conserva el texto que le diste.
@@ -2604,7 +2598,6 @@ word-pane-no-clues = No se encontraron marcadores de posición.
 word-pane-invalid-clue-empty-reference = Cada parte de un marcador de posición necesita una referencia.
 word-pane-invalid-clue-too-long = Este marcador de posición es demasiado largo.
 word-pane-invalid-clue-too-many-references = Hay demasiadas referencias en este marcador de posición.
-word-pane-changed = Algunas citas cambiaron en Word. Actualiza la lista y vuelve a intentarlo.
 word-pane-unavailable = Ibis no pudo responder. Abre Ibis y vuelve a intentarlo.
 word-pane-nothing-added = No se añadió nada. A Ibis se le acabó el tiempo, algo que puede ocurrir en un documento largo. Vuelve a intentarlo.
 word-pane-no-library = Elige una biblioteca en Ibis y vuelve a intentarlo.
