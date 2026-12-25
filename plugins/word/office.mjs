@@ -136,6 +136,28 @@ async function missingFrom(context, version, ranges) {
   }
 }
 
+const letters = (text) => text.replace(/[\s\p{C}]/gu, "");
+
+/**
+ * What Track Changes says of each citation: the person deleted it, or a part
+ * of its text waits to be accepted or rejected. Ibis would write over that
+ * part, so such a citation is held as it is. One only inserted whole is not.
+ */
+async function trackedParts(context, ranges) {
+  try {
+    const texts = ranges.map((range) => ["Current", "Original"].map((version) => range.getReviewedText(version)));
+    await context.sync();
+    const parts = texts.map(([current, original], at) => [current.value, original.value, ranges[at].text]);
+    return {
+      deleted: parts.map(([current, , text]) => !current && Boolean(text)),
+      held: parts.map(([current, original, text]) => Boolean(current)
+        && (original ? current !== original : letters(current) !== letters(text))),
+    };
+  } catch {
+    return { deleted: ranges.map(() => false), held: ranges.map(() => false) };
+  }
+}
+
 /** Every field with its Word object, in document order; a note's at its reference. */
 async function locate(context, selection) {
   const { body, properties } = context.document;
@@ -182,7 +204,8 @@ async function locate(context, selection) {
   found.sort(order);
   // A citation the person deleted is gone, though Word still counts it.
   const cited = found.filter(({ field }) => isZotero(field));
-  const deleted = await missingFrom(context, "Current", cited.map(({ result }) => result));
+  const { deleted, held } = await trackedParts(context, cited.map(({ result }) => result));
+  cited.forEach((entry, at) => { entry.held = held[at]; });
   return {
     caret: selected,
     tracking: context.document.changeTrackingMode ?? "Off",
@@ -205,7 +228,7 @@ export async function read(context) {
 function snapshot(found) {
   return {
     prefs: found.prefs,
-    fields: found.fields.map(({ id, field, note, result }) => ({ id, code: field.code, text: result.text, note })),
+    fields: found.fields.map(({ id, field, note, result, held }) => ({ id, code: field.code, text: result.text, note, ...(held ? { held } : {}) })),
     notes: found.notes.length,
     others: otherManagers(found.all.map(({ field }) => field.code)),
   };

@@ -1,9 +1,6 @@
-//! Local saved records, library opening errors and bounded picker reads.
+//! Library opening errors and bounded picker reads.
 mod error;
-pub mod export;
 pub(crate) mod identity;
-pub mod merge;
-pub mod store;
 #[cfg(test)]
 mod tests;
 

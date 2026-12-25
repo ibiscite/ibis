@@ -30,7 +30,7 @@ final class PreviewReader: ObservableObject {
     private var filledPages: String?
     /// Goes up when Cite needs something typed there.
     @Published private(set) var pagesWanted = 0
-    @Published private var savedMarks: [PreviewWireSelectionPage] = []
+    @Published private var savedMarks: [PreviewWireHighlight] = []
     @Published private(set) var status: String?
     @Published private(set) var back: [PreviewPlace] = []
     @Published private(set) var forward: [PreviewPlace] = []
@@ -106,9 +106,15 @@ final class PreviewReader: ObservableObject {
     var isReady: Bool { document != nil }
     var canCite: Bool { document?.citeEnabled == true }
     var canRetry: Bool { openFailure?.retry == true }
-    var marks: [Int: [CGRect]] {
-        var result = Dictionary(grouping: matches, by: { Int($0.place.page) }).mapValues { $0.flatMap { $0.rects.map(\.canvas) } }
-        for mark in savedMarks { result[Int(mark.page), default: []].append(contentsOf: mark.rects.map(\.canvas)) }
+    var marks: [Int: [PreviewCanvasMark]] {
+        var result = Dictionary(grouping: matches, by: { Int($0.place.page) })
+            .mapValues { $0.flatMap { $0.rects.map { PreviewCanvasMark(rect: $0.canvas) } } }
+        for mark in savedMarks {
+            for place in mark.places {
+                result[Int(place.page), default: []]
+                    .append(contentsOf: place.rects.map { PreviewCanvasMark(color: mark.color, rect: $0.canvas) })
+            }
+        }
         return result
     }
     var selectionMarks: [Int: [CGRect]] {
@@ -237,19 +243,13 @@ final class PreviewReader: ObservableObject {
         if request.asksPage { askPages(PickerWords.text(.readerPrintedTip)) }
     }
 
-    /// Not through `act`, which would refuse the citation that opened this window.
+    /// Zotero can be slow or closed. The PDF reads the same without its marks.
     private func loadMarks() {
         guard let document else { return }
         marksTask = Task { [weak self, client] in
-            do {
-                let reply = try await client.act(.passages, page: document.openAt.page, selection: nil, in: document.doc)
-                guard !Task.isCancelled, let self, self.document?.doc == document.doc,
-                      case .effect(_, _, .passages(let pages, _)) = reply else { return }
-                self.savedMarks = pages
-            } catch {
-                guard !Task.isCancelled, let self else { return }
-                self.report(error)
-            }
+            guard let marks = try? await client.highlights(document.doc),
+                  !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
+            self.savedMarks = marks
         }
     }
 
@@ -471,12 +471,8 @@ final class PreviewReader: ObservableObject {
 
     func run(_ command: PreviewWireCommand) {
         guard allows(command) else { return }
-        if command.action == .highlight {
-            if let selection { saveHighlight(id: selection.id) }
-        } else {
-            let takesSelection = command.needs == .text || command.needs == .selection || command.action == .share
-            act(command.action, withSelection: takesSelection)
-        }
+        let takesSelection = command.needs == .text || command.needs == .selection || command.action == .share
+        act(command.action, withSelection: takesSelection)
     }
 
     func menu() -> NSMenu? {
@@ -510,17 +506,16 @@ final class PreviewReader: ObservableObject {
     func cite() { act(.cite, withSelection: true) }
 
     /// `asShown` cites the pages on a button, whatever the field says.
-    func act(_ action: PreviewAction, withSelection: Bool = false, asShown: Bool = false,
-             mark: UInt64? = nil, note: String? = nil, review: PreviewWireReview? = nil) {
+    func act(_ action: PreviewAction, withSelection: Bool = false, asShown: Bool = false) {
         guard let document, actTask == nil, linking == nil else { return }
-        let selected = withSelection ? selection?.id : mark
+        let selected = withSelection ? selection?.id : nil
         let page = current.page
         // Quick Look has no page field.
         let field = compactOpening || asShown ? nil : PreviewWirePageField(filled: filledPages, text: pages)
         actTask = Task { [weak self, client] in
             do {
                 let reply = try await client.act(action, page: page, field: field,
-                                                  selection: selected, note: note, review: review, in: document.doc)
+                                                  selection: selected, in: document.doc)
                 guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
                 self.actTask = nil
                 if self.handleLink(reply, in: document.doc) { return }
@@ -533,7 +528,7 @@ final class PreviewReader: ObservableObject {
                 } else if case .page(let problem) = effect {
                     if let asksInWindow = self.asksInWindow { asksInWindow() } else { self.askPages(problem) }
                 } else {
-                    await self.perform(effect, quiet: action == .highlight)
+                    await self.perform(effect)
                 }
             } catch {
                 guard !Task.isCancelled, let self else { return }
@@ -550,78 +545,36 @@ final class PreviewReader: ObservableObject {
         return PickerActionKey(open.key)?.matches(character, modifiers: modifiers) == true
     }
 
-    private func textView(_ text: String, title: String, editable: Bool) -> (NSScrollView, NSTextView) {
+    private func textView(_ text: String, title: String) -> (NSScrollView, NSTextView) {
         let scroll = NSTextView.scrollableTextView()
         scroll.frame.size = NSSize(width: 420, height: 260)
         let field = scroll.documentView as! NSTextView
         field.isRichText = false
-        field.isEditable = editable
+        field.isEditable = false
         field.isSelectable = true
         field.string = text
         field.setAccessibilityLabel(title)
         return (scroll, field)
     }
 
-    /// The words selected in the page text are what is saved, so the button waits for them.
-    static func keep(_ button: NSButton, on editor: NSTextView) -> any NSObjectProtocol {
-        button.isEnabled = editor.selectedRange().length > 0
-        return NotificationCenter.default.addObserver(forName: NSTextView.didChangeSelectionNotification,
-                                                      object: editor, queue: nil) { _ in
-            MainActor.assumeIsolated { button.isEnabled = editor.selectedRange().length > 0 }
-        }
-    }
-
-    func saveHighlight(id: UInt64, text: String? = nil, scanned: Bool = false) {
+    /// The page's words, to read and copy.
+    private func showPageText(_ text: String, scanned: Bool) {
         let alert = NSAlert()
-        alert.messageText = word(text == nil ? "highlight" : scanned ? "review-scan" : "page-text")
-        let note = NSTextField(frame: NSRect(x: 0, y: 0, width: 420, height: 24))
-        note.placeholderString = word("note")
-        note.setAccessibilityLabel(word("note"))
-        var field: NSTextView?
-        if let text {
-            let (scroll, editor) = textView(text, title: alert.messageText, editable: scanned)
-            field = editor
-            let body = NSView(frame: NSRect(x: 0, y: 0, width: 420, height: 300))
-            scroll.frame.origin.y = 40
-            body.addSubview(scroll)
-            body.addSubview(note)
-            alert.accessoryView = body
-            alert.window.initialFirstResponder = editor
-        } else {
-            alert.accessoryView = note
-        }
-        let save = alert.addButton(withTitle: word("highlight"))
-        alert.addButton(withTitle: PickerWords.text(.cancel))
-        let selection = field.map { Self.keep(save, on: $0) }
-        defer { selection.map(NotificationCenter.default.removeObserver) }
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        var review: PreviewWireReview?
-        if let field {
-            let range = field.selectedRange()
-            guard range.length > 0 else { return }
-            review = PreviewWireReview(correction: scanned ? field.string : nil,
-                                       end: UInt64(NSMaxRange(range)), start: UInt64(range.location))
-        }
-        act(.highlight, mark: id, note: note.stringValue, review: review)
+        alert.messageText = word(scanned ? "review-scan" : "page-text")
+        let (scroll, editor) = textView(text, title: alert.messageText)
+        alert.accessoryView = scroll
+        alert.window.initialFirstResponder = editor
+        alert.runModal()
     }
 
-    private func perform(_ effect: PreviewEffect, quiet: Bool) async {
+    private func perform(_ effect: PreviewEffect) async {
         switch effect {
         case .print(let lease, let path):
             guard let doc = document?.doc else { return }
             printPDF(at: URL(fileURLWithPath: path))
             await client.release(lease, in: doc)
-        case .review(let id, let scanned, let text):
-            saveHighlight(id: id, text: text, scanned: scanned)
-        case .passages(let pages, let text):
-            savedMarks = pages
-            guard !quiet else { return }
-            let alert = NSAlert()
-            alert.messageText = word("passages")
-            alert.accessoryView = textView(text, title: alert.messageText, editable: false).0
-            if !pages.isEmpty { alert.addButton(withTitle: word("export-passages")) }
-            alert.addButton(withTitle: PickerWords.text(.cancel))
-            if alert.runModal() == .alertFirstButtonReturn && !pages.isEmpty { act(.exportPassages) }
+        case .pageText(let scanned, let text):
+            showPageText(text, scanned: scanned)
         case .copy(let html, let rtf, let text):
             let token = ibis_native_begin(false)
             let copied = withUtf8(text) { text in withUtf8(html) { html in withUtf8(rtf) { rtf in

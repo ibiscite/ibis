@@ -17,10 +17,10 @@ public sealed partial class IbisWindow : Window
     private readonly CancellationTokenSource closing = new();
     private PickerEngine? engine;
     private HomeModel? model;
-    internal Action<ProjectAppendUndo?>? DidAppendProject { get; set; }
     private Func<PickerEngine, HomeWords, Task>? pendingCommand;
     internal Action<ItemRef, string?>? OpenReferencePreview { get; set; }
     internal Action<string>? LookUpPdf { get; set; }
+    internal Action? StartReferences { get; set; }
     private bool pendingCited;
     private readonly Queue<Func<PickerEngine, Task>> pendingFiles = new();
     private HomeDocument? document;
@@ -36,22 +36,12 @@ public sealed partial class IbisWindow : Window
     private bool canCancel;
     private CancellationTokenSource? cancelJob;
 
-    internal void BindSyncReview(Action review, bool pending)
-    {
-        SyncReview.Click += (_, _) => review();
-        SetSyncPending(pending);
-    }
-
-    internal void SetSyncPending(bool pending) =>
-        SyncReview.Visibility = pending ? Visibility.Visible : Visibility.Collapsed;
-
     internal IbisWindow()
     {
         InitializeComponent();
         SettingsDeclaration.Mirror(this);
         WindowChrome.Extend(this, WindowTitleBar, SettingsDeclaration.Text("app"));
         RetryButton.Content = SettingsDeclaration.Text("tryAgain");
-        SyncReview.Content = SettingsDeclaration.Text("syncAlertTitle");
         Navigation.Loaded += WindowLoaded;
         Navigation.SelectionChanged += NavigationSelectionChanged;
         Closed += (_, _) =>
@@ -736,8 +726,6 @@ public sealed partial class IbisWindow : Window
         Draw(job);
         if (job.Result is null)
             ShowProblem(job.Status);
-        if (job.Result is HomeResultReport { Report.ProjectAppend: { } append })
-            DidAppendProject?.Invoke(append);
         // The new report takes the place of the one its action came from.
         if (work is HomeWorkOffered && job.Result is HomeResultReport) ClearFindings();
         if (job.Result is HomeResultReport { Report.Tools: { } checkedTools })
@@ -843,7 +831,7 @@ public sealed partial class IbisWindow : Window
         }
     }
 
-    private void ShowProblem(string text)
+    internal void ShowProblem(string text)
     {
         if (closing.IsCancellationRequested)
             return;

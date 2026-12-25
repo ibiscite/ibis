@@ -193,13 +193,12 @@ public sealed partial class PickerWindow
             OpenReferencePreview = (item, library) => OpenPreviewWindow(WinPreviewTarget.Reference(item), libraryFile: library),
             LookUpPdf = path => LookUp(new PickerIntentLookupPdf(path)),
         };
+        window.StartReferences = () => StartLibraryFile(window);
         if (citedSinceOpening)
             window.ShowCitedSinceOpening();
-        window.BindSyncReview(ShowSyncSettings, syncPending);
         ibisWindow = window;
         ApplyAppearance(window);
         window.Closed += (_, _) => ibisWindow = null;
-        window.DidAppendProject = RememberAppend;
         BringForward(window, true);
         return window;
     }

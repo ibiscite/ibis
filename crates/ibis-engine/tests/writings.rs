@@ -2,8 +2,7 @@
 use ibis_core::contract::*;
 use ibis_engine::settings::{Settings, writings};
 use ibis_engine::{
-    Cancellation, Engine, KeyCheck, ProjectAssessmentState as Assessment, ProjectMutation, SourceCapability,
-    request::KeyCitationRequest,
+    Cancellation, Engine, KeyCheck, ProjectAssessmentState as Assessment, SourceCapability, request::KeyCitationRequest,
 };
 use serde_json::json;
 use std::sync::Arc;
@@ -237,6 +236,7 @@ fn a_project_follows_its_link_again_only_when_its_file_is_chosen_again() {
 #[test]
 #[cfg(unix)]
 fn a_project_saved_through_a_link_by_an_older_ibis_keeps_working() {
+    use ibis_engine::ProjectMutation;
     use ibis_engine::settings;
     use std::os::unix::fs::symlink;
     let folder = tempfile::tempdir().unwrap();

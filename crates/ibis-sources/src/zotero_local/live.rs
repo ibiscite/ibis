@@ -120,6 +120,7 @@ pub(crate) fn annotations(
                     data["annotationComment"].as_str(),
                     data["annotationPageLabel"].as_str(),
                     data["annotationColor"].as_str(),
+                    data["annotationPosition"].as_str(),
                 )?;
                 Some((
                     data["annotationSortIndex"].as_str().unwrap_or_default().to_owned(),

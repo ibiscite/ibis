@@ -53,6 +53,10 @@ fn gaps([mac, windows, gnome]: [&str; 3]) -> BTreeSet<String> {
     for (system, _, label) in SYSTEMS {
         let (_, unrun) = missing.iter().find(|(of, _)| *of == system).unwrap();
         for command in keys::COMMANDS {
+            // A command no system offers rests; it is no gap between them.
+            if SYSTEMS.iter().all(|&(of, ..)| !keys::available(command, of)) {
+                continue;
+            }
             let item = name(command);
             if (!keys::available(command, system) || unrun.contains(&command))
                 && !not_applicable(label, "picker", &item)
@@ -769,4 +773,23 @@ fn missing_mac_runners(source: &str) -> Vec<PickerActionId> {
         let native = variant[..1].to_ascii_lowercase() + &variant[1..];
         runners.contains(&native)
     })
+}
+
+/// Swift and Rust don't build when a settings page sends a control or an action they have no code
+/// for. C# does, and shows an empty row instead.
+#[test]
+fn windows_draws_every_settings_control_and_runs_every_action() {
+    let contract = include_str!("../../../native/windows/IbisPicker/EngineContract.g.cs");
+    let page = include_str!("../../../native/windows/IbisPicker/SettingsDetails.cs");
+    let sent = regex::Regex::new(r"record (SettingsDetail(?:Action|Control)[A-Za-z]+)\b").unwrap();
+    let handled = |name: &str| regex::Regex::new(&format!(r"case {name}\b")).unwrap().is_match(page);
+    let sent: BTreeSet<_> = sent
+        .captures_iter(contract)
+        .map(|kind| kind.extract::<1>().1[0])
+        .collect();
+    assert!(sent.len() > 10, "{sent:?}");
+    assert_eq!(
+        sent.into_iter().filter(|name| !handled(name)).collect::<Vec<_>>(),
+        [""; 0]
+    );
 }

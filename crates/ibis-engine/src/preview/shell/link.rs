@@ -1,8 +1,7 @@
 use super::*;
 use crate::service::reading::{Because, Said};
-use crate::service::verification::ConfirmedWork;
 use contract::{PreviewLinkCommand as Command, PreviewLinkDialog, PreviewLinkRequest, PreviewLinkRow};
-use ibis_core::contract::{Csl, LibraryKind, SnapshotObject, picker::PickerRow};
+use ibis_core::contract::{Csl, SnapshotObject, picker::PickerRow};
 
 const LIMIT: usize = 50;
 
@@ -17,6 +16,8 @@ pub struct Dialog {
     prior: links::Answers,
     notice: Option<String>,
     available: bool,
+    /// The library takes new references.
+    can_add: bool,
     draft: Csl,
     said: Arc<Said>,
     title: String,
@@ -40,23 +41,16 @@ impl Dialog {
         let mut rows = Vec::new();
         let libraries = source.libraries()?.libraries;
         let candidate = |row: PickerRow, reason: Option<&str>| {
-            // Ibis keeps a linked copy of what a library file or Zotero holds. A person knows it by where it lives.
-            let provider = source.manager_counterpart(&row.id);
-            let name = [&provider.library, &row.id.library]
-                .into_iter()
-                .filter_map(|id| {
-                    libraries
-                        .iter()
-                        .find(|l| l.kind != LibraryKind::Snapshot && l.id == *id)
-                })
-                .find_map(|l| {
+            let name = libraries
+                .iter()
+                .find(|l| l.id == row.id.library)
+                .and_then(|l| {
                     let name = source.picker_library_name(&l.id)?;
                     Some(crate::picker::library_display_name(l.kind, &name))
                 })
-                .unwrap_or_else(|| word("preview-link-local", &[]));
+                .unwrap_or_default();
             Candidate {
                 choice: links::Choice::Existing {
-                    provider,
                     item: row.id,
                     cite: row.cite,
                 },
@@ -115,7 +109,7 @@ impl Dialog {
 /// Keep the accepted identity and action, without retaining the whole library.
 #[derive(Clone)]
 pub struct Binding {
-    provider: ItemRef,
+    item: ItemRef,
     pub(super) zotero: Option<String>,
 }
 
@@ -174,22 +168,14 @@ impl Task {
             let owners = engine.pdf_owners(&doc.source.path, || Some(doc.revision.clone()), None, cancel)?;
             let snapshot = engine.snapshot()?;
             let row = owners.certain().and_then(|owner| snapshot.get(owner));
-            Ok(row
-                .filter(|row| {
-                    let source = engine.manager_counterpart(row.object.id());
-                    source == *row.object.id()
-                        || row.object.as_record().is_some_and(|record| {
-                            links::matches_provider(&publication.provider, &source, &ConfirmedWork::read(record))
-                        })
-                })
-                .cloned())
+            Ok(row.cloned())
         };
         let place = doc.source.identity.clone();
-        let answer = |answers: &_| links::answer(engine, Some(&publication.provider), answers, &place);
+        let answer = |answers: &_| links::answer(engine, answers, &place);
         let linked = |doc: Arc<PreviewDocument>| {
             let item = doc.source.reference.as_ref().ok_or_else(links::changed)?;
             let binding = Binding {
-                provider: engine.manager_counterpart(item),
+                item: item.clone(),
                 zotero: Links::reveal(engine, item, &Cancellation::default()),
             };
             Ok(PreviewResult::Restored { doc, binding })
@@ -206,7 +192,7 @@ impl Task {
                 let same = |row: SnapshotObject| {
                     *row.object.id() == cited.item && Some(&row.fingerprints.cite) == cited.expected_cite.as_ref()
                 };
-                let holds = engine.manager_counterpart(&cited.item) == binding.provider
+                let holds = cited.item == binding.item
                     && match answer(&links::read(&self.settings, &doc.revision)?)? {
                         Some(Ok(row)) => same(row),
                         // Only a library that was read can take an answer back.
@@ -217,13 +203,13 @@ impl Task {
                     return Ok(PreviewResult::NoLink);
                 }
                 let reply = copy_citation(engine, &request, quote, cancel)?;
-                let _guard = delivery(engine, &cited.item, &binding.provider)?;
+                let _guard = delivery(engine, &binding.item)?;
                 check_snapshot(&doc.source)?;
                 return Ok(PreviewResult::Cited(Box::new(reply), made));
             }
             Operation::Save(expected, choice) => {
                 let _guard = match &choice {
-                    links::Choice::Existing { item, provider, .. } => Some(delivery(engine, item, provider)?),
+                    links::Choice::Existing { item, .. } => Some(delivery(engine, item)?),
                     links::Choice::Create(_) => None,
                 };
                 check_snapshot(&doc.source)?;
@@ -233,6 +219,7 @@ impl Task {
                     Arc::make_mut(&mut doc),
                     &expected,
                     choice,
+                    cancel,
                     || cancel.is_cancelled() || Instant::now() >= deadline,
                 )?;
                 return linked(doc);
@@ -272,6 +259,7 @@ impl Task {
                 word(id, &[("title", &title)])
             }),
             available: publication.available,
+            can_add: publication.available && engine.add_library().is_some() && !title.is_empty(),
             draft: fields.into(),
             said: Arc::new(said),
             title,
@@ -285,16 +273,9 @@ impl Task {
     }
 }
 
-fn delivery<'a>(
-    engine: &'a Engine,
-    item: &ItemRef,
-    provider: &ItemRef,
-) -> Result<std::sync::MutexGuard<'a, ()>, EngineError> {
-    if engine.manager_counterpart(item) != *provider {
-        return Err(links::changed());
-    }
+fn delivery<'a>(engine: &'a Engine, item: &ItemRef) -> Result<std::sync::MutexGuard<'a, ()>, EngineError> {
     engine
-        .lock_picker_delivery(std::slice::from_ref(provider))
+        .lock_picker_delivery(std::slice::from_ref(item))
         .map_err(|_| links::changed())
 }
 
@@ -388,7 +369,7 @@ impl View {
                     .or_else(|| (!dialog.available).then(|| word("preview-link-unavailable", &[]))),
                 empty: dialog.rows.is_empty().then(|| word("preview-link-empty", &[])),
                 create_label: word("preview-link-create", &[("title", &dialog.title)]),
-                create_enabled: !dialog.title.is_empty(),
+                create_enabled: dialog.can_add,
                 create_selected: dialog.create,
                 confirm_label: word(confirm, &[]),
                 confirm_enabled: dialog.create || dialog.chosen.is_some(),
@@ -426,7 +407,7 @@ impl View {
                     dialog.create = false;
                 }
             }
-            Command::Create {} if !dialog.title.is_empty() => {
+            Command::Create {} if dialog.can_add => {
                 dialog.create = true;
                 dialog.chosen = None;
             }

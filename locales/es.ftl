@@ -43,7 +43,7 @@ reason-ambiguous-key = Varias referencias utilizan esta clave de cita.
 reason-missing-key = Esta referencia no tiene clave de cita.
     .app = Elige un estilo de cita.
 reason-reference-gone = Esta referencia ya no está en tu biblioteca.
-    .app = Añádela de nuevo para citarla o resaltar en ella.
+    .app = Añádela de nuevo para citarla.
 reason-missing-file = El archivo de la biblioteca se movió, cambió de nombre o se eliminó.
     .app = Localiza el archivo de la biblioteca.
 reason-file-read-timeout = Se agotó el tiempo para leer el archivo de la biblioteca.
@@ -53,8 +53,6 @@ reason-file-changing = El archivo de la biblioteca aún se está guardando.
     .app = Vuelve a intentarlo cuando termine de guardarse el archivo.
 reason-pdf-changed = El PDF cambió después de abrirlo, así que Ibis no guardó ni copió nada. Ciérralo y vuelve a abrirlo.
 reason-project-name = Otro proyecto tiene este nombre, o el nombre está vacío o es demasiado largo. Elige otro nombre.
-reason-highlight-changed = Esta nota se cambió en otra ventana o aplicación, así que Ibis no reemplazó nada.
-    .app = Vuelve a revisarla y luego haz tu cambio.
 reason-file-permission = Ibis no tiene permiso para abrir el archivo de la biblioteca.
     .app = Comprueba los permisos del archivo y vuelve a intentarlo.
 reason-link-refused = Ibis no puede usar el destino de este enlace.
@@ -62,6 +60,7 @@ reason-link-refused = Ibis no puede usar el destino de este enlace.
 reason-app-missing = No se encontró la app Ibis.
 reason-not-ibis = El programa que has indicado no es la app Ibis.
 reason-no-answer = La app Ibis se inició pero no respondió.
+reason-not-taken = No se insertó. La app no respondió.
 reason-online-actions-off = Las acciones en línea están desactivadas. Activa «{ settings-online-actions }» en Ajustes → { settings-libraries }.
 reason-online-service-off = El servicio en línea necesario está desactivado. Actívalo en Ajustes → { settings-libraries } → { settings-online-services }.
 reason-unpaywall-email-missing = Unpaywall necesita tu dirección de correo electrónico. Añádela en Ajustes → { settings-libraries } → { settings-online-services }.
@@ -402,7 +401,6 @@ app-library-zotero-try-again = no se pudo leer Zotero en este momento. Inténtal
 # $error is one of the sentences above.
 # $name is the library’s name; $error is one of the sentences above.
 app-library-not-refreshed = No se pudo actualizar la biblioteca. Se conservan las últimas referencias cargadas.
-app-command-snapshot-changed = La biblioteca cambió. Vuelve a buscar.
 app-command-shared-citation-key = la clave de cita `{ $key }` pertenece a más de una referencia
 app-command-citation-too-large = Esta cita tiene demasiado texto. Acorta sus campos o elimina referencias.
 
@@ -1009,7 +1007,6 @@ setup-try-again = Volver a intentar
 session-remove = Quitar
 session-copy = Copiar bibliografía
 writing-cancel = Cancelar
-project-check-retry = Volver a intentar
 picker-open-zotero = Abrir Zotero
 picker-search-label = Buscar referencias
 picker-search-placeholder = Buscar referencias…
@@ -1085,9 +1082,39 @@ key-add-to-citation = Añadir a la cita
 key-remove-from-citation = Eliminar de la cita
 row-et-al = et al.
 # Names inside these sentences arrive isolated (⁨…⁩), so a right-to-left name keeps its place.
-reader-indicator = Pág. { $printed } · Página { $index } de { $count } del PDF
 picker-project-undo = Deshacer la incorporación de referencias a la bibliografía de { $project }
 picker-project-undone = Se restauró la bibliografía de { $project }.
+picker-project-missing =
+    { $count ->
+        [0] «{ $title }» aún no está en la bibliografía de { $project }.
+        [one] «{ $title }» y { $count } referencia más aún no están en la bibliografía de { $project }.
+        [many] «{ $title }» y { $count } de referencias más aún no están en la bibliografía de { $project }.
+       *[other] «{ $title }» y { $count } referencias más aún no están en la bibliografía de { $project }.
+    }
+picker-project-unconfirmed =
+    { $count ->
+        [0] Ibis no pudo saber si la cita llegó, así que «{ $title }» no se añadió a la bibliografía de { $project }.
+        [one] Ibis no pudo saber si la cita llegó, así que «{ $title }» y { $count } referencia más no se añadieron a la bibliografía de { $project }.
+        [many] Ibis no pudo saber si la cita llegó, así que «{ $title }» y { $count } de referencias más no se añadieron a la bibliografía de { $project }.
+       *[other] Ibis no pudo saber si la cita llegó, así que «{ $title }» y { $count } referencias más no se añadieron a la bibliografía de { $project }.
+    }
+picker-project-added =
+    { $count ->
+        [0] Se añadió «{ $title }» a la bibliografía de { $project }.
+        [one] Se añadieron «{ $title }» y { $count } referencia más a la bibliografía de { $project }.
+        [many] Se añadieron «{ $title }» y { $count } de referencias más a la bibliografía de { $project }.
+       *[other] Se añadieron «{ $title }» y { $count } referencias más a la bibliografía de { $project }.
+    }
+picker-project-clash = En tu texto, { $key } ahora se refiere a «{ $other }» en { $file }, la bibliografía de { $project }, no a «{ $title }». No se añadió nada. Asigna otra clave de cita a «{ $title }» y luego reemplaza la cita en tu texto.
+picker-project-unreadable = Ibis no puede leer { $file }. Comprueba que todavía esté en su lugar y sea legible.
+picker-project-unwritable = Ibis no pudo escribir en { $file }. Comprueba que se pueda escribir en el archivo y que haya espacio libre en el disco.
+picker-project-moved =
+    { $count ->
+        [0] { $project } ya no usa la bibliografía que tenía cuando citaste «{ $title }», así que no se añadió.
+        [one] { $project } ya no usa la bibliografía que tenía cuando citaste «{ $title }» y { $count } referencia más, así que no se añadieron.
+        [many] { $project } ya no usa la bibliografía que tenía cuando citaste «{ $title }» y { $count } de referencias más, así que no se añadieron.
+       *[other] { $project } ya no usa la bibliografía que tenía cuando citaste «{ $title }» y { $count } referencias más, así que no se añadieron.
+    }
 # Why a project bibliography could not be read, after picker-project-failed.
 picker-editor-waiting = Preparando la cita para tu editor en { $format }. Pulsa Esc para cancelar.
 # The header names the format an editor asked for; this line says only who asked.
@@ -1127,7 +1154,7 @@ library-reloading-unnamed = Volviendo a cargar la biblioteca…
 library-reloaded = Se ha vuelto a cargar { $name }
 library-empty-title = No hay referencias en { $name }
 library-checking = Revisando la biblioteca…
-library-none-chosen = Biblioteca de Ibis
+library-none-chosen = Ninguna biblioteca elegida
 library-references =
     { $count ->
         [one] { $count } referencia
@@ -1234,6 +1261,8 @@ picker-delivery-ctrl-held = Ibis ha enviado el comando Pegar. Pulsa y suelta Ctr
 picker-delivery-v-held = Ibis ha enviado el comando Pegar. Pulsa y suelta V y borra la «v» que aparezca.
 picker-delivery-ctrl-and-v-held = Ibis ha enviado el comando Pegar. Pulsa y suelta Ctrl y después V. Borra la «v» que aparezca.
 picker-delivery-write-failed = El portapapeles no aceptó la cita. Inténtalo de nuevo.
+picker-delivery-not-taken = No se insertó. { $app } no respondió. La cita sigue en el selector.
+picker-delivery-waiting = Esperando a { $app }…
 picker-word-insert-editable = Insertar cita editable
 picker-word-inserted = Se insertó una cita editable en Word.
 picker-word-insert-failed = No se insertó. Word no pudo añadir la cita. Sigue en el selector.
@@ -1248,6 +1277,7 @@ picker-word-refused =
         [zotero] No se insertó. Zotero gestiona las citas de este documento. Para pasar a Ibis, haz una copia del documento y elige allí Actualizar citas. Tu cita sigue en el selector.
         [unreadable] No se insertó. Ibis no pudo leer las citas que ya hay en este documento.
         [reference] No se insertó. Ibis no pudo encontrar una referencia en tu biblioteca.
+        [another-work] No se insertó. { word-pane-refusal-another-work }
         [citation] No se insertó. El estilo de cita del documento no puede dar formato a esta cita.
         [locator] No se insertó. El estilo de cita del documento no permite mostrar la página o sección que has introducido.
         [style] No se insertó. Ibis no puede usar el estilo de cita de este documento. Elige otro estilo para el documento.
@@ -1348,9 +1378,6 @@ home-export-markdown = Markdown…
 home-export-text = Texto sin formato…
 home-export-rich-text = Texto enriquecido…
 home-save-bibliography = Guardar bibliografía
-home-history = Historial
-home-history-all = Todo el historial
-home-history-since-opening = Desde que se abrió Ibis
 home-citation-style = Estilo de cita
 home-review-pack = Revisar paquete
 home-change-selection = Cambiar selección
@@ -1372,6 +1399,7 @@ home-no-snapshot = Wayback no tiene una instantánea para este enlace.
 online-archive-requested = Wayback aceptó la solicitud. La URL de la instantánea aún no está disponible.
 home-open-document = Abrir documento
 home-reveal-file = Mostrar archivo
+home-edit-there = Edita esta referencia en { $library }.
 home-copy-file = Copiar archivo
 home-file-copied = Se ha copiado el paquete. Pégalo en Mail, Mensajes o una carpeta del Finder.
 home-copy-pack = Copiar
@@ -1404,9 +1432,8 @@ home-finished-suffix = finalizado
 home-cancel = Cancelar
 home-opening = Abriendo…
 home-loading-library = Leyendo la biblioteca…
-home-reading-history = Leyendo citas recientes…
 home-checking = Comprobando citas…
-home-checking-online = Comprobando enlaces y DOI en línea…
+home-checking-online = Comprobando los DOI en línea…
 home-exporting = Exportando referencias…
 home-finishing = Haciendo una copia estática…
 home-copying = Preparando la cita…
@@ -1429,8 +1456,8 @@ home-checked =
         [many] {" · "}{ $findings } requieren atención
        *[other] {" · "}{ $findings } requieren atención
     }
-home-local-check = Comprobado sin conexión. Activa «Acciones en línea» para verificar también los enlaces y los DOI.
-home-local-first = Comprobado sin conexión. Elige «{ home-check-document }» para verificar también los enlaces y los DOI.
+home-local-check = Comprobado sin conexión. Activa «Acciones en línea» para verificar también los DOI.
+home-local-first = Comprobado sin conexión. Elige «{ home-check-document }» para verificar también los DOI.
 home-incomplete-check = No se pudo comprobar parte del documento.
 home-check-marker = Marcador de cita ilegible
 home-check-field = Cita con datos dañados. Vuelve a insertarla
@@ -1487,7 +1514,7 @@ settings-obsidian-update = Actualizar
 ## Welcome: the menu bar and the Office step.
 picker-native-cite = Citar…
 picker-native-review-additions = Revisar…
-settings-welcome-library-line = Busca un artículo y cítalo donde escribas. Empieza con Mi biblioteca o usa la que ya tienes.
+settings-welcome-library-line = Busca un artículo y cítalo donde escribas. Tus referencias se quedan donde las guardas.
 settings-welcome-paste-sentence = El estudio cambió nuestra forma de medir la información { $value }.
 settings-welcome-writing-title = ¿Dónde escribes?
 settings-welcome-writing-line = Elige todos los que uses. Ibis cita como cada uno necesita, y puedes cambiarlo en Ajustes.
@@ -1563,8 +1590,6 @@ home-cited-group = { $document } · { $app }
 home-no-reference-link = Ibis no ha encontrado ningún archivo o enlace que pueda abrir para esta referencia.
 home-copied = Cita copiada.
 home-no-draft = Empieza una cita en el selector y elige «Compartir estas referencias».
-home-library-created = Se ha creado un archivo de referencias.
-home-reference-library = Elige un nombre de archivo .bib para tus referencias.
 
 ## The palette: the format chooser and More (ui/Palette).
 palette-recent = Recientes
@@ -1732,9 +1757,6 @@ app-project-error-duplicate-name = Un proyecto ya tiene ese nombre. Elige otro n
 app-project-error-not-found = Ese proyecto ya no está disponible. Elige un proyecto de nuevo.
 app-project-error-too-many = Ibis guarda un máximo de 64 proyectos. Quita uno antes de añadir otro.
 app-project-error-invalid = La definición del proyecto no es válida. Comprueba los ajustes.
-app-project-error-changed = El proyecto o destino cambió. Abre el menú de formato de nuevo.
-app-project-error-editor = El editor ha indicado el formato para esta solicitud. Termínala antes de cambiar de proyecto.
-app-project-error-output = El formato de este proyecto no está disponible en el selector. Elige otro formato.
 app-settings-error-unreadable = No se pudo leer o guardar el archivo de ajustes.
 app-settings-error-invalid = El archivo de ajustes no es válido. Abre Ajustes para revisarlo.
     .settings = settings.json no es válido. Ibis usa los últimos ajustes que pudo leer.
@@ -1887,7 +1909,7 @@ picker-key-close = Borrar la búsqueda o cerrar
 picker-key-remove-last = Eliminar la última referencia
 picker-key-deliver-by-number = Pegar o copiar por número
 picker-key-move-token = Moverse entre fichas
-picker-reopen-last = Cambiar la última cita
+picker-reopen-last = Reutilizar la última cita
 picker-row-menu = Acciones de la referencia
 picker-row-files = Archivos
 picker-peek-named = Mostrar la vista rápida de { $name }
@@ -1948,16 +1970,10 @@ picker-native-notice-crash = Ibis se cerró inesperadamente la última vez.
 picker-native-notice-crash-action = Copiar informe
 picker-native-notice-dismiss = Descartar aviso
 picker-native-focus-footer = Llevar el foco al pie del selector
-local-library = Biblioteca de Ibis
-local-start = Abre Ibis para añadir tu primera referencia.
 local-key = Clave de cita
 local-venue = Publicación
-local-merge = Fusionar referencias
-local-keep = Conservar esta referencia y redirigir las citas a ella
-local-preview = Vista previa de los cambios
 local-origin = Fuente
-local-disconnected = Fuente desconectada. Vuelve a conectarla para actualizar estas referencias.
-picker-native-choose-hint = Añade referencias en Ibis o conecta una fuente.
+picker-native-choose-hint = Se quedan donde las guardas.
 picker-native-choose-to-search = Elige una biblioteca para buscar
 picker-native-use-previous-zotero = Usar la biblioteca de Zotero de la versión Nightly anterior
 picker-native-previous-zotero-unreadable = Ibis no pudo leer los ajustes de biblioteca de la versión Nightly anterior. Elige una biblioteca en la que buscar.
@@ -2553,6 +2569,7 @@ word-pane-manual = Editada a mano
 word-pane-list-edited = La bibliografía se editó a mano, así que Ibis ya no la actualiza. Restaurar reemplaza esos cambios y añade las obras nuevas.
 word-pane-missing = Faltan datos de la referencia
 word-pane-locked = Vinculada a Zotero
+word-pane-held = Contiene un cambio pendiente de aceptar o rechazar
 word-pane-keep = Conservar
 word-pane-restore = Restaurar
 word-pane-citation-copied = Cita copiada.
@@ -2617,6 +2634,7 @@ word-pane-refusal-second-bibliography = Este documento ya tiene una bibliografí
 word-pane-refusal-same-id = Ibis no pudo distinguir dos citas. Actualiza la lista y vuelve a intentarlo.
 word-pane-refusal-named = { $message } Cita: { $citation }
 word-pane-refusal-reference = Ibis no pudo encontrar una referencia en tu biblioteca.
+word-pane-refusal-another-work = Este documento ya cita otra obra que tenía esta clave de cita. Asigna a la nueva referencia una clave propia en tu biblioteca y vuelve a citarla.
 word-pane-refusal-citation = Este estilo no permite citar una de las referencias de la forma indicada.
 word-pane-refusal-locator-not-printed = Este estilo no permite mostrar la página o sección que has introducido.
 word-pane-refusal-style-cannot-write = Este estilo de cita no puede dar formato a las citas del documento.
@@ -2652,6 +2670,7 @@ word-pane-updates-made =
 word-pane-no-updates = No se necesitan actualizaciones.
 # Citations whose text the writer edited by hand, which a refresh left alone.
 word-pane-kept-edited = Citas que conservan tus cambios manuales: { $count }.
+word-pane-kept-held = { $count } sin modificar, con un cambio pendiente dentro. Acéptalo o recházalo y luego actualiza.
 word-pane-unprinted = Este estilo no muestra las páginas que introdujiste. Ibis las conserva para un estilo que sí las muestre.
 
 ## Each language's name in that language, for Settings' Language menu.
@@ -2715,7 +2734,7 @@ ai-add-mcp-rejected = Se cerró la solicitud sin añadir la referencia.
 ai-add-mcp-removed = El usuario eliminó la referencia añadida en Ibis.
 ai-apps-attachments = Leer archivos
 ai-apps-highlights = Leer tus resaltados y comentarios
-ai-apps-highlights-line = Lo que marcaste y escribiste en tus PDF, en Ibis y en Zotero. Solo funciona en las bibliotecas donde Leer archivos está activado.
+ai-apps-highlights-line = Lo que marcaste y escribiste en tus PDF en Zotero. Solo funciona en las bibliotecas donde Leer archivos está activado.
 ai-apps-highlights-manual = Permitir que las apps configuradas manualmente lean tus resaltados y comentarios
 ai-apps-attachment-defaults = Acceso predeterminado a archivos
 app-share-page-pdfs = La carpeta Attachments contiene los archivos adjuntos.
@@ -2776,7 +2795,6 @@ home-checking-identifiers = Comprobando DOI e ISBN…
 home-checking-names = Consultando nombres más completos en ORCID…
 home-checking-free-copies = Buscando copias gratuitas…
 home-free-copy = Copia gratuita de «{ $title }»
-home-key-reused = «{ $key }» cita «{ $now }». En otra fuente era «{ $before }», así que revisa los documentos que usan esta clave de cita.
 home-uploading = Subiendo el paquete…
 home-uploaded-gist = Se creó un Gist secreto con { $files } archivos. No aparece en las listas públicas, pero cualquiera que tenga el enlace puede leerlo.
 home-upload-draft = Crear borrador en { $account }
@@ -2801,6 +2819,7 @@ home-check-trial = Puede faltar un dígito en el número de ensayo { $number }. 
 home-rename-files = Cambiar nombre de los adjuntos…
 home-free-pdfs = Obtener PDF gratuitos…
 home-library-kind-zotero = Biblioteca de Zotero
+home-library = Biblioteca
 home-library-kind-file = Archivo de biblioteca
 home-library-checked-never = Sin comprobar
 home-library-checked-today = Comprobada hoy
@@ -2962,40 +2981,6 @@ settings-state-off = Desactivado
 settings-state-paused = En pausa
 settings-backup = Copias de seguridad de ajustes
 settings-source-status = Estado de la fuente en la que busca Ibis.
-settings-library-sync = Sincronización de biblioteca
-settings-library-sync-line = Comprueba una carpeta privada y revisa qué podrían leer otros dispositivos.
-sync-alert-title = La sincronización necesita atención
-sync-alert-body = Abre Ibis para revisar el siguiente paso.
-sync-pending = Cambios pendientes
-sync-uploads = Archivos pendientes de subir
-sync-zotero = En espera de Zotero
-sync-conflicts = Revisar conflictos
-sync-authors = Autores de { $item }
-sync-local-version = Este equipo
-sync-use-authors = Usar esta lista de autores
-sync-download = Descargar
-sync-unknown = Copia local sin verificar. Descarga el archivo para verificarlo antes de abrirlo.
-sync-retention = Al eliminar aquí, el elemento pasa a la papelera. Otros dispositivos pueden conservar sus copias hasta aplicar el cambio. Las versiones anteriores y los PDF pueden permanecer en el historial compartido y las copias de seguridad.
-sync-unsent = Cambios sin enviar
-sync-working = Esperando el resultado…
-sync-choose-local = Elegir una copia local…
-sync-review-folder = Revisar carpeta…
-sync-history = Usa una carpeta privada compartida por un solo proveedor o por Syncthing. Quien tenga acceso podrá leer o cambiar el historial, incluidas ediciones anteriores, elementos eliminados y PDF compartidos. Pueden quedar copias antiguas en otros dispositivos y copias de seguridad.
-sync-offline = Solo se revisa la carpeta. Esta versión no puede vincular dispositivos. No se compartirán archivos.
-sync-separate = Elige otra carpeta para sincronizar la biblioteca. Guarda los ajustes y datos privados fuera de ella.
-sync-local-copy = Ibis no puede comprobar esta carpeta. Habilita una copia local e inténtalo de nuevo.
-sync-folder-available = La carpeta está disponible. Asegúrate de conservar los archivos sin conexión.
-sync-local = Guardado local
-sync-written = Última escritura en la carpeta
-sync-confirmed = Confirmación de otros dispositivos
-sync-no-commit = Sin guardado verificado
-sync-no-write = Sin escritura verificada
-sync-no-confirmation = Sin confirmación verificada
-sync-confirmation-from = Confirmación de { $device }
-sync-unconfirmed-since = Sin confirmación de { $device } desde
-sync-stalled-since = Sin sincronizar desde
-sync-rejoin = Volver a unirse a esta biblioteca
-sync-rejoin-review = Tras la compactación, falta parte del historial en este dispositivo. Revisa los cambios sin enviar antes de volver a unirte.
 settings-backup-folder = Carpeta de copias de seguridad
 settings-backup-folder-line = Guarda una copia de tus ajustes en la carpeta que elijas, por ejemplo en iCloud Drive, Dropbox o OneDrive. Los otros equipos te ofrecerán usarla. Nada cambia hasta que lo confirmes.
 settings-backup-folder-short = Guarda los ajustes en una carpeta sincronizada que puedan usar tus otros equipos.
@@ -3062,16 +3047,18 @@ settings-welcome-home-linux = Ibis queda en segundo plano. Pulsa el atajo en cua
 settings-welcome-finish = Listo
 settings-welcome-try-open = Probar
 settings-welcome-skip-practice = Omitir práctica
-settings-welcome-library-title = Tu biblioteca
-settings-welcome-library-ready = Lista en este ordenador. Empieza vacía y añades artículos por título, DOI o PDF sobre la marcha.
-settings-welcome-choices-title = Usa una biblioteca que ya tienes
-choice-my-library = Usar Mi biblioteca
-choice-my-library-line = Solo los artículos que añades en Ibis. Tu otra biblioteca no cambia.
+settings-welcome-library-title = Tus referencias
+settings-welcome-library-none = Aún no has elegido nada
+settings-welcome-library-later = Puedes probar una cita primero y elegir después.
+settings-welcome-choices-title = ¿Dónde están tus referencias?
 choice-previous-zotero-line = La biblioteca de Zotero que ya usabas con Ibis
 choice-zotero-line = Tus referencias siguen en Zotero, esté abierto o cerrado
 choice-zotero-found-line = Encontrado en este equipo. Tus referencias siguen en Zotero.
 choice-zotero-web-line = Se lee en línea, sin la aplicación Zotero
-choice-file-line = BibTeX, RIS o EndNote. El archivo se queda donde está.
+choice-file-line = BibTeX, RIS o EndNote. Se queda donde está. En una carpeta de PDF, Ibis añade un archivo .bib que los enumera.
+choice-new-file-line = Un archivo .bib nuevo en la carpeta que elijas. Cualquier gestor de referencias puede abrirlo.
+choice-manager-line = ¿Quieres reunir y organizar artículos? Usa un gestor de referencias como Zotero, que es gratuito. Ibis funciona con él.
+choice-manager-link = Obtener Zotero
 settings-welcome-try-done = En tus documentos funciona igual.
 settings-welcome-try-done-title = Has hecho tu primera cita
 settings-welcome-try-step-open = Elige { settings-welcome-try-open }
@@ -3086,7 +3073,7 @@ settings-welcome-settings-title = Tus ajustes
 settings-welcome-settings-line = Van bien a la mayoría. Lo demás está en Ajustes y esta guía sigue en Ayuda.
 settings-welcome-cite = Pon el cursor en tu documento y pulsa { $value }.
 settings-welcome-cite-unset = Configura el atajo y púlsalo con el cursor en tu documento.
-settings-welcome-first-paper = Añadir tu primer artículo
+settings-welcome-choose = Elegir tus referencias
 recommended-title = Ajustes recomendados
 recommended-all-on = Todos activados
 recommended-except = Todos activados, excepto: { $value }
@@ -3291,6 +3278,7 @@ mcp-error-citation-format = Este formato exporta registros o marcadores de Zoter
 mcp-proposed-output = La propuesta espera revisión en el selector de Ibis.
 mcp-error-paused = El acceso de IA está en pausa. Reanúdalo en los ajustes de Ibis.
 mcp-error-search-disabled = La búsqueda y las citas están desactivadas para este asistente.
+mcp-error-outputs-disabled = «Proponer inserciones y exportaciones» está desactivado para esta app de IA en los ajustes de Ibis.
 mcp-error-keep-order = keep_order debe ser true o false.
 mcp-error-quotation = quotation debe ser true o false.
 mcp-error-omit-author = omit_author debe ser true o false.
@@ -3353,7 +3341,6 @@ cli-search-narrow = Aviso: se muestran las primeras { $count } coincidencias. Us
 cli-file-name-invalid = No se puede abrir { $path }. El nombre no es texto válido. Cámbialo.
 cli-app-settings-timeout = Se agotó el tiempo para leer los ajustes de Ibis. Reintenta o { -cli-name-library }.
 cli-chosen-library-unopened = No se puede abrir la biblioteca elegida en { $app }. { $reason } Vuelve a elegirla allí o { -cli-name-library }.
-cli-chosen-library-saved = La biblioteca elegida en { $app } necesita atención, así que esta respuesta puede no estar al día. { $reason }
 cli-app-settings-missing = No se indicó ninguna biblioteca y aquí no hay ajustes de Ibis. { -cli-name-library }.
 cli-app-formats-unreadable = No se pueden leer los formatos elegidos en { $app }: { $reason }. Abre { $app } para reparar los ajustes.
 cli-app-libraries-unreadable = No se pueden leer las bibliotecas elegidas en { $app }: { $reason }. { $fix } o { -cli-name-library }.
@@ -3695,18 +3682,17 @@ preview-zoom-reset = Restablecer zoom
 preview-go-to-page = Ir a la página
 preview-link = Vincular a una referencia
 preview-link-search = Buscar referencias
-preview-link-create = Crear una referencia en Ibis a partir de «{ $title }»
+preview-link-create = Añadir una referencia nueva a partir de «{ $title }»
 preview-link-confirm = Vincular
 preview-link-create-confirm = Crear y vincular
 preview-link-cancel = Cancelar
 preview-link-empty = No hay referencias que coincidan
 preview-link-missing = Este PDF estaba vinculado a «{ $title }», que Ibis ya no encuentra.
 preview-link-changed = Este PDF estaba vinculado a «{ $title }», cuya ficha ha cambiado.
-preview-link-unavailable = La biblioteca seleccionada no está disponible. Puedes seguir usando las referencias guardadas en Ibis.
+preview-link-unavailable = Ibis no puede abrir tu biblioteca ahora, así que esta lista está vacía.
 preview-link-file = Tiene este PDF
 preview-link-id = Coincide el identificador
 preview-link-title = Coincide el título
-preview-link-local = Biblioteca de Ibis
 preview-cite = Citar
 preview-cite-page = Citar esta página
 preview-cite-through-page = Citar hasta esta página
@@ -3716,15 +3702,6 @@ preview-copy-selection = Copiar
 preview-copy = Copiar
 preview-copy-with-citation = Copiar con cita
 preview-review-scan = Revisar texto reconocido
-preview-highlight = Guardar resaltado
-preview-undo-highlight = Deshacer Guardar resaltado
-preview-undo-highlight-note = Deshacer Editar nota
-preview-undo-highlight-delete = Deshacer Eliminar resaltado
-preview-highlight-unplaced = De otra versión de este PDF
-preview-note = Nota (opcional)
-preview-passages = Pasajes
-preview-export-passages = Exportar pasajes…
-preview-empty-passages = No hay pasajes guardados para esta versión del PDF
 preview-recognized = Texto reconocido
 preview-error-print = No se pudo imprimir este PDF
 preview-error-scan = No se pudo reconocer el texto de esta página
@@ -3769,23 +3746,13 @@ preview-shortcuts = En la vista previa
 preview-zoom = Zoom
 preview-pdf-page = Página { $page } del PDF
 
-home-my-library = Mi biblioteca
 home-local-save = Guardar
-home-local-edit = Editar referencia
 home-local-title = Título
 home-local-author = Autoría
 home-local-year = Año
 home-local-notes = Notas
 home-local-cite = Copiar cita
-home-local-trash = Papelera
-home-local-move-to-trash = Mover a la papelera
-home-local-restore = Restaurar
 home-local-undo = Deshacer { $action }
-home-local-collections = Colecciones
-home-local-new-collection = Nueva colección
-home-local-add-to-collection = Añadir a una colección
-home-local-saved-searches = Búsquedas guardadas
-home-local-save-search = Guardar búsqueda
 home-local-name = Nombre
 home-local-all = Todas
 home-local-filter = Filtrar
@@ -3797,18 +3764,9 @@ home-local-without-pdf = Sin PDF
 home-local-import = Importar archivos…
 home-local-back = Atrás
 home-local-ready = Tu biblioteca está lista
-home-local-trash-empty = La papelera está vacía
 home-local-no-matches = No hay referencias que coincidan
-home-local-unavailable-filter = Esta búsqueda guardada usa una colección que no está disponible.
 home-local-clear-filters = Borrar filtros
 home-local-select-all = Seleccionar todo (hasta 1000)
-home-local-remove-from-collection = Quitar de la colección
-home-local-rename-collection = Cambiar nombre de la colección
-home-local-delete-collection = Eliminar colección
-home-local-delete-permanently = Eliminar definitivamente
-home-local-confirm-delete = ¿Eliminar definitivamente las referencias seleccionadas? Esta acción no se puede deshacer.
-home-local-apply-venue = Cambiar publicación
-home-local-changed = Cambios aplicados: { $count }
 home-local-pdf = PDF
 
 collection-preview = Vista previa de la colección en { $library }
@@ -3830,8 +3788,6 @@ cli-set-collection = Previsualiza una colección con el nombre del manuscrito en
 cli-set-confirm = Crea la colección con el código de la vista previa
 
 settings-welcome-try-citation = Probar una cita
-settings-welcome-library-button = Ir a la biblioteca
-settings-sync = Sincronización
 settings-matching = Ajustes que coinciden con «{ $value }»
 settings-clear-query = Borrar búsqueda
 shortcuts-configure = Configurar atajo…
@@ -3839,7 +3795,6 @@ home-review-next = Revisar siguiente
 home-previous-evidence = Evidencia anterior
 home-next-evidence = Evidencia siguiente
 home-recheck = Volver a comprobar
-home-cited-all = Todas las referencias citadas
 
 record-journal = Artículo de revista
 record-conference = Ponencia
@@ -3862,9 +3817,7 @@ record-longer = Notas y resumen
 record-add-person = Añadir persona
 record-up = Subir
 record-down = Bajar
-record-save = Guardar cambios
 record-aliases = Claves de cita anteriores
-record-kept = Ibis también conserva estos campos sin cambios. { $fields }
 record-empty-name = Escribe un nombre o elimina esta fila.
 record-empty-title = Escribe un título.
 record-invalid-date = Escribe un año, una fecha como 2026-05 o 2026-05-21 o texto como «en prensa».
@@ -3876,7 +3829,6 @@ record-length = Acorta el texto y elimina los caracteres nulos.
 intake-review = Revisar referencias
 intake-folder = Elegir carpeta…
 intake-changed = Cambió un archivo o tu biblioteca. Ibis volvió a leerlo. Revisa la lista actualizada antes de guardar.
-intake-two-works = Dos obras distintas no pueden completar la misma referencia. Guarda una de ellas como referencia nueva.
 intake-no-title = Esta referencia no tiene título.
 intake-folder-empty = Ibis no encontró referencias ni PDF legibles en esta carpeta.
 intake-unreadable = Ibis no pudo leer esta entrada. Revisa el formato y la puntuación.
@@ -3885,10 +3837,8 @@ intake-repeat = Aparece dos veces en esta lista, con datos distintos
 intake-key = Otra referencia ya usa su clave de cita, así que esta recibirá una nueva
 intake-summary = Nuevas: { $new }. Ya en tu biblioteca: { $held }. No se pudieron leer: { $unread }.
 intake-no-pdf = PDF que Ibis no pudo abrir: { $count }.
-intake-conflict = En tu biblioteca con datos distintos
 intake-existing = Ya está en tu biblioteca
-intake-fill = Añadir datos y archivos que faltan
-intake-both = Guardar como referencia nueva
+intake-alike = Se parece a una que ya tienes
 intake-new = Referencia nueva
 intake-rest = { $count ->
     [one] { $count } referencia más
@@ -3902,11 +3852,7 @@ intake-rest-reason = { $saves ->
     [0] {""}
    *[other] { " " }Se dejan fuera { $left } que ya están en tu biblioteca o necesitan tu decisión. Importa el archivo otra vez para ver esas primero
  }
-intake-trashed = En la papelera
-intake-restore = Sacar de la papelera
 intake-saved = Referencias guardadas: { $count }
-intake-attach = Adjuntar PDF…
-intake-prefer = Abrir primero
-intake-replace = Reemplazar PDF…
-intake-unlink = Quitar PDF
+intake-save-to = Guardar en { $library }
+intake-zotero-limit = Ibis guarda hasta { $count } referencias en Zotero a la vez. Elige menos.
 intake-skipped = Ibis omitió los archivos o carpetas que no pudo leer en este dispositivo.

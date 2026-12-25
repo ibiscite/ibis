@@ -5,8 +5,8 @@ It targets macOS 27 with Liquid Glass. Building the app bundle uses the workspac
 Rust toolchain and Xcode 27 or later to extract App Intents metadata.
 
 ```sh
-scripts/native-macos.sh install  # rebuild, replace /Applications/Ibis.app and open it
-scripts/native-macos.sh dev      # install, then open the picker on Review.csljson
+scripts/native-macos.sh install  # rebuild, put a test build in /Applications and open it
+scripts/native-macos.sh dev      # open the picker on Review.csljson
 scripts/native-macos.sh shots    # build the light and dark review gallery
 scripts/native-macos.sh shots --only settings-appearance-larger
 scripts/native-macos.sh shots --before origin/main

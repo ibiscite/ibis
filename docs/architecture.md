@@ -175,7 +175,8 @@ a runtime directory or socket that is not the person's own. The engine keeps the
 highlight in the picker's connection. A summon less than ten minutes after
 the window hides can resume the session. With Recent citations on, picker
 connections save added references and their details to `picker-draft.json`
-as they change. Shells ask for `resume: true, summoned: true` on a fresh
+as they change, one citation for each library: another library starts with its
+own, and coming back finds the one that waited. Shells ask for `resume: true, summoned: true` on a fresh
 opening. On a new connection, the engine restores a saved citation younger
 than ten minutes, resolves its references afresh and reports it through
 `state.resumed`. For a reconnect during the same opening, shells send
@@ -196,7 +197,7 @@ unknown on disk until the engine receives its outcome.
 ## Data and identity
 
 `ibis_core::contract` defines records, attachments, notes, annotations,
-collections, tags and saved searches. Both Zotero readers load references,
+collections and tags. Both Zotero readers load references,
 tags and collections.
 
 Objects use `ItemRef { library, key }`. Library IDs are opaque tokens, not
@@ -235,31 +236,20 @@ wraps these failures at the IPC boundary and tests every generated error schema.
 
 ## Sources
 
-The Library inspector and editor use the same field list from the engine. On save, the engine checks the revision and patches the original record so unfamiliar fields and name parts survive edits.
-
-The app, picker, document add-ins and commands open the chosen source together
-with My Library. A correction made in My Library stays, and the file supplies
-every other field. Ibis never rewrites the source. Zotero supplies its fields
-and Ibis supplies the citation key. A file supplies the key too, unless a person
-chose another. Only the app saves source changes. If the source is unavailable,
-saved records can still answer.
-No entry can stop the others from being read. One that is broken is left out,
-and a reference it was known by keeps what it last said. Of two entries with one
+Ibis keeps no references of its own. The app, picker, document add-ins and
+commands read the place a person chose: Zotero, a library file, or a folder of
+PDFs. A new reference goes there too, through Zotero's own API or as an entry
+appended to the `.bib`, and Undo takes it back while it is unchanged. A
+reference is changed in Zotero or in its file, which **Edit** opens.
+No entry can stop the others from being read: one that is broken is left out and
+named. Of two entries with one
 key the first is read, as in BibTeX and Biber, and a different second one is
 named so the person can give it its own key. Two entries with one DOI are two
-references. An entry is matched to a reference by
-its contents, then its key, then its DOI, and a key whose DOI and title both
-change names a new reference.
-My Library is what a person added, plus the one connected source. A reference
-its source no longer has, or whose source is not connected, is kept for the
-documents that cite it and offered nowhere. It comes back with its source, its
-edits and its collections. Until then its citation key is free. One a person
-made, imported, merged or took out of the Trash is theirs and never leaves.
-Two files can cite one work by two keys, so references are never joined across
-files by DOI alone. Merging two references hands the PDFs, notes, collections
-and tags to the one that is kept, and Undo hands them back.
-AI apps and desktop search see edits only on records linked to the granted
-source, under its original IDs and attachment permissions.
+references. A document keeps its own copy of what it cites, so a citation still
+renders when its source is gone, and a key that has moved to another work names
+that new work only in new citations.
+AI apps and desktop search read the chosen source, under its original IDs and
+attachment permissions.
 
 Every reader returns one `LoadedLibrary`: its id, kind, the capabilities it
 declares, an immutable snapshot and warnings. The engine asks a library's
@@ -397,12 +387,27 @@ record that would produce identical text. Checked content retains its session
 identity and the citable revision checked during commit; the app holds the engine's final freshness guard while writing the
 clipboard on the main thread. Clipboard and paste proof remain native-owned.
 Enter sends one `picker/deliver` with the shown ticket and content hash. The
-engine re-cites and commits the citation, checks a project's keys, claims the
+engine re-cites and commits the citation, checks it against the project keys it already knows, claims the
 delivery ID and returns one grant containing the text with its
-HTML and RTF, the plan (paste, or copy with its reason), any Word field, and a
-project append with its undo. The shell writes the clipboard, pastes when the
-plan says so and answers with one receipt. A declined native effect rolls the
-project append back. Bibliographies name unrenderable records in `left_out`
+HTML and RTF, the plan (paste, or copy with its reason) and any Word field.
+The shell writes the clipboard, pastes when the plan says so and answers with
+one receipt.
+
+A Return never opens the project's `.bib`, which can be large or in a cloud
+folder. `ibis_engine::additions` writes a row per cited reference to
+`cited-references.json` before the grant; the row also reserves the key against
+another work. A confirmed citation makes its rows wanted, a declined one removes
+them, and one without an answer stays for the person to decide, also after a
+crash. One worker per file then reads it afresh, appends every wanted reference
+under exactly the cited key, and removes a row only once a read finds it. That
+runs after a citation, at start, when a picker opens on the project and on Try
+Again. A key the file gives to another work is never written or replaced. Two
+different DOIs refuse the citation when the file was already read; every other
+clash is told afterwards, also for a project that adds nothing. The
+rows still open are what `project-additions` and the picker's notice show, and
+`picker/project-decide` answers them.
+
+Bibliographies name unrenderable records in `left_out`
 and keep the rest; their receipt pins the selected records, including those
 left out.
 
@@ -412,7 +417,7 @@ and never combine with `--keep-order`.
 
 One locator parser serves search, the Page field and the CLI (all 29 CSL terms, ranges, quoted labels; a typed label overrides the default type).
 
-A project (stored under `writings` in `settings.json`) is an optional name, format and read-only `.bib` in `settings.json`; the engine remembers one per app, and CLI/editor clients select one explicitly. `ibis_engine::app_context::Owner` accepts one typed `ContextRequest` and returns the project, format and bibliography observation together for the captured app. It owns project edits, session-only selection, bibliography reads and stale-context refusals. The desktop adds native destination names and delivery facts, opens file dialogs and writes the clipboard. Editor requests carry their own context and never borrow the captured app's bibliography. Projects grant no paste authority and receipts never carry paths. Bibliography checks, `--strict` and stale-identity rules are in [project commands](cli.md#projects).
+A project (stored under `writings` in `settings.json`) is an optional name, format and `.bib` in `settings.json`; the engine remembers one per app, and CLI/editor clients select one explicitly. The engine reads a project's `.bib` in the background when a picker opens on it, and a delivery asks only for the keys known by then. `ibis_engine::additions` appends the cited references afterwards; see [the grant](#desktop-app). Editor requests carry their own context and never borrow the captured app's bibliography. Projects grant no paste authority and receipts never carry paths. Bibliography checks, `--strict` and stale-identity rules are in [project commands](cli.md#projects).
 
 <a id="task-contexts-planned"></a>
 Cross-client task-context plans are in the roadmap.

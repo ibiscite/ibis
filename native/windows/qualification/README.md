@@ -60,10 +60,10 @@ and `dark/`. Add `--only results settings-general` for some of them.
 ## Clear citation history
 
 With a fresh test profile and the invented library, copy a citation. Open the
-picker's Actions and check that **Change Last Citation** is available. Open
+picker's Actions and check that **Reuse Last Citation** is available. Open
 **Settings → General**, leave **Citation history** on, and
 activate **Clear** on the **Clear citation history** card with the keyboard.
-Close Settings and check that **Change Last Citation** is unavailable. Copy
+Close Settings and check that **Reuse Last Citation** is unavailable. Copy
 another citation and verify that the command becomes available again.
 
 Capture the card in light and dark for comparison with Mac and GTK, and check
@@ -233,7 +233,7 @@ Check that the blank-image notice is announced. Ibis reads the clipboard
 for **Use Copied Screenshot** only on request. Windows controls its snipping
 and clipboard history settings.
 
-## My Library and documents
+## Library and documents
 
 Run the Home journey against a staged build on an unlocked Windows desktop.
 
@@ -242,14 +242,14 @@ python -B native/windows/qualification/check-home.py "$bundle/IbisPicker.exe"
 ```
 
 It uses an isolated profile and invented references and documents. It checks
-offline creation, a note edit, citation copy, search, refresh, a named search,
-Trash and Restore, and selection after narrow Back and after visiting a
-document. It checks a recent manuscript and its citation report after a prose
-edit, then restarts Ibis and reopens the restored reference and its notes.
+offline creation in a chosen `.bib`, citation copy, search, refresh, Undo, and
+selection after narrow Back and after visiting a document. It checks a recent
+manuscript and its citation report after a prose edit, then restarts Ibis and
+finds the added reference again.
 
 For the delayed file-provider check, use invented files and a provider that
-delays returning StorageItems. Drop a bibliography into My Library, then switch
+delays returning StorageItems. With a `.bib` chosen, drop a bibliography into Library, then switch
 to Documents or Cited while the provider is pending. When the drop finishes,
-return to My Library and verify that the imported references are searchable and
+return to Library and verify that the imported references are searchable and
 the unrelated document did not open. Repeat with a cancelled provider and
 verify that no reference or recent document was added.

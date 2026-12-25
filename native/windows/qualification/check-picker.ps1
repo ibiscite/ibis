@@ -10,30 +10,6 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         $any = [System.Windows.Automation.Condition]::TrueCondition
         $root = $a::FromHandle([IntPtr]$Handle)
         if (-not $root -or $root.Current.ProcessId -ne $Owner) { return @{ window = $false } }
-        if ($Action -cin @('KeepClipboard', 'RestoreClipboard')) {
-            Add-Type -AssemblyName System.Windows.Forms
-            $clipboard = [System.Windows.Forms.Clipboard]
-            if ($Action -ceq 'KeepClipboard') {
-                $data = $clipboard::GetDataObject()
-                $script:prior = [System.Windows.Forms.DataObject]::new()
-                if ($data) {
-                    foreach ($format in $data.GetFormats($false)) {
-                        if ($format -in 'DataObject', 'Ole Private Data') { continue }
-                        if ($format -notin 'UnicodeText','Text','OEMText','Locale','HTML Format','Rich Text Format',
-                            'CanIncludeInClipboardHistory','CanUploadToCloudClipboard','ExcludeClipboardContentFromMonitorProcessing') {
-                            return @{ ready = $false }
-                        }
-                        $script:prior.SetData($format, $false, $data.GetData($format, $false))
-                    }
-                }
-            } else {
-                if ($clipboard::GetText() -cne $ReviewQuery) { return @{ ready = $false } }
-                if ($script:prior.GetFormats($false).Length) { $clipboard::SetDataObject($script:prior, $true) }
-                else { $clipboard::Clear() }
-                if ($clipboard::GetText() -cne [string]$script:prior.GetData('UnicodeText')) { return @{ ready = $false } }
-            }
-            return @{ ready = $true }
-        }
         function Find-Named($name, $type) {
             $condition = [System.Windows.Automation.PropertyCondition]::new($a::NameProperty, $name)
             if ($type) {
@@ -120,7 +96,8 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             $text = if ($element.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$value)) {
                 $value.Current.Value
             }
-            return @{ name = $element.Current.Name; focused = $element.Current.HasKeyboardFocus; checked = $checked; text = $text }
+            # Fluent puts marks around a name in a sentence.
+            return @{ name = $element.Current.Name -creplace '[\u2066-\u2069]', ''; focused = $element.Current.HasKeyboardFocus; checked = $checked; text = $text }
         }
 
         if ($Action -ceq 'ReadWelcome' -and $root.Current.Name -ceq 'Welcome to Ibis') {
@@ -602,7 +579,11 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                     }
                     { $_ -in 'ReadBibliographyPalette', 'ReadAddPalette' } {
                         $name = if ($Action -ceq 'ReadAddPalette') { 'Add Reference' + [char]0x2026 } else { 'Deliver Bibliography Entry' }
-                        $command = Find-Named $name
+                        # In the list: an empty library has a button with the same name.
+                        $list = Find-Named 'Search results'
+                        $command = if ($list) {
+                            $list.FindFirst($descendants, [System.Windows.Automation.PropertyCondition]::new($a::NameProperty, $name))
+                        }
                         $chosen = [bool]($command -and -not $command.Current.IsOffscreen)
                     }
                 }
@@ -695,7 +676,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         $format = Find-Id 'FormatChooser'
         $evidence.libraryReady = [bool]($format -and $format.Current.IsEnabled -and -not $format.Current.IsOffscreen)
         $labels = @('A Gazetteer of Invented Harbours', 'Lanterns at the Edge of Maps', 'Reference Actions', 'Start Over', 'Deliver Bibliography Entry',
-            'Invented lantern census', 'Quartzite atlas', 'A quartz census', 'Basalt notes, east', 'Basalt notes, west')
+            'Invented lamp survey', 'Invented lantern census', 'Quartzite atlas', 'A quartz census', 'Basalt notes, east', 'Basalt notes, west', 'Invented pebble ledger')
         $headings = @('Best matches', 'Closest matches', 'Cited here recently', 'Recently added', 'Pasted list')
         $list = Find-Named 'Search results'
         if ($list -and -not $list.Current.IsOffscreen) {

@@ -144,6 +144,18 @@ pub fn frontmost(host: &impl Host) -> Option<Front> {
     frontmost_for(host, None)
 }
 
+/// `capture::press_takes_target` for the app in front now.
+pub fn press_takes_target() -> bool {
+    let (Ok(own), Some(main)) = (i32::try_from(std::process::id()), MainThreadMarker::new()) else {
+        return false;
+    };
+    let keyboard = NSApplication::sharedApplication(main)
+        .keyWindow()
+        .is_some_and(|window| window.isKeyWindow());
+    let front = active_application().as_deref().map(|app| app.processIdentifier());
+    super::capture::press_takes_target(front, own, keyboard)
+}
+
 /// An asynchronous policy read must still belong to the process the shell saw.
 pub fn frontmost_for(host: &impl Host, expected: Option<(i32, u32)>) -> Option<Front> {
     let own = i32::try_from(std::process::id()).ok()?;

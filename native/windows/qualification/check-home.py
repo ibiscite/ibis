@@ -94,7 +94,7 @@ class LibraryPage:
         self.folder, self.driver, self.process, self.home, self.found = folder, driver, process, home, find
         self.look = lambda window, **query: read(window, action="HomeReviewControl", reviewQuery=query)
         self.read = lambda action, **query: read(self.home, action=action, reviewQuery=query)
-        self.require, self.keys, _, self.pick = controls(driver, process, read)
+        self.require, self.keys, _, self.file_name = controls(driver, process, read)
         self.focus, _, _, self.open_menu = library_controls(driver, process, read)
 
     def wait(self, condition, description):
@@ -126,9 +126,6 @@ class LibraryPage:
             raise ValueError(f"No menu named {button}")
         self.bar("LibraryAdd", *entries)
 
-    def filter(self, _shown, *entries):
-        self.bar("LibraryFilter", *entries)
-
     def act(self, *entries):
         self.open_menu(self.home, "MoreButton", *entries)
 
@@ -138,6 +135,9 @@ class LibraryPage:
     def press(self, name):
         self.wait(lambda: self.read("HomeReviewControl", name=name, focus=True).get("focused"), name)
         self.keys(self.home, check.ENTER)
+
+    def pick(self, file, _title=None):
+        self.file_name(file)
 
     def typing(self, name):
         self.wait(lambda: self.field(name).get("focused"), f"the keyboard to start in {name}")
@@ -179,24 +179,12 @@ class LibraryPage:
     def sort(self, by):
         self.bar("LibrarySort", by)
 
-    def keep_search(self, name):
-        self.act(say("home-local-save-search"))
-        self.fill(say("home-local-name"), name)
-        self.save()
-
     def order(self, *titles):
         def listed():
             rows = [self.read("HomeLibraryRow", title=title) for title in titles]
             return all(row.get("found") for row in rows) and [row["top"] for row in rows] == sorted(row["top"] for row in rows)
 
         self.wait(listed, f"the order {', '.join(titles)}")
-
-    def merge(self, _keep, _other):
-        self.act(say("local-merge"))
-        self.save(say("local-merge"))  # The dialog offers to keep the one chosen first.
-
-    def restore(self):
-        self.bar("LibraryRestore")
 
     def row(self, title, *details):
         self.wait(lambda: (row := self.read("HomeLibraryRow", title=title)).get("found") and
@@ -223,19 +211,11 @@ class LibraryPage:
 
         self.wait(shown, f"the commands to be for {number} references")
 
-    def edit(self, title):
-        self.choose(title)
-        self.focus(self.home, "LibraryEdit")
-        self.keys(self.home, check.ENTER)
-
-    def back(self):
-        pass  # The details stand beside the list.
-
     def tool(self, name):
         self.bar("LibraryInfo")
         self.press(name)
 
-    def page_text(self, title):
+    def page_text(self, title, words):
         self.choose(title)
         self.bar("LibraryOpen")
 
@@ -247,27 +227,20 @@ class LibraryPage:
         self.reader = self.wait(opened, "the Reader")
         self.go(self.reader, id="MoreButton")
         self.go(self.reader, name=say("preview-page-text"))
+        self.wait(lambda: words in (self.page_words().get("text") or ""), f"{words} in Page Text")
 
     def go(self, window, **control):
         self.wait(lambda: self.look(window, focus=True, **control).get("focused"), f"keyboard focus on {control}")
         self.keys(window, check.ENTER)
 
-    def can_highlight(self):
-        save = self.look(self.reader, id="PrimaryButton")
-        return False if save.get("disabled") else True if save.get("name") == say("preview-highlight") else None
-
-    def select_text(self):
-        self.wait(lambda: self.look(self.reader, name=say("preview-page-text"), field=0, focus=True).get("focused"), "the page's text")
-        self.keys(self.reader, check.CTRL, 0x41)
+    def page_words(self):
+        return self.look(self.reader, name=say("preview-page-text"), field=0)
 
     def leave_reader(self):
         self.keys(self.reader, check.ESCAPE)
-        self.wait(lambda: self.can_highlight() is None, "Page Text to close")
+        self.wait(lambda: self.page_words().get("text") is None, "Page Text to close")
         self.keys(self.reader, 0x12, 0x73)  # Alt+F4
         self.wait(lambda: self.reader not in self.driver.windows(), "the Reader to close")
-
-    def library_file(self):
-        return next(self.folder.parent.rglob("library.sqlite"))  # Beside the home folder of this test profile.
 
     @contextmanager
     def engine_held(self):
@@ -547,9 +520,13 @@ def journey(app, env, step):
             require, press, act, file_name = controls(driver, process, read)
             welcome = show_window(driver, process, "Welcome to Ibis")
             # Ctrl+Shift+Y is still available to the OS on the first page.
-            if not driver.user32.RegisterHotKey(None, 1, 0x0006, 0x59):
+            def shortcut_taken():
+                if not driver.user32.RegisterHotKey(None, 1, 0x0006, 0x59):
+                    return True
+                driver.user32.UnregisterHotKey(None, 1)
+
+            if shortcut_taken():
                 raise AssertionError("The opening shortcut was registered before Welcome explained it")
-            driver.user32.UnregisterHotKey(None, 1)
 
             def page(number, *, practiced=False):
                 def ready():
@@ -558,6 +535,7 @@ def journey(app, env, step):
                             and (not practiced or state.get("practiced")))
                 wait(process, ready, f"visible Welcome page {number}")
                 if not practiced and number == 2:
+                    wait(process, shortcut_taken, "the opening shortcut")
                     press(welcome, *shortcut)
                 else:
                     wait(process, lambda: act(welcome, "WelcomeNext"), "Continue")
@@ -575,12 +553,36 @@ def journey(app, env, step):
             wait(process, lambda: picker not in driver.windows(), "practice to close")
             page(2, practiced=True)
             page(3)
+            page(4)
             if sequence() != before:
                 raise AssertionError("Practice changed the clipboard")
+            # Nothing is chosen yet, so the last page leads back to the first, where a new file is one of the ways.
+            wait(process, lambda: read(welcome, action="HomeReviewControl", reviewQuery={
+                "name": say("home-start-references"), "focus": True}).get("focused"), "Start a References File in Welcome")
+            press(welcome, check.ENTER)
+            file_name(library)
+            wait(process, library.is_file, "new references file")
+            wait(process, lambda: read(welcome, action="HomeReviewControl", reviewQuery={"name": library.stem}).get("name"),
+                 "the new file as the library")
+            page(1)
+            page(2, practiced=True)
+            page(3)
+            page(4)
+            press(window("Ibis"), *shortcut)
             picker = search()
+            driver.text("lamp")
+            wait(process, lambda: read(picker, reviewQuery="lamp").get("reviewQuery"), "the old search")
+            # Typed at once: the letters belong to the commands, not to the old search.
             press(picker, check.CTRL, 0x4B)
-            wait(process, lambda: read(picker).get("query") == "", "command search")
-            require(picker)
+            driver.text("add reference")
+            wait(process, lambda: read(picker, reviewQuery="add reference").get("reviewQuery"), "a clean command search")
+            # Closed, they give the search back. Add Reference would look it up, so it goes first.
+            press(picker, check.CTRL, 0x4B)
+            wait(process, lambda: read(picker, reviewQuery="lamp").get("reviewQuery"), "the old search again")
+            press(picker, check.CTRL, 0x41)
+            press(picker, 0x08)
+            wait(process, lambda: read(picker).get("query") == "", "an empty search")
+            press(picker, check.CTRL, 0x4B)
             driver.text("add reference")
             wait(process, lambda: read(picker, action="ReadAddPalette").get("chosen"), "Add Reference")
             press(picker, check.ENTER, runs=True)
@@ -588,11 +590,6 @@ def journey(app, env, step):
             wait(process, lambda: read(home, action="HomeReviewControl", reviewQuery={"id": "CloseButton"}).get("name"),
                  "the Add Reference form")
             press(home, check.ESCAPE)
-            library_controls(driver, process, read)[3](home, "LibraryAdd", say("home-start-references"))
-            file_name(library)
-            wait(process, library.is_file, "new references file")
-            wait(process, lambda: read(home, action="HomeReviewControl", reviewQuery={"name": library.stem}).get("name"),
-                 "the new file as the library")
             if driver.owner(picker) != process.pid or picker in driver.windows():
                 raise check.Refused("Expected the owned, hidden picker")
             driver.message(picker, 0x0010)  # WM_CLOSE
@@ -638,17 +635,8 @@ def journey(app, env, step):
                 wait(process, selected, "the correct citation after a miss")
                 look(picture(picker))
             with step("cite"):
-                before = sequence()
-                if not act(picker, "KeepClipboard") or sequence() != before:
-                    raise check.native_check.Unavailable()
-                try:
-                    press(picker, check.ENTER)
-                    wait(process, lambda: editor.matches(citation), "one citation in Notepad")
-                finally:
-                    if driver.owner(driver.user32.GetClipboardOwner()) != process.pid:
-                        raise check.Refused("Clipboard ownership changed")
-                    if not read(picker, action="RestoreClipboard", reviewQuery=citation).get("ready"):
-                        raise AssertionError("Clipboard restoration failed")
+                press(picker, check.ENTER)
+                wait(process, lambda: editor.matches(citation), "one citation in Notepad")
             with step("undo"):
                 editor.press(check.CTRL, 0x5A, suffix=citation)
                 wait(process, editor.matches, "one Undo in Notepad")
@@ -698,7 +686,6 @@ def journey(app, env, step):
                         super().picture(path)
 
                 def picker(self):
-                    self.leave_settings()
                     if self.open not in driver.windows():
                         if driver.foreground() == self.home:
                             press(self.home, *shortcut)
@@ -716,25 +703,12 @@ def journey(app, env, step):
                     press(self.open, check.ENTER, runs=True)
 
                 def take(self, name):
-                    self.wait(lambda: self.look(self.front(), name=name, focus=True).get("focused"), name)
-                    press(self.front(), check.ENTER, runs=True)
-
-                def front(self):
-                    """The window of Ibis the person is in: Choose Library opens its menu in Settings."""
-                    window = driver.foreground()
-                    return window if driver.owner(window) == process.pid else self.open
-
-                def leave_settings(self):
-                    settings = self.front()
-                    if settings in driver.windows() and driver.title(settings) == "Ibis Settings":
-                        press(settings, 0x12, 0x73)  # Alt+F4
-                        wait(process, lambda: settings not in driver.windows(), "Settings to close")
+                    self.wait(lambda: self.look(self.open, name=name, focus=True).get("focused"), name)
+                    press(self.open, check.ENTER, runs=True)
 
                 def choose_library(self, file):
                     self.pick(file)
-                    wait(process, lambda: read(self.front(), action="HomeReviewControl",
-                                               reviewQuery={"name": file.name}).get("name"), f"{file.name} as the library")
-                    self.picker()
+                    self.open = search()
 
                 def offered(self, *names):
                     return any(self.look(self.open, name=name).get("name") for name in names)
@@ -767,8 +741,8 @@ def journey(app, env, step):
                     press(self.open, 0x28)
 
                 def press_return(self):
-                    if not act(self.open, "KeepClipboard"):
-                        raise check.native_check.Unavailable()
+                    # Notepad's one Undo would join this citation to the one undone before it.
+                    driver.message(editor.edit, 0x00CD)  # EM_EMPTYUNDOBUFFER
                     press(self.open, check.ENTER)
 
                 def listed(self, *titles):
@@ -783,8 +757,6 @@ def journey(app, env, step):
                 def cited(self, seconds=15):
                     text = check.native_check.until(editor.added, seconds=seconds)
                     if text:
-                        if not read(self.open, action="RestoreClipboard", reviewQuery=text).get("ready"):
-                            raise AssertionError("Clipboard restoration failed")
                         editor.press(check.CTRL, 0x5A, suffix=text)
                         wait(process, editor.matches, "one Undo in Notepad")
                     return text
@@ -793,9 +765,8 @@ def journey(app, env, step):
             check.native_check.library(page, step)
             page.leave_library()
             with step("settings") as look:
-                wait(process, editor.matches, "Notepad foreground")
-                editor.press(*shortcut)
-                picker = search(library_ready=True)
+                page.picker()
+                picker = page.open
                 press(picker, check.CTRL, 0xBC)
                 settings = window("Ibis Settings")
                 wait(process, lambda: read(settings, settingsPage="General").get("settings"), "Open Ibis")
@@ -843,7 +814,8 @@ def main():
             parser.error("Use dev.sh shots for captures")
         artifacts = [app, app.with_suffix(".dll"), cli, app.with_name("ibis_native_ffi.dll")]
         sys.exit(check.native_check.run("windows", "win32", artifacts, lambda env, step: journey(app, env, step),
-                                        build=[args.bash, "scripts/dev.sh", "build"] if args.bash else None))
+                                        build=[args.bash, "scripts/dev.sh", "build"] if args.bash else None,
+                                        lacks=("picker-drop",)))  # No key drops a file, and the check uses no mouse.
     if app.name != "IbisPicker.exe" or not app.is_file() or not cli.is_file():
         parser.error("pass the staged IbisPicker.exe with its engine beside it")
 

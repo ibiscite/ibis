@@ -16,35 +16,22 @@ public partial class App : Application
 
     internal void Quit() => picker?.Close();
 
-    internal void Notify(bool sync)
+    internal void Notify()
     {
         try
         {
             if (notifications is { } manager)
-                SettingsUpdates.Notify(manager, sync);
+                SettingsUpdates.Notify(manager);
         }
         catch (Exception error) when (SettingsUpdates.NotificationUnavailable(error))
         {
-            // The in-app review remains available if alerts are denied.
+            // Settings still shows the update if alerts are denied.
         }
     }
 
-    internal async Task ClearSyncAlert()
-    {
-        try
-        {
-            if (notifications is { } manager)
-                await manager.RemoveByTagAsync("sync");
-        }
-        catch (Exception error) when (SettingsUpdates.NotificationUnavailable(error))
-        {
-        }
-    }
-
-    internal static Action? Destination(string argument, Action updates, Action sync) => argument switch
+    internal static Action? Destination(string argument, Action updates) => argument switch
     {
         "action=updates" => updates,
-        "action=sync" => sync,
         _ => null,
     };
 
@@ -52,7 +39,7 @@ public partial class App : Application
     {
         void Invoked(AppNotificationManager sender, AppNotificationActivatedEventArgs args)
         {
-            if (Destination(args.Argument, window.ShowUpdateSettings, window.ShowSyncSettings) is { } open)
+            if (Destination(args.Argument, window.ShowUpdateSettings) is { } open)
                 dispatcher.TryEnqueue(() => { if (picker is not null) open(); });
         }
 
@@ -85,7 +72,7 @@ public partial class App : Application
             var activation = AppInstance.GetCurrent().GetActivatedEventArgs();
             return activation.Kind == ExtendedActivationKind.AppNotification
                 && activation.Data is AppNotificationActivatedEventArgs args
-                ? Destination(args.Argument, window.ShowUpdateSettings, window.ShowSyncSettings) : null;
+                ? Destination(args.Argument, window.ShowUpdateSettings) : null;
         }
         catch (Exception error) when (SettingsUpdates.NotificationUnavailable(error))
         {
@@ -169,6 +156,12 @@ public partial class App : Application
             return;
         }
 #endif
+        if (NativeLanguage.Refusal() is { } refusal)
+        {
+            MessageBoxW(0, refusal, "Ibis", 0);
+            Environment.ExitCode = 1;
+            return;
+        }
         bool startup = args.Contains(WindowsLoginItem.StartupArgument, StringComparer.OrdinalIgnoreCase);
         int after = Array.FindIndex(args, argument => argument == AfterArgument);
         if (after >= 0 && after + 1 < args.Length && int.TryParse(args[after + 1], out int previous))
@@ -186,7 +179,8 @@ public partial class App : Application
         var launch = PickerLaunch.Parse(args);
         using var identity = WindowsIdentity.GetCurrent();
         string? profile = null;
-        if (WindowsLoginItem.TestProfile)
+        // A test build never hands its launch to the person's own running Ibis, nor takes theirs.
+        if (WindowsLoginItem.TestProfile || !NativeLanguage.MayTouchOwn)
         {
             profile = Environment.GetEnvironmentVariable("IBIS_CONFIG_DIR") ?? "";
             if (Environment.GetEnvironmentVariable("IBIS_TEST_ROOT") is { } root)
@@ -242,6 +236,10 @@ public partial class App : Application
     [System.Runtime.InteropServices.DllImport("user32.dll", ExactSpelling = true)]
     [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
     private static extern bool AllowSetForegroundWindow(uint process);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", ExactSpelling = true,
+        CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int MessageBoxW(nint owner, string text, string caption, uint type);
 
 #if DEBUG
     private bool checkPickerCommands;

@@ -5,3 +5,10 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
+
+# A Return must never wait for a project's .bib, which can be large or in a
+# cloud folder. It asks `additions` for the keys the engine read earlier.
+disallowed-methods = [
+    { path = "ibis_sources::ProjectRead::read", reason = "Reading a project's .bib belongs to write/project.rs.", allow-invalid = true },
+    { path = "ibis_sources::ProjectRead::read_text", reason = "Reading a project's .bib belongs to write/project.rs.", allow-invalid = true },
+]

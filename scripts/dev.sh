@@ -38,6 +38,18 @@ case "$(uname -s)" in
   *) echo "Unknown system: $(uname -s)" >&2; exit 2 ;;
 esac
 
+# The tests never open the person's own library, whatever `run` was asked to do.
+if [[ $command == check || $command == verify ]]; then unset IBIS_OWN_LIBRARY; fi
+
+# A profile of this checkout's own, which `run` keeps between builds. A test
+# build refuses the person's own library unless IBIS_OWN_LIBRARY=1 asks for it.
+if [[ ! ${IBIS_CONFIG_DIR:-} && ${IBIS_OWN_LIBRARY:-} != 1 ]]; then
+  case "$command" in run) IBIS_CONFIG_DIR=$PWD/.local/profile ;; *) IBIS_CONFIG_DIR=$PWD/target/test-profile ;; esac
+  # Ibis passes over a path that Windows does not call absolute.
+  if [[ $system == windows ]]; then IBIS_CONFIG_DIR=$(cygpath -m "$IBIS_CONFIG_DIR"); fi
+  export IBIS_CONFIG_DIR
+fi
+
 # What the tests need and a new checkout or a cloud machine may lack.
 test_tools() {
   if [[ ! ${IBIS_PDFIUM:-} ]]; then
@@ -191,11 +203,11 @@ case "$system:$command" in
     dotnet build native/windows/IbisPicker -p:Platform=x64 --output "$bundle"
     "$PYTHON" scripts/pdfium.py win-x64 --output "$bundle"
     exec cp "$rust_bin"/{ibis.exe,ibis_native_ffi.dll,IbisOCR.exe} "$bundle" ;;
-  windows:run) IBIS_CONFIG_DIR="$bundle/profile" exec "$windows_app" ;;
+  windows:run) exec "$windows_app" ;;
   windows:shots) out=${1:-.local/shots/windows}; shift || true
     exec python native/windows/qualification/shots.py "$windows_app" "$out" ${1:+--only "$@"} ;;
   windows:try)
-    exec "$PYTHON" -B native/windows/qualification/check-home.py "$windows_app" --try "$(cygpath -w "$BASH")" "$@" ;;
+    exec "$PYTHON" -B scripts/kept_clipboard.py "$PYTHON" -B native/windows/qualification/check-home.py "$windows_app" --try "$(cygpath -w "$BASH")" "$@" ;;
   windows:check)
     bash scripts/dev.sh build
     dotnet run --project native/windows/ContractTests

@@ -824,8 +824,10 @@ mod picker {
                 std::thread::sleep(Duration::from_millis(5));
             }
             self.checks = connection::Checks::default();
-            self.checks
+            let preload = self
+                .checks
                 .preload_zotero(Engine::with_zotero_port(self.server.port).unwrap(), path);
+            preload.unwrap().join().unwrap();
         }
 
         pub fn settings(&self) -> settings::Owner {
@@ -973,7 +975,7 @@ mod picker {
                 assert!(self.inner.complete_library(completion).is_none());
             }
             let overview = self.call(ShellMethod::HomeOverview, json!({"language": "en-US", "again": again}));
-            let browse = json!({"language": "en-US", "query": {"query": "", "trash": false, "offset": 0}});
+            let browse = json!({"language": "en-US", "query": {"query": "", "offset": 0}});
             let view = self.call(ShellMethod::HomeBrowse, browse);
             assert!(
                 view["sources"]
@@ -1007,7 +1009,7 @@ mod picker {
         }
 
         pub fn browse_only(&mut self) {
-            let browse = json!({"language": "en-US", "query": {"query": "", "trash": false, "offset": 0}});
+            let browse = json!({"language": "en-US", "query": {"query": "", "offset": 0}});
             self.call(ShellMethod::HomeBrowse, browse);
         }
 
@@ -1162,38 +1164,6 @@ fn two_pickers_share_the_last_read_and_check_zotero_without_a_spare() {
 }
 
 #[test]
-fn a_picker_opening_never_waits_for_a_read_to_be_taken_up() {
-    let shared = picker::Shared::new();
-    shared.connect(|picker| {
-        assert!(picker.open(false).0);
-        picker.inner.finish_check();
-        // Ibis's own library is busy, as on a slow disk. SQLite waits 5 seconds for it.
-        let root = shared.directory.path().join(ibis_os::paths::PROFILE);
-        let busy = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
-        busy.execute_batch("BEGIN IMMEDIATE").unwrap();
-        *shared.server.added.lock().unwrap() = Some(harbour());
-        for _ in 0..5 {
-            // Each by itself, so a slow computer isn't taken for the wait.
-            let start = Instant::now();
-            assert!(picker.open(false).0);
-            let opened = start.elapsed();
-            assert_eq!(picker.search("atlas"), ["Invented atlas"]);
-            assert!(picker.search("harbour").is_empty());
-            let searched = start.elapsed();
-            eprintln!("opened {opened:?}, searched {searched:?}");
-            assert!(
-                searched < Duration::from_secs(3),
-                "opened {opened:?}, searched {searched:?}"
-            );
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        busy.execute_batch("COMMIT").unwrap();
-        picker.inner.finish_check();
-        assert_eq!(picker.search("harbour"), ["Invented harbour charts"]);
-    });
-}
-
-#[test]
 fn the_library_window_says_that_a_first_read_is_going_on() {
     let shared = picker::Shared::new();
     *shared.server.added.lock().unwrap() = Some(harbour());
@@ -1205,6 +1175,27 @@ fn the_library_window_says_that_a_first_read_is_going_on() {
         let (changed, problem, titles) = window.settled_window();
         assert!(changed && problem.is_none() && titles.contains(&"Invented atlas".to_owned()));
         assert!(window.said.ends_with("references"), "{}", window.said);
+    });
+}
+
+#[test]
+fn the_library_window_hears_of_references_another_opening_saved() {
+    let shared = picker::Shared::new();
+    shared.connect(|window| {
+        window.window(false);
+        window.settled_window();
+        *shared.server.added.lock().unwrap() = Some(harbour());
+        shared.connect(|picker| {
+            assert!(picker.open(false).0);
+            picker.inner.finish_check();
+        });
+        let (_, changed, problem, titles) = window.window(true);
+        assert!(
+            problem.is_none() && titles.contains(&"Invented harbour charts".to_owned()),
+            "{titles:?}"
+        );
+        assert!(changed);
+        assert!(!window.window(true).1);
     });
 }
 
@@ -1221,7 +1212,10 @@ fn the_library_window_never_waits_for_a_read() {
         let start = Instant::now();
         let (again, _, problem, known) = window.window(false);
         assert!(again && problem.is_none());
-        assert!(known.contains(&"Invented atlas".to_owned()) && !known.contains(&harbour_title));
+        assert!(
+            known.contains(&"Invented atlas".to_owned()) && !known.contains(&harbour_title),
+            "{known:?}"
+        );
         for _ in 0..5 {
             std::thread::sleep(Duration::from_millis(100));
             let (again, _, _, titles) = window.window(true);
@@ -1262,43 +1256,6 @@ fn the_library_window_never_waits_for_a_read() {
 }
 
 /// The save makes the read that is going on out of date, so Ibis reads again.
-#[test]
-fn a_reference_added_in_zotero_is_shown_also_when_something_is_saved_meanwhile() {
-    let mut shared = picker::Shared::new();
-    shared.connect(|picker| assert!(picker.open(false).0));
-    shared.restart();
-    *shared.server.added.lock().unwrap() = Some(harbour());
-    shared.server.pause.store(true, Ordering::SeqCst);
-    shared.connect(|window| {
-        window.call(ibis_engine::ShellMethod::ChangesSubscribe, json!({}));
-        window.window(false);
-        let start = Instant::now();
-        while !shared.server.paused.load(Ordering::SeqCst) {
-            assert!(start.elapsed() < Duration::from_secs(10) && window.window(true).0);
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        let browse = json!({"language": "en-US", "query": {"query": "atlas", "trash": false, "offset": 0}});
-        let row = window.call(ibis_engine::ShellMethod::HomeBrowse, browse)["rows"][0].clone();
-        let change = json!({"action": "trash", "items": [{"item": row["item"], "revision": row["revision"]}]});
-        let work = json!({"action": "library-change", "change": change});
-        window.call(
-            ibis_engine::ShellMethod::HomeStart,
-            json!({"language": "en-US", "work": work}),
-        );
-        let start = Instant::now();
-        while window.window(true).3.contains(&"Invented atlas".to_owned()) {
-            assert!(start.elapsed() < Duration::from_secs(10));
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        // The look after the save takes it up.
-        assert!(window.window(true).0);
-        shared.server.pause.store(false, Ordering::SeqCst);
-        let (changed, problem, titles) = window.settled_window();
-        assert!(changed && problem.is_none());
-        assert_eq!(titles, ["Invented harbour charts"]);
-    });
-}
-
 #[test]
 fn a_picker_opening_finds_what_was_added_in_zotero_since_the_last() {
     let shared = picker::Shared::new();
@@ -1835,6 +1792,50 @@ fn choosing_another_library_or_closing_discards_a_read_still_loading() {
     shared.server.pause.store(false, Ordering::SeqCst);
 }
 
+/// Ibis on another computer writes the shared file while this one composes.
+#[test]
+fn a_kept_bib_that_changes_while_it_is_composed_is_left_as_it_is() {
+    let folder = tempfile::tempdir().unwrap();
+    let source = folder.path().join("elsewhere.bib");
+    let entries = "@book{Synthetic2026,title={Invented atlas}}\n@book{lake,title={Invented lake}}\n";
+    std::fs::write(&source, entries).unwrap();
+    let other = Engine::new().unwrap().without_file_watches();
+    let open = json!({"action":"open-file","path":source});
+    other
+        .dispatch(Method::Libraries, &open, &Cancellation::default())
+        .unwrap();
+    let theirs = folder.path().join("theirs.bib");
+    assert_eq!(ibis_engine::kept::write(&other, &theirs).error, None);
+
+    let server = fixture::Server::new();
+    let engine = Engine::with_zotero_port(server.port).unwrap();
+    let open = json!({"action":"open-zotero"});
+    engine
+        .dispatch(Method::Libraries, &open, &Cancellation::default())
+        .unwrap();
+    for before in [Some(""), None] {
+        let kept = folder.path().join(format!("kept {}.bib", before.is_some()));
+        if let Some(before) = before {
+            std::fs::write(&kept, before).unwrap();
+        }
+        server.requests.lock().unwrap().clear();
+        // Composing waits for Better BibTeX, which answers once this is let go.
+        let answer = server.better_bibtex_export.lock().unwrap();
+        let outcome = std::thread::scope(|scope| {
+            let writing = scope.spawn(|| ibis_engine::kept::write(&engine, &kept));
+            wait_for_export(&server);
+            std::fs::copy(&theirs, &kept).unwrap();
+            drop(answer);
+            writing.join().unwrap()
+        });
+        assert!(
+            std::fs::read_to_string(&kept).unwrap().contains("@book{lake,"),
+            "{before:?}"
+        );
+        assert_eq!(outcome.error.unwrap().reason, Some(ErrorReason::DestinationChanged));
+    }
+}
+
 #[test]
 fn a_kept_bib_takes_better_bibtexs_own_entries_while_it_answers_and_never_flips_back_silently() {
     let server = fixture::Server::new();
@@ -1921,6 +1922,19 @@ fn a_window_with_an_earlier_read_never_writes_the_kept_bib() {
             assert!(now.contains("Harbour2026"), "a click in the Library window: {now}");
         });
     });
+}
+
+/// Composing waits for Better BibTeX's answer, which a test holds back.
+fn wait_for_export(server: &fixture::Server) {
+    let start = Instant::now();
+    let asked = || {
+        let requests = server.requests.lock();
+        requests.is_ok_and(|lines| lines.iter().any(|line| line.ends_with("item.export")))
+    };
+    while !asked() {
+        assert!(start.elapsed() < Duration::from_secs(10), "nothing was composed");
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 #[test]

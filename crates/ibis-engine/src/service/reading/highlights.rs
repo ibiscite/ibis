@@ -1,9 +1,10 @@
-//! The person's own highlights and notes from Ibis and Zotero, read only when
+//! The person's own highlights and notes from Zotero, read only when
 //! asked: never part of search, so a library with thousands of them costs
 //! nothing until one reference's list is opened.
 use super::*;
 use crate::request::HighlightsRequest;
 use ibis_sources::zotero_local::{AnnotationKind, ItemAnnotation};
+use ibis_sources::zotero_source::LocalZotero;
 
 /// Highlights one answer lists at most; `next` goes on.
 pub const MAX_HIGHLIGHTS: usize = 100;
@@ -62,62 +63,14 @@ impl Engine {
         if !matches!(parent.object, LibraryObject::Record(_)) {
             return Err(ErrorCode::BadInput.into());
         }
-        let mut found = Vec::new();
-        // Resolve through the same attachment grant as Preview. Never look
-        // up private annotations by an item key or a bare content hash.
-        if let Some(settings) = &self.online_settings
-            && crate::settings::library_root(settings)?
-                .join(ibis_os::paths::PROFILE)
-                .join("library.sqlite")
-                .try_exists()
-                .map_err(crate::library::store::unavailable)?
-        {
-            let target = crate::preview::PreviewTarget::Item {
-                item: ItemSelector::Id(id.clone()),
-                attachment: None,
-            };
-            if let Ok((source, revision, _)) = self.preview_snapshot(target, cancel) {
-                let paper = crate::preview::marks::Paper {
-                    reference: source.reference.as_ref().or(Some(id)),
-                    unowned: false,
-                    slot: &source.identity,
-                    revision: &revision,
-                    pages: ibis_sources::pdf::MAX_PAGES,
-                };
-                for found_mark in crate::preview::marks::read(settings, &paper)? {
-                    let mark = found_mark.mark;
-                    let text = Some(mark.quote).filter(|s| !s.is_empty());
-                    found.push(HighlightEntry {
-                        kind: if text.is_some() {
-                            HighlightKind::Highlight
-                        } else {
-                            HighlightKind::Note
-                        },
-                        text,
-                        comment: Some(mark.note).filter(|s| !s.is_empty()),
-                        page: found_mark.anchor.and_then(|anchor| anchor.printed),
-                        color: None,
-                        citation: None,
-                        zotero_uri: None,
-                    });
-                }
+        let library = state.libraries.get(&id.library).and_then(|info| info.zotero);
+        let found: Vec<_> = match library {
+            Some(library) => {
+                let marks = self.annotations(id, cancel)?;
+                marks.iter().map(|mark| entry(mark, library)).collect()
             }
-        }
-        let provider = state.counterpart(id);
-        if let Some(library) = state.libraries.get(&provider.library).and_then(|info| info.zotero) {
-            let (reading, port) = self.zotero_reading()?;
-            let annotations = reading
-                .annotations(
-                    &mut ibis_sources::zotero_source::LocalZotero::on_port(port),
-                    provider,
-                    {
-                        let cancel = cancel.clone();
-                        Arc::new(move || cancel.is_cancelled())
-                    },
-                )
-                .map_err(sources::zotero_error)?;
-            found.extend(annotations.iter().map(|mark| entry(mark, library)));
-        }
+            None => Vec::new(),
+        };
         cancel.check()?;
         let total = found.len();
         let from = request.from.unwrap_or_default() as usize;
@@ -150,6 +103,35 @@ impl Engine {
             source_health: consulted(&state, &request.item, &id.library),
             value,
         })
+    }
+
+    fn annotations(&self, item: &ItemRef, cancel: &Cancellation) -> Result<Vec<ItemAnnotation>, EngineError> {
+        let (reading, port) = self.zotero_reading()?;
+        let cancel = cancel.clone();
+        let stopped = Arc::new(move || cancel.is_cancelled());
+        reading
+            .annotations(&mut LocalZotero::on_port(port), item, stopped)
+            .map_err(sources::zotero_error)
+    }
+
+    /// What the person marked in one open PDF, and in none of its reference's others.
+    pub(crate) fn marked(
+        &self,
+        source: &crate::preview::PreviewSource,
+        cancel: &Cancellation,
+    ) -> Result<Vec<ItemAnnotation>, EngineError> {
+        let (Some(item), Some(_)) = (&source.reference, &source.selected) else {
+            return Ok(Vec::new());
+        };
+        let state = self.state()?;
+        let library = state.libraries.get(&item.library);
+        if library.and_then(|info| info.zotero).is_none() {
+            return Ok(Vec::new());
+        }
+        let here = |mark: &ItemAnnotation| crate::picker::pdf_places::key(item, &mark.attachment) == source.identity;
+        let mut found = self.annotations(item, cancel)?;
+        found.retain(here);
+        Ok(found)
     }
 
     /// The reference cited at one page, in `style`.
@@ -210,5 +192,49 @@ fn entry(found: &ItemAnnotation, library: ibis_core::zotero::Library) -> Highlig
         page: found.page_label.clone(),
         color: found.color.clone(),
         zotero_uri: ibis_sources::zotero_local::open::annotation_uri(library, &found.attachment, &found.key),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sources::zotero_fixture::Server;
+    use super::*;
+    use crate::preview::PreviewTarget;
+
+    #[test]
+    fn the_reader_shows_what_was_marked_in_the_open_pdf_only() {
+        let folder = crate::test_support::scratch().unwrap();
+        let storage = folder.path().join("storage/PDFA0001");
+        std::fs::create_dir_all(&storage).unwrap();
+        let file = storage.join("Invented atlas.pdf");
+        std::fs::write(&file, b"%PDF-1.4\ninvented").unwrap();
+        let server = Server::new();
+        server.attachment.lock().unwrap()["data"]["filename"] = json!("Invented atlas.pdf");
+        *server.attachment_file_url.lock().unwrap() = Some(url::Url::from_file_path(&file).unwrap().into());
+        *server.highlight.lock().unwrap() = Some(json!({
+            "key":"ANNO0001","itemType":"annotation","parentItem":"PDFA0001","annotationType":"highlight",
+            "annotationText":"Invented brass lantern.","annotationComment":"Key claim","annotationPageLabel":"12"
+        }));
+        let engine = Engine::with_zotero_port(server.port).unwrap();
+        let cancel = Cancellation::default();
+        engine
+            .dispatch(crate::Method::Libraries, &json!({"action":"open-zotero"}), &cancel)
+            .unwrap();
+        let open = |target| engine.preview_snapshot(target, &cancel).unwrap().0;
+        let item = serde_json::from_value(json!({"by":"key","value":"Synthetic2026"})).unwrap();
+        let mut source = open(PreviewTarget::Item { item, attachment: None });
+        let marks = engine.marked(&source, &cancel).unwrap();
+        assert_eq!(marks.len(), 1);
+        assert_eq!(
+            (marks[0].text.as_str(), marks[0].comment.as_str()),
+            ("Invented brass lantern.", "Key claim")
+        );
+        assert_eq!(marks[0].page_label.as_deref(), Some("12"));
+
+        // Another PDF of the same reference has none of them, and neither has a loose file.
+        source.identity = Fingerprint::of_bytes(b"another PDF");
+        assert!(engine.marked(&source, &cancel).unwrap().is_empty());
+        let loose = open(PreviewTarget::File(file));
+        assert!(engine.marked(&loose, &cancel).unwrap().is_empty());
     }
 }

@@ -150,17 +150,14 @@ pub(super) fn read<'a, 'q>(
 
 impl Engine {
     /// Which of the Library window's rows `text` finds, best first.
-    pub(crate) fn find_rows<'a>(
-        &self,
-        index: &'a SnapshotIndex,
-        text: &str,
-        rows: &HashSet<&ItemRef>,
-    ) -> Result<Vec<&'a ItemRef>, EngineError> {
+    pub(crate) fn find_rows(&self, text: &str, rows: &HashSet<&ItemRef>) -> Result<Vec<ItemRef>, EngineError> {
+        let state = self.state()?;
+        let index = &state.index;
         let scope = SearchScope {
             libraries: None,
             items: Some(rows),
         };
-        let found = read(self, &*self.state()?, index, text, scope, &Cancellation::default())?;
+        let found = read(self, &state, index, text, scope, &Cancellation::default())?;
         let hits = match found.pasted {
             _ if !found.jumped.is_empty() => found.jumped,
             Some(list) => list.hits,
@@ -175,7 +172,7 @@ impl Engine {
                     .0
             }
         };
-        Ok(hits.into_iter().map(|hit| hit.item.object.id()).collect())
+        Ok(hits.into_iter().map(|hit| hit.item.object.id().clone()).collect())
     }
 }
 
@@ -214,13 +211,8 @@ fn filter_items<'a>(
                     });
                     named.map(|info| &info.id).collect()
                 };
-                // A connected library's references go by Ibis's own ids.
-                items.extend(snapshot.objects().iter().map(|item| item.object.id()).filter(|id| {
-                    ids.contains(&id.library)
-                        || engine
-                            .checked_source(id)
-                            .is_some_and(|source| ids.contains(&source.library))
-                }));
+                let known = snapshot.objects().iter().map(|item| item.object.id());
+                items.extend(known.filter(|id| ids.contains(&id.library)));
             }
             _ => {
                 for item in snapshot.objects() {
@@ -273,7 +265,7 @@ fn filter_items<'a>(
             && let Some((zotero, _)) = state.zotero_search.as_ref()
         {
             items.extend(snapshot.objects().iter().filter_map(|object| {
-                let id = state.counterpart(object.object.id());
+                let id = object.object.id();
                 zotero
                     .holding_parents(&id.library, kind)
                     .is_some_and(|parents| parents.contains(&id.key))
@@ -305,7 +297,6 @@ fn filter_items<'a>(
             // An unknown inventory proves neither presence nor absence.
             *negated
                 && kind.is_none_or(|kind| {
-                    let item = state.counterpart(item);
                     !state
                         .libraries
                         .get(&item.library)

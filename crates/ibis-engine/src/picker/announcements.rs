@@ -173,8 +173,8 @@ impl SpokenState {
                 catalogue::say(language, "picker-native-cited", &[])
             ));
         }
-        // The removal notice names the reference itself.
-        if !notice.is_some_and(|n| n.kind == PickerNoticeKind::Removal) {
+        // The Undo notice names the removed reference itself.
+        if !notice.is_some_and(|n| n.kind == PickerNoticeKind::Undo) {
             for entry in before.filter(|entry| !new.contains(&(&entry.item, entry.occurrence))) {
                 messages.push(catalogue::say(language, "undo-removed", &[("reference", &entry.title)]));
             }

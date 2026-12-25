@@ -33,7 +33,7 @@ internal static class WindowsLoginItem
 
     internal static async Task UpdateAsync(bool? requested = null)
     {
-        if (TestProfile)
+        if (TestProfile || !NativeLanguage.MayTouchOwn)
         {
             testIsOn = requested ?? testIsOn;
             Changed?.Invoke(new(testIsOn));

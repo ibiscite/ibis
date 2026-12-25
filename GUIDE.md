@@ -31,6 +31,9 @@ branch and one open pull request, a draft until a version is to be tried.
   a row only when it does all of it; `scripts/native_check.py` says which. Start any script of
   your own that cites or copies with `python3 scripts/kept_clipboard.py`: it gives back what the
   person had copied, also when the script fails.
+- Paper test: `native/linux/paper-test.py` writes one invented paper of 30 citations in a real
+  app and compares each after every step. The steps are in `scripts/paper.py`; a system adds
+  only the hands that type, click and save.
 - CLI: `cargo run -p ibis -- --help`.
 - Website: `node website/build.mjs`.
 

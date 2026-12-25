@@ -24,8 +24,12 @@ final class PickerLanguageTests: XCTestCase {
 
     /// macOS picks the app's .lproj, which words Shortcuts, permission prompts and the
     /// Services menu, by its own rules. Ibis's windows must land on the same language.
-    func testTheEngineAgreesWithTheLocalizationMacOSPicks() {
-        let localizations = ["en", "ar", "zh-Hans"]
+    func testTheEngineAgreesWithTheLocalizationMacOSPicks() throws {
+        // Those the app lists, as the engine offers them.
+        let package = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let info = try NSDictionary(contentsOf: package.appending(path: "Info.plist"), error: ())
+        let localizations = try XCTUnwrap(info["CFBundleLocalizations"] as? [String])
         for preferred in [["zh-Hans-CN"], ["zh-Hans-US", "en-US"], ["zh-Hant-TW"], ["zh-Hant-TW", "zh-Hans-CN"],
                           ["ar-EG"], ["en-GB"], ["fr-FR", "ar-SA"], ["fr-FR"], ["pt-BR", "zh-Hans"]] {
             let picked = Bundle.preferredLocalizations(from: localizations, forPreferences: preferred).first

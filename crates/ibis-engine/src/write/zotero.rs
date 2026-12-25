@@ -3,19 +3,19 @@
 
 use super::{Destination, MARKER, Receipt, WriteError, WriteProblem};
 use crate::Cancellation;
-use crate::library::store::LocalLibrary;
+use crate::private_list::PrivateList;
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::change::{ChangePresentation, ChangeSet, EntryChange, EntryChangeKind, FieldChange};
 use ibis_core::contract::{Fingerprint, ItemRef, LibraryId};
 use ibis_core::zotero::{Library, WebLibrary};
 use ibis_os::atomic_file::{lock_within, open_private};
-use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use ureq::http::Response;
 use ureq::{Agent, Body};
@@ -189,7 +189,7 @@ fn local_key(server: &str) -> Result<Option<String>, WriteError> {
     )
 }
 
-pub(super) fn authorized() -> bool {
+pub(crate) fn authorized() -> bool {
     if cfg!(test) || crate::settings::test_profile() {
         return false;
     }
@@ -198,23 +198,58 @@ pub(super) fn authorized() -> bool {
         .is_ok_and(|key| key.is_some())
 }
 
-/// Only the person's Settings action can ask Zotero to show its authorization dialog.
+/// How long Zotero's question may stay open. Its window can be behind others.
+const ANSWER: Duration = Duration::from_secs(300);
+
+/// Open Zotero's own question without waiting for its answer. Only something
+/// the person pressed asks: an AI app's addition never does.
+pub(crate) fn ask(root: &str) -> Result<(), WriteError> {
+    static ASKING: AtomicBool = AtomicBool::new(false);
+    #[cfg(test)]
+    if tests::asked() {
+        return Ok(());
+    }
+    if cfg!(test) || crate::settings::test_profile() {
+        return Err(WriteProblem::ZoteroAuthorization.into());
+    }
+    let server = server_id(root)?;
+    if ASKING.swap(true, Ordering::AcqRel) {
+        return Ok(());
+    }
+    let root = root.to_owned();
+    let asking = std::thread::Builder::new()
+        .name("ibis-zotero-question".into())
+        .spawn(move || {
+            let _ = answered(&root, &server);
+            ASKING.store(false, Ordering::Release);
+        });
+    asking.map(drop).map_err(|_| {
+        ASKING.store(false, Ordering::Release);
+        WriteProblem::ZoteroAuthorization.into()
+    })
+}
+
+/// Only the person's Settings action waits for Zotero's answer.
 pub(super) fn authorize() -> Result<(), WriteError> {
     if cfg!(test) || crate::settings::test_profile() {
         return Err(WriteProblem::ZoteroAuthorization.into());
     }
     let root = default_root();
-    let server = server_id(&root)?;
+    answered(&root, &server_id(&root)?)
+}
+
+/// Ask, and keep the key Zotero gives once the person chose Always Allow.
+fn answered(root: &str, server: &str) -> Result<(), WriteError> {
     let response = agent()
         .post(format!("{root}local/authorize"))
         .config()
-        .timeout_global(Some(Duration::from_secs(20)))
+        .timeout_global(Some(ANSWER))
         .build()
-        .header(SERVER, &server)
+        .header(SERVER, server)
         .header("Content-Type", "application/json")
         .send(br#"{"appName":"Ibis"}"#.as_slice())
         .map_err(|_| WriteProblem::ZoteroAuthorization)?;
-    if response.status().as_u16() != 200 || header(&response, SERVER) != Some(server.as_str()) {
+    if response.status().as_u16() != 200 || header(&response, SERVER) != Some(server) {
         return Err(WriteProblem::ZoteroAuthorization.into());
     }
     let body: Value = read_json(response).map_err(|_| WriteProblem::ZoteroAuthorization)?;
@@ -227,6 +262,14 @@ pub(super) fn authorize() -> Result<(), WriteError> {
 }
 
 pub(crate) fn connect(settings: &Path, root: &str, route: &Route, library: Library) -> Result<Client, WriteError> {
+    #[cfg(test)]
+    if let Some(client) = tests::served(route) {
+        return if tests::allowed() {
+            Ok(client)
+        } else {
+            Err(WriteProblem::ZoteroAuthorization.into())
+        };
+    }
     if crate::settings::test_profile() || cfg!(test) {
         return Err(WriteProblem::ZoteroAuthorization.into());
     }
@@ -304,6 +347,7 @@ impl Client {
         library: Library,
         version: u64,
         fields: &Map<String, Value>,
+        citation_key: Option<&str>,
         marked: bool,
         pdf: Option<Pdf>,
     ) -> Result<Plan, WriteError> {
@@ -338,6 +382,15 @@ impl Client {
             {
                 extra.push(format!("{name}: {value}"));
             }
+        }
+        // Zotero has a field for it since version 8. Before, Better BibTeX reads
+        // it from Extra, and Zotero moves it from there when it is updated.
+        match citation_key {
+            Some(key) if template.contains_key("citationKey") => {
+                item_fields.insert("citationKey".into(), json!(key));
+            }
+            Some(key) => extra.push(format!("Citation Key: {key}")),
+            None => {}
         }
         item_fields.retain(|name, _| template.contains_key(name));
         if !extra.is_empty() && template.contains_key("extra") {
@@ -530,15 +583,59 @@ impl Client {
         self.trash(&path, version)
     }
 
+    /// The version of an item without a citation key, for [`Client::set_citation_key`].
+    /// One that has a key by now, anywhere the reader finds one, is refused.
+    pub(super) fn keyless_version(&self, library: Library, item: &str) -> Result<u64, WriteError> {
+        if !valid_key(item) {
+            return Err(WriteProblem::Invalid.into());
+        }
+        let path = format!("{}/items/{item}", self.prefix(library));
+        let current = self.get(&path)?;
+        if current.status().as_u16() == 404 {
+            return Err(WriteProblem::UnknownReference.into());
+        }
+        let current: Value = read_json(current)?;
+        let data = &current["data"];
+        let text = |name: &str| data[name].as_str().unwrap_or_default();
+        let stated = ibis_sources::zotero::states_citation_key(text("citationKey"), text("extra"));
+        if data["deleted"] == true || data["deleted"] == 1 || stated {
+            return Err(WriteProblem::Changed.into());
+        }
+        Ok(current["version"].as_u64().ok_or(WriteProblem::ZoteroWrite)?)
+    }
+
+    /// Fill an item's Citation Key field while the item is still at `version`.
+    pub(super) fn set_citation_key(
+        &self,
+        library: Library,
+        item: &str,
+        version: u64,
+        key: &str,
+    ) -> Result<(), WriteError> {
+        if !valid_key(item) || !ibis_core::contract::usable_citation_key(key) {
+            return Err(WriteProblem::Invalid.into());
+        }
+        let path = format!("{}/items/{item}", self.prefix(library));
+        self.patch(&path, version, &json!({"citationKey": key}))
+    }
+
     fn trash(&self, path: &str, version: u64) -> Result<(), WriteError> {
+        match self.patch(path, version, &json!({"deleted": 1})) {
+            Err(error) if error.kind == WriteProblem::UnknownReference => Ok(()),
+            done => done,
+        }
+    }
+
+    fn patch(&self, path: &str, version: u64, change: &Value) -> Result<(), WriteError> {
         let response = self
             .headers(self.agent().patch(format!("{}{path}", self.root)), true)
             .header(VERSION, version.to_string())
             .header("Content-Type", "application/json")
-            .send(br#"{"deleted":1}"#.as_slice())
+            .send(change.to_string().as_bytes())
             .map_err(|_| WriteProblem::ZoteroWrite)?;
         match response.status().as_u16() {
-            404 | 204 if self.pinned(&response) => Ok(()),
+            204 if self.pinned(&response) => Ok(()),
+            404 if self.pinned(&response) => Err(WriteProblem::UnknownReference.into()),
             status => Err(refused(status, path).unwrap_or_else(|| self.status(&response)).into()),
         }
     }
@@ -827,7 +924,7 @@ pub(crate) struct Citation<'a> {
 /// One write to a Zotero library at a time: held until the write is settled,
 /// so a second window or app cannot send the same change.
 pub(super) struct DirectWriter {
-    local: LocalLibrary,
+    collections: PathBuf,
     /// The library's own address, or `None` for the personal library of a
     /// Zotero on this computer, which names no account.
     target: Option<WebLibrary>,
@@ -836,8 +933,6 @@ pub(super) struct DirectWriter {
 
 impl DirectWriter {
     pub(super) fn open(settings: &Path, client: &Client, library: Library) -> Result<Self, WriteError> {
-        let local =
-            LocalLibrary::connect(&crate::settings::library_root(settings).map_err(storage)?).map_err(storage)?;
         let target = match (library, &client.route) {
             (Library::Group(id), _) => Some(WebLibrary::Group(id)),
             (Library::User, Route::Web { account }) => Some(WebLibrary::User(*account)),
@@ -846,16 +941,58 @@ impl DirectWriter {
         let lock = target
             .map(|target| {
                 let name = format!("zotero-writer-{target}.lock").replace('/', "-");
-                let file = open_private(&local.root.join(name)).map_err(storage)?;
+                let file = open_private(&settings.with_file_name(name)).map_err(storage)?;
                 lock_within(&file, Duration::from_secs(3)).map_err(storage)?;
                 Ok::<_, WriteError>(file)
             })
             .transpose()?;
         Ok(Self {
-            local,
+            collections: settings.with_file_name("zotero-collections.json"),
             target,
             _lock: lock,
         })
+    }
+}
+
+/// The collections made from manuscripts, so a lost reply never makes one twice.
+const COLLECTIONS: PrivateList = PrivateList {
+    version: 1,
+    max_bytes: 16 * 1024 * 1024,
+    max_entries: 2_000,
+};
+
+#[derive(Serialize, Deserialize)]
+struct Collected {
+    target: String,
+    name: Fingerprint,
+    /// What the person approved.
+    source: Fingerprint,
+    receipt: CollectionReceipt,
+    pending: bool,
+}
+
+impl DirectWriter {
+    /// Keep what is known of a collection, or forget it. On the disk before
+    /// anything is sent: after a power cut it is the only record of a write.
+    fn keep(&self, target: &str, name: &Fingerprint, kept: Option<Collected>) -> Result<(), WriteError> {
+        COLLECTIONS
+            .update(&self.collections, |all: &mut Vec<Collected>| {
+                all.retain(|one| (one.target.as_str(), &one.name) != (target, name));
+                if all.len() >= COLLECTIONS.max_entries
+                    && let Some(settled) = all.iter().position(|one| !one.pending)
+                {
+                    all.remove(settled);
+                }
+                all.extend(kept);
+                true
+            })
+            .and_then(|_| ibis_os::atomic_file::store(&self.collections))
+            .map_err(storage)
+    }
+
+    fn kept(&self, target: &str, name: &Fingerprint) -> Result<Option<Collected>, WriteError> {
+        let all: Vec<Collected> = COLLECTIONS.read(&self.collections).map_err(storage)?;
+        Ok(all.into_iter().find(|one| one.target == target && &one.name == name))
     }
 }
 
@@ -1050,7 +1187,6 @@ impl Client {
             .map_or_else(|| format!("local/{}", library.as_str()), |target| target.to_string());
         let hash = Fingerprint::of_bytes(name.as_bytes());
         let source = Fingerprint::of_bytes(&serde_json::to_vec(&(destination, name, citations)).map_err(storage)?);
-        let db = &writer.local.db;
         let mut report = CollectionReport {
             library: collection_library(
                 *zotero,
@@ -1066,31 +1202,23 @@ impl Client {
             receipt: None,
         };
         let save = |receipt: &CollectionReceipt, pending: bool| {
-            db.execute(
-                "INSERT INTO zotero_collections VALUES (?,?,?,?) ON CONFLICT(target,name_hash)
-                        DO UPDATE SET receipt=excluded.receipt,pending=excluded.pending",
-                params![
-                    scope,
-                    hash.as_str(),
-                    serde_json::to_string(&(&source, receipt)).map_err(storage)?,
-                    pending
-                ],
-            )
-            .map_err(storage)?;
-            Ok::<_, WriteError>(())
+            let kept = Collected {
+                target: scope.clone(),
+                name: hash.clone(),
+                source: source.clone(),
+                receipt: receipt.clone(),
+                pending,
+            };
+            writer.keep(&scope, &hash, Some(kept))
         };
-        let previous = db
-            .query_row(
-                "SELECT receipt,pending FROM zotero_collections WHERE target=? AND name_hash=?",
-                params![scope, hash.as_str()],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?)),
-            )
-            .optional()
-            .map_err(storage)?;
         let prefix = self.prefix(*zotero);
-        if let Some((data, pending)) = previous {
-            let (approved, mut receipt): (Fingerprint, CollectionReceipt) =
-                serde_json::from_str(&data).map_err(storage)?;
+        if let Some(Collected {
+            source: approved,
+            mut receipt,
+            pending,
+            ..
+        }) = writer.kept(&scope, &hash)?
+        {
             if approved != source || confirm.is_some_and(|token| token != &receipt.operation) {
                 return Err(WriteProblem::Changed.into());
             }
@@ -1174,11 +1302,7 @@ impl Client {
                     WriteProblem::Changed | WriteProblem::ZoteroReadOnly | WriteProblem::ZoteroAuthorization
                 ) =>
             {
-                db.execute(
-                    "DELETE FROM zotero_collections WHERE target=? AND name_hash=?",
-                    params![scope, hash.as_str()],
-                )
-                .map_err(storage)?;
+                writer.keep(&scope, &hash, None)?;
                 return Err(err);
             }
             _ => (),
@@ -1249,6 +1373,17 @@ pub(super) fn key() -> Result<String, WriteError> {
         .into_iter()
         .map(|byte| char::from(ALPHABET[usize::from(byte & 31)]))
         .collect())
+}
+
+#[cfg(test)]
+pub(crate) fn serve_zotero(answer: impl FnMut(&str, &Value) -> (u16, u64, Value) + 'static) {
+    tests::serve(answer);
+}
+
+/// Whether the served Zotero lets Ibis write. Answers whether it was asked.
+#[cfg(test)]
+pub(crate) fn allow_in_zotero(allowed: bool) -> bool {
+    tests::allow(allowed)
 }
 
 #[cfg(test)]
@@ -1328,12 +1463,57 @@ pub(super) mod tests {
         })
     }
 
+    /// A Zotero that answers `(status, version, body)` to whatever it is asked,
+    /// also through `connect`, until the test ends.
+    pub(in crate::write) fn serve(mut answer: impl FnMut(&str, &Value) -> (u16, u64, Value) + 'static) -> Route {
+        SCRIPT.set(Some(Box::new(move |request| {
+            let (status, version, body) = answer(&request.line, &request.json());
+            Ok(Response::builder()
+                .status(status)
+                .header(SERVER, "InventedServer")
+                .header("Zotero-API-Version", "3")
+                .header(LAST_VERSION, version)
+                .body(Body::builder().data(body.to_string()))
+                .unwrap())
+        })));
+        SERVED.set(true);
+        Route::Local {
+            server: "InventedServer".into(),
+            profile: LibraryId::new("invented").unwrap(),
+        }
+    }
+
+    pub(super) fn served(route: &Route) -> Option<Client> {
+        SERVED.get().then(|| Client {
+            root: ROOT.into(),
+            route: route.clone(),
+            key: "a".repeat(32),
+        })
+    }
+
     const ROOT: &str = "http://127.0.0.1:23119/api/";
     type Reply = Result<Response<Body>, ureq::Error>;
     type Script = Box<dyn FnMut(&Request) -> Reply>;
     thread_local! {
         static SCRIPT: RefCell<Option<Script>>=const {RefCell::new(None)};
         static REMAINING: std::cell::Cell<usize>=const {std::cell::Cell::new(0)};
+        static SERVED: std::cell::Cell<bool>=const {std::cell::Cell::new(false)};
+        static ALLOWED: std::cell::Cell<bool>=const {std::cell::Cell::new(true)};
+        static ASKED: std::cell::Cell<bool>=const {std::cell::Cell::new(false)};
+    }
+
+    pub(super) fn allow(allowed: bool) -> bool {
+        ALLOWED.set(allowed);
+        ASKED.take()
+    }
+
+    pub(super) fn allowed() -> bool {
+        ALLOWED.get()
+    }
+
+    pub(super) fn asked() -> bool {
+        ASKED.set(SERVED.get());
+        SERVED.get()
     }
 
     pub(super) fn respond(req: ureq::http::Request<ureq::SendBody>, _: ureq::middleware::MiddlewareNext) -> Reply {
@@ -1441,7 +1621,7 @@ pub(super) mod tests {
         let settings = dir.path().join("settings.json");
         let (client, done) = zotero(0, |_, _, _| unreachable!());
         let writer = DirectWriter::open(&settings, &client, Library::Group(42)).unwrap();
-        let file = || open_private(&writer.local.root.join("zotero-writer-group-42.lock")).unwrap();
+        let file = || open_private(&settings.with_file_name("zotero-writer-group-42.lock")).unwrap();
         assert!(lock_within(&file(), Duration::ZERO).is_err());
         let again = file();
         drop(writer);
@@ -1698,7 +1878,7 @@ pub(super) mod tests {
         let version = client.library_version(library).unwrap();
         let fields = json!({"type":"book","title":"Invented atlas","author":[{"family":"Vale"}]});
         let plan = client
-            .prepare(library, version, fields.as_object().unwrap(), true, None)
+            .prepare(library, version, fields.as_object().unwrap(), None, true, None)
             .unwrap();
         // Only the route and receipt go in the review journal. The
         // reusable key belongs to the native store and authenticated client.
@@ -1874,7 +2054,7 @@ pub(super) mod tests {
             bytes,
         };
         let plan = client
-            .prepare(library, version, fields.as_object().unwrap(), false, Some(pdf))
+            .prepare(library, version, fields.as_object().unwrap(), None, false, Some(pdf))
             .unwrap();
         let Receipt::Zotero {
             key,

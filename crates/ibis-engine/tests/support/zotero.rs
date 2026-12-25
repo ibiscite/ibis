@@ -33,7 +33,8 @@ pub struct Server {
     pub group_warning: Arc<AtomicBool>,
     #[allow(dead_code)]
     pub title: Arc<Mutex<String>>,
-    /// A second item, `SYNTH567` at version 2, once someone adds it in Zotero.
+    /// A second item, `SYNTH567`, once someone adds it in Zotero: at the
+    /// `version` it names, or 2.
     #[allow(dead_code)]
     pub added: Arc<Mutex<Option<serde_json::Value>>>,
     /// With `added`: `SYNTH234` was deleted in Zotero.
@@ -211,10 +212,11 @@ impl Server {
                 let no_text = request.contains("/fulltext") && !fulltext;
                 let second = added_item.lock().unwrap().clone().map(|mut item| {
                     item["key"] = json!("SYNTH567");
-                    item["version"] = json!(2);
+                    item["version"] = json!(item["version"].as_u64().unwrap_or(2));
                     item["dateModified"] = json!("2026-10-27T12:00:00Z");
                     item
                 });
+                let newest = second.as_ref().map_or(1, |item| item["version"].as_u64().unwrap());
                 let mut body = if collections {
                     json!([])
                 } else if request.contains("/users/0/groups?") {
@@ -255,13 +257,13 @@ impl Server {
                 } else if empty {
                     json!([])
                 } else if inventory && second.is_some() && deleted.load(Ordering::Relaxed) {
-                    json!({"SYNTH567":2})
+                    json!({"SYNTH567":newest})
                 } else if inventory && second.is_some() {
-                    json!({"SYNTH234":1,"SYNTH567":2})
+                    json!({"SYNTH234":1,"SYNTH567":newest})
                 } else if inventory {
                     json!({"SYNTH234":1})
                 } else if let Some(second) = second.clone().filter(|_| request.contains("SYNTH567")) {
-                    let mut items = vec![json!({"key":"SYNTH567","version":2,"data":second})];
+                    let mut items = vec![json!({"key":"SYNTH567","version":newest,"data":second})];
                     if request.contains("SYNTH234") {
                         items.insert(0, json!({"key":"SYNTH234","version":1,"data":json!({"key":"SYNTH234","version":1,"itemType":"book","title":*item_title.lock().unwrap(),"date":"2026","citationKey":"Synthetic2026","creators":[],"dateModified":"2026-10-26T12:00:00Z"})}));
                     }
@@ -292,10 +294,9 @@ impl Server {
                 } else {
                     "200 OK"
                 };
-                let version = if added_item.lock().unwrap().is_some() { 2 } else { 1 };
                 let _ = write!(
                     stream,
-                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\nZotero-API-Version: 3\r\nX-Zotero-Version: {major}.0.6\r\nZotero-Server-ID: invented-{id}\r\nLast-Modified-Version: {version}\r\nTotal-Results: {total}\r\n\r\n",
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\nZotero-API-Version: 3\r\nX-Zotero-Version: {major}.0.6\r\nZotero-Server-ID: invented-{id}\r\nLast-Modified-Version: {newest}\r\nTotal-Results: {total}\r\n\r\n",
                     body.len()
                 );
                 let _ = stream.write_all(&body);

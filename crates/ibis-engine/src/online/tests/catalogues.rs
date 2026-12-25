@@ -131,6 +131,7 @@ fn malformed_cancelled_and_denied_identifiers_never_reach_search_or_the_web() {
 
 #[test]
 fn courtlistener_checks_only_reporter_citations_once_and_keeps_conflicts_visible() {
+    crate::resting::wake();
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), true);
@@ -196,6 +197,7 @@ fn picker_keeps_case_import_local_with_online_actions_off() {
 
 #[test]
 fn a_review_caps_the_unique_reporters_and_reuses_duplicate_results() {
+    crate::resting::wake();
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), true);

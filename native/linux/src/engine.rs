@@ -26,7 +26,7 @@ use ibis_core::contract::system_actions::{
     SystemAction, SystemActionRequest, SystemActionResult, SystemCitation, SystemReferenceChange,
     SystemReferenceChanged,
 };
-use ibis_core::contract::{ErrorCode, ItemRef};
+use ibis_core::contract::{ErrorCode, ErrorReason, ItemRef};
 use ibis_core::destination::CopyReason;
 use ibis_engine::{ShellRow, catalogue, shell_methods};
 pub use relay::{Completion, Notice, shutdown};
@@ -145,7 +145,8 @@ pub enum Turn {
     NoticeShown(u64, NoticePrompt),
     ChooseLibrary(String),
     ChooseZotero,
-    UseMyLibrary,
+    /// Make an empty `.bib` here and choose it.
+    StartLibrary(String),
     RestoreNightly,
     Discover,
     Edit(PickerIntent),
@@ -301,13 +302,13 @@ impl Stream {
             // Undo can bring back another library, so the picker opens it here too.
             Turn::ChooseLibrary(_)
             | Turn::ChooseZotero
-            | Turn::UseMyLibrary
+            | Turn::StartLibrary(_)
             | Turn::RestoreNightly
             | Turn::UndoReset(_) => {
                 let request = match turn {
                     Turn::ChooseLibrary(file) => SettingsChangeRequest::ChooseFile { file },
                     Turn::ChooseZotero => SettingsChangeRequest::ChooseZotero {},
-                    Turn::UseMyLibrary => SettingsChangeRequest::UseMyLibrary {},
+                    Turn::StartLibrary(file) => SettingsChangeRequest::StartFile { file },
                     Turn::RestoreNightly => SettingsChangeRequest::RestoreNightly {},
                     Turn::UndoReset(token) => SettingsChangeRequest::UndoReset { token },
                     _ => unreachable!(),
@@ -451,6 +452,14 @@ impl Stream {
             append: append.clone(),
             language: catalogue::language(),
         })
+    }
+
+    /// Returns a search for the picker. Any other outcome comes as a desktop change.
+    pub fn decide_project(
+        &mut self,
+        request: &ibis_core::contract::picker::ProjectDecideRequest,
+    ) -> io::Result<Option<String>> {
+        Ok(self.request_picker_project_decide(request)?.query)
     }
 
     pub fn ai_additions(&mut self, offset: usize) -> io::Result<AiAdditionState> {
@@ -607,6 +616,11 @@ impl std::fmt::Display for Refusal {
     }
 }
 impl std::error::Error for Refusal {}
+
+/// Why the engine refused, when it says so.
+pub fn reason(error: &io::Error) -> Option<ErrorReason> {
+    error.get_ref()?.downcast_ref::<Refusal>()?.0.reason
+}
 
 fn transport_error(error: io::Error) -> io::Error {
     if error.kind() == io::ErrorKind::TimedOut {
