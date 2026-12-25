@@ -26,6 +26,16 @@ impl Picker {
         })
     }
 
+    pub(super) fn preview_added(self: &Rc<Self>) {
+        self.enqueue(Input::Edit(PickerIntent::Preview));
+        if let Some(window) = self.search.root().and_downcast::<gtk::Window>()
+            && window.is_visible()
+        {
+            window.present();
+            self.search.grab_focus_without_selecting();
+        }
+    }
+
     pub(super) fn open_preview(self: &Rc<Self>, item: &ItemRef, location: preview_window::Location) {
         let Some(app) = self
             .search
@@ -45,7 +55,7 @@ impl Picker {
             location,
             move || {
                 if let Some(picker) = picker.upgrade() {
-                    picker.enqueue(Input::Edit(PickerIntent::Preview));
+                    picker.preview_added();
                 }
             },
         );
@@ -150,7 +160,7 @@ impl Picker {
             }),
             Rc::new(move || {
                 if let Some(picker) = update.upgrade() {
-                    picker.enqueue(Input::Edit(PickerIntent::Preview));
+                    picker.preview_added();
                 }
             }),
         );

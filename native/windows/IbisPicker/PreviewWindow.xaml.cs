@@ -160,6 +160,19 @@ public sealed partial class PreviewWindow : Window
         stopWatchingContrast = HighContrastEvents.Subscribe(
             () => accessibility.HighContrastChanged += ContrastChanged,
             () => accessibility.HighContrastChanged -= ContrastChanged);
+        Activated += async (_, args) =>
+        {
+            if (args.WindowActivationState == WindowActivationState.Deactivated || document is not { } opened)
+                return;
+            try
+            {
+                var current = await engine.Page(opened.Doc, place.Page, lifetime.Token);
+                if (document == opened && !lifetime.IsCancellationRequested)
+                    cite.Label = current.CiteLabel;
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error) when (PickerWindow.IsEngineError(error)) { }
+        };
         Closed += (_, _) => CloseDocument();
         UpdateActions();
         UpdateContrast();

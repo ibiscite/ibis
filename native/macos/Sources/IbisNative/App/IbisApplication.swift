@@ -695,7 +695,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         let client = fromPicker ? store.previewClient : PreviewClient(engine: previewEngine)
         let reader = PreviewReader(client: client, request: request, title: title, find: find,
             connectedPicker: { [weak self] in fromPicker && self?.panel.pickerIsOpen == true },
-            citeAdded: { [weak store] in store?.refreshAfterPreviewCitation() })
+            citeAdded: { [weak self] in
+                self?.store.refreshAfterPreviewCitation()
+                self?.panel.focusSearch()
+            })
         let preview = PreviewWindow(reader: reader) { [weak self] in
             self?.previewWindows.removeValue(forKey: identifier)
             self?.restoreAccessoryWhenPossible()

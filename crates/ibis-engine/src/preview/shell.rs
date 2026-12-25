@@ -85,6 +85,8 @@ struct View {
     selection: Option<Selection>,
     /// Where the last citation began. Citing through a page starts here.
     cited_from: Option<u32>,
+    /// Destination shown on the pages served to the reader.
+    adds_to_picker: bool,
     /// A citation that waits for the reference chosen in the link dialog.
     after_link: Option<Act>,
     /// Pages as the window last heard of them.
@@ -356,7 +358,7 @@ impl Shell {
             ShellMethod::PreviewPage => {
                 let PageRequest { page, .. } = decode(params)?;
                 if view.pages.contains_key(&page) {
-                    return view.serve(page, count).map(|value| Reply::Page { value });
+                    return view.serve(page, count, &cx).map(|value| Reply::Page { value });
                 }
                 (PreviewWork::Page(page), ReplyTo::Page)
             }
@@ -925,6 +927,7 @@ impl Shell {
                         )
                     })
                     .is_some();
+                view.info = Some(info.clone());
                 let reply = Reply::Open {
                     value: Box::new(Opened {
                         doc: pending.doc,
@@ -946,7 +949,7 @@ impl Shell {
                             .first
                             .as_ref()
                             .ok()
-                            .and_then(|p| view.serve(p.page, info.pages).ok()),
+                            .and_then(|p| view.serve(p.page, info.pages, cx).ok()),
                         anchor,
                         peek_open_label: peek.map(|_| word("preview-open", &[])),
                         zotero,
@@ -955,14 +958,13 @@ impl Shell {
                     }),
                 };
                 view.opening = id;
-                view.info = Some(info);
                 Ok(reply)
             }
             (ReplyTo::Page, PreviewResult::Page(info)) => {
                 let count = view.info.as_ref().ok_or(ErrorCode::NotFound)?.pages;
                 let page = info.page;
                 view.keep(info);
-                view.serve(page, count).map(|value| Reply::Page { value })
+                view.serve(page, count, cx).map(|value| Reply::Page { value })
             }
             (ReplyTo::Text, PreviewResult::Text(text)) => Ok(Reply::Text { value: text }),
             (ReplyTo::Tile, PreviewResult::Tile(tile)) => {
@@ -1151,8 +1153,7 @@ impl View {
         doc.current(self.explicit.as_ref().unwrap_or(engine))
     }
 
-    /// What is done with a PDF uses what its reference says now.
-    fn catch_up(&mut self, cx: &Context<'_>) {
+    fn update_destination(&mut self, cx: &Context<'_>) {
         let reference = self.info.as_ref().and_then(|doc| doc.source.reference.as_ref());
         if self.until_picked
             && let (Some(reference), Ok(library)) = (reference, cx.engine.snapshot())
@@ -1160,6 +1161,14 @@ impl View {
         {
             (self.explicit, self.until_picked) = (None, false);
         }
+        self.adds_to_picker = cx.picker.is_some()
+            && self.explicit.is_none()
+            && self.info.as_ref().is_some_and(|doc| doc.source.selected.is_some());
+    }
+
+    /// What is done with a PDF uses what its reference says now.
+    fn catch_up(&mut self, cx: &Context<'_>) {
+        self.update_destination(cx);
         // A library opened for this window alone has no one else to follow its file.
         if let Some(own) = &self.explicit {
             own.read_changed_files(&Cancellation::default());
@@ -1268,7 +1277,8 @@ impl View {
     }
 
     /// Answers with a page, and keeps what the window now shows for it.
-    fn serve(&mut self, page: u32, count: u32) -> Result<PreviewPageReply, EngineError> {
+    fn serve(&mut self, page: u32, count: u32, cx: &Context<'_>) -> Result<PreviewPageReply, EngineError> {
+        self.update_destination(cx);
         let info = self.pages.get(&page).ok_or(ErrorCode::NotFound)?;
         let reply = self.page(info, count);
         self.served.insert(page, reply.clone());
@@ -1299,6 +1309,14 @@ impl View {
             Some(_) => word("preview-page-confirmed-label", &[]),
         };
         PreviewPageReply {
+            cite_label: word(
+                if self.adds_to_picker {
+                    "key-add-to-citation"
+                } else {
+                    "picker-native-copy-citation"
+                },
+                &[],
+            ),
             page: info.page,
             width: info.width,
             height: info.height,
@@ -1580,8 +1598,7 @@ impl View {
             start: (!quotes).then_some(start),
             learned,
         };
-        if self.explicit.is_none()
-            && info.source.selected.is_some()
+        if self.adds_to_picker
             && !quotes
             && let Some(picker) = &mut cx.picker
         {
@@ -2069,6 +2086,7 @@ mod tests {
             label: None,
         };
         let reply = View::default().page(&info, 9);
+        assert_eq!(reply.cite_label, "Copy Citation");
         assert_eq!(reply.short, "PDF page 3");
         assert_ne!(reply.indicator, "PDF page 3");
 
@@ -2256,10 +2274,11 @@ mod tests {
             }),
             ..View::default()
         };
+        let mut picker = crate::picker::PickerSession::default();
         let mut cx = Context {
             engine: &engine,
             settings: &settings,
-            picker: None,
+            picker: Some(&mut picker),
             places: None,
             library: None,
             links: Default::default(),
@@ -2268,6 +2287,16 @@ mod tests {
             output_locale: None,
             loaded: true,
         };
+        view.keep(PageInfo {
+            page: 3,
+            width: 600,
+            height: 800,
+            rotation: 0,
+            label: Some("xiv".into()),
+        });
+        assert_eq!(view.serve(3, 3, &cx).unwrap().cite_label, "Add to Citation");
+        cx.picker = None;
+        assert_eq!(view.serve(3, 3, &cx).unwrap().cite_label, "Copy Citation");
         let act = |name, page| decode(serde_json::json!({"doc":1,"action":name,"page":page})).unwrap();
         assert!(matches!(
             view.act(act("cite", 2), &mut cx).unwrap(),
